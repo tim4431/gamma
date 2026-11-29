@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 from fractional_indexing import generate_key_between
 from pydantic import BaseModel
 
-from ..auth import actor_of, require_ws, require_ws_writer, resolve_ws, share_scope, share_via, writer_client
+from ..auth import (actor_of, person_of, require_ws, require_ws_writer, resolve_ws, share_scope, share_via,
+                    writer_client)
 from ..blocks_store import (
     BLOCK_COLUMNS,
     FOLDERS,
@@ -45,7 +46,7 @@ from ..blocks_store import (
     valid_block_id,
     write_lock,
 )
-from .. import cloud_auth, comments, ocr_auto, trash, upload_gc
+from .. import cloud_auth, comments, ocr_auto, page_reading, trash, upload_gc
 from ..db import connect_pages_db, page_now
 from ..documents.model import document_props
 from ..json_response import OrjsonResponse
@@ -607,7 +608,8 @@ def ub_get_subtree(block_id: str, request: Request):
     """The block with its whole subtree. For a page — or the pseudo-page
     ``folders`` / ``labels``, a member's read of a whole tree — ``seq`` is
     the op log's position this tree reflects: the live session catches up
-    from it."""
+    from it. A page's carries ``reading``: whether the caller set it to
+    Reading (gamma/page_reading.py), never through a share link."""
     scope = share_scope(request)
     with connect_pages_db(resolve_ws(request)) as conn:
         if _reach(conn, block_id, scope) is None:
@@ -618,13 +620,17 @@ def ub_get_subtree(block_id: str, request: Request):
         if not conn.in_transaction:
             conn.execute("BEGIN")
         rows = fetch_subtree(conn, block_id)
-        seq = latest_seq(conn, block_id) if rows and (rows[0][1] == "root" or block_id in TREES) else None
+        page = bool(rows) and rows[0][1] == "root"
+        seq = latest_seq(conn, block_id) if page or (rows and block_id in TREES) else None
+        reading = page and scope is None and page_reading.reading(conn, request.state.user_id or "", block_id)
         conn.rollback()
     if not rows:
         raise HTTPException(status_code=404, detail="block not found")
     out = {"block": build_tree(rows, block_id)}
     if seq is not None:
         out["seq"] = seq
+    if page:
+        out["reading"] = reading
     return OrjsonResponse(out)
 
 
@@ -682,16 +688,18 @@ def op_refusal(e: OpError) -> JSONResponse:
 def _ops(ws: str, page_id: str, ops: list[dict], request: Request, scope, client: str = "", batch: str = "") -> dict:
     """Apply ops to a page on behalf of the request, logged under
     ``client`` (``writer_client``'s, where the route takes the vault's): a
-    share editor is confined to the shared pages; a refused batch raises
-    its OpError, which the route answers (``op_refusal``). ``batch``: the
-    writer's name for the write, which a retry of it answers from the log
-    (``ops.apply_ops``)."""
+    share editor is confined to the shared pages; a person's write is
+    theirs (``person_of``: refused on a page they set to Reading, a
+    suggestion in Reviewing, gamma/change_tracking.py); a refused batch
+    raises its OpError, which the route answers (``op_refusal``), or
+    ``page_reading.PageReading``. ``batch``: the writer's name for the
+    write, which a retry of it answers from the log (``ops.apply_ops``)."""
     if scope is not None:
         with connect_pages_db(ws) as conn:
             if not scope.allows_page(conn, page_id):
                 raise HTTPException(status_code=403, detail="not accessible via this share link")
     return commit_ops(ws, page_id, ops, actor=actor_of(request), client=client, share_scoped=scope is not None,
-                      batch_id=batch[:64], via=share_via(request))
+                      batch_id=batch[:64], via=share_via(request), person=person_of(request, client))
 
 
 @router.post("/blocks")
@@ -979,7 +987,13 @@ def ub_put_children(block_id: str, payload: UBPutChildrenRequest, request: Reque
 def ub_reorder_block(block_id: str, payload: UBReorderRequest, request: Request):
     """Move a block: within its page (an op) or to another page
     (``parent_id`` there — the source room sees a delete, the target
-    room reloads)."""
+    room reloads; the suggestions on what moved go with it). A person's
+    move to another page is refused when they set either page to Reading,
+    and in Reviewing it is their suggestion on the page it went to
+    (``ops.move_across_pages``, gamma/change_tracking.py: a ``move`` whose
+    way back is to the other page, ``ai_revert._plan_move``'s ``across``,
+    or the place of their own new note), journaled in the move's own
+    transaction."""
     if block_id == "root":
         raise HTTPException(status_code=400, detail="cannot reorder root block")
     ws = require_ws_writer(request)
@@ -1011,9 +1025,17 @@ def ub_reorder_block(block_id: str, payload: UBReorderRequest, request: Request)
                 raise HTTPException(status_code=403, detail="not accessible via this share link")
             if parent in {r[0] for r in fetch_subtree(conn, block_id)}:
                 raise HTTPException(status_code=400, detail="cannot move a block into its own subtree")
+            person = person_of(request)
+            for page in (src_page, dst_page) if person else ():
+                if page_reading.reading(conn, person.account, page):
+                    raise page_reading.PageReading(page)
             new_pos = free_position(conn, parent, new_pos, block_id)  # re-keyed like an op's move
-            move_across_pages(ws, conn, block_id, parent, new_pos, src_page, dst_page,
-                              actor=actor_of(request))
+            try:
+                move_across_pages(ws, conn, block_id, parent, new_pos, src_page, dst_page,
+                                  actor=actor_of(request), person=person)
+            except OpError as e:
+                conn.rollback()
+                return op_refusal(e)
             return {"ok": True, "id": block_id, "position": new_pos}
     try:
         result = _ops(ws, src_page, [{"op": "move", "id": block_id, "parent": parent,

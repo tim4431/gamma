@@ -1,7 +1,8 @@
 // Settings → Backups › Backup destinations: a cloud's row (admins only),
 // Google Drive or OneDrive alike — the account backup tasks copy their
 // snapshots to (BackupTasks.jsx, "Copy off this server"), into one folder
-// of it. Connecting is signing in with Gamma's own app and allowing it
+// of it. Until it is connected it has no row: a button on the row that adds
+// destinations opens its Connect dialog (BackupDestinations.jsx `asked`). Connecting is signing in with Gamma's own app and allowing it
 // (gamma/cloud_account.py). Where Gamma is opened on its own computer (the
 // desktop app; the read's `browser`), Connect… opens the service's page,
 // which comes back to the server (PageDialog). Anywhere else it is the
@@ -20,9 +21,11 @@
 // docs/dev/settings.md.
 import React from "react";
 import { API, apiJson, jsonInit, copyText } from "../shared/lib/utils";
-import { CopyField, DialogButtons, Field, FormNotice, Row, SubDialog, TestResult } from "./SettingsKit";
+import { FormNotice, Row } from "./SettingsKit";
+import { CopyField, DialogButtons, Field, SubDialog } from "./DialogKit";
+import { TestResult } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";
-import { STORE, folderLabel } from "./backupStores.js";
+import { STORE, folderLabel, holdingsText, storeText } from "./backupStores.js";
 import { CloudCheckIcon, CloudIcon, CloudOffIcon, ExternalLinkIcon, HardDriveIcon, XIcon } from "../shared/ui/Icons";
 import FolderBrowser from "../explorer/FolderBrowser.jsx";
 import { MorphText } from "../shared/ui/MotionWidgets";
@@ -30,7 +33,8 @@ import { t } from "../shared/i18n/i18n.js";
 
 // What each cloud says of itself: the company signed in to, its top folder,
 // the dialog's lead (what is asked for, and what Gamma then sees), the
-// folder's hint and the row's hint before it is connected.
+// folder's hint and what it is, before it is connected (the title of its
+// button on the row that adds destinations, `cloudIdle`).
 const CLOUDS = {
   drive: {
     company: "Google",
@@ -47,6 +51,8 @@ const CLOUDS = {
     idle: () => t("A folder of a Microsoft account's OneDrive, personal or work"),
   },
 };
+
+export const cloudIdle = (store) => CLOUDS[store].idle();
 
 // Signing in on the service's page, where Gamma is opened on its own
 // computer (`status.browser`): the page's address asked for as the dialog
@@ -162,7 +168,7 @@ function CodeDialog({ store, endpoint, status, onStatus, onClose, onConnected })
       <p className="settingsPaneHint">{cloud.lead()}</p>
       {pending ? <>
         <Field group label={t("Your code")}>
-          <CopyField label={t("Your code")} value={pending.user_code} action={t("Copy the code")} rows={1} />
+          <CopyField label={t("Your code")} value={pending.user_code} action={t("Copy the code")} />
         </Field>
         <a className="uiBtn primary cloudOpenPage" href={pending.verification_url} target="_blank" rel="noopener noreferrer"
           onClick={() => { copyText(pending.user_code).then((ok) => setCopied(!!ok)); }}>
@@ -243,15 +249,26 @@ function EditDialog({ store, endpoint, status, confirm, onStatus, onClose }) {
   );
 }
 
-// A cloud's row: its state, Connect… or Test and Edit…, and its dialogs.
-export function CloudRow({ store, setStatus, confirm }) {
+// A cloud's row once it is set up (`shown`): where its copies go and what
+// they are ("someone@gmail.com › Gamma backups · 3 copies · 1 workspace ·
+// 40 MB", `held` its listing read, with the reason under the row and Try
+// again, `onReload`, when it could not be read), Test and Edit…; while a
+// code waits, Enter the code…; a connection that cannot be used, Connect
+// again… and why. Its dialogs stay mounted with it while it has no row, so
+// the Connect dialog opened from its button (`asked`, then `onAsked`) goes
+// on as the code makes it set up.
+export function CloudRow({ store, shown, asked, onAsked, held, onReload, setStatus, confirm }) {
   const read = useSettingsRead(STORE[store].read);
   const status = read.data; // GET's {available, connected, email, folder, problem, pending, error, revokes, browser}
   const endpoint = `${API}${STORE[store].read}`;
   const title = STORE[store].title();
-  const cloud = CLOUDS[store];
   const [dialog, setDialog] = React.useState(""); // "" | "connect" | "edit"
   const [test, setTest] = React.useState(null);
+  React.useEffect(() => {
+    if (!asked) return;
+    setDialog("connect");
+    onAsked();
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function runTest() {
     setTest({ busy: true });
@@ -262,23 +279,19 @@ export function CloudRow({ store, setStatus, confirm }) {
   }
 
   if (!status) {
-    return <Row icon={CloudIcon} label={title} hint={read.error || t("Loading…")}>
-      {read.error ? <button type="button" className="uiBtn sm" onClick={() => read.reload().catch(() => {})}>{t("Try again")}</button> : null}
-    </Row>;
+    return shown ? <Row icon={CloudIcon} label={title} hint={read.error}>
+      <button type="button" className="uiBtn sm" onClick={() => read.reload().catch(() => {})}>{t("Try again")}</button>
+    </Row> : null;
   }
   const where = STORE[store].where(status);
-  let row;
-  if (!status.available && !status.connected) {
-    row = <Row icon={CloudOffIcon} label={title} hint={t("Not available: this build of Gamma has no app to sign in to {store} with", { store: title })} />;
-  } else if (!status.connected) {
-    row = <Row icon={CloudIcon} label={title} hint={status.pending ? t("Waiting for the code") : cloud.idle()}>
-      <button className="uiBtn sm" onClick={() => setDialog("connect")}>
-        <MorphText>{status.pending ? t("Enter the code…") : t("Connect…")}</MorphText>
-      </button>
+  let row = null;
+  if (shown && !status.connected) { // a code waits
+    row = <Row icon={CloudIcon} label={title} hint={t("Waiting for the code")}>
+      <button className="uiBtn sm" onClick={() => setDialog("connect")}>{t("Enter the code…")}</button>
     </Row>;
-  } else {
+  } else if (shown) {
     row = <Row icon={where ? CloudCheckIcon : CloudOffIcon} label={title}
-      hint={where || [status.email, folderLabel(status.folder)].filter(Boolean).join(" › ")}>
+      hint={[where || [status.email, folderLabel(status.folder)].filter(Boolean).join(" › "), where ? holdingsText(held) : ""].filter(Boolean).join(" · ")}>
       <span className="setRowControls">
         <TestResult test={test} />
         {where ? <button className="uiBtn sm" disabled={!!test?.busy} onClick={runTest}>{t("Test")}</button>
@@ -292,7 +305,13 @@ export function CloudRow({ store, setStatus, confirm }) {
   const ConnectDialog = status.browser && !status.pending ? PageDialog : CodeDialog;
   return <>
     {row}
-    {status.connected && status.problem ? <FormNotice>{status.problem}</FormNotice> : null}
+    {shown && status.connected && status.problem ? <FormNotice>{status.problem}</FormNotice> : null}
+    {shown && where && held?.error ? (
+      <FormNotice>
+        {storeText.unreadable(store, held.error)}{" "}
+        <button type="button" className="uiBtn sm" onClick={onReload}>{t("Try again")}</button>
+      </FormNotice>
+    ) : null}
     {dialog === "connect" ? (
       <ConnectDialog {...props} onClose={() => setDialog("")}
         onConnected={(value) => { read.set(value); setDialog(""); setStatus?.(t("{store} connected.", { store: title })); }} />

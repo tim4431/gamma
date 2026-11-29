@@ -36,6 +36,7 @@ import { pdfScenarios } from "./scenarios/pdf.mjs";
 import { fileScenarios } from "./scenarios/files.mjs";
 import { collabScenarios } from "./scenarios/collab.mjs";
 import { collabSoakScenarios } from "./scenarios/collabSoak.mjs";
+import { reviewScenarios } from "./scenarios/review.mjs";
 import { shareScenarios } from "./scenarios/share.mjs";
 import { settingsScenarios } from "./scenarios/settings.mjs";
 import { mcpScenarios } from "./scenarios/mcp.mjs";
@@ -128,6 +129,7 @@ const RUNNERS = {
   "inbox": inboxScenarios,
   "collab": collabScenarios,
   "collab-soak": collabSoakScenarios,
+  "review": reviewScenarios,
   "mirror": mirrorScenarios,
   "vaults": vaultScenarios,
   "work-folders": workFolderScenarios,

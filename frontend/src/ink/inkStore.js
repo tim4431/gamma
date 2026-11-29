@@ -469,15 +469,22 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 // against the new file. onInkRestored's listeners hear of it ({id, ink,
 // prior, ids}: the restored drawing, the block's file it was laid over,
 // the strokes it adds), useInkDocument.js with the pill and its Discard.
+// While `held()` says so (useInkDocument.js: the open page is set to
+// Reading) no block is restored, nor is a restore under way finished: the
+// entries wait as they are, and `releaseRestores` shows the blocks again
+// once it no longer holds.
 let entries = { ws: null, map: null };   // map: block id → [{key, entry}]
 const restoring = new Set();
 const restoredListeners = new Set();
 const restoredQueue = [];
+let held = () => false;
 export function onInkRestored(fn) {
   restoredListeners.add(fn);
   while (restoredQueue.length) fn(restoredQueue.shift());
   return () => restoredListeners.delete(fn);
 }
+export function holdRestores(fn) { held = fn || (() => false); }
+export function releaseRestores() { if (entries.map?.size) bump(); }
 function restoreFor(block) {
   const ws = getCurrentWorkspace();
   if (entries.ws !== ws) {
@@ -497,7 +504,7 @@ function restoreFor(block) {
     return;
   }
   const hits = entries.map?.get(block.id);
-  if (!hits || restoring.has(block.id)) return;
+  if (!hits || restoring.has(block.id) || held()) return;
   entries.map.delete(block.id);
   if (drafts.has(block.id)) return;   // edited here already: this tab's draft rules
   restoring.add(block.id);
@@ -577,6 +584,7 @@ async function restore(block, { key, entry }) {
   if (!result) { journal.deleteEntry(key); return null; }
   if (drafts.has(block.id)) return null;         // drawn on here meanwhile: the entry waits for the next visit
   if (blockUrl(block) !== url) return "again";   // someone saved meanwhile: against their file, so Discard's prior is it
+  if (held()) return "again";                    // set to Reading meanwhile: the entry waits until it is lifted
   drafts.set(block.id, { ink: result.ink, dirty: true, url: "", base: url, baseIds: strokeIds(current), sent: [] });
   // the entry is this tab's now, in one write with the closed tab's going
   holdTabLock();

@@ -88,7 +88,7 @@ export function useInkStrip({ focusedBlockId, readOnly, inkStale, inkTools, setI
     else pickInkTool("shape", { open: true });
   }
   // The eraser tool lifted, once App's handleInkEraseEnd has told a held E
-  // and a held squeeze: with "Eraser returns to the last tool" on, back to
+  // and a held squeeze: with the eraser's Back to last tool on, back to
   // the tool armed before it, the options row closed.
   function inkEraserLifted() {
     if (!inkEraserReturn || inkUi.tool !== "eraser" || readOnly) return;

@@ -11,8 +11,10 @@ import { pickFiles } from "../shared/lib/pickFiles.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { CheckIcon, SearchIcon, UploadIcon } from "../shared/ui/Icons";
-import { DialogButtons, Empty, FormNotice, Row, SubDialog } from "./SettingsKit";
+import { Empty, FormNotice, Row } from "./SettingsKit";
+import { DialogButtons, SubDialog } from "./DialogKit";
 import { t } from "../shared/i18n/i18n.js";
+import "./citations.css";
 
 // The most a style's file may hold (gamma/routers/citations.py
 // STYLE_BYTES_MAX): a larger file is refused before it is sent.
@@ -94,7 +96,8 @@ export function AddStyleDialog({ added, limit, downloads, onAdded, onClose }) {
         <input className="aiKeyInput citeStyleSearch" type="search" autoFocus={!touchTyping()} value={query}
           aria-label={t("Search citation styles")} placeholder={t("A style, a journal or a field")} spellCheck={false}
           onChange={(event) => { setQuery(event.target.value); setError(""); }} />
-        <div className="citeStyleResults" aria-busy={searching}>
+        {/* A card of rows (setRows) on the grid's lines, as in a pane. */}
+        <div className="citeStyleResults setRows" aria-busy={searching}>
           {!q ? <p className="settingsPaneHint">{t("The CSL repository holds over 10,000 styles: a journal's own (Nature Physics), a field's (Vancouver), a publisher's or a university's.")}</p>
             : searching && !shown.length ? <Empty icon={SearchIcon} loading>{t("Searching…")}</Empty>
               : !shown.length ? <Empty icon={SearchIcon}>{t("No style in the repository matches “{query}”.", { query: q })}</Empty>

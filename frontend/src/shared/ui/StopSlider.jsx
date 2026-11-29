@@ -11,8 +11,9 @@ import "./stopSlider.css";
 
 // `stops` [[value, name]] in order, `value` the one picked (one not among
 // them is none), `onChange(value)`; `label` the control's name, `unset`
-// what it says with none picked.
-export default function StopSlider({ label, value, onChange, stops, unset = "" }) {
+// what it says with none picked; `marks` the values that draw a dot while
+// ahead (all of them by default: many stops, a threshold's, mark a few).
+export default function StopSlider({ label, value, onChange, stops, unset = "", marks = null }) {
   const at = stops.findIndex(([v]) => v === value);
   const last = stops.length - 1;
   const pick = (e) => onChange(stops[Number(e.currentTarget.value)][0]);
@@ -20,7 +21,7 @@ export default function StopSlider({ label, value, onChange, stops, unset = "" }
     <div className="stopSlider" style={{ "--at": at, "--last": Math.max(1, last) }}>
       <span className="stopSliderTrack" />
       {at < 0 ? null : <span className="stopSliderFill" />}
-      {stops.map(([v], i) => (i > at ? <span key={v} className="stopSliderDot" style={{ "--i": i }} /> : null))}
+      {stops.map(([v], i) => (i > at && (!marks || marks.includes(v)) ? <span key={v} className="stopSliderDot" style={{ "--i": i }} /> : null))}
       {/* With none picked the range stands on the first stop, where a press changes nothing: the click picks it. */}
       <input type="range" min={0} max={last} step={1} value={Math.max(0, at)} aria-label={label}
         aria-valuetext={at < 0 ? unset : stops[at][1]} onChange={pick} onClick={at < 0 ? pick : undefined} />

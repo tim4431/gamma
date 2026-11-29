@@ -29,8 +29,8 @@ def _plan_write(conn, scope: dict, args: dict, *, mark: bool = False):
     needs a passage or a range); the page by ``page_id``, a work folder's
     ``path``, a ``block_id``'s page, else a page chat's. ``(None, answer)``
     for a call that cannot write: a thread or a page out of reach, a place
-    not found, a passage or a range where the account may not edit
-    (``hand.may_mark``)."""
+    not found, a passage or a range where the account may not edit, or on
+    a page it set to Reading (``hand.may_mark``)."""
     from ..annotations import hand, places
 
     thread_id = args.get("thread_id")
@@ -59,7 +59,7 @@ def _plan_write(conn, scope: dict, args: dict, *, mark: bool = False):
     try:
         place = places.find(conn, scope["ws"], loaded[0], args, mark=mark)
         if writer and not place.block_id:
-            hand.may_mark(writer, scope["ws"])
+            hand.may_mark(writer, scope["ws"], conn=conn, page_id=loaded[0])
     except ValueError as e:
         return None, f"error: {e}"
     return {"page_id": loaded[0], "title": loaded[1], "place": place}, None
@@ -158,37 +158,14 @@ def _run_resolve(conn, ws: str, scope: dict, args: dict):
 
 
 def _preview_highlight(conn, scope: dict, args: dict):
-    from ..annotations import hand
-
     plan, answer = _plan_write(conn, scope, args, mark=True)
     if not plan:
         return None, answer
-    try:  # a colour it has not is refused before anyone is asked
-        color = hand.stored_color(str(args.get("color") or ""))
-    except ValueError as e:
-        return None, f"error: {e}"
     found = plan["place"]
     return {"page_id": plan["page_id"], "title": plan["title"],
             "place": _card_place(found.kind, found.page, found.lines, found.props.get("quote", "")),
-            **_highlight_shape(found, color, str(args.get("style") or "highlight")),
             **({"diff": text_diff("", args["note"])} if isinstance(args.get("note"), str) and args["note"].strip()
                else {})}, None
-
-
-def _highlight_shape(found, color: str, style: str) -> dict:
-    """Where a highlight would go on its PDF page, for the page to draw it
-    while the card waits (frontend markup/ReviewLayer.jsx): ``pdf_page`` and
-    a ``shape`` of its rectangles in its position's frame, in the colour the
-    highlight will store (``hand.stored_color``, drawn as a stored one is)
-    and its style. None for a text file's lines."""
-    pos = found.props.get("pdf_position") if found.kind in ("passage", "area") else None
-    if not isinstance(pos, dict) or not pos.get("rects"):
-        return {}
-    rects = [[round(r[k], 1) for k in ("x1", "y1", "x2", "y2")] for r in pos["rects"]]
-    return {"pdf_page": pos.get("pageNumber") or found.page,
-            "shape": {"kind": "highlight", "frame": [pos.get("width"), pos.get("height")], "rects": rects,
-                      "color": color, "style": style,
-                      **({"area": True} if pos.get("area") else {})}}
 
 
 def _run_highlight(conn, ws: str, scope: dict, args: dict):
@@ -283,7 +260,7 @@ TOOLS = [
     },
     {
         "perm": "comment", "kind": "highlight", "scopes": ("folder", "page"), "mutating": True, "commenting": True,
-        "run": _run_highlight, "preview": _preview_highlight,
+        "run": _run_highlight, "preview": _preview_highlight, "tracked": True, "page_write": True,
         "spec": {
             "name": "highlight",
             "description": (

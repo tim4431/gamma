@@ -614,7 +614,7 @@ def _stop_only(job):
 def start_bucket_restore_many(payload: CloudCopies, request: Request):
     """Restore several copies in the bucket or in Google Drive, each as a
     new workspace (``_made_for``), one after another in one job: Settings →
-    Backups → Cloud copies' Restore all, the way back after a lost disk. One
+    Backups → Saved snapshots' Restore all, the way back after a lost disk. One
     copy per workspace. A copy that cannot be restored is reported and the
     rest go on (its workspace goes again); a stop takes effect between
     workspaces. The result: ``{restored: [{ws, workspace, name}], failed:

@@ -7,13 +7,15 @@
 // providerEditor.js.
 import { T, t } from "../shared/i18n/i18n.js";
 
-// The protocols' own names, with the chat's setup tiles' hints, on those
-// tiles and the dialog's cards.
+// The protocols' own names, with the chat's setup tiles' hints (`hint`,
+// which say how each connects, since those tiles have no group caption) and
+// the dialog's cards' (`card`, only what the group's caption does not say).
 const SERVICE_TILES = {
-  chatgpt: { label: t("ChatGPT"), hint: t("Sign in with your subscription. No API key.") },
-  "gemini-signin": { label: t("Gemini"), hint: t("Sign in with your Google account. No API key.") },
-  anthropic: { label: t("Anthropic"), hint: t("Claude models, with an API key") },
-  openai: { label: t("OpenAI API"), hint: t("GPT models, with an API key") },
+  chatgpt: { label: t("ChatGPT"), hint: t("Sign in with your subscription. No API key."), card: t("GPT models") },
+  "gemini-signin": { label: t("Gemini"), hint: t("Sign in with your Google account. No API key."),
+    card: t("Gemini Code Assist licenses") },
+  anthropic: { label: t("Anthropic"), hint: t("Claude models, with an API key"), card: t("Claude models") },
+  openai: { label: t("OpenAI API"), hint: t("GPT models, with an API key"), card: t("GPT models") },
 };
 
 // Each sign-in protocol's own words: the connect dialog's sign-in step and
@@ -114,7 +116,7 @@ export function serviceSections(info, { only = null } = {}) {
     const oauth = p.auth === "oauth";
     cards[oauth ? "signin" : "key"].push({
       id: p.id, label: SERVICE_TILES[p.id]?.label || p.label, billing: oauth ? "subscription" : "api",
-      plans: [{ id: p.id, label: p.label }],
+      hint: SERVICE_TILES[p.id]?.card || "", plans: [{ id: p.id, label: p.label }],
     });
   }
   for (const preset of info?.services || []) {
@@ -131,6 +133,45 @@ export function serviceSections(info, { only = null } = {}) {
     cards.local.push({ id: "custom", label: t("Custom endpoint"), billing: "", hint: t("Any compatible address"), plans: [{ id: "custom", label: t("Custom endpoint") }] });
   }
   return SERVICE_SECTIONS.map(([id, title]) => ({ id, title, cards: cards[id] })).filter((section) => section.cards.length);
+}
+
+// The plan labels of the server's fixed vocabulary (providerEditor.js
+// SERVICE_WORDING) that only say how a call is billed, which a tile's group
+// caption already says, and the region that tells a vendor's second
+// endpoint apart.
+const BILLING_PLANS = new Set(["API key", "Coding plan subscription", "Subscription", "On this computer or network"]);
+const PLAN_REGION = { "API key (China)": T("China"), "Coding plan subscription (China)": T("China") };
+
+// What tells each of a card's plans apart, in the plans' order: the region
+// when the vendor's plans differ by one ("International", "China"), else a
+// plan's own words unless they only say its group's billing ("Pay as you
+// go"), "" when nothing does. The tile's line and the dialog's Plan choice
+// both say it, the full plan names being their titles.
+export function planWords(card) {
+  const regional = card.plans.some((plan) => PLAN_REGION[plan.label]);
+  return card.plans.map((plan) => {
+    if (PLAN_REGION[plan.label]) return t(PLAN_REGION[plan.label]);
+    if (regional) return t("International");
+    return plan.label && !BILLING_PLANS.has(plan.label) ? t(plan.label) : "";
+  });
+}
+
+// A service tile's line under its name: a protocol's own words, the custom
+// endpoint's, else its plans' planWords ("International · China", "Pay as
+// you go"); never the group caption's billing word. "" when nothing is
+// left: the full plan names are the tile's title (cardTitle).
+export function cardHint(card) {
+  if (card.hint !== undefined) return card.hint;
+  return [...new Set(planWords(card).filter(Boolean))].join(" · ");
+}
+
+// A tile's tooltip: a vendor's plans in full ("API key · API key (China)").
+export const cardTitle = (card) => (card.hint !== undefined ? card.hint
+  : card.plans.map((plan) => (plan.label ? t(plan.label) : "")).filter(Boolean).join(" · "));
+
+// The card a service id (a preset's, a protocol's or "custom") is a plan of.
+export function cardOf(sections, service) {
+  return sections.flatMap((section) => section.cards).find((card) => card.plans.some((plan) => plan.id === service)) || null;
 }
 
 // The named service an entry (or a form) was made from: the preset with its

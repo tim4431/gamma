@@ -798,14 +798,17 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
 - **Settings** for handwriting sit in the Handwriting pane
   ([settings.md](settings.md) "Handwriting"). More → *Handwriting
   settings…* opens the pane.
-  - **Pens & eraser**, the account's: *Reset presets* on the section's
-    rule (off at the defaults, with Undo in the pill),
-    *Eraser returns to the last tool*, *Erases*, *Draw and hold*,
-    *Scribble to erase*. The presets themselves (`inkTools`) are the
-    account's too, though they are edited on the strip.
-  - **This device**, this browser's: *Draws with*, *Stylus draws on PDFs
-    right away*, *Pressure-sensitive strokes*, *Undo with fingers*, *Hover
-    preview*.
+  - **Your pens**, the account's: a picture of the strip's preset group
+    (`inkTools`), one bar with the presets drawn as the strip draws them
+    but flat, the hidden ones faded, read-only (a preset is edited on the
+    strip, as its caption says), and *Reset pens* on the section's rule (off
+    at the defaults, with Undo in the pill). The eraser's *Erases* and
+    *Back to last tool* have no row: the eraser's options row is their
+    one place.
+  - **Gestures**, the account's: *Draw and hold*, *Scribble to erase*.
+  - **This device**, this browser's: *Draws with* (on a touch screen),
+    *Stylus draws on PDFs right away*, *Pressure-sensitive strokes*,
+    *Undo with fingers* (on a touch screen), *Hover preview*.
   - **Apple Pencil** in the iPad app, **Stylus** in the Android app (the
     pen section, shown only under a host that forwards the pen's gestures),
     this browser's too: what the gestures do, *Double tap* and *Squeeze*
@@ -1427,12 +1430,25 @@ someone changed it since", "1 stroke someone erased came back" and "…
 
 The merged file is stored (`ink.dumps`) only when it is new. One stored
 already stays: the purge deletes only under the write lock the batch
-holds. The applied op names the merged file, with its stroke count and
+holds. `ops.merged_ink(ws, new, base, now, base_ids)` is the merge as a
+function of its own, which a revert calls too. It takes `new` `""`, an
+erased drawing, whose merge may leave `""`. The applied op names the merged file, with its stroke count and
 box. Merging a change that already landed adds nothing, so a mirror
 resends a lost ink push as it is, its `base_ids` with it (sync_engine
 `_unlanded`). A merge that
 changes nothing returns the side it equals (the space compared on its
 known keys), so a resend mints no copy.
+
+**Suggestions** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
+person's strokes added, changed or erased in a group are one suggestion of
+theirs (kind `props`, the three `ops.INK_KEYS` together), however many
+saves they take. A new group is a `create`, and strokes drawn into one's
+own new group fold into it. A Reject merges: it sends the `before` file
+with `base_props {ink_url: after}`, so the strokes someone drew since stay
+and it never stops (`ai_revert._plan_props`). A rejected new drawing that
+someone drew into since is merged to empty, their strokes kept, and its
+block goes only when nothing of anyone else's is left; a Redo merges the
+recorded strokes back in.
 
 The same function runs where a client applies another side's drawing
 itself:
@@ -3056,8 +3072,8 @@ reach.
       band and corner, a text box's width handle, band and open editor, a
       selected picture and its crop (`.pagePicture.selected`,
       `.pictureCrop`), and the page's own controls (`PAGE_CONTROLS`): the
-      comment cards beside a PDF page and an agent's change's bar or mark
-      (`markup/ReviewLayer.jsx`). So a
+      comment cards beside a PDF page (`.commentMargin`) and the buttons of
+      an agent's change on it (`.reviewTag`, `markup/ReviewLayer.jsx`). So a
       picture placed while a pen is armed moves before the pen writes over
       it. With an ink tool armed, an unselected picture takes no pointer
       (`markup.css`), and ink draws over it.
@@ -3808,10 +3824,10 @@ reach.
     encoded with. It carries the smoothing it draws with
     (`presetSmoothing`) and straightening onto the armed tool for the
     layer, never onto a stroke.
-  - `inkToolName(preset)` (`markup/MarkupToolbar.jsx`) reads "{color} pen",
-    "{color} ballpoint pen", "{color} brush pen", "{color} pencil",
-    "{color} calligraphy pen" and "{color} highlighter" (the line is not
-    named).
+  - `inkToolName(preset)` (`ink/InkLayer.jsx`, beside `inkColorName`)
+    reads "{color} pen", "{color} ballpoint pen", "{color} brush pen",
+    "{color} pencil", "{color} calligraphy pen" and "{color} highlighter"
+    (the line is not named).
   - `visibleTools(list)` is the list without the hidden ones, what the
     strip, the key table and the stylus's `backTool` read.
   - `inkBack()` is the previous distinct tool, the hand among them, else
@@ -4068,7 +4084,17 @@ reach.
   - **The journal pill**: `inkStore.onInkRestored` raises "Unsaved
     handwriting from a previous visit was restored." with `{label:
     t("Discard"), run}`, once per block (a block is restored at most once
-    a visit). It schedules the flush that saves the restored draft.
+    a visit). It schedules the flush that saves the restored draft. On a
+    page made read-only since, *Discard* does nothing and says "This page
+    can't be changed now, so the handwriting stays as it is."
+  - **A page set to Reading** ([ai.md](ai.md#reading-a-page)) restores
+    nothing while it is open (`useInkDocument`'s `reading`,
+    `inkStore.holdRestores(fn)`): `restoreFor` leaves the journal's entries
+    where they are, and a restore under way stops before it makes the
+    draft. A draft that only waited would still be dirty, and the next
+    flush elsewhere would send it to a page that refuses it. Lifting
+    Reading (`releaseRestores()`) restores the page's groups, with their
+    pill.
 - `ink/inkHistory.js` (pure; `frontend/tests/inkHistory.test.mjs`): the
   stroke history's rules, which `useInkDocument` runs on `inkHistRef`.
   - `recordEntry(h, changes, {label, pass, link})` adds an edit's entry,
@@ -4536,7 +4562,11 @@ reach.
   context carries for the handwriting commands (under `app/App.jsx`
   below).
 - `markup/` ([text_boxes.md](text_boxes.md) "Client"):
-  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip. Its first row
+  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip, a lazy surface of
+    App's (`lazySurface`, [frontend-refactor.md](frontend-refactor.md#lazy-boundaries)):
+    its chunk is fetched when the pointer or focus reaches the pen button,
+    its row in the viewer's ⋯ menu or a sheet's pen, and once the library
+    is idle, so a Pencil gesture, a key or a tour finds it in. Its first row
     (`.pdfInkRow`) is five groups split by `.pdfInkSep`: the presets; the
     eraser, the lasso, the Text tool and the Picture button; the hand;
     **More** and close; and the history buttons last, whose labels follow
@@ -4581,9 +4611,10 @@ reach.
       past the ninth place), and *Hide* says "Blue pen hidden." with
       *Show*. `[` / `]` say "Blue pen · 2.8 pt." (`useStripKeys`).
     - The name is the preset's colour and kind in words, as the button's
-      label spells them (`inkToolName(preset)`, which `MarkupToolbar.jsx`
-      exports beside `moveTool(tools, id, to)`, the reorder a drop and Move
-      left / right share).
+      label spells them (`inkToolName(preset)`, `ink/InkLayer.jsx`'s, so
+      the strip's keys and Settings read it without the strip's chunk);
+      `MarkupToolbar.jsx` exports `moveTool(tools, id, to)`, the reorder a
+      drop and Move left / right share.
     - The options rows (`.pdfInkSub`):
       - A preset's holds the three captioned sub-rows (`.inkOptRow` with an
         `.inkOptCaption`).
@@ -4647,7 +4678,7 @@ reach.
       shared `useDragOrder` (`shared/ui/useDragOrder.js`) in its "hold"
       start, its button the `data-order-id` slot and `.pdfInkBar` its
       bounds (the hook is in [ui-design.md](ui-design.md#reorder-by-dragging-shareduiusedragorderjs);
-      Settings' bar lists drag by a grip with it). The strip takes no
+      Settings' tile editors drag their tiles across zones with it). The strip takes no
       `keyProps`: Move left / right in a preset's menu is its keyboard way.
       - A mouse past 6 px, or a touch or pen past `HOLD_MS` 500 ms from
         `shared/ui/press.js`, takes `setPointerCapture`, draws the
@@ -4923,6 +4954,27 @@ reach.
     straight line, a shape, a shape edit, a style, a line and a fill
     change, a redraw as shapes ("ink redraw as shapes") and a conversion
     to text ("ink conversion to text").
+- **A suggestion drawn on the group** ([ai.md](ai.md#reviewing-changes)).
+  `InkLayer.inkChangeOf(change, ink)` reads an ink `props` change: its
+  `before` file (loaded through `inkStore.loadInk`) against the group as
+  drawn. It answers `{added, erased, box}`, cached per drawing and URL, and
+  null while the file loads, for a create, or when nothing changed.
+  - `ink/inkReview.js` `strokeDiff(before, now)` (pure;
+    `frontend/tests/inkReview.test.mjs`) diffs by stroke id. A drawn stroke
+    not in the before file whose `from` is an erased stroke's lineage
+    (`from ?? id`) is the kept remainder of a partial erasure, not an added
+    stroke. The compare is memoised per drawn stroke object, so a draft
+    compares only the strokes it changed.
+  - `useInkReview` and `<InkReview>` draw it in the ink plane's SVG: the
+    erased strokes faded red under the plane's strokes, the added and
+    changed ones tinted green over them (`feFlood` / `feComposite` filters,
+    `markup.css .inkReviewFlood.added` / `.erased`). A remainder drawn
+    plainly covers its faded original, so only the cut part shows red.
+  - The overlay leaves out culled groups and the groups a replay draws as
+    they stood, and hides the selection while it is dragged or reshaped, as
+    the plane does.
+  - The frame is the union box of those strokes. A new drawing is framed
+    whole, as an agent's is.
 
 ## Server
 

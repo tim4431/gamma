@@ -1,7 +1,8 @@
 // The two knobs the chat sends with a model: how hard it thinks (reasoning
 // effort) and whether it runs fast (speed). The chat keeps ONE preference of
-// each (the chatEffort / chatSpeed prefs) and sends each model what that
-// model actually takes; a model's levels and
+// each (the chatEffort / chatSpeed prefs), which the composer's model chip
+// alone sets (chat/ModelChip.jsx; Settings has no row for them), and sends
+// each model what that model actually takes; a model's levels and
 // tiers come from GET /api/ai/model-info (its provider's listing, else
 // models.dev for effort, else what the wire itself can ask for).
 import { T, t } from "../shared/i18n/i18n.js";
@@ -14,9 +15,11 @@ export function modelLabel(m) {
 }
 
 // Lowest first — the order mirrors EFFORT_ORDER in gamma/routers/ai.py.
+// The translation's effort preference takes any of them (app/prefDefs.js).
 export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 // A level as people read it, wherever one is named (the model chip, a
-// reply's foot, Settings); one unknown here by its own word.
+// reply's foot, Settings › Language & translation's effort); one unknown
+// here by its own word.
 const EFFORT_LABELS = { none: T("None"), minimal: T("Minimal"), low: T("Low"), medium: T("Medium"), high: T("High"),
   xhigh: T("Extra high"), max: T("Max") };
 export const effortLabel = (level) => (EFFORT_LABELS[level] ? t(EFFORT_LABELS[level]) : level || "");
@@ -44,6 +47,23 @@ export function effortFor(preferred, levels) {
     if (i >= 0 && Math.abs(i - at) < gap) { best = level; gap = Math.abs(i - at); }
   }
   return best;
+}
+
+// The effort levels a model takes, lowest first: its own (GET
+// /api/ai/model-info's `efforts`, [] for none), else the generic ones GET
+// /api/ai/models names (`aiInfo.efforts`) where no source knows the model's.
+export function effortLevels(info, aiInfo) {
+  return Array.isArray(info?.efforts) ? info.efforts : aiInfo?.efforts || [];
+}
+
+// The effort a translation request sends for the account's `pick`
+// (translateEffort): "" for none (Automatic: the server asks for the
+// model's lowest level), the pick as it is while the model's `info` is
+// unknown, else the nearest level the model takes (effortFor): what
+// Settings › Language & translation shows for it.
+export function sentEffort(pick, info, aiInfo) {
+  if (!pick || !info) return pick || "";
+  return effortFor(pick, effortLevels(info, aiInfo));
 }
 
 // The chat's Fast button (chat/ModelChip.jsx): {on, next}, whether the chat

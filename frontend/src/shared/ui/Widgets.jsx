@@ -3,8 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { textOf } from "../lib/textOf";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } from "./Icons";
@@ -16,7 +15,7 @@ import { citesSeveralSources, isSourceLink, parseGammaLink } from "../model/gamm
 import { remarkPaperLinks } from "../lib/remarkPaperLinks.js";
 import { diagramFence, normalizeChatMarkdown, remarkDiagrams, remarkLoneDisplayMath } from "../lib/diagramMarkdown.js";
 import { DiagramFigure, diagramCodeProps } from "./DiagramFigure";
-import { highlightCode } from "../../editor/codeHighlight.js";
+import { highlightCode, useCodeHighlightReady } from "../../editor/codeHighlight.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { IconSwap, MorphText } from "./MotionWidgets";
 
@@ -396,7 +395,8 @@ function HighlightedCode({ children }) {
   const codeProps = React.Children.toArray(children).find((c) => c?.props)?.props || {};
   const lang = /language-([\w+#-]+)/.exec(codeProps.className || "")?.[1] || "";
   const raw = textOf(codeProps.children).replace(/\n$/, "");
-  const html = useMemo(() => highlightCode(raw, lang), [raw, lang]);
+  const ready = useCodeHighlightReady(); // colours once the highlighter is in
+  const html = useMemo(() => highlightCode(raw, lang), [raw, lang, ready]);
   return <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 function ChatPre({ children, copy = false }) {
@@ -561,7 +561,7 @@ const ChatMarkdown = React.memo(function ChatMarkdown({ text, copyBlocks = false
     <div onCopy={handleMarkdownCopy}>
       <CiteMultiContext.Provider value={multiSource}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams]}
+          remarkPlugins={[remarkGfmParse, remarkMathParse, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams]}
           rehypePlugins={[rehypeKatex]}
           urlTransform={(url) => assetUrl(defaultUrlTransform(url))}
           components={copyBlocks ? CHAT_MARKDOWN_COPY_COMPONENTS : CHAT_MARKDOWN_COMPONENTS}

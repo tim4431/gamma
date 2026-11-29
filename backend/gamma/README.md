@@ -123,7 +123,7 @@ textnorm.py        search text normalization and fuzzy matching (both indexes, b
 jobs.py            background jobs: exports, backups, restores, imports, the search indexer (docs/dev/tasks.md)
 notices.py         the notices behind the red dot on the account button
 mentions.py        @ mentions in note text, and each account's reminders found through the notes index (docs/dev/mentions.md)
-logbuf.py          in-memory server log (Settings → Diagnostics → Server log)
+logbuf.py          in-memory server log (Settings → Server › Log)
 version.py         which build this server is, and whether a newer one exists
 json_response.py   OrjsonResponse: large JSON answers encoded in the handler's worker thread
 
@@ -144,8 +144,10 @@ ai_tools/          the agent's tools: one scope-agnostic registry, a module per 
 ai_agent.py        the agent tool loop, its two user-facing pauses, and the helper a tool delegates to
 ai_permissions.py  the chat tools' Allow / Ask / Off states and the approvals a reply waits on
 ai_steer.py        the messages a user steers into their chat reply while it runs
-ai_revert.py       taking back one change the agent made: a note change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
-agent_changes.py   the journal of every agent's changes, the chat's and MCP's, as the person reviews them: open, kept, marks cleared, undone
+ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
+agent_changes.py   the journal of every agent's changes, the chat's and MCP's, and a person's, and the account's Editing or Reviewing mode: kept, undone, or a suggestion a page's editors accept or reject
+change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
+page_reading.py    Reading: a page one account set to read only, for itself, and the refusals of its writes and its agents'
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache
 openalex.py        OpenAlex: a registry search_papers asks, the citation graph behind related_papers
 search_services.py online search: the engines behind search_web (Brave, Tavily, SearXNG, the chat's AI connection), their adapters, and the account's settings
@@ -161,7 +163,6 @@ pdf_font_cmap.py   a Unicode cmap for a paper's composite font that has none, fr
 
 # Assistants (MCP)
 mcp_server.py      the MCP endpoint over the chat's tools, plus pasted links (mcp_links) and page files (mcp_export)
-agent_asks.py      an MCP client's question about a change, asked in Gamma too where the change lands
 mcp_oauth*.py      browser consent for MCP clients; mcp_lazy.py loads the optional SDK on first use
 
 # Import and export

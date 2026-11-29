@@ -1,6 +1,6 @@
 // The server's Zotero endpoints the link surfaces call (gamma/routers/zotero.py
 // and routers/zotero_sync.py, docs/dev/zotero_sync.md): the account's
-// connection Settings › Account & sync shows, the sign-in round trip, the
+// connection Settings › Workspaces › Zotero shows, the sign-in round trip, the
 // libraries a key reaches, and a link's creation and the counts its
 // dialog shows, under syncLinks.js's LINK_BASES.zotero. What a link does
 // once made (sync, settings, conflicts, a page's PDF first) goes through
@@ -8,7 +8,7 @@
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { LINK_BASES, linkPath } from "../collaboration/syncLinks.js";
 
-// A refusal that Settings › Account mends: no connection, or a key Zotero
+// A refusal that Settings › Workspaces › Zotero mends: no connection, or a key Zotero
 // no longer takes (409).
 export const needsZoteroConnect = (error) => error?.status === 409;
 

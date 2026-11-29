@@ -18,7 +18,7 @@ import { editBarSpace } from "./EditBar";
 import { emptyLeftPair, escapedAt, leftDelimiterEdit, rightDelimiterAt } from "./latexInput";
 import { latexErrors, visibleLatexErrors } from "./latexLint";
 import { calloutType } from "./callouts";
-import { highlightCode, makeCopyButton } from "./codeHighlight";
+import { codeHighlightReady, highlightCode, loadCodeHighlight, makeCopyButton } from "./codeHighlight";
 import { codeMarksAt, codePaste, fenceInnerAt, scanFences } from "./fences.js";
 import { codeFences } from "../shared/lib/mdCode.js";
 import { scanImageSyntax, scanMarks } from "./mdMarks";
@@ -30,6 +30,7 @@ import { setLinkCardHost } from "./linkCardHost.js";
 import { linkChip, pasteLinkOver, useEditorLinkCard } from "./editorLinks.jsx";
 import { pasteMath } from "./pasteMath.js";
 import { copiedText, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { BLOCKS_TYPE } from "./blockClipboard.js";
 import { assetUrl } from "../shared/lib/utils";
 import { commandById } from "../app/commands.js";
 import { menuPress } from "../shared/ui/press.js";
@@ -167,6 +168,11 @@ class CodeBlockWidget extends WidgetType {
     const codeEl = document.createElement("code");
     codeEl.className = "hljs";
     codeEl.innerHTML = highlightCode(this.code, this.lang);
+    // drawn before the highlighter is in: coloured in place once it lands (the
+    // card's size stays, and CodeMirror ignores changes inside a widget)
+    if (this.lang && !codeHighlightReady()) {
+      loadCodeHighlight().then(() => { codeEl.innerHTML = highlightCode(this.code, this.lang); }, () => {});
+    }
     pre.appendChild(codeEl);
     if (this.lang) {
       const badge = document.createElement("span");
@@ -976,13 +982,14 @@ const typingAids = EditorView.contentAttributes.compute(["doc", "selection"], (s
 // A paste the editor's owner leaves to CodeMirror (a text box's, a
 // comment's, an embed's) still brings its \( \) and \[ \] math in as the
 // $ and $$ the text renders (pasteMath.js), as a note row's does; a note's
-// own source copied here stays as it is (sourceCopy.js).
+// own source copied here stays as it is (sourceCopy.js), and so does the
+// text of notes copied whole in any Gamma tab (blockClipboard.js).
 function pasteWithMath(e, view) {
   if (view.state.readOnly) return;
   const clip = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
   const doc = view.state.doc.toString(), { from } = view.state.selection.main;
   const coded = codePaste(doc, from, clip);
-  if (coded === null && isSourceCopy(clip)) return;
+  if (coded === null && (isSourceCopy(clip) || e.clipboardData?.types?.includes(BLOCKS_TYPE))) return;
   const text = coded ?? pasteMath(doc, from, clip);
   if (text === clip) return;
   e.preventDefault();

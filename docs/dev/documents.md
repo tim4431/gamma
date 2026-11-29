@@ -141,7 +141,7 @@ A stored doc holds to these rules, and `document` refuses anything else:
 ### The listed state
 
 A work folder's file past the keep limit (`server_options.vault_keep_bytes`,
-Settings → Server → Work folders, 64 MB unless an admin changed it) is listed without its
+Settings → Server → Files & scans, 64 MB unless an admin changed it) is listed without its
 bytes: the vault's file class hashes nothing and serves nothing, and the
 page's document is
 
@@ -736,7 +736,7 @@ server and finished in a window reads both.
 **Automatic runs** (`gamma/ocr_auto.py`). A PDF uploaded whose pages are
 all pictures, with no text to select or search, is recognized by itself,
 on a server whose capability is `server` and whose switch is on
-(the server option `ocr_auto`, Settings → Server → Text recognition, on
+(the server option `ocr_auto`, Settings → Server → Files & scans, on
 by default). The routes that make a library page of a
 person's upload call `consider`: `POST /api/blocks/by-doc` when it made
 the page, `/api/clip` for a new page, `POST /api/pages/by-file` for a new
@@ -854,7 +854,7 @@ words are read 32 pages at a time.
   reads both files that way for a highlight measured on a file whose text
   was not recognized.
 
-**Settings** (Server → Text recognition, [settings.md](settings.md);
+**Settings** (Server → Files & scans, [settings.md](settings.md);
 [debugging.md](debugging.md#text-recognition)). Three server options
 (`gamma/server_options.py`): `ocr` turns recognition on or off
 (`server_options.ocr_enabled`: `GAMMA_OCR` overrides it, and unset that,

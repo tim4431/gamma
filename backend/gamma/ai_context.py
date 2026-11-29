@@ -47,7 +47,7 @@ MAX_ATTACH_PDF_BYTES = 15 * 1024 * 1024
 # it selected, quoted in the question (final_prompt), and the blocks it
 # attached, served as outlines (notes_focus_section) — is sized by the
 # single-paper budget the request carries (`context_char_limit`, Settings →
-# AI → Chat → Context size; 60,000 characters by default, a dozen dense PDF
+# AI → Chat › What a message reads; 60,000 characters by default, a dozen dense PDF
 # pages): the quoted passages share one such budget, the attached blocks
 # another, each split by fair_shares. The chat's composer counts the same
 # way and says on a chip what it keeps (chat/passageBudget.js). A prompt the

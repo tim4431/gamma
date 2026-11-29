@@ -4,7 +4,7 @@ server by itself, one file at a time, by the ``ocr`` job of
 gamma/ocr_run.py (docs/dev/documents.md "Recognized text").
 
 The switch is the admin's (the server option ``ocr_auto``, on by default:
-Settings → Server → Text recognition), and it works only where the
+Settings → Server → Files & scans), and it works only where the
 server recognizes text itself (``available``: never on a hosted container,
 a demo server or the apps, where the window that asks reads the pages).
 

@@ -87,7 +87,9 @@ All state is SQLite + files on disk under a data directory (env
   - `user_prefs` — small JSON values per `(user_id, workspace_id, key)`,
     under workspace `''`: the account-wide keys (`db.USER_PREF_KEYS`: the
     preference `profile` and its sync base `profile-base`, the model each
-    AI task uses (`ai-models`), the AI provider entries, the machine-translation and online
+    AI task uses (`ai-models`), the account's review mode (`ai-review`,
+    `true` for Reviewing, [ai.md](ai.md#reviewing-changes)), the
+    AI provider entries, the machine-translation and online
     search services with their secrets, the seen notices, and the connected
     Zotero account, `zotero-account`: the Zotero user, a hint of the key,
     what it could do, how it came and the key itself, sealed with the data
@@ -512,19 +514,36 @@ All state is SQLite + files on disk under a data directory (env
     `ops.STAMP_KEEP_DAYS` (7) ago goes at the next such delete. Additive;
     no mirror or Gamma export carries it;
   - `agent_changes` — each change an agent made here (Gamma AI in the
-    chat, an MCP connection), with what drawing it for review and taking
-    it back need ([ai.md](ai.md#reviewing-an-agents-changes), [mcp.md](mcp.md)
-    "Undoing a change"): the account it was for (`account`), `source`, the
-    connection (`token_id`, '' for a person's chat), its stamp then
-    (`agent`), `at`, `tool`, `kind`, `block_id`, `page_id`, `summary`, the
-    tool's revert record (`revert`), `kept_at`, `cleared_at` (a kept one's
-    mark cleared) and `undone_at`. The newest
-    500 per account and connection, none older than 30 days
-    (`agent_changes.KEEP_PER_CONNECTION`, `KEEP_DAYS`). `account`, `source`,
-    `kept_at` and `cleared_at` came with step 73 ([migrations.md](migrations.md)).
-    Each account's own, like `workspace_prefs`: no zip carries
-    it, a restore keeps the live rows, and no mirror or Gamma export
-    carries it;
+    chat, an MCP connection), and in Reviewing each change a person made
+    from their own session, with what drawing it as a suggestion and
+    taking it back need ([ai.md](ai.md#reviewing-changes), [mcp.md](mcp.md)
+    "Undoing a change"): the account it was made by or for (`account`),
+    `source` (`chat`, `mcp` or `person`), the connection (`token_id`, ''
+    for a person's chat and a person's own change), its stamp then
+    (`agent`, `{}` for a person), `at`, `tool`, `kind`, `block_id`,
+    `page_id`, `summary`, the revert record (`revert`), `kept_at` and
+    `undone_at` (both `''` while it is a suggestion that waits for a
+    decision). Of the decided ones, the newest 500 per account, source and
+    connection, a person's newest 100, none older than 30 days
+    (`agent_changes.KEEP_PER_CONNECTION`,
+    `change_tracking.KEEP_PER_PERSON`, `KEEP_DAYS`); a suggestion stays
+    until it is decided. `idx_agent_changes_open` (`page_id, at` of the
+    open rows) serves a page's suggestions and `idx_agent_changes_bucket`
+    (`account, source, token_id, at`) the prune; both are additive.
+    `idx_agent_changes_page` serves no query and goes with the next
+    numbered step on this table. `account`, `source` and `kept_at` came
+    with step 73 ([migrations.md](migrations.md)).
+    This copy's alone: no zip carries it, a restore keeps the live rows and
+    closes the open ones as kept, no mirror or Gamma export carries it,
+    and a page deleted for good takes its rows with it;
+  - `page_reading` — the pages each account set to Reading, locked for
+    it alone ([ai.md](ai.md#reading-a-page)): a row per account and page
+    (`user_id`, `page_id`, `at`; `WITHOUT ROWID`). Additive, from
+    `db.PAGES_SCHEMA` as the file opens (no workspace step). Each account's
+    own, like `workspace_prefs`: no zip carries it, a restore keeps the
+    live rows, and it goes with the member who leaves
+    (`db.delete_workspace_prefs`) and with the page deleted for good, not
+    while the page is in Recently deleted;
   - `page_follows` — who hears of every comment on a page
     ([comments.md](comments.md) "Following a page"): a row per page and
     account, `level` `all` or `replies`, `at`. A person who creates, edits
@@ -965,6 +984,12 @@ track of the ones nothing uses.
   (in `names`, never in `shown`), so a work folder's build that a
   comment was made on outlives the rebuilds after it until the thread is
   resolved ([annotations.md](annotations.md) "The commented version kept").
+  And **the journal of changes holds the files its records name**: every
+  `agent_changes` row's `revert` (`upload_gc._references`), decided or
+  not, since a rejected new picture's or drawing's file is named nowhere
+  else and a Redo puts it back ([ai.md](ai.md#reviewing-changes)). The rows
+  go with their page deleted for good, and with the journal's prune, so
+  those files are collected then.
 - **Unreferenced files are kept for 30 days.** When the last reference to a
   file goes (its block deleted, a page's PDF detached or replaced by a new
   version), the file stays on disk and is served as before. Its name is
@@ -1177,12 +1202,16 @@ tokens, matching password changes through the admin API.
 
 `gamma/routers/admin.py` (`/api/admin/users*`, `/api/admin/workspaces`),
 frontend [SettingsUsers.jsx](../../frontend/src/settings/SettingsUsers.jsx): admins
-manage accounts from Settings → Users; non-admins get the same pane as "You"
-(their single row from session + `/api/quota`, since `/api/admin/*` is
-admin-only). Each account row lists the account's personal workspaces
+manage accounts from Settings → Users: a searchable list (People · Admins ·
+Guests), one editor per account (rename, password, the admin privilege,
+the storage quota, delete), the default quota, who waits to join, sign-in,
+guests and reports. Everyone's own page is Account & sync
+([SettingsAccount.jsx](../../frontend/src/settings/SettingsAccount.jsx)),
+which reads no `/api/admin/*` path: its storage is `/api/workspaces/mine`'s
+`account`, and an admin's head leads to their row in Users. Each account row lists the account's personal workspaces
 (from `/api/admin/workspaces`) with Open / Manage — the workspace dialog in
-admin mode. Shared workspaces are not per account and are managed from
-Settings → Server
+admin mode. Shared workspaces are not per account: an admin sees every
+one in Settings → Workspaces' list and makes them from its New menu
 ([SettingsWorkspacesAdmin.jsx](../../frontend/src/settings/SettingsWorkspacesAdmin.jsx),
 on top of `/api/admin/workspaces` + the workspace API, which admins pass
 without membership — [workspaces.md](workspaces.md)). Backups are not here: every workspace's
@@ -1245,13 +1274,16 @@ Details + UI in [settings.md](settings.md).
 
 ## Server dashboard and log
 
-Settings → Server opens with a **Dashboard** (`GET /api/admin/server-info`,
-`gamma/version.py`, [api.md](api.md)): three tiles — the build (`v<version>`
+Settings → Server opens with an **Overview** (`GET /api/admin/server-info`,
+`gamma/version.py`, [api.md](api.md)): tiles for the build (`v<version>`
 from `GAMMA_VERSION`, stamped by the Docker build and the desktop shell;
-"dev build" for a checkout), uptime, and warnings · errors logged since
-startup (`logbuf.counts()`) — plus an Updates row comparing the build with
+"dev build" for a checkout), uptime, the warnings and errors logged since
+startup (`logbuf.counts()`; the tile opens the Log filtered to them), the
+network, the last database check and the newest snapshot — then
+**Updates**, whose row compares the build with
 the newest GitHub release (cached; "Check now" refetches; `GAMMA_UPDATE_CHECK=off`
-for air-gapped servers). A Docker image built from a push or a branch
+for air-gapped servers, where the row says the check is off and offers no
+Check now). A Docker image built from a push or a branch
 rather than a release is `v<tag>-dev.<n>` (`n` commits after the newest
 `v*` tag) and also compares against its branch (`GAMMA_BRANCH`): commits
 there that this build lacks are an update to `v<tag>-dev.<m>`, the version
@@ -1270,15 +1302,15 @@ The server inside the iPad and Android apps (`app`, set with the check
 off by `backend/gamma_mobile.py`, [ipad.md](ipad.md) "The environment")
 is part of the app on that device, which brings its updates: the row says
 so, with no Check now and no pull instructions, the build tile reads
-"inside the Gamma app" when the server has no commit, and neither `mas`
+"Inside the Gamma app" when the server has no commit, and neither `mas`
 nor `app` raises an update notice.
 Things worth an admin's eye are logged at WARNING — a
 share-link visitor over the write throttle, an address probing unknown
 share links ([api.md](api.md) "Link visitors") — so the tile turns amber
-and the log's "Warnings" filter shows them. An admin who never opens the
+and the log's "Warnings and errors" filter shows them. An admin who never opens the
 pane still hears of a newer release and of logged errors: both are notices
 (`gamma/notices.py`, `GET /api/notices`), the red dot on the account
-button that leads to this pane — [settings.md](settings.md) "Notices".
+button whose links lead to the Latest version row and to the Log at its errors — [settings.md](settings.md) "Notices".
 
 The bucket is set up, and the environment's off-site rounds followed, in
 Settings → Backups, not here (`/api/admin/offsite`,
@@ -1286,7 +1318,7 @@ Settings → Backups, not here (`/api/admin/offsite`,
 status (`offsite.status`) reads no database: the last round is kept in
 memory and in the state file, so a restart still shows it.
 
-**Databases** (`POST /api/jobs/db-check`, `gamma/integrity.py`):
+**Data safety › Check databases** (`POST /api/jobs/db-check`, `gamma/integrity.py`):
 "Check now" runs SQLite's `PRAGMA quick_check` on `users.db` and on every
 workspace's `pages.db` and `data.db` as they are, changing nothing, and
 lists each damaged file with what SQLite found. A server of many big
@@ -1304,8 +1336,11 @@ the server stopped.
 `gamma/logbuf.py`, `GET /api/admin/logs?after=<seq>`: all backend logging goes
 through `logbuf.log` (a `logging` logger — use it, not `print()`), which tees
 to the console and a scrubbed in-memory ring buffer (2000 entries, gone on
-restart) shown admin-only in Settings → Server → "Log", with a level filter
-(All / Warnings / Errors) and a badge per non-info line. Secret-shaped
+restart; the latest 200 warnings and 200 errors are also kept in rings of
+their own and listed before it, so busy info lines never push out what the
+Overview's Log tile counts) shown admin-only in Settings → Server → "Log",
+with a level filter (All / Warnings and errors / Errors) and a badge per
+non-info line. Secret-shaped
 substrings (Bearer/sk- keys, `password=`/`token=` pairs, 40+-char urlsafe runs
 — session/share tokens) are masked at insert time; the one-time seeded admin
 password in `seed.py` stays a raw `print()` on purpose and must never route

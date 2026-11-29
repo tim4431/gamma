@@ -212,7 +212,7 @@ that makes the column appear or go moves a page that fits the viewer
 sideways under the pointer, since there is no horizontal scroll to take
 that up; the vertical anchor holds.
 
-**Pages that run across.** Settings → Reading › PDFs › Page direction
+**Pages that run across.** Settings → Reading & editing › Viewing PDFs › Page direction
 (the account pref `pdfFlow`, `down` by default or `across`) lays the
 pages side by side, left to right, `PAGE_GAP` apart, and the viewer
 scrolls sideways through them, continuously, with no page snapping. App
@@ -467,8 +467,8 @@ teardown drops the pending alignment. Writing
 offsets mid-gesture fights WebKit's native scroll animation
 ([WebKit issue](https://bugs.webkit.org/show_bug.cgi?id=255193)).
 
-`shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading ›
-PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
+`shared/lib/smoothWheel.js` is the opt-in smooth wheel (Settings → Reading &
+editing › Viewing PDFs › Smooth wheel scrolling, the account pref `smoothWheel`, off by
 default; `installSmoothWheel`, installed by the viewer while it is on), and
 the wheel over pages that run across (`installWheelAcross`, installed
 while they do, after the smooth wheel). With nothing to scroll down, a

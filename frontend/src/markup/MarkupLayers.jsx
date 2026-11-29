@@ -135,9 +135,11 @@ export function MarkupLayers({ surface, wrapRef, width, height, marks, active = 
           chrome={chrome} onZoomStroke={onZoomStroke} zoom={chrome && ink.zoom?.page === surface ? ink.zoom : null}
           onZoom={chrome && ink.zoom && !readOnly ? actions.onZoom : undefined} view={!!preview} />
       )}
-      {/* over them all, an agent's changes here: what it asks to put here while its card waits,
-          and what it put here that waits for review or is marked */}
-      {chrome ? <ReviewLayer surface={surface} width={width} height={height} /> : null}
+      {/* over them all, the page's suggestions here, framed from the blocks the surface
+          holds now where they are, and the change the chat shows; the viewer's own without
+          their buttons while a stylus writes here with nothing armed */}
+      {chrome ? <ReviewLayer surface={surface} width={width} height={height} marks={marks}
+        penWrites={!!penToolOn(!!onPenDrag, ink)} /> : null}
     </>
   );
 }

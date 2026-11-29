@@ -16,8 +16,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .. import (agent_asks, agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer,
-                ai_usage, chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
+from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer, ai_usage,
+                chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
 from ..ai_client import (
     Alarm,
     CallRefused,
@@ -71,6 +71,7 @@ from ..ai_settings import (
     MAX_TOOL_REASON,
     ai_runtime,
     billing_of,
+    chat_connection,
     clear_refresh_backoff,
     entry_base_url,
     entry_models,
@@ -198,7 +199,7 @@ class AIChatRequest(BaseModel):
     # focused page — read tools + note editors). "" = plain chat (page_id
     # still names the context page). Every tool call comes back as an
     # {"action": …} NDJSON line alongside the text deltas.
-    # `permissions` is the Settings → AI → Tool usage → Tools map, one state per
+    # `permissions` is the Settings → AI → Tools & permissions → Tools map, one state per
     # permission ({list, read, …, rename, move, block_edit} → "allow" /
     # "ask" / "off", gamma/ai_permissions.py; a key left out allows reading
     # and asks before a change) — everything off degrades to a plain chat.
@@ -208,7 +209,7 @@ class AIChatRequest(BaseModel):
     # scope/permission lines are always appended); tool_rounds overrides the
     # agent round budget and read_char_limit the per-read_page-call document
     # text cap (both 0 = server default). tool_rounds_unlimited (Settings →
-    # AI → Tool usage → Tool limits → Unlimited rounds) lifts the round limit
+    # AI → Tools & permissions › Replies, Tool rounds' Unlimited) lifts the round limit
     # and the per-message change limit (ai_agent.AgentLoop ``unbounded``), for
     # a streamed reply only — Stop is what ends it — and on a shared AI
     # connection only under a daily allowance or for an administrator.
@@ -235,7 +236,7 @@ class AIChatRequest(BaseModel):
     shows_pages: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
     # the same connection, and the chat carries its answer instead of the
-    # document (Settings → AI → Tool usage → "Read long papers with a helper").
+    # document (Settings → AI → Tools & permissions → "Read long papers with a helper").
     delegate_reads: bool = True
     context_char_limit: int = Field(default=60000, ge=100, le=1_000_000)
     multi_context_char_limit: int = Field(default=120000, ge=100, le=1_000_000)
@@ -602,7 +603,7 @@ def ai_models(request: Request):
         "transcribe": any(ai_protocols.of(conf).transcription(conf) for conf in rt["providers"].values()),
         # The connection dictation goes through with the chat model as the
         # hint (ai_settings.transcriber_of), null when none can take it:
-        # the Dictation row of Settings → AI → Models names it.
+        # the Speech to text row of Settings → AI → Models names it.
         "transcriber": _transcriber(rt),
         "default_prompt": _SYSTEM_PROMPT,   # shown in the prompt editor
         "metadata_prompt": METADATA_PROMPT,  # AI metadata-extraction fallback
@@ -1386,7 +1387,7 @@ class WatchedStream(StreamingResponse):
             self.gone.set()
 
 
-# --- Online search services (Settings → AI → Tool usage → Online search) -----
+# --- Online search services (Settings → AI → Tools & permissions → Web) -----
 # Which service searches the general web, and the keys (write-only like the
 # AI keys: GET masks them) — gamma/search_services.py.
 
@@ -1398,31 +1399,40 @@ class SearchEngineRequest(BaseModel):
     engine: str
 
 
+def _search_view(user_id: str, can_edit: bool) -> dict:
+    """The settings view every search-services route answers with: the
+    masked settings and ``now``, the engine a chat on the account's chat
+    model searches the web with ("" for none: the choice is Off, or nothing
+    it names is ready) — what Settings says Automatic uses."""
+    runtime, entry = chat_connection(user_id)
+    return {**search_services.masked(user_id, can_edit), "now": search_services.web_engine(user_id, runtime, entry)}
+
+
 @router.get("/ai/search-services")
 def search_services_get(request: Request):
     user_id = require_user_id(request)
-    return search_services.masked(user_id, can_edit=not request.state.is_guest)
+    return _search_view(user_id, can_edit=not request.state.is_guest)
 
 
 @router.put("/ai/search-services/engine")
 def search_engine_set(payload: SearchEngineRequest, request: Request):
     user_id = require_key_owner(request)
     search_services.set_engine(user_id, payload.engine)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, can_edit=True)
 
 
 @router.put("/ai/search-services/{service}")
 def search_service_save(service: str, payload: SearchServiceRequest, request: Request):
     user_id = require_key_owner(request)
     search_services.save(user_id, service, payload.fields)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, can_edit=True)
 
 
 @router.delete("/ai/search-services/{service}")
 def search_service_remove(service: str, request: Request):
     user_id = require_key_owner(request)
     search_services.remove(user_id, service)
-    return search_services.masked(user_id, can_edit=True)
+    return _search_view(user_id, can_edit=True)
 
 
 # Sync def: the service call runs in the threadpool.
@@ -1452,7 +1462,8 @@ def ai_transcribe(request: Request, file: UploadFile = File(...),
     OpenAI transcriptions API with the user's own key — `model_hint` is the
     chat's current model-registry id, so dictation billing follows the chat's
     provider when that entry speaks the OpenAI protocol. `model` and
-    `language` (ISO-639-1, "" = auto-detect) come from Settings → AI chat."""
+    `language` (ISO-639-1, "" = auto-detect) come from Settings → AI → Models'
+    Speech to text and Spoken language rows."""
     user_id = require_user_id(request)
     proto, conf = transcriber_for(user_id, model_hint)
     # Transcription is billed on the entry's key but reports no tokens: it is
@@ -1747,9 +1758,13 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # What a block or a comment the chat makes says of who made it
             # (agents.stamp): Gamma AI, or a token's connection that drives it.
             "agent": agents.stamp(agents.of_request(request) or agents.gamma(), request.state.user or ""),
-            # Where its changes are journaled for the person's review
-            # (gamma/agent_changes.py): the chat's, and the token that drives it.
+            # Where its changes are journaled (gamma/agent_changes.py): the
+            # chat's, and the token that drives it.
             "journal": {"source": "chat", "token": request.state.token_id if is_token(request) else ""},
+            # The account's review mode, read once for the request: in
+            # Reviewing a tracked tool asks nobody and its change is a
+            # suggestion (ai_agent.ApprovalGate, ai_tools.run_agent_tool).
+            "reviewing": agent_changes.reviewing(user_id),
             # The skills a message may run and load_skill may load
             # (gamma/skills.py): the account's own only in its own session,
             # the built-ins alone for a guest, a share link or an integration
@@ -1838,9 +1853,9 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     catalog = scope.get("skills") or []
     if payload.skill and not skills.find(catalog, payload.skill["id"]):
         raise skills.SkillGone(payload.skill)
-    # A change the person undid since, wherever they undid it, replays as
-    # undone (its journal row, not the mark the chat saved).
-    agent_changes.mark_history(ws, scope.get("actor") or "", payload.history)
+    # A change undone since, by whoever and wherever, replays as undone
+    # (its journal row, not the mark the chat saved).
+    agent_changes.mark_history(ws, payload.history)
     crops = []
     quote_budget = quote_budget or passage_budget(payload)
     quoted = {"budget": quote_budget}
@@ -1910,13 +1925,8 @@ def ai_approval_answer(approval_id: str, payload: AIApprovalAnswer, request: Req
     the conversation, from now on, or not at all. Authenticated like the
     chat itself; only the account whose chat asked can answer. 404 when no
     approval of theirs waits under that id: answered already, timed out,
-    or its chat was stopped. An assistant's question over MCP drawn in
-    Gamma (gamma/agent_asks.py) is answered here too, by a signed-in
-    session only: to an integration token, the connection's own among
-    them, it is no approval of theirs."""
+    or its chat was stopped."""
     require_ws(request)
-    if is_token(request) and agent_asks.holds(approval_id):
-        raise HTTPException(404, "This approval is no longer waiting")
     if not ai_permissions.answer(approval_id, request.state.user_id or "", payload.decision, payload.note):
         raise HTTPException(404, "This approval is no longer waiting")
     return {"ok": True}

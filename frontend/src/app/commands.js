@@ -29,7 +29,7 @@ export const GROUPS = Object.freeze([GROUP_NAVIGATION, GROUP_PAGE, GROUP_VIEW, G
 // Keys the outliner and its popups own outright — no command, no rebinding —
 // listed so the pane and the cheat sheet can show the whole picture. Each
 // is [chords, what it does, id] (the id names its icon in
-// app/commandIcons.jsx); `enterNewBlock` (Settings → Keyboard) swaps the
+// app/commandIcons.jsx); `enterNewBlock` (Settings → Reading & editing › Notes) swaps the
 // two Enter rows, so the caller picks with `fixedKeys(enterNewBlock)`.
 export function fixedKeys(enterNewBlock) {
   return [
@@ -40,14 +40,15 @@ export function fixedKeys(enterNewBlock) {
     [["ArrowLeft", "ArrowRight"], t("At the text's edge: collapse / expand the children"), "fold"],
     [["/"], t("Command menu in a note"), "slash"],
     [["Escape"], t("Close popups, clear selections, cancel modes"), "escape"],
-    // With whole blocks selected (editor/useBlockSelection.js: a drag across
-    // notes, a box from the blank beside them, Shift+click, Esc in a note).
+    // With whole blocks selected (editor/useBlockSelection.js: a box from the
+    // blank beside them, Shift+click, Esc in a note or over its selected text).
     [["ArrowUp", "ArrowDown", "Shift-ArrowUp", "Shift-ArrowDown"], t("Selected blocks: select the one above / below · with Shift, grow or shrink the selection"), "selectStep"],
     [["Mod-Shift-ArrowUp", "Mod-Shift-ArrowDown"], t("Selected blocks: move them up / down"), "selectMove"],
     [["Enter"], t("Selected blocks: edit the last one picked"), "selectEdit"],
     [["Backspace", "Delete"], t("Selected blocks: delete them"), "selectDelete"],
     [["Tab", "Shift-Tab"], t("Selected blocks: indent / outdent them"), "selectIndent"],
-    [["Mod-c", "Mod-x", "Mod-d"], t("Selected blocks: copy / cut as Markdown, duplicate"), "selectCopy"],
+    [["Mod-c", "Mod-x", "Mod-d"], t("Selected blocks: copy / cut (Markdown in other apps, the blocks as they are in Gamma), duplicate"), "selectCopy"],
+    [["Mod-v"], t("Selected blocks: paste after them"), "selectPaste"],
     [["Mod-a"], t("Select every block (in a note, once all its text is selected)"), "selectAll"],
     [["Mod-/"], t("Selected blocks: open their menu"), "selectMenu"],
   ];

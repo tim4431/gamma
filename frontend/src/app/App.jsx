@@ -7,6 +7,7 @@ import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf,
 import { gatherPanes, landTab, moveInStrip, normalizeTabs, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
+import { preloadCodeHighlight } from "../editor/codeHighlight";
 import { highlightSpot, rangeSpot } from "../pdf/pdfSelectionSpot";
 import { penSelecting } from "../pdf/penSelect.js";
 import { pageInMiddle, pageLanded } from "../pdf/pageLayout.js";
@@ -32,16 +33,15 @@ import { HighlighterMenu, HighlighterRows, HighlighterStrip } from "../pdf/Highl
 import { useTextHighlighter } from "../pdf/useTextHighlighter.js";
 import { clampZoom } from "../shared/model/zoom.js";
 import { fmtDate, getLocale, resolveLocale, t, T, tn } from "../shared/i18n/i18n.js";
-import { REOPEN_SETTINGS_KEY, resolveSettingsPane } from "../settings/settingsNavigation.js";
+import { REOPEN_SETTINGS_KEY, resolveSettingsPane, settingsItem } from "../settings/settingsNavigation.js";
 import { useTasks } from "../tasks/useTasks";
 import { useAppJobs } from "../tasks/useAppJobs";
-import { TaskBadge, TasksButton, TasksPanel } from "../tasks/TasksTray";
+import { TaskBadge, TasksButton } from "../tasks/TasksTray";
 import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } from "../tasks/taskKinds.js";
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
-import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
-import { ITEM_TYPES, itemTypeFields, itemTypeOf } from "../shared/lib/itemTypes.js";
+import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -54,8 +54,9 @@ import {
 } from "../shared/ui/Widgets";
 import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
-import { PageReviewStrip } from "../editor/PageReviewStrip";
-import { noteReview, ReviewMarkLife } from "../chat/noteReview.js";
+import { ReviewMode } from "../editor/ReviewMode";
+import { noteReview } from "../chat/noteReview.js";
+import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
 import { BacklinksPanel } from "../editor/BacklinksPanel";
@@ -65,6 +66,7 @@ import { dropGapAtPoint, findObject } from "../editor/MdObject";
 import { cutObject, moveObjectInTree } from "../editor/mdObjects";
 import { scanMathSpans } from "../editor/mdScan";
 import { sourceRangeOfSelection } from "../editor/clickToSource";
+import { noteTextParts } from "../editor/noteText";
 import { FileChipContext, forgetDocPages, rememberDocPage, setUploadReporter, uploadFilesAsLines } from "../transfers/FileChip";
 import { attachFile, dropFilter, hiddenName, itemPath, promoteChip, routeFile, uploadName, uploadOneFile } from "../transfers/documentUploads.js";
 import { uploadedPage } from "../transfers/uploadBatch.js";
@@ -74,11 +76,13 @@ import { CardLabels, KindToggle, ListFindBox, ListSearchElsewhere, PageCard, Sel
 import { createChatSession } from "../chat/chatSession";
 import { useAiModels } from "../ai/useAiModels.js";
 import { connectionsInUse, modelName, probeModel, removalNotice } from "../ai/aiModels.js";
+import { useModelInfo } from "../ai/modelInfo.js";
+import { sentEffort } from "../chat/modelPrefs.js";
 import { addPictures, isPdfPicture, pictureUrl, regionBox, regionPicture, round4 } from "../chat/chatPictures.js";
 import { MAX_CHAT_PASSAGES, MAX_INK_SELECTIONS, MAX_INK_SELECTION_BYTES } from "../chat/passageBudget.js";
 // Agent tools whose applied action changes the open page's block tree
 // (handleAgentEvent reloads it and lights the block up).
-import { BLOCK_TOOLS } from "../chat/agentSteps.js";
+import { BLOCK_TOOLS } from "../chat/agentActions.js";
 import { agentShows, landing } from "../chat/agentShows.js";
 import SearchPanel from "../search/SearchPanel";
 import LibraryEmpty from "../library/LibraryEmpty";
@@ -96,7 +100,6 @@ import { importSource } from "../transfers/transferFormats.js";
 import { useCitations } from "../citations/useCitations.js";
 import { CitationMenuRows } from "../citations/CitationMenuRows";
 import { CitationShareSection } from "../citations/CitationShareSection";
-import { ReferenceLine } from "../citations/ReferenceLine";
 import { preloadCitations } from "../citations/render.js";
 import { copyTargets } from "../transfers/workspaceCopy.js";
 import { collectEntryFiles } from "../shared/lib/dropEntries.js";
@@ -128,6 +131,7 @@ import {
   isFolded,
   toggleFold,
   revealBlock,
+  revealUnder,
   sameShape,
   isFoldedAway,
   updateBlockTree,
@@ -166,9 +170,10 @@ import {
   outdentBlocks,
   moveSiblings,
   insertBlocks,
-  freshCopy,
+  blocksFromNodes,
 } from "../shared/model/blockModel";
-import { subtreeMarkdown } from "../editor/blockSelection.js";
+import { SAME_PLACE, copyFor } from "../shared/model/blockCopy.js";
+import { BLOCKS_TYPE, encodeBlocks, pastedBlocks, pastedMessage, placeOf, readBlocks } from "../editor/blockClipboard.js";
 import { useBlockSelection } from "../editor/useBlockSelection.js";
 import { sourceCopied } from "../editor/sourceCopy.js";
 import { chordLabel, composing, dispatch as dispatchHotkey, effectiveKeys, isTextField } from "../shared/lib/hotkeys.js";
@@ -180,22 +185,21 @@ import { loadSession, saveSession, clearSession, setSessionScope } from "./sessi
 import { ROLE_LABEL, actingRole, workspaceMeta } from "../settings/workspaceRoles.js";
 import { LoginPage, SessionConflictPage, ShareBlockedPage, WorkspaceUnavailablePage, cloudOutcomeInUrl } from "../auth/LoginPage";
 import { guestExpiryLabel } from "../auth/guestExpiry";
-import { McpAuthorization } from "../auth/McpConsent";
-import { STANDBY_ERROR, StandbyPage } from "../auth/StandbyPage";
 import { TRANSLATE_LANGS, preloadPrefs, readPref, useAppPrefs, useProfileSync } from "./prefs";
 import { TOPBAR, TOPBAR_ITEMS } from "./topbarItems.js";
+import { pageHeaderLayout, pageHeaderPlaces } from "./pageHeaderItems.js";
+import { BarMore } from "./BarMore.jsx";
+import { barItemRows } from "./barItemMenu.jsx";
 import { TOPBAR_ICONS } from "./topbarIcons.js";
-import { BAR_PLACES } from "../shared/model/barLayout.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
-import { adoptAccountLook, takeBootRead } from "./boot.js";
+import { STANDBY_ERROR, adoptAccountLook, takeBootRead } from "./boot.js";
 import { applyTheme } from "./theme.js";
 import { useNotices } from "./useNotices";
 import { useReminders } from "./useReminders";
 import { ReminderAlerts } from "./ReminderAlerts";
-import { dotTone, noticeAction, noticeText } from "./notices";
+import { dotTone, noticeAction, noticeTarget, noticeText } from "./notices";
 import { useBlockHistory } from "../editor/blockHistory.js";
 import { useMarks } from "../markup/MarkupLayers";
-import { MarkupToolbar } from "../markup/MarkupToolbar";
 import { PageToolsContext } from "../markup/PageTools";
 import { makeStableActions, useStableActions } from "../shared/lib/stableActions.js";
 import { keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
@@ -266,7 +270,7 @@ import { askShell, useVault } from "../vault/useVault.js";
 import { usePageComputer } from "../vault/usePageComputer.js";
 import { addsToLibrary, baseName, carriesToServer, isOpenedFile, libraryWorkspaces, notesLocked as vaultNotesLocked, openedHere, openedNote, opensAsPdf, revealLabel, showsOnDisk, vaultConflictsPath } from "../vault/vaultState.js";
 import { StateTag } from "../shared/ui/StateTag";
-import { chatAgents, commentAgents } from "../chat/agents.js";
+import { chatAgents, commentAgents, setViewer } from "../chat/agents.js";
 import { useLocalAgents } from "../chat/useLocalAgents.js";
 import { showInChat } from "../chat/computer/chatSide.js";
 import { hopTarget, lockedRow, touchesLocked } from "../vault/notesLock.js";
@@ -301,13 +305,9 @@ import {
   deleteConfirm,
   topPageOf,
   pageAncestors,
-  friendlyApiError,
   pageKindLabel,
   defaultPageTitle,
-  metadataToDraft,
-  citationKeyOf,
   familyName,
-  authorsFromRow,
   NO_LABEL,
   NO_LABEL_TITLE,
   PATH_SEP,
@@ -348,6 +348,7 @@ import { useInbox } from "../inbox/useInbox";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
+import { preloadSvgSanitizer } from "../shared/ui/DiagramFigure";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
 import { LinkCardContext, useLinkCardValue } from "../shared/ui/LinkCard.jsx";
 import ListMotion from "../shared/ui/ListMotion";
@@ -356,6 +357,11 @@ import ListMotion from "../shared/ui/ListMotion";
 // (docs/dev/frontend-refactor.md, "Lazy boundaries"). `preload()` fetches
 // one ahead: on hover or focus of what opens it, at startup for the chat
 // dock a desktop shows from the start, when idle for the Ctrl+P palette.
+// The pages that replace the app, an MCP client's or a device's sign-in
+// consent (?gamma_oauth=, ?gamma_device=) and the server's standby page,
+// load behind the splash already showing.
+const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => m.McpAuthorization);
+const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
@@ -380,6 +386,13 @@ const CommentsPanel = lazySurface(() => import("../comments/CommentsPanel"));
 // The Inbox's panel (docs/dev/comments.md "In the app"), fetched when the
 // pointer or the focus reaches the bell.
 const InboxPanel = lazySurface(() => import("../inbox/InboxPanel"));
+// The background tasks panel (tasks/TasksPanel.jsx; its button and badge
+// are TasksTray.jsx's), fetched when the pointer or focus reaches its
+// button or its row in the account menu.
+const TasksPanel = lazySurface(() => import("../tasks/TasksPanel"), (m) => m.TasksPanel);
+// The page header's Paper metadata popover (citations/MetadataPopover.jsx),
+// fetched when the pointer or focus reaches its button or its ⋯ row.
+const MetadataPopover = lazySurface(() => import("../citations/MetadataPopover"), (m) => m.MetadataPopover);
 // A synced vault's notes file edited whole (Edit the file, vault/VaultChip.jsx),
 // and Add to library…, an opened file's (vault/useVault.js), while open.
 const FileSourceDialog = lazySurface(() => import("../vault/FileSourceDialog"));
@@ -391,6 +404,11 @@ const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
 const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
+// The markup tool strip (markup/MarkupToolbar.jsx), shown once handwriting
+// is opened: fetched when the pointer or focus reaches the pen button or its
+// row, and once the library is idle, since a Pencil, a key or a tour can open
+// it with no button.
+const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) => m.MarkupToolbar);
 // What a header menu opens, fetched when the pointer or focus reaches its
 // button so nothing waits on the network after the click: the account menu
 // (Settings, Tours, Report a problem and, on a phone, the View rows) and the
@@ -610,9 +628,15 @@ function captureViewerSnapshot(root) {
   try { return out.toDataURL("image/jpeg", SNAP_QUALITY); } catch { return null; }
 }
 
-// The agents' changes waiting for review reach the server through the API
-// (chat/noteReview.js stays free of the browser, for its tests).
+// The agents' suggestions and the account's Editing / Reviewing mode, and
+// the pages it set to Reading, reach the server through the API
+// (chat/noteReview.js and editor/pageReading.js stay free of the browser,
+// for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
+pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
+// The account's Editing / Reviewing switched in another tab or on another
+// device (the account's nudge, collaboration/usePageCollab.js): read again.
+window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
 
 // Horizontal card strip. No arrow chrome: the wheel pans it sideways.
 function CardCarousel({ label, children, className, guide }) {
@@ -633,7 +657,8 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   const requestId = params.get("gamma_oauth");
   const userCode = params.get("gamma_device");
-  return requestId || userCode ? <McpAuthorization requestId={requestId} userCode={userCode} /> : <PageHostGate />;
+  if (!requestId && !userCode) return <PageHostGate />;
+  return <LazyBoundary fallback={<Splash />}><McpAuthorization requestId={requestId} userCode={userCode} /></LazyBoundary>;
 }
 
 // A page host (the share host's hostname per account, server-config's
@@ -673,7 +698,7 @@ function PageHostGate() {
   }, [boot]);
   // The splash stays until the server's config is read.
   if (!boot) return <Splash />;
-  if (boot.standby) return <StandbyPage guide={boot.standby} />;
+  if (boot.standby) return <LazyBoundary fallback={<Splash />}><StandbyPage guide={boot.standby} /></LazyBoundary>;
   return <LibraryApp publicPage={boot.publicPage || null} initialServerConfig={boot.serverConfig || null} />;
 }
 
@@ -701,11 +726,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const initialTick = params.get("tick") || "";
   // shareMode: this tab shows a page through a ?share= link (or a page
   // host's pretty address) — no account of its own, no library, no chat, no
-  // prefs sync. readOnly: the block tree can't be edited; every share view
-  // starts read-only and stays so unless the link resolves with edit rights
-  // (Share → "They can: Edit notes").
+  // prefs sync. viewOnly: this tab may change nothing of the workspace (a
+  // viewer's role, a workspace being deleted); every share view starts so
+  // and stays so unless the link resolves with edit rights (Share → "They
+  // can: Edit notes"). The open page's `readOnly` (below) is that or the
+  // page set to Reading.
   const shareMode = Boolean(initialShare) || Boolean(publicPage);
-  const [readOnly, setReadOnly] = useState(shareMode);
+  const [viewOnly, setViewOnly] = useState(shareMode);
   const [shareInfo, setShareInfo] = useState(null); // resolved share: {owner, role, canEdit, audience, viewer, deleting}
   // A folder share ({id, name}): the share view is then the home library
   // confined to that folder until a page opens; the topbar's home button
@@ -849,7 +876,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setSessionScope(user, id);
     setWorkspace(w);
     setWorkspaces(list);
-    setReadOnly(actingRole(w) === "viewer");
+    setViewOnly(actingRole(w) === "viewer");
     if (w.deleting) sayDeleting();
     try { localStorage.setItem(`gamma-last-ws:${user}`, id); } catch {}
     // Keep the id in the URL so a reload or a copied link lands here again.
@@ -902,6 +929,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         fetchHomeBlocks({ still: true });
         if (data.user !== authUser?.user) preloadPrefs(data.user, { guest: data.is_guest });
         refreshAiModels(data.user);
+        setViewer(data.user);
         setAuthUser({ user: data.user, is_guest: data.is_guest, is_admin: data.is_admin, build: data.build,
           guest_expires_at: data.guest_expires_at || "" });
       } else {
@@ -1086,6 +1114,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return link?.kind === "citation" || link?.kind === "line" ? link : null;
   });
   const [focusedBlockId, setFocusedBlockId] = useState("");
+  // The open page set to Reading by this account (editor/pageReading.js:
+  // known in the batch that loads the page, so it flips with the page), and
+  // so read-only as a viewer's is. `review`: how its suggestions show
+  // (editor/BlockTree.jsx, markup/ReviewLayer.jsx): decided, drawn alone on
+  // a Reading page, none for a viewer or through a share link, which has no
+  // journal to read. `readingPages`: every page set so, which the
+  // library's rename and the Move to page picker leave alone.
+  const readingPages = useReadingPages();
+  const readingHere = useReading(focusedBlockId) && !shareMode;
+  const readOnly = viewOnly || readingHere;
+  const review = viewOnly || shareMode ? null : readingHere ? "draw" : "decide";
   const [focusedBlock, setFocusedBlock] = useState(null);
   // The open page's document (documents/pageDocument.js): THE switch for
   // layout and page-level affordances. `docId`: the hash of the PDF it owns
@@ -1547,7 +1586,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const clone = (list) => (list || []).map((b) => {
       const id = makeId();
       ids.set(b.id, id);
-      // a block an agent made is the copier's in the copy (blockModel.js freshCopy)
+      // a block an agent made is the copier's in the copy (shared/model/blockCopy.js)
       const { zotero_readonly: _readonly, zotero_author: _author, agent: _agent, ...properties } = b.properties || {};
       return { ...b, id, properties, children: clone(b.children) };
     });
@@ -2355,7 +2394,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // question below, on a channel of its own) stays over a spinner, and a
   // newer final message shows over it for its second, then goes.
   const [status, setStatusRaw] = useState(t("Ready."));
-  // System log (Settings → Diagnostics): status messages, PDF load activity,
+  // This browser's log (Settings → Help & diagnostics): status messages, PDF load activity,
   // and uncaught errors from this session. In-memory only.
   const [sysLog, setSysLog] = useState([]); // [{t, msg, tone}], capped
   const logSys = useCallback((msg, tone = "") => {
@@ -2374,7 +2413,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       window.removeEventListener("gamma-api-log", onApi);
     };
   }, [logSys]);
-  // Debug log level (Settings → Diagnostics): when on, position-tracking and
+  // Debug log level (Settings → Help & diagnostics): when on, position-tracking and
   // sync events go to the system log (and the console), so a lost reading
   // position can be traced from any device — the log pane has a Copy button.
   const [debugLog, setDebugLog] = usePersistedFlag("gamma-debug-log", false);
@@ -2431,7 +2470,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const rank = (e) => (e.error ? 3 : e.final || e.question ? 2 : 1);
     return Object.values(pillChannels).sort((a, b) => rank(b) - rank(a) || b.seq - a.seq)[0] || null;
   }, [pillChannels]);
-  // Status messages: logged (Settings → Diagnostics), mirrored into the
+  // Status messages: logged (Settings → Help & diagnostics), mirrored into the
   // optional debug status bar, and posted to the pill. Messages ending in
   // "…"/"..." are in-progress; anything else is final. An `action`
   // ({label, run}) puts its button on the pill, which stays to be pressed.
@@ -2449,7 +2488,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A workspace being deleted takes no more changes: a refused change, or
   // the session's listing, turns the tab read-only and says why
   // (app/useWorkspaceDeleting.js).
-  const sayDeleting = useWorkspaceDeleting({ shareMode, setStatus, setWorkspace, setWorkspaces, setReadOnly, setShareInfo });
+  const sayDeleting = useWorkspaceDeleting({ shareMode, setStatus, setWorkspace, setWorkspaces, setReadOnly: setViewOnly, setShareInfo });
   const [loading, setLoading] = useState(false);
   // Window layout: ordered window ids per dock slot. Sizes are handled by
   // react-resizable-panels (persisted via autoSaveId), so this only stores
@@ -3439,12 +3478,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     translateLang, setTranslateLang,
     translateEffort, setTranslateEffort, translateParallel, setTranslateParallel,
     translateSpeed, setTranslateSpeed, translateKeep, setTranslateKeep,
-    searchDetailsHome, setSearchDetailsHome, searchDetailsPaper, setSearchDetailsPaper,
+    searchDetailsPaper, setSearchDetailsPaper,
     enterNewBlock, setEnterNewBlock, backlinksVisible, setBacklinksVisible,
     keybindings, setKeybindings,
     statusBarVisible, setStatusBarVisible, suggestTours, setSuggestTours, tourProgress, setTourProgress,
     inboxSystemNotifications, setInboxSystemNotifications, commentSendTo, setCommentSendTo,
-    topbar, setTopbar, viewerTools, setViewerTools, pageExportButton, setPageExportButton, highlighterColor, highlightPresets, setHighlightPresets,
+    topbar, setTopbar, viewerTools, setViewerTools, pageHeader, setPageHeader, pageExportButton, highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
     dictationModel, setDictationModel, dictationLang, setDictationLang,
     chatSystem, setChatSystem, agentSystem, setAgentSystem,
@@ -3455,7 +3494,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     agentReadChars, setAgentReadChars, agentPerms, setAgentPerms,
     agentEnabled, setAgentEnabled,
     chatImgAutoClear, setChatImgAutoClear, chatPictures, setChatPictures,
-    fetchInBackground, setFetchInBackground, delegateReads, setDelegateReads, aiMarkMinutes, setAiMarkMinutes,
+    fetchInBackground, setFetchInBackground, delegateReads, setDelegateReads,
   } = appPrefs;
   const viewerWrapRef = useRef(null);
   const pdfRetryRef = useRef(null); // set by PdfViewer: re-runs a failed load (pill's Retry button)
@@ -3472,7 +3511,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const chatModel = modelFor("chat");
   const [agentPromptDraft, setAgentPromptDraft] = useState("");
   const [promptDraft, setPromptDraft] = useState("");
-  // AI providers (Settings → AI providers): a user-managed list of API keys,
+  // AI connections (Settings → AI → Models › Connections): a user-managed list of API keys,
   // OpenAI-platform style. Keys are stored server-side per user; the server
   // only ever returns a masked hint, so key fields here start empty and an
   // empty key on edit means "keep the stored one".
@@ -3486,19 +3525,27 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Login connection check (POST /ai/health, Settings → AI → Models): each
   // checked connection's answer by its id. The first failure renders the
   // chat panel's warning strip (the chat error card's headline for the
-  // failure's kind) until fixed or dismissed (`dismissed`), and each its
-  // connection's red dot in Settings.
+  // failure's kind) until fixed or dismissed (`dismissed`), and the status
+  // on its connection's card in Settings → AI → Models (a shared one's
+  // under Shared with everyone for an admin). A passing Test clears it.
   const [aiHealth, setAiHealth] = useState({});
+  const clearAiHealth = (id) => setAiHealth(({ [id]: _passed, ...rest }) => rest);
   const aiHealthStrip = Object.values(aiHealth).find((r) => !r.ok && !r.dismissed) || null;
   // The connect dialog (settings/SettingsAi.jsx useProviderEditor, the path
-  // Settings → Server's shared entries take too). A saved change refreshes
+  // Settings → AI → Models › Shared with everyone takes too). A saved change refreshes
   // the model switchers and, while the chat shows the login check's warning
   // strip, re-runs the check (the edit may have fixed or removed its
-  // credential); a connection the dialog made is tested at once.
+  // credential), and reads each subscription's plan again (the edit may
+  // have signed it in again: the card's plan line is its only reading
+  // until Usage's Refresh); a connection the dialog made is tested at once.
   const aiEditor = useProviderEditor({
     info: aiKeysInfo, setInfo: setAiKeysInfo,
     base: `${API}/ai/providers`, signIn: `${API}/ai/oauth`,
-    onSaved: () => { refreshAiModels(); if (Object.values(aiHealth).some((r) => !r.ok)) checkAiHealth(); },
+    onSaved: (list) => {
+      refreshAiModels();
+      if (Object.values(aiHealth).some((r) => !r.ok)) checkAiHealth();
+      (list?.providers || []).filter((provider) => provider.quota && !provider.shared).forEach((provider) => queryAiProviderUsage(provider));
+    },
     onConnected: (entry, form) => finishNewConnection(entry, !!form.fromChat),
   });
 
@@ -3514,7 +3561,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   });
   // Settings on one pane, closing the popover that led there (the account
   // menu, a notice, the sync pill, the Share popover's cloud row, the chat).
+  // Opened without naming one (the account menu's Settings… with no notice,
+  // Ctrl+,): the `home` entry point, Account & sync, where a phone shows the
+  // category index first (settingsNavigation.js).
   const openSettingsPane = (pane) => { setOpenPopover(null); setSettingsOpen(pane); };
+  const openSettingsHome = () => { setOpenPopover(null); setSettingsOpen((cur) => cur || "home"); };
   // The first settings sync with Gamma Cloud found two different copies:
   // Settings → Account & sync asks which to keep, opened once per page load.
   const askedCloudChoice = useRef(false);
@@ -3539,7 +3590,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the dot on the account button and on the Settings panes that resolve it;
   // "Settings…" lands on the strongest one.
   const notices = useNotices(!!authUser?.user && !authUser.is_guest && !shareMode);
-  // "Report a problem" (account menu, Settings → Diagnostics): support/ReportProblem.jsx.
+  // "Report a problem" (account menu, Settings → Help & diagnostics): support/ReportProblem.jsx.
   const [reportOpen, setReportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   // The import review dialog: {source, file, strip, folder} for a file just
@@ -3612,7 +3663,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // Opened by the chat on a service or an entry (openAiKeysEditor).
       openAiForm(pendingAiFormRef.current, info);
       pendingAiFormRef.current = null;
-      // The server's shared entries may have changed (Settings → Server).
+      // The server's shared entries may have changed (Settings → AI → Models › Shared with everyone).
       refreshAiModels();
       // Usage is account status, not an edit action: fetch it as soon as the
       // pane opens, for the connections that can say what is left of their
@@ -3643,13 +3694,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     }
     setAiKeyTests((t) => ({ ...t, [p.id]: result }));
     // A passing test clears this connection's login-check result.
-    if (result.ok) setAiHealth(({ [p.id]: _passed, ...rest }) => rest);
+    if (result.ok) clearAiHealth(p.id);
     if (result.tools) {
       refreshAiModels();
-      // Not loadAiKeys, which would clear the other rows' results.
-      if (aiKeysInfo) apiJson(`${API}/ai/settings`).then(setAiKeysInfo).catch(() => {});
+      if (aiKeysInfo) reloadAiKeys();
     }
     return result;
+  }
+  // The masked list read again in place — not loadAiKeys, which would clear
+  // the rows' Test and plan results: after a tool check, and after a change
+  // under Models › Shared with everyone, whose entries an admin's list holds
+  // too (the first one ends the pane's first run).
+  function reloadAiKeys() {
+    apiJson(`${API}/ai/settings`).then(setAiKeysInfo).catch(() => {});
   }
   async function queryAiProviderUsage(p) {
     setAiKeyUsage((u) => ({ ...u, [p.id]: { busy: true } }));
@@ -3662,9 +3719,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setAiKeyUsage((u) => ({ ...u, [p.id]: result }));
   }
   // Connection check of the connections the tasks use (Settings → AI →
-  // Models › "Check at login", aiModels.js connectionsInUse), one
+  // Models › Connections › "Check connections when Gamma opens", aiModels.js connectionsInUse), one
   // /ai/health each: a broken credential surfaces as the chat panel's
-  // warning strip and the connection's red dot at login instead of as a
+  // warning strip and the status on its card at login instead of as a
   // failed chat later. The default "ping" mode spends no tokens; network
   // failures reaching our own server stay silent — every other request
   // would be failing too.
@@ -3703,19 +3760,24 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // chat's setup card) also opens the connect dialog set to that service;
   // `entry` (a chat error card's "Update key" / "Edit connection", the login
   // check's Fix…) opens that entry's form. A shared entry is the admin's to
-  // edit (Settings → Server), so it gets the pane alone. The form opens at
-  // once when the pane has the key list, else when loadAiKeys lands.
+  // edit (Models › Shared with everyone), so it gets the pane alone: an
+  // admin lands on that section, where its card shows the failure and its
+  // fix, a member on the pane, where it is a read-only card. The form opens
+  // at once when the pane has the key list, else when loadAiKeys lands.
   const pendingAiFormRef = useRef(null); // {service} | {entry} | null
   function openAiKeysEditor({ service = "", entry = "" } = {}) {
     const target = service ? { service } : entry ? { entry } : null;
     if (isAiPane(settingsOpen) && aiKeysInfo) openAiForm(target, aiKeysInfo);
     else pendingAiFormRef.current = target;
-    openSettingsPane("ai");
+    const shared = !!entry && !!authUser?.is_admin && (aiInfo?.models || []).some((m) => m.provider === entry && m.shared);
+    openSettingsPane(shared ? "shared-ai" : "ai");
   }
   function openAiForm(target, info) {
     if (target?.service) aiEditor.startAdd(target.service, { list: info, fromChat: true });
     const own = target?.entry && info.providers?.find((p) => p.id === target.entry && !p.shared);
-    if (own) aiEditor.startEdit(own);
+    // A failure's fix (the chat's error card, the login check's strip): the
+    // form opens on the key or the sign-in it is about.
+    if (own) aiEditor.startEdit(own, { open: "credential" });
   }
 
   // A connection the dialog just made: test it right away, and when the
@@ -3747,7 +3809,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     });
   }
 
-  // User management moved into Settings → Users (settings/SettingsDialog.jsx UsersSettings,
+  // User management moved into Settings → Users (settings/SettingsUsers.jsx UsersSettings,
   // admins only) — App just opens that pane and lends it the shared pieces
   // (confirm dialog, status pill, session re-key after a self-rename).
   // PDF passages the next chat question focuses on, as {text, page, box}
@@ -3842,29 +3904,34 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     showChat();
     setChatAsk({ id: Date.now(), text: t("Transcribe the selected handwriting.") });
   }
-  // A Ctrl-selection inside one block's rendered view → its source range;
-  // one that can't be pinned down (it spans blocks, or an end isn't the
-  // note's own text) attaches the block it started in instead.
-  function addNoteSelection(range, rendered) {
-    const rowId = rendered.closest("[data-block-id]")?.getAttribute("data-block-id");
-    const block = rowId && findBlock(blocksRef.current, rowId);
-    if (!block) return;
-    const src = block.content || "";
-    const inOne = rendered.contains(range.startContainer) && rendered.contains(range.endContainer);
-    const at = inOne && sourceRangeOfSelection(rendered, src, range, scanMathSpans(src));
-    const text = at ? src.slice(at.from, at.to) : "";
-    if (!text.trim()) {
-      addBlockToChat(block);
-      return;
+  // Rendered note text selected with Ctrl held, in one note or across
+  // several (editor/noteText.js noteTextParts) → a chip per note, with the
+  // source range its part covers. A selection in one note that can't be
+  // pinned down (an end isn't the note's own text) attaches its block
+  // instead. The chips go together or, past the most a message takes, not
+  // at all.
+  function addNoteSelection(parts) {
+    const chips = [];
+    for (const part of parts) {
+      const block = findBlock(blocksRef.current, part.id);
+      if (!block) continue;
+      const src = block.content || "";
+      const at = sourceRangeOfSelection(part.rendered, src, part.range, scanMathSpans(src), part);
+      const text = at ? src.slice(at.from, at.to) : "";
+      if (text.trim()) chips.push({ kind: "note", id: block.id, from: at.from, to: at.to, text });
+      else if (parts.length === 1) addBlockToChat(block);
     }
-    const note = { kind: "note", id: block.id, from: at.from, to: at.to, text };
-    const same = (n) => n.kind === "note" && n.id === note.id && n.from === note.from && n.to === note.to;
+    const same = (a) => (n) => n.kind === "note" && n.id === a.id && n.from === a.from && n.to === a.to;
+    const added = (list) => chips.filter((c) => !list.some(same(c)));
     const notes = (list) => list.filter((n) => n.kind === "note").length;
-    if (!chatNotesRef.current.some(same) && notes(chatNotesRef.current) >= MAX_CHAT_PASSAGES) {
+    if (notes(chatNotesRef.current) + added(chatNotesRef.current).length > MAX_CHAT_PASSAGES) {
       setStatus(t("A chat message takes at most {n} note selections — remove one to add another.", { n: MAX_CHAT_PASSAGES }));
       return;
     }
-    setChatNotes((prev) => (prev.some(same) || notes(prev) >= MAX_CHAT_PASSAGES ? prev : [...prev, note]));
+    setChatNotes((prev) => {
+      const add = added(prev);
+      return add.length && notes(prev) + add.length <= MAX_CHAT_PASSAGES ? [...prev, ...add] : prev;
+    });
   }
   useEffect(() => { setChatNotes([]); }, [focusedBlockId]);
   // The open editor's selection, for the chat's Cursor chip, which becomes
@@ -3977,125 +4044,37 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Pages whose slide citation this session already asked for (one try per
   // page — a failing AI call must not loop on every state change).
   const attemptedCiteRef = useRef(new Set());
-  const [metaPopPos, setMetaPopPos] = useState({ top: 0, right: 0 }); // fixed-position anchor for the metadata popover
   const [copiedKey, flashCopied, resetCopied] = useCopied(); // "bibtex" | "ppt" | "source"
-  // Editable copy of the metadata fields shown in the popover. Kept as flat
-  // strings (authors comma-joined); rebuilt whenever the popover opens or a
-  // fetch lands, so a refresh replaces any half-typed edits with the result.
-  const [metaDraft, setMetaDraft] = useState(null);
-  // The citation key pinned on the page (properties.cite_key), edited beside
-  // the record but stored apart from it: a pin outranks the generated key and
-  // survives a refetch, because the user's .tex files cite it.
-  const pageCiteKey = focusedBlock?.properties?.cite_key || "";
-  const [citeKeyDraft, setCiteKeyDraft] = useState("");
-  useEffect(() => {
-    if (openPopover !== "meta") return;
-    setMetaDraft(metadataToDraft(pageMeta));
-    setCiteKeyDraft(pageCiteKey);
-  }, [openPopover, pageMeta, pageCiteKey]);
-  // Unsaved edits in the popover — gates the Save button and Enter-to-save.
-  const metaDirty = metaDraft && (JSON.stringify(metaDraft) !== JSON.stringify(metadataToDraft(pageMeta))
-    || citeKeyDraft.trim() !== pageCiteKey);
-
-  // PDF-text health shown in the metadata popover: a scanned/image-only PDF is
-  // why metadata lookups fail and AI chat answers blind — surface it. One
-  // fetch serves both the popover-open effect and the ↻ recheck button.
-  const [pdfTextInfo, setPdfTextInfo] = useState(null); // null | {checking} | {error} | {found, ok, chars}
-  async function checkPdfText(retryMeta = false) {
-    setPdfTextInfo({ checking: true });
-    try {
-      const d = await apiJson(`${API}/pdf-text-status?doc_id=${encodeURIComponent(docId)}`);
-      setPdfTextInfo(d);
-      // Text became available (e.g. the source file was replaced) and there's
-      // still no metadata — retry the lookup right away.
-      if (retryMeta && d.ok && !pageMeta && focusedBlock) fetchMetadata(focusedBlock, true);
-    } catch (err) {
-      setPdfTextInfo({ error: friendlyApiError(err) });
-      if (retryMeta) setStatus(t("Text check failed: {message}", { message: err.message }));
+  // A record the metadata popover (citations/MetadataPopover.jsx) saved for
+  // page `blockId`: the open page takes it, unless another page opened
+  // meanwhile (false). Edited metadata invalidates the cached slide
+  // citation, which the citation effect makes again from the new record
+  // right away, and renames a page still titled automatically.
+  async function metaSaved(blockId, data) {
+    if (focusedBlockIdRef.current !== blockId) return false;
+    setPageMeta(data.meta || null);
+    setPageBibtex(data.bibtex || "");
+    setPptCite("");
+    attemptedCiteRef.current.delete(blockId);
+    setFocusedBlock((prev) => prev && prev.id === blockId
+      ? { ...prev, properties: { ...prev.properties, meta: data.meta, bibtex: data.bibtex,
+          cite_key: data.cite_key || undefined, ppt_cite: undefined, meta_error: undefined } }
+      : prev);
+    if (data.meta?.title && focusedBlock?.properties?.auto_title === focusedBlock?.content) {
+      await renameTitle(data.meta.title);
     }
+    fetchHomeBlocks({ still: true }); // keep the library's meta fresh for DOI-link matching
+    return true;
   }
-  // Read again when the PDF's recognized text changes while it is open
-  // (pdf/ocrState.js: a recognition or a forget ended, here or elsewhere).
-  useEffect(() => {
-    if (openPopover !== "meta" || !docId || shareMode) { setPdfTextInfo(null); return; }
-    checkPdfText();
-  }, [openPopover, docId, ocrState.revision(ocrDocId(doc, pdfUrl))]);
-
-  // Modal preview of what the AI actually gets to read.
-  const [pdfTextPreview, setPdfTextPreview] = useState(null); // null | {loading} | {text}
-  async function openPdfTextPreview() {
-    if (!docId) return;
-    setPdfTextPreview({ loading: true });
-    try {
-      const d = await apiJson(`${API}/pdf-text-status?doc_id=${encodeURIComponent(docId)}&preview=12000`);
-      setPdfTextPreview({ text: d.text || t("(no text)") });
-    } catch (err) {
-      setPdfTextPreview({ text: t("Preview failed: {err}", { err: friendlyApiError(err) }) });
-    }
-  }
-
-  // A DOI or arXiv id typed in place of the stored one is looked up by the
-  // save (the registry's record replaces the fields), which takes seconds.
-  const [metaSaving, setMetaSaving] = useState(false);
-  async function saveMetaEdits() {
-    const blockId = focusedBlockIdRef.current;
-    if (!blockId || !metaDraft || metaSaving) return;
-    setMetaSaving(true);
-    try {
-      const data = await apiJson(`${API}/metadata/update`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ block_id: blockId, meta: { ...metaDraft, authors: authorsFromRow(metaDraft.authors) },
-          cite_key: citeKeyDraft.trim() }),
-      });
-      if (focusedBlockIdRef.current !== blockId) return;
-      setPageMeta(data.meta || null);
-      setPageBibtex(data.bibtex || "");
-      // Edited metadata invalidates the cached slide citation; the citation
-      // effect regenerates it from the new record right away.
-      setPptCite("");
-      attemptedCiteRef.current.delete(blockId);
-      setFocusedBlock((prev) => prev && prev.id === blockId
-        ? { ...prev, properties: { ...prev.properties, meta: data.meta, bibtex: data.bibtex,
-            cite_key: data.cite_key || undefined, ppt_cite: undefined, meta_error: undefined } }
-        : prev);
-      if (data.meta?.title && focusedBlock?.properties?.auto_title === focusedBlock?.content) {
-        await renameTitle(data.meta.title);
-      }
-      fetchHomeBlocks({ still: true }); // keep the library's meta fresh for DOI-link matching
-      const site = data.lookup?.registry === "arxiv" ? "arXiv" : "doi.org";
-      setStatus(!data.lookup ? t("Metadata saved.")
-        : data.lookup.found ? t("Metadata filled in from {site} ({id}).", { site, id: data.lookup.id })
-          : t("{site} has no record of {id}; saved as typed.", { site, id: data.lookup.id }));
-    } catch (err) {
-      setStatus(t("Metadata save failed: {message}", { message: err.message }));
-    } finally {
-      setMetaSaving(false);
-    }
-  }
-  // The Source row's Verify: the user vouches for the record as it stands,
-  // which clears the red "!" everywhere. Unsaved edits are saved instead — a
-  // hand edit already counts as vouched for.
-  async function verifyMeta() {
-    if (metaDirty) { saveMetaEdits(); return; }
-    const blockId = focusedBlockIdRef.current;
-    if (!blockId) return;
-    try {
-      const data = await apiJson(`${API}/metadata/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ block_id: blockId }),
-      });
-      if (focusedBlockIdRef.current !== blockId) return;
-      setPageMeta(data.meta);
-      setFocusedBlock((prev) => prev && prev.id === blockId
-        ? { ...prev, properties: { ...prev.properties, meta: data.meta } }
-        : prev);
-      fetchHomeBlocks({ still: true });
-      setStatus(t("Metadata marked as verified."));
-    } catch (err) {
-      setStatus(t("Verify failed: {message}", { message: err.message }));
-    }
+  // The record the popover's Verify vouched for (the red "!" clears everywhere).
+  function metaVerified(blockId, data) {
+    if (focusedBlockIdRef.current !== blockId) return false;
+    setPageMeta(data.meta);
+    setFocusedBlock((prev) => prev && prev.id === blockId
+      ? { ...prev, properties: { ...prev.properties, meta: data.meta } }
+      : prev);
+    fetchHomeBlocks({ still: true });
+    return true;
   }
   // Draft copies of the editable prompts (empty = server default), rebuilt
   // from the saved values whenever the Prompts/Assistant pane opens.
@@ -4135,11 +4114,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A translated paragraph's menu while it is open: what the viewer says of
   // the paragraph (PdfViewer onParagraphContext), indices, never nodes.
   const [paraMenu, setParaMenu] = useState(null);
-  const [toolsMenu, setToolsMenu] = useState(null); // {x, y} while the strip's ⋯ menu is open
-  const toolsMoreRef = useRef(null); // the ⋯ button: its own press toggles the menu
-  // The ⋯ going (its tools back on the strip, the viewer closed) takes its
-  // menu along, so the menu does not come back on its own with the ⋯.
-  const toolsMoreAt = useCallback((el) => { toolsMoreRef.current = el; if (!el) setToolsMenu(null); }, []);
   // A menu from a button of the viewer's strip opens beside it, off the
   // strip's right edge.
   function stripMenuAt(el) {
@@ -4266,7 +4240,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // marker still matches, so a lookup cannot undo a rename. A job that
   // cannot start leaves the papers to the lookup on open.
   function queueMetadataForUploads(uploaded) {
-    if (shareMode || readOnly || !metaAutoFetch) return;
+    if (shareMode || viewOnly || !metaAutoFetch) return;
     const ids = uploaded.map(({ block }) => block).filter((block) => block?.id
       && !block.properties?.meta && !block.properties?.meta_error
       && !attemptedMetaRef.current.has(block.id)).map((block) => block.id);
@@ -4295,7 +4269,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     }
     setPageMeta(null);
     setPageBibtex("");
-    if (!metaAutoFetch) return; // manual via ↻ only
+    if (!metaAutoFetch || readOnly) return; // manual via ↻ only; none for a page this tab may not change (it could retitle it)
     if (b.properties.meta_error) return; // a past lookup failed — retry only via ↻
     if (attemptedMetaRef.current.has(b.id)) return;
     attemptedMetaRef.current.add(b.id);
@@ -4367,11 +4341,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // citation call failed, or whose metadata was just edited get it here, on
   // open — never first on opening the share popover. One attempt per page.
   useEffect(() => {
-    if (shareMode || !aiInfo?.enabled || !focusedBlockId || pptCite || pptCiteBusy) return;
+    if (shareMode || readOnly || !aiInfo?.enabled || !focusedBlockId || pptCite || pptCiteBusy) return;
     if (!(pageMeta || pageBibtex) || attemptedCiteRef.current.has(focusedBlockId)) return;
     attemptedCiteRef.current.add(focusedBlockId);
     makePptCitation(false, { id: focusedBlockId, content: pageTitle });
-  }, [aiInfo?.enabled, focusedBlockId, pageMeta, pageBibtex, pptCite]);
+  }, [aiInfo?.enabled, focusedBlockId, pageMeta, pageBibtex, pptCite, readOnly]);
 
   // Copy + tick feedback for the page popovers, keyed by which row was hit.
   async function copyFlash(kind, text) {
@@ -4398,7 +4372,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Ctrl+select APPENDS another passage, plain select replaces the set, and
   // a plain click in the PDF clears it. Clicking into the chat keeps it.
   // Optionally the clearing click drops the PDF snapshots pending in the
-  // chat too (Settings → AI chat). Pasted images are never touched.
+  // chat too (Settings → AI → Chat › Sending's Clear area pictures on
+  // click). Pasted images are never touched.
   function clearPdfSelections() {
     setPdfSelections([]);
     if (chatImgAutoClearRef.current && pdfImagesRef.current.size) {
@@ -4409,20 +4384,25 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => {
     function onMouseUp(e) {
       if (!viewerWrapRef.current?.contains(e.target)) {
-        // Notes: Ctrl+select rendered note text attaches its source range as
-        // a chip. (A plain drag opens the editor and selects there — the
-        // Cursor chip's Selection; selections inside an open editor are the
-        // editor's business.)
-        if ((e.ctrlKey || e.metaKey) && e.target.closest?.(".blockList")
-            && !e.target.closest(".cm-editor, textarea, input")) {
-          setTimeout(() => {
-            const sel = window.getSelection();
-            if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return;
-            const node = sel.anchorNode;
-            const rendered = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.(".blockRendered");
-            if (rendered) addNoteSelection(sel.getRangeAt(0), rendered);
-          }, 10);
-        }
+        // Notes: text selected in their rendered views, in one note or
+        // across several (editor/noteText.js). With Ctrl held, each note's
+        // part attaches as a chip with its source range. Without, it takes
+        // the place of the editor's selection the Cursor chip was keeping: a
+        // plain drag that crossed into another note closed that editor. (A
+        // plain drag within a note selects in its editor, the Cursor chip's
+        // Selection; a release in an open editor is the editor's business.)
+        if (e.target.closest?.(".cm-editor, textarea, input")) return;
+        const chat = e.ctrlKey || e.metaKey;
+        setTimeout(() => {
+          const list = liveNotesList();
+          const parts = noteTextParts().filter((p) => list?.contains(p.rendered));
+          if (!parts.length) return;
+          if (chat) addNoteSelection(parts);
+          else {
+            clearTimeout(noteSelTimerRef.current);
+            setNoteSel(null);
+          }
+        }, 10);
         return;
       }
       // The code view reports its own selections, with their lines
@@ -4636,16 +4616,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // engine too when the address opens a page or a share; on the library it
   // waits until the listing has been in for a moment (the first screen
   // painted) and the main thread is idle, with the Ctrl+P palette, which has
-  // no button to hover.
+  // no button to hover, the markup strip and the SVG diagrams' sanitizer.
   useEffect(() => {
     if (!isPhone) ChatDock.preload();
     if (!isPhone && !files.hidden && !shareMode) FilesWindow.preload();
-    if (initialUrl || initialShare || initialBlockId) preloadPdfEngine();
+    if (initialUrl || initialShare || initialBlockId) { preloadPdfEngine(); preloadCodeHighlight(); }
     if (initialThreadId) ThreadPopover.preload();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!homeLoaded) return undefined;
-    return whenIdle(() => { preloadPdfEngine(); QuickOpen.preload(); PagePicker.preload(); }, 1500);
+    // the tasks panel too: the tasks tour opens it with a click that fires no
+    // hover, and the row it points at must not wait on the chunk
+    return whenIdle(() => {
+      preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); TasksPanel.preload(); preloadSvgSanitizer();
+    }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
   // drawing. A mouse holds Ctrl; a finger has no Ctrl, so a touch screen gets
@@ -4720,7 +4704,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // run by the effect after openPageThen.
   const pendingPageActionRef = useRef(null);
   // A request to scroll to (and focus) a block's row once it is rendered:
-  // the id in the ref, and a counter the effect below listens to — a
+  // the id in the ref (or, for a deleted note's struck row, {struck,
+  // parent}: landOnChange), and a counter the effect below listens to — a
   // request must be answered even when nothing else changes (the block was
   // never folded away, the tree is as it was).
   const [blockScrollReq, setBlockScrollReq] = useState(0);
@@ -4733,6 +4718,35 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     reveal(id);
     pendingJumpRef.current = id;
     setPdfJumpReq((n) => n + 1);
+  };
+  // A jump to an agent's change on the open page (chat/noteReview.js
+  // changeLanding's `where`), from the page header's Previous and Next
+  // (editor/ReviewMode.jsx) and, through openChangeAt, a reply's row and
+  // Settings' Open. Its note's row is scrolled to and flashes. A highlight's
+  // passage is jumped to on the PDF too (landOnBlock), and a drawing, a text
+  // box or a picture is shown where it sits, on its PDF page or its page of
+  // paper (showOnPage, which moves the PDF with no step of Back and flashes
+  // it there). A deleted note's struck row is scrolled to once it renders,
+  // its parent and the parent's folded ones unfolded for it, and flashes
+  // (the scroll effect below). The navigation (gammaNav) holds it, so what
+  // it reads besides refs is among the navigation's deps.
+  const landOnChange = (where) => {
+    if (!where?.blockId) return;
+    if (where.struck) {
+      scrollToBlock({ struck: where.struck, parent: where.blockId });
+      return;
+    }
+    const id = where.blockId;
+    const block = findBlock(blocksRef.current, id);
+    if (block && (isTextBox(block) || isPicture(block) || isInkGroup(block))) {
+      scrollToBlock(id);
+      showOnPageRef.current(id);
+      if (!isInkGroup(block)) triggerFlash(id); // (a drawing's flash is its outline on the page)
+      return;
+    }
+    landOnBlock(id);
+    // a passage on the PDF shown flashes there and in the notes as its jump lands
+    if (pdfHidden || !anchors.some((a) => a.id === id)) triggerFlash(id);
   };
   // The AI agent's live footprint on the open page (handleAgentEvent):
   // aiMarks lights up the blocks it reads/edits (id → {kind, n}), aiLive is
@@ -4996,6 +5010,24 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => {
     if (!pendingBlockScrollRef.current) return;
     const id = pendingBlockScrollRef.current;
+    if (id.struck) {
+      // A deleted note's struck row (landOnChange), drawn by the review
+      // store under its parent in the open page's notes: scrolled to and
+      // flashed once it renders, the scroll a frame later, after a page's
+      // passive landing in the same commit (the effect after this one);
+      // until then its parent and whatever folds the parent away unfold,
+      // the viewer's state as below.
+      const struck = liveSidebarRef.current?.querySelector(`.aiDeletedWrap[data-deleted-id="${CSS.escape(id.struck)}"]`);
+      if (struck && !struck.closest("[inert]")) {
+        pendingBlockScrollRef.current = null;
+        requestAnimationFrame(() => struck.scrollIntoView({ block: "center", behavior: "smooth" }));
+        triggerFlash(id.struck);
+        return;
+      }
+      const open = revealUnder(blocks, view, id.parent);
+      if (open !== view) setView(open);
+      return;
+    }
     const row = document.querySelector(`[data-block-id="${id}"]`);
     if (row && !row.closest("[inert]")) {
       row.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -5024,11 +5056,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // another page that draws its notes with the same classes (PagePane).
   const liveSidebarRef = useRef(null);
   const liveNotesList = () => liveSidebarRef.current?.querySelector(":scope > .blockList") || null;
-  // Whole notes selected as in Notion, by a drag across them, a box from
-  // the blank beside them, Shift+click or Esc (editor/useBlockSelection.js);
-  // what its keys and the handle's menu do is blockSelectionAction's.
+  // Whole notes selected as in Notion, by a box from the blank beside them,
+  // Shift+click, or Esc in a note or on text dragged across notes
+  // (editor/useBlockSelection.js, which also carries that drag's text
+  // across the notes); what its keys and the handle's menu do is
+  // blockSelectionAction's. A read-only page's notes are selected too, to
+  // copy; none opens there.
   const blockSel = useBlockSelection({
-    enabled: !readOnly && !!focusedBlockId,
+    enabled: !!focusedBlockId,
     blocks,
     editing: view.editingId,
     list: liveNotesList,
@@ -5042,11 +5077,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
     },
     edit: (id) => {
+      if (readOnly) return;
       pendingFocusRef.current = { id, caret: "end" };
       startEditing(id);
       setFocusedId(id);
     },
-    act: (action, ids) => blockSelectionAction(action, ids),
+    act: (action, ids, data) => blockSelectionAction(action, ids, data),
   });
   useEffect(() => {
     const land = landingRef.current;
@@ -5148,10 +5184,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const collab = usePageCollab({
     pageId: focusedBlockId,
     enabled: !!focusedBlockId,
-    canWrite: !readOnly,
+    canWrite: !viewOnly, // a page set to Reading too: its server refuses what it does not take
     // Someone wrote a comment on the page, or the socket came back: refetch its threads.
     onComments: () => commentsRef.current.refresh(),
     onRemoteOps: (ops, pageId, pos, before, own) => applyRemoteRef.current?.(ops, pageId, pos, before, own),
+    // The suggestions a batch made or changed (its ack's, its fan-out's),
+    // drawn in the same render as its text, which lands right after.
+    onChanges: (pageId, changes) => noteReview.merge(pageId, changes),
     onReload: (pageId) => {
       if (pageId === focusedBlockIdRef.current) loadBlocksForBlock(pageId);
     },
@@ -5183,6 +5222,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   });
   const collabRef = useRef(collab);
   collabRef.current = collab;
+  // The pages this account set to Reading in the workspace: read as it is
+  // applied and on each hello of the page's socket (editor/pageReading.js).
+  useReadingStore({ ws: wsId, on: !shareMode, me: collab.me });
   // Live co-drawing (ink/useInkLive.js): this tab's stroke in progress out
   // to the page's peers, and their wet strokes kept to the peers on it.
   const { handleInkLive, liveRemoved, liveSaved } = useInkLive({ focusedBlockId, readOnly, inkStale,
@@ -5437,13 +5479,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       loadedSeqRef.current = null;
       return;
     }
-    if (readOnly) return;
+    // A page set to Reading saves as any other, so nothing waits for its
+    // Reading to be lifted: the server takes a fold there and refuses the
+    // rest (423, collabSession.js: the batch dropped, the page read again,
+    // the status saying so).
+    if (viewOnly) return;
     // Another client's ops don't make the untouched placeholder ours to save.
     const idle = origin === "remote" && seed && blocks.some((b) => b.id === seed && !b.content && !b.children?.length);
     const ops = collab.commit(idle ? blocks.filter((b) => b.id !== seed) : blocks, { now: saveNowRef.current });
     saveNowRef.current = false;
     if (seed && ops.some((op) => op.op === "insert" && op.id === seed)) seedBlockIdRef.current = null;
-  }, [blocks, readOnly]);
+  }, [blocks, viewOnly]);
   // Our place on the page for the others: the focused row (an open editor
   // reports its exact selection through onCaret).
   useEffect(() => {
@@ -5503,6 +5549,31 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (rootId && rootId !== id) await openBlock(rootId, { pushNav: true, link: true, block: id });
       else await openBlock(id, { pushNav: true, link: true });
     }
+  }
+
+  // A jump to an agent's change from a reply's row or Settings' Open
+  // (GammaNavContext's openChange, chat/AgentChanges.jsx; `where` is
+  // chat/noteReview.js changeLanding's): on the open page, landOnChange;
+  // else a link jump to its page, which Back returns from, landing on the
+  // note (a highlight's or a drawing's passage with it, as openBlock's
+  // `block` lands), at the PDF page of a text box or a picture on one (as a
+  // link to a passage opens it), or at a deleted note's struck row once the
+  // page's notes draw it.
+  async function openChangeAt(where) {
+    if (!where?.blockId) return;
+    const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
+    if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
+    if (!pageId) { await openBlockLink(where.blockId); return; }
+    if (where.struck) {
+      // once opened (its answer is the PDF's address, "" for none; nothing
+      // for an open that failed or was taken over), the struck row's jump
+      // takes over the open's own landing
+      if ((await openBlock(pageId, { pushNav: true, link: true })) !== undefined) landOnChange(where);
+      return;
+    }
+    if (where.pdfPage) setPageTarget({ kind: "citation", pageId, page: where.pdfPage, quote: "" });
+    await openBlock(pageId, { pushNav: true, link: true, block: where.blockId });
+    if (where.pdfPage) { setPdfHidden(false); setPhonePanel(null); }
   }
 
   // The page a block is on: the ref cache's, else the server's. A card's
@@ -5789,9 +5860,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const token = ++r.token;
     clearTimeout(r.timer);
     const current = () => token === r.token && blockId === focusedBlockIdRef.current;
+    const since = pageReading.mark();
     try {
       const data = await apiJson(`${API}/blocks/${blockId}/subtree`);
       if (!current()) return;
+      pageReading.knowReading(blockId, data.reading, since);
       const children = collabRef.current.overlay(blockId, data.block?.children || []);
       loadedSeqRef.current = data.seq ?? null;
       setBlocks(loaded(children));
@@ -5873,8 +5946,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const inTree = (id) => !!id && (id === focusedBlockId || flattenBlocks(blocksRef.current).some((b) => b.id === id));
     if (ev.type === "progress") {
       // Only blocks of THIS page can be previewed: an edit targets a block in
-      // the tree, a create a parent in it (the page id = a top-level block).
-      if (!inTree(ev.tool === "edit_block" ? ev.block_id : ev.parent_id)) return;
+      // the tree, a create a parent in it (the page id = a top-level block);
+      // none on a page set to Reading, which the agent will not change.
+      if (readingHere || !inTree(ev.tool === "edit_block" ? ev.block_id : ev.parent_id)) return;
       setAiLive({ tool: ev.tool, blockId: ev.block_id, parentId: ev.parent_id, afterId: ev.after_id, mode: ev.mode || "replace", find: ev.find, at: ev.at, content: ev.content || "" });
       return;
     }
@@ -6055,8 +6129,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         } catch {}
       }
     }
-    // If the file carries embedded annotations (SumatraPDF etc.), pull them in
-    importEmbeddedAnnots(block.id, src.doc_id, true);
+    // If the file carries embedded annotations (SumatraPDF etc.), pull them
+    // in, but not into a page already in the library that is set to Reading
+    if (!pageReading.reading(block.id)) importEmbeddedAnnots(block.id, src.doc_id, true);
     return { src, block };
   }
 
@@ -6511,10 +6586,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       return false;
     }
     if (!nodes.length) return false;
-    const toBlock = (n) => makeNewBlock({ content: n.content || "", children: (n.children || []).map(toBlock) });
     if (pageId) {
       if (focusedBlockIdRef.current !== pageId) return false; // navigated away meanwhile
-      const created = nodes.map(toBlock);
+      const created = blocksFromNodes(nodes);
       setBlocks((prev) => [...prev, ...created]);
       requestAnimationFrame(() => document.querySelector(`[data-block-id="${created[0].id}"]`)
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
@@ -6539,7 +6613,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           put(b.children, b.id);
         }
       };
-      put(nodes.map(toBlock), created.id);
+      put(blocksFromNodes(nodes), created.id);
       if (ops.length) await apiJson(`${API}/pages/${created.id}/ops`, { method: "POST", headers: json, body: JSON.stringify({ client: "", ops }) });
       await fetchHomeBlocks();
       setStatus(t("The note was saved as the page “{title}”.", { title: name }));
@@ -6557,22 +6631,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // POST (attach) or PUT (replace) /pages/{id}/attachment — no new page is
   // created.
   const [attachUrl, setAttachUrl] = useState("");
-  // The metadata popover under its header button. Fixed positioning so it
-  // floats above the window stack instead of being clipped by the notes
-  // window / drawn under the chat below it.
+  // The metadata popover (citations/MetadataPopover.jsx) hangs from its
+  // header button, or from the button's zero-width anchor while the button
+  // is in the page's ⋯, which it measures as it opens.
   const metaBtnRef = useRef(null);
-  function openMetaPopover() {
-    const opening = openPopover !== "meta";
-    if (opening) {
-      const r = metaBtnRef.current?.getBoundingClientRect();
-      // its right edge under the button, moved right as far as its widest
-      // (app.css .metaPopover: 420px, the screen less 8px each side) needs
-      // to stay on screen: a phone's spans it
-      const widest = Math.min(420, window.innerWidth - 16);
-      if (r) setMetaPopPos({ top: r.bottom + 6, right: Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 8 - widest)) });
-    }
-    setOpenPopover(opening ? "meta" : null);
-  }
+  const openMetaPopover = () => setOpenPopover(openPopover === "meta" ? null : "meta");
   // `replace`: a new version of the page's document (a paper compiled again
   // from its TeX, a figure drawn again). The page keeps its title, notes and
   // highlights; the server keeps the page's format, and between two PDFs
@@ -6581,7 +6644,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // unless another page uses it.
   async function attachPdfToPage({ file, url, replace = false }) {
     const pageId = focusedBlockId;
-    if (!pageId || shareMode || notebook || (!file && !url) || (replace ? !doc || readOnly : doc)) return;
+    if (!pageId || shareMode || notebook || readOnly || (!file && !url) || (replace ? !doc : doc)) return;
     if (focusedFile) { setStatus(refusalText("document")); return; }
     const route = file ? routeFile(file) : "pdf";
     if (!route) { setStatus(t("Files of this kind cannot be stored.")); return; }
@@ -6697,7 +6760,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // file, made when none does. The chip on this page shows "open page" from
   // now on (rememberDocPage, by the stored name).
   async function promoteFile(hash, ext, name) {
-    if (readOnly || shareMode || !hash) return;
+    if (viewOnly || shareMode || !hash) return; // a library page of its own: fine on a page set to Reading
     try {
       // the open page's first library folder: a work folder's directories are the disk's
       const folder = filedIn(libTree.folders, pageFolders).find((id) => !workOf(workTree, id)) || "";
@@ -6715,11 +6778,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const fileChipActionsRef = useRef({});
   fileChipActionsRef.current = { openBlock, promoteFile };
   const fileChipCtx = useMemo(() => ({
-    readOnly,
+    readOnly: viewOnly,
     canOpen: !shareMode,
     openPage: (id) => fileChipActionsRef.current.openBlock(id, { pushNav: true }),
     promoteFile: (hash, ext, name) => fileChipActionsRef.current.promoteFile(hash, ext, name),
-  }), [readOnly, shareMode]);
+  }), [viewOnly, shareMode]);
 
   // Every upload a drop or paste makes (fileChip.postFile) lands in the
   // background-tasks list, and in the status pill with a percentage once it
@@ -6761,6 +6824,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = focusedBlockId;
     const lines = await uploadFilesAsLines(files);
     if (focusedBlockIdRef.current !== pageId) return; // navigated away meanwhile
+    if (pageReading.reading(pageId)) { setStatus(t("This page can't be changed now, so nothing was added.")); return; } // set to Reading meanwhile
     if (!lines.length) { setStatus(t("Nothing added — the upload was refused.")); return; }
     setBlocks((prev) => {
       let out = prev;
@@ -6815,7 +6879,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // listing the token may read), or — with `page=` in the URL — one
         // of its pages; goSharedPage keeps the two in the history.
         setSharedFolder({ id: data.folder, name: data.folder_name || "" });
-        setReadOnly(!data.can_edit);
+        setViewOnly(!data.can_edit);
         // (a folder= the shared tree lacks goes back to the shared folder
         // once the listing is in)
         setFolderFilter(initialFolder || data.folder);
@@ -6893,7 +6957,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // Edit rights arrive with the share (none while its workspace is being
     // deleted, which the pill keeps saying); the autosave effect's suppress
     // flag (set above) swallows the first blocks change either way.
-    setReadOnly(!share.can_edit);
+    setViewOnly(!share.can_edit);
     if (share.deleting) sayDeleting();
     else setStatus(share.can_edit ? t("Shared by {username} — your edits save to their page.", { username: share.username }) : t("Loaded shared page."));
     return true;
@@ -6986,6 +7050,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       postPill("opening", { msg: t("Opening..."), spinner: true });
     }, OPENING_PILL_MS);
     setLoading(true);
+    const since = pageReading.mark();
     try {
       const subtreeData = await apiJson(`${API}/blocks/${blockId}/subtree`);
       // A later open took over while this one waited (two tabs pressed in
@@ -7010,6 +7075,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const childBlocks = collabRef.current.overlay(blockId, block.children || []);
       loadedSeqRef.current = subtreeData.seq ?? null;
       refreshRefs(childBlocks);
+      // Its Reading is known before the page shows, so the render that
+      // shows it locks it (`readingHere`), and this open's choices go by it;
+      // a switch of it since the read was sent stands.
+      pageReading.knowReading(blockId, subtreeData.reading, since);
+      const locked = viewOnly || pageReading.reading(blockId);
 
       setMissingPage(null);
       setFocusedBlockId(blockId);
@@ -7023,7 +7093,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // The caret goes where the press mapped in the note's source; a press
       // that mapped nowhere leaves it where the editor puts it under the
       // pointer; none at all (a button's), at the note's end.
-      if (opts?.edit?.id && !readOnly) {
+      if (opts?.edit?.id && !locked) {
         const at = opts.edit.clickPos;
         pendingFocusRef.current = { id: opts.edit.id, caret: at ? at.offset ?? undefined : "end", reopen: 1 };
       }
@@ -7048,7 +7118,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (pane) {
         setBlocks(loaded(childBlocks));
         if (VIEWERS[pane]?.margin) preloadCommentMargin();
-      } else if (childBlocks.length === 0 && !readOnly) {
+      } else if (childBlocks.length === 0 && !locked) {
         const seedId = makeId();
         seedBlockIdRef.current = seedId;
         // A page created from "New page" gets the title first (Notion-
@@ -7191,7 +7261,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // with sheets {place} (notebook/sheetPlace.js), whichever view shows them.
   const tabScrollRef = useRef({});
   // A PDF's exact place is measured in the layout its pages ran in (`flow`,
-  // Settings → Reading › PDFs › Page direction): once they run the other
+  // Settings → Reading & editing › Viewing PDFs › Page direction): once they run the other
   // way it is no place, and the page falls back to its last-read page (the
   // open one's viewer keeps its page itself). Its notebook {place} is any.
   const inThisFlow = (entry) => !!entry && (entry.top == null || (entry.flow || "down") === pdfFlow);
@@ -8014,6 +8084,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setImportOpen(false);
     if (o.source === "annots") {
       if (!docId || !focusedBlockId) { setStatus(t("Open a PDF first.")); return; }
+      if (readOnly) { setStatus(readingHere ? t("This page is set to Reading, so nothing was imported into it.") : t("You can only view this workspace")); return; }
       importEmbeddedAnnots(focusedBlockId, docId, false, o.strip);
       return;
     }
@@ -8320,8 +8391,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // pane's word for the View menu and the phone tab ("PDF" before a PDF has
   // its address).
   const ownPane = !!docView.viewer && !docView.spec?.host;
-  // A PDF whose pages run across (Settings → Reading › PDFs › Page
-  // direction) fits a whole page into the viewer, not its width.
+  // A PDF whose pages run across (Settings → Reading & editing › Viewing
+  // PDFs › Page direction) fits a whole page into the viewer, not its width.
   const fitsPage = pdfFlow === "across" && docView.viewer === "pdf" && !docView.notebook;
   const paneWord = docView.spec ? t(docView.spec.word) : "PDF";
 
@@ -8371,7 +8442,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // of a lasso step that took pictures steps their half in the block
   // history too (undoLinked).
   const { inkHistoryState, inkOf, applyInk, inkUndo, undoableInkStatus, stripUndo, handleUndoGesture,
-    handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, blocksRef, setBlocks,
+    handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, reading: readingHere, blocksRef, setBlocks,
     inkBySurface, inkPageNumber, inkEraserFilter, scheduleInk, liveRemoved,
     clearInkSelection: () => clearInkSelection(), boxUndo, undoBlocks, undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
     setInkFingerUndo });
@@ -8428,6 +8499,33 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     clearInkRuler();
     clearInkZoom();
   }
+  // Reading set on the open page (editor/ReviewMode.jsx), once what is
+  // being written has landed, since the server refuses this account's
+  // writes to the page from then on: the row editor closed (its close may
+  // tidy a table), the text box and the picture let go, the lasso cleared
+  // and the ink tools put down, at once (flushSync: what they leave is
+  // queued before the flush), a note's or a highlight's wait for a press
+  // ended, then the page's queued edits and the handwriting sent. A save
+  // that does not get through leaves the page as it was, and says so
+  // (ReviewMode's status), as a recording running on the page does: its
+  // writes go on until it is stopped.
+  async function enterReading(pageId) {
+    if (recorderStore.coarseNow()?.pageId === pageId) throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
+    if (pageId === focusedBlockId) {
+      flushSync(() => {
+        setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
+        textBoxes.actions.onBoxDeselect();
+        pictures.deselect();
+        clearInkSelection();
+        closeInkStrip();
+        hlWait.end();
+      });
+      await collabRef.current.flush();
+      await flushInk();
+      if (collabRef.current.hasPending(pageId) || inkPending()) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+    }
+    await pageReading.setReading(pageId, true);
+  }
   // The strip's keys while it is open (ink/useStripKeys.js; the table is
   // ink/stripKeys.js): in the capture phase, so the page's block undo
   // never sees the stroke history's Ctrl+Z; Hold-E learns of an eraser
@@ -8451,7 +8549,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const shellBar = useShellBar();
   // The eraser tool lifted (never the pen's eraser end or barrel, whose
   // lift is the switch): a held E (noteInkEraseHold) learns a pass was made; with
-  // "Eraser returns to the last tool" on, back to the tool armed before it,
+  // the eraser's Back to last tool on, back to the tool armed before it,
   // the options row closed — except while a held squeeze is open, whose
   // end goes back instead (noteSqueezeUse; the pass marks it used). A squeeze
   // that toggles the eraser (pencilActions.js) still toggles it: with the
@@ -8742,7 +8840,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // guest cannot start either); a change of the recognized words of the PDF on screen
   // re-runs a pinned search (the search panel's docNonce).
   const { recognize: ocrRow, forget: ocrDrop } = ocrState.useOcrMenu({ docId: fileHash(doc),
-    offered: isPdf(doc) && !readOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
+    offered: isPdf(doc) && !viewOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
     jobs: tasks.jobs, translated: pdfTransState.translated && pdfTransState.url === pdfUrl });
   const ocrNonce = ocrState.useOcrNonce(ocrDocId(doc, pdfUrl) || "");
   // A PDF read where it lies on this computer (gamma/linked_files.py), or a
@@ -8772,11 +8870,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     [translateNoChatModel, pdfTransFile, translateRecall, recallRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const paperKey = (translateNoChatModel && openKey(recalledKey, translateKey, { noChatModel: true })) || translateKey;
   const paperModel = modelOfKey(paperKey);
+  // The effort each request sends: the account's pick as the model it goes
+  // to takes it (chat/modelPrefs.js sentEffort: the nearest of its levels),
+  // the level Settings › Language & translation shows. A model's info is
+  // read only once a level is picked: Automatic sends none, and the server
+  // asks for the model's lowest.
+  const effortModel = (id) => (translateEffort && id && !String(id).startsWith("engine:") ? id : "");
+  const paperModelInfo = useModelInfo(effortModel(paperModel));
+  const sendModelInfo = useModelInfo(effortModel(translateSendModel));
+  const paperEffort = sentEffort(translateEffort, paperModelInfo, aiInfo);
+  const sendEffort = sentEffort(translateEffort, sendModelInfo, aiInfo);
   const [translateChunk, translateBrief, translateLookup, translateSelection] = useMemo(() => {
-    const settings = { lang: translateLang, model: paperModel, effort: translateEffort, speed: translateSpeed, keep: translateKeep };
-    const own = paperModel === translateSendModel ? null : chunkRequest({ ...settings, model: translateSendModel });
+    const settings = { lang: translateLang, model: paperModel, effort: paperEffort, speed: translateSpeed, keep: translateKeep };
+    const own = paperModel === translateSendModel ? null : chunkRequest({ ...settings, model: translateSendModel, effort: sendEffort });
     return [chunkRequest(settings), briefRequest(settings), lookupRequest(settings), own];
-  }, [translateLang, paperModel, translateSendModel, translateEffort, translateSpeed, translateKeep]);
+  }, [translateLang, paperModel, translateSendModel, paperEffort, sendEffort, translateSpeed, translateKeep]);
   // The translation the viewer shows over the page's PDF, which the page's
   // annotated PDF writes in place of the original text
   // (pdf/translateExport.js): only for the page's own stored file, the one
@@ -8860,12 +8968,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // at the same spot. The jump logic resolves linked_highlight_id → scrolls
     // to the real highlight. A region has no page: the pointer alone.
     const page = highlight.position?.pageNumber;
+    hlWait.end();
+    if (readOnly) return;
     setBlocks((prev) => updateBlockTree(prev, blockId, (b) => ({
       ...b,
       properties: applyPatch(b.properties, { linked_highlight_id: highlight.id,
         ...(page ? { pdf_position: { pageNumber: page } } : {}) }),
     })));
-    hlWait.end();
   }
 
   function unlinkHighlightFromBlock(blockId) {
@@ -8986,6 +9095,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const ld = linkDialog;
     if (!ld) return;
     setLinkDialog(null);
+    if (readOnly) return; // the page turned read-only while the dialog was open
     if (ld.editBlockId) {
       // Re-pointing (or clearing) the link on an existing highlight block
       setBlocks(updateBlockTree(blocks, ld.editBlockId, (b) => ({
@@ -9142,9 +9252,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // the page whose PDF and pages of paper the surfaces are (an agent's
     // proposals are drawn on them by it: markup/ReviewLayer.jsx)
     pageId: focusedBlockId,
-    // the account's own review of agents' changes: not on a read-only page
-    // nor through a share link, whose visitor has no journal to read
-    review: !readOnly && !shareMode,
+    // how the page's suggestions show (App's `review`): decided, drawn
+    // alone on a page set to Reading, none for a viewer or a share link
+    review,
     ink: { tool: inkTool, penTool: inkPenTool, penWritesPdf: inkPenWritesPdf, penOnly: inkPenOnly, pressure: inkPressure, eraserMode: inkEraserMode,
       eraserSize: inkEraserSize, eraserFilter: inkEraserFilter, drawHold: inkDrawHold,
       scribble: inkScribbleErase, fingerUndo: inkFingerUndo, lassoMode: inkLassoMode, lassoPictures: inkLassoPictures, clip: inkClip,
@@ -9154,7 +9264,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     actions: pageActions,
   }), [readOnly, inkTool, inkPenTool, inkPenWritesPdf, inkPenOnly, inkPressure, inkEraserMode, inkEraserSize, inkEraserFilter, inkClip, inkKeys,
     inkDrawHold, inkScribbleErase, inkFingerUndo, inkLassoMode, inkLassoPictures, inkHoverPreview, textArmed, textBoxStyle, zoteroLinked,
-    pageActions, inkRuler, inkRulerUnits, inkZoom, inkAiWork, commentsOn, canComment, focusedBlockId, shareMode]);
+    pageActions, inkRuler, inkRulerUnits, inkZoom, inkAiWork, commentsOn, canComment, focusedBlockId, review]);
   // --- Recordings (docs/dev/recording.md) ---------------------------------------
   // The page's recording blocks and every block stamped with the moment it
   // was written, each list kept while its contents are the same, so the
@@ -9167,9 +9277,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const playingRecordingId = useSyncExternalStore(playback.subscribe, () => playback.now()?.scope.recording || null);
   const recordingNow = useSyncExternalStore(recorderStore.subscribe, recorderStore.coarseNow);
   // A new recording block, or a bookmark, goes at the page's top level like
-  // an ink group; the tree's own save path inserts it.
+  // an ink group; the tree's own save path inserts it. None on a page set
+  // to Reading (there from another tab while this one records).
   const insertRecordingBlock = useCallback(({ content, properties }) => {
-    if (!focusedBlockIdRef.current) return null;
+    if (!focusedBlockIdRef.current || pageReading.reading(focusedBlockIdRef.current)) return null;
     const id = makeId();
     setBlocks((prev) => [...prev, { id, children: [], content, properties }]);
     return id;
@@ -9286,6 +9397,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       : applied?.kept ? (redo ? t("Redone: {what} — kept what someone else changed since.", { what: applied.description })
         : t("Undone: {what} — kept what someone else changed since.", { what: applied.description }))
       : applied ? `${redo ? t("Redone") : t("Undone")}: ${applied.description}.`
+      : readingHere ? (redo ? t("This page is set to Reading, so nothing is redone.") : t("This page is set to Reading, so nothing is undone."))
       : (redo ? t("Nothing to redo in notes.") : t("Nothing to undo in notes.")));
   }
   // One step of the block history. The block half of a linked step
@@ -9323,23 +9435,30 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function undoableStatus(msg) {
     sayUndoable(msg, () => commandById("app.undo").run(appCmdRef.current));
   }
+  // The open page as the clipboard knows a place (editor/blockClipboard.js
+  // placeOf): this server and workspace, the page, its file.
+  const placeHere = () => placeOf({ origin: window.location.origin, ws: wsId, page: focusedBlockId, doc: fileHash(doc) });
   // What the keys and the handle's menu do to a selection of notes
   // (editor/useBlockSelection.js): `ids` are its roots in document order,
-  // each taking the blocks under it along. A change of the tree is one
-  // setBlocks, so one undo step and one batch for the room. What comes back
-  // is selected next ([] lets the selection go); nothing keeps it.
-  function blockSelectionAction(action, ids) {
+  // each taking the blocks under it along; `data` the DataTransfer of the
+  // browser's own copy, cut or paste event (Edit ▸ Copy, Ctrl+V), if it was
+  // one. A change of the tree is one setBlocks, so one undo step and one
+  // batch for the room. What comes back (or a promise of it) is selected
+  // next ([] lets the selection go); nothing keeps it.
+  function blockSelectionAction(action, ids, data = null) {
     const tree = blocksRef.current;
     const n = ids.length;
     const roots = ids.map((id) => findBlock(tree, id)).filter(Boolean);
     // A locked page's notes stay as its file has them (vault/notesLock.js).
     const locked = (change, dir) => notesLocked && ids.some((id) => touchesLocked(tree, id, change, dir));
     if (action === "copy" || action === "cut") {
-      const text = roots.map((b) => subtreeMarkdown(b, 0)).join("\n");
-      sourceCopied(text, { outline: true });
-      copyText(text);
+      // The Markdown for other apps and the notes as they are for Gamma
+      // (editor/blockClipboard.js), remembered by this tab too.
+      const { text, json } = encodeBlocks(roots, placeHere());
+      sourceCopied(text, { blocks: json });
+      if (!copyFlavours(text, json ? { [BLOCKS_TYPE]: json } : {}, data)) copyText(text);
       if (action === "copy") {
-        setStatus(tn("Copied {n} block as markdown", "Copied {n} blocks as markdown", n));
+        setStatus(json ? tn("Copied {n} block.", "Copied {n} blocks.", n) : t("Copied as Markdown: too many to paste back as blocks."));
         return undefined;
       }
     }
@@ -9372,10 +9491,37 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       case "duplicate": {
         // On a locked page a copy would be a note, as onDuplicate's.
         if (notesLocked) return undefined;
-        const copies = roots.map(freshCopy);
+        const copies = roots.map((b) => copyFor(b, SAME_PLACE));
         setBlocks(insertBlocks(tree, { type: "sibling", id: ids[n - 1], above: false }, copies));
         setStatus(tn("{n} block duplicated.", "{n} blocks duplicated.", n));
         return copies.map((b) => b.id);
+      }
+      case "paste": {
+        // After the last note selected, and those it brings selected next:
+        // notes copied in Gamma as they were, another app's text as notes
+        // (as one note where it can't be split: a signed-out share editor).
+        if (notesLocked) return undefined;
+        const page = focusedBlockId;
+        const land = (source) => {
+          const now = blocksRef.current, at = ids[n - 1];
+          // Another page, or the note it follows gone, while the text was split.
+          if (focusedBlockIdRef.current !== page || !findBlock(now, at)) return undefined;
+          const { blocks: made, left } = pastedBlocks(source, at, now, placeHere());
+          if (!made.length) {
+            if (left) setStatus(pastedMessage(made, left));
+            return undefined;
+          }
+          setBlocks(insertBlocks(now, { type: "sibling", id: at, above: false }, made));
+          undoableStatus(pastedMessage(made, left));
+          return made.map((b) => b.id);
+        };
+        const own = readBlocks(data);
+        if (own) return land({ payload: own });
+        const text = (data?.getData("text/plain") || "").replace(/\r\n?/g, "\n").trim();
+        if (!text) return undefined;
+        return apiJson(`${API}/markdown-blocks`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+        }).then((d) => d?.blocks, () => null).then((nodes) => land({ nodes: nodes?.length ? nodes : [{ content: text }] }));
       }
       case "chat":
         if (!shareMode) roots.forEach(addBlockToChat);
@@ -9426,7 +9572,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // On the home library F2 renames the one selected page in place.
     renameTitle: () => {
       if (homeMode) {
-        if (homePick && !work.refused([homePick], (rules) => rules.rename, "named")) setHomeEditingId(homePick);
+        if (homePick && readingPages.has(homePick)) setStatus(t("This page is set to Reading, so its title stays as it is."));
+        else if (homePick && !work.refused([homePick], (rules) => rules.rename, "named")) setHomeEditingId(homePick);
         return;
       }
       if (titleLocked) { setStatus(refusalText("named")); return; }
@@ -9471,7 +9618,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (files.hidden) guideEvents.emit("window.shown", { id: "files" });
       files.toggle();
     },
-    openSettings: (pane) => { setOpenPopover(null); setSettingsOpen((cur) => pane || cur || "account"); },
+    openSettings: (pane) => { if (pane) openSettingsPane(pane); else openSettingsHome(); },
     exportAs,
     downloadPdf: () => exportRawPdf(),
     importDialog: () => { setOpenPopover(null); setImportOpen(true); },
@@ -9721,7 +9868,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         || (shareTarget?.kind === "folder" && homeMode && shareTarget.id === folderFilter)) ? shareSettings.audience : "",
       onPage: !!focusedBlockId,
       editable: !readOnly,
-      // which Enter starts a new note (Settings → Keyboard): the Shift+Enter
+      // which Enter starts a new note (Settings → Reading & editing › Notes): the Shift+Enter
       // hint is for an account whose Enter breaks the line
       enterNewBlock: !!enterNewBlock,
       // the open paper's details are unverified (the ⓘ button's red "!"),
@@ -9764,7 +9911,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   });
   useEffect(() => { if (openPopover) guideEvents.emit("popover.opened", { name: openPopover }); }, [openPopover]);
   useEffect(() => { if (quickOpen) guideEvents.emit("palette.opened"); }, [quickOpen]);
-  useEffect(() => { if (settingsOpen) guideEvents.emit("settings.opened", { pane: settingsOpen }); }, [settingsOpen]);
+  useEffect(() => { if (settingsOpen) guideEvents.emit("settings.opened", { pane: resolveSettingsPane(settingsOpen) }); }, [settingsOpen]);
   useEffect(() => { if (inkUi.options === true) guideEvents.emit("ink.options"); }, [inkUi.options]);
   // Someone ELSE: another account or a link visitor, not this account's own
   // second tab or the desktop app beside the browser.
@@ -9833,15 +9980,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     setMovePicker(what);
     if (!shareMode) fetchHomeBlocks({ still: true });
   }
-  // Where it cannot go: the page a block or an object leaves, or the moved
-  // pages and the pages inside them. A sub-page is a page like any other
-  // (its row names the pages it is in), and a block's or an object's move
-  // offers the open page's own sub-pages first.
+  // Where it cannot go: the page a block or an object leaves and the pages
+  // set to Reading, which take no notes, or the moved pages and the pages
+  // inside them (a page set to Reading takes pages: they are its filing). A
+  // sub-page is a page like any other (its row names the pages it is in),
+  // and a block's or an object's move offers the open page's own sub-pages
+  // first.
   const moveExclude = useMemo(() => {
     if (!movePicker) return null;
     const ids = movePicker.pageIds || [focusedBlockId];
-    return new Set([...ids, ...(movePicker.pageIds ? pageDescendants(homeBlocks, ids) : [])]);
-  }, [movePicker, homeBlocks, focusedBlockId]);
+    return new Set([...ids, ...(movePicker.pageIds ? pageDescendants(homeBlocks, ids) : readingPages)]);
+  }, [movePicker, homeBlocks, focusedBlockId, readingPages]);
   const moveFirst = useMemo(() => (movePicker && !movePicker.pageIds
     ? homeBlocks.filter((p) => p._parentPage === focusedBlockId).map((p) => p.id) : []), [movePicker, homeBlocks, focusedBlockId]);
   // The link dialog's (pdf/LinkDialog.jsx): this page.
@@ -9852,7 +10001,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   async function doMoveFragment(frag, page) {
     const title = (page.content || t("Untitled")).slice(0, 60);
     const found = objectAt(frag.sourceId, frag.kind, frag.idx);
-    if (!found) return;
+    if (!found || readOnly) return;
     const cut = cutObject(found.src.content || "", found.obj);
     try {
       await apiJson(`${API}/blocks`, {
@@ -10764,9 +10913,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Rebuilt when what the handlers close over changes; a click reads the
   // current value, so the cards themselves never re-render for navigation.
   const gammaNav = useMemo(
-    () => ({ openPage: openPageLink, openBlock: openBlockLink, citeSource,
+    () => ({ openPage: openPageLink, openBlock: openBlockLink, openChange: openChangeAt, citeSource,
       openThread: (threadId, blockId, pageId) => openThreadAt(threadId, blockId, pageId || focusedBlockId) }),
-    [focusedBlockId, blocks, refCache, shareMode, knownBlocks, pageTitle],
+    [focusedBlockId, blocks, refCache, shareMode, knownBlocks, pageTitle, anchors, pdfHidden],
   );
 
   // What every link card reads (shared/ui/LinkCard.jsx): one object for the
@@ -10777,7 +10926,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What the views of pages in the tab groups (PagePane) take from App:
   // the [[ref]] labels and their fetches, the library's labels, file chips,
   // the notes' text size and keys, the PDF's looks, and what this account
-  // may do (`review`: its agents' changes are read for the page shown, as
+  // may do (`canWrite`: the workspace's, each view knowing its page's own
+  // Reading; `review`: its agents' changes are read for the page shown, as
   // the live page's are; none for a viewer or through a share link).
   // Stable while none of these change, so a view's rows render again only
   // for its own page.
@@ -10786,9 +10936,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, darkPage: pdfDarkPage, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
-    canWrite: !readOnly, labels: !shareMode, review: !readOnly && !shareMode, exportButton: pageExportButton,
+    canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkPage, embAnnots, pdfFlow, readOnly, shareMode, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkPage, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -10883,7 +11033,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         error: publishError,
         copied: !!publishCopied,
         onCopy: copyPublishLink,
-        canEdit: !readOnly,
+        canEdit: !viewOnly,
         onPublish: publishPage,
         onUnpublish: unpublishPage,
         onSync: syncPublication,
@@ -10891,8 +11041,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         accountUrl: serverConfig?.cloud?.issuer ? `${serverConfig.cloud.issuer}/` : "",
       } : null}
       citation={shareTarget?.kind !== "folder" && (pageMeta || pageBibtex) ? (
-        <CitationShareSection cite={cite} pageBibtex={pageBibtex} pptCite={pptCite} pptCiteBusy={pptCiteBusy} onRegenerate={() => makePptCitation(true)}
-          aiReady={!aiModelsKnown || !!aiInfo.enabled} onSetUpAi={readOnly ? null : () => openSettingsPane("ai")} metaSrc={metaSrc} copied={copiedKey} onCopy={copyFlash} onMoreStyles={() => openSettingsPane("citation-styles")} />
+        <CitationShareSection cite={cite} pageBibtex={pageBibtex} pptCite={pptCite} pptCiteBusy={pptCiteBusy} onRegenerate={readOnly ? null : () => makePptCitation(true)}
+          aiReady={!aiModelsKnown || !!aiInfo.enabled} onSetUpAi={viewOnly ? null : () => openSettingsPane("ai")} metaSrc={metaSrc} copied={copiedKey} onCopy={copyFlash} onMoreStyles={() => openSettingsPane("citation-styles")} />
       ) : null}
     />
     </LazyBoundary>
@@ -10972,42 +11122,44 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   };
   const noteSheetCtx = notebook ? null : {
     marks, inkOpen: inkUi.open,
-    onPen: openInkTools, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
+    onPen: openInkTools, onPenPreload: MarkupToolbar.preload, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
     onNotebookView: hasSheets ? (sheetId) => setNotebookView(focusedBlockId, true, { id: sheetId, fy: 0 }) : undefined,
   };
   const markupToolbar = (
-    <MarkupToolbar
-      tools={inkTools} active={inkUi.tool} options={inkUi.options}
-      eraserMode={inkEraserMode} eraserSize={inkEraserSize} eraserReturn={inkEraserReturn} eraserFilter={inkEraserFilter}
-      lassoMode={inkLassoMode} textStyle={textBoxes.shownStyle}
-      onPick={pickInkTool} onTextStyle={textBoxes.restyle} blockHistory={boxUndo}
-      onPicture={readOnly ? undefined : pictures.pick}
-      onUndo={() => stripUndo(false)} onRedo={() => stripUndo(true)}
-      // the block history keeps no count to disable its buttons by: a step with nothing to undo says so
-      canUndo={boxUndo || inkHistoryState.undo > 0} canRedo={boxUndo || inkHistoryState.redo > 0}
-      // no argument: the armed tool's row; "ruler": the ruler's
-      onToggleOptions={toggleInkOptions}
-      ruler={inkRuler} rulerUnits={inkRulerUnits} onToggleRuler={toggleInkRuler} onRulerOptions={inkRulerOptions} onStampLine={stampRulerLine}
-      shapeKind={inkShapeKind} shapeFill={inkShapeFill} onToggleShape={toggleInkShape} stylusPen={inkPenPreset}
-      onShape={(patch) => {
-        if ("kind" in patch) setInkShapeKind(patch.kind);
-        if ("fill" in patch) setInkShapeFill(!!patch.fill);
-      }}
-      onChangeTools={setInkTools}
-      // the More menu's command rows and the strip's pills; Handwriting settings… lands on the section
-      cmdCtx={appCmdRef.current} bindings={keybindings} onStatus={setStatus}
-      onOpenSettings={() => openSettingsPane("handwriting")}
-      onEraser={(patch) => {
-        if ("mode" in patch) setInkEraserMode(patch.mode);
-        if ("size" in patch) setInkEraserSize(patch.size);
-        if ("filter" in patch) setInkEraserFilter(patch.filter);
-        if ("return" in patch) setInkEraserReturn(patch.return);
-      }}
-      onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
-      // the zoom window: on a PDF page in view, never on a phone
-      zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
-      onClose={closeInkStrip}
-    />
+    <LazyBoundary>
+      <MarkupToolbar
+        tools={inkTools} active={inkUi.tool} options={inkUi.options}
+        eraserMode={inkEraserMode} eraserSize={inkEraserSize} eraserReturn={inkEraserReturn} eraserFilter={inkEraserFilter}
+        lassoMode={inkLassoMode} textStyle={textBoxes.shownStyle}
+        onPick={pickInkTool} onTextStyle={textBoxes.restyle} blockHistory={boxUndo}
+        onPicture={readOnly ? undefined : pictures.pick}
+        onUndo={() => stripUndo(false)} onRedo={() => stripUndo(true)}
+        // the block history keeps no count to disable its buttons by: a step with nothing to undo says so
+        canUndo={boxUndo || inkHistoryState.undo > 0} canRedo={boxUndo || inkHistoryState.redo > 0}
+        // no argument: the armed tool's row; "ruler": the ruler's
+        onToggleOptions={toggleInkOptions}
+        ruler={inkRuler} rulerUnits={inkRulerUnits} onToggleRuler={toggleInkRuler} onRulerOptions={inkRulerOptions} onStampLine={stampRulerLine}
+        shapeKind={inkShapeKind} shapeFill={inkShapeFill} onToggleShape={toggleInkShape} stylusPen={inkPenPreset}
+        onShape={(patch) => {
+          if ("kind" in patch) setInkShapeKind(patch.kind);
+          if ("fill" in patch) setInkShapeFill(!!patch.fill);
+        }}
+        onChangeTools={setInkTools}
+        // the More menu's command rows and the strip's pills; Handwriting settings… lands on the section
+        cmdCtx={appCmdRef.current} bindings={keybindings} onStatus={setStatus}
+        onOpenSettings={() => openSettingsPane("handwriting")}
+        onEraser={(patch) => {
+          if ("mode" in patch) setInkEraserMode(patch.mode);
+          if ("size" in patch) setInkEraserSize(patch.size);
+          if ("filter" in patch) setInkEraserFilter(patch.filter);
+          if ("return" in patch) setInkEraserReturn(patch.return);
+        }}
+        onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
+        // the zoom window: on a PDF page in view, never on a phone
+        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
+        onClose={closeInkStrip}
+      />
+    </LazyBoundary>
   );
   const notesInkStrip = !viewerInk && !notebook && nbSheets.length > 0 && inkUi.open && !readOnly
     ? <div className="notesInkDock">{markupToolbar}</div> : null;
@@ -11015,6 +11167,243 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // them: stuck to the bottom of the notes' list (docs/dev/recording.md).
   const notesReplayDock = !viewerInk && (playerBar || recordingNow)
     ? <div className="notesReplayDock">{playerBar}<RecordingPill /></div> : null;
+
+  // The page's buttons beside its title (app/pageHeaderItems.js, Settings →
+  // Toolbars › Page header) in the account's order, each where it applies;
+  // a hidden one is a row of the ⋯ at their end, the Document and metadata
+  // popovers keeping their anchor in its place, zero wide (`.offBar`).
+  const headerPlaces = pageHeaderPlaces(pageHeaderLayout(pageHeader, pageExportButton), {
+    comment: commentsOn, export: true, delete: !shareMode && openRules.trash,
+    attach: !shareMode && !!(doc || zoteroPdf || (!readOnly && !notebook && !focusedFile)),
+    info: !shareMode && !!(isPdf(doc) || pageMeta) && (!focusedFile || openInLibrary),
+  }, { guide: guide.running || !!guide.offer });
+  const pageButton = {
+    // the page's own thread, for a share's visitors too
+    comment: (on) => on && (
+      <button
+        type="button"
+        className={`pageActionBtn pageCommentBtn${comments.countByBlock.get(focusedBlockId) ? " has" : ""}`}
+        data-comment-for={focusedBlockId}
+        title={comments.countByBlock.get(focusedBlockId)
+          ? tn("{n} open comment on this page", "{n} open comments on this page", comments.countByBlock.get(focusedBlockId))
+          : t("Comment on this page")}
+        aria-label={t("Comment on this page")}
+        onPointerEnter={ThreadPopover.preload}
+        onFocus={ThreadPopover.preload}
+        onClick={(e) => openThread(focusedBlockId, e.currentTarget)}
+      >
+        <MessageSquareIcon size={16} />
+        {comments.countByBlock.get(focusedBlockId)
+          ? <span className="pageCommentCount">{shortCount(comments.countByBlock.get(focusedBlockId))}</span> : null}
+      </button>
+    ),
+    // a work folder's file is read where it is: no document is attached to one
+    attach: (on) => (
+      <span data-popover="attach" className={`popoverAnchor${on ? "" : " offBar"}`}>
+        {on ? (<button
+          className={`pageActionBtn ${doc ? "active" : ""}`} data-guide="page.document"
+          title={doc
+            ? t("Document: {name}", { name: doc.name || defaultPageTitle(doc) })
+            : zoteroPdfShown ? zoteroCard.title
+            : t("Attach a document to this page: a PDF by URL, arXiv id or DOI, or any file by upload — it gets its viewer, notes and comments.")}
+          aria-label={doc ? t("Document") : zoteroPdfShown ? t("PDF in Zotero") : t("Attach document")}
+          aria-haspopup={doc ? "menu" : undefined}
+          aria-expanded={openPopover === "attach"}
+          disabled={loading}
+          onClick={() => setOpenPopover((p) => (p === "attach" ? null : "attach"))}
+        >{zoteroPdfShown ? <CloudDownloadIcon size={16} /> : <PaperclipIcon size={16} />}</button>) : null}
+        {openPopover === "attach" && doc ? (
+          <Popover as={MenuScope} className="addPopover attachPopover" aria-label={t("Document")} data-guide="page.documentMenu">
+            <div className="popoverTitle">{t("Document")}</div>
+            <div className="popoverHint attachFileName" title={doc.url}>
+              <PaperclipIcon size={14} /> {doc.name || defaultPageTitle(doc)}
+            </div>
+            <MenuItem icon={pdfHidden ? EyeIcon : EyeOffIcon} onClick={() => { setPdfHidden((h) => !h); setOpenPopover(null); }}>
+              {isPdf(doc) ? (pdfHidden ? t("Show the PDF") : t("Hide the PDF")) : pdfHidden ? t("Show the file") : t("Hide the file")}
+            </MenuItem>
+            {pdfUrl ? (
+              <MenuItem icon={DownloadIcon} onClick={exportRawPdf} title={t("Download the PDF file exactly as stored — no highlights or notes")}>
+                {t("Download the PDF")}
+              </MenuItem>
+            ) : null}
+            {/* the highlights drawn dashed or hollow after a replacement, to
+                review: the first one's card (a PDF's: a text file's ranges are
+                reviewed from their menus); the dashed ones accepted as one edit */}
+            {reviewHighlights.length && isPdf(doc) ? (
+              <MenuItem icon={TextSearchIcon} onClick={reviewPending} data-guide="page.review"
+                title={t("Show the first dashed or hollow highlight with what it matched and where it was before")}>
+                {tn("Review {n} highlight", "Review {n} highlights", reviewHighlights.length)}
+              </MenuItem>
+            ) : null}
+            {pendingHighlights.length && !readOnly ? (
+              <MenuItem icon={CheckIcon} data-guide="page.acceptAll"
+                onClick={() => { setOpenPopover(null); acceptHighlightPlaces(pendingHighlights.map((h) => h.id)); }}
+                title={t("Draw every dashed highlight solid where it is now")}>
+                {tn("Accept {n} rough match", "Accept all {n} rough matches", pendingHighlights.length)}
+              </MenuItem>
+            ) : null}
+            {!readOnly ? (
+              <>
+                {/* A document read where it lies on this computer (its doc at "path") has its
+                    file: a new one is a new version of that file, which comes by itself, or
+                    the file found again (Locate…); an upload or another file would leave the
+                    page reading the old one. The page keeps its format: the picker offers the
+                    format's own extensions (documents/viewerSurface.js replaceAccept). */}
+                {!pdfLinked ? (
+                  <MenuItem icon={UploadIcon} disabled={loading}
+                    onClick={() => pickFiles({ accept: replaceAccept(doc) }, ([f]) => attachPdfToPage({ file: f, replace: true }))}
+                    title={isPdf(doc)
+                      ? t("Upload a new version of this PDF: the notes and highlights stay, and each highlight moves to where its text is in the new file")
+                      : t("Upload a new version of this file: the notes and comments stay")}>
+                    {t("Replace the file…")}
+                  </MenuItem>
+                ) : null}
+                {/* In the desktop app: its page preload passes the message to the app, which
+                    asks for the file and pushes each new version of it here, a synced vault of
+                    one file (desktop/docs/architecture.md). Making one takes an editor of the
+                    workspace, as a folder's does (a share link's editor is none). */}
+                {IS_DESKTOP && lib.organize && !pdfLinked && isPdf(doc) ? (
+                  <MenuItem icon={HardDriveIcon} data-guide="page.pushFile"
+                    title={t("Each time a PDF on this computer changes, it becomes this page's PDF: the notes and highlights stay, and each highlight moves to where its text is")}
+                    onClick={() => {
+                      setOpenPopover(null);
+                      askShell("follow-file-on-disk", { page: focusedBlockId });
+                    }}>{t("Push from a file on this computer…")}</MenuItem>
+                ) : null}
+                {isPdf(doc) || (doc?.format === "text" && pdfStored) ? (
+                  <MenuItem icon={LocateIcon} disabled={loading || relocating || !pdfStored} onClick={relocateHighlights}
+                    title={!pdfStored ? t("This PDF is shown from its link and not stored on the server, so its highlights cannot be placed in it")
+                      : relocating ? t("This page's highlights are being placed — see Background tasks")
+                      : t("Find each highlight's text in this file and move the highlight there; one matched roughly is drawn dashed, one whose text is gone hollow")}>
+                    {isPdf(doc) ? t("Find highlights in this PDF") : t("Find highlights in this file")}
+                  </MenuItem>
+                ) : null}
+                {ocrRow ? (
+                  <MenuItem icon={ScanTextIcon} disabled={loading || ocrRow.busy} title={ocrRow.title} data-ocr="recognize"
+                    onClick={() => { setOpenPopover(null); ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus }).catch((err) => setStatus(t("Could not start: {message}", { message: err.message }))); }}>
+                    {ocrRow.label}
+                  </MenuItem>
+                ) : null}
+                {/* Asked first, for everyone in the workspace (pdf/ocrState.js forgetBox). */}
+                {ocrDrop ? (
+                  <MenuItem icon={Trash2Icon} danger disabled={loading || ocrDrop.busy} title={ocrDrop.title} data-ocr="forget"
+                    onClick={() => { setOpenPopover(null); setConfirmBox(ocrState.forgetBox(tasks, focusedBlockId, pageTitle || defaultPageTitle(doc), setStatus)); }}>
+                    {t("Forget the recognized text…")}
+                  </MenuItem>
+                ) : null}
+                {!pdfLinked ? <MenuItem icon={ScissorsIcon} onClick={detachPdfFromPage}>{t("Detach the file…")}</MenuItem> : null}
+              </>
+            ) : null}
+          </Popover>
+        ) : openPopover === "attach" && zoteroPdfShown ? (
+          <Popover className="addPopover attachPopover" aria-label={t("PDF in Zotero")}>
+            <ZoteroPdfCard pdf={zoteroPdf} source={zoteroSource} onFetch={() => fetchZoteroPdfNow(focusedBlockId)} />
+          </Popover>
+        ) : openPopover === "attach" ? (
+          <Popover className="addPopover attachPopover">
+            {/* a PDF in Zotero that cannot come: why, above the page's own copy */}
+            {zoteroPdf ? (
+              <ZoteroPdfCard pdf={zoteroPdf} source={zoteroSource} ownCopy={!readOnly && !notebook && !focusedFile}
+                onFetch={() => fetchZoteroPdfNow(focusedBlockId)} />
+            ) : null}
+            {!readOnly && !notebook && !focusedFile ? <>
+              <div className="popoverTitle">{t("Attach a document")}</div>
+              <input
+                autoFocus={!zoteroPdf}
+                className="searchInput"
+                value={attachUrl}
+                onChange={(e) => setAttachUrl(e.target.value)}
+                placeholder={t("PDF URL, arXiv id, or DOI — press Enter")}
+                onKeyDown={(e) => {
+                  if (composing(e)) return;
+                  if (e.key === "Enter" && attachUrl.trim() && !loading) attachPdfToPage({ url: attachUrl.trim() });
+                  else if (e.key === "Escape") setOpenPopover(null);
+                }}
+              />
+              <MenuItem icon={UploadIcon} disabled={loading}
+                onClick={() => pickFiles({}, ([f]) => attachPdfToPage({ file: f }))}>{t("Upload a file…")}</MenuItem>
+            </> : null}
+          </Popover>
+        ) : null}
+      </span>
+    ),
+    // a work folder's file has a record only once it is in the library
+    info: (on) => (
+      <span data-popover="meta" className={`popoverAnchor${on ? "" : " offBar"}`} ref={metaBtnRef}>
+        {on ? (<button
+          className="pageActionBtn"
+          data-guide="page.metadata"
+          title={metaBusy
+            ? t("Fetching paper metadata…")
+            : metaSrc?.warn
+              ? t(metaSrc.hint)
+              : t("Edit metadata (authors, venue, DOI, cite key…)")}
+          aria-label={t("Paper metadata")}
+          onClick={() => openMetaPopover()}
+          onPointerEnter={MetadataPopover.preload}
+          onFocus={MetadataPopover.preload}
+        >
+          {/* Same busy affordance as the translate button: the
+              icon becomes a spinner while a fetch is running. */}
+          {metaBusy ? <span className="pillSpin" aria-hidden="true" /> : <InfoIcon size={16} />}
+        </button>) : null}
+        {/* Metadata nothing ties to this document (AI-extracted,
+            or an identifier resolved but unconfirmed) — flag it
+            so nobody cites it unverified. Only for things that
+            claim to be papers: course notes, slides etc.
+            (meta.kind) have no registry record to verify against. */}
+        {on && !metaBusy && metaSrc?.warn ? (
+          <span className="metaWarnDot" aria-hidden="true">!</span>
+        ) : null}
+        {openPopover === "meta" ? (
+          <LazyBoundary>
+            <MetadataPopover anchorRef={metaBtnRef} pageId={focusedBlockId} pageMeta={pageMeta} pageBibtex={pageBibtex}
+              pageCiteKey={focusedBlock?.properties?.cite_key || ""} metaError={!!focusedBlock?.properties?.meta_error}
+              metaBusy={metaBusy} metaSrc={metaSrc} readOnly={readOnly} cite={cite}
+              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow}
+              sourceUrl={doc ? inputUrl : ""} copiedKey={copiedKey} copyFlash={copyFlash}
+              aiTitleBusy={aiTitleBusy} aiFillTitle={aiFillTitle} onRefresh={() => focusedBlock && fetchMetadata(focusedBlock, true)}
+              onSaved={metaSaved} onVerified={metaVerified} onStatus={setStatus} />
+          </LazyBoundary>
+        ) : null}
+      </span>
+    ),
+    // the View menu's Export… for this page
+    export: (on) => on && (
+      <button className="pageActionBtn pageExportBtn" aria-label={t("Export…")}
+        title={t("Download this page — the PDF with highlights and notes, Markdown, a Logseq graph, a Zotero library, or a Gamma export")}
+        onClick={() => { setOpenPopover(null); setExportFolder(null); setExportOpen(true); }}>
+        <ExportIcon size={16} />
+      </button>
+    ),
+    delete: (on) => on && (
+      <button
+        className="pageActionBtn pageDeleteBtn"
+        title={viewOnly ? t("You can only view this workspace") : t("Delete this page")}
+        disabled={viewOnly}
+        onClick={deleteOpenPage}
+      >
+        <TrashIcon size={16} />
+      </button>
+    ),
+  };
+  // A hidden button's row in the page's ⋯ (BarMore: its `close`, and its
+  // button, which a thread opened from the row hangs from).
+  const pageMoreRow = {
+    comment: (close, el) => <MenuItem key="comment" icon={MessageSquareIcon} onClick={() => { close(); openThread(focusedBlockId, el); }}>{t("Comment on this page")}</MenuItem>,
+    attach: (close) => (
+      <MenuItem key="attach" icon={PaperclipIcon} onClick={() => { close(); setOpenPopover("attach"); }}>
+        {doc ? t("Document") : zoteroPdfShown ? t("PDF in Zotero") : t("Attach document")}
+      </MenuItem>
+    ),
+    info: (close) => (
+      <MenuItem key="info" icon={InfoIcon} onPointerEnter={MetadataPopover.preload} onClick={() => { close(); openMetaPopover(); }}>
+        {t("Paper metadata")}
+      </MenuItem>
+    ),
+    export: (close) => <MenuItem key="export" icon={ExportIcon} onClick={() => { close(); setExportFolder(null); setExportOpen(true); }}>{t("Export…")}</MenuItem>,
+    delete: (close) => <MenuItem key="delete" icon={TrashIcon} danger disabled={viewOnly} onClick={() => { close(); deleteOpenPage(); }}>{t("Delete this page")}</MenuItem>,
+  };
 
   // When no viewer shows (home, a page with no document pane nor its
   // notebook view, the owner's pages and shared pages alike, or the pane
@@ -11226,163 +11615,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 here under them. */}
             <div className="pageHeadSide">
             {focusedBlockId ? (
-              <div className="pageActionCol">
-                {/* The page's own thread, for a share's visitors too. */}
-                {commentsOn ? (
-                <button
-                  type="button"
-                  className={`pageActionBtn pageCommentBtn${comments.countByBlock.get(focusedBlockId) ? " has" : ""}`}
-                  data-comment-for={focusedBlockId}
-                  title={comments.countByBlock.get(focusedBlockId)
-                    ? tn("{n} open comment on this page", "{n} open comments on this page", comments.countByBlock.get(focusedBlockId))
-                    : t("Comment on this page")}
-                  aria-label={t("Comment on this page")}
-                  onPointerEnter={ThreadPopover.preload}
-                  onFocus={ThreadPopover.preload}
-                  onClick={(e) => openThread(focusedBlockId, e.currentTarget)}
-                >
-                  <MessageSquareIcon size={16} />
-                  {comments.countByBlock.get(focusedBlockId)
-                    ? <span className="pageCommentCount">{shortCount(comments.countByBlock.get(focusedBlockId))}</span> : null}
-                </button>
-                ) : null}
+              <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
                 {!shareMode ? (<>
+                {/* how this page takes edits for the account, and its
+                    suggestions: the account's own, so none through a share
+                    link or for a viewer, and there on a page set to Reading,
+                    the way out of it; a step to one lands where it shows
+                    (landOnChange) */}
+                {!viewOnly ? (
+                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onReading={enterReading} onStatus={setStatus} />
+                ) : null}
                 {hasSheets && !notebook ? (
                   // the way to the notebook view that stays in sight, opening at the sheet in view
                   <button className="uiBtn sm ghost" onClick={() => setNotebookView(focusedBlockId, true)}
                     title={t("Notebook view: the pages beside the notes")}>
                     <NotebookIcon size={16} /> {t("Notebook")}
                   </button>
-                ) : null}
-                {/* a work folder's file is read where it is: no document is attached to one */}
-                {doc || zoteroPdf || (!readOnly && !notebook && !focusedFile) ? (
-                  <span data-popover="attach" className="popoverAnchor">
-                    <button
-                      className={`pageActionBtn ${doc ? "active" : ""}`} data-guide="page.document"
-                      title={doc
-                        ? t("Document: {name}", { name: doc.name || defaultPageTitle(doc) })
-                        : zoteroPdfShown ? zoteroCard.title
-                        : t("Attach a document to this page: a PDF by URL, arXiv id or DOI, or any file by upload — it gets its viewer, notes and comments.")}
-                      aria-label={doc ? t("Document") : zoteroPdfShown ? t("PDF in Zotero") : t("Attach document")}
-                      aria-haspopup={doc ? "menu" : undefined}
-                      aria-expanded={openPopover === "attach"}
-                      disabled={loading}
-                      onClick={() => setOpenPopover((p) => (p === "attach" ? null : "attach"))}
-                    >{zoteroPdfShown ? <CloudDownloadIcon size={16} /> : <PaperclipIcon size={16} />}</button>
-                    {openPopover === "attach" && doc ? (
-                      <Popover as={MenuScope} className="addPopover attachPopover" aria-label={t("Document")} data-guide="page.documentMenu">
-                        <div className="popoverTitle">{t("Document")}</div>
-                        <div className="popoverHint attachFileName" title={doc.url}>
-                          <PaperclipIcon size={14} /> {doc.name || defaultPageTitle(doc)}
-                        </div>
-                        <MenuItem icon={pdfHidden ? EyeIcon : EyeOffIcon} onClick={() => { setPdfHidden((h) => !h); setOpenPopover(null); }}>
-                          {isPdf(doc) ? (pdfHidden ? t("Show the PDF") : t("Hide the PDF")) : pdfHidden ? t("Show the file") : t("Hide the file")}
-                        </MenuItem>
-                        {pdfUrl ? (
-                          <MenuItem icon={DownloadIcon} onClick={exportRawPdf} title={t("Download the PDF file exactly as stored — no highlights or notes")}>
-                            {t("Download the PDF")}
-                          </MenuItem>
-                        ) : null}
-                        {/* the highlights drawn dashed or hollow after a replacement, to
-                            review: the first one's card (a PDF's: a text file's ranges are
-                            reviewed from their menus); the dashed ones accepted as one edit */}
-                        {reviewHighlights.length && isPdf(doc) ? (
-                          <MenuItem icon={TextSearchIcon} onClick={reviewPending} data-guide="page.review"
-                            title={t("Show the first dashed or hollow highlight with what it matched and where it was before")}>
-                            {tn("Review {n} highlight", "Review {n} highlights", reviewHighlights.length)}
-                          </MenuItem>
-                        ) : null}
-                        {pendingHighlights.length && !readOnly ? (
-                          <MenuItem icon={CheckIcon} data-guide="page.acceptAll"
-                            onClick={() => { setOpenPopover(null); acceptHighlightPlaces(pendingHighlights.map((h) => h.id)); }}
-                            title={t("Draw every dashed highlight solid where it is now")}>
-                            {tn("Accept {n} rough match", "Accept all {n} rough matches", pendingHighlights.length)}
-                          </MenuItem>
-                        ) : null}
-                        {!readOnly ? (
-                          <>
-                            {/* A document read where it lies on this computer (its doc at "path") has its
-                                file: a new one is a new version of that file, which comes by itself, or
-                                the file found again (Locate…); an upload or another file would leave the
-                                page reading the old one. The page keeps its format: the picker offers the
-                                format's own extensions (documents/viewerSurface.js replaceAccept). */}
-                            {!pdfLinked ? (
-                              <MenuItem icon={UploadIcon} disabled={loading}
-                                onClick={() => pickFiles({ accept: replaceAccept(doc) }, ([f]) => attachPdfToPage({ file: f, replace: true }))}
-                                title={isPdf(doc)
-                                  ? t("Upload a new version of this PDF: the notes and highlights stay, and each highlight moves to where its text is in the new file")
-                                  : t("Upload a new version of this file: the notes and comments stay")}>
-                                {t("Replace the file…")}
-                              </MenuItem>
-                            ) : null}
-                            {/* In the desktop app: its page preload passes the message to the app, which
-                                asks for the file and pushes each new version of it here, a synced vault of
-                                one file (desktop/docs/architecture.md). Making one takes an editor of the
-                                workspace, as a folder's does (a share link's editor is none). */}
-                            {IS_DESKTOP && lib.organize && !pdfLinked && isPdf(doc) ? (
-                              <MenuItem icon={HardDriveIcon} data-guide="page.pushFile"
-                                title={t("Each time a PDF on this computer changes, it becomes this page's PDF: the notes and highlights stay, and each highlight moves to where its text is")}
-                                onClick={() => {
-                                  setOpenPopover(null);
-                                  askShell("follow-file-on-disk", { page: focusedBlockId });
-                                }}>{t("Push from a file on this computer…")}</MenuItem>
-                            ) : null}
-                            {isPdf(doc) || (doc?.format === "text" && pdfStored) ? (
-                              <MenuItem icon={LocateIcon} disabled={loading || relocating || !pdfStored} onClick={relocateHighlights}
-                                title={!pdfStored ? t("This PDF is shown from its link and not stored on the server, so its highlights cannot be placed in it")
-                                  : relocating ? t("This page's highlights are being placed — see Background tasks")
-                                  : t("Find each highlight's text in this file and move the highlight there; one matched roughly is drawn dashed, one whose text is gone hollow")}>
-                                {isPdf(doc) ? t("Find highlights in this PDF") : t("Find highlights in this file")}
-                              </MenuItem>
-                            ) : null}
-                            {ocrRow ? (
-                              <MenuItem icon={ScanTextIcon} disabled={loading || ocrRow.busy} title={ocrRow.title} data-ocr="recognize"
-                                onClick={() => { setOpenPopover(null); ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus }).catch((err) => setStatus(t("Could not start: {message}", { message: err.message }))); }}>
-                                {ocrRow.label}
-                              </MenuItem>
-                            ) : null}
-                            {/* Asked first, for everyone in the workspace (pdf/ocrState.js forgetBox). */}
-                            {ocrDrop ? (
-                              <MenuItem icon={Trash2Icon} danger disabled={loading || ocrDrop.busy} title={ocrDrop.title} data-ocr="forget"
-                                onClick={() => { setOpenPopover(null); setConfirmBox(ocrState.forgetBox(tasks, focusedBlockId, pageTitle || defaultPageTitle(doc), setStatus)); }}>
-                                {t("Forget the recognized text…")}
-                              </MenuItem>
-                            ) : null}
-                            {!pdfLinked ? <MenuItem icon={ScissorsIcon} onClick={detachPdfFromPage}>{t("Detach the file…")}</MenuItem> : null}
-                          </>
-                        ) : null}
-                      </Popover>
-                    ) : openPopover === "attach" && zoteroPdfShown ? (
-                      <Popover className="addPopover attachPopover" aria-label={t("PDF in Zotero")}>
-                        <ZoteroPdfCard pdf={zoteroPdf} source={zoteroSource} onFetch={() => fetchZoteroPdfNow(focusedBlockId)} />
-                      </Popover>
-                    ) : openPopover === "attach" ? (
-                      <Popover className="addPopover attachPopover">
-                        {/* a PDF in Zotero that cannot come: why, above the page's own copy */}
-                        {zoteroPdf ? (
-                          <ZoteroPdfCard pdf={zoteroPdf} source={zoteroSource} ownCopy={!readOnly && !notebook && !focusedFile}
-                            onFetch={() => fetchZoteroPdfNow(focusedBlockId)} />
-                        ) : null}
-                        {!readOnly && !notebook && !focusedFile ? <>
-                          <div className="popoverTitle">{t("Attach a document")}</div>
-                          <input
-                            autoFocus={!zoteroPdf}
-                            className="searchInput"
-                            value={attachUrl}
-                            onChange={(e) => setAttachUrl(e.target.value)}
-                            placeholder={t("PDF URL, arXiv id, or DOI — press Enter")}
-                            onKeyDown={(e) => {
-                              if (composing(e)) return;
-                              if (e.key === "Enter" && attachUrl.trim() && !loading) attachPdfToPage({ url: attachUrl.trim() });
-                              else if (e.key === "Escape") setOpenPopover(null);
-                            }}
-                          />
-                          <MenuItem icon={UploadIcon} disabled={loading}
-                            onClick={() => pickFiles({}, ([f]) => attachPdfToPage({ file: f }))}>{t("Upload a file…")}</MenuItem>
-                        </> : null}
-                      </Popover>
-                    ) : null}
-                  </span>
                 ) : null}
                 {/* a note page that is a Zotero note Gamma cannot write back */}
                 {focusedBlock?.properties?.zotero_readonly ? <ZoteroReadonlyBadge props={focusedBlock.properties} onPage /> : null}
@@ -11402,287 +11650,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   }}
                   onReveal={() => askShell("reveal-on-disk", { page: focusedBlockId })}
                   onEdit={() => vault.setEditing(focusedBlockId)} {...work.chip} />
-                {/* a work folder's file has a record only once it is in the library */}
-                {(isPdf(doc) || pageMeta) && (!focusedFile || openInLibrary) ? (
-                  <span data-popover="meta" className="popoverAnchor">
-                    <button
-                      ref={metaBtnRef}
-                      className="pageActionBtn"
-                      data-guide="page.metadata"
-                      title={metaBusy
-                        ? t("Fetching paper metadata…")
-                        : metaSrc?.warn
-                          ? t(metaSrc.hint)
-                          : t("Edit metadata (authors, venue, DOI, cite key…)")}
-                      aria-label={t("Paper metadata")}
-                      onClick={() => openMetaPopover()}
-                    >
-                      {/* Same busy affordance as the translate button: the
-                          icon becomes a spinner while a fetch is running. */}
-                      {metaBusy ? <span className="pillSpin" aria-hidden="true" /> : <InfoIcon size={16} />}
-                    </button>
-                    {/* Metadata nothing ties to this document (AI-extracted,
-                        or an identifier resolved but unconfirmed) — flag it
-                        so nobody cites it unverified. Only for things that
-                        claim to be papers: course notes, slides etc.
-                        (meta.kind) have no registry record to verify against. */}
-                    {!metaBusy && metaSrc?.warn ? (
-                      <span className="metaWarnDot" aria-hidden="true">!</span>
-                    ) : null}
-                    {openPopover === "meta" ? (
-                      <Popover
-                        className="sourcePopover metaPopover"
-                        style={{
-                          position: "fixed",
-                          top: metaPopPos.top,
-                          right: metaPopPos.right,
-                          left: "auto",
-                          zIndex: 1400,
-                          maxHeight: `calc(100vh - ${metaPopPos.top + 12}px)`,
-                          overflowY: "auto",
-                        }}
-                      >
-                        <div className="popoverTitle citeSectionRow">
-                          <span>{t("Paper metadata")}</span>
-                          <button
-                            className="searchToggle"
-                            title={t("Refresh metadata (arXiv → DOI → AI)")}
-                            disabled={metaBusy}
-                            onClick={() => focusedBlock && fetchMetadata(focusedBlock, true)}
-                          >{metaBusy ? "…" : "↻"}</button>
-                        </div>
-                        <div className="metaTable">
-                          {/* The item type (Zotero's names) picks the BibTeX
-                              entry type and the rows below it: a chapter's
-                              venue is its book, a thesis's publisher its
-                              university. */}
-                          <div className="metaRow metaTypeRow">
-                            <span className="metaKey">{t("Type")}</span>
-                            <span className="metaVal metaValEdit">
-                              <MenuSelect
-                                value={metaDraft?.kind || itemTypeOf(pageMeta)}
-                                options={ITEM_TYPES}
-                                label={t("Item type")}
-                                onChange={(kind) => setMetaDraft((d) => ({ ...(d || metadataToDraft(pageMeta)), kind }))}
-                              />
-                            </span>
-                          </div>
-                          {[
-                            [T("Title"), "title"],
-                            [T("Authors"), "authors"],
-                            ...itemTypeFields(metaDraft?.kind || itemTypeOf(pageMeta), metaDraft),
-                            ["DOI", "doi"],
-                            ["arXiv", "arxiv_id"],
-                          ].map(([label, key]) => (
-                            <div className="metaRow" key={key}>
-                              <span className="metaKey">{t(label)}</span>
-                              <span className="metaVal metaValEdit">
-                                <input
-                                  className="metaInput"
-                                  value={metaDraft?.[key] ?? ""}
-                                  onChange={(e) => setMetaDraft((d) => ({ ...(d || metadataToDraft(null)), [key]: e.target.value }))}
-                                  onKeyDown={(e) => {
-                                    if (composing(e)) return;
-                                    if (e.key !== "Enter") return;
-                                    e.preventDefault();
-                                    // Enter = Save (only when something actually changed)
-                                    if (metaDirty) saveMetaEdits();
-                                  }}
-                                  placeholder="—"
-                                  title={key === "authors" ? t("One name per author, separated by semicolons") : undefined}
-                                />
-                                {/* Identifier rows: open the registry page, or copy its URL. */}
-                                {(key === "doi" || key === "arxiv_id") && metaDraft?.[key]?.trim() ? (() => {
-                                  const id = metaDraft[key].trim();
-                                  const url = key === "doi" ? `https://doi.org/${id}` : `https://arxiv.org/abs/${id}`;
-                                  const site = key === "doi" ? "doi.org" : "arXiv";
-                                  return (
-                                    <>
-                                      <a className="metaLink" href={url} target="_blank" rel="noreferrer" title={t("Open on {site}", { site: site })}>
-                                        <ExternalLinkIcon size={14} />
-                                      </a>
-                                      <button
-                                        className="chatMsgActionBtn metaRowBtn"
-                                        title={t("Copy the {site} link", { site: site })}
-                                        aria-label={t("Copy {site} link", { site: site })}
-                                        onClick={() => copyFlash(key, url)}
-                                      >
-                                        <IconSwap swap={copiedKey === key} from={<CopyIcon size={14} />} to={<CheckIcon size={14} />} />
-                                      </button>
-                                    </>
-                                  );
-                                })() : null}
-                                {key === "title" ? (
-                                  <button
-                                    className="searchToggle metaRowBtn"
-                                    title={t("AI: read the PDF and fill in the paper's title")}
-                                    aria-label={t("Fill in title with AI")}
-                                    disabled={aiTitleBusy}
-                                    onClick={aiFillTitle}
-                                  >{aiTitleBusy ? "…" : <SparklesIcon size={14} />}</button>
-                                ) : null}
-                              </span>
-                            </div>
-                          ))}
-                          {/* The citation key the bibliography export will
-                              use. Empty = generated from the record (shown as
-                              the placeholder); typed = pinned, and a refetch
-                              leaves it alone. */}
-                          <div className="metaRow">
-                            <span className="metaKey">{t("Cite key")}</span>
-                            <span className="metaVal metaValEdit">
-                              <input
-                                className="metaInput metaCiteKey"
-                                value={citeKeyDraft}
-                                onChange={(e) => setCiteKeyDraft(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (composing(e)) return;
-                                  if (e.key !== "Enter") return;
-                                  e.preventDefault();
-                                  if (metaDirty) saveMetaEdits();
-                                }}
-                                placeholder={citationKeyOf(pageBibtex) || "—"}
-                                title={t("The key your LaTeX document cites this paper by. Leave it empty to generate it from the authors and year; type one to pin it, and a metadata refresh will keep it.")}
-                                aria-label={t("Citation key")}
-                              />
-                              {pageCiteKey ? (
-                                <button
-                                  className="chatMsgActionBtn metaRowBtn"
-                                  title={t("Unpin: go back to the generated key")}
-                                  aria-label={t("Unpin the citation key")}
-                                  onClick={() => setCiteKeyDraft("")}
-                                >
-                                  <PinIcon size={14} />
-                                </button>
-                              ) : null}
-                            </span>
-                          </div>
-                          {metaSrc ? (
-                            <div className="metaRow">
-                              <span className="metaKey">{t("Source")}</span>
-                              <span className="metaVal metaValEdit">
-                                <span className={metaSrc.warn ? "metaValWarn" : undefined} title={t(metaSrc.hint)}>
-                                  {t(metaSrc.label)}
-                                </span>
-                                {metaSrc.warn && !readOnly ? (
-                                  <button
-                                    className="uiBtn sm metaVerifyBtn"
-                                    title={t("I checked these fields against the paper — mark the record as correct")}
-                                    onClick={verifyMeta}
-                                  >
-                                    <CheckIcon size={12} />{t("Verify")}
-                                  </button>
-                                ) : null}
-                              </span>
-                            </div>
-                          ) : null}
-                          {pageMeta?.at ? (
-                            <div className="metaRow">
-                              <span className="metaKey">{pageMeta.source === "manual" ? t("Edited") : t("Fetched")}</span>
-                              <span className="metaVal">{fmtDate(pageMeta.at, { dateStyle: "medium", timeStyle: "short" })}</span>
-                            </div>
-                          ) : null}
-                          <div className="metaRow">
-                            <span className="metaKey">{t("Status")}</span>
-                            <span className="metaVal metaStatus">
-                              <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error ? "muted" : pdfTextInfo.ok ? "ok" : "bad"}`}
-                                title={ocrState.textStatusTitle(pdfTextInfo, ocrRow)
-                                  || (!pdfTextInfo || pdfTextInfo.checking ? t("Checking whether the PDF has a text layer")
-                                  : pdfTextInfo.error ? t("Text check failed — {error}", { error: pdfTextInfo.error })
-                                  : !pdfTextInfo.found ? t("The PDF file is not on the server")
-                                  : pdfTextInfo.ok ? t("The PDF has a text layer — the AI and search can read it")
-                                  : t("No text layer — scanned or image-only? The AI can't read it"))}>
-                                <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "checking" : pdfTextInfo.error ? t("text ?") : !pdfTextInfo.found ? t("no file") : pdfTextInfo.ok ? "text" : t("no text")}
-                              </span>
-                              <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error || pdfTextInfo.indexed === undefined ? "muted" : pdfTextInfo.indexed ? "ok" : "muted"}`}
-                                title={t("Whether library-wide search can find text in this paper. Papers index automatically in the background; Settings → Library maintenance → Rebuild forces a full re-index.")}>
-                                <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "…" : pdfTextInfo.error || pdfTextInfo.indexed === undefined ? t("index ?")
-                                  : pdfTextInfo.indexed ? "indexed" : pdfTextInfo.index_stale ? t("stale index") : t("not indexed")}
-                              </span>
-                              {pdfTextInfo?.ok ? (
-                                <button className="searchToggle metaRowBtn" style={{ marginLeft: "auto" }}
-                                  title={t("Preview the extracted text (what the AI reads)")}
-                                  onClick={openPdfTextPreview}><EyeIcon size={14} /></button>
-                              ) : null}
-                              {pdfTextInfo && !pdfTextInfo.checking && !pdfTextInfo.ok ? (
-                                <button
-                                  className="searchToggle metaRowBtn"
-                                  style={{ marginLeft: "auto" }}
-                                  title={t("Re-check text extraction (e.g. after replacing the source file) — retries the metadata lookup if text appears")}
-                                  onClick={() => checkPdfText(true)}
-                                >↻</button>
-                              ) : null}
-                            </span>
-                          </div>
-                          {doc && inputUrl ? (
-                            <div className="metaRow">
-                              <span className="metaKey">{t("Source file")}</span>
-                              <span className="metaVal metaValEdit">
-                                <span className="metaPath" title={inputUrl}>{inputUrl}</span>
-                                <button
-                                  className="chatMsgActionBtn metaRowBtn"
-                                  title={t("Copy the source URL")}
-                                  aria-label={t("Copy source URL")}
-                                  onClick={() => copyFlash("source", inputUrl)}
-                                >
-                                  <IconSwap swap={copiedKey === "source"} from={<CopyIcon size={14} />} to={<CheckIcon size={14} />} />
-                                </button>
-                              </span>
-                            </div>
-                          ) : null}
-                          {pdfTextPreview ? (
-                            <DialogOverlay {...backdropPress(() => setPdfTextPreview(null))}>
-                              <div className="reportModal" style={{ width: "min(640px, calc(100vw - 32px))" }} onClick={(e) => e.stopPropagation()}>
-                                <div className="reportModalTitle">{t("Extracted PDF text")}</div>
-                                <div className="reportPageList" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap", fontSize: "calc(12px * var(--ui-font-scale, 1))", color: "var(--text-secondary)", padding: 10 }}>
-                                  {pdfTextPreview.loading ? t("Extracting…") : pdfTextPreview.text}
-                                </div>
-                                {!pdfTextPreview.loading ? <div className="reportModalHint">{t("First 12,000 characters — the AI context is drawn from this.")}</div> : null}
-                                <div className="reportModalBtns">
-                                  <button className="uiBtn" onClick={() => setPdfTextPreview(null)}>{t("Close")}</button>
-                                </div>
-                              </div>
-                            </DialogOverlay>
-                          ) : null}
-                        </div>
-                        {/* the saved record as the default style cites it, under the table */}
-                        <ReferenceLine cite={cite} pageId={focusedBlockId} pageBibtex={pageBibtex} meta={pageMeta} />
-                        {!pageMeta ? (
-                          <div className="popoverHint">{metaBusy
-                            ? t("Fetching metadata…")
-                            : focusedBlock?.properties?.meta_error
-                              ? t("A previous lookup found nothing — it won't retry automatically. Fill the fields in by hand, or hit ↻ to retry.")
-                              : t("No metadata found — fill the fields in by hand, or hit ↻ to retry.")}</div>
-                        ) : null}
-                        {metaDirty ? (
-                          <div className="reportModalBtns">
-                            <button className="uiBtn primary" disabled={metaSaving} onClick={saveMetaEdits}>
-                              <MorphText>{metaSaving ? t("Saving…") : t("Save metadata")}</MorphText>
-                            </button>
-                          </div>
-                        ) : null}
-                      </Popover>
-                    ) : null}
-                  </span>
-                ) : null}
                 </>) : null}
-                {/* the View menu's Export… for this page, unless Settings → Toolbars › Page header turns it off */}
-                {pageExportButton ? (
-                  <button className="pageActionBtn pageExportBtn" aria-label={t("Export…")}
-                    title={t("Download this page — the PDF with highlights and notes, Markdown, a Logseq graph, a Zotero library, or a Gamma export")}
-                    onClick={() => { setOpenPopover(null); setExportFolder(null); setExportOpen(true); }}>
-                    <ExportIcon size={16} />
-                  </button>
-                ) : null}
-                {!shareMode && openRules.trash ? (
-                  <button
-                    className="pageActionBtn pageDeleteBtn"
-                    title={readOnly ? t("You can only view this workspace") : t("Delete this page")}
-                    disabled={readOnly}
-                    onClick={deleteOpenPage}
-                  >
-                    <TrashIcon size={16} />
-                  </button>
+                {headerPlaces.all.map((id) => <React.Fragment key={id}>{pageButton[id](headerPlaces.shown.includes(id))}</React.Fragment>)}
+                {headerPlaces.more.length ? (
+                  <BarMore label={t("More page actions")} className="pageActionBtn" onCustomize={() => openSettingsPane("page-header")}
+                    rows={(close, el) => headerPlaces.more.map((id) => pageMoreRow[id](close, el))} />
                 ) : null}
               </div>
             ) : null}
@@ -12320,6 +12292,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   registerRef,
                   readOnly,
+                  review, // how the suggestions show: decided, drawn alone, none
+                  // this tab's text on its way, whose suggestion's drawing waits for its answer
+                  textPending: collab.textPending,
                   // The editing bar's Undo / Redo and the iPad keyboard's.
                   onUndo: readOnly ? undefined : undoBlocks,
                   // Area-highlight cards show their crop, re-rendered from the
@@ -12542,8 +12517,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const src = findBlock(blocks, id);
                     if (!src) return;
                     // Fresh ids all the way down, the PDF anchoring left
-                    // with the original (blockModel's freshCopy).
-                    const copy = freshCopy(src);
+                    // with the original (shared/model/blockCopy.js).
+                    const copy = copyFor(src, SAME_PLACE);
                     setBlocks(insertSibling(blocks, id, copy, !above));
                     setFocusedId(copy.id);
                     setStatus(t("Block duplicated."));
@@ -12561,12 +12536,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   // None on a page whose notes are locked: the blocks would be
                   // notes, so a paste stays text in the highlight's editor.
-                  onPasteBlocks: notesLocked ? null : (id, nodes, { replace = false } = {}) => {
-                    if (readOnly || !nodes?.length) return;
-                    // each a new block, stamped with the moment it was made
-                    const toBlock = (n) => makeNewBlock({ content: n.content || "", children: (n.children || []).map(toBlock) });
-                    const created = nodes.map(toBlock);
-                    const count = (list) => list.reduce((n, b) => n + 1 + count(b.children), 0);
+                  // `source`: {payload} or {nodes}, as blockClipboard.js pastedBlocks takes it.
+                  // True when blocks went in.
+                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false } = {}) => {
+                    if (readOnly) return false;
+                    const { blocks: created, left } = pastedBlocks(source, id, blocks, placeHere());
+                    if (!created.length) {
+                      if (left) setStatus(pastedMessage(created, left));
+                      return false;
+                    }
                     // A paste into an empty line (`replace`: nothing else in
                     // the block, no children) takes the line's place, as a
                     // text paste would, and the caret goes to the end of the
@@ -12580,10 +12558,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     // Functional: the paste handler dispatched the text removal
                     // in this same tick, so `blocks` here is one update behind.
                     setBlocks((prev) => {
-                      let out = prev;
-                      for (let i = created.length - 1; i >= 0; i--) {
-                        out = insertSibling(out, id, created[i], true);
-                      }
+                      const out = insertBlocks(prev, { type: "sibling", id, above: false }, created);
                       return dropHost ? removeBlockTree(out, id) : out;
                     });
                     if (dropHost) {
@@ -12591,8 +12566,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       pendingFocusRef.current = { id: last.id, caret: "end" };
                       setFocusedId(last.id);
                     }
-                    const n = count(created);
-                    setStatus(tn("Pasted {n} block.", "Pasted {n} blocks.", n));
+                    undoableStatus(pastedMessage(created, left));
+                    return true;
                   },
                   onStatus: (msg) => setStatus(msg),
                   onBlockDragOver: (e, block) => {
@@ -12721,11 +12696,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {backlinksPanel}
                       {notesTail}
                     </ListMotion>
-                    {/* the agents' changes on this page that wait for review: the
-                        account's own, so none through a share link; a step to
-                        one lands on its note as a jump does */}
-                    <PageReviewStrip pageId={focusedBlockId} blocks={blocks} readOnly={readOnly || shareMode}
-                      onLand={scrollToBlock} onStatus={setStatus} />
                     {notesReplayDock}
                     <BlockDropIndicator target={dropTarget} />
                   </>
@@ -13141,7 +13111,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         title={t("Add — a new page, a PDF by URL, arXiv id or DOI, or uploaded files")}>{t("Add…")}</MenuItem>
     ),
     tasks: () => !hasButton("tasks") && (
-      <MenuItem key="tasks" icon={ActivityIcon} onClick={() => setOpenPopover("downloads")}
+      <MenuItem key="tasks" icon={ActivityIcon} onPointerEnter={TasksPanel.preload} onClick={() => setOpenPopover("downloads")}
         title={t("Background tasks — exports, backups, imports, downloads and uploads")}
         trailing={<TaskBadge badge={tasks.badge} inline />}>
         {t("Background tasks")}
@@ -13249,10 +13219,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             happened; AI lookups are quiet) or an accent dot for a file
             waiting to be downloaded (tasks/TasksTray.jsx). */}
         {hasButton("tasks") ? (
-          <TasksButton tasks={tasks} open={openPopover === "downloads"}
+          <TasksButton tasks={tasks} open={openPopover === "downloads"} onPreload={TasksPanel.preload}
             onToggle={() => setOpenPopover((p) => (p === "downloads" ? null : "downloads"))} />
         ) : null}
-        {openPopover === "downloads" ? <TasksPanel tasks={tasks} onOpen={openTask} onRetry={retryTask} onStop={stopTask} /> : null}
+        {openPopover === "downloads" ? (
+          <LazyBoundary><TasksPanel tasks={tasks} onOpen={openTask} onRetry={retryTask} onStop={stopTask} /></LazyBoundary>
+        ) : null}
       </span>
     ),
     search: () => (
@@ -13260,7 +13232,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         open={openPopover === "search"}
         onOpenChange={(v) => setOpenPopover(v ? "search" : null)}
         button={hasButton("search")}
-        detailsDefault={focusedBlockId ? searchDetailsPaper : searchDetailsHome}
+        // Home always opens the full panel (the compact bar steps an open
+        // PDF's matches); on a page the panel's own toggle is remembered.
+        detailsDefault={focusedBlockId ? searchDetailsPaper : true}
+        onDetailsChange={focusedBlockId ? setSearchDetailsPaper : undefined}
         focusedBlockId={focusedBlockId}
         homeBlocks={homeBlocks}
         tree={libTree}
@@ -13330,7 +13305,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onToggle={() => setOpenPopover(openPopover === "mirror" ? null : "mirror")}
         jumpTo={(pageId, blockId) => jumpToRef.current?.(pageId, blockId)}
         onOpenSettings={() => openSettingsPane(workspace.mirror_of || workspace.mirror_detached || syncKind === "zotero" ? "workspaces" : "account")}
-        onOpenAccount={() => openSettingsPane("account")}
+        onOpenAccount={() => openSettingsPane("zotero")}
         onLinkMoved={(path) => {
           // detached or reattached here: the session row says so (zotero_of,
           // mirror_of, …), and the page's PDF card follows; the pill that
@@ -13433,7 +13408,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     <span className="accountNoticeText" id={`account-notice-${notice.id}`}>{noticeText(notice)}</span>
                     <button type="button" role="menuitem" className="accountNoticeAction"
                       aria-describedby={`account-notice-${notice.id}`}
-                      onClick={() => openSettingsPane(notice.pane)}>
+                      onClick={() => openSettingsPane(noticeTarget(notice))}>
                       {noticeAction(notice)} →
                     </button>
                   </span>
@@ -13472,7 +13447,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             >{t("Workspaces…")}</MenuItem>
           ) : null}
           <MenuDivider />
-          <MenuItem icon={SettingsIcon} onClick={() => openSettingsPane(notices.firstPane || "account")}
+          <MenuItem icon={SettingsIcon} onClick={() => (notices.firstPane ? openSettingsPane(notices.firstPane) : openSettingsHome())}
             trailing={notices.tone ? <span className={`noticeDot inline ${dotTone(notices.tone)}`} aria-hidden="true" /> : null}>
             {t("Settings…")}
           </MenuItem>
@@ -13594,7 +13569,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           onSave={readOnly ? null : () => textHighlighter.saveLook({ style: h?.style || "highlight", color: h?.color })} />
         {menuGroups(
           [
-            !range && (
+            !range && !readOnly && (
               <MenuItem key="link" icon={LinkIcon} onClick={() => {
                 setLinkDialog({ position: null, quote: h?.quote || "", editBlockId: id, url: h?.linkTarget?.url || "" });
                 close();
@@ -13735,7 +13710,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // file, for the whole workspace: forgetting them there and here makes
       // the next click translate afresh. For a writer of the workspace.
       [
-        !running && pdfTransState.translated && pdfTransFile && !readOnly ? (
+        !running && pdfTransState.translated && pdfTransFile && !viewOnly ? (
           <MenuItem key="forget" icon={Trash2Icon} danger onClick={forget}>{t("Forget this paper's translations…")}</MenuItem>
         ) : null,
       ],
@@ -13784,6 +13759,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         className={inkUi.open ? "modeActive" : ""}
         data-guide="pdf.inkButton"
         onClick={openInkTools}
+        onPointerEnter={MarkupToolbar.preload}
+        onFocus={MarkupToolbar.preload}
         title={inkUi.open ? t("Close the markup tools (Esc)") : t("Handwriting: draw on the page with a pen, highlighter or eraser")}
         aria-label={t("Handwriting tools")}
       >
@@ -13875,15 +13852,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </button>
     ),
   };
-  // A tool's rows in the ⋯ menu: what its button does, under its word.
-  const stripRow = (run) => () => { setToolsMenu(null); run(); };
-  const viewerToolRows = {
+  // A tool's rows in the ⋯ menu (BarMore's `close`): what its button does, under its word.
+  const viewerToolRows = (close) => {
+  const stripRow = (run) => () => { close(); run(); };
+  return {
     zoom: () => [
       <MenuItem key="zoomOut" icon={ZoomOutIcon} onClick={stripRow(() => zoomStep(-1))}>{t("Zoom out")}</MenuItem>,
       <MenuItem key="zoomIn" icon={ZoomInIcon} onClick={stripRow(() => zoomStep(1))}>{t("Zoom in")}</MenuItem>,
       <MenuItem key="fit" icon={FitIcon} onClick={stripRow(() => zoomTo("page-width"))}>{fitLabel}</MenuItem>,
     ],
-    ink: () => <MenuItem key="ink" icon={PenIcon} onClick={stripRow(openInkTools)}>{t("Handwriting tools")}</MenuItem>,
+    ink: () => (
+      <MenuItem key="ink" icon={PenIcon} onPointerEnter={MarkupToolbar.preload} onClick={stripRow(openInkTools)}>{t("Handwriting tools")}</MenuItem>
+    ),
     record: () => (
       <MenuItem key="record" icon={MicIcon} onClick={stripRow(toggleRecording)}>
         {recordingNow ? t("Stop recording") : t("Record audio")}
@@ -13895,7 +13875,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     translate: () => (
       <MenuItem key="translate" icon={TranslateGlyph} aria-haspopup="menu"
         trailing={<ChevronRightIcon size={14} className="ctxSubChev" />}
-        onClick={(e) => { const at = stripMenuAt(e.currentTarget); setToolsMenu(null); setTransMenu(at); }}>
+        onClick={(e) => { const at = stripMenuAt(e.currentTarget); close(); setTransMenu(at); }}>
         {t("Translate")}
       </MenuItem>
     ),
@@ -13908,6 +13888,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onClick={stripRow(() => setAreaSelectMode((v) => !v))}>{t("Toggle selection mode")}</MenuItem>
     ),
   };
+  };
   // A right-click or a held finger on a bar's own background offers its
   // Customize… row (Settings → Toolbars at the bar's section). `pane` is
   // the Settings target; `space(el)` says whether the press landed on the
@@ -13917,19 +13898,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // being selected by a finger.
   // On the top bar (and a pane's strip) the press may be on an item's
   // button, whose place the menu then offers to change (barItemAt; a held
-  // finger's press names the bar, so the item is the one at its point).
-  const customizePress = (pane, space = () => true) => {
+  // finger's press names the bar, so the item is the one at its point); on
+  // the viewer's strip on a tool's (stripItemAt). Customize… then opens
+  // Settings at that item's chip.
+  // (A declaration, so the page header drawn earlier in the render reaches it.)
+  function customizePress(pane, space = () => true) {
     const { "data-press": _, ...press } = menuPress((e) => {
       e.preventDefault();
-      const at = pane === "topbar" ? document.elementFromPoint(e.clientX, e.clientY) || e.target : null;
-      setBarMenu({ pane, x: e.clientX, y: e.clientY, item: at ? barItemAt(at) : null });
+      const at = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+      setBarMenu({ pane, x: e.clientX, y: e.clientY, item: pane === "topbar" ? barItemAt(at) : stripItemAt(at) });
     });
     const mine = (e) => !e.defaultPrevented && e.currentTarget.contains(e.target) && space(e.target);
     return {
       onContextMenu: (e) => { if (mine(e)) press.onContextMenu(e); },
       onPointerDown: (e) => { if (mine(e)) press.onPointerDown(e); },
     };
-  };
+  }
   // The topbar item a press is on: a pane's stand-in button, or the button
   // of an item's anchor (named by its popover), never its open popover.
   const barItemAt = (el) => {
@@ -13938,6 +13922,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (standIn) return standIn.dataset.barItem;
     const anchor = el.closest("[data-popover]");
     return (anchor && TOPBAR_ITEMS.find((x) => x.popover === anchor.dataset.popover)?.id) || null;
+  };
+  // The strip tool a press is on, by its anchor: Zoom's group, the pen's
+  // button, the others' `viewer.<id>`.
+  const stripItemAt = (el) => {
+    const guide = el.closest("[data-guide]")?.dataset.guide || "";
+    const id = guide === "pdf.inkButton" ? "ink" : guide.startsWith("viewer.") ? guide.slice(7) : "";
+    return VIEWER_TOOLS.item(id) ? id : null;
   };
   const topbarSpace = (el) => !!barItemAt(el) || !el.closest("button, a, input, [role='tab'], [data-popover]");
   // The strip's ⋯ opens its menu on the press, so the strip leaves that
@@ -13955,10 +13946,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <MarkToolsContext.Provider value={textHighlighter.markTools}>
     <MentionContext.Provider value={mentionPeople}>
     <MentionClock.Provider value={reminders.now}>
-    {/* how long a kept agent change's mark stays, for every surface that
-        draws the page's changes (chat/noteReview.js), whatever shows;
-        first, so the pages are read with it */}
-    <ReviewMarkLife minutes={aiMarkMinutes} />
     <div
       ref={appRef}
       className={`app ${pseudoFullscreen ? "pseudoFullscreen" : ""} ${isPhone ? "phoneUI" : ""}`}
@@ -14220,52 +14207,26 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
       <HighlighterMenu hl={textHighlighter} />
-      {/* The strip's ⋯: the tools off it, then the way to their setting. */}
-      {toolsMenu && toolsMore ? (
-        <ContextMenu x={toolsMenu.x} y={toolsMenu.y} onClose={() => setToolsMenu(null)} ignoreRef={toolsMoreRef}
-          aria-label={t("More tools")}>
-          {stripMenuTools.map(({ id }) => viewerToolRows[id]())}
-          <MenuDivider />
-          <MenuItem icon={SettingsIcon} onClick={() => { setToolsMenu(null); openSettingsPane("viewer-tools"); }}>
-            {t("Customize…")}
-          </MenuItem>
-        </ContextMenu>
-      ) : null}
       {barMenu ? (
-        // The bar's menu: on an item that offers places, where it stands
-        // while pages are side by side; on the top bar or a pane's strip,
-        // the split itself; then Customize….
+        // The bar's menu: on a top bar item, its own choices (where it
+        // stands while pages are side by side, how it shows: barItemRows,
+        // Settings' tile menu's too); on the top bar or a pane's strip, the
+        // split itself; then Customize….
         <ContextMenu x={barMenu.x} y={barMenu.y} onClose={() => setBarMenu(null)}>
-          {TOPBAR.item(barMenu.item)?.places ? (
-            <>
-              {BAR_PLACES.map((where) => {
-                const on = topbarLayout.places[barMenu.item] === where;
-                return (
-                  <MenuItem key={where} role="menuitemradio" aria-checked={on} title={t(TOPBAR.placeTip(where))}
-                    trailing={on ? <CheckIcon size={14} className="ctxMenuCheck" /> : null}
-                    onClick={() => { setBarMenu(null); setTopbar(TOPBAR.setPlace(topbar, barMenu.item, where)); }}>
-                    {where === "top" ? t("Show on the top bar") : t("Show in each pane")}
-                  </MenuItem>
-                );
-              })}
-              <MenuDivider />
-            </>
-          ) : null}
-          {barMenu.pane === "topbar" && !isPhone && !shareMode && (paneSplit || focusedBlockId) ? (
-            <>
-              {paneSplit ? (
-                <MenuItem icon={OnePaneIcon} title={t("Every tab back in one pane")}
-                  onClick={() => { setBarMenu(null); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
-              ) : (
-                <MenuItem icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
-                  onClick={() => { setBarMenu(null); splitTab(focusedBlockId, "right"); }}>{t("Split right")}</MenuItem>
-              )}
-              <MenuDivider />
-            </>
-          ) : null}
-          <MenuItem icon={SettingsIcon} onClick={() => { setBarMenu(null); openSettingsPane(barMenu.pane); }}>
-            {barMenu.pane === "topbar" ? t("Customize top bar…") : t("Customize viewer tools…")}
-          </MenuItem>
+          {menuGroups(
+            barMenu.pane === "topbar" && barMenu.item ? barItemRows({ bar: TOPBAR, value: topbar, id: barMenu.item, onChange: setTopbar, close: () => setBarMenu(null) }) : [],
+            [barMenu.pane === "topbar" && !isPhone && !shareMode && (paneSplit ? (
+              <MenuItem key="join" icon={OnePaneIcon} title={t("Every tab back in one pane")}
+                onClick={() => { setBarMenu(null); joinTabGroups(); }}>{t("Join panes")}</MenuItem>
+            ) : focusedBlockId && (
+              <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
+                onClick={() => { setBarMenu(null); splitTab(focusedBlockId, "right"); }}>{t("Split right")}</MenuItem>
+            ))],
+            [<MenuItem key="customize" icon={SettingsIcon}
+              onClick={() => { setBarMenu(null); openSettingsPane(barMenu.item ? settingsItem(barMenu.pane, barMenu.item) : barMenu.pane); }}>
+              {{ topbar: t("Customize top bar…"), "viewer-tools": t("Customize viewer tools…") }[barMenu.pane] || t("Customize page header…")}
+            </MenuItem>],
+          )}
         </ContextMenu>
       ) : null}
 
@@ -14341,17 +14302,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   the ⋯ while some that apply here are off it. */}
               {stripPlaces.map(({ id, at }) => (at === "bar" ? <React.Fragment key={id}>{viewerTool[id]()}</React.Fragment> : null))}
               {toolsMore ? (
-                <button
-                  ref={toolsMoreAt}
-                  className={toolsMenu ? "modeActive" : ""}
-                  {...triggerPress((e) => { const el = e.currentTarget; setToolsMenu((cur) => (cur ? null : stripMenuAt(el))); })}
-                  title={t("More tools")}
-                  aria-label={t("More tools")}
-                  aria-haspopup="menu"
-                  aria-expanded={!!toolsMenu}
-                >
-                  <MoreIcon size={16} />
-                </button>
+                <BarMore label={t("More tools")} side="end" onCustomize={() => openSettingsPane("viewer-tools")}
+                  rows={(close) => { const rows = viewerToolRows(close); return stripMenuTools.map(({ id }) => rows[id]()); }} />
               ) : null}
             </div>
           ) : null}
@@ -14407,10 +14359,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               onTranslateLookup={shareMode ? undefined : translateLookup}
               translateRecall={translateRecall}
               // only a translation the workspace keeps comes back on a reload
-              translateKeeps={translateKeep && !readOnly}
+              translateKeeps={translateKeep && !viewOnly}
               // Add to glossary in the selection's translation: the
               // workspace's terms, which only its writers change
-              onAddTerm={shareMode || readOnly ? null : addTerm}
+              onAddTerm={shareMode || viewOnly ? null : addTerm}
               selTranslate={selTranslate ? (selTranslateAuto ? "auto" : "button") : ""}
               translateLangLabel={translateLangLabel}
               translateCtlRef={pdfTranslateCtl}
@@ -14470,7 +14422,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               fileId={fileHash(doc)}
               pageId={focusedBlockId || ""}
               reviewRef={pdfReviewRef}
-              onSelectionFinished={readOnly ? undefined : finishSelection}
+              onSelectionFinished={readOnly ? undefined : finishSelection} selectable
               // the bar over a highlight the highlighter just made
               onHighlightAction={readOnly ? undefined : madeHighlightAction}
             />
@@ -14594,7 +14546,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <LazyBoundary>
         <ImportDialog
           file={importOpen?.file || null}
-          hasPdf={!!docId && !!focusedBlockId}
+          hasPdf={!!docId && !!focusedBlockId && !readOnly}
           strip={embAnnots === "strip"}
           busy={loading}
           onCancel={() => setImportOpen(false)}
@@ -14939,10 +14891,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setInkDrawHold,
           inkScribbleErase,
           setInkScribbleErase: setScribbleErase,
-          inkEraserReturn,
-          setInkEraserReturn,
-          inkEraserFilter,
-          setInkEraserFilter,
           inkTools,
           setInkTools,
           confirm: setConfirmBox,
@@ -14964,7 +14912,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setTranslateParallel,
           translateKeep,
           setTranslateKeep,
-          readOnly, // a viewer of the workspace cannot clear its kept translations
+          readOnly: viewOnly, // a viewer of the workspace cannot clear its kept translations
           models: aiModels, // Translate with: the translation task's model
           refreshAiModels, // saving a service's key updates that list
           pdfDarkPage,
@@ -14983,18 +14931,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setTopbar,
           viewerTools,
           setViewerTools,
+          pageHeader,
+          setPageHeader,
           pageExportButton,
-          setPageExportButton,
+          enterNewBlock, // Reading & editing › Notes › Enter makes
+          setEnterNewBlock,
           backlinksVisible,
           setBacklinksVisible,
           inboxSystemNotifications,
           setInboxSystemNotifications,
           hasInbox: !!authUser?.user && !authUser.is_guest, // a guest has none
-          isAdmin: !!authUser?.is_admin,
+          statusBarVisible,
+          setStatusBarVisible,
           setStatus,
-          refreshQuota, // keep the storage meters in sync without a re-login
         }}
-        keyboard={{ keybindings, setKeybindings, enterNewBlock, setEnterNewBlock }}
+        keyboard={{ keybindings, setKeybindings, enterNewBlock /* the Built-in keys' Enter rows follow it */ }}
         library={{
           // the batch metadata lookup (a background job) uses the same
           // prompt and context prefs as the per-paper fetch in the
@@ -15007,19 +14958,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           tasks,
           wakeTasks: tasks.wake,
           setStatus,
-          // status-table row click: jump to the paper (closing the dialog)
+          confirm: setConfirmBox, // Look up every paper again… says how many first
+          workspace, // the one Maintenance acts on, which its head names
+          // status-table title click: jump to the paper (closing the dialog)
           openPaper: (id) => { setSettingsOpen(null); openPage(id); },
         }}
         ai={{
           ...aiEditor,
           models: aiModels, // the models for each task
           aiHealth, // the login check's answer per connection
-          chatEffort,
-          setChatEffort,
-          chatSpeed,
-          setChatSpeed,
-          chatFollowUpMode,
-          setChatFollowUpMode,
+          clearAiHealth, // a shared connection's Test passed (Models › Shared with everyone)
+          reloadAiKeys, // a shared connection changed: the account's list holds it too
           deleteAiProvider,
           aiKeyTests,
           testAiProvider,
@@ -15059,6 +15008,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           },
         }}
         context={{
+          // Chat › Sending and What a message reads, Tools & permissions.
+          // The chat's reasoning effort and Fast are the composer's model
+          // chip's alone (ChatDock above).
+          chatFollowUpMode,
+          setChatFollowUpMode,
           chatImgAutoClear,
           setChatImgAutoClear,
           chatPictures,
@@ -15083,16 +15037,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setFetchInBackground,
           delegateReads,
           setDelegateReads,
-          aiMarkMinutes,
-          setAiMarkMinutes,
-          reset: () => {
-            setChatContextChars(60000);
-            setMetaContextChars(6000);
-            setMultiContextChars(120000);
-            setStatus(t("AI context limits reset."));
-          },
         }}
-        search={{ searchDetailsHome, setSearchDetailsHome, searchDetailsPaper, setSearchDetailsPaper, indexing, setStatus }}
         workspace={authUser?.user && !authUser.is_guest ? {
           workspace,
           me: authUser.user,
@@ -15117,23 +15062,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           confirm: setConfirmBox,
         } : null}
         server={authUser?.is_admin ? {
-          me: authUser.user,
-          workspaces,
-          switchWorkspace,
-          refreshSession: checkSession,
+          // Server (the plan's sync reads the quota again) and Network proxy
           refreshQuota,
           tasks,
           setStatus,
           confirm: setConfirmBox,
-          closeSettings: () => setSettingsOpen(null),
         } : null}
         users={authUser?.user ? {
-          // Everyone gets this pane; only admins see the other accounts, the
-          // account editor and each account's personal workspaces.
+          // Account & sync for everyone (a guest's says when it goes), Users
+          // for admins: the accounts, their editor and personal workspaces.
           isAdmin: !!authUser?.is_admin,
           me: authUser.user,
           isGuest: !!authUser?.is_guest,
-          quotaInfo,
+          guestExpiresAt: authUser?.guest_expires_at || "",
           workspaces,
           switchWorkspace,
           refreshSession: checkSession,
@@ -15144,7 +15085,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           onSelfRenamed: checkSession, // self-rename re-keys the whole app
           refreshQuota,
         } : null}
-        diagnostics={{ statusBarVisible, setStatusBarVisible, sysLog, setStatus, debugLog, setDebugLog,
+        diagnostics={{ sysLog, setStatus, debugLog, setDebugLog,
           openReport: () => { setSettingsOpen(null); setReportOpen(true); } }}
       /></LazyBoundary> : null}
       <ReportContentHost setStatus={setStatus} />
@@ -15315,7 +15256,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     <MenuItem key="open" icon={ExternalLinkIcon} keys={chordLabel("Enter")}
                       onClick={() => { close(); clearSelection(); openBlock(homeMenu.id, { restoreScroll: true, pushNav: !!homeMenu.panel }); }}>{t("Open")}</MenuItem>
                   ),
-                  !many && lib.organize && !homeMenu.panel && ruled("rename") && (
+                  !many && lib.organize && !homeMenu.panel && ruled("rename") && !readingPages.has(homeMenu.id) && (
                     <MenuItem key="rename" icon={PenIcon} keys={commandKeyLabel("app.renameTitle")}
                       onClick={() => { close(); clearSelection(); setHomeEditingId(homeMenu.id); }}>{t("Rename")}</MenuItem>
                   ),
@@ -15601,7 +15542,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       {/* A translated paragraph's menu (PdfViewer onParagraphContext,
           docs/dev/translation.md "A paragraph's menu"): its text to copy, and
-          for an editor what to do with its translation. A joined paragraph
+          for an editor of the workspace what to do with its translation. A joined paragraph
           acts as one. A row that starts a job waits while one runs on the
           document; a service answers the same text the same way, so it has
           no Translate again. */}
@@ -15623,7 +15564,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   {t("Copy original")}
                 </MenuItem>,
               ],
-              readOnly ? [] : [
+              // the document's translation, not the page: a page set to Reading keeps these
+              viewOnly ? [] : [
                 paraMenu.translated && !paperModel.startsWith("engine:") && (
                   <MenuItem key="again" icon={RefreshIcon} onClick={ask} {...waiting}>{t("Translate again")}</MenuItem>
                 ),

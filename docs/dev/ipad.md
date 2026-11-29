@@ -744,7 +744,7 @@ shows only in the app; [settings.md](settings.md) "Handwriting"):
   tool armed before and restores what is left of the selection (none
   when the squeeze erased it all). A squeeze shorter than 300 ms that
   neither erased nor drew leaves the tool armed instead, as a toggle, so
-  short squeezes take the eraser and give it back. *Eraser returns to the
+  short squeezes take the eraser and give it back. The eraser's *Back to
   last tool* waits while the squeeze is held. A squeeze without phases
   (an older shell) toggles.
 
@@ -1190,8 +1190,8 @@ The iPad's switcher is the desktop's bar without its clone chips
 one ([mirror.md](mirror.md#making-one)):
 
 1. On the other server, Settings → Integrations: a read-and-write token.
-2. On This iPad, Settings → Workspaces → Clones and Zotero links →
-   *Clone a remote workspace*, with that server's address and the token.
+2. On This iPad, Settings → Workspaces → New →
+   *Clone a remote workspace…*, with that server's address and the token.
 
 From then on the sync pill, the merge chips and the conflict cards are the
 web app's. A clone syncs only while the local server runs, that is, while

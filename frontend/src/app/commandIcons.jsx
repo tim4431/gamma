@@ -4,16 +4,18 @@
 // (app/appCommands.js, editor/blockCommands.js) so those stay plain
 // modules the node tests import. Each glyph is the one the same action
 // wears elsewhere (header, account menu, block menu); a command missing
-// here falls back to TerminalIcon — the palette's own ">" prompt.
+// here falls back to a plain action glyph (ZapIcon), never one that
+// passes for another command (the palette's own ">_" is app.commandPalette's).
 // FIXED_KEY_ICONS covers commands.js's fixedKeys() rows.
 import {
   ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BackspaceIcon, BoldIcon, BookIcon, BracesIcon, BugIcon, ChevronDownIcon, ChevronRightIcon,
   ChevronUpIcon, ClipboardIcon, CodeIcon, CollapseIcon, CopyIcon, CornerDownLeftIcon, DatabaseIcon, DeleteLineIcon, DuplicateIcon,
   DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FolderFilesIcon, HighlightIcon,
   ImportIcon, IndentIcon, InfoIcon, InsertAboveIcon, InsertBelowIcon, ItalicIcon, KeyboardIcon, LanguagesIcon, LinkIcon,
-  MarkdownIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
-  RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SquareCheckIcon,
+  MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
+  RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SquareCheckIcon,
   StrikethroughIcon, TerminalIcon, TextCursorIcon, TextQuoteIcon, TextSearchIcon, Trash2Icon, UnderlineIcon, UndoIcon, UsersIcon, XIcon,
+  ZapIcon,
 } from "../shared/ui/Icons";
 
 const COMMAND_ICONS = {
@@ -30,6 +32,9 @@ const COMMAND_ICONS = {
   "app.toggleComments": MessageSquareIcon,
   "app.togglePdf": PaperIcon,
   "app.toggleNotes": OutlineIcon,
+  "app.toggleFiles": FolderFilesIcon, // as the Files window's
+  "app.splitRight": SplitColumnsIcon,
+  "app.joinGroups": MergeIcon,
   "app.settings": SettingsIcon,
   "app.keyboardSettings": KeyboardIcon,
   "app.workspaces": UsersIcon,
@@ -43,6 +48,7 @@ const COMMAND_ICONS = {
   "app.downloadPdf": DownloadIcon,
   "app.newPage": FilePlusIcon,
   "app.recentlyDeleted": Trash2Icon,
+  "app.deletePages": Trash2Icon,
   "app.copyCitation": QuoteMarkIcon, // as the page menu's Copy citation
   "app.copyBibliography": BookIcon,
   "app.import": ImportIcon,
@@ -95,7 +101,7 @@ const COMMAND_ICONS = {
   "block.delete": Trash2Icon,
 };
 
-export const commandIcon = (cmd) => COMMAND_ICONS[cmd?.id] || TerminalIcon;
+export const commandIcon = (cmd) => COMMAND_ICONS[cmd?.id] || ZapIcon;
 
 export const FIXED_KEY_ICONS = {
   newNote: PlusIcon,
@@ -111,6 +117,7 @@ export const FIXED_KEY_ICONS = {
   selectDelete: Trash2Icon,
   selectIndent: IndentIcon,
   selectCopy: CopyIcon,
+  selectPaste: ClipboardIcon,
   selectAll: RectSelectIcon,
   selectMenu: SlashIcon,
 };

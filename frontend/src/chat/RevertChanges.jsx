@@ -6,13 +6,16 @@
 // the reply does (`sendRevert`), and stops at the first that asks: it says
 // why and offers to undo it anyway where that can be forced, or to skip
 // it. The list is the one the dialog opened with, so a row undone here
-// stays, marked, and nothing moves under the pointer. AgentChanges'
-// "Undo…" opens it; ChatDock holds it.
+// stays, marked, and nothing moves under the pointer. A change on a page
+// the account set to Reading (editor/pageReading.js) is neither ticked nor
+// taken back: its box is disabled and says why, as its row's Undo under the
+// reply is. AgentChanges' "Undo…" opens it; ChatDock holds it.
 import React, { useMemo, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { backdropPress } from "../shared/ui/press.js";
 import { CheckIcon, PencilIcon, UndoIcon } from "../shared/ui/Icons";
+import { useReadingPages } from "../editor/pageReading.js";
 import { refusalCopy, revertible, revertRefusal } from "./aiRevert.js";
 import { ACTION_ICONS, changeText, sendRevert } from "./AgentChanges";
 import { WordDiff } from "./ApprovalShell";
@@ -35,6 +38,9 @@ export default function RevertChanges({ messages, fromId, busy = false, onRevert
   // key → {working} | {done, kept?} | {refusal}
   const [rows, setRows] = useState({});
   const [running, setRunning] = useState(false);
+  const readingPages = useReadingPages();
+  // why the change can't be taken back here: its page is set to Reading
+  const held = (item) => (readingPages.has(item.action.page_id) ? t("This page is set to Reading") : null);
   const groups = useMemo(() => {
     const asked = {};
     let last = "";
@@ -50,7 +56,7 @@ export default function RevertChanges({ messages, fromId, busy = false, onRevert
     return out;
   }, [items, messages]);
   const setRow = (key, state) => setRows((prev) => ({ ...prev, [key]: state }));
-  const open = (list) => list.filter((item) => !rows[keyOf(item)]?.done);
+  const open = (list) => list.filter((item) => !rows[keyOf(item)]?.done && !held(item));
   const ticked = open(items).filter((item) => picked.has(keyOf(item)));
   const reverted = items.filter((item) => rows[keyOf(item)]?.done).length;
   const stopped = items.find((item) => rows[keyOf(item)]?.refusal);
@@ -95,7 +101,7 @@ export default function RevertChanges({ messages, fromId, busy = false, onRevert
         {preview?.diff?.length ? <WordDiff diff={preview.diff} /> : null}
         <div className="chatApprovalActions">
           {copy.force ? (
-            <button type="button" className="uiBtn sm" disabled={running || busy}
+            <button type="button" className="uiBtn sm" disabled={running || busy || !!held(stopped)} title={held(stopped) || undefined}
               onClick={() => run(keyOf(stopped))}>{copy.force}</button>
           ) : null}
           <button type="button" className="uiBtn sm ghost" disabled={running} onClick={() => skip(stopped)}>
@@ -110,10 +116,11 @@ export default function RevertChanges({ messages, fromId, busy = false, onRevert
     const key = keyOf(item);
     const state = rows[key] || {};
     const Icon = ACTION_ICONS[item.action.kind] || PencilIcon;
+    const why = state.done ? null : held(item);
     return (
       <React.Fragment key={key}>
-        <label className={`docPickerItem revertDialogRow${state.done ? " reverted" : ""}`}>
-          <input type="checkbox" checked={state.done || picked.has(key)} disabled={running || !!state.done}
+        <label className={`docPickerItem revertDialogRow${state.done ? " reverted" : ""}`} title={why || undefined}>
+          <input type="checkbox" checked={!!state.done || (picked.has(key) && !why)} disabled={running || !!state.done || !!why}
             onChange={(e) => pick([item], e.target.checked)} />
           <Icon size={14} />
           <span className="chatChangeText">{changeText(item.action, PLAIN)}</span>

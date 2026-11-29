@@ -16,12 +16,13 @@
 // options drawn as menu rows. ModelMenuList is the open menu, for a caller that
 // opens it from a control of its own (the chat's model chip);
 // TaskModelMenu is a task's, a MenuSelect that opens it (Settings → AI →
-// Models, Language & translation's Translate with). ChatModels is Settings
-// → AI → Models' list of the chat models. ModelFacts is a row's facts, the
-// connect dialog's model checklist's too.
+// Models, Language & translation's Translate with). A star in any of them
+// adds a model to the chat models (the chip's quick list) or takes it off:
+// the one place they are set. ModelFacts is a row's facts, the connect
+// dialog's model checklist's too.
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContextMenu, MenuItem, MenuLabel, MenuSelect } from "../shared/ui/Menus";
-import { CheckIcon, EyeIcon, SearchIcon, StarIcon, XIcon } from "../shared/ui/Icons";
+import { CheckIcon, EyeIcon, SearchIcon, StarIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { t } from "../shared/i18n/i18n.js";
@@ -189,45 +190,3 @@ export function TaskModelMenu({ role, ai, label }) {
   );
 }
 
-// The chat models (Settings → AI → Models): the models the chat's model
-// chip offers to switch to, besides the one in use — the account's
-// favorites, in the order they were added. Each is a chip with its
-// connection's logo and a remove button; one no longer offered stays,
-// marked unavailable, so it can be removed. "Add model…" opens the model
-// menu: a pick adds that model and closes it, a star adds or removes one
-// and leaves it open for the next. `ai` is useAiModels'.
-export function ChatModels({ ai }) {
-  const info = ai.aiInfo;
-  const favorites = ai.favorites;
-  const add = (id) => { if (!favorites.includes(id)) ai.toggleFavorite(id); };
-  return (
-    <div className="aiModelChips" role="list" aria-label={t("Chat models")}>
-      {favorites.map((id) => {
-        const model = ai.models.find((m) => m.id === id);
-        const name = modelName(info, id);
-        const where = model ? model.provider_name : info?.missing?.[id]?.connection || t("a removed connection");
-        return (
-          <span key={id} role="listitem" className="categoryTag chatModelTag"
-            title={model ? where : t("{model} is no longer offered", { model: name })}>
-            {model ? <ProviderLogo service={model.service} size={14} fallback={false} /> : null}
-            {name}
-            {model ? null : <span className="uiTag warn modelMenuTag">{t("unavailable")}</span>}
-            {ai.canWrite ? (
-              <button type="button" className="uiClose uiCloseSm" title={t("Remove from the chat models")}
-                aria-label={t("Remove {model} from the chat models", { model: name })} onClick={() => ai.toggleFavorite(id)}>
-                <XIcon size={14} />
-              </button>
-            ) : null}
-          </span>
-        );
-      })}
-      {ai.canWrite ? (
-        <MenuSelect label={t("Add a chat model")} options={[]} display={t("Add model…")} disabled={!ai.models.length}
-          listbox={(at) => (
-            <ModelMenuList {...at} label={t("Add a chat model")} models={ai.models} favorites={favorites}
-              missing={info?.missing} onPick={add} onToggleFavorite={ai.toggleFavorite} />
-          )} />
-      ) : null}
-    </div>
-  );
-}

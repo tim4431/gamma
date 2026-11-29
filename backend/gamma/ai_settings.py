@@ -18,7 +18,7 @@ Entries live in users.db `user_prefs` under the account-wide reserved
 only read path is the masked GET /api/ai/settings (last 4 characters, never
 the key itself). There is no env key.
 
-Admins may add SHARED entries (Settings → Server → Shared AI provider,
+Admins may add SHARED entries (Settings → AI → Models › Shared with everyone,
 /api/admin/ai-providers*): the same shape — an API key, or a sign-in
 (ChatGPT, Gemini) made through /api/admin/ai-providers/<protocol>/* — ids namespaced
 ``server:<id>`` so they never collide with an account's, each with an
@@ -904,6 +904,18 @@ def model_roles(user_id: str) -> dict:
     reading the allowance: what the notices check on every poll."""
     _, models, _ = _registry(user_id, refresh=False)
     return resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
+
+
+def chat_connection(user_id: str) -> tuple[dict, dict | None]:
+    """``({"providers": …}, entry)``: the account's connections as runtime
+    confs and the model entry its chat task resolves to (None without one),
+    without renewing any sign-in — enough to tell what a chat on it reaches
+    (search_services.web_engine's "ai", which Settings names as what
+    Automatic web search uses now)."""
+    providers, models, _ = _registry(user_id, refresh=False)
+    roles = resolve_roles(models, load_model_prefs(user_id), translate_engines.configured(user_id))
+    entry = next((m for m in models if m["id"] == roles["chat"]["model"]), None)
+    return {"providers": providers}, entry
 
 
 def missing_picks(user_id: str, rt: dict) -> dict:

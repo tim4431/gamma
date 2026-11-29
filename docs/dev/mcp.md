@@ -14,7 +14,7 @@ Codex does not invoke Gamma's AI provider.
 |---|---|
 | `gamma/mcp_server.py`, `gamma/mcp_lazy.py` | the `/mcp` transport (official Python MCP SDK): the chat registry's read tools (`READ_TOOLS`), link reading, page export, the writing tools at the Comment level (`WRITING_TOOLS`), the note tools at Edit (`EDIT_TOOLS`); `mcp_lazy.py` authenticates the request and loads the SDK adapter on first use |
 | `gamma/annotations/hand.py`, `gamma/annotations/places.py` | what the writing tools write as the connection's agent, and the places they find ([annotations.md](annotations.md) "The writing tools") |
-| `gamma/agent_changes.py`, `gamma/agent_asks.py` | the journal of a connection's changes, one with the chat's ("Undoing a change"), and its question about a change asked in Gamma too, where the change lands ("Asking first") |
+| `gamma/agent_changes.py` | the journal of a connection's changes, one with the chat's and a person's, and the account's Editing or Reviewing mode ("Undoing a change", "Asking first") |
 | `gamma/mcp_oauth.py`, `gamma/mcp_oauth_provider.py` | discovery, dynamic registration, PKCE authorization and token exchange, the consent API (`/api/integrations/oauth/*`), `public_base`; the provider issues the 90-day token through `integrations.create_token` |
 | `gamma/mcp_links.py` | local page/block/share link resolution within the connected workspaces; which of them holds an id (`holders`: a block, a comment thread) |
 | `gamma/mcp_export.py` | `export_page`: a page as Markdown text or an embedded PDF, over `routers/export.py` |
@@ -22,20 +22,23 @@ Codex does not invoke Gamma's AI provider.
 | `gamma/server_settings.py` | the admin-confirmed public URL and the MCP host allowlist |
 | `gamma/routers/integrations.py` | the session-only connection management API, account-wide; a setup command's sign-in for a client without its own |
 | `users.db` tables `integration_tokens`, `mcp_oauth` | part of the baseline schema (steps 0–19 are folded into it); `integration_tokens.workspaces` is step 51, `edits` 56, `asks` 57, `comments` 61 ([migrations.md](migrations.md) "Versions") |
-| `frontend/src/settings/SettingsIntegrations.jsx`, `frontend/src/settings/WorkspacePicker.jsx`, `frontend/src/auth/McpConsent.jsx` | the Integrations pane, the workspace checklist it and the consent screen share, the consent screen |
+| `frontend/src/settings/SettingsIntegrations.jsx`, `frontend/src/settings/WorkspacePicker.jsx`, `frontend/src/auth/McpConsent.jsx` | the Integrations pane, the workspace checklist it and the consent screen share (a backup task's editor too, its first box worded by `allLabel`), the consent screen |
 | `plugins/gamma/`, `tools/package_plugins.py`, `tools/release_plugins.py`, `tools/install-gamma-*.{ps1,sh}`, `.github/workflows/codex-plugin.yml` | the shared Codex / Claude Code plugin, the DeepSeek Harness bundle in the same directory, their setup scripts and packaging |
 
 ## Connect
 
 Open Gamma in your browser and go to **Settings → AI → Integrations**. The
 pane is the account's, whichever workspace is open: **Connect an assistant**
-has a tab per assistant (Claude Code, Codex, DeepSeek Harness, Other) with its
-steps, **Connected assistants** lists every connection with the workspaces it
-reads, and **Tokens (advanced)** makes a token by hand. One connection may read
+has a tile per assistant (Claude Code, Codex, DeepSeek Harness, Other) and
+then its steps, and **Connected apps** lists every connection with what it may do in
+each workspace, grouped as assistants, access tokens and computers, with
+**New token…** on its rule to make a token by hand. A first visit leads with
+the setup; once something is connected the list leads and the setup folds
+under it (**Setup steps** unfolds it). One connection may read
 several workspaces: they are ticked at sign-in (the consent screen's
 checklist, the open workspace ticked to start) or in the DeepSeek Harness tab,
-and changed later from the connection's row (**Choose workspaces**) without
-connecting again. **All workspaces, and those added later** grants every
+and changed later from the connection's row (**Choose workspaces**, a
+dialog) without connecting again. **All workspaces, and those added later** grants every
 workspace the account can open, now and to come. The Codex tab's command:
 
 ```text
@@ -198,12 +201,13 @@ initializing with Gamma and listing its tools, and `-Remove` taking the plugin
 out of a desktop and a web profile; earlier, 0.1.5-rc.3 and
 0.1.7-rc.1 with the environment variables.
 
-### Tokens (advanced)
+### Access tokens
 
-For other clients without OAuth, or a script, expand **Tokens (advanced)** in
-the same pane, name the token, pick its access (read, or read and write),
-tick the workspaces it may read, each at View, Comment or Edit (a read and
-write token is for the open workspace alone), and copy it once. Guests cannot
+For other clients without OAuth, or a script, choose **New token…** on
+**Connected apps** in the same pane, name the token, pick its access (read,
+or read and write), tick the workspaces it may read, each at View, Comment
+or Edit (a read and write token is for the open workspace alone), choose
+**Create token**, and copy it once. Guests cannot
 create connections. The client sends it as `Authorization: Bearer <token>`.
 Codex, for example, reads one from the environment:
 
@@ -279,7 +283,7 @@ and restoring is a change. Every write tool of the chat stays off too, but
 the three writing tools a connection gets at the Comment level ("The
 Comment level") and the note, page and drawing tools it gets where the user
 let it edit ("Editing notes", `delete_block` only where deleting was allowed
-too). The chat's tool permissions (Settings → AI → Tool usage) do not
+too). The chat's tool permissions (Settings → AI → Tools & permissions) do not
 govern this connection: the token is its own grant, created, changed and
 revoked in Integrations. `list_workspaces`, `read_gamma_link`,
 `export_page`, `upload_file`, `list_changes` and `undo_change` exist only
@@ -748,45 +752,15 @@ way and not the client's own prompt or a step-up sign-in:
   or cancel, or no answer within the chat card's ten minutes
   (`ai_permissions.APPROVAL_TIMEOUT`), changes nothing, and the model hears
   `DECLINED` or `UNANSWERED`, worded as the chat's.
-- **And in Gamma, where the change would land** (`mcp_server._ask_both`,
-  `gamma/agent_asks.py`). The same question is asked in Gamma at once.
-  - `agent_asks.ask` opens a waiting approval
-    (`ai_permissions.open_approval`, the account's, as a chat card's) and
-    lists it with the workspace, the tool, its permission, the planned
-    change and the connection's name. The account's open tabs hear of it
-    (`{t: "ai_changes"}`).
-  - A question no page draws, an undo's or a page made's, opens none and is
-    the client's alone.
-  - A page's read (`GET /api/ai/changes?page_id=`) returns the questions
-    whose change is drawn on it (`asks`). A move's is the page the note is
-    on now (`src_page_id`), though it goes to another.
-  - The page draws each as a chat card's is drawn
-    ([ai.md](ai.md#reviewing-an-agents-changes)), by the connection's name
-    ("Codex wants to add this note"): an edit as tracked changes, a new note
-    as a ghost row, a deletion struck out, a move with where it goes, a
-    highlight, a drawing, a text box or a picture on its PDF page or page
-    of paper.
-  - Its answers are **Keep**, **Keep, and don't ask again** (the question's
-    `remember`) and **Undo**, which takes a line of what to do instead (the
-    model then hears `DECLINED_SAYING`). They go through
-    `POST /api/ai/approvals/{id}`, as a card's do.
-  - Only the person answers there, from a signed-in session. An integration
-    token, the connection's own among them, reads no `asks` and is answered
-    404 for a question `agent_asks` holds (`agent_asks.holds`), so a client
-    that holds the token cannot let itself go on.
-  - The first answer, in the client or in Gamma, decides. The client's
-    question and Gamma's wait race in one task group, Gamma's in a thread
-    that an event stops once the client's side ends. That is an answer, or
-    the call cancelled by the client, the session's end or a shutdown, so a
-    cancelled call takes Gamma's question away at once.
-  - Answered in Gamma, the client's question is withdrawn with
-    `notifications/cancelled` for its request id, and only once it went
-    out. The id is read as the elicitation goes out, since two asks on one
-    session share its counter. Whether a client closes its form for it is
-    the client's.
-  - Either way the question leaves `agent_asks` and its approval is taken
-    off (`agent_asks.settle`). A question lives in this process's memory,
-    as the approvals do: a restart drops it with the call.
+- **In Reviewing, a drawn change asks nobody.** While the account reviews
+  changes ([ai.md](ai.md#reviewing-changes)),
+  `call_tool` sends no question for a tracked tool (`TRACKED_TOOLS`: the note
+  tools but `clip_region`, and the drawing tools).
+  - The call runs at once (`_call(reviewing=True)`), and its change is a
+    suggestion the person or a collaborator who edits accepts or rejects in
+    Gamma, where it landed.
+  - A `highlight`, which asks nobody at the Comment level, is a suggestion
+    too. `create_page` and `undo_change` ask as in Editing.
 - **Storing asks nobody.** `clip_region` (the registry's `"stores": True`,
   gathered in `ai_tools.registry.STORING_TOOLS`) and `upload_file` only
   store a file for a note to show, so they run without a question. The note
@@ -803,6 +777,13 @@ way and not the client's own prompt or a step-up sign-in:
     link.
   - A change undone already, or not this connection's, answers without
     asking.
+- **A page set to Reading asks nobody.** A call that would change a page
+  the account set to Reading ([ai.md](ai.md#reading-a-page)) is refused by
+  its plan, before any question (the tools with `page_write`,
+  `ai_tools.base._load_scoped_page`). `undo_change` is refused before its
+  question when the undo would write such a page, a move's other page
+  included (`_change_of`, `page_reading.record_lock`). The answer is an
+  error whose words name the page and say commenting still works.
 - **A new page and a deletion.** `create_page` asks "<who> wants to make
   the page “T” in <folder> / inside “P” / at the top of the library." And
   `delete_block` asks "<who> wants to delete a note in “T” with the N notes
@@ -821,7 +802,8 @@ way and not the client's own prompt or a step-up sign-in:
 - **When it cannot ask.** A client on the stateless transport (it cannot
   show a question, or it connected before the connection could edit) gets
   `CANNOT_ASK`: nothing changed, and the steps to restart it or to turn
-  asking off. So does one whose `elicit_form` fails.
+  asking off. So does one whose `elicit_form` fails. In Reviewing, its
+  tracked calls ask nobody, so they run as suggestions.
 - **Where it is set.** On the consent page, the switch **Ask me before each
   change it makes** under Permissions once a workspace is Edit (on; its
   summary says which way); in a connection's **Choose workspaces**, the same
@@ -829,7 +811,9 @@ way and not the client's own prompt or a step-up sign-in:
   off.
 
 **The consent page** (`auth/McpConsent.jsx`, an MCP client's sign-in and a
-setup command's) is `AuthShell`'s card, wider (`.loginCard.mcpConsent`),
+setup command's; a chunk of its own, which App fetches behind the splash
+when the address carries `?gamma_oauth=` or `?gamma_device=`) is
+`AuthShell`'s card, wider (`.loginCard.mcpConsent`),
 built from the settings' own widgets: the headline "Connect Codex" over who
 is signed in, with **Use another account** beside it; a setup command's code
 in a box of its own; `Section`s for the workspaces (the `WorkspacePicker`
@@ -842,13 +826,13 @@ then the primary Allow and Cancel.
 #### Undoing a change
 
 A connection's changes are journaled with the chat's, in one journal
-(`gamma/agent_changes.py`, SDK-free like `mcp_export.py`; [ai.md](ai.md#reviewing-an-agents-changes)).
-Each waits for the person's review in Gamma, as the chat's do. The note
-draws it under the connection's name ("Edited by Codex") with Keep and Undo,
-and the page's strip counts it. The person's open tabs hear of it as it is
-made. A deletion and a page made have nothing in a note to draw on. They
-wait in the connection's Changes in Settings, where Keep and Undo decide
-them (below).
+(`gamma/agent_changes.py`, SDK-free like `mcp_export.py`; [ai.md](ai.md#reviewing-changes)).
+In Editing a change is kept as it is written, once allowed. In Reviewing
+a tracked change is a suggestion, drawn where it landed under the
+connection's name ("Edited by Codex") with ✓ Accept and ✗ Reject, as the
+chat's are, for every member who edits the workspace. The tabs that draw
+the page and the person's own hear of it as it is made, and the
+connection's Changes in Settings list it too (below).
 
 - **The journal.** After a change tool succeeds, `run_agent_tool` journals
   it in the scope `_writes` gives the call. That scope names the journal
@@ -858,46 +842,50 @@ them (below).
   - Those are `edit_block`, `create_block` (a paste is one change),
     `move_block`, `delete_block`, the drawing tools, `add_sheet`,
     `create_page` (kind `made`) and `highlight` (kind `create`,
-    `agent_changes.revert_kind`). `highlight` is a Comment-level tool, so a
-    connection that only comments has its highlights drawn on their PDF
-    page for review too.
+    `agent_changes.revert_kind`). `highlight` is a Comment-level tool, so in
+    Reviewing a connection that only comments has its highlights drawn on
+    their PDF page as suggestions too.
   - `comment` and `resolve` carry no revert record and are not journaled.
     `clip_region` and `upload_file` store a file and make no change.
   - The row goes in the workspace's `pages.db` table `agent_changes`. Its
     columns: id, `account` (the connection's account), `source`, `token_id`
     (the connection), `agent` (its stamp then), `at`, `tool`, `kind`,
     `block_id`, `page_id`, `summary`, `revert` (the tool's record, as
-    JSON), `kept_at`, `cleared_at` and `undone_at`.
-  - A change the person allowed in Gamma's question ("Asking first") is
-    kept as it is written. One made without asking waits for review.
+    JSON), `kept_at` and `undone_at`.
+  - A change starts kept, or open (a suggestion) for a tracked tool in
+    Reviewing. A suggestion's answer carries `agent_changes.SUGGESTED`
+    (the user or a collaborator reviews it in Gamma), and one the journal
+    could not keep `agent_changes.UNTRACKED`.
   - An edit tool's answer ends "Change <id>: undo_change(change_id="<id>")
-    takes it back.", and its structured content carries `change_id` (`_call`
-    names it for `EDIT_TOOLS | DELETE_TOOLS`). A highlight's names none,
+    takes it back.", and its structured content carries `change_id` and
+    `change_state` (`_call` names them for `EDIT_TOOLS | DELETE_TOOLS`). A highlight's names none,
     though `list_changes` lists it and `undo_change` takes it back where the
     connection edits.
-- **What is kept.** Each write prunes the table to the newest
-  `KEEP_PER_CONNECTION` (500) per account and connection, none older than
-  `KEEP_DAYS` (30 days).
-  - The table is each account's own and of this server only. It is in
-    `ws_backup.PRIVATE_TABLES`, so a backup carries none and a restore keeps
-    the live rows, and no mirror or Gamma export carries it.
+- **What is kept.** Each write prunes the decided changes to the newest
+  `KEEP_PER_CONNECTION` (500) per account, source and connection, none
+  older than `KEEP_DAYS` (30 days). A suggestion stays until it is decided.
+  - The table is this server's only. It is in `ws_backup.PRIVATE_TABLES`,
+    so a backup carries none and a restore keeps the live rows (the open
+    ones as kept), and no mirror or Gamma export carries it.
   - A revert record names blocks of this one database, so it means nothing
     elsewhere.
 - **`list_changes(limit?)`** lists this connection's own changes, newest
   first (20 by default, at most 100), across the workspaces it edits or the
   one `workspace` names.
-  - Each line has its change id, time (UTC), summary, what the person
-    decided ("kept", "undone", "the user has yet to review it"), the
+  - Each line has its change id, time (UTC), summary, its state ("kept",
+    "undone", "a suggestion the user has yet to accept or reject in
+    Gamma"), the
     workspace on a connection of several, and the page's link. The
     structured content lists `{change_id, at, summary, undone, state,
     page_id, workspace_id}`.
 - **`undo_change(change_id, force?)`** takes one back with
   `ai_revert.revert_change`, written as the account (`agent_changes.undo`,
   which marks it undone). That is the chat's revert, a merge into the notes
-  as they are now.
+  as they are now. An undone suggestion is rejected.
   - It takes back only this connection's own changes (`_change_of` looks in
     the workspaces it still edits), each once. A redo is the change made
-    again.
+    again. Over HTTP too, a token undoes and redoes only the changes made
+    for its own account; deciding anyone's is a signed-in member's.
   - A page it made goes to Recently deleted while it is empty
     (`ai_revert._plan_made`), so its notes are undone first. When several
     changes touch one note, the latest is undone first.
@@ -907,17 +895,27 @@ them (below).
     once the user agrees.
   - A hosted server its plan made read-only refuses it, as it does every
     change, and so does a workspace being deleted.
-- **The person's side** is the note, as above, and the connection's row in
-  Settings → AI → Integrations. Each editing connection's row has a
-  **Changes** button (`SettingsIntegrations.jsx` `ConnectionChanges`). It
-  lists what the connection changed, with the summary, time, workspace and
-  page, each by its `state`.
-  - A change waiting for review has **Keep** beside **Undo**. Keep is the
-    note's own decision, `POST /api/ai/changes/{id}`. It is posted with
-    `?ws=` the change's workspace, since the list spans every workspace the
-    connection reads.
-  - A kept one has a "Kept" tag and **Undo**, an undone one "Undone".
-  - It is where a deletion or a page made is reviewed.
+- **The person's side** is where the change landed, as above, and the
+  connection's row in Settings → AI → Integrations. Each editing
+  connection's row has a **Changes** button (`SettingsIntegrations.jsx`
+  `ConnectionChanges`). It unfolds what the connection changed as a
+  timeline under day heads, a dot per change by its `state`, each line the
+  time, the summary, the page and the workspace; the newest is selected,
+  and the selected one's detail holds its actions.
+  - A suggestion (*Suggestion*) has **Accept** beside **Undo**, which
+    rejects it. Accept is the ✓'s own decision, `POST
+    /api/ai/changes/{id}`, posted with `?ws=` the change's workspace, since
+    the list spans every workspace the connection reads.
+  - On a page of the open workspace the account set to Reading, Accept,
+    Undo and the forced undo are disabled, titled "This page is set to
+    Reading".
+  - An applied one (*Applied*: made as written, or accepted) has **Undo**,
+    an undone one says *Undone*.
+  - A change in the open workspace has **Open**. It reads the change (`GET
+    /api/ai/changes/{id}`), closes Settings and shows its diff where it
+    landed, as a reply's row does ([ai.md](ai.md#reviewing-changes)).
+    A change journaled before step 73, with no `account`, reads by its
+    connection, the account's own.
   - A conflict is worded as the chat's revert words it
     (`chat/aiRevert.js` `refusalCopy`), with the button that undoes
     anyway.
@@ -927,8 +925,9 @@ them (below).
     `POST /api/integrations/tokens/{token_id}/changes/{change_id}/undo`
     takes `{workspace_id, force}`.
   - The undo answers 409 `{detail, conflict, preview}` as `/api/ai/revert`
-    does, 404 for another connection's change or one gone, and 403 where
-    the account no longer edits.
+    does, 404 for another connection's change or one gone, 403 where the
+    account no longer edits, and 403 `page_reading` when it would write a
+    page the account set to Reading.
 
 ## Self-hosted and remote connections
 
@@ -1026,7 +1025,7 @@ manual tokens in **Integrations**, where users can revoke them.
 
 ## Permissions and credentials
 
-- An integration token belongs to one workspace, its `workspace_id`: `read` (the default; the MCP endpoint and the HTTP API's reads; a viewer may make one) or `write` (a mirror's push credential, [mirror.md](mirror.md); refused to viewers); a third, `computer`, is a computer's channel to the server ([computers.md](computers.md)), which opens nothing else and no MCP connection; a fourth, `turn`, is the token of one turn of an agent on this computer ("The token of an agent's turn" below), which opens MCP alone. A read token's MCP connection may read more, its `workspaces` (`integrations.grant`): `''` for its own workspace alone (every token from before step 51), `'*'` for every workspace the account can open, now and later, or a JSON list of ids, its own first; and of those, the ones it may also comment in, its `comments` (`integrations.comment_grant`, "The Comment level"), and the ones whose notes it may also edit, its `edits` (`integrations.edit_grant`, "Editing notes"), each `''`, `'*'` or a list, edits only where the account edits. A write token is always its workspace alone. On the HTTP API a manual token is a bearer credential — the account behind it, confined to its own workspace whatever it grants MCP, never an admin, and refused (403) by every account-level endpoint — AI provider entries, preferences, AI usage, the workspace list, backups, tokens — whatever its scope ([api.md](api.md) "Integrations"). A `read` token writes nothing there: every write endpoint answers 403 "this token is read-only" (chats and cover snapshots included), but for its comments in its own workspace when it comments there (`auth.token_comments`), whatever else its MCP connection reads. No token reviews an agent's change either, whatever its scope. Keeping one, Keep All and Clear marks answer 403 (`auth.TOKEN_REFUSAL`). The page's read lists no question waiting (`asks: []`), and an answer to a question an assistant asks in Gamma is 404 ("Asking first"). So a connection cannot pass its own changes or questions through the person's review. `POST /api/ai/chat` through it arms the reading tools only (`auth.can_write`), and the writing tools where it comments (`auth.can_comment`), so its agent cannot rename, move or edit. On MCP, a tool's `workspace` argument reaches only the connection's workspaces; on the HTTP API,
+- An integration token belongs to one workspace, its `workspace_id`: `read` (the default; the MCP endpoint and the HTTP API's reads; a viewer may make one) or `write` (a mirror's push credential, [mirror.md](mirror.md); refused to viewers); a third, `computer`, is a computer's channel to the server ([computers.md](computers.md)), which opens nothing else and no MCP connection; a fourth, `turn`, is the token of one turn of an agent on this computer ("The token of an agent's turn" below), which opens MCP alone. A read token's MCP connection may read more, its `workspaces` (`integrations.grant`): `''` for its own workspace alone (every token from before step 51), `'*'` for every workspace the account can open, now and later, or a JSON list of ids, its own first; and of those, the ones it may also comment in, its `comments` (`integrations.comment_grant`, "The Comment level"), and the ones whose notes it may also edit, its `edits` (`integrations.edit_grant`, "Editing notes"), each `''`, `'*'` or a list, edits only where the account edits. A write token is always its workspace alone. On the HTTP API a manual token is a bearer credential — the account behind it, confined to its own workspace whatever it grants MCP, never an admin, and refused (403) by every account-level endpoint — AI provider entries, preferences, AI usage, the workspace list, backups, tokens — whatever its scope ([api.md](api.md) "Integrations"). A `read` token writes nothing there: every write endpoint answers 403 "this token is read-only" (chats and cover snapshots included), but for its comments in its own workspace when it comments there (`auth.token_comments`), whatever else its MCP connection reads. No token accepts an agent's suggestion either, whatever its scope. Accepting one, Accept all and reading one change (`GET /api/ai/changes/{id}`) answer 403 (`auth.TOKEN_REFUSAL`). So a connection cannot pass its own suggestions through the person's review. `POST /api/ai/chat` through it arms the reading tools only (`auth.can_write`), and the writing tools where it comments (`auth.can_comment`), so its agent cannot rename, move or edit. On MCP, a tool's `workspace` argument reaches only the connection's workspaces; on the HTTP API,
   `?ws=` and `X-Gamma-Workspace` cannot select another workspace.
 - Only token SHA-256 hashes are stored in `users.db`. Tokens contain 256 random bits.
 - HTTP share URLs also stay within the integration token's workspace and

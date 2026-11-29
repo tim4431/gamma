@@ -104,7 +104,8 @@ export function tasksAffectedBy(connectionId, info) {
 
 // What a task's row in Settings says of it ({state, text}): the
 // connection its model goes through and how that is paid for (`ok`), that
-// it uses the chat model (`follows`), or, in the warning's words, that its
+// it follows Chat's pick (`follows`, the same words on every such row), or,
+// in the warning's words, that its
 // pick is no longer offered and what serves it instead (`missing`). A
 // translation service picked is no connection's: its key was removed.
 export function roleStatus(role, info) {
@@ -120,7 +121,7 @@ export function roleStatus(role, info) {
     return { state: "missing", text: fallback ? t("{model} ({connection}) is no longer available. Using {fallback} instead.", words)
       : t("{model} ({connection}) is no longer available.", words) };
   }
-  if (r.state === "follows" && role !== "chat") return { state: "follows", text: t("Uses chat model") };
+  if (r.state === "follows" && role !== "chat") return { state: "follows", text: t("Follows Chat") };
   const m = (info.models || []).find((x) => x.id === r.model);
   if (m) return { state: "ok", text: [m.provider_name, billingLabel(m.billing)].filter(Boolean).join(" · ") };
   return { state: "ok", text: (info.translate_engines || []).some((e) => e.id === r.model) ? t("A translation service") : "" };

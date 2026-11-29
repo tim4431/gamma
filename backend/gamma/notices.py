@@ -232,7 +232,7 @@ def cloud_link(user_id):
 @source(admin_only=True)
 def cloud_setup(_user_id):
     """Cloud sign-in is off here, or on but the server still has to be
-    connected (info, seen once per state): Users → Sign-in turns it on."""
+    connected (info, seen once per state): Users › Sign-in turns it on."""
     cfg = cloud_auth.settings()
     if not cfg["enabled"]:
         return notice("cloud-setup", "off", "info", "users",
@@ -246,7 +246,7 @@ def cloud_setup(_user_id):
 @source(admin_only=True)
 def join_requests_waiting(_user_id):
     """Gamma Cloud accounts ask to join this server (gamma/join_requests.py;
-    info, seen once per newest request): Users → Sign-in lists them."""
+    info, seen once per newest request): Users › Waiting to join lists them."""
     count, newest = join_requests.waiting()
     if not count:
         return None

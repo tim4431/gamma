@@ -557,7 +557,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: whole notes are selected as in Notion — a drag across them, a box from the blank, Shift+click, Esc — and their keys, menu and handle act on them all, each one undo step", async () => {
+  await step("notes: a drag across notes selects their text and copies each note's part; whole notes are selected as in Notion — Esc on that text, a box from the blank, Shift+click, Esc in a note — and their keys, menu and handle act on them all, each one undo step", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Select source" } });
     await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "selA", parent: src.id, position: "a0", content: "alpha" },
@@ -585,11 +585,31 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
         await p2.mouse.up();
       };
 
-      // A drag from one note into another selects the notes between them,
-      // the one under a selected note with it, and no editor stays open.
+      // A drag from one note into another selects text, from inside the
+      // first to inside the last, the notes between whole: no note is
+      // selected and the editor the press opened is closed.
       await dragMouse(await centre("bravo"), await centre("delta"));
-      await isPicked(["bravo", "bravo kid", "charlie", "delta"], "the drag selected bravo to delta");
+      await until(async () => (await p2.evaluate(() => getSelection().toString())).includes("charlie"), { what: "the drag selected text across the notes" });
+      assertEq((await picked()).length, 0, "no note is selected");
       assertEq(await p2.locator(".blockEditorCm").count(), 0, "the editor the press opened is closed");
+      // A copy (fired where the browser fires it, at the selection's start)
+      // takes each note's part, a blank line between, and none of the rows'
+      // buttons and handles between them.
+      const copied = await p2.evaluate(() => {
+        const start = getSelection().getRangeAt(0).startContainer;
+        const dt = new DataTransfer();
+        (start.nodeType === 3 ? start.parentElement : start)
+          .dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+        return dt.getData("text/plain");
+      });
+      const parts = copied.split("\n\n");
+      assertEq(JSON.stringify(parts.slice(1, 3)), JSON.stringify(["bravo kid", "charlie"]), `the notes between whole (${JSON.stringify(copied)})`);
+      assert(parts.length === 4 && "bravo".endsWith(parts[0]) && parts[0].length < 5 && "delta".startsWith(parts[3]) && parts[3].length < 5,
+        `the first and last notes in part (${JSON.stringify(copied)})`);
+      // Esc on the text selects the notes it runs across.
+      await p2.keyboard.press("Escape");
+      await isPicked(["bravo", "bravo kid", "charlie", "delta"], "Esc selected bravo to delta");
+      assertEq(await p2.evaluate(() => getSelection().toString()), "", "and the text selection went");
       await p2.keyboard.press("Tab");
       await savedHere([n("alpha", [n("bravo", [n("bravo kid")]), n("charlie"), n("delta")]), n("echo")], "Tab indented the three under alpha");
       await p2.keyboard.press("Shift+Tab");
@@ -672,6 +692,23 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await box.click();
     await until(async () => JSON.stringify(await tree(alice2, pageId)).includes("- [x] buy milk"), { what: "checkbox toggled in the source" });
     assertNoProblems(page);
+  });
+
+  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card", async () => {
+    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place
+    const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id, content: "Intro line\n\n```js\nconst answer = 42;\n```" } });
+    const ctx2 = await alice2.context(browser);
+    const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
+    try {
+      await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
+      // in the editor, with the caret on the intro, the fence is a code card, coloured too
+      await page2.locator(".blockBody").getByText("Intro line").click();
+      await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
+      assertNoProblems(page2);
+    } finally {
+      await ctx2.close();
+    }
   });
 
   await step("notes: an embed card's checkbox merges into a source edited on its own page; reopening shows the source as it is", async () => {
@@ -1840,7 +1877,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
-  // Ctrl+F on a page opens the compact find bar (Settings → Search). With no
+  // Ctrl+F on a page opens the compact find bar (until its toggle is left expanded). With no
   // PDF to step through it still counts what the details would list, and
   // says when the notes search stopped early.
   await step("notes: the compact find bar on a notes page counts the results and says when the search stopped early", async () => {
@@ -1906,66 +1943,100 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
-  // Copy as markdown writes a subtree as an outline, each block one "- "
-  // (editor/sourceCopy.js): Paste as Blocks reads that text back as the blocks
-  // it was, a list block among them, where the same lines from anywhere else,
-  // or one block's own list, are a list.
-  await step("notes: Copy as markdown of a subtree, then Paste as Blocks, gives the blocks back as they were", async () => {
+  // Notes copied whole carry two flavours (editor/blockClipboard.js): the
+  // Markdown outline other apps paste, and the notes as they are, which a
+  // paste in Gamma takes back whole, in any tab: a note whose own text is a
+  // list stays one note under its child, no bullet is added, and one plain
+  // note pastes as its text. With notes selected, a paste lands after them.
+  // The copy is the keys' real Ctrl+C; the pastes carry what it wrote.
+  await step("notes: notes copied whole paste back as they were in another tab, one plain note as its text, and after the notes selected", async () => {
     const pg = await alice2.api("/api/pages", { method: "POST", body: { title: "Copy blocks" } });
     await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
       { op: "insert", id: "cbtop", parent: pg.id, position: "a0", content: "plain top" },
       { op: "insert", id: "cblist", parent: "cbtop", position: "a0", content: "- a list block" },
-      { op: "insert", id: "cbnum", parent: "cbtop", position: "a1", content: "1. a number" },
       { op: "insert", id: "cbown", parent: pg.id, position: "a1", content: "- its own\n- list" },
+      { op: "insert", id: "cbkid", parent: "cbown", position: "a0", content: "own kid" },
       { op: "insert", id: "cbend", parent: pg.id, position: "a2", content: "target" }] } });
+    const n = (content, children = []) => ({ content, children });
+    const top = n("plain top", [n("- a list block")]);
+    const own = n("- its own\n- list", [n("own kid")]);
     const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
-    const copied = async (id) => {
-      const wrap = p2.locator(`.sortableBlockWrap[data-block-id="${id}"]`).first();
-      await wrap.hover();
-      await wrap.locator(".dragHandle").first().click();
-      await p2.getByRole("menuitem", { name: "Copy as markdown", exact: true }).click();
-      await p2.getByText("Copied block as markdown").first().waitFor();
-    };
-    const pasteAsBlocks = async (text) => {
-      await p2.evaluate((clip) => {
-        const dt = new DataTransfer();
-        dt.setData("text/plain", clip);
-        document.activeElement.closest(".cm-content")
-          .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      }, text);
-      await p2.locator(".slashMenu .slashMenuItem", { hasText: "Blocks" }).first().click();
-    };
-    const emptyLine = async (text) => {
-      await editRow(p2, text);
-      await p2.keyboard.press("End");
-      await p2.keyboard.press("Enter");
-      await p2.waitForFunction(() => {
+    let p3 = null;
+    // What a copy put on the clipboard, read off its copy event.
+    const recordCopies = (p) => p.evaluate(() => {
+      window.__copied = null;
+      document.addEventListener("copy", (e) => {
+        window.__copied = { text: e.clipboardData.getData("text/plain"), notes: e.clipboardData.getData("application/x-gamma-blocks") };
+      });
+    });
+    const paste = (p, clip, target = "editor") => p.evaluate(([c, at]) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", c.text);
+      if (c.notes) dt.setData("application/x-gamma-blocks", c.notes);
+      const el = at === "editor" ? document.activeElement.closest(".cm-content") : document.body;
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, [clip, target]);
+    const emptyLine = async (p, text) => {
+      await editRow(p, text);
+      await p.keyboard.press("End");
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => {
         const ed = document.activeElement?.closest(".cm-content");
         return !!ed && (ed.querySelector(".cm-placeholder") != null || ed.textContent === "");
       }, null, { timeout: 5000 });
     };
-    const subtree = { content: "plain top", children: [
-      { content: "- a list block", children: [] }, { content: "1. a number", children: [] }] };
-    const own = { content: "- its own\n- list", children: [] };
     try {
-      await copied("cbtop");
-      await emptyLine("target");
-      await pasteAsBlocks("- plain top\n  - - a list block\n  - 1. a number");
-      await p2.getByText("Pasted 3 blocks.").waitFor();
-      await until(async () => same(await tree(alice2, pg.id), [subtree, own, { content: "target", children: [] }, subtree]),
-        { what: "the subtree came back as the blocks it was" });
-      await closeEditor(p2);
+      await recordCopies(p2);
+      await editRow(p2, "plain top");
+      await row(p2, "its own").locator(".blockBody").click({ modifiers: ["Shift"] });
+      await p2.locator(".blockRow.selected").nth(3).waitFor();
+      await p2.keyboard.press("ControlOrMeta+c");
+      await p2.getByText("Copied 2 blocks.").waitFor();
+      const copied = await p2.evaluate(() => window.__copied);
+      assertEq(copied.text, "- plain top\n  - - a list block\n- - its own\n  - list\n  - own kid", "other apps get the outline");
+      const notes = JSON.parse(copied.notes);
+      assertEq(notes.type, "gamma/blocks");
+      assert(!/cbtop|cbown|cbkid|cblist/.test(copied.notes) && !copied.notes.includes(second.id), "no id on the clipboard");
 
-      await copied("cbown");
-      await emptyLine("target");
-      await pasteAsBlocks("- its own\n- list");
-      await p2.getByText("Pasted 2 blocks.").waitFor();
-      await until(async () => same((await tree(alice2, pg.id)).slice(3, 5).map((b) => b.content), ["- its own", "- list"]),
-        { what: "one block's own list stayed a list" });
-      await closeEditor(p2);
+      // Another tab: nothing remembered there, the clipboard's notes are all.
+      p3 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+      await emptyLine(p3, "target");
+      await paste(p3, copied);
+      await p3.getByText("Pasted 4 blocks.").waitFor();
+      assertEq(await p3.locator(".slashMenu").count(), 0, "no chooser for Gamma's own notes");
+      await until(async () => same(await tree(alice2, pg.id), [top, own, n("target"), top, own]),
+        { what: "the notes came back as they were, the list note whole" });
+      await closeEditor(p3);
+
+      // One plain note: its text at the caret, no bullet.
+      await recordCopies(p3);
+      const wrap = p3.locator('.sortableBlockWrap[data-block-id="cbend"]').first();
+      await wrap.hover();
+      await wrap.locator(".dragHandle").first().click();
+      await p3.getByRole("menuitem", { name: "Copy", exact: true }).click();
+      await p3.getByText("Copied 1 block.").waitFor();
+      const one = await p3.evaluate(() => window.__copied);
+      assertEq(one.text, "target", "one note is its own text");
+      await emptyLine(p3, "own kid");
+      await paste(p3, one);
+      await until(async () => (await p3.locator(".blockEditorCm .cm-content").innerText()) === "target", { what: "pasted as text" });
+      await closeEditor(p3);
+
+      // Notes selected, no editor: the paste lands after them and is selected.
+      await p3.locator('.blockRowWrap[data-block-id="cbend"] .blockBody').click();
+      await p3.locator(".blockEditorCm .cm-content").waitFor();
+      await p3.keyboard.press("Escape");
+      await p3.locator(".blockRow.selected").first().waitFor();
+      await paste(p3, copied, "body");
+      await p3.getByText("Pasted 4 blocks.").waitFor();
+      await until(async () => (await tree(alice2, pg.id)).slice(2, 5).map((b) => b.content).join("|") === "target|plain top|- its own\n- list",
+        { what: "after the selected note" });
+      assertEq((await p3.locator(".blockRow.selected .blockRendered").allInnerTexts()).length, 4, "the pasted notes are selected");
       assertNoProblems(p2);
+      assertNoProblems(p3);
     } finally {
       await p2.close();
+      await p3?.close();
     }
   });
 

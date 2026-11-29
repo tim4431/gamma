@@ -13,6 +13,7 @@ import { generateNKeysBetween } from "fractional-indexing";
 import { assertMenuRoles, fakeAiModels, wanted } from "../harness.mjs";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { PNG_1PX } from "./notes.mjs";
+import { TOPBAR } from "../../../src/app/topbarItems.js";
 
 // The tablet held in landscape (the docks) and upright (the compact shell).
 const TABLET = { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 1194, height: 834 } };
@@ -1138,6 +1139,47 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       for (const [k, v] of Object.entries(want)) assertEq(sizes[name][k], v, `${name}: ${k}`);
     }
     return JSON.stringify(sizes.finger);
+  });
+
+  // Settings › Toolbars' tiles (settings/TileEditor.jsx): a held finger
+  // drags one, a swipe over them scrolls the pane.
+  if (browser.browserType().name() === "chromium") await step("touch: a held finger drags a Toolbars tile into the account menu's zone, and a swipe over the tiles scrolls the pane", async () => {
+    const ctx = await alice.context(browser, UPRIGHT);
+    const topbar = () => alice.api("/api/prefs/profile").then((r) => r.value?.topbar);
+    try {
+      const page = await openPage(ctx, `${server.base}/?settings=toolbars`);
+      const cdp = await ctx.newCDPSession(page);
+      const card = page.locator('.settingsPane .setSection[data-setting="Top bar"] + .tileCard');
+      const tile = card.locator('.tile[data-order-id="search"]');
+      await tile.waitFor();
+      const tray = card.locator('.tileZone[data-zone="menu"]');
+      await tray.scrollIntoViewIfNeeded();
+      const from = await centre(tile), to = await centre(tray);
+      // a swipe up from a tile, no hold: the pane scrolls, nothing moves
+      const pane = page.locator(".settingsPane");
+      const before = await pane.evaluate((el) => el.scrollTop);
+      await drag(cdp, from, { x: from.x, y: from.y - 240 }, { n: 8 });
+      await until(async () => (await pane.evaluate((el) => el.scrollTop)) > before + 40, { what: "the pane scrolled under the swipe" });
+      assertEq((await topbar())?.modes?.search ?? "always", "always", "the swipe moved no tile");
+      await pane.evaluate((el, y) => { el.scrollTop = y; }, before);
+      await sleep(200);
+      // held, then dragged into the tray: hidden
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+      await sleep(650); // the gesture IS the wait: a finger held still
+      for (let i = 1; i <= 12; i++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove",
+          touchPoints: [{ x: from.x + (to.x - from.x) * i / 12, y: from.y + (to.y - from.y) * i / 12 }] });
+        await sleep(16);
+      }
+      await card.locator('.tileZone[data-zone="menu"].dropping').waitFor();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until(async () => (await topbar())?.modes?.search === "hidden", { what: "Search hidden by the held drag" });
+      assertEq(await page.getByRole("menu", { name: /^Actions for / }).count(), 0, "the hold opened no menu");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { topbar: TOPBAR.DEFAULT } } });
+    }
   });
 
   // --- 13. a menu as assistive technology reads it ------------------------------------

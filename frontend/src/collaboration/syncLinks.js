@@ -301,7 +301,7 @@ export function zoteroCadence(pollS, { onChange = true } = {}) {
 // A link's failed round, read from `status.error_kind` (never from the
 // sentence): {tone, icon, text, title, action?} for mirrorState's error
 // branch, null when the last round had no error. `action` "reconnect" asks
-// for the button that opens Settings › Account & sync › Zotero; `when` is
+// for the button that opens Settings › Workspaces › Zotero; `when` is
 // the time of the attempt, for an error without a kind of its own.
 export function zoteroError(info, when = "") {
   const s = info?.status || {};
@@ -313,10 +313,10 @@ export function zoteroError(info, when = "") {
         title: `${error}${t(" — your edits stay here and go to Zotero once it answers again.")}` };
     case "auth":
       return { tone: "error", icon: "key", action: "reconnect", text: t("Reconnect Zotero"),
-        title: `${error}${t(" — connect your Zotero account again in Settings › Account & sync; the link resumes by itself.")}` };
+        title: `${error}${t(" — connect your Zotero account again in Settings › Workspaces › Zotero; the link resumes by itself.")}` };
     case "not_connected":
       return { tone: "error", icon: "key", action: "reconnect", text: t("Reconnect Zotero"),
-        title: t("No Zotero account is connected: connect it in Settings › Account & sync, and the link resumes by itself.") };
+        title: t("No Zotero account is connected: connect it in Settings › Workspaces › Zotero, and the link resumes by itself.") };
     case "library_gone":
       return { tone: "error", icon: "alert", text: t("This key no longer reaches {library}", { library: zoteroLibraryLabel(info) }),
         title: `${error}${t(" — connect again with a key that reaches the library, or remove the link.")}` };

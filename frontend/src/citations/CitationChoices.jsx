@@ -3,7 +3,7 @@
 // list, read through useAddedStyles), the props of a Style MenuSelect over
 // them and the bundled ones (styleMenuProps: Settings → Citations, the
 // share popover's Reference, the Export dialog's Formatted bibliography),
-// and the Language row (Settings and the Export dialog), which a style
+// and the Citation language row (Settings and the Export dialog), which a style
 // that sets its own language turns off. Which style a citation is then
 // made in is citeRules.js styleInUse.
 import React from "react";
@@ -84,7 +84,7 @@ function suggestedLocales(locales, chosen) {
   return [...new Set(wanted)].filter((tag) => locales.some((locale) => locale.tag === tag));
 }
 
-// The Language row: `value` the language chosen, `onChange` its setter,
+// The Citation language row: `value` the language chosen, `onChange` its setter,
 // for citations in `style`; a style that sets its own shows that one and
 // turns the menu off. Each language is named in itself, its English name
 // after it when that differs; the likely ones (suggestedLocales) lead, the
@@ -103,7 +103,7 @@ export function CitationLanguageRow({ style, value, onChange, title }) {
       options: locales.filter(({ tag }) => !first.includes(tag)).map(option) }],
   } : { options: [[shown, shown]] };
   return (
-    <Row icon={LanguagesIcon} label={t("Language")} title={title}
+    <Row icon={LanguagesIcon} label={t("Citation language")} title={title}
       hint={own ? t("Set by the style: {language}", { language: localeName(locales, own) }) : t("The language of the style's words and dates")}>
       <MenuSelect label={t("Citation language")} value={shown} {...choices} names display={localeName(locales, shown)}
         disabled={!!own} onChange={onChange} />

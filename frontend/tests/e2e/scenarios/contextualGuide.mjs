@@ -192,7 +192,7 @@ export async function contextualGuideScenarios(env) {
       await openTours(page, null);
       await page.waitForSelector('[data-guide-overlay="chat-setup"]');
       assertEq((await page.locator('.guideCard .primary').textContent()).trim(), "Done", "a light step: a tile ticks it, Done leaves");
-      // Picking a service opens Settings → Connections, which ends the tour.
+      // Picking a service opens Models' connect dialog, which ends the tour.
       await page.locator(".chatSetup").getByRole("button", { name: /^Anthropic/ }).click();
       await page.getByRole("dialog", { name: "Connect an AI service", exact: true }).waitFor();
       await until(async () => await page.locator('.guideCard').count() === 0, { what: "the tour finished" });

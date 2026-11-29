@@ -2,7 +2,7 @@
 
 Where the backup tasks' snapshots are copied off this server: an
 S3-compatible bucket, Google Drive and OneDrive. The tasks' table and
-editor are in [settings.md](settings.md#periodic-backup-tasks), the
+editor are in [settings.md](settings.md#automatic-backups), the
 snapshots in [workspaces.md](workspaces.md#export-and-backups).
 
 ## Snapshots and copies in a bucket
@@ -66,27 +66,36 @@ fails the run with the reason (`last_error`, the `backup-failed` notice);
 the task keeps its schedule rather than retrying an hour later, since the
 snapshots were taken.
 
-Settings → Backups › Saved snapshots lists what the bucket holds for an
-admin (`GET /api/admin/offsite/snapshots`, one listing of `snapshots/`): a
-snapshot also in the bucket is tagged *in the bucket*, and a copy only the
-bucket holds (its snapshot deleted or pruned here) is a row of its own,
-which is downloaded (the `bucket-download` job), restored into its
-workspace (`bucket-restore`, replace or merge, as a stored snapshot
-restores) or deleted from the bucket. Backups › Cloud copies
-(`CloudCopies.jsx`) lists what each store holds and the workspaces this
-server does not have, under the name `workspace.json` recorded; each comes
+Settings → Backups › Saved snapshots shows what the bucket holds for an
+admin (`GET /api/admin/offsite/snapshots`, one listing of `snapshots/`;
+SnapshotBrowser.jsx, [settings.md](settings.md)): a snapshot also in the
+bucket is marked with the bucket's glyph on its line (*in the bucket*), and
+a copy only the bucket holds (its snapshot deleted or pruned here) is a
+line of its own with a dashed dot, merged with the server's snapshots by
+its name, which is downloaded (the `bucket-download` job), restored into
+its workspace (`bucket-restore`, replace or merge, as a stored snapshot
+restores) or deleted from the bucket. Its Kept in filter keeps the
+timeline to one store's copies, or to those kept only off this server.
+Another account's workspace, whose snapshots on this server only its
+members can list, shows its copies as their kind and never calls them
+kept only off this server, since the server most likely holds them too.
+Backup destinations' row of each store says what it holds ("12 copies · 4
+workspaces · 1.2 GB"). The workspaces this server does not have are the
+workspace selector's Only in the cloud, under the name `workspace.json`
+recorded (and another account's, Other accounts' copies); each comes
 back as a new workspace (`bucket-restore` with `into: "new"`): the copy's
 own id when it is free, its name and kind from the copy's manifest, the
-admin its owner. Restore all… brings back the ones picked, each from its
+admin its owner. Restore all…, on the line over the timeline that says
+how many are only in the cloud, brings back the ones picked, each from its
 newest copy, in one job (`bucket-restore-many`, kind `copies-restore`):
 one after another, a copy that fails reported while the rest go on (its
 workspace removed again), a stop taking effect between workspaces, never
 inside one. That is the way back after a lost disk: set up the same
 destination (the bucket, Google Drive, OneDrive) on the new server and
 restore all; members are
-invited again. Its Browse… lists every copy by workspace, by store and
-found by name. Deleting a task, or a workspace, leaves its copies in the
-bucket.
+invited again. The selector finds a workspace by name, and its timeline
+marks each copy with its store. Deleting a task, or a workspace, leaves
+its copies in the bucket.
 
 ## Cloud destinations
 
@@ -106,10 +115,13 @@ switch per store (`TaskInput`), each checked when it is saved and copied
 to in turn when it runs. A copy that fails fails the run with
 `last_error` naming that store, after the other stores were tried. The
 pane's words for each store are `frontend/src/settings/backupStores.js`:
-one entry per store (its name as a label, inside a sentence and at a
-sentence's start; the read that says how it is set up; where that puts
-its copies), and every sentence about a store written once with its name
-in it. The off-site rounds go to the bucket only.
+one entry per store (its names, from `storeNames.js`: as a label, inside a
+sentence and at a sentence's start; the read that says how it is set up;
+where that puts its copies), and every sentence the pane says about a
+store written once with its name in it. The names are a module of their
+own because the tasks tray titles a job by its store at startup ("Restore
+“Lab” from Google Drive", `tasks/taskKinds.js`), and the rest is the lazy
+Settings chunk's. The off-site rounds go to the bucket only.
 
 Google Drive and OneDrive are signed in to with OAuth, and share all of it:
 
@@ -139,8 +151,8 @@ Google Drive and OneDrive are signed in to with OAuth, and share all of it:
 Backup destinations, and only an admin's tasks copy to it, as with the
 bucket. Copies go to the folder `Gamma backups` (Edit… chooses another).
 Where Gamma is opened on its own computer — the desktop app, or any server
-opened at a loopback address over plain HTTP — Connect… opens the service's
-authorization page (`POST /api/admin/clouds/{store}/authorize`, PKCE): the
+opened at a loopback address over plain HTTP — the cloud's button on the
+row that sets up the destinations opens the service's authorization page (`POST /api/admin/clouds/{store}/authorize`, PKCE): the
 person signs in, allows, and the service sends the browser back to
 `/api/admin/clouds/{store}/callback` at a loopback address (Google: the one
 Gamma was opened at; Microsoft: `localhost`, the address its app
@@ -149,7 +161,7 @@ system browser has none): the state, used once within 10 minutes, names
 the sign-in, and the code is traded with its verifier. The dialog reads
 the row again every 2 s until the connection is there. Anywhere else a
 service sends a sign-in back only to an address registered in advance, so
-Connect… starts its device flow: the service answers a code and its
+the button starts its device flow: the service answers a code and its
 address (`google.com/device`, `microsoft.com/devicelogin`), which the
 dialog shows with one button that copies the code and opens the page. The
 person enters the code there on any device, signed in to the account to

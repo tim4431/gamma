@@ -384,12 +384,13 @@ server now at that address cannot match this computer to the one that left.
 ### The servers this computer answers
 
 A link needs no vault: Settings → AI → Local agents, in the desktop app, lists
-the account's links as *Servers this computer answers* (step 4.1 of
+the account's links as *Other servers using these agents* (step 4.1 of
 [the plan](../research/agents-as-participants-plan.md)), each with its
 address, its workspace and the account there, how its channel stands
 (*Connected*, *Not reachable since 2:02 PM*, *Refused this computer's
 token since …*), *Remove*, *Reconnect…* for one that server refused, and
-a switch, *NAS may answer what the agents ask*; then *Add a server…*. Each
+nested under it a switch, *May answer what the agents ask* (named *NAS
+may answer what the agents ask* for a screen reader); then *Add a server…*. Each
 asks the shell ("The desktop shell" below), so no other window shows the
 section.
 

@@ -353,7 +353,7 @@ the document cites, or be a plausible hallucination). Unverified
 records get a red "!" badge on the metadata button, a red Source row in the
 popover, a red "!" + source tag beside the slide citation in the share
 popover, and a red cell in the Settings → Maintenance table, whose
-Unverified filter and Fetch needed button take them all. The wording lives
+*to fetch* tile and *Fetch {n} records* button take them all. The wording lives
 in one place, `metaSourceInfo` in `frontend/src/shared/lib/metaSource.js`
 (re-exported by `utils.js`): a confirmed registry record's Source row says
 what tied it ("doi.org · confirmed by AI", "· title page match", "· via its
@@ -390,7 +390,11 @@ The fetch also kicks background search indexing for the paper
 document map and library-wide Ctrl+F shouldn't wait for the first search to
 discover it. `/api/metadata/update` saves hand-edited fields from the
 metadata popover (rebuilds BibTeX, source `manual`, invalidates the cached
-citation). The popover's **Date** row stands for the year
+citation). The popover is `frontend/src/citations/MetadataPopover.jsx`, a
+chunk of its own App fetches when the pointer or focus reaches the ⓘ
+button or its row in the page's ⋯: it holds its drafts, the text check
+and the save and Verify requests, and App takes the record it saved or
+verified (`metaSaved`, `metaVerified`) for the open page. The popover's **Date** row stands for the year
 (`itemTypes.metaDate`: the record's date while it agrees with the year,
 else the year as stored), and the save sends it as `date`:
 `meta_fields.parse_date` reads `2020`, `2020-03`, `2020-03-05` or
@@ -451,7 +455,13 @@ from the entry built from it, as the fetch does) and the fallback the
 client's citation effect uses on open
 for pages whose record predates this, whose citation call failed, or whose
 metadata was just edited — one attempt per page per session, only when AI
-is configured.
+is configured. On a read-only page (a viewer's, a page set to Reading,
+[ai.md](ai.md#reading-a-page)) neither the lookup on open nor the
+citation effect runs, and the ↻ is hidden (`CitationShareSection` without
+`onRegenerate`); the stored record still shows, and the citation is made
+once the lock is lifted. On the server, the Connector's clip and the
+agent's `save_paper` start no lookup for a page the actor set to Reading
+(`routers/clip._maybe_start_metadata`).
 
 `GET /api/metadata/status` reports library-wide health (per paper: metadata
 present/failed + source/kind, extracted-text chars and index state from the

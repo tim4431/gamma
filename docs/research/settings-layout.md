@@ -103,15 +103,17 @@ step passes again at 900 px and scrolls at 640 px.
   proxy is the server's. It stayed a pane: it is a subject of its own, with
   its own Save and Test, and Server would have grown back by most of what
   it lost.
-- **Storage shows four times**, all the same `/api/quota` number: the
-  account card, Account & sync's own row, Workspaces › Storage, and
-  Maintenance › Storage. Workspaces' row explains that shared workspaces
-  carry their own quota, and Maintenance shows it beside the indexes;
-  neither was taken out.
-- **Shared workspaces** are listed under Server for an admin and under
-  Workspaces › Shared for their members, whose empty state offers an admin
-  *New shared workspace* as a jump to Server. One place for both would
-  need the admin list's management inside the Workspaces pane.
+- **Storage shows four times** was taken up again in the Settings
+  redesign: the four were not one number (`/api/quota` answers for the
+  open workspace's billing), so Workspaces › Storage and Maintenance ›
+  Storage went and Account & sync keeps the one storage view, from
+  `/api/workspaces/mine`'s `account`, split by workspace; the rail's
+  account card reads the same number.
+- **Shared workspaces**, once listed under Server for an admin and under
+  Workspaces › Shared for their members, are in one place since the same
+  redesign: Workspaces' list shows an admin every shared workspace (one
+  they are not in tagged *not a member*, with Join) and its New menu makes
+  one, so Server lost the section.
 - **Backups in two panes**: a workspace's snapshots and tasks in Backups,
   the whole data directory's under Server › Server backups. Different
   subjects, named alike.

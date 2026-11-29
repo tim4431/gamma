@@ -1,5 +1,26 @@
 # Reviewing AI changes: one change, drawn where it lands, decided anywhere
 
+**Status 2026-11-28.** Reviewing covers everyone's edits. In Reviewing a
+person's own changes to a page (note text, notes made, moved or deleted,
+highlights, handwriting, text boxes, pictures, pages of paper) are
+journaled in the op batch as their suggestions, many saves of one block
+one suggestion, drawn and decided as an agent's are. In a shared workspace
+every member who edits sees and decides every suggestion, named by its
+author. A third choice, Reading, locks one page for one account: neither
+it nor its agents change the page, and collaborators are unaffected. As
+built: [dev/ai.md](../dev/ai.md#reviewing-changes) and
+[Reading a page](../dev/ai.md#reading-a-page).
+
+**Status 2026-11-27.** The design this note led to was built, then
+replaced by an account-wide Editing / Reviewing mode in the page header.
+The marks of kept changes, the page's review strip and the asks drawn in
+place, MCP's question asked in Gamma too, went with it. In Editing a
+change asks first, as the permissions say, and is kept with nothing drawn.
+In Reviewing a note or drawing change is made at once as a suggestion,
+drawn where it lands with ✓ Accept and ✗ Reject. The journal and the diff
+renderers stay. As built: [dev/ai.md](../dev/ai.md#reviewing-changes).
+The survey below is as it was written.
+
 Asked 2026-11-25. The owner asked three questions about the git-diff view
 of AI changes:
 
@@ -24,7 +45,7 @@ change's row in the chat does. So a kept change is not "nothing more
 drawn", as the tables below first put it: it is a mark until cleared (Clear
 marks) or until its time is up, which the owner made a setting (a minute by
 default, up to a day, or until cleared). As built:
-[dev/ai.md](../dev/ai.md#reviewing-an-agents-changes). Since built too:
+[dev/ai.md](../dev/ai.md#reviewing-changes). Since built too:
 asking in both places for MCP (first answer wins, the client's question
 withdrawn), a kept object's mark on its PDF page, and the picture compare
 of step 5 for a picture an edit replaces in a note. Still to build: Review
@@ -358,7 +379,7 @@ a changed object.
 ## Data and routes
 
 The plan below was built with other names
-([dev/ai.md](../dev/ai.md#reviewing-an-agents-changes)). The table gained
+([dev/ai.md](../dev/ai.md#reviewing-changes)). The table gained
 `account`, `source`, `kept_at` and `cleared_at` (step 73), and the state is
 read from those times. The routes are `GET /api/ai/changes?page_id=` or
 `?ids=`, `POST /api/ai/changes/{id}` with a decision, and `POST

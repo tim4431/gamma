@@ -35,7 +35,8 @@ const COPY_AS = copyAsGroups(["bibtex"]);
 
 // `cite` is useCitations' answer (its shareEntry the page's); `pageBibtex`
 // the stored entry; `pptCite`, `pptCiteBusy`, `onRegenerate` the slide
-// citation, which `aiReady` (an AI service connected) can make, else
+// citation (no Regenerate without it: a page this tab may not change,
+// where it is stored), which `aiReady` (an AI service connected) can make, else
 // `onSetUpAi` opens Settings at it; `metaSrc` the record's provenance
 // (utils.metaSourceInfo); `copied` and `onCopy(kind, text)` App's copy with
 // its tick for the slide citation ("ppt") and BibTeX ("bibtex");
@@ -121,7 +122,7 @@ export function CitationShareSection({ cite, pageBibtex, pptCite, pptCiteBusy, o
       ) : null}
       <div className="citeHead">
         <span className="citeLabel">{t("Slide citation")}</span>
-        {aiReady || pptCite ? (
+        {(aiReady || pptCite) && onRegenerate ? (
           <span className="citeHeadEnd">
             <button type="button" className="uiBtn sm iconSq" title={t("Regenerate the citation")} aria-label={t("Regenerate the citation")}
               disabled={pptCiteBusy || !aiReady} onClick={onRegenerate}>{pptCiteBusy ? "…" : <RefreshIcon size={16} />}</button>

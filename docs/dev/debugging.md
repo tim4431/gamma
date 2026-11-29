@@ -164,7 +164,7 @@ window that asks (tesseract.js, `ocr.where` `window` in
 no Recognize text. Read when asked:
 
 - `GAMMA_OCR`: `on` or `off` (also 1/0, true/false, yes/no), over the
-  admin's switch (Settings → Server → Text recognition, the server option
+  admin's switch (Settings → Server → Files & scans, the server option
   `ocr`, on by default). Unset, recognition is off on a hosted container
   and in demo mode whatever the switch says.
 - `GAMMA_OCR_ENGINE=window`: a server with the engine reads no text itself
@@ -772,9 +772,12 @@ retries, presence, the caret throttle), `sessionState`, `settings`
 above), `mdMarks` (the formatting hotkeys' toggle), `logseqPdfModel` (tree
 ops), `blockHistory` (the undo classifier), `menuAim` (the safe-triangle
 geometry), `themes` (the design tokens: the desktop copy, the pre-paint's
-theme lists, every theme resolving, the contrast ratchet),
-`designTokens` (the raw-value ratchet on the stylesheets, and no
-`(pointer: coarse)` rule sizing a control but the text box's handle),
+theme lists, every theme resolving, the contrast ratchet and the hint's
+and the tone words' 4.5:1 floor),
+`designTokens` (the raw-value ratchet on the stylesheets, spacing
+included and none of it raw under `settings/`; the scaled tokens declared
+again on the control reset; and no `(pointer: coarse)` rule sizing a
+control but the text box's handle),
 `inert` (no string given to the `inert` prop in `src`, and React writing
 the attribute for true and removing it for false), `uiConventions` (the
 conventions ratchet over `src/`: the press helpers, pointer.js,
@@ -1370,7 +1373,10 @@ the interpreter there, so run the suite in one with `GAMMA_E2E_PYTHON`
 naming the main checkout's (`<checkout>/backend/venv/Scripts/python.exe`
 on Windows, `bin/python` elsewhere). The group ids are the kebab-case ones
 `--list` prints (`sub-pages`, `notes-pdf-share`, `quick-open`), not the
-scenario files' names.
+scenario files' names. The suite serves the worktree's own build. On Windows,
+with `frontend/node_modules` a junction to the checkout's, run
+`npm run build` from PowerShell: from Git Bash, Vite stops at the inline
+style of `index.html` ("No matching HTML proxy module found").
 
 The run is split into groups (`GROUPS` in `tests/e2e/select.mjs`, one per
 scenario file except `notes-pdf-share`, whose scenarios hand data along;
@@ -1545,9 +1551,9 @@ The scenarios live in `tests/e2e/scenarios/`:
   from Settings, and publishes a page with a page inside it (the hint
   counting it, the page inside read as published with its parent, Leave
   out keeping it off the share host). `--only publish`.
-- `mirror.mjs`: Settings → Workspaces → Clones and Zotero links — the server clones one of
+- `mirror.mjs`: Settings → Workspaces → New → Clone a remote workspace… — the server clones one of
   its own workspaces through the dialog with a write token made via the
-  API: Sync, the empty conflicts list, opening the clone, the sync pill's
+  API: Sync, no Conflicts button while none waits, opening the clone, the sync pill's
   log and settings (cadence, detach, reattach), a same-block conflict
   resolved on its row chip, Remove origin ([mirror.md](mirror.md)).
   `--only mirror`.
@@ -1580,9 +1586,10 @@ The scenarios live in `tests/e2e/scenarios/`:
   HTTP, serving `zotero_fixtures.standard_library`) through
   `GAMMA_ZOTERO_API_BASE` / `GAMMA_ZOTERO_WEB_BASE`, and to a stream
   address that refuses connections (`GAMMA_ZOTERO_STREAM_URL`), so nothing
-  reaches zotero.org. An account connects with a pasted API key (Account &
-  sync → Zotero), links My Library into a new workspace from Workspaces →
-  Clones and Zotero links, which closes Settings and opens that workspace,
+  reaches zotero.org. An account connects with a pasted API key (Settings →
+  Workspaces › Zotero, its Zotero account row, *Not connected* and one
+  *Connect…*), links My Library into a new workspace from that section's
+  *Link a Zotero library…*, which closes Settings and opens that workspace,
   its pill showing the first sync from its first read (running or done,
   never "Not synced yet"), then syncs it from its row (a Zotero row, no
   "clone of", tagged open); the pill reads
@@ -1701,7 +1708,7 @@ The scenarios live in `tests/e2e/scenarios/`:
   that server, the spans over their printed words, Ctrl+F); and on a
   server with the option `ocr_auto` on a 40-page picture-only scan
   recognized by itself (the workspace's job, its row, its summary on the
-  page shown) and Settings → Server → Text recognition's rows, its
+  page shown) and Settings → Server → Files & scans' text recognition rows, its
   automatic switch saved off and on. The harness starts every other
   server with `ocr_auto` off.
 - `translation.mjs`: a two-column page whose paragraph runs over the column
@@ -2103,7 +2110,7 @@ The scenarios live in `tests/e2e/scenarios/`:
   nothing) until the mail's link lands her on the page with the
   invitation's role; a request to join approved in the Share popover; a
   namesake of the owner who asks to join and lands as `lab-owner-2`; and
-  a request from the login page approved under Users → Sign-in
+  a request from the login page approved under Users › Waiting to join
   (`--only "cloud sign-in: a page shared"`). The other invites by e-mail
   from Settings → Users (one sent, one withdrawn), from a shared
   workspace's Manage page (its role changed, mailed again, withdrawn) and
@@ -2165,10 +2172,12 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
 
 ## Debugging surfaces
 
-- **Server log** — Settings → Server → "Server log" (admin only): the
-  in-memory ring buffer behind `GET /api/admin/logs`, filterable to
-  warnings / errors; the Dashboard above it counts them since startup and
-  shows the build and the update check. Backend code must log through
+- **Server log** — Settings → Server → Log (admin only; Help & diagnostics links it): the
+  in-memory ring buffer behind `GET /api/admin/logs` (the latest warnings and
+  errors kept past it), filtered by level and text in its head; the Overview's
+  Log tile counts them since startup and opens it at the worst level it holds,
+  and its Version tile shows the build (the update check is This server's Latest
+  version row, where one runs). Backend code must log through
   `gamma/logbuf.py`'s `log` (never `print()`); use `log.warning` for what an
   admin should notice. Secrets are masked at insert time. Gone on restart.
 - **"Invalid HTTP request received from <peer>: …"** is uvicorn's warning for
@@ -2261,8 +2270,8 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
   `bad-token`, `session-mismatch`, or `request-rejected` for the rest.
   `request=<id>` is the `X-Gamma-Request-ID` header the answer carried, so a
   browser failure and its server line can be matched up.
-- **Session log + debug tracing** — Settings → Help & diagnostics: browser-side event
-  log; the "Debug logging" toggle traces reading-position/restore/sync
+- **Session log + debug tracing** — Settings → Help & diagnostics → This browser's log: browser-side event
+  log; the "Trace reading position and sync" switch traces reading-position/restore/sync
   events into it and the console. Every PDF load phase lands here as
   `pdf <phase> +<ms>` (ms since the viewer started opening that url) and as
   a `performance.mark("pdf-<phase>")` for devtools' Performance panel — the
@@ -2282,7 +2291,7 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
   row reads "stopped" and ignores the work's own late reports.
 - **Status bar** — Settings → Appearance turns the floating status pill into a
   persistent bar under the tabs.
-- **Report a problem** — account menu → "Report a problem…", or the Help
+- **Report a problem** — account menu → "Report a problem…", or the Support
   section of Settings → Help & diagnostics. `src/support/ReportProblem.jsx` asks
   what happened and how to reproduce it; `src/support/problemReport.js`
   (pure, tested by `tests/problemReport.test.mjs`) builds the report. It
@@ -2305,12 +2314,15 @@ Bash, `gradlew.bat` from PowerShell. What each test covers:
     (or opening the form) downloads it, the steps name it, and the reporter
     drops it into the form. The e2e step stubs the picker with a canvas
     stream, so the recorder itself runs.
-- **Library health** — Settings → Maintenance lists, per paper:
-  metadata state, extracted-text chars, and search-index coverage, with
-  per-row retry/reindex buttons plus batch actions: Fetch needed / Refetch
-  all for metadata, and Reindex needed (only papers the index is missing,
-  holds stale, or hasn't visited — a targeted `/api/search-reindex` with
-  `doc_ids`, unlike the Index section's full Rebuild).
+- **Library health** — Settings → Maintenance lists, per paper of the
+  open workspace: metadata state, extracted-text chars, and search-index
+  coverage, its tiles counting what something can be done for and
+  filtering the table to it, with a per-row reindex button plus batch
+  actions in the table's foot: Fetch {n} records for
+  metadata, and Index {n} papers (only papers the index is missing, holds
+  stale, or hasn't visited — a targeted `/api/search-reindex` with
+  `doc_ids`, unlike the ⋯ menu's full *Rebuild the whole index*, beside
+  *Look up every paper again…*).
 
 ## Gotchas worth knowing
 

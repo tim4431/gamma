@@ -34,8 +34,8 @@ The link has three modes (`zotero_links.mode`):
   merges what both sides did meanwhile.
 
 The link is built on the clone's model and surfaces ([mirror.md](mirror.md)):
-the header's sync pill and popover, the row in Settings → Workspaces →
-Clones and Zotero links, the log, the conflict chips and cards, cadence, direction, Sync
+the header's sync pill and popover, the row in Settings → Workspaces'
+list, the log, the conflict chips and cards, cadence, direction, Sync
 now, force pull and push, detach, reattach and remove. The two engines
 share the clock ([Clock and stream](#clock-and-stream)), users.db's status
 JSON conventions, and pages.db's `sync_log` and `sync_conflicts` tables
@@ -2449,7 +2449,7 @@ A key is connected in one of two ways (`routers/zotero.py`):
   key), in one of two modes (`oauth_mode`): `server`, this server's own
   Zotero app (`zotero_oauth.app`), which an admin registers at
   zotero.org/oauth/apps (type *Browser*, the callback URL Settings shows)
-  and saves in Settings → Server → Zotero sign-in (users.db `settings` key
+  and saves in Settings → Server → Online services → Zotero app (users.db `settings` key
   `zotero_app`, the secret encrypted, never returned; removing it leaves
   the keys it made connected), running zotero.org's steps itself (`zotero_oauth.py`: request token,
   authorize, access token); or `cloud`, Gamma Cloud's broker, which holds a
@@ -2617,7 +2617,7 @@ holds every reading only a Zotero link has, pure so node tests it.
 - **The pill** (`MirrorPopover.jsx` `mirrorState`). A Zotero link reads
   `status.error_kind`, never the sentence (`zoteroError`): "Zotero
   unreachable · your edits wait here" (`offline`), "Reconnect Zotero" with a
-  button to Settings › Account & sync (`auth`, `not_connected`), "This key
+  button to Settings › Workspaces › Zotero (`auth`, `not_connected`), "This key
   no longer reaches {library}" (`library_gone`), "Zotero is busy ·
   retrying" (`busy`). An error only a new connection mends reads before the
   conflicts (`zoteroHalted`). While a fill runs, and between two bounded
@@ -2666,23 +2666,32 @@ holds every reading only a Zotero link has, pure so node tests it.
   earlier version of a page, which only a backup made before brings back. A refused change shows in an alert,
   with Reconnect when a new connection mends it.
 - **The log** names a link's actions in its words (`ZOTERO_LOG_ACTIONS`).
-- **Settings → Account & sync → Zotero** (`SettingsZotero.jsx`): the
-  account row, its Zotero user and what the key may do, whether Zotero
-  still takes the key (it asks for the libraries), Connect Zotero (the
-  sign-in, where offered) and "Use an API key…", Connect again, and
+- **Settings → Workspaces → Zotero** (`ZoteroSection` in
+  `SettingsMirrors.jsx`, `ZoteroAccountRow` in `SettingsZotero.jsx`): the
+  section is headed by the Zotero account row, its Zotero user and what
+  the key may do, whether Zotero still takes the key (it asks for the
+  libraries), or "Not connected"; one Connect (a menu of "Sign in at
+  zotero.org" and "Use an API key…" where the sign-in is offered, else
+  "Connect…", the key's dialog), Connect again the same way, and
   Disconnect ("Your Zotero links pause until you connect again; nothing is
-  deleted.").
-- **Settings → Workspaces → Clones and Zotero links**
-  (`SettingsMirrors.jsx`): the links after the clones, a row each, with the
-  pill's reading, tags and actions ("No clones or Zotero links yet." when
-  there are none); "Link a Zotero library…" opens the link dialog. A
+  deleted."). Under it, Linked libraries names each library and its
+  workspace, with Show in the list. "Link a Zotero library…" on its rule
+  opens the link dialog, which connects first when no account is.
+- **Settings → Workspaces' list** (`SyncLinkRow` in `SettingsMirrors.jsx`):
+  a link is a row among the account's workspaces, under the Synced chip
+  with the clones, with the pill's reading, one state word, what the key
+  may not do and its actions (Open, Sync or Reattach, Reconnect, which
+  goes to the Zotero account row, Conflicts (n) while any are open, and a
+  "more" menu led by the workspace's Manage… and Data rows, then Link
+  settings…, the forces, Detach, Resolved conflicts… while none is open
+  and Remove link). A
   link made there closes Settings and opens its workspace
   (`switchWorkspace`, a navigation whose session read lists the new
   workspace), where the pill follows the first round; a link into the
   workspace already open reads the session again instead, so its pill
-  shows at once. Its two create buttons wait until the account's clones
-  and links are read, and Into offers a workspace no clone, publication or
-  link holds
+  shows at once. The ways to make a clone or a link wait until the
+  account's clones and links are read, and Into offers a workspace no
+  clone, publication or link holds
   (`linkCandidates`: the session row's `mirror_of`, `mirror_detached`,
   `publishing`, `zotero_of` and `zotero_detached`, and the lists' rows; a
   publication emptied of its pages holds none for a link, as
@@ -2959,7 +2968,7 @@ The browser scenario `frontend/tests/e2e/scenarios/zotero-link.mjs` (group
 `zotero-link`, [debugging.md](debugging.md#browser-end-to-end-suite)) runs a
 Gamma against the fake over HTTP, with a streaming address that refuses
 connections: an account connects with a pasted key, links My Library into
-a new workspace from the Clones and Zotero links section, which opens that
+a new workspace from Settings → Workspaces → Zotero, which opens that
 workspace, its pill showing the first sync from its first read, and syncs
 it; the pill waits on a linked file until Zotero trashes it; the paper has
 its PDF, highlight, ink and text box, the collections and tags came as

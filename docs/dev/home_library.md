@@ -455,7 +455,10 @@ table or diagram's "Another page…") goes to a sub-page as to any page
 listing App holds, read again behind it as it opens. A sub-page's row names
 the pages it is in; a block's or an object's picker leaves out the open
 page and lists the open page's own sub-pages first, under "Inside this
-page" (`rankLibraryPages`' `first`), before the recent pages.
+page" (`rankLibraryPages`' `first`), before the recent pages. It also
+leaves out the pages the account set to Reading
+([ai.md](ai.md#reading-a-page)), which take no notes from it; Move into
+page… is filing and keeps them.
 
 **Opened files.** In the desktop app a PDF opened from this computer
 (*Open with*, `Server → Open a PDF…`) is read where it lies: a page inside
@@ -956,7 +959,10 @@ page the panel is on:
   page whose document is a file, the shell's `copy-file` ask,
   [architecture.md](../../desktop/docs/architecture.md)) · Share… · Export… ·
   Properties | Delete (Del). The three rows for
-  pages inside pages are in "Sub-pages" above. Properties, for one page, opens the read-only
+  pages inside pages are in "Sub-pages" above. A page the account set to
+  Reading has no Rename, and F2 on it says "This page is set to Reading,
+  so its title stays as it is." ([ai.md](ai.md#reading-a-page)); filing,
+  moving and deleting it stay. Properties, for one page, opens the read-only
   Properties popover at the menu's point
   ([ui-design.md](ui-design.md#the-properties-popover)). The shortcuts are each row's `keys`: the effective chords
   of `app.renameTitle` and `app.deletePages`, which act on the one / all
@@ -1109,8 +1115,9 @@ version comes back live under the same ids, its chats and op log kept
 
 `gamma/trash.py` deletes pages trashed more than `KEEP_DAYS` (30) days ago
 for good through `ops.delete_page`, the one path that drops a page's chats
-and index rows. It deletes the rows that went with the page too, each
-the same way. Delete permanently, Empty and the sweeper walk the listing,
+and index rows, its journal of changes and its Reading locks
+(`ops._purge`; [ai.md](ai.md#reviewing-changes)). It deletes the rows that
+went with the page too, each the same way. Delete permanently, Empty and the sweeper walk the listing,
 so they reach those rows only through their page: Delete permanently
 reads them through the `deleted_with` column's index (`ops._went_with`,
 migration step 48). Empty and the sweeper run one pass on one

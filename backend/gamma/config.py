@@ -280,7 +280,7 @@ def guest_max_override() -> int | None:
     """``GAMMA_GUEST_MAX``: how many guest accounts may live at once, as the
     public demo's environment sets it (and the account server sets 0, no
     guests, on a hosted container); None unless it holds a whole number of
-    0 or more. Elsewhere an admin sets it in Settings → Users → Guests
+    0 or more. Elsewhere an admin sets it in Settings → Users › Sign-in
     (gamma/server_options.py ``guest_max``)."""
     try:
         value = int(os.environ.get("GAMMA_GUEST_MAX", "").strip())
@@ -319,7 +319,7 @@ def ocr_override() -> bool | None:
     0/false/no/off), as a hosted container's environment turns text
     recognition on (docs/dev/hosted.md) or the desktop's engine check does;
     None when it is unset or says neither. Elsewhere an admin sets it in
-    Settings → Server → Text recognition (gamma/server_options.py
+    Settings → Server → Files & scans (gamma/server_options.py
     ``ocr_enabled``). Read when asked, so a test can turn it either way."""
     raw = os.environ.get("GAMMA_OCR", "").strip().lower()
     if raw in ("1", "true", "yes", "on"):

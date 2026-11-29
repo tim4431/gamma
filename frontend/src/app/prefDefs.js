@@ -17,6 +17,7 @@
 // breaks the app. Plain strings need no codec.
 import { DEFAULT_PICTURE_BUDGET, MAX_PICTURE_BUDGET } from "../chat/chatPictures.js";
 import { PERMISSION_KEYS, defaultPerm, normalizePerm } from "../chat/chatSettings.js";
+import { EFFORT_ORDER, SPEED_ORDER } from "../chat/modelPrefs.js";
 import { DEFAULT_STYLE } from "../citations/bundledStyles.js";
 import { QUICK_COPY_FORMATS } from "../citations/formats.js";
 import { normalizeTourProgress } from "../guide/triggers.js";
@@ -31,13 +32,11 @@ import { normalizeChord } from "../shared/lib/hotkeys.js";
 import { normalizePresets } from "../shared/model/markStyle.js";
 import { DEFAULT_PALETTE, normalizeColor, normalizePalette } from "../shared/model/palette.js";
 import { DARK_THEMES, THEMES, themeScheme } from "./theme.js";
+import { PAGE_HEADER, PAGE_HEADER_UNSET, isUnset } from "./pageHeaderItems.js";
 import { TOPBAR } from "./topbarItems.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
 
 export const ACCOUNT = "account";
-// How long an agent's kept change stays marked in its note, in minutes, as
-// Settings offers it (0: till the person clears it).
-export const MARK_MINUTES = [1, 5, 15, 60, 1440, 0];
 export const BROWSER = "browser";
 
 const FLAG = { parse: (raw) => raw === "1", serialize: (v) => (v ? "1" : "0") };
@@ -117,7 +116,8 @@ export const FREE_TRANSLATE_ENGINE = "engine:microsoft";
 // chat.
 export const TRANSLATE_PARALLEL_MAX = 4;
 
-// Agent tool permissions (Settings → AI → Tool usage › Tools), one map per chat
+// Agent tool permissions (Settings → AI → Tools & permissions › Tools, and
+// the chat's settings popover), one map per chat
 // KIND: "folder" (the home/folder chat), "pdf" (a page with a PDF attached)
 // and "notes" (a page without one), each holding a state per permission
 // ("allow" / "ask" / "off", chat/chatSettings.js). The chat picks its kind's
@@ -165,7 +165,9 @@ export const PREFS = {
   // main.jsx reads the stored value, or the account's from /api/session,
   // before the app's modules load.
   language: pref("gamma-language", ACCOUNT, "system", oneOf(LANGUAGES.map(([code]) => code))),
-  // Flip page colors: display-only inverted (night) rendering of the PDF canvas.
+  // Flip page colors: display-only inverted (night) rendering of the PDF
+  // canvas (Appearance › Theme › Dark PDF pages; Gamma Dark draws its pages
+  // dark whatever this holds).
   pdfDarkPage: flag("gamma-pdf-dark", ACCOUNT, false),
   // The colour palette (Settings → Appearance › Colors;
   // shared/model/palette.js): {wash: [8 hex], ink: [14 hex]}, the swatches
@@ -185,8 +187,14 @@ export const PREFS = {
   // one on the strip or a row of its ⋯ menu. Translate hidden is the
   // translate button turned off.
   viewerTools: pref("gamma-viewer-tools", ACCOUNT, VIEWER_TOOLS.DEFAULT, json(VIEWER_TOOLS.normalize)),
-  // The Export button among the page's buttons beside its title (Settings
-  // → Toolbars › Page header): the View menu's Export… for the open page.
+  // The page's buttons beside its title (Settings → Toolbars › Page header;
+  // app/pageHeaderItems.js): { order, modes }, each beside the title or a
+  // row of the ⋯ at their end. {} until the first edit stores one, so the
+  // layout in effect follows pageExportButton, which it replaced
+  // (pageHeaderLayout).
+  pageHeader: pref("gamma-page-header", ACCOUNT, PAGE_HEADER_UNSET, json((value) => (isUnset(value) ? PAGE_HEADER_UNSET : PAGE_HEADER.normalize(value)))),
+  // The released builds' Export button switch, read only while pageHeader
+  // is unset: off, the page header starts with Export hidden. No row.
   pageExportButton: flag("gamma-page-export-button", ACCOUNT, true),
   // The colour the released builds' single text highlighter highlights in
   // (#rrggbbaa, "" for the picker's first swatch): what they still write.
@@ -237,7 +245,7 @@ export const PREFS = {
   // Folder/label chips on home file cards and list rows.
   fileLabels: pref("gamma-home-file-labels", ACCOUNT, "both", oneOf(FILE_LABEL_MODES)),
 
-  // --- Papers (Settings → Reading › PDFs) ---
+  // --- Papers (Settings → Reading & editing › Opening & replacing PDFs) ---
   oaFallback: flag("gamma-oa-fallback", ACCOUNT, true),
   metaAutoFetch: flag("gamma-meta-auto", ACCOUNT, true),
   pdfSaveLocal: flag("gamma-pdf-save", ACCOUNT, true),
@@ -258,8 +266,9 @@ export const PREFS = {
   citationLocale: pref("gamma-citation-locale", ACCOUNT, "en-US", CSL_LOCALE),
   quickCopyFormat: pref("gamma-quick-copy", ACCOUNT, "style", oneOf(QUICK_COPY_FORMATS)),
 
-  // --- Highlights after a replaced PDF (Settings → Reading › Replacing a
-  // PDF; docs/dev/highlight_relocation.md) ---
+  // --- Highlights after a replaced PDF (Settings → Reading & editing ›
+  // Opening & replacing PDFs › Highlight matching, whose presets are
+  // settings/highlightMatching.js; docs/dev/highlight_relocation.md) ---
   // The server's relocate-highlights run reads both from its owner's
   // profile by these names as it starts, clamps them the same way and falls
   // back to its own defaults (gamma/highlight_relocate.py ROUGH_APPLY,
@@ -271,7 +280,9 @@ export const PREFS = {
   relocateMinMatch: pref("gamma-relocate-min-match", ACCOUNT, 80, stepClamped(50, 100, 5)),
   relocateExactChars: pref("gamma-relocate-exact-chars", ACCOUNT, 12, intClamped(0, 60)),
 
-  // --- PDF viewer (Settings → Reading) ---
+  // --- PDF viewer (Settings → Reading & editing: the annotations under
+  // Opening & replacing PDFs, the wheel and the page direction under
+  // Viewing PDFs) ---
   // Embedded PDF annotations (burned in by a Gamma export or another viewer)
   // would render twice once imported as blocks — canvas + overlay. "strip"
   // removes them from the stored file at import time, so the blocks are the
@@ -299,28 +310,33 @@ export const PREFS = {
   // at a time — the whole-document queue never exceeds it either. Clamped to
   // 1–TRANSLATE_PARALLEL_MAX, a stored value above it included.
   translateParallel: pref("gamma-translate-parallel", ACCOUNT, 3, intClamped(1, TRANSLATE_PARALLEL_MAX)),
-  // Reasoning effort for translation calls. "" = provider default (param
-  // omitted — some models reject it outright, so that stays the safe
-  // default); Low/Minimal is the speed lever for reasoning models, which
-  // otherwise spend their thinking budget before the first output token.
-  translateEffort: pref("gamma-translate-effort", ACCOUNT, "", oneOf(["", "minimal", "low", "medium", "high"])),
-  // Translation's service tier is independent of chat; unsupported tiers use
-  // the provider's usual routing, as does the empty default.
-  translateSpeed: pref("gamma-translate-speed", ACCOUNT, "", oneOf(["", "flex", "fast"])),
+  // Reasoning effort for translation calls, one of the levels the model
+  // takes (Settings → Language & translation offers its own, from
+  // /api/ai/model-info). "" = Automatic: the server asks for the model's
+  // lowest level, the speed lever for reasoning models, which otherwise
+  // spend their thinking budget before the first output token, and sends
+  // none to a model whose levels are unknown (gamma/routers/translate.py
+  // _translate_effort).
+  translateEffort: pref("gamma-translate-effort", ACCOUNT, "", oneOf(["", ...EFFORT_ORDER])),
+  // Translation's service tier, apart from the chat's: Settings offers the
+  // tiers the model has, and the server sends none to one without it, as
+  // for the empty default (the provider's usual routing).
+  translateSpeed: pref("gamma-translate-speed", ACCOUNT, "", oneOf(["", ...SPEED_ORDER])),
   // Whether the server keeps the translations it makes, and each paper's
   // brief, in the workspace (sent as `keep` with every translation request),
   // so a paper read again shows at once. Off, they last only in the
   // server's memory; what is kept already stays until cleared.
   translateKeep: flag("gamma-translate-keep", ACCOUNT, true),
 
-  // --- Search (Settings → Reading) ---
-  // Whether the search popover's result-detail lists start expanded, one
-  // default per place. Home page: expanded unless turned off — with no open
-  // PDF the compact find bar shows nothing. Page view: compact unless on.
-  searchDetailsHome: flag("gamma-search-details-home", ACCOUNT, true),
+  // --- Search (no Settings row) ---
+  // Whether the search popover opens on a page with its result lists
+  // expanded: compact (the find bar, the open PDF's matches) until the
+  // panel's own expand toggle says otherwise, which it stores here
+  // (search/SearchPanel.jsx onDetailsChange). The home page always opens
+  // the full panel: with no PDF open the find bar has nothing to step.
   searchDetailsPaper: flag("gamma-search-details", ACCOUNT, false),
 
-  // --- Notes (Settings → Keyboard › Built in) ---
+  // --- Notes (Settings → Reading & editing › Notes) ---
   // Enter key in the note editor: on (default) = Enter starts a new note and
   // Shift+Enter types a line break; off = the swap of the two. A name and a
   // key of its own: a first load stores a preference's default too, so the
@@ -352,7 +368,7 @@ export const PREFS = {
     return out;
   })),
 
-  // --- Dictation (Settings → AI → Models › Models for each task) ---
+  // --- Speech to text (Settings → AI → Models › What each task uses) ---
   // The task models themselves are the account's, on this server
   // (ai/useAiModels.js). Voice dictation (mic button): transcription model +
   // spoken language ("" = the display language, "auto" = let the model
@@ -360,11 +376,15 @@ export const PREFS = {
   dictationModel: pref("gamma-dictation-model", BROWSER, "gpt-4o-transcribe"),
   dictationLang: pref("gamma-dictation-lang", BROWSER, ""),
 
-  // --- Chat behaviour (Settings → AI → Chat / Tool usage) ---
+  // --- Chat behaviour (Settings → AI → Chat / Tools & permissions) ---
+  // The chat's reasoning effort and speed have no Settings row: the
+  // composer's model chip (chat/ModelChip.jsx) sets them, per the levels and
+  // tiers the picked model takes (chat/modelPrefs.js). The effort "" is the
+  // provider's default.
   chatEffort: pref("gamma-chat-effort", ACCOUNT, ""),
   // Whether the chat asks the provider for its premium low-latency routing
-  // ("fast") or its usual one (""). Each model gets it only when it has
-  // that tier; a model without one is called as usual.
+  // ("fast", the chip's Fast) or its usual one (""). Each model gets it
+  // only when it has that tier; a model without one is called as usual.
   chatSpeed: pref("gamma-chat-speed", ACCOUNT, "", oneOf(["", "fast"])),
   // What a message sent while a reply runs does (chat/enterKey.js
   // followUpSteers): "steer" (default) goes into it at once, "queue" waits
@@ -395,11 +415,6 @@ export const PREFS = {
   // conversation carries the answer and not the paper. Off makes the chat
   // read every document itself.
   delegateReads: flag("gamma-ai-delegate-reads", ACCOUNT, true),
-  // How long an agent's change the person kept stays marked at its note's
-  // edge (chat/noteReview.js setMarkLife), in minutes; 0 keeps the mark
-  // until Clear marks. A minute by default: long enough to look back.
-  aiMarkMinutes: pref("gamma-ai-mark-minutes", ACCOUNT, 1,
-    { parse: (raw) => (MARK_MINUTES.includes(Number(raw)) && raw !== "" ? Number(raw) : undefined) }),
   // Organizer tool-round budget (home/folder chat agent loop), 1–100.
   toolRounds: pref("gamma-ai-tool-rounds", ACCOUNT, 32, intIn(1, 100)),
   // Unlimited rounds: no round limit and no 200-change limit per message
@@ -407,16 +422,19 @@ export const PREFS = {
   // model answers or the user stops it). A flag of its own, so the number
   // above is kept for when it goes off again.
   toolRoundsUnlimited: flag("gamma-ai-tool-rounds-unlimited", ACCOUNT, false),
-  // Per-read_page-call cap on document text the folder/paper agent may pull.
+  // Per-read_page-call cap on document text the folder/paper agent may pull
+  // (Settings → AI → Chat › What a message reads › Read window).
   // The default matches the backend's fallback (READ_CHARS_CAP in
   // gamma/ai_tools/base.py) — keep the two in sync.
   agentReadChars: pref("gamma-ai-read-chars", ACCOUNT, 20000, CONTEXT_CHARS),
-  // Off by default: rectangle snapshots stay attached until removed or sent.
-  // On, a plain click elsewhere in the PDF drops them — the same gesture that
-  // clears quoted text selections.
+  // Off by default: pictures of PDF areas stay attached until removed or
+  // sent. On, a plain click elsewhere in the PDF drops them — the same
+  // gesture that clears quoted text selections (Settings → AI → Chat ›
+  // Sending › Clear area pictures on click).
   chatImgAutoClear: flag("gamma-chat-img-autoclear", ACCOUNT, false),
 
-  // --- Context budgets (Settings → AI → Chat) ---
+  // --- Context budgets (Settings → AI → Chat › What a message reads; the
+  // defaults of the first three are its Standard preset, Larger doubles them) ---
   chatContextChars: pref("gamma-chat-context-chars", ACCOUNT, 60000, CONTEXT_CHARS),
   metaContextChars: pref("gamma-meta-context-chars", ACCOUNT, 6000, CONTEXT_CHARS),
   multiContextChars: pref("gamma-multi-context-chars", ACCOUNT, 120000, CONTEXT_CHARS),
@@ -460,13 +478,13 @@ export const PREFS = {
   inkPencilTap: pref("gamma-ink-pencil-tap", BROWSER, "system", oneOf(PENCIL_CHOICES)),
   inkPencilSqueeze: pref("gamma-ink-pencil-squeeze", BROWSER, "system", oneOf([...PENCIL_CHOICES, ...SQUEEZE_HOLDS])),
   inkHaptics: flag("gamma-ink-haptics", BROWSER, true),
-  // The handwriting habits that follow the account (Settings → Handwriting
-  // › Pens & eraser): a stroke held still at its end snaps to a line
-  // or a shape (ink/shapes.js); a fast back-and-forth with the pen erases
-  // the ink under it (ink/gestures.js; off until turned on); lifting the
-  // eraser tool returns to the tool armed before it; and what any erasure
-  // may remove — everything, pens only or highlighters only (ink.js
-  // eraserKeep).
+  // The handwriting habits that follow the account: a stroke held still at
+  // its end snaps to a line or a shape (ink/shapes.js); a fast
+  // back-and-forth with the pen erases the ink under it (ink/gestures.js;
+  // off until turned on) — both Settings → Handwriting › Gestures; lifting
+  // the eraser tool returns to the tool armed before it; and what any
+  // erasure may remove — everything, pens only or highlighters only (ink.js
+  // eraserKeep) — both set on the strip's eraser options, no Settings row.
   inkDrawHold: flag("gamma-ink-draw-hold", ACCOUNT, true),
   inkScribbleErase: flag("gamma-ink-scribble-erase", ACCOUNT, false),
   inkEraserReturn: flag("gamma-ink-eraser-return", ACCOUNT, false),

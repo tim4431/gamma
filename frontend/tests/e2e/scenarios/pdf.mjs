@@ -860,14 +860,45 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       assert(await strip.nth(1).evaluate((el) => el.classList.contains("pinned") && el.getAttribute("aria-pressed") === "true"), "pinned and pressed");
       await strip.nth(1).click();
       await until(async () => await strip.count() === 1, { what: "gone again once off" });
-      // Edit highlighters… opens the section, the hidden one under its line
+      // Edit highlighters… opens the section, the hidden one a tile of the Hidden zone
       await strip.first().click({ button: "right" });
       await menu.getByRole("menuitem", { name: "Edit highlighters…", exact: true }).click();
       const dialog = p.locator(".settingsModal");
-      await dialog.locator(".hlRow").first().waitFor();
-      assertEq(await dialog.locator(".hlRow").count(), 2);
-      assertEq(await dialog.locator(".hlRow.off").count(), 1, "the hidden one muted");
-      await dialog.locator(".hlSep").waitFor();
+      const zone = (id) => dialog.locator(`.hlCfg .tileZone[data-zone="${id}"]`);
+      await dialog.locator(".hlCfg .tile").first().waitFor();
+      assertEq(await dialog.locator(".hlCfg .tile").count(), 2);
+      assertEq(await zone("hidden").locator(".tile").count(), 1, "the hidden one a tile of the Hidden zone");
+      assertEq(await zone("shown").locator(".tile").count(), 1);
+      // the keyboard's way: the editor shows the strip's first until Enter
+      // on a tile selects another; it holds the menu's actions; Alt with an
+      // arrow key moves a tile within its zone
+      const faces = zone("shown").locator(".tile");
+      assertEq(await faces.first().getAttribute("aria-current"), "true", "the strip's first in the editor to start");
+      await zone("hidden").locator(".tile").focus();
+      await p.keyboard.press("Enter");
+      assertEq(await zone("hidden").locator(".tile").getAttribute("aria-current"), "true", "Enter selects it");
+      await dialog.locator(".hlEditor").getByRole("button", { name: "Show on the strip", exact: true }).click();
+      await profile((v) => v.highlightPresets?.length === 2 && v.highlightPresets.every((h) => !h.hidden), "shown from the editor");
+      await until(async () => await faces.count() === 2, { what: "two tiles on the strip" });
+      assert(await dialog.locator(".hlEditor").getByRole("button", { name: "Hide from the strip", exact: true })
+        .evaluate((el) => el === document.activeElement), "the editor's button keeps the focus");
+      await faces.nth(1).focus();
+      await p.keyboard.press("Alt+ArrowLeft");
+      await profile((v) => v.highlightPresets?.[0]?.name === "Definition", "Definition first, by Alt+←");
+      await until(() => faces.first().evaluate((el) => el === document.activeElement && el.textContent.includes("Definition")), { what: "the moved tile keeps the focus" });
+      // its menu (Shift+F10): the move to the other zone, refused while it is
+      // the strip's last but one… here two are shown, so it hides it
+      await p.keyboard.press("Shift+F10");
+      const tileMenu = p.getByRole("menu", { name: "Actions for Definition" });
+      await tileMenu.getByRole("menuitem", { name: "Hide from the strip", exact: true }).click();
+      await profile((v) => v.highlightPresets?.find((h) => h.name === "Definition")?.hidden === true, "hidden from its tile's menu");
+      await until(async () => await faces.count() === 1, { what: "one tile on the strip" });
+      // the last one on the strip refuses the move: its menu row is off and says why
+      await faces.first().click({ button: "right" });
+      const last = p.getByRole("menu", { name: /^Actions for / }).getByRole("menuitem", { name: "Hide from the strip", exact: true });
+      assertEq(await last.isDisabled(), true, "one stays on the strip");
+      assertEq(await last.getAttribute("title"), "One stays on the strip");
+      await p.keyboard.press("Escape");
       await p.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       assertNoProblems(p);
@@ -930,18 +961,30 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     await waitForPdf(page);
   });
 
-  await step("pdf: search finds PDF text on page 2, the details list it, clicking marks it", async () => {
+  await step("pdf: search finds PDF text on page 2, the details list it, clicking marks it; a page's search opens as the last was left", async () => {
+    const details = page.locator("button[aria-label='Toggle result details']");
+    const expanded = async () => (await details.getAttribute("aria-expanded")) === "true";
+    const remembered = () => account.api("/api/prefs/profile").then((v) => v.value?.searchDetailsPaper);
     await page.click("button[aria-label='Search']");
     await page.waitForSelector(".searchPopover .searchInput");
     await page.fill(".searchPopover .searchInput", "hello world");
-    // The paper view opens the compact find bar: a match count, no rows.
+    // The paper view opens the compact find bar at first: a match count, no rows.
     await until(async () => (await page.textContent(".searchPopover .searchFindCount").catch(() => "")) === "1/1", { what: "find count 1/1" });
-    await page.click("button[aria-label='Toggle result details']");
+    assertEq(await expanded(), false, "compact on a page until the toggle says otherwise");
+    await details.click();
     const hit = page.locator("button.searchResult", { hasText: "p. 2" }).first();
     try { await hit.waitFor({ timeout: 10000 }); }
     catch { throw new Error(`no "p. 2" hit; popover showed: ${JSON.stringify(await page.textContent(".searchPopover"))}`); }
     await hit.click();
     await page.waitForSelector('[data-page="2"] .pdfFindMark', { timeout: 15000 });
+    await page.keyboard.press("Escape");
+    // the toggle is the choice itself (no Settings row): stored with the account, the next search opens expanded
+    await until(async () => (await remembered()) === true, { what: "the expanded panel remembered" });
+    await page.click("button[aria-label='Search']");
+    await page.waitForSelector(".searchPopover .searchInput");
+    assert(await expanded(), "the next search on a page opens expanded");
+    await details.click();
+    await until(async () => (await remembered()) === false, { what: "compact again" });
     await page.keyboard.press("Escape");
     assertNoProblems(page);
   });
@@ -1174,7 +1217,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
 
   await step("pdf: a passage longer than the message's budget says on its chip what goes, and the reply what went", async () => {
     // A page of eight lines against the smallest single-paper budget (100
-    // characters, Settings → AI → Chat → Context size), in a context of its own.
+    // characters, Settings → AI → Chat › What a message reads), in a context of its own.
     const lines = Array.from({ length: 8 }, (_, i) => `Line ${i + 1} of a passage longer than its budget.`);
     const up = await account.upload("/api/uploads", makePdf([lines]), "long-passage.pdf", "application/pdf");
     const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Long passage", source_url: up.source_url } });
@@ -1789,7 +1832,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     }
   });
 
-  // Settings → Reading › PDFs › Smooth wheel scrolling (shared/lib/smoothWheel.js).
+  // Settings → Reading & editing › Viewing PDFs › Smooth wheel scrolling (shared/lib/smoothWheel.js).
   await step("pdf: smooth wheel scrolling glides one notch over several frames at any zoom; off, it is the browser's jump", async () => {
     const lines = Array.from({ length: 30 }, (_, n) => `Wheel line ${n + 1}`);
     const up = await account.upload("/api/uploads", makePdf(Array.from({ length: 6 }, () => lines)), "wheel.pdf", "application/pdf");
@@ -1879,7 +1922,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     }
   });
 
-  // Settings → Reading › PDFs › Page direction (pdf/pageLayout.js): Across
+  // Settings → Reading & editing › Viewing PDFs › Page direction (pdf/pageLayout.js): Across
   // lays the pages side by side, 8 px apart, and the viewer scrolls sideways
   // through them. Fit page holds a whole page; with nothing to scroll down,
   // a plain wheel moves the pages across; a jump stands a page in the
@@ -2458,7 +2501,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await p.locator("textarea.chatInputArea").waitFor();
       assertEq(await p.locator('[data-guide="chat.imageContext"] img').count(), 0, "the move's area drag puts no picture in the chat");
 
-      // an account that applies only exact matches (Settings → Reading & editing › Replacing a PDF, the
+      // an account that applies only exact matches (Settings → Reading & editing › Opening & replacing PDFs, the
       // profile's relocateMinMatch): the next version renumbers the first citation again, and its
       // highlight is left lost where it was instead of matched roughly
       await account.api("/api/prefs/profile", { method: "PATCH", body: { set: { relocateMinMatch: 100 } } });

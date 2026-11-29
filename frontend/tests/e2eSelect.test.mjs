@@ -67,7 +67,7 @@ test("a change selects the groups that exercise it", () => {
   // selects it beside the groups those files always had
   for (const file of ["android/app/src/main/assets/shell/host.js", "android/app/src/main/assets/shell/chrome.js", "desktop/ui/bar.html",
     "desktop/ui/launcher.html", "desktop/ui/theme.css"]) assert.deepEqual(pick([file]), ["android"], file);
-  for (const file of ["frontend/src/ink/usePencil.js", "frontend/src/settings/SettingsDialog.jsx", "frontend/src/transfers/folderZip.js",
+  for (const file of ["frontend/src/ink/usePencil.js", "frontend/src/settings/SettingsHandwriting.jsx", "frontend/src/transfers/folderZip.js",
     "frontend/src/transfers/FileChip.jsx", "frontend/src/tasks/tasksApi.js"]) assert.ok(pick([file]).includes("android"), file);
   for (const file of ["frontend/src/transfers/folderZip.js", "frontend/src/transfers/FileChip.jsx"]) {
     assert.deepEqual(pick([file]).filter((id) => id !== "android").sort(), pick(["frontend/src/transfers/importApi.js"]).sort(), file);

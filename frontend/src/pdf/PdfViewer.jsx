@@ -53,16 +53,23 @@ import { useRecentIn } from "../guide/recent.js";
 import { darkPageColor, darkPageLine, lineColor } from "../shared/model/palette.js";
 import { isLineStyle } from "../shared/model/markStyle.js";
 import { TipMarks } from "./MarkTools.jsx";
-import { closestPlace, placedToCheck } from "../shared/model/blockModel.js";
+import { closestPlace, placeToReview, placedToCheck } from "../shared/model/blockModel.js";
 import { stampLabel } from "../chat/agents.js";
-import { HighlightReview, useHighlightReview } from "./HighlightReview.jsx";
+import { useHighlightReview } from "./useHighlightReview.js";
 import { pastLastPage, reviewList, waitingForAccept } from "./highlightReview.js";
 import { TipFrame } from "../shared/ui/TipFrame.jsx";
 import { TipAddHere, TipComment, TipCopy, TipDivider, TipMoveHere, TipTool } from "../shared/ui/SelectionTip.jsx";
 import { t } from "../shared/i18n/i18n.js";
+import { LazyBoundary, lazySurface } from "../shared/ui/lazy";
 import { ZOOM_MIN, clampZoom } from "../shared/model/zoom.js";
 import { SCALE_VAR, installViewerZoom, scaledPx } from "../shared/lib/viewerZoom.js";
 import { installSmoothWheel, installWheelAcross } from "../shared/lib/smoothWheel.js";
+
+// The review card of a highlight after its PDF was replaced
+// (HighlightReview.jsx), in a chunk of its own: fetched once the page
+// shows a highlight to review, so a hover or the Document menu finds it in.
+const HighlightReview = lazySurface(() => import("./HighlightReview.jsx"), (m) => m.HighlightReview);
+
 // The engine: pdf.js (the legacy build, not the default one: it ships the
 // core-js polyfills the modern build assumes — Promise.withResolvers is
 // Safari 17.4+, and pdf.js calls it the moment a loading task is created) and
@@ -248,7 +255,8 @@ function sameHighlights(a, b) {
   return true;
 }
 // A highlight's tooltip: who made it when an agent did ("Highlighted by
-// Codex on TIM-PC, for tim"), then its note.
+// Codex on TIM-PC", with ", for bob" when it acted for another account than
+// the viewer's: chat/agents.js madeBy), then its note.
 function highlightTitle(h) {
   const made = h.agent ? t("Highlighted by {agent}", { agent: stampLabel(h.agent) }) : "";
   return [made, h.note || ""].filter(Boolean).join("\n");
@@ -572,6 +580,12 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // made a highlight (or a link, or the place of one waiting to be moved),
 // `quote` its text ("" for an area); what it returns is the new
 // highlight's id, when it made one.
+// selectable: the text may be selected where nothing may be marked (no
+// onSelectionFinished: a viewer's page, one set to Reading, a read-only
+// share), for the reader's tools: the selection popup offers them alone
+// (Copy, Copy with citation, Translate, the paragraph menu), and the
+// selection reaches the chat as any does. A view of a page that is not the
+// one open (PagePane) leaves it off: a press there makes the page live.
 // selComment: the selection popup offers Comment (the reader may comment on
 // the page); a press reaches onSelectionFinished with {comment: true}.
 // highlighter: a text highlighter is armed, its selection tint this colour
@@ -646,11 +660,11 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
 // labelsRef.current() then answers the document's {labels, pageCount},
 // the page a quote is cited at (docs/dev/citations.md).
 function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef, onJump, onHighlightJump, onLinkHighlight, onSelectionFinished, onAreaSelection, onPenSelection, onHighlightContext, onHighlightThread, searchRef, captureRef, onEffectiveScale, onZoomTo, findMarks, onExternalLink, onLinkContext, onBeforeLinkJump, onLoadState, retryRef, areaMode, areaKey = "Mod", peekKey = "Alt", hideEmbeddedAnnots, darkPage = false, translateKey = "", translateScope = null, translateParallel = 3, onTranslate, onTranslateSelection = null, onTranslateBrief, onTranslateLookup, translateRecall = null, translateKeeps = true, onAddTerm = null, translateCtlRef, onTranslateState, onParagraphContext, selTranslate = "", translateLangLabel = "", selComment = false, highlighter = "", onHighlightAction, moveMode = false, extendId = "", onJoinHighlight, marks, flashHighlightId = null, smoothWheel = false, commentMargin = null, anchors = null, marginRef = null, onMarginLost, onPageInView, pageFlow = "down", zoomHeight = 200, onZoomHeight, onZoomChange, onAcceptHighlight, onPlaceHighlight, onMoveHighlight, onDiscardHighlight, discardOf, onUndoReview, reviewPosition = null, reviewNote = null, onReviewFollow, onReviewWaiting, fileId = "", pageId = "", reviewRef = null,
-  citeQuote = null, labelsRef = null }) {
+  citeQuote = null, labelsRef = null, selectable = false }) {
   const tools = usePageTools(), { ink, text } = tools;
   const viewerRef = useRef(null);
-  // Which way the pages run (pdf/pageLayout.js; Settings → Reading › PDFs ›
-  // Page direction): down, one under another, or across, side by side.
+  // Which way the pages run (pdf/pageLayout.js; Settings → Reading & editing ›
+  // Viewing PDFs › Page direction): down, one under another, or across, side by side.
   const across = pageFlow === ACROSS;
   const acrossRef = useRef(across);
   acrossRef.current = across;
@@ -731,7 +745,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // selection listeners, which subscribe once.
   const extendIdRef = useRef(extendId);
   extendIdRef.current = extendId;
-  cbRef.current = { onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onExternalLink, onLinkContext, onLoadState, onZoomTo, onAreaSelection, onPenSelection, onTranslate, onTranslateSelection, onTranslateBrief, onTranslateLookup, onTranslateState, onHighlightAction, onParagraphContext, onJoinHighlight };
+  cbRef.current = { onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onExternalLink, onLinkContext, onLoadState, onZoomTo, onAreaSelection, onPenSelection, onTranslate, onTranslateSelection, onTranslateBrief, onTranslateLookup, onTranslateState, onHighlightAction, onParagraphContext, onJoinHighlight, onSelectionFinished };
   const stableCbs = useMemo(() => ({
     onJump: (...a) => cbRef.current.onJump?.(...a),
     // while a highlight waits for another passage, a press on another one joins it
@@ -825,7 +839,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   }, []);
 
   // A notched mouse wheel glides instead of jumping while the setting is on
-  // (shared/lib/smoothWheel.js; Settings → Reading › PDFs). While the pages
+  // (shared/lib/smoothWheel.js; Settings → Reading & editing › Viewing PDFs). While the pages
   // run across and fit the view's height, a wheel turned down moves them
   // across, gliding or not.
   useEffect(() => {
@@ -1607,6 +1621,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   if (reviewRef) reviewRef.current = openReview;
   useEffect(() => () => { if (reviewRef) reviewRef.current = null; }, [reviewRef]);
   useEffect(() => { review.reset(); }, [url, fileId, pageId, review]);
+  const anyToReview = displayedUrl === url && (highlights || []).some((h) => placeToReview(h?.position));
+  useEffect(() => { if (anyToReview) HighlightReview.preload(); }, [anyToReview]);
   // The highlights a card moved or placed on its closest match, waiting
   // for its Accept (waitingForAccept), told to App (onReviewWaiting), whose
   // Document menu counts them with the review queue: none once the walk
@@ -1688,8 +1704,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     const at = runs ? v.scrollLeft + v.clientWidth / 3 : v.scrollTop + v.clientHeight / 3;
     setCurPage(Math.min(numPages, pageAt(runSizes(), scale, at, runs ? FALLBACK_W : FALLBACK_H).idx + 1));
   };
-  // The pages turned the other way (Settings → Reading › PDFs › Page
-  // direction): the page being read is the one in view again, laid out the
+  // The pages turned the other way (Settings → Reading & editing › Viewing
+  // PDFs › Page direction): the page being read is the one in view again, laid out the
   // new way before paint. At a fit, the fit of the new way (a whole page
   // across, the width down) comes in the commit after, which this one's
   // fit effect asks for: that page waits in flowPageRef for it, and the
@@ -2019,8 +2035,11 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
 
   // The area key (Ctrl, ⌘ on a Mac, by default) held when annotating is
   // allowed → crosshair over the pages: the cue that dragging now draws an
-  // area note instead of selecting text.
+  // area note instead of selecting text. The text is selected where
+  // annotating is allowed, and where the reader's tools alone are
+  // (`selectable`).
   const canAnnotate = !!onSelectionFinished;
+  const canSelect = canAnnotate || selectable;
   const [areaCursor, setAreaCursor] = useState(false);
   useEffect(() => {
     if (!canAnnotate) return;
@@ -2090,11 +2109,11 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     return () => document.removeEventListener("mousedown", onDown);
   }, [selPopup]);
 
-  // Subscribed once while annotating is allowed: the callback is a fresh
+  // Subscribed once while the text may be selected: the callback is a fresh
   // closure on every App render, and re-subscribing on it would drop the
   // pending selectionchange timer below.
   useEffect(() => {
-    if (!canAnnotate) return;
+    if (!canSelect) return;
     // A mouse selection's popup opens where the button was released, when
     // that is near the selection (pdf/selectionTip.js), once the mouse moves
     // on from there (MOVE_TO_SHOW): a double or triple click never has it
@@ -2201,8 +2220,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       // selection, which is highlighted then; the highlight it made gets
       // a bar of its own ("made": its colour, comment, link), shown as
       // the popup would be. A tap after a finger's selection also sends a
-      // mouseup; that one still gets the popup.
-      if (released && highlighterRef.current && !moveModeRef.current && !extendIdRef.current && (!point || lastPointer() !== "touch")) {
+      // mouseup; that one still gets the popup. Where nothing may be
+      // marked, nothing is.
+      if (released && highlighterRef.current && cbRef.current.onSelectionFinished && !moveModeRef.current && !extendIdRef.current
+        && (!point || lastPointer() !== "touch")) {
         const id = confirmRef.current(snap, "", null, { highlighter: true });
         if (id && cbRef.current.onHighlightAction) showTip({ ...snap, kind: "made", id });
         return;
@@ -2343,7 +2364,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       scroller?.removeEventListener("scroll", onScroll);
       if (menuOff) postToHost({ type: "editMenu", shown: true }).catch(() => {});
     };
-  }, [canAnnotate]);
+  }, [canSelect]);
 
   // The zoom window: on a page of this document only, with the pdf.js page
   // it draws from once that has loaded. As the window moves, the scroller
@@ -2508,7 +2529,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           onHighlightThread={stableCbs.onHighlightThread} onReview={review}
           reviewGhost={reviewGhost?.pageNumber === i + 1 ? reviewGhost : null}
           citation={displayedUrl === url && activeCitation?.page === i + 1 ? activeCitation : null}
-          readOnly={!onSelectionFinished} forceRender={forcePages.has(i + 1) || activeCitation?.page === i + 1}
+          selectable={canSelect} forceRender={forcePages.has(i + 1) || activeCitation?.page === i + 1}
           hideEmbeddedAnnots={!!hideEmbeddedAnnots}
           areaMode={canAnnotate ? !!areaMode : false} areaKey={areaKey}
           onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onPenSelect={onPenSelect}
@@ -2531,24 +2552,26 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       </MarginStackContext.Provider>
       </CommentMarginContext.Provider>
       </div>
-      {selPopup && onSelectionFinished && (
+      {selPopup && canSelect && (
         <TipFrame anchor={tipAnchor(selPopup)}>
-          {/* keyed by the selection: a new one starts with no translation */}
+          {/* keyed by the selection: a new one starts with no translation;
+              where nothing may be marked, the reader's tools alone */}
           <PlainTip key={selPopup.kind === "area" ? "area" : made ? `made:${made}` : selPopup.text} recolor={!!made}
-            area={selPopup.kind === "area"} own={made ? madeLook : null}
+            marks={canAnnotate} area={selPopup.kind === "area"} own={made ? madeLook : null}
             onSave={made ? () => madeAction("save", madeLook) : null} onRemove={made ? () => madeAction("remove") : null}
             onDismiss={() => { if (!made) window.getSelection()?.removeAllRanges(); setSelPopup(null); }}
             // on the bar over a highlight: a swatch its colour alone, a highlighter its look
             onConfirm={made ? (_, color, extra) => madeAction("mark", { color, style: extra?.style }) : handleSelConfirm}
             // a style pressed on the highlighter's highlight restyles it, the bar staying for a colour
             onRestyle={made ? (style) => cbRef.current.onHighlightAction?.(made, "style", style) : null}
-            onLink={made ? () => madeAction("link") : () => handleSelConfirm("", null, { link: true })}
-            onComment={selComment ? (made ? () => madeAction("comment") : (color) => handleSelConfirm("", color, { comment: true })) : null}
-            onMove={moveMode ? () => handleSelConfirm("", null) : null}
-            onExtend={extendId && !moveMode ? () => handleSelConfirm("", null) : null}
-            // the system's Copy, where the host turns its menu off for this popup:
-            // what was selected, the translation's words over a translation
-            copy={nativeHost()?.editMenu && selPopup.kind !== "area" ? (selPopup.copy ?? selPopup.text) : null}
+            onLink={!canAnnotate ? null : made ? () => madeAction("link") : () => handleSelConfirm("", null, { link: true })}
+            onComment={selComment && canAnnotate ? (made ? () => madeAction("comment") : (color) => handleSelConfirm("", color, { comment: true })) : null}
+            onMove={moveMode && canAnnotate ? () => handleSelConfirm("", null) : null}
+            onExtend={extendId && !moveMode && canAnnotate ? () => handleSelConfirm("", null) : null}
+            // Copy: the system's, where the host turns its menu off for this
+            // popup, and the reader's tools' first: what was selected, the
+            // translation's words over a translation
+            copy={(nativeHost()?.editMenu || !canAnnotate) && selPopup.kind !== "area" ? (selPopup.copy ?? selPopup.text) : null}
             // the passage (the original's words, over a translation too) with the paper's citation
             cite={citeQuote && selPopup.kind !== "area" && selPopup.text && !moveMode && !extendId
               ? { hint: citeQuote.hint, copy: () => citeQuote.copy(selPopup.text, selPopup.pageNumber) } : null}
@@ -2578,12 +2601,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         </TipFrame>
       )}
       </div>
-      <HighlightReview card={reviewCard} steps={reviewSteps} review={review} drawn={reviewDrawn}
-        highlights={displayedUrl === url ? highlights : null} positionOf={reviewPosition} noteOf={reviewNote}
-        viewerRef={viewerRef} darkPage={darkPage} fileId={fileId} pageCount={displayedUrl === url ? numPages : 0}
-        onAccept={onAcceptHighlight} onPlace={onPlaceHighlight}
-        onMove={onMoveHighlight} onDiscard={onDiscardHighlight} discardOf={discardOf}
-        onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
+      {reviewCard ? (
+        <LazyBoundary>
+          <HighlightReview card={reviewCard} steps={reviewSteps} review={review} drawn={reviewDrawn}
+            highlights={displayedUrl === url ? highlights : null} positionOf={reviewPosition} noteOf={reviewNote}
+            viewerRef={viewerRef} darkPage={darkPage} fileId={fileId} pageCount={displayedUrl === url ? numPages : 0}
+            onAccept={onAcceptHighlight} onPlace={onPlaceHighlight}
+            onMove={onMoveHighlight} onDiscard={onDiscardHighlight} discardOf={discardOf}
+            onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
+        </LazyBoundary>
+      ) : null}
       {zoom ? (
         <ZoomWindow zoom={zoom} size={{ width: pageWidths[zoom.page - 1] || FALLBACK_W, height: pageHeights[zoom.page - 1] || FALLBACK_H }}
           page={zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page ? zoomPage.page : null}
@@ -2656,7 +2683,9 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
 // across: the pages run across, side by side (pdf/pageLayout.js).
 // textRev: the revision of the words the server recognized on this page
 // (pdf/ocrState.js pageRevision), under which its text layer is built.
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, readOnly, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onPenSelect, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
+// selectable: its text may be selected (PdfViewer's canSelect): else the
+// text layer, a translation, a pen's drag and an area drag take no pointer.
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onPenSelect, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
   const baseRef = useRef(null);
   const detailRef = useRef(null);
@@ -2898,7 +2927,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // quote) keeps working.
   const [marquee, setMarquee] = useState(null); // live drag rect, current-render px
   function beginAreaDrag(e) {
-    if (readOnly || !onAreaSelected) return;
+    if (!selectable || !onAreaSelected) return;
     if (e.target.closest?.(".commentMargin")) return; // a comment card beside the page
     const viaKey = e.pointerType === "mouse" && heldAlone(e, areaKey);
     if (!areaMode && !viaKey) return;
@@ -3024,16 +3053,16 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
           the zoom layer's SCALE_VAR. */}
       {overlays && (transActive || transWorking || transFailed) && baseW && baseH ? (
         <TransLayer key={transEntry.key} entry={transEntry} page={pageNumber} width={baseW} height={baseH}
-          working={transWorking} spanOf={transSpan} basePaints={basePaints} still={readOnly || toolArmed}
+          working={transWorking} spanOf={transSpan} basePaints={basePaints} still={!selectable || toolArmed}
           onMenu={onParaMenu ? onFailedMenu : null} />
       ) : null}
-      {/* No text selection on a read-only page, nor while a tool is armed: the tool takes the pointer. */}
+      {/* No text selection where the text is not selectable (a view of a page not open), nor while a tool is armed: the tool takes the pointer. */}
       {/* The page at scale 1, scaled up to the page box. Its size and
           transform are the build's (above), never written here: an empty
           layer fills the box (pdf_viewer.css, inset: 0), and a built one is
           pdf.js's size under scale(SCALE_VAR). */}
       <div ref={textRef} className="textLayer" data-guide="pdf.textLayer" style={{
-        userSelect: readOnly || toolArmed ? "none" : "text", WebkitUserSelect: readOnly || toolArmed ? "none" : "text",
+        userSelect: !selectable || toolArmed ? "none" : "text", WebkitUserSelect: !selectable || toolArmed ? "none" : "text",
       }} />
       <PdfCitationOverlay citation={citation} wrapRef={wrapRef} />
       {overlays && shownLinks.map((l, i) => (
@@ -3231,7 +3260,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
       {overlays && marginLeft != null ? <CommentMarginSlot pageNumber={pageNumber} anchors={anchors} pageH={(baseH || 0) * marginScale} pageTop={pageTop} /> : null}
       {/* Over the highlights, note badges and link boxes: text boxes, then ink (app.css). */}
       <MarkupLayers surface={pageNumber} wrapRef={wrapRef} width={baseW} height={baseH} marks={marks} active={renderVisible}
-        onPenDrag={readOnly ? undefined : penDrag} />
+        onPenDrag={selectable ? penDrag : undefined} />
       {marquee ? (
         <div className="pdfAreaMarquee" style={{
           left: marquee.x1, top: marquee.y1,
@@ -3382,12 +3411,14 @@ const SEL_TRANSLATE_MAX = 5000;
 // onConfirm("", swatch, {style}). The tools are the shared ones
 // (shared/ui/SelectionTip.jsx), as the code view's and a picture's. `copy`:
 // the selection's text, for a Copy button (where the host's own menu,
-// which has one, is off). `cite`: Copy with citation, {copy(), hint}.
-// `menu`: the opener of the paragraph menu of a
-// page that shows its translation, for the ⋯ that is a finger's and a
-// pen's way to it (MenuButton): their hold selects.
+// which has one, is off, and where nothing may be marked). `cite`: Copy
+// with citation, {copy(), hint}. `menu`: the opener of the paragraph menu
+// of a page that shows its translation, for the ⋯ that is a finger's and a
+// pen's way to it (MenuButton): their hold selects. `marks` false: the
+// selection may not be marked (a viewer's page, one set to Reading), and
+// the row is the tools alone.
 function PlainTip({ onConfirm, onLink, onComment, translate, onMove, onExtend = null, copy = null, cite = null, menu = null, recolor = false, onRestyle = null, area = false, onDismiss = null,
-  own = null, onSave = null, onRemove = null }) {
+  own = null, onSave = null, onRemove = null, marks = true }) {
   const [trans, setTrans] = useState(null); // {status: "loading"|"done"|"error", text, open}
   const ctlRef = useRef(null);
   const source = useMemo(() => (translate ? selectionParagraphs(translate.text) : ""), [translate?.text]);
@@ -3417,40 +3448,45 @@ function PlainTip({ onConfirm, onLink, onComment, translate, onMove, onExtend = 
   if (onExtend) return <div className="plainTip"><TipAddHere onAdd={onExtend} /></div>;
   // Every button acts on the mouse's press, which keeps the PDF selection
   // (shared/ui/press.js tipPress).
+  const tools = <>
+    {copy ? <TipCopy text={copy} /> : null}
+    {onComment ? <TipComment onComment={onComment} /> : null}
+    {onLink ? (
+      <TipTool label={t("Link this reference to a paper (DOI / arXiv / existing PDF)")} onPress={onLink}>
+        <LinkIcon size={14} />
+      </TipTool>
+    ) : null}
+    {/* after Comment and Link, which stay the first tools; on the click,
+        as Copy: WebKit lets the clipboard be written in a click */}
+    {cite ? (
+      <button type="button" className="colorBtn linkTipBtn" title={cite.hint} aria-label={t("Copy with citation")}
+        onMouseDown={keepSelection} onClick={cite.copy}>
+        <QuoteMarkIcon size={14} />
+      </button>
+    ) : null}
+    {translate ? (
+      <TipTool label={t("Translate selection")} title={t("Translate the selected text into {lang}", { lang: translate.langLabel })}
+        selected={!!trans} aria-expanded={!!trans?.open}
+        onPress={() => {
+          if (!trans || trans.status === "error") start();
+          else fold();
+        }}>
+        <LanguagesIcon size={14} />
+      </TipTool>
+    ) : null}
+    {menu ? <MenuButton open={menu} label={t("Paragraph actions")} className="colorBtn linkTipBtn" onMouseDown={keepSelection} /> : null}
+  </>;
   return (
     <div className="plainTip">
-      <TipMarks area={area} made={recolor} own={own} act={tipPress} guide="pdf.highlightColor" onStyle={onRestyle} onLeave={onDismiss}
-        onSave={onSave} onRemove={onRemove}
-        onMark={({ color, style }) => onConfirm("", color, { style })} tools={<>
-        {/* the colours, then the tools */}
-        {copy || cite || onComment || onLink || translate || menu ? <TipDivider /> : null}
-        {copy ? <TipCopy text={copy} /> : null}
-        {onComment ? <TipComment onComment={onComment} /> : null}
-        {onLink ? (
-          <TipTool label={t("Link this reference to a paper (DOI / arXiv / existing PDF)")} onPress={onLink}>
-            <LinkIcon size={14} />
-          </TipTool>
-        ) : null}
-        {/* after Comment and Link, which stay the first tools; on the click,
-            as Copy: WebKit lets the clipboard be written in a click */}
-        {cite ? (
-          <button type="button" className="colorBtn linkTipBtn" title={cite.hint} aria-label={t("Copy with citation")}
-            onMouseDown={keepSelection} onClick={cite.copy}>
-            <QuoteMarkIcon size={14} />
-          </button>
-        ) : null}
-        {translate ? (
-          <TipTool label={t("Translate selection")} title={t("Translate the selected text into {lang}", { lang: translate.langLabel })}
-            selected={!!trans} aria-expanded={!!trans?.open}
-            onPress={() => {
-              if (!trans || trans.status === "error") start();
-              else fold();
-            }}>
-            <LanguagesIcon size={14} />
-          </TipTool>
-        ) : null}
-        {menu ? <MenuButton open={menu} label={t("Paragraph actions")} className="colorBtn linkTipBtn" onMouseDown={keepSelection} /> : null}
-      </>} />
+      {marks ? (
+        <TipMarks area={area} made={recolor} own={own} act={tipPress} guide="pdf.highlightColor" onStyle={onRestyle} onLeave={onDismiss}
+          onSave={onSave} onRemove={onRemove}
+          onMark={({ color, style }) => onConfirm("", color, { style })} tools={<>
+          {/* the colours, then the tools */}
+          {copy || cite || onComment || onLink || translate || menu ? <TipDivider /> : null}
+          {tools}
+        </>} />
+      ) : <div className="colorRow">{tools}</div>}
       {translate && trans ? <SelTranslation trans={trans} lang={translate.lang} langLabel={translate.langLabel} tooLong={tooLong}
         onToggle={fold} keep={keepSelection} source={source} addTerm={translate.addTerm} /> : null}
     </div>

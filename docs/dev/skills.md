@@ -374,8 +374,8 @@ read, so the client and the server give the same answers.
 
 ## Settings → AI → Chat: the skills sections
 
-**Your skills** and **Built-in skills** are two sections of the Chat pane,
-after Prompts and before Context size ([settings.md](settings.md)); there
+**Your skills** and **Built-in skills** are the last two sections of the
+Chat pane, after Prompts ([settings.md](settings.md)); there
 is no pane of their own. `openSettings("skills")` (*Manage skills…*, the
 vanished skill's card) opens the pane at Your skills
 (`settingsNavigation.js` `SECTIONS`). They read the chat's own store,
@@ -387,33 +387,48 @@ import's size) comes from the listing's `limits`; only the name's pattern
 (`NAME_RE`) is kept on the client too, for the live hint, the server's
 check being the rule.
 
-- **Your skills** lists the account's: `/name`, the description, *Only
-  when you run it* for `model: false`, Edit and a delete button
+- Every row, the account's and the built-ins', has the bare "/" it is
+  typed with as its glyph (`SlashMarkIcon`, on the rows' icon column, so
+  its name starts on the pane's text line) and ends in one `MenuSelect`,
+  *How /name is offered* (`OFFER_STATES`), its glyphs naming who starts
+  the skill: *Assistant may use it* (sparkles: the assistant may load it
+  when a request fits, where the chat's kind allows *Use skills on its
+  own*; typing it works too) or *Only when typed* (a keyboard; `model:
+  false`), and for a built-in *Off* too (`BUILTIN_STATES`). Each choice's
+  tooltip says it in a sentence, translated where the menu is drawn. The
+  editor's *How it is offered* is the same two choices in the same words.
+- **Your skills** is a `plain` section around a `ScrollBox`: `/name`, the
+  description, the offer menu, Edit… and a delete button
   (`uiBtn sm iconSq danger`, named for the skill, confirmed, sent with
-  the `updated_at` it read). The rule's actions are *Add skill* and
-  *Import SKILL.md…*, both off at the cap. Import picks a `.md` file
+  the `updated_at` it read); its notices sit in the box's head, and past
+  8 skills a filter over the names and descriptions with the count ("12
+  of 50") in its foot. The menu saves the skill's `model` over the copy
+  it reads as it changes, the editor's PUT with that copy's `updated_at`,
+  so a change made elsewhere meanwhile is refused, not overwritten. The rule's actions are *Add skill* and
+  *Import…* (its title "Import a SKILL.md file"), both off at the cap. Import picks a `.md` file
   (refused over `limits.import` before it is read) and posts its text; a
-  name the account has already asks Replace or Cancel. `Empty` explains
-  skills before the first one; failures are a `FormNotice`.
+  name the account has already asks Replace or Cancel. Before the first
+  one, `Empty` says "No skills of your own yet" over how to run one, what
+  a skill is in its title; failures are a `FormNotice`.
 - **The editor** is a `SubDialog` over `useDraftOf`, with the dismissal
   guard: the name with a fixed `/` before it, checked as it is typed
   (format, length, names taken); the description, whose hint asks for what
   the skill is for *and what it is not for*, since that is what the
   assistant matches a request against ("Loading one is the exception"); the
   argument hint; the instructions, a wide textarea whose hint explains
-  `$ARGUMENTS`; and *The assistant may use it on its own*, on by default.
+  `$ARGUMENTS`; and *How it is offered*, a `Segmented` of *Assistant may
+  use it* (the default) and *Only when typed*.
   A save sends the `updated_at` the editor opened with; a 409 *changed*
   keeps the draft and offers *Load the newer version*.
 - **Built-in skills** lists the server's, each with its translated
   description, View (a read-only `SubDialog` with the instructions and
   *Copy to your skills*, which opens the editor on a copy under the same
-  name, which then replaces it) and a `MenuSelect` of how it is offered
-  (`BUILTIN_STATES`), the permission rows' control: *On its own*, *Only
-  from /* — the editor's *The assistant may use it on its own* turned off,
-  for a skill the account cannot edit — and *Off*. The three are one
+  name, which then replaces it) and the offer menu: *Assistant may use
+  it*, *Only when typed* — the editor's choice, for a skill the account
+  cannot edit — and *Off*. The three are one
   control because a skill that is not offered at all has no use for the
   other choice; each write sends only the half its state settles
-  (`BUILTIN_WRITES`), so off and on again keeps the account's *Only from /*.
+  (`BUILTIN_WRITES`), so off and on again keeps the account's *Only when typed*.
   A built-in an account skill replaces says *Replaced by your skill* and
   has no control.
 - **Guests** see the built-ins, with no actions, the state control disabled
@@ -422,7 +437,7 @@ check being the rule.
 
 Every write, a 409 on delete and Try again call `refreshSkills()` once, so
 the "/" menu has the change at once with one read. Settings search finds
-the two sections in the Chat pane and the Tool usage row.
+the two sections in the Chat pane and the Tools & permissions row.
 
 ## Routes
 
@@ -511,7 +526,7 @@ the shipped files). The browser group `chat-skills`
 chip and copy, dismissal and an unmatched `/word` sent as text, *Manage
 skills…* opening the Chat pane at Your skills, a skill made in Settings
 and a built-in turned off reaching the menu without a reload (and one set
-to *Only from /* staying in it), the draft
+to *Only when typed* staying in it), the draft
 restored after a vanished skill, Retry and an unchanged edit posting the
 skill again, and the edit bubble's × dropping it; the local-agents group
 picks a skill from the menu and checks the chip and the skill it stores

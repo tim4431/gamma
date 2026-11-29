@@ -29,7 +29,7 @@
 // A Zotero link (`kind` "zotero", docs/dev/zotero_sync.md) gets the same
 // pill and popover over /api/zotero/links/{ws} (syncLinks.js), in Zotero's
 // words: its errors read by kind (Zotero unreachable, Reconnect Zotero with
-// the way to Account & sync, a library the key no longer reaches, Zotero
+// the way to Workspaces › Zotero, a library the key no longer reaches, Zotero
 // busy), what waits on something outside Gamma (PDFs not in Zotero Storage,
 // a full storage, annotations held for a look) is a warn note before "Up to
 // date", the first fill reads "First sync n / N" across its bounded rounds
@@ -354,7 +354,7 @@ function StateBlock({ info, kind, busy, pending, onConflicts, onReconnect }) {
             <button className="uiBtn sm primary" onClick={onConflicts} title={t("Resolve them here, or open each on its block")}>{t("Resolve")}</button>
           ) : null}
           {st.action === "reconnect" && onReconnect ? (
-            <button className="uiBtn sm primary" onClick={onReconnect} title={t("Settings › Account & sync › Zotero")}>
+            <button className="uiBtn sm primary" onClick={onReconnect} title={t("Settings › Workspaces › Zotero")}>
               <KeyIcon size={14} /> {t("Reconnect")}
             </button>
           ) : null}
@@ -427,7 +427,7 @@ export function ZoteroLinkSettings({ info, busy, patch }) {
   );
 }
 
-// `onOpenAccount` opens Settings › Account & sync, for a refusal a
+// `onOpenAccount` opens Settings › Workspaces › Zotero, for a refusal a
 // connection mends (a Zotero link's reattach with no account connected);
 // `onLinkMoved(path)` follows a detach or reattach done ("/detach",
 // "/relink"): the workspace's session row changes with it.
@@ -513,7 +513,7 @@ function SettingsView({ info, wsId, kind, publication, onBack, reload, onOpenSet
         <div className="mirrorRefused" role="alert">
           <span className="settingsPaneHint aiKeysError">{t("Could not do that: {message}", { message: refused.message })}</span>
           {refused.connect && onOpenAccount ? (
-            <button className="uiBtn sm primary" onClick={onOpenAccount} title={t("Settings › Account & sync › Zotero")}>
+            <button className="uiBtn sm primary" onClick={onOpenAccount} title={t("Settings › Workspaces › Zotero")}>
               <KeyIcon size={14} /> {t("Reconnect")}
             </button>
           ) : null}
@@ -619,7 +619,7 @@ const PENDING_GRACE_MS = 6000; // how long a local edit counts as pending before
 // what it follows as the workspace lists it (a clone's origin, a Zotero
 // library), else the link's own `remote_name` (a clone detached here keeps
 // its pill, though the workspace lists no origin any more);
-// `onOpenAccount` opens Settings › Account & sync, where a refused Zotero
+// `onOpenAccount` opens Settings › Workspaces › Zotero, where a refused Zotero
 // key is mended; `onLinkMoved(path)` hears of a detach or reattach done
 // in the pill's settings ("/detach", "/relink"), which changes the
 // workspace's session row.

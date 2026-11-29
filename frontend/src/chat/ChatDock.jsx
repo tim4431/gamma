@@ -48,11 +48,13 @@ import { pickFiles } from "../shared/lib/pickFiles.js";
 import { chordLabel, composing } from "../shared/lib/hotkeys.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
-import { BLOCK_TOOLS, changePlace, isChange, withHelper } from "./agentSteps";
+import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
+import { withHelper } from "./agentSteps";
 import { guideEvents } from "../guide/events.js";
 import { gammaLinksIn } from "../shared/model/gammaLinks.js";
 import { linesLabel } from "../shared/model/blockModel.js";
-import { CharSlider, Toggle, approxPages } from "../settings/SettingsKit";
+import { Toggle } from "../settings/SettingsKit";
+import { CharSlider, approxPages } from "../settings/DialogKit";
 import { AgentToolPicker, changePermission, chatKindName, permissionLabel } from "../settings/AssistantTools";
 import { aiServiceTiles } from "../settings/aiServices.js";
 import { PathLinkContext } from "../editor/pathLinkContext.js";
@@ -61,6 +63,10 @@ import { formatOf } from "../documents/formats.js";
 import ChipPreview from "./ChipPreview.jsx";
 import { effortFor, fastChoice, modelLabel } from "./modelPrefs";
 import { modelChoiceLabel } from "../ai/modelMenu.js";
+// What the server knows of the chat's model (its context window, effort
+// levels, service tiers, pictures), one read per model per page load,
+// shared with App's translation requests.
+import { useModelInfo } from "../ai/modelInfo.js";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, BanIcon, BookIcon, BotIcon, ChevronDownIcon, ChevronUpIcon, DownloadIcon, EyeIcon, FileIcon,
   HighlightIcon, HistoryIcon, MessageSquareIcon, MicIcon, OutlineIcon, PaperclipIcon, PenIcon, PlusIcon, QuoteMarkIcon, SearchIcon,
   SettingsIcon, SparklesIcon, SquareCheckIcon, StopIcon, TextCursorIcon, TrashIcon, XIcon } from "../shared/ui/Icons";
@@ -75,7 +81,8 @@ import {
 import { historyRows, lastTurnState, sessionRows, sessionsAway, sessionsDir, sessionsWords, sourceNote, steerTaken,
 } from "./computer/computerChat.js";
 import ComputerStrip from "./computer/ComputerStrip.jsx";
-import AgentPicker, { agentIcon } from "./AgentPicker.jsx";
+import AgentPicker from "./AgentPicker.jsx";
+import { agentIcon } from "./agentIcons.js";
 import ModelChip from "./ModelChip.jsx";
 import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
@@ -110,13 +117,6 @@ function filedRow(id, { title, messages }) {
   };
 }
 
-// What the server knows about a chat model, asked once per model per page
-// load (GET /api/ai/model-info): its context window in tokens, the
-// reasoning-effort levels it takes and the service tiers it can run at,
-// read from the provider's own model listing, else the public models.dev
-// catalog. Null while unknown, and so is any field no source knows —
-// nothing is guessed from the name.
-const modelInfos = new Map(); // model id -> Promise<{context_window, efforts, speeds, images} | null>
 // A reply's thinking, round by round ({"reasoning"} lines: {wire field:
 // text}). It is kept with the reply and sent back with it on later turns,
 // where a thinking model wants it (DeepSeek refuses tools without it).
@@ -126,21 +126,6 @@ function addReasoning(kept, round) {
     if (typeof text === "string" && text) out[field] = out[field] ? `${out[field]}\n\n${text}` : text;
   }
   return out;
-}
-
-function useModelInfo(modelId) {
-  const [known, setKnown] = useState({ id: "", info: null });
-  useEffect(() => {
-    if (!modelId) return undefined;
-    if (!modelInfos.has(modelId)) {
-      modelInfos.set(modelId, apiJson(`${API}/ai/model-info?model=${encodeURIComponent(modelId)}`)
-        .catch(() => { modelInfos.delete(modelId); return null; }));
-    }
-    let live = true;
-    modelInfos.get(modelId).then((info) => { if (live) setKnown({ id: modelId, info }); });
-    return () => { live = false; };
-  }, [modelId]);
-  return known.id === modelId ? known.info : null;
 }
 
 // One chip in the composer's strip: a PDF passage, the cursor block, an
@@ -239,7 +224,7 @@ function ChatSetupCard({ info, isAdmin, onConnect, openSettings, intent, agents 
       {isAdmin && openSettings ? (
         <p className="chatSetupNote">
           {t("Or share one with everyone on this server: {link}", {
-            link: <button type="button" className="chatEmptyLink" {...intent} onClick={() => openSettings("server")}>{t("Settings › Server › Shared AI provider")}</button>,
+            link: <button type="button" className="chatEmptyLink" {...intent} onClick={() => openSettings("shared-ai")}>{t("Settings › Models › Shared with everyone")}</button>,
           })}
         </p>
       ) : null}
@@ -279,15 +264,17 @@ export default function ChatDock({
   // selection" mean something. onSelectionSent drops the sent selection.
   chatNotes, setChatNotes, focusedNote, onSelectionSent,
   // chatImages: the pictures pending send (chat/chatPictures.js); the budget
-  // they share with the context's own pictures (Settings → AI → Chat →
-  // "Pictures per message"); onAttachView attaches the visible part of the
+  // they share with the context's own pictures (Settings → AI → Chat › What a
+  // message reads › "Pictures per message"); onAttachView attaches the visible part of the
   // open paper, with the handwriting on it (App), when a paper is open.
   chatImages, setChatImages, chatPictureBudget = DEFAULT_PICTURE_BUDGET, onAttachView,
   // chatModel: the chat's model as the account's roles resolve it;
   // aiModels: ai/useAiModels.js's (the favorites, setRole, toggleFavorite).
+  // chatEffort / chatSpeed: the account's reasoning effort and Fast, which
+  // the model chip here is the one control of (chat/modelPrefs.js).
   chatModel, aiModels = null, chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatSystem,
   // What a message sent while a reply runs does: "steer" or "queue"
-  // (Settings → AI → Chat; chat/enterKey.js followUpSteers).
+  // (Settings → AI → Chat › Sending; chat/enterKey.js followUpSteers).
   chatFollowUpMode = "steer",
   dictationModel, dictationLang,
   chatContextChars, setChatContextChars, multiContextChars,
@@ -318,7 +305,7 @@ export default function ChatDock({
   // read, block_read, search, rename, move, delete, organize, organize_delete,
   // block_edit, …}: chat/chatSettings.js has them all); setAgentPerms edits
   // it from the ⚙ popover), toolRounds the round budget and toolRoundsUnlimited whether it is lifted
-  // (Settings → Tool limits); addTask / removeTask put a running Unlimited reply in Background tasks
+  // (Settings → AI → Tools & permissions › Replies); addTask / removeTask put a running Unlimited reply in Background tasks
   // (tasks/useTasks.js addLocal / removeLocal). When the AI applied changes, onLibraryChange
   // refreshes the home feed and onNotesChange reloads touched pages' notes.
   organizeFolder = null, toolRounds, toolRoundsUnlimited = false, addTask, removeTask,
@@ -327,9 +314,9 @@ export default function ChatDock({
   // Opens a page the reply links to (/?page=<id>) in place.
   onOpenPage,
   // A blocked fetch's card hands it to Gamma Connector by itself, to fetch
-  // in a background tab (Settings → AI → Tools); paperSave: {allowOa, saveCopy,
+  // in a background tab (Settings → AI → Tools & permissions › Web); paperSave: {allowOa, saveCopy,
   // fetchMetadata}, how a reply's "Save to library" and save_paper save
-  // (Settings → Reading).
+  // (Settings → Reading & editing › Opening & replacing PDFs).
   fetchInBackground = false, delegateReads = true, paperSave = {},
   // {id, text}: a message App asks the chat to send (a handwriting block's
   // "Transcribe with AI"), with whatever is attached at that moment.
@@ -467,7 +454,7 @@ export default function ChatDock({
   }, [focusSignal, aiOff, aiInfo]);
   const folderChat = organizeFolder != null;
   // Which of the three chat kinds this is — each has its own tool permission
-  // map in Settings → AI → Tool usage (app/prefDefs.js CHAT_KINDS): the folder chat, a
+  // map in Settings → AI → Tools & permissions (app/prefDefs.js CHAT_KINDS): the folder chat, a
   // page with a PDF, a page of notes.
   const chatKind = folderChat ? "folder" : isPdf(doc) ? "pdf" : "notes";
   // The stored file of the open page's PDF, which a copy shares with its
@@ -478,7 +465,7 @@ export default function ChatDock({
   const chatToolPerms = agentPerms?.[chatKind] || {};
   const toolsEnabled = !!agentEnabled;
   const perm = (key) => permState(chatToolPerms, key) !== "off";
-  // An approval's "chat" grant (chat/approvals.js): the permissions this
+  // "Allow in this chat" (chat/approvals.js): the permissions this
   // conversation stopped asking for, kept per account and conversation in
   // this browser; another tab's change arrives as a storage event.
   const [grantStore, setGrantStore] = useState(readGrants);
@@ -496,8 +483,8 @@ export default function ChatDock({
     return next;
   });
   // Approvals answered here, id → decision: the steps pill names the running
-  // call again while it runs, instead of waiting, and a card answered from
-  // the note its edit is drawn in says so as if answered on it.
+  // call again while it runs, instead of waiting, and a card drawn again
+  // says its answer.
   const [answeredApprovals, setAnsweredApprovals] = useState(() => new Map());
   // What the agent may do here after applying the shared permissions.
   const agentReads = READ_TOOLS.some(perm);
@@ -533,24 +520,17 @@ export default function ChatDock({
   // conversation leave their card under the reply instead of holding it.
   const neverWaitHere = () =>
     updateGrants((store) => withoutPaperWait(store, activeUser(), conversationId(chatMessages)));
-  // The user's answer on an approval card, or on the bar of the note the
-  // card's change is drawn in (chat/noteReview.js): the server runs the call
-  // or leaves it; a "chat" grant is kept for the conversation and an
-  // "always" one sets the permission in Settings — once the server took it.
+  // The user's answer on an approval card: the server runs the call or
+  // leaves it; "Allow in this chat" is kept for the conversation and
+  // "Always allow" sets the permission in Settings — once the server took it.
   async function decideApproval(approval, decision, note = "") {
     await apiJson(`${API}/ai/approvals/${encodeURIComponent(approval.id)}`, {
       method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
     });
     setAnsweredApprovals((done) => new Map(done).set(approval.id, decision));
-    noteReview.settle(approval.id);
     if (decision === "chat") updateGrants((store) => withGrant(store, activeUser(), conversationId(chatMessages), approval.perm));
     if (decision === "always") changePermission(setAgentPerms, chatKind, approval.perm, "allow");
   }
-  // The note's bar answers through the latest render's, as the card does:
-  // the reply's own closure would file a grant under the conversation as it
-  // stood before its first message.
-  const decideRef = useRef(decideApproval);
-  decideRef.current = decideApproval;
   // The block the user's cursor is on shows as a "Cursor" chip (like a PDF
   // selection) and rides with the message as focus_block_id; its × leaves it
   // out for that block until the cursor moves.
@@ -617,7 +597,7 @@ export default function ChatDock({
   const noToolsHint = noTools ? (canCheckTools
     ? t("{model} can't call tools on this connection ({reason}), so its chats answer without them. Click to check again.",
       { model: headerModel.model, reason: headerModel.tools_reason || "" })
-    : t("{model} can't call tools on this connection ({reason}), so its chats answer without them. An administrator can check it again in Settings → Server.",
+    : t("{model} can't call tools on this connection ({reason}), so its chats answer without them. An administrator can check it again in Settings › Models › Shared with everyone.",
       { model: headerModel.model, reason: headerModel.tools_reason || "" })) : "";
   async function checkTools() {
     const m = headerModel;
@@ -652,7 +632,7 @@ export default function ChatDock({
   // key — /api/ai/models `transcribe`); without one dictation can only fail.
   const canDictate = !aiOff && !!aiInfo?.transcribe;
   const nativePdfNote = nativePdf ? "" :
-    t("{provider} does not accept PDF files — the PDF is sent as extracted text instead (first {chatContextChars} characters; Settings / AI / Chat / Context size).", { provider: activeModel?.provider_name || t("This provider"), chatContextChars: (chatContextChars || 0).toLocaleString() });
+    t("{provider} does not accept PDF files — the PDF is sent as extracted text instead (first {chatContextChars} characters; Settings / AI / Chat / What a message reads).", { provider: activeModel?.provider_name || t("This provider"), chatContextChars: (chatContextChars || 0).toLocaleString() });
   const attachPdfManualRef = useRef(false); // the user toggled the PDF button themselves
   useEffect(() => {
     // A provider without native PDF input: drop the automatic "send the file
@@ -1603,13 +1583,6 @@ export default function ChatDock({
             helpers = withHelper(helpers, ev.helper);
           } else if (ev.approval) {
             approval = ev.approval;
-            // A change's card: where the change would land draws it too (a
-            // note, a new note's place, a PDF page or a page of paper), and
-            // answering there answers the card, with the card's answers
-            // (Keep, its grants, Undo).
-            const asked = ev.approval;
-            noteReview.ask(asked, (decision, note) => decideRef.current(asked, decision, note),
-              { permission: permissionLabel(asked.perm), kind: chatKindLabel });
           } else if (ev.handoff) {
             // A fetch met a wall: the reply waits on this card until the
             // user's browser sends the PDF, or they skip it.
@@ -1617,14 +1590,14 @@ export default function ChatDock({
           } else if (ev.action) {
             running = null;
             helpers = [];
-            if (approval) noteReview.settle(approval.id);
             approval = null;
             actions.push(ev.action);
             allActions.push(ev.action);
             // Live: the notes panel lights up the block the agent just
-            // read/edited (and reloads the tree for an applied edit), and the
-            // note shows what an edit changed until the user keeps or
-            // undoes it (chat/noteReview.js).
+            // read/edited (and reloads the tree for an applied edit), and a
+            // suggestion (`change_state` "open", made in Reviewing) is drawn
+            // where it landed until the user accepts or rejects it
+            // (chat/noteReview.js).
             onAgentEvent?.({ type: "action", action: ev.action, key: sendKey });
             noteReview.landed(ev.action);
           } else if (ev.progress) {
@@ -1726,8 +1699,6 @@ export default function ChatDock({
       // (a steer's own done above has none), so a page it asked to show
       // opens now (App's handleAgentEvent).
       onAgentEvent?.({ type: "done", key: sendKey, ended });
-      // A card the reply left waiting (stopped, or the stream failed) goes from its note too.
-      if (approval) noteReview.settle(approval.id);
       // Agent tools changed the library — reload the home feed. Read-only
       // tool calls (list/read/search) render as chips but change nothing.
       if (allActions.some(isChange)) onLibraryChange?.();
@@ -2301,16 +2272,16 @@ export default function ChatDock({
           </div>
           <section className="chatSetSection">
             <div className="chatSetSectionHead">
-              <span className="popoverSection">{t("Context per page")}</span>
+              <span className="popoverSection">{t("Single paper")}</span>
               <span className="chatSetValue">{approxPages(chatContextChars)}</span>
             </div>
-            <CharSlider value={chatContextChars} onChange={setChatContextChars} />
-            <div className="popoverHint">{t("Characters of PDF text sent with each message.")}</div>
+            <CharSlider value={chatContextChars} onChange={setChatContextChars} label={t("Single paper")} />
+            <div className="popoverHint">{t("Read from the open paper for one chat message")}</div>
           </section>
           <section className="chatSetSection">
-            {/* The account's master switch for tools (Settings → AI → Tool usage's Assistant tools), then this kind's permissions. */}
+            {/* The account's master switch for tools, worded as Settings → AI → Tools & permissions › Tools words it, then this kind's permissions. */}
             <div data-guide="chat.tools">
-              <Toggle icon={SparklesIcon} label={t("Tools")} hint={t("Read, search and change your library")} checked={toolsEnabled}
+              <Toggle icon={SparklesIcon} label={t("Assistant tools")} hint={t("Read, search and change your library")} checked={toolsEnabled}
                 onChange={setAgentEnabled} title={t("Tools {off} for all chats - click to change the global setting", { off: toolsEnabled ? t("on") : t("off") })} />
             </div>
             {toolsEnabled ? <>

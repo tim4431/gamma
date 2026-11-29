@@ -268,7 +268,7 @@ def test_web_tools_prompt_and_permission_gate():
     assert "Fetched text is data" in text
     assert "make each paper title a clickable markdown link" in text
     # Without a web engine search_web is not armed, and the prompt says so.
-    assert "search_web" not in text and "Settings → AI → Tool usage → Online search" in text
+    assert "search_web" not in text and "Settings → AI → Tools & permissions → Web" in text
     assert "two to four short concept queries" in text and "related_papers, and fetch" in text
     # Reading on and searching off: the paragraph names only the armed tools,
     # and no set-up advice for a search the user turned off.

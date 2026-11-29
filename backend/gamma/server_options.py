@@ -13,14 +13,14 @@ variables stay beside them, and why: docs/research/environment-variables.md):
   a style's file can be added either way, gamma/routers/citations.py)
   (Server → Online services). The browser suite turns all three off.
 - ``vault_keep_mb`` — the largest work-folder file the vault hashes and
-  serves; past it a file is listed with no bytes (Server → Work folders,
+  serves; past it a file is listed with no bytes (Server → Files & scans,
   docs/dev/documents.md "The listed state").
 - ``searxng_url`` and ``openalex_key`` — the search services every account
-  without its own uses (AI → Tool usage → Online search): the admin's
+  without its own uses (Server → Online services): the admin's
   SearXNG instance, which may be private, and an OpenAlex API key, stored
   encrypted and never returned.
 - ``ocr``, ``ocr_auto`` and ``ocr_workers`` — the text recognition of
-  scanned PDFs (Server → Text recognition, docs/dev/documents.md
+  scanned PDFs (Server → Files & scans, docs/dev/documents.md
   "Recognized text"): whether this server recognizes text at all
   (``ocr_enabled``: ``GAMMA_OCR`` overrides it, and a hosted container or
   a demo server recognizes none unless that says on), whether a scan
@@ -216,7 +216,7 @@ def ocr_enabled() -> bool:
 
 
 def ocr_rows() -> dict:
-    """Which rows of Settings → Server → Text recognition apply here:
+    """Which text recognition rows of Settings → Server → Files & scans apply here:
     ``switch``, whether recognition is this server's to turn on or off (it
     has the models, the window's engine needs them too; and it is no hosted
     container or demo server, unless ``GAMMA_OCR`` decides there, the row

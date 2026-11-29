@@ -71,8 +71,8 @@ MAX_ACTIVE_PER_ACCOUNT = 20      # queued + running: past it, starting another i
 # The kinds that run in a lane of their own, each to the limit its function
 # reads when asked: a text recognition (gamma/ocr_run.py) keeps a core busy
 # for seconds a page, hours for a book, so the server runs as many at once
-# as the ``ocr_workers`` option says (Settings → Server → Text
-# recognition, gamma/server_options.py), whoever starts them. A lane's jobs count toward
+# as the ``ocr_workers`` option says (Settings → Server › Files & scans,
+# gamma/server_options.py), whoever starts them. A lane's jobs count toward
 # neither MAX_RUNNING nor an account's running jobs (a long one would hold
 # up its owner's exports, or every account's), but toward its
 # MAX_ACTIVE_PER_ACCOUNT like any.

@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 73
+SCHEMA_VERSION = 74
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -1461,21 +1461,44 @@ PAGES_SCHEMA = [
         deleted_at TEXT NOT NULL
     ) WITHOUT ROWID""",
     "CREATE INDEX IF NOT EXISTS idx_agent_stamps_at ON agent_stamps(deleted_at)",
-    # agent_changes (gamma/agent_changes.py, docs/dev/ai.md "Reviewing an
-    # agent's changes"): each change an agent made here, Gamma AI's in the
-    # chat and an MCP connection's, with what drawing it and taking it back
-    # need: `account` the account it was made for (users.id), `source`
-    # `chat` or `mcp`, `token_id` the connection (integration_tokens.id; ''
-    # for a person's own chat), `agent` its stamp then (agents.stamp, JSON),
-    # `tool` and `summary` what it did, `kind` the revert's
-    # (ai_revert._PLANS), `block_id` and `page_id` what it changed, `revert`
-    # the tool's revert record (JSON: before and after), `kept_at` when the
-    # person kept it, `undone_at` when it was taken back (both '' while it
-    # waits for review), `cleared_at` when the person cleared a kept one's
-    # mark from its note. The newest per account and connection only, and
-    # none older than agent_changes.KEEP_DAYS. Each account's own: a backup
-    # carries none (ws_backup.PRIVATE_TABLES), and no mirror or Gamma export
-    # does. `account`, `source`, `kept_at` and `cleared_at` came with step 73.
+    # page_reading (gamma/page_reading.py, docs/dev/ai.md "Reading a page"):
+    # the pages an account set to Reading, for itself only, `at` when it
+    # did. Each account's own: a backup carries none
+    # (ws_backup.PRIVATE_TABLES), the rows go with its membership
+    # (delete_workspace_prefs) and with the page deleted for good; a page in
+    # Recently deleted keeps its rows. Additive: no step
+    # (docs/dev/migrations.md rule 2).
+    """CREATE TABLE IF NOT EXISTS page_reading (
+        user_id TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        at TEXT NOT NULL,
+        PRIMARY KEY (user_id, page_id)
+    ) WITHOUT ROWID""",
+    # agent_changes (gamma/agent_changes.py, docs/dev/ai.md "Reviewing
+    # changes"): each change an agent made here, Gamma AI's in the
+    # chat and an MCP connection's, and each change a person made in
+    # Reviewing (gamma/change_tracking.py), with what drawing it and taking
+    # it back need: `account` the account it was made by or for (users.id),
+    # `source` `chat`, `mcp` or `person`, `token_id` the connection
+    # (integration_tokens.id; '' for a person's own chat and change),
+    # `agent` its stamp then (agents.stamp, JSON; {} for a person's), `tool`
+    # and `summary` what it did, `kind` the revert's (ai_revert._PLANS),
+    # `block_id` and `page_id` what it changed, `revert` the tool's revert
+    # record (JSON: before and after), `kept_at` when it was kept (made so,
+    # or accepted), `undone_at` when it was taken back (both '' while it is
+    # a suggestion that waits for the page's editors). The newest per
+    # account, source and connection only, and none older than
+    # agent_changes.KEEP_DAYS, a suggestion excepted. Private to this copy:
+    # a backup carries none (ws_backup.PRIVATE_TABLES), and no mirror or
+    # Gamma export does. `account`, `source` and `kept_at` came with step
+    # 73. The open rows of a page, oldest first, are what it draws and what
+    # a person's next change folds into (`idx_agent_changes_open`, partial:
+    # a query names its condition as written); the decided ones of an
+    # account, source and connection are what the prune keeps the newest
+    # of (`idx_agent_changes_bucket`). Additive indexes: no step
+    # (docs/dev/migrations.md rule 2). Step 73's `idx_agent_changes_page`
+    # (account, page_id) serves no query; dropping it changes a stored
+    # shape, so it goes with the next numbered step on this table.
     """CREATE TABLE IF NOT EXISTS agent_changes (
         id TEXT PRIMARY KEY,
         token_id TEXT NOT NULL,
@@ -1490,11 +1513,13 @@ PAGES_SCHEMA = [
         undone_at TEXT NOT NULL DEFAULT '',
         account TEXT NOT NULL DEFAULT '',
         source TEXT NOT NULL DEFAULT '',
-        kept_at TEXT NOT NULL DEFAULT '',
-        cleared_at TEXT NOT NULL DEFAULT ''
+        kept_at TEXT NOT NULL DEFAULT ''
     ) WITHOUT ROWID""",
     "CREATE INDEX IF NOT EXISTS idx_agent_changes_token ON agent_changes(token_id, at)",
     "CREATE INDEX IF NOT EXISTS idx_agent_changes_page ON agent_changes(account, page_id)",
+    "CREATE INDEX IF NOT EXISTS idx_agent_changes_open ON agent_changes(page_id, at) "
+    "WHERE kept_at = '' AND undone_at = ''",
+    "CREATE INDEX IF NOT EXISTS idx_agent_changes_bucket ON agent_changes(account, source, token_id, at)",
     WORKSPACE_PREFS_SCHEMA,
     *CHATS_SCHEMA,
     *COMPUTER_CHATS_SCHEMA,
@@ -2105,7 +2130,13 @@ USER_PREF_KEYS = frozenset({"ai-settings", "translate-engines", "search-services
                             # model each task uses and the favorites; only
                             # /api/ai/models/roles and /import write it,
                             # never synced to Gamma Cloud.
-                            "ai-models"})
+                            "ai-models",
+                            # gamma/agent_changes.py REVIEW_PREF_KEY: true
+                            # while the account reviews its agents' changes
+                            # (Reviewing), else Editing; read and written
+                            # through /api/prefs, never synced to Gamma Cloud
+                            # (the suggestions are this server's).
+                            "ai-review"})
 
 
 def pref_scope(key: str, ws: str) -> str:
@@ -2222,15 +2253,17 @@ def restamp_pref(user_id: str, key: str, old: str, new: str, ws: str = "") -> bo
 
 def delete_workspace_prefs(ws: str, user_id: str) -> int:
     """Delete the account's prefs kept in the workspace (``workspace_prefs``),
-    the pages it follows there (``page_follows``) and its conversations with
-    the agent on this computer (``computer_chats``, its alone, and their
-    turns run on another, ``computer_chat_runs``): its
-    membership ended, or the account is deleted. Returns how many prefs
-    went; a workspace without a pages.db has none (none is created)."""
+    the pages it follows there (``page_follows``) and set to Reading
+    (``page_reading``), and its conversations with the agent on this
+    computer (``computer_chats``, its alone, and their turns run on
+    another, ``computer_chat_runs``): its membership ended, or the account
+    is deleted. Returns how many prefs went; a workspace without a pages.db
+    has none (none is created)."""
     if not os.path.isfile(ws_db_path(ws, "pages.db")):
         return 0
     with connect_pages_db(ws) as db:
         db.execute("DELETE FROM page_follows WHERE user_id = ?", (user_id,))
+        db.execute("DELETE FROM page_reading WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chats WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chat_runs WHERE user_id = ?", (user_id,))
         return db.execute("DELETE FROM workspace_prefs WHERE user_id = ?", (user_id,)).rowcount

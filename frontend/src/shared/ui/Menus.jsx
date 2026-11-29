@@ -47,13 +47,15 @@ const SUB_TOP_NUDGE = -4;
 // from a control at the bottom of the window, e.g. the chat composer's).
 // flipY / bounds: the other side to open on when its own has no room, and
 // the band it stays in (placeFloating, placement.js).
+// minWidth: the least width it takes, in px (a field-wide trigger's own,
+// so its menu is never narrower than the field it drops from).
 // ignoreRef: element whose pointerdowns must NOT dismiss the menu — the
 // dropdown trigger, so its own click can toggle instead of fighting the
 // outside-pointerdown dismissal.
 // Other props go to the surface (MenuScope): its name, `aria-label` or
 // `aria-labelledby` (the control that opens it), and `role="none"` for a
 // surface that is not a menu (a toolbar, a listbox).
-function ContextMenu({ x, y, onClose, className = "", anchorRight = false, anchorBottom = false, flipY, bounds, ignoreRef, children, ...rest }) {
+function ContextMenu({ x, y, onClose, className = "", anchorRight = false, anchorBottom = false, flipY, bounds, minWidth, ignoreRef, children, ...rest }) {
   const ref = useRef(null);
   const parent = useContext(NestCtx);
   const nested = useRef(new Set());
@@ -100,7 +102,7 @@ function ContextMenu({ x, y, onClose, className = "", anchorRight = false, ancho
       ref={leaveRef}
       {...rest}
       className={`ctxMenu ${className}`}
-      style={pos ? { left: pos.left, top: pos.top, transformOrigin: growFrom(x, y, pos) } : { left: x, top: y, visibility: "hidden" }}
+      style={pos ? { left: pos.left, top: pos.top, minWidth, transformOrigin: growFrom(x, y, pos) } : { left: x, top: y, minWidth, visibility: "hidden" }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <NestCtx.Provider value={nest}>{children}</NestCtx.Provider>
@@ -326,9 +328,11 @@ function useMenuTrigger({ side = "below" } = {}) {
 // ActionMenu are the two shapes built on it.
 // `up` opens the menu above the trigger (y is then the menu's bottom edge),
 // `start` lines it up with the trigger's left edge rather than its right
-// (a trigger at a bar's start).
-function useDropdown(up = false, start = false) {
-  const [menu, setMenu] = useState(null); // {x (the edge it lines up with), y, flipY (menuAnchor's)}
+// (a trigger at a bar's start). `block`: a field-wide trigger, whose menu
+// opens from its start edge, as a field's list does, and is at least as
+// wide as it (`minWidth`), not a fixed width hanging from its far end.
+function useDropdown(up = false, start = false, block = false) {
+  const [menu, setMenu] = useState(null); // {x (the edge it lines up with), y, flipY (menuAnchor's), minWidth}
   const triggerRef = useRef(null);
   const close = () => setMenu(null);
   const triggerProps = {
@@ -336,7 +340,8 @@ function useDropdown(up = false, start = false) {
     onClick: () => {
       if (menu) { close(); return; }
       const r = triggerRef.current.getBoundingClientRect();
-      setMenu({ ...menuAnchor(r, { side: up ? "above" : "below" }), x: start ? r.left : r.right });
+      const minWidth = block ? Math.min(r.width, window.innerWidth - 16) : undefined;
+      setMenu({ ...menuAnchor(r, { side: up ? "above" : "below" }), x: start || block ? r.left : r.right, minWidth });
     },
   };
   return [menu, close, triggerProps, triggerRef];
@@ -388,20 +393,22 @@ function actionRows(items, close) {
 // sentence, shows the main options' choice and takes none, the sentence
 // the title of each row (where a conversation's agent works, once it
 // began). `actions` (ActionMenu's items) end the menu, after a rule, as
-// plain rows (the composer's folder chip's Add folder…). `up` opens above the trigger, `start` from its left edge.
+// plain rows (the composer's folder chip's Add folder…). `up` opens above the trigger, `start` from its left edge;
+// a `block` trigger's menu opens from its left edge too, at least as wide as it.
 // `disabled` greys the trigger out and keeps the menu shut.
 // `ghost` draws the trigger as a `uiBtn ghost` (no frame until hover), for a
 // choice inside a line of text. `listbox(at)` opens a surface of the
 // caller's own in place of the options, `at` its ContextMenu's placement
-// and dismissal ({x, y, anchorRight, anchorBottom, flipY, onClose,
-// ignoreRef}): a list the options can't be (the task model menu's search
+// and dismissal ({x, y, anchorRight, anchorBottom, flipY, minWidth,
+// onClose, ignoreRef}): a list the options can't be (the task model menu's search
 // over every connection's models), under the same trigger; `popup` names
 // what it is for the trigger's aria-haspopup ("listbox", or "dialog" for a
 // panel of several controls: the chat's model chip).
 function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon, iconOnly = false,
   display, heading, sections = [], actions = [], locked = "", names = false, up = false, start = false, disabled = false,
   ghost = false, listbox = null, popup = "listbox" }) {
-  const [menu, close, triggerProps, triggerRef] = useDropdown(up, start);
+  const [menu, close, triggerProps, triggerRef] = useDropdown(up, start, !!block);
+  const fromStart = start || !!block;
   const id = useId(); // the trigger's: it names the menu
   const say = names ? String : t;
   const current = options.find(([v]) => v === value) || options[0];
@@ -451,9 +458,9 @@ function MenuSelect({ value, onChange, options, label, block, icon: TriggerIcon,
         )}
         {!iconOnly ? <ChevronDownIcon size={14} className="uiSelectChev" /> : null}
       </button>
-      {menu && listbox ? listbox({ x: menu.x, y: menu.y, anchorRight: !start, anchorBottom: up, flipY: menu.flipY, onClose: close, ignoreRef: triggerRef })
+      {menu && listbox ? listbox({ x: menu.x, y: menu.y, anchorRight: !fromStart, anchorBottom: up, flipY: menu.flipY, minWidth: menu.minWidth, onClose: close, ignoreRef: triggerRef })
         : menu ? (
-        <ContextMenu x={menu.x} y={menu.y} anchorRight={!start} anchorBottom={up} onClose={close} ignoreRef={triggerRef}
+        <ContextMenu x={menu.x} y={menu.y} anchorRight={!fromStart} anchorBottom={up} minWidth={menu.minWidth} onClose={close} ignoreRef={triggerRef}
           className="uiSelectMenu" aria-labelledby={id}>
           {heading ? <MenuGroup label={heading}>{mainRows()}</MenuGroup> : mainRows()}
           {sections.map((section) => (

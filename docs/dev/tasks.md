@@ -245,19 +245,19 @@ Each kind starts at `POST /api/jobs/<route>`, in the router of its work.
 | `export` | `export` (`routers/export.py`) | the Export dialog, for a page or a folder, a share view's too | the file; `{pages, skipped}` |
 | `import-preview` | `import-preview` (`routers/imports.py`, an uploaded file; `import-preview/parts` for one in parts; one per review) | the import dialog, once the file is chosen | `{review_id, pages, warnings}`, the counts; the review itself is kept with the staged upload (`GET /import/review/{id}`) |
 | `import` | `import` (`routers/imports.py`) | the import review's Import to library | the import report |
-| `workspace-export` | `workspace-export` (`routers/ws_backups.py`) | Settings → Workspaces → Data → Export…, Export all | the zip |
-| `workspace-copy` | `workspace-copy` (`routers/ws_backups.py`, `gamma/workspace_copy.py`) | the library's page menu → Copy to workspace ▸; Settings → Workspaces → Manage → Duplicate… (a clone's or a Zotero link's More) | the merge's counts with `workspace`, the target, and `zotero_pdfs`; the job's `ws` is the target (empty for a duplicate, whose workspace is made as it runs), and the tab that started it says what came and offers Open ([workspaces.md](workspaces.md) "Copies between workspaces") |
+| `workspace-export` | `workspace-export` (`routers/ws_backups.py`) | Settings → Workspaces → a row's ⋯ menu → Export…, Export all | the zip |
+| `workspace-copy` | `workspace-copy` (`routers/ws_backups.py`, `gamma/workspace_copy.py`) | the library's page menu → Copy to workspace ▸; Settings → Workspaces → a row's ⋯ menu → Manage… → Duplicate… | the merge's counts with `workspace`, the target, and `zotero_pdfs`; the job's `ws` is the target (empty for a duplicate, whose workspace is made as it runs), and the tab that started it says what came and offers Open ([workspaces.md](workspaces.md) "Copies between workspaces") |
 | `snapshot` | `snapshot` | Settings → Backups → Back up now, Back up all | `{snapshots, failed}` |
-| `restore` | `restore` (an uploaded zip), `restore-snapshot`, `bucket-restore` (`params.source` the store: `bucket`, `drive` or `onedrive`; `into: "new"` makes the workspace) | Settings → Workspaces → Data → Merge / Restore, Settings → Backups → Restore (Restore as new… for a copy in a backup destination), a shared page or folder imported by link | the restore report |
-| `copies-restore` | `bucket-restore-many` (`routers/ws_backups.py`, admins; `params.items` `[{ws, name, store, label}]`, `params.count`) | Settings → Backups → Cloud copies → Restore all… | `{restored: [{ws, workspace, name}], failed: [{ws, name, error}]}`; failed when none came back |
+| `restore` | `restore` (an uploaded zip), `restore-snapshot`, `bucket-restore` (`params.source` the store: `bucket`, `drive` or `onedrive`; `into: "new"` makes the workspace) | Settings → Workspaces → a row's ⋯ menu → Merge / Restore, Settings → Backups → a snapshot's Restore (As a new workspace… for a copy in a backup destination, Restore as a new workspace… for one only the cloud has), a shared page or folder imported by link | the restore report |
+| `copies-restore` | `bucket-restore-many` (`routers/ws_backups.py`, admins; `params.items` `[{ws, name, store, label}]`, `params.count`) | Settings → Backups → Saved snapshots → Restore all… (the workspaces only in the cloud) | `{restored: [{ws, workspace, name}], failed: [{ws, name, error}]}`; failed when none came back |
 | `bucket-download` | `bucket-download` (`routers/ws_backups.py`, admins; `params.store` the store, as above) | Settings → Backups → a copy only a backup destination holds → Download | the zip |
-| `metadata` | `metadata` (`routers/metadata.py`) | Settings → Maintenance → Fetch needed / Fetch selected / Refetch; an upload of several PDFs | `{papers, fetched, failed}` |
-| `server-backup` | `server-backup` (`routers/admin.py`) | Settings → Server → Server backups | the snapshot's info |
-| `indexing` | — (`gamma/search/indexer.py`, owner `""`) | a search, a page chat, Settings → Maintenance → Rebuild | `{documents}`; progress in documents, written in batches, a stopped run storing what it read |
+| `metadata` | `metadata` (`routers/metadata.py`) | Settings → Maintenance → Fetch {n} records / Fetch {n} selected / ⋯ → Look up every paper again…; an upload of several PDFs | `{papers, fetched, failed}` |
+| `server-backup` | `server-backup` (`routers/admin.py`) | Settings → Server › Data safety › Server backups | the snapshot's info |
+| `indexing` | — (`gamma/search/indexer.py`, owner `""`) | a search, a page chat, Settings → Maintenance → ⋯ → Rebuild the whole index | `{documents}`; progress in documents, written in batches, a stopped run storing what it read |
 | `transcribe` | `transcribe` (`routers/recordings.py`, one per recording block) | a recording's menu → Transcribe; every recording that ends, with Settings → Reading & editing › Recordings › Transcribe recordings on | `{paragraphs, model}` ([recording.md](recording.md)) |
-| `workspace-delete` | `workspace-delete` (`routers/workspaces.py`, one per workspace) | Settings → Workspaces → Manage → Delete…, for an owner or an admin | `{warning, final_copy}`; phases `keeping` (the final copy's bytes) and `deleting`, past which it no longer stops ([workspaces.md](workspaces.md) "Deleting a workspace") |
+| `workspace-delete` | `workspace-delete` (`routers/workspaces.py`, one per workspace) | Settings → Workspaces → a row's ⋯ menu → Manage… → Delete…, for an owner or an admin | `{warning, final_copy}`; phases `keeping` (the final copy's bytes) and `deleting`, past which it no longer stops ([workspaces.md](workspaces.md) "Deleting a workspace") |
 | `account-delete` | `account-delete` (`routers/admin.py`, one per account; `workspaces.start_account_delete`) | Settings → Users → an account → Delete… (admins); on a share host also the server's own, owner `jobs.WORKSPACE`, for an account whose Gamma Cloud account was deleted ([cloud_accounts.md](cloud_accounts.md) "A deleted account on the share host") | `{deleted_workspaces}`; the same phases, a final copy per workspace that goes |
-| `db-check` | `db-check` (`routers/admin.py`) | Settings → Server → Databases → Check now (admins) | what `/admin/check-databases` answers; progress in files |
+| `db-check` | `db-check` (`routers/admin.py`) | Settings → Server → Data safety → Check databases → Check now (admins) | what `/admin/check-databases` answers; progress in files |
 | `ocr` | `ocr` (`routers/ocr.py`, one OCR job per workspace and file, whoever starts it; its own lane) | the Document menu → Recognize text in this PDF, where the server recognizes text itself; a scan uploaded with no text, by itself (owner `jobs.WORKSPACE`, `params.auto`, `yields`; `gamma/ocr_auto.py`) | `{scanned, recognized, kept, empty, failed, good_layer, shared, highlights_respelled, highlights_kept, highlights_changed}`: the scan and picture pages, those reading recognized words, keeping their own text and recognized without words (the whole file's), this run's pages without a result, whether the file's own text reads well, the median share of a layer's words the recognition read too (0 to 1, null with no layer), what the quotes' respell did; params `{page_id, doc_id, title}`, plus `auto: true` for an automatic one; phases `reading`, `recognizing` and `updating`, past which it no longer stops ([documents.md](documents.md#recognized-text)) |
 | `ocr-tab` | `ocr` with `window` (`routers/ocr.py`; `AT_ONCE`, outside the lane) | the same menu row, where the window reads the pages (`/api/server-config`'s `ocr.where` is `window`) | the `ocr` result, `failed` the pages the window found no result on; params `{page_id, doc_id, title, window: {doc_id, engine, langs, ver, client}}` (`client` the window that started it, kept after another window takes the run over); the same phases; ends cancelled with `progress.idle` when no page came for 10 minutes of its `recognizing` phase, and without `idle` when stopped ([documents.md](documents.md#recognized-text)) |
 | `ocr-drop` | `ocr-drop` (`routers/ocr.py`, outside the lane) | the Document menu → Forget the recognized text… | `{pages, highlights_respelled, highlights_kept, highlights_changed, highlights_unread}`: the pages that read recognized text before, and what the respell back did; params `{page_id, doc_id, title}`; phase `updating` from its start, so it never stops; no retry |
@@ -436,7 +436,10 @@ translation, or a folder's that carried its papers', names its job as
 keeps it with the job,
 [translation.md](translation.md#exporting-the-translation)).
 
-`TasksTray.jsx` holds the button, the panel and its rows:
+`TasksTray.jsx` holds the button and its badge, and `TasksPanel.jsx` the
+panel and its rows, a chunk of its own that App fetches when the pointer or
+focus reaches the button or its row in the account menu
+([frontend-refactor.md](frontend-refactor.md#lazy-boundaries)):
 
 - The button shows a spinner while anything runs, a red dot for a failure
   worth a look, and an accent dot for a file waiting to be downloaded.
@@ -456,11 +459,13 @@ keeps it with the job,
   long it has run. `TaskBlock` is
   the one beside what a job works on, in Settings: its title, that
   progress block and Stop while the job can still stop. The Backups pane
-  shows a workspace's snapshot, restore or delete with it, and holds the
-  workspace's Back up and Restore meanwhile. Server → Server backups
-  shows a server snapshot with it. Settings → Workspaces, Users and
+  shows a workspace's snapshot, restore or delete with it at the top of
+  its timeline (one over several workspaces once, under the Saved
+  snapshots rule), and holds the workspace's Back up and Restore
+  meanwhile. Server › Data safety shows a server snapshot with it at
+  the top of its timeline. Settings → Workspaces, Users and
   Server show a workspace or an account being deleted under its row,
-  which offers nothing else meanwhile. Server → Databases shows its
+  which offers nothing else meanwhile. Server → Data safety shows its
   check, and the row keeps the newest check's findings, also after a
   reopen.
 - `useActiveJobs(tasks, kind, param)` and `useJobEnd(tasks, kinds, onEnd)`

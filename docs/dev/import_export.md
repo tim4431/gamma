@@ -195,7 +195,7 @@ position of its page alone.
 
 Because imported annotations would otherwise render twice (pdf.js paints them
 into the canvas AND the blocks draw as overlays), the Settings → Reading &
-editing → PDFs → "Imported annotations" preference (`embAnnots`) either
+editing → Opening & replacing PDFs → "Annotations inside a PDF" preference (`embAnnots`, Keep in file / Remove from file) either
 sends `strip: true` (the default) so the import rewrites the stored PDF
 without them, or keeps the file as it came and hides them viewer-side
 (`annotationMode: DISABLE`). Stripping makes the blocks the only copy, so
@@ -243,7 +243,17 @@ Annotations in this PDF imports at once, and it and Zotero (for the
 annotations inside its exported PDFs) send the strip preference above.
 Markdown, Notability & GoodNotes, Notion, Obsidian, Logseq and Gamma open the
 file picker directly, with their preparation notes under the selected card.
-`resolveImport` in `transfers/transferFormats.js` decides both.
+`resolveImport` in `transfers/transferDialog.js` decides both.
+On a read-only page (a viewer's, a page set to Reading) the dialog offers
+no import of the open PDF's annotations (`hasPdf` false), so its source
+starts at Zotero, and `runImport` refuses one asked for before the lock
+("This page is set to Reading, so nothing was imported into it."). An
+upload that lands on a library page set to Reading imports none of its
+embedded annotations. The server refuses the same: the PDF annotations
+import and Logseq's answer 423 `page_reading` for a page the account set
+to Reading, and a Zotero library import skips an item that would merge
+into one, with the reason "You set this page to Reading." and goes on
+with the others ([ai.md](ai.md#reading-a-page)).
 A source with a `folderLabel` (Zotero, Obsidian) picks its folder first
 where the browser can (`folderZip.js` `canPickFolder`: not Safari on an
 iPhone or iPad, not the Android app), the `.zip` a link beside it, and a
@@ -630,7 +640,7 @@ download SVG separately; backend PDF exports retain code-block output. See
 `POST /api/import/markdown-zip` (Import dialog → "Markdown notes" or "Notion
 pages", pick a `.zip`; `gamma/markdown_zip_import.py`) turns a zip of `.md`
 files into one page per file. For a `.zip` the two cards differ only in their
-text (`IMPORT_SOURCES` in `transfers/transferFormats.js`) and the review's
+text (`IMPORT_TEXT` in `transfers/transferDialog.js`) and the review's
 title (`FORMATS` in `transfers/importApi.js`), and only Markdown's picker takes
 a `.md` as well: the server reads the zip's dialect, so a Notion export under
 Markdown notes reads the same. A review opened again from its job, which keeps
@@ -2593,11 +2603,15 @@ token can already download, and the import takes what it is given.
 
 The View menu's single "Export…" entry → `ExportDialog` in `transfers/ImportExport.jsx`.
 The page header's Export button (`.pageExportBtn`, before the trash
-button, a share's visitors' too) opens the same dialog for the open page.
-It shows while the account preference `pageExportButton` is on, the
-default (Settings → Toolbars › Page header). The View menu keeps its row
-either way. While pages are side by side, the pane beside it draws the
-button too, and a press makes that page live.
+button by default, a share's visitors' too) opens the same dialog for the
+open page. It is one of the header's buttons the account arranges
+(Settings → Toolbars › Page header, the `pageHeader` preference,
+[settings.md](settings.md#bars-order-and-modes)): hidden, it is the
+*Export…* row of the ⋯ at the buttons' end, and an account that had the
+released builds' Export button switch (`pageExportButton`) off starts
+with it hidden. The View menu keeps its row either way. While pages are
+side by side, the pane beside it draws the button too, and a press makes
+that page live.
 Step one is a format card, in rows (`CATEGORIES`): This paper holds
 Annotated PDF and Bibliography (a folder's Papers row, its PDFs and its
 bibliography),
@@ -2638,9 +2652,13 @@ hold on the job, which goes on in Background tasks as if the window had
 closed, and `ExportDialog` reopens the setup at the step the crumb named. Both dialogs are a `SubDialog` (focus trap, Escape, backdrop)
 with its close-button header; the footer holds only Next or the final action.
 Zotero's post-export steps expand under "Open this export in Zotero".
-`transfers/transferFormats.js` owns the format table (label, category, hint,
-editable and fixed options, `EXPORT_SWITCH_TEXT`, the row order `CATEGORIES`)
-and `resolveExport`. The resolver turns the saved options into the controls,
+`transfers/transferFormats.js` owns the format table (id, server mode,
+label, category, editable and fixed options), which the export jobs and
+the file pickers read at startup. The dialogs' own part is
+`transfers/transferDialog.js`, which only they load: each card's hint
+(`EXPORT_HINTS`, an import's `IMPORT_TEXT` with its instructions),
+`EXPORT_SWITCH_TEXT`, the row order `CATEGORIES`, the summaries and
+`resolveExport`. The resolver turns the saved options into the controls,
 decides whether a review step is needed, and builds the one payload the
 preview and the download share. Zotero highlights
 live inside bundled PDFs, so turning bundling off disables Highlights without

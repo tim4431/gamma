@@ -157,6 +157,9 @@ export const ChevronRightIcon = (p) => (
 export const ArrowLeftIcon = (p) => (
   <Icon {...p}><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></Icon>
 );
+export const ArrowRightIcon = (p) => (
+  <Icon {...p}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></Icon>
+);
 export const ArrowUpIcon = (p) => (
   <Icon {...p}><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></Icon>
 );
@@ -200,6 +203,10 @@ export const ActivityIcon = (p) => (
 );
 export const ZapIcon = (p) => (
   <Icon {...p}><path d="M13 2 4.1 12.7a.7.7 0 0 0 .54 1.15H10l-1 8.15L18.9 11.3a.7.7 0 0 0-.54-1.15H12.5z" /></Icon>
+);
+// Money spent (Settings → AI → Usage's estimated spend).
+export const CoinIcon = (p) => (
+  <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></Icon>
 );
 export const UploadIcon = (p) => (
   <Icon {...p}><path d="M12 15V3" /><path d="m7 8 5-5 5 5" /><path d="M21 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2" /></Icon>
@@ -494,6 +501,11 @@ export const PipetteIcon = (p) => (
 export const LineWidthIcon = (p) => (
   <Icon {...p}><path d="M4 5h16" strokeWidth="1" /><path d="M4 12h16" strokeWidth="3" /><path d="M4 19h16" strokeWidth="5" /></Icon>
 );
+// One stroke that thickens from a hairline to a full nib: a stylus's
+// pressure (Settings › Handwriting › Pressure-sensitive strokes).
+export const PressureIcon = (p) => (
+  <Icon {...p}><path d="M2 19.5C8 19.5 12.5 4.5 19.5 4a3 3 0 0 1 0 6C13.5 10.5 9 20.5 2 19.5z" fill="currentColor" stroke="none" /></Icon>
+);
 // A large and a small A: a text box's size.
 export const TextSizeIcon = (p) => (
   <Icon {...p}><path d="m2 18 5-12 5 12" /><path d="M4 13.5h6" /><path d="m14 18 3-7 3 7" /><path d="M15.2 15.5h3.6" /></Icon>
@@ -675,6 +687,11 @@ export const BackspaceIcon = (p) => (
 );
 export const SlashIcon = (p) => (
   <Icon {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 15 15 9" /></Icon>
+);
+// The "/" a skill is typed with, bare: a skill's row in Settings, where
+// boxed glyphs down a column would read as checkboxes.
+export const SlashMarkIcon = (p) => (
+  <Icon {...p}><path d="M15.5 4 8.5 20" /></Icon>
 );
 // A block with a "+" above it — a new block before this one.
 export const InsertAboveIcon = (p) => (

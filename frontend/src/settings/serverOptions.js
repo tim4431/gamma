@@ -1,8 +1,8 @@
 // The server options an admin sets in Settings (gamma/server_options.py):
 // /api/admin/settings answers them as `options` (a secret as `<name>_set`)
 // and takes {options: {name: value}}. The sections that show them (Users ›
-// Guests, Server › Online services and Work folders, Tool usage › Online
-// search for every account) save through this hook: only the options given,
+// Guests, Server › Online services, with the search every account shares,
+// and Server › Files & scans) save through this hook: only the options given,
 // shown at once and put back when the save fails. `saveNumber` is a
 // whole-number option's box committed.
 import React from "react";

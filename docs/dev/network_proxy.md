@@ -28,7 +28,7 @@ and why guarded fetches are pinned through it, is in the research note
 
 Three modes:
 
-- **Use system settings** (`system`, the default). The proxy is the one
+- **System** (`system`, the default). The proxy is the one
   urllib finds (`urllib.request.getproxies()`): the `*_proxy` variables,
   else on Windows the registry and on macOS the system's network settings.
   Linux, iOS and Android read the variables only. The system's bypass list
@@ -43,8 +43,8 @@ Three modes:
   fetches go through the proxy, pinned ([below](#guarded-fetches)); and a
   proxy only the OS knows is passed to the local agents. An operator who
   does not want `ALL_PROXY` used sets `HTTPS_PROXY`/`HTTP_PROXY` or
-  chooses No proxy.
-- **No proxy** (`none`): every connection goes direct, whatever the
+  chooses None.
+- **None** (`none`): every connection goes direct, whatever the
   environment or the OS sets.
 - **Manual** (`manual`): the proxy typed in the pane, with its bypass list.
 

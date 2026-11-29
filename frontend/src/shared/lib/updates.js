@@ -4,7 +4,7 @@
 // library): `ipad` (TestFlight), `android` (the release's APK), `desktop`
 // (the app's own updater), `store` (the Microsoft Store), `mas` (the Mac App
 // Store), `docker` (an image its admin pulls), `checkout` (run by hand).
-// Settings → Server's Updates row and the standby page (auth/StandbyPage.jsx)
+// Settings → Server's Latest version row and the standby page (auth/StandbyPage.jsx)
 // both say it from here.
 import React from "react";
 import { t } from "../i18n/i18n.js";

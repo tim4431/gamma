@@ -1,11 +1,16 @@
-"""An agent's changes, as the person reviews them and takes them back
-(docs/dev/ai.md "Reviewing an agent's changes"): the journal's
-(gamma/agent_changes.py) read for a page or a reply's rows, kept, their
-marks cleared, undone or redone (``/ai/changes*``), and a reply's change
-taken back by the revert record its action keeps (``/ai/revert``,
-gamma/ai_revert.py). Keeping and clearing are the person's review, from a
-signed-in session; undoing and redoing are a workspace editor's, as the
-chat's writes are."""
+"""The changes agents and people made, as a page's editors decide on them
+and take them back (docs/dev/ai.md "Reviewing changes"): the
+journal's (gamma/agent_changes.py) suggestions on a page, the states of a
+reply's rows and one change read (``GET /ai/changes*``), a suggestion
+accepted, a change undone or redone (``POST /ai/changes*``), and a reply's
+change taken back by the revert record its action keeps (``/ai/revert``,
+gamma/ai_revert.py). A page's suggestions are its editors', whoever made
+them: a member who may edit the workspace (``EDITING_ROLES``) reads and
+decides every one from a signed-in session, but none whose decision would
+write a page they set to Reading (gamma/page_reading.py); a viewer and a
+share link's view read none. Reading one change and accepting are a
+session's; an integration token undoes and redoes only the changes made
+for its own account, as its undo_change does."""
 
 from typing import Literal
 
@@ -13,14 +18,17 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import agent_asks, agent_changes, ai_revert
+from .. import agent_changes, ai_revert, page_reading
 from ..auth import TOKEN_REFUSAL, actor_of, is_token, require_ws
+from ..db import connect_pages_db
+from ..integrations import EDITING_ROLES
+from .integrations import token_workspaces
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
 
 class AIRevert(BaseModel):
-    kind: Literal["edit", "create", "move", "delete", "pages", "trash", "made"]
+    kind: Literal["edit", "create", "move", "delete", "props", "pages", "trash", "made"]
     block_id: str = Field(default="", max_length=64)  # "" for "pages": a page tool's record names its pages
     revert: dict   # the action's `revert`, as the tool recorded it
     force: bool = False
@@ -38,45 +46,87 @@ def ai_revert_change(payload: AIRevert, request: Request):
     ``conflict: "kept"`` (``preview.kept``) when every page of a page
     tool's change changed since; 404 when it is gone. A workspace
     editor's, like the chat's writes; the change is theirs to make by hand
-    anyway. Sync: it waits on the write lock."""
+    anyway, but not on a page they set to Reading: 403 ``page_reading``
+    when the revert would write one (``page_reading.record_lock``, read
+    under the write lock). Sync: it waits on the write lock."""
     ws = require_ws(request, write=True)
+    user_id = request.state.user_id
+
+    def prepare(conn):
+        locked = page_reading.record_lock(conn, user_id, payload.kind, payload.block_id, payload.revert)
+        if locked:
+            raise page_reading.PageReading(locked, status=403)
+        return payload.kind, payload.block_id, payload.revert
+
     try:
-        return ai_revert.revert_change(ws, payload.kind, payload.block_id, payload.revert,
-                                       force=payload.force, redo=payload.redo, actor=actor_of(request))
+        return ai_revert.revert_change(ws, payload.kind, payload.block_id, payload.revert, force=payload.force,
+                                       redo=payload.redo, actor=actor_of(request), prepare=prepare)
     except ai_revert.RevertError as e:
         return JSONResponse(status_code=e.status, content=e.body())
 
 
+def _edits(request: Request) -> bool:
+    """Whether the member behind the request (``require_ws`` read its role)
+    edits the workspace: who sees and decides its pages' suggestions."""
+    return request.state.ws_role in EDITING_ROLES
+
+
 @router.get("/ai/changes")
-def ai_changes(request: Request, page_id: str = "", ids: str = "", marks_for: float = 0):
-    """The account's agent changes (gamma/agent_changes.py): with
-    ``page_id``, those its note draws, oldest first (``{changes}``: those
-    that wait for review, and the kept ones whose mark stands, by their
-    ``state``, a kept one with its ``kept_ago`` in seconds; ``marks_for``,
-    how long the account's marks last in seconds, leaves out the kept ones
-    whose time is up; and ``{asks}``, what an assistant over MCP is asking
-    about on the page, gamma/agent_asks.py, none to an integration token:
-    only the person answers them); with ``ids`` (comma-separated), the
-    states of those changes (``{states: {id: open|kept|undone}}``: a
-    reply's rows). Another account's changes are never listed."""
+def ai_changes(request: Request, page_id: str = "", ids: str = ""):
+    """The workspace's changes (gamma/agent_changes.py): with ``page_id``,
+    the suggestions on that page, oldest first, whoever made them
+    (``{changes}``, each ``open`` and naming its ``author``: what the page
+    draws until someone accepts or rejects it), for a member who edits; []
+    for a viewer and through a share link, whose view draws none. With
+    ``ids`` (comma-separated), the states of those changes, for any member
+    (``{states: {id: open|kept|undone}}``: a reply's rows, a shared chat's
+    included)."""
+    if request.query_params.get("share"):  # a share link's view draws no suggestion
+        return {"changes": []} if page_id else {"states": {}}
     ws = require_ws(request)
-    user_id = request.state.user_id or ""
-    if not user_id:  # a share link's visitor has no changes of its own
-        return {"changes": [], "asks": []} if page_id else {"states": {}}
     if page_id:
-        return {"changes": [{k: c[k] for k in ("id", "at", "tool", "kind", "block_id", "page_id", "summary",
-                                                "revert", "agent", "source", "state", "kept_ago") if k in c}
-                            for c in agent_changes.marked_on(ws, user_id, page_id, max(0.0, marks_for))],
-                "asks": [] if is_token(request) else agent_asks.on_page(user_id, ws, page_id)}
-    return {"states": agent_changes.states(ws, user_id, ids.split(","))}
+        return {"changes": agent_changes.wire_rows(agent_changes.suggested_on(ws, page_id)) if _edits(request)
+                else []}
+    return {"states": agent_changes.states(ws, ids.split(","))}
 
 
 def _person_reviews(request: Request) -> None:
-    """Keeping an agent's change or clearing its mark is the person's
-    review, from a signed-in session: an integration token, through which
-    the changes may have been made, reviews none (403)."""
+    """Accepting a suggestion, or reading one change to show it, is the
+    person's, from a signed-in session: an integration token, through which
+    changes may have been made, does neither (403)."""
     if is_token(request):
         raise HTTPException(403, TOKEN_REFUSAL)
+
+
+def _readable(change: dict, user_id: str, ws: str) -> bool:
+    """Whether ``user_id`` reads ``change`` in ``ws``: one made for the
+    account, or one an MCP connection journaled before migration step 73
+    named the account (``account`` ''), made by a connection of the
+    account's that reads ``ws``, as its Changes in Settings list it."""
+    if change["account"]:
+        return change["account"] == user_id
+    if not change["token_id"]:
+        return False
+    try:
+        return ws in token_workspaces(user_id, change["token_id"])
+    except HTTPException:  # a connection gone, or another account's
+        return False
+
+
+@router.get("/ai/changes/{change_id}")
+def ai_change(change_id: str, request: Request):
+    """One change in the request's workspace, for the page it landed on to
+    show its diff (a reply's row, a connection's row in Settings):
+    ``{change}``, with its state and author. Any change for a member who
+    edits; the account's own for the others, one its connections made
+    before the journal named accounts included (``_readable``). 404 for a
+    change that is gone or not readable; 403 to an integration token."""
+    ws = require_ws(request)
+    _person_reviews(request)
+    change = agent_changes.find(ws, change_id)
+    if not change or not (_edits(request) or _readable(change, request.state.user_id, ws)):
+        raise HTTPException(404, "No such change")
+    return {"change": agent_changes.wire_rows([change])[0]}
 
 
 class AIChangesMany(BaseModel):
@@ -85,22 +135,13 @@ class AIChangesMany(BaseModel):
 
 @router.post("/ai/changes/keep")
 def ai_changes_keep(payload: AIChangesMany, request: Request):
-    """Keep the account's changes among ``ids`` that wait for review (a
-    page's or a reply's Keep All): ``{kept}``, the ids kept now; one
-    undone or kept already is not among them."""
-    ws = require_ws(request)
+    """Accept the suggestions among ``ids``, whoever made them (a page's or
+    a reply's Accept all), as a member who edits: ``{kept}``, the ids kept
+    now. One undone or kept already is not among them, nor one on a page
+    the caller set to Reading, which stays a suggestion."""
+    ws = require_ws(request, write=True)
     _person_reviews(request)
-    return {"kept": agent_changes.keep(ws, request.state.user_id or "", payload.ids)}
-
-
-@router.post("/ai/changes/clear")
-def ai_changes_clear(payload: AIChangesMany, request: Request):
-    """Clear the marks of the account's kept changes among ``ids`` (a page's
-    Clear marks): ``{cleared}``, the ids cleared now. The changes stand, and
-    their rows in the chat still undo them."""
-    ws = require_ws(request)
-    _person_reviews(request)
-    return {"cleared": agent_changes.clear(ws, request.state.user_id or "", payload.ids)}
+    return {"kept": agent_changes.keep(ws, payload.ids, by=request.state.user_id)}
 
 
 class AIChangeDecision(BaseModel):
@@ -108,34 +149,39 @@ class AIChangeDecision(BaseModel):
     force: bool = False
 
 
-# After keep and clear, whose paths this one's matches too.
+# After keep, whose path this one's matches too.
 @router.post("/ai/changes/{change_id}")
 def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request):
-    """Keep, undo or redo one of the account's agent changes, from its note,
-    its row in the chat or the dialog: ``{state, page_id, noop?}``, the
+    """Accept (``keep``), reject or undo (``undo``) or redo one change,
+    whoever made it, from where it landed, its row in the chat or the
+    dialog, as a member who edits: ``{state, page_id, noop?}``, the
     change's state after it — with ``noop`` the state it had, when there
-    was nothing to do (a keep of one undone or kept already). Undo and
-    redo are ``/ai/revert``'s, with its 409s (what ``force`` would do) and
-    404; 404 too for a change that is gone or another account's. A keep is
-    the person's review: 403 to an integration token."""
-    user_id = request.state.user_id or ""
-    ws = require_ws(request, write=payload.decision != "keep")
+    was nothing to do (an accept of one undone or kept already, an undo of
+    one undone, a redo of one that is not undone). Undo and redo are
+    ``/ai/revert``'s, with its 409s (what ``force`` would do) and 404; 404
+    too for a change that is gone. 403 ``page_reading``
+    (page_reading.PageReading) on a page the caller set to Reading, and for
+    an undo or a redo that would write one (a move's other page). An
+    accept is the person's: 403 to an integration token, which undoes and
+    redoes only the changes made for its account (404 for another's)."""
+    ws = require_ws(request, write=True)
     if payload.decision == "keep":
         _person_reviews(request)
+    user_id = request.state.user_id
     change = agent_changes.find(ws, change_id)
-    if not change or not user_id or change["account"] != user_id:
+    if not change or (is_token(request) and change["account"] != user_id):
         raise HTTPException(404, "No such change")
-    if payload.decision == "keep":
-        if agent_changes.keep(ws, user_id, [change_id]):
-            return {"state": agent_changes.KEPT, "page_id": change["page_id"]}
-        # undone or kept already, perhaps in another tab a moment ago: the journal's state as it is now
-        state = agent_changes.states(ws, user_id, [change_id]).get(change_id, change["state"])
-        return {"state": state, "page_id": change["page_id"], "noop": True}
-    if payload.decision == "undo" and change["state"] == agent_changes.UNDONE:
-        return {"state": agent_changes.UNDONE, "page_id": change["page_id"], "noop": True}
-    try:
-        result = agent_changes.undo(ws, change, actor=actor_of(request), force=payload.force,
-                                    redo=payload.decision == "redo")
-    except ai_revert.RevertError as e:
-        return JSONResponse(status_code=e.status, content=e.body())
-    return {**result, "state": agent_changes.KEPT if payload.decision == "redo" else agent_changes.UNDONE}
+    if payload.decision != "keep":
+        try:
+            return agent_changes.undo(ws, change, actor=actor_of(request), force=payload.force,
+                                      redo=payload.decision == "redo", reader=user_id)
+        except ai_revert.RevertError as e:
+            return JSONResponse(status_code=e.status, content=e.body())
+    with connect_pages_db(ws) as conn:
+        if page_reading.reading(conn, user_id, change["page_id"]):
+            raise page_reading.PageReading(change["page_id"], status=403)
+    if agent_changes.keep(ws, [change_id], by=user_id):
+        return {"state": agent_changes.KEPT, "page_id": change["page_id"]}
+    # undone or kept already, perhaps in another tab a moment ago: the journal's state as it is now
+    state = agent_changes.states(ws, [change_id]).get(change_id, change["state"])
+    return {"state": state, "page_id": change["page_id"], "noop": True}

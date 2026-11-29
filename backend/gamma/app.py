@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from . import backup_schedule, cloud_auth, cloud_deletions, cloud_sync, comments, config, db_maintenance, downloads
 from . import email_invites, guests, hosted, import_staging, inbox, jobs, migrations, net_proxy, ocr_auto, ocr_engine, offsite
-from . import ai_roles, reports
+from . import ai_roles, page_reading, reports
 from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, ws_backup, zotero_stream
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
@@ -53,6 +53,7 @@ from .routers import (
     mirrors,
     notices,
     ocr as ocr_router,
+    page_reading as page_reading_router,
     pages,
     pdf,
     prefs,
@@ -369,6 +370,14 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": exc.detail, "error": "workspace_deleting", "workspace": exc.ws},
                             status_code=exc.status_code, headers=exc.headers)
 
+    @app.exception_handler(page_reading.PageReading)
+    async def page_reading_refused(request: Request, exc: page_reading.PageReading):
+        # A person's write to a page they set to Reading (gamma/page_reading.py):
+        # the code a script can test beside its header, which the web app's
+        # fetch wrapper learns the page's lock from.
+        return JSONResponse({"detail": exc.detail, "error": "page_reading", "page_id": exc.page_id},
+                            status_code=exc.status_code, headers=exc.headers)
+
     app.middleware("http")(read_only_gate)  # added first: runs inside the session middleware
     app.middleware("http")(session_middleware)
     app.add_middleware(JsonGzip)  # outermost: compresses what the rest answered
@@ -389,6 +398,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs_router.router)
     app.include_router(ai.router)
     app.include_router(agent_changes_router.router)
+    app.include_router(page_reading_router.router)
     app.include_router(translate.router)
     app.include_router(ink_ai.router)
     app.include_router(ai_handoffs.router)

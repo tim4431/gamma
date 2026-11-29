@@ -522,15 +522,20 @@ render; it rejects with the payload's own failure.
 
 The pane (`settings/SettingsCitations.jsx`, [settings.md](settings.md)):
 
-- **Citations**, the account's tag: Style, with a preview of a fixed
-  sample (a journal article by one author with a German title, one by
-  two, a book); Language, disabled with "Set by the style" when the style
-  has its own locale; and Quick Copy, its menu as Zotero's Item Format
-  ("Citation style (APA 7th)", then Formats and Cite keys). The Language
-  menu leads with the likely languages (the one chosen, English as the US
-  and Britain write it, the interface's), then All languages.
-- **Your styles**, the styles the account added, each with its class, Use
-  (or the In use tag) and remove; **Add style…** and the CSL credit.
+- **Citation style**, the account's tag, in the order the choices make
+  the preview: Style; Citation language, disabled with "Set by the style"
+  when the style has its own locale; under them a preview of a fixed
+  sample in both (a journal article by one author with a German title, one
+  by two, a book); then Quick Copy, its menu as Zotero's Item Format
+  (under Citation style, "Same as Style (APA 7th)", then Formats and Cite
+  keys; the trigger says "Same as Style" while it follows the Style row). The Citation
+  language menu leads with the likely languages (the one chosen, English
+  as the US and Britain write it, the interface's), then All languages.
+- **Your styles**, the styles the account added, in a box that filters
+  past eight and counts them against the account's limit, each with its
+  class, Use (or the In use tag) and remove; **Add style…** on the
+  section's header line, the one way to add (the Style menu has no Add of
+  its own), and the CSL credit.
 
 A long menu opens scrolled to its checked row (`MenuSelect`).
 `citations/CitationChoices.jsx` holds what the pane, the share popover and

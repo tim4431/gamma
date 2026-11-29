@@ -116,7 +116,7 @@ export const ANCHORS = {
   "notes.editor": { view: "page", open: ["dock.notes"], description: "The active note editor" },
   "notes.ink": { view: "ink", pick: "last", description: "A handwriting block in the notes: its caption and the drawing" },
   "notes.highlight": { view: "highlighted page", pick: "recent", description: "A highlight's card in the notes, the one made last if any; a click jumps to it in the PDF" },
-  "notes.review": { view: "AI change", description: "An agent's change in a note: its mark at the note's edge, which unfolds it, and its bar with Keep and Undo" },
+  "notes.review": { view: "AI change", description: "A suggestion (a person's or an agent's) where it landed: its ✓ Accept and ✗ Reject buttons" },
   "notes.handle": { view: "notes", pick: "last", description: "A note's ⋮⋮ handle: drag to move or nest it, click for its menu (shown on hover)" },
   "notes.addBelow": { view: "notes", pick: "last", description: "The + beside a note's handle: a new note below (Alt+click: above)" },
   "notes.object": { view: "selected object", description: "The picture, table or diagram the user just selected in the notes" },
@@ -167,16 +167,16 @@ export const ANCHORS = {
   "chat.imageContext": { view: "chat", description: "Pictures attached to the message" },
   "chat.context": { view: "chat", description: "Add attachments or library pages" },
   "chat.settings": { view: "chat", description: "Chat settings: context per page, tools and their permissions, tokens" },
-  "chat.tools": { view: "chat", open: ["chat.settings"], description: "The chat settings' Tools switch: assistant tools on or off in every chat" },
+  "chat.tools": { view: "chat", open: ["chat.settings"], description: "The chat settings' Assistant tools switch: tools on or off in every chat" },
   "chat.citation": { view: "citation", pick: "last", description: "A citation link in the newest chat reply" },
   "chat.approval": { view: "approval", pick: "last", description: "The card that asks before the assistant makes a change: what it would do, and the four answers" },
   "sync.pill": { view: "mirror", description: "The sync pill of a workspace that has an offline copy, a publication or a Zotero link" },
-  "settings.zoteroLink": { view: "settings", settings: "workspaces", description: "Settings → Workspaces › Clones and Zotero links: Link a Zotero library…" },
+  "settings.zoteroLink": { view: "settings", settings: "workspaces", description: "Settings → Workspaces › Zotero: Link a Zotero library…" },
   "zotero.dialog": { view: "settings", settings: "workspaces", open: ["settings.zoteroLink"], description: "The Link a Zotero library dialog" },
   "zotero.connect": { view: "settings", settings: "workspaces", open: ["settings.zoteroLink"], surface: "zotero.dialog", description: "The link dialog's Connect Zotero and Use an API key…, while no account is connected" },
   "zotero.link": { view: "settings", settings: "workspaces", open: ["settings.zoteroLink"], surface: "zotero.dialog", description: "The link dialog's Link button" },
   "settings.assistantSetup": { view: "settings", settings: "integrations", description: "Settings → Integrations › Connect an assistant: each assistant's setup steps" },
-  "settings.assistantAccess": { view: "settings", settings: "integrations", description: "Settings → Integrations › Connected assistants: each connection, the workspaces it reads, to change or disconnect" },
+  "settings.assistantAccess": { view: "settings", settings: "integrations", description: "Settings → Integrations › Connected apps: each connection, the workspaces it reads, to change or disconnect" },
 };
 
 export const ATTR = "data-guide";

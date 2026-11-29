@@ -138,7 +138,7 @@ export async function forgetTranslation(url, docId, pageId, setStatus, recall = 
   setStatus(t("Translation forgotten"));
 }
 
-// Settings › Clear kept translations: the server forgets every translation
+// Settings › Language & translation › Clear kept translations: the server forgets every translation
 // and brief the workspace keeps, and what it still had in memory; then the
 // viewer drops every document's entries, as "Forget this paper's translations" drops
 // one's, so the next click translates afresh. Resolves to the server's
@@ -150,7 +150,7 @@ export async function clearTranslations() {
 }
 
 // The workspace's glossary in target language `lang` (/api/translate/terms,
-// docs/dev/translation.md "The glossary"): Settings › Glossary and the
+// docs/dev/translation.md "The glossary"): Settings › Language & translation › Glossary and the
 // selection translator's Add to glossary. Each change resolves to the
 // language's terms as the server then holds them ({terms, max, max_chars,
 // can_edit}); it throws as apiJson does, its message the reader's words for

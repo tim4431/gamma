@@ -272,7 +272,7 @@ an amber **Tip** chip over one plain sentence that says why it helps, with
 | Working together | another account or a link visitor comes onto the page (`peer.joined`; your own second tab or the desktop app beside the browser is nobody else) | the avatar stack (a face marks their block), undo |
 | Shared workspaces | the account belongs to a shared workspace (state) | the account menu's switcher and card |
 | hint: math keys | the live formula preview comes up (`math.previewed`); version 2 since Tab, not Enter, accepts a suggestion | the preview: Tab accepts or jumps on, `\` looks up a symbol |
-| hint: new-note key | Enter breaks a line in a note with text in it (`note.lineBreak`), where Enter is set to make a new line (`enterNewBlock: false`, Settings → Keyboard; a note is the default), unless a note was made already (`doneOn: block.created`) | the editor: Shift+Enter starts a note, Tab nests it |
+| hint: new-note key | Enter breaks a line in a note with text in it (`note.lineBreak`), where Enter is set to make a new line (`enterNewBlock: false`, Settings → Reading & editing › Notes; a note is the default), unless a note was made already (`doneOn: block.created`) | the editor: Shift+Enter starts a note, Tab nests it |
 | hint: / menu | the / menu comes up (`slash.opened`) — like Add, opening it is the intent | the menu: `/eq`, `/red` |
 | hint: Paste as | the chooser comes up after a paste (`paste.offered`) | the chooser: a block link can be a live Synced block |
 | hint: mentions | the @ menu comes up (`mention.opened`) | the menu: a page, a person, `@fri 3pm` for a reminder (dates are English words; the Chinese copy says so) |
@@ -282,7 +282,7 @@ an amber **Tip** chip over one plain sentence that says why it helps, with
 | hint: command palette | the 3rd Ctrl+P of a load (`palette.opened`, `count: 3`), unless the command palette was found (`doneOn: commands.opened`, Ctrl+Shift+P or `>` typed); desktop | the palette's box: `>` or Ctrl+Shift+P runs any command, the unbound ones included |
 | hint: tabs | the 4th page of a load to get a tab (`tab.opened`, `count: 4`); desktop; a tab's menu answers it (`answeredBy: tab.menu`); version 2 since it names Split right | the tab strip: right-click pins a tab, or Split right shows its page beside this one |
 | hint: Files window | the Files window comes up (`window.shown {id: "files"}`: the View menu, the palette); desktop — the phone's is an overlay with no grip | the Files title: the library's folders and the synced folders in one tree, and Ctrl+P finds a file by name |
-| hint: AI change | an agent's change is marked in its note, kept or waiting for review (`note.aiChange`, from BlockTree's row; version 2) | the mark at the note's edge or the bar under it: the mark unfolds the change, Undo takes it back (the asking kind is the approvals hint's) |
+| hint: AI change | the first suggestion drawn with its buttons where it landed, a person's or an agent's, made in Reviewing (`note.aiChange`, from BlockTree's row or a deleted note's ghost row; version 4) | the suggestion's buttons: in Reviewing edits are suggestions, the viewer's, a collaborator's or the AI's; ✓ accepts one, ✗ rejects it (the asking kind is the approvals hint's) |
 | hint: picture | a picture is put on a PDF page or a sheet and selected (`picture.placed`, from `markup/usePictures.js`'s `create`) | the picture's bar: drag to move, crop, flip, layer, lock |
 | hint: Send to | writing begins in a comment field that can ask an agent (`comment.agentOffered`, once per field); retired once a comment has asked one (`doneOn: comment.created {agent: true}`) | that field's Send to tick (`comments.sendTo`, carried by the field written in) |
 | hint: window closed | a window closed with its × (`window.closed {id: chat \| notes \| comments \| files \| pdf}`); desktop — the phone's tabs bring its panels back — and retired if the user brings one back first (`doneOn: window.shown`, from the View rows and the palette's toggles); opening View answers it (`answeredBy`), so it never covers the menu's Windows rows | the View button: closed windows wait there |
@@ -298,7 +298,7 @@ an amber **Tip** chip over one plain sentence that says why it helps, with
 | hint: conflict | a clone conflict's versions show (`conflict.shown`) | the versions: nothing was lost, both are kept; pick one, then Apply |
 | hint: folders | the library has 10+ pages and no folder or label (state) | the listing bar |
 | hint: install | iPhone/iPad Safari, not yet the home-screen app (state) | no anchor: a bottom-left card |
-| hint: approvals | the assistant asks before a change (`approval.shown` with `change: true`, from `ApprovalCard`), on the first change's card ever shown: one that says Keep and Undo (`chat/approvals.js` `isChangeCall`). A comment's, a resolve's or a reading tool's card (Allow once, Don't allow) shows none. Version 2, for the Keep and Undo words | the card: keep it once or for the whole chat, and that Undo can say what to do instead |
+| hint: approvals | the assistant asks before a change (`approval.shown`, from `ApprovalCard`), on the first card ever shown; version 3 | the card: allow once or for the whole chat, and that Don't allow can say what to do instead |
 | hint: export | the View menu opens (`popover.opened {name: "menu"}`) on a page with 5+ highlights (`annotatedPage`) — the Export row is on screen only while that menu is | Export…: the PDF with the highlights drawn on it, or Markdown |
 | hint: clone sync | the workspace has an offline copy or a publication (`clonedWorkspace`, state) | the sync pill: what is still to go, and its log |
 | hint: Gamma Connector | the first paper fetched from an address (`paper.fetched`, from App's `openPdf`) in a browser with no Connector (`connectorHere: false` — `shared/lib/connector.js` asks it through the extension's `bridge.js`; unknown in the desktop app, whose Connector would be in the system browser, and in the iPad and Android apps' web views, where no extension runs, so nothing is asked or suggested there) | Add: what the extension does for papers a publisher won't hand over, and where to get it |
@@ -340,7 +340,7 @@ Rules the engine keeps (`useGuide.js`, `triggers.js`):
 - **Once per version.** Showing an offer records it (`offered`); Not now,
   Esc or ×, Show me and Got it each settle it. Bump `version` only when a
   finished user should be offered it again.
-- **Suggest tours.** Settings → Help & diagnostics → Tours → **Suggest tours**
+- **Suggest tours.** Settings → Help & diagnostics → Support → **Suggest tours**
   (`suggestTours`, an account preference, default on). Off, nothing is
   offered by itself; the Tours menu still works. Nothing is offered before
   the account's synced profile has loaded, so a browser whose cached value
@@ -490,7 +490,7 @@ sub-dialogs.
 | Setup guide | Started from | Steps |
 |---|---|---|
 | Zotero link | the welcome deck's Zotero card (**Set it up**), the Tours menu, or offered after a Zotero library import | **Link a Zotero library…** in Settings → Workspaces (the dialog opening, `dialog.opened {name: "zotero-link"}`, ticks it); connect the account in the dialog (`optional`: the dialog asks only when none is connected, and says when it is, `zotero.connected`); **Link** (a clip of the workspace filling while the sync pill counts: `zotero-link`; `zotero.linked`, emitted before the app opens the linked workspace with a reload); the sync pill (`optional`), from the corner card after the reload |
-| Connect an assistant | the deck's assistants card (**Connect one**), the Tours menu | Settings → Integrations › Connect an assistant (a clip of the command typed, the workspace allowed and a question answered: `assistant-connect`), ticked by `mcp.connected`: the pane reads its list again when the window gets the focus back, and a connection not there before is the event; then a centred card on asking with @Gamma; then Connected assistants |
+| Connect an assistant | the deck's assistants card (**Connect one**), the Tours menu | Settings → Integrations › Connect an assistant (a clip of the command typed, the workspace allowed and a question answered: `assistant-connect`), ticked by `mcp.connected`: the pane reads its list again when the window gets the focus back, and a connection not there before is the event; then a centred card on asking with @Gamma; then Connections |
 | Notability, both ways | the deck's Notability card (**Show me how**), the Tours menu, or offered after a Notability import, which has ticked the import | the export in Notability (a drawing: `notability-export`); View → Import… → Notability & GoodNotes, waiting through the review and the job (`import.finished {source: "notability"}`), its card in the corner while the dialogs are up; the handwriting comes in live; Export → Notability sends a page back |
 | Push a LaTeX build to a page (id `tex-follow`, and its step ids, kept from when it said "follow": progress is stored by them) | the Tours menu, on a PDF page in the desktop app (`desktop`, `hasPdf`, `editable`) | Push from a file on this computer… in the Document menu (`page.pushFile`, behind `page.document`; the app's own picker makes a synced vault of one file and tells the page nothing, so the step only explains, [synced_vaults.md](synced_vaults.md#the-desktop-app)); the build run again (a clip of the new version arriving and the highlight moving down with its text: `tex-follow`), ticked by `page.fileReplaced` when the page's PDF is replaced from elsewhere; then the title bar's sync panel, which belongs to the desktop shell (`desktop/ui/bar.html`), on a centred card: pause it, sync it or remove the vault there |
 
@@ -871,7 +871,7 @@ PDF's review queue after a replacement is not empty, the reader may edit),
 `commentAgents` (a comment here can ask an agent: its field has the Send to tick),
 `notebookView`, `viewerTools`, `clonedWorkspace`, `installable`, `connectorHere`,
 `cloudLinkable`, `prefsChanged`, `enterNewBlock` (Enter starts a note, the default: Settings →
-Keyboard), `unverifiedMeta` (the open paper's ⓘ shows its red !, the button on
+Reading & editing › Notes), `unverifiedMeta` (the open paper's ⓘ shows its red !, the button on
 screen), `firstRunDone` (the first tour was done when this load's profile
 arrived), `guest` (a guest account: no Zotero link, assistant or Inbox),
 `desktop` (the desktop app), `demo`), the
@@ -992,7 +992,7 @@ where the thing happens:
 | `highlighter.armed`, `highlighter.menu` | `pdf/useTextHighlighter.js`: a text highlighter turned on (a strip button, its key, a command), and its `openMenu` (a strip button's right-click or hold) |
 | `review.opened` | `pdf/HighlightReview.jsx`'s card, as it comes up for a highlight (hover, a tap, the Document menu's Review, a step) |
 | `picture.placed` | `markup/usePictures.js`'s `create`, for a picture placed and selected |
-| `note.aiChange` | BlockTree's row, when an agent's change is marked in its note: a kept change's mark (folded or unfolded), or a change waiting for review (Keep, Undo) |
+| `note.aiChange` | BlockTree's row, or a deleted note's ghost row (`DeletedRow`), when it draws a suggestion (a person's or an agent's) with ✓ Accept and ✗ Reject; never for one drawn without them, on a page set to Reading |
 | `chat.sent` `{pdf}`, `chat.cited`, `chat.changed` | ChatDock's send (`pdf`: the whole file goes with it), and the end of a reply holding a citation (`gammaLinksIn`) or changes (`isChange`) |
 | `chat.archived` `{discard}` | ChatDock's New chat, once a conversation with messages was kept in History (or, Alt+click, thrown away) |
 | `citation.shown` | PdfCitationOverlay, once a quote is found and marked |
@@ -1004,7 +1004,7 @@ where the thing happens:
 | `table.shown` | MdTableWrap, when an editable table mounts |
 | `sheet.created` `{id}` | App's three ways to make a sheet of paper: `addSheetAfter` (**+**, Add page, writing low on the last sheet), `insertSheetAt` (`/note` in an empty block) and `createNotebook` |
 | `job.started` `{kind}` | the tasks store's `adopt` — the one place both `start()` and `upload()` hand this tab a server job, so every kind counts once ([tasks.md](tasks.md)) |
-| `approval.shown` `{tool, change}` | `chat/ApprovalCard`, while it is up; `change` whether the card is a change's, which says Keep and Undo (`isChangeCall`) ([ai.md](ai.md) "Asking before a call") |
+| `approval.shown` `{tool}` | `chat/ApprovalCard`, while it is up ([ai.md](ai.md) "Asking before a call") |
 | `paper.fetched` | App's `openPdf`, once a paper fetched from an address (a URL, a DOI, an arXiv id) is open — not for a page the library already had |
 | `table.created`, `table.edited` | MdTableWrap: the first render of a table made with /table or a paste, and a cell editor's commit. BlockTree notes the block and where in it the table went (`noteTableMade`); the table that renders there takes `data-guide-recent`, so the table anchors (`pick: "recent"`) point at it and not at an older table on the page |
 | `conflict.shown` | MergeResolver's versions |

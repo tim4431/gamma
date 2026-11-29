@@ -57,7 +57,7 @@
 // - on a server with automatic recognition on (the server option
 //   ocr_auto), a scan uploaded whose pages are only pictures is recognized
 //   by itself: the workspace's run, its row in Background tasks and its
-//   summary on the page shown; Settings → Server → Text recognition shows
+//   summary on the page shown; Settings → Server › Files & scans shows
 //   its rows, and its automatic switch saves.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -1040,7 +1040,7 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       return said;
     });
 
-    await step("scan layer: automatically: Settings → Server → Text recognition shows its rows, and the automatic switch saves", async () => {
+    await step("scan layer: automatically: Settings → Server › Files & scans shows its rows, and the automatic switch saves", async () => {
       const options = async () => (await owner.api("/api/admin/settings")).options;
       await page.locator('[data-guide="header.account"]').click();
       await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
@@ -1051,7 +1051,14 @@ async function automaticSteps({ browser, step, until, assert, assertEq, assertNo
       await automatic.waitFor();
       assert(await recognition.isChecked() && !(await recognition.isDisabled()), "recognition on, and the admin's to turn off");
       assert(await automatic.isChecked(), "the automatic switch on");
-      assertEq(await page.getByRole("spinbutton", { name: "Files recognized at once", exact: true }).inputValue(), "1", "one file at a time");
+      // the server's rows nested under the switch they depend on; how many files at once, a stepper
+      const workers = page.locator(".settingsPane .setSubRows").getByRole("group", { name: "Files recognized at once", exact: true });
+      assertEq(await workers.locator(".stepperValue").innerText(), "1", "one file at a time");
+      assertEq(await workers.getByRole("button", { name: "Smaller", exact: true }).isDisabled(), true, "one is the least");
+      await workers.getByRole("button", { name: "Larger", exact: true }).click();
+      await until(async () => (await options()).ocr_workers === 2, { what: "a step up saved" });
+      await workers.getByRole("button", { name: "Smaller", exact: true }).click();
+      await until(async () => (await options()).ocr_workers === 1, { what: "and back" });
       await automatic.click();
       await until(async () => (await options()).ocr_auto === false, { what: "the automatic switch saved off" });
       assert((await owner.api("/api/server-config")).ocr?.auto === false, "the server no longer recognizes scans by itself");

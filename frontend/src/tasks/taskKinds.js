@@ -9,7 +9,7 @@
 import { fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { fmtBytes } from "../shared/lib/format.js";
 import { exportFormatOf } from "../transfers/transferFormats.js";
-import { STORE, storeText } from "../settings/backupStores.js";
+import { isStore, the } from "../settings/storeNames.js";
 import * as ocrRuns from "../pdf/ocrRuns.js";
 import { elapsed, fmtElapsed, isActive, remainingMs } from "./taskModel.js";
 
@@ -65,16 +65,17 @@ export const TASK_KINDS = {
       if (params.source === "snapshot") {
         return params.mode === "merge" ? t("Merge a snapshot into “{name}”", args) : t("Restore “{name}” from a snapshot", args);
       }
-      if (STORE[params.source]) { // a copy in a backup destination
-        const how = params.into === "new" ? "restoreNew" : params.mode === "merge" ? "restoreMerge" : "restoreReplace";
-        return storeText[how](params.source, args.name);
+      if (isStore(params.source)) { // a copy in a backup destination
+        const words = { name: args.name, store: the(params.source) };
+        if (params.into === "new") return t("Restore “{name}” from {store} as a new workspace", words);
+        return params.mode === "merge" ? t("Merge a copy from {store} into “{name}”", words) : t("Restore “{name}” from {store}", words);
       }
       return params.mode === "merge" ? t("Merge {file} into “{name}”", args) : t("Restore “{name}” from {file}", args);
     },
     // An uploaded zip is gone once its job ended; a stored snapshot, and a copy in a backup destination, are still there.
     retry: ({ params }) => (params.source === "snapshot"
       ? ["restore-snapshot", { ws: params.ws, name: params.snapshot, mode: params.mode }]
-      : STORE[params.source]
+      : isStore(params.source)
         ? ["bucket-restore", { ws: params.ws, name: params.snapshot, store: params.source, mode: params.mode, into: params.into || "" }]
         : null),
   },
@@ -91,7 +92,7 @@ export const TASK_KINDS = {
       ? ["workspace-copy", { ws: params.ws, ...(params.new ? { name: params.to_name } : { to: params.to }) }] : null),
   },
   // Several copies in backup destinations, each restored as a new
-  // workspace (Settings → Backups › Cloud copies' Restore all…, admins).
+  // workspace (Settings → Backups › Saved snapshots' Restore all…, admins).
   "copies-restore": {
     icon: "import", open: "settings:backups",
     title: ({ params }) => tn("Restore {n} workspace from the cloud", "Restore {n} workspaces from the cloud", params.count || 0),
@@ -101,7 +102,7 @@ export const TASK_KINDS = {
   // (Settings → Backups, admins).
   "bucket-download": {
     icon: "download", open: "settings:backups",
-    title: ({ params }) => storeText.download(params.store || "bucket", named(params.name)),
+    title: ({ params }) => t("Download of “{name}” from {store}", { name: named(params.name), store: the(params.store || "bucket") }),
     retry: ({ params }) => ["bucket-download", { ws: params.ws, name: params.snapshot, store: params.store || "bucket" }],
   },
   import: {

@@ -195,6 +195,21 @@ test("commandChord is the chord a command answers to for this account", () => {
   assert.equal(commandById("app.nothing"), null);
 });
 
+// app/commandIcons.jsx (JSX, which node does not load here) gives every
+// command and every fixed key its glyph, read as text: a command left out
+// would show the fallback in the palette, the Keyboard pane and the
+// touch editing bar.
+test("every command and every fixed key has a glyph of its own", () => {
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/app/commandIcons.jsx"), "utf8");
+  const keys = (name) => {
+    const from = src.indexOf(`const ${name} = {`);
+    return new Set([...src.slice(from, src.indexOf("};", from)).matchAll(/^\s*"?([\w.]+)"?:/gm)].map((m) => m[1]));
+  };
+  const commands = keys("COMMAND_ICONS"), fixed = keys("FIXED_KEY_ICONS");
+  assert.deepEqual(ALL_COMMANDS.map((cmd) => cmd.id).filter((id) => !commands.has(id)), [], "commands without a glyph");
+  assert.deepEqual(fixedKeys(true).map(([, , id]) => id).filter((id) => !fixed.has(id)), [], "fixed keys without a glyph");
+});
+
 const tree = () => [
   { id: "a", content: "a", children: [{ id: "a1", content: "a1", children: [] }, { id: "a2", content: "a2", properties: { collapsed: true }, children: [{ id: "a2x", content: "x", children: [] }] }] },
   { id: "b", content: "b", children: [] },

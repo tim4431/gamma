@@ -511,7 +511,10 @@ Server side (`clip.py`, sync `def` — it downloads):
    skips the resolver and goes there directly, with no note: nothing was
    missed. Its note says only that a web clip found nothing to clip. Re-clipping the same URL finds
    that page (`find_web_page`: `web_url` match on attachment-less pages) and
-   only files it / appends the new selection. Only a request with nothing at
+   only files it / appends the new selection. A selection appended into a
+   page the account set to Reading is refused with 423 `page_reading`
+   before anything is written; a re-clip without one still files it
+   ([ai.md](ai.md#reading-a-page)). Only a request with nothing at
    all (no URL, title or selection) is a 400 — and, with `web_fallback:
    false`, one whose PDF can't be had: then no page is made, and the
    extension tries the browser's own download first. With `doc_id` (uploaded bytes)
@@ -582,7 +585,8 @@ Companions:
 page_id?}` — the explicit "clip selection INTO a page" append path (with
 `generate_key_between`; without `page_id` it uses/creates the root page
 flagged `properties.web_clips = 1`), as opposed to `/api/clip`'s "make a page
-of this tab". All session-only, and all in the workspace the request
+of this tab". An existing page the account set to Reading, the Web clips
+page included, answers 423 `page_reading`. All session-only, and all in the workspace the request
 names (`X-Gamma-Workspace`, above), else the account's default
 ([workspaces.md](workspaces.md)).
 

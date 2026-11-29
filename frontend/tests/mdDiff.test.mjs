@@ -10,8 +10,7 @@ import Markdown from "react-markdown";
 import raw from "rehype-raw";
 import katex from "rehype-katex";
 import breaks from "remark-breaks";
-import gfm from "remark-gfm";
-import math from "remark-math";
+import { remarkGfmParse as gfm, remarkMathParse as math } from "../src/shared/lib/markdown.js";
 import {
   DEL, DEL_END, INS, INS_END, PICTURE_DIFF, diffMarkdown, marksChange, pairPictureDiffs, rehypeDiffMarks, rehypePictureDiffs, wordsOf,
 } from "../src/editor/mdDiff.js";
