@@ -4625,7 +4625,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!homeLoaded) return undefined;
-    return whenIdle(() => { preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer(); }, 1500);
+    // the tasks panel too: the tasks tour opens it with a click that fires no
+    // hover, and the row it points at must not wait on the chunk
+    return whenIdle(() => {
+      preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); TasksPanel.preload(); preloadSvgSanitizer();
+    }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
   // drawing. A mouse holds Ctrl; a finger has no Ctrl, so a touch screen gets
