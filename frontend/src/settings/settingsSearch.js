@@ -3,6 +3,7 @@
 // names, does not load it before the dialog opens.
 import { t } from "../shared/i18n/i18n.js";
 import { PAGE_HEADER_ITEMS } from "../app/pageHeaderItems.js";
+import { barItemWords } from "./barItemWords.js";
 import { TOPBAR_ITEMS } from "../app/topbarItems.js";
 import { VIEWER_TOOL_ITEMS } from "../app/viewerToolItems.js";
 import { MAX_SHOWN_PRESETS } from "../shared/model/markStyle.js";
@@ -59,12 +60,12 @@ const entries = [
   // app/topbarItems.js, app/pageHeaderItems.js and app/viewerToolItems.js
   // (its data-setting the label, so the jump lands on it), its hint and
   // synonyms
-  ...TOPBAR_ITEMS.map((item) => e("toolbars", t(item.label), t("Top bar"), t(item.hint),
-    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${item.keywords}`)),
-  ...VIEWER_TOOL_ITEMS.map((item) => e("toolbars", t(item.label), t("Viewer tools"), t(item.hint),
-    `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${item.keywords}`)),
-  ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(item.hint),
-    `page header title button show hide order reorder arrange drag move more menu ${item.keywords}`)),
+  ...TOPBAR_ITEMS.map((item) => e("toolbars", t(item.label), t("Top bar"), t(barItemWords("topbar", item.id).hint),
+    `topbar top bar header toolbar button show hide order reorder arrange drag move position account menu${item.places ? " pane split side by side" : ""}${item.phone === false ? " phone more" : ""} ${barItemWords("topbar", item.id).keywords}`)),
+  ...VIEWER_TOOL_ITEMS.map((item) => e("toolbars", t(item.label), t("Viewer tools"), t(barItemWords("viewer-tools", item.id).hint),
+    `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${barItemWords("viewer-tools", item.id).keywords}`)),
+  ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(barItemWords("page-header", item.id).hint),
+    `page header title button show hide order reorder arrange drag move more menu ${barItemWords("page-header", item.id).keywords}`)),
   e("diagnostics", t("Suggest tours"), t("Support"), t("A short tour the first time a feature comes up"), "guide onboarding hints help"),
   e("reading", t("Page direction"), t("Viewing PDFs"), t("Pages one under another, or side by side"), "page direction horizontal vertical scroll scrolling across down side by side layout spread book flip PDF"),
   e("reading", t("Smooth wheel scrolling"), t("Viewing PDFs"), t("Glide one mouse-wheel notch at a time instead of jumping"), "smooth scroll scrolling mouse wheel animation glide PDF"),

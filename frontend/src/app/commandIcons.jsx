@@ -117,6 +117,7 @@ export const FIXED_KEY_ICONS = {
   selectDelete: Trash2Icon,
   selectIndent: IndentIcon,
   selectCopy: CopyIcon,
+  selectPaste: ClipboardIcon,
   selectAll: RectSelectIcon,
   selectMenu: SlashIcon,
 };

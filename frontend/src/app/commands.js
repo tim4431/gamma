@@ -47,7 +47,8 @@ export function fixedKeys(enterNewBlock) {
     [["Enter"], t("Selected blocks: edit the last one picked"), "selectEdit"],
     [["Backspace", "Delete"], t("Selected blocks: delete them"), "selectDelete"],
     [["Tab", "Shift-Tab"], t("Selected blocks: indent / outdent them"), "selectIndent"],
-    [["Mod-c", "Mod-x", "Mod-d"], t("Selected blocks: copy / cut as Markdown, duplicate"), "selectCopy"],
+    [["Mod-c", "Mod-x", "Mod-d"], t("Selected blocks: copy / cut (Markdown in other apps, the blocks as they are in Gamma), duplicate"), "selectCopy"],
+    [["Mod-v"], t("Selected blocks: paste after them"), "selectPaste"],
     [["Mod-a"], t("Select every block (in a note, once all its text is selected)"), "selectAll"],
     [["Mod-/"], t("Selected blocks: open their menu"), "selectMenu"],
   ];

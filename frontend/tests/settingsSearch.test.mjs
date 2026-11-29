@@ -10,6 +10,7 @@ import { PAGE_HEADER_ITEMS } from "../src/app/pageHeaderItems.js";
 import { TOPBAR_ITEMS } from "../src/app/topbarItems.js";
 import { VIEWER_TOOL_ITEMS } from "../src/app/viewerToolItems.js";
 import { PERMISSION_TEXT } from "../src/chat/toolCatalog.js";
+import { BAR_ITEM_WORDS } from "../src/settings/barItemWords.js";
 
 const SETTINGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/settings");
 const source = (file) => fs.readFileSync(path.join(SETTINGS, file), "utf8");
@@ -66,6 +67,16 @@ function rendersSetting(files, target) {
   return files.some((file) => pattern.test(source(file))
     || (FROM_TABLES.has(target) && (source(file).includes(`t("${target}")`) || source(file).includes(`T("${target}")`))));
 }
+
+test("every bar item has its Settings words (a hint, synonyms), and no words are left without an item", () => {
+  for (const [bar, items] of [["topbar", TOPBAR_ITEMS], ["viewer-tools", VIEWER_TOOL_ITEMS], ["page-header", PAGE_HEADER_ITEMS]]) {
+    for (const item of items) {
+      const words = BAR_ITEM_WORDS[bar][item.id];
+      assert.ok(words?.hint && words?.keywords, `${bar} › ${item.id} has a hint and synonyms`);
+    }
+    assert.deepEqual(Object.keys(BAR_ITEM_WORDS[bar]).sort(), items.map((item) => item.id).sort(), `${bar}: words for its items alone`);
+  }
+});
 
 test("every search entry's jump target is a setting its pane renders", () => {
   for (const entry of SETTINGS_SEARCH) {

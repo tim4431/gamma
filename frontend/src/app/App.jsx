@@ -7,6 +7,7 @@ import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf,
 import { gatherPanes, landTab, moveInStrip, normalizeTabs, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
+import { preloadCodeHighlight } from "../editor/codeHighlight";
 import { highlightSpot, rangeSpot } from "../pdf/pdfSelectionSpot";
 import { penSelecting } from "../pdf/penSelect.js";
 import { pageInMiddle, pageLanded } from "../pdf/pageLayout.js";
@@ -40,7 +41,7 @@ import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } f
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
-import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
+import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -169,9 +170,10 @@ import {
   outdentBlocks,
   moveSiblings,
   insertBlocks,
-  freshCopy,
+  blocksFromNodes,
 } from "../shared/model/blockModel";
-import { subtreeMarkdown } from "../editor/blockSelection.js";
+import { SAME_PLACE, copyFor } from "../shared/model/blockCopy.js";
+import { BLOCKS_TYPE, encodeBlocks, pastedBlocks, pastedMessage, placeOf, readBlocks } from "../editor/blockClipboard.js";
 import { useBlockSelection } from "../editor/useBlockSelection.js";
 import { sourceCopied } from "../editor/sourceCopy.js";
 import { chordLabel, composing, dispatch as dispatchHotkey, effectiveKeys, isTextField } from "../shared/lib/hotkeys.js";
@@ -1584,7 +1586,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const clone = (list) => (list || []).map((b) => {
       const id = makeId();
       ids.set(b.id, id);
-      // a block an agent made is the copier's in the copy (blockModel.js freshCopy)
+      // a block an agent made is the copier's in the copy (shared/model/blockCopy.js)
       const { zotero_readonly: _readonly, zotero_author: _author, agent: _agent, ...properties } = b.properties || {};
       return { ...b, id, properties, children: clone(b.children) };
     });
@@ -4618,12 +4620,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => {
     if (!isPhone) ChatDock.preload();
     if (!isPhone && !files.hidden && !shareMode) FilesWindow.preload();
-    if (initialUrl || initialShare || initialBlockId) preloadPdfEngine();
+    if (initialUrl || initialShare || initialBlockId) { preloadPdfEngine(); preloadCodeHighlight(); }
     if (initialThreadId) ThreadPopover.preload();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!homeLoaded) return undefined;
-    return whenIdle(() => { preloadPdfEngine(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer(); }, 1500);
+    return whenIdle(() => { preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer(); }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
   // drawing. A mouse holds Ctrl; a finger has no Ctrl, so a touch screen gets
@@ -5076,7 +5078,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       startEditing(id);
       setFocusedId(id);
     },
-    act: (action, ids) => blockSelectionAction(action, ids),
+    act: (action, ids, data) => blockSelectionAction(action, ids, data),
   });
   useEffect(() => {
     const land = landingRef.current;
@@ -6580,10 +6582,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       return false;
     }
     if (!nodes.length) return false;
-    const toBlock = (n) => makeNewBlock({ content: n.content || "", children: (n.children || []).map(toBlock) });
     if (pageId) {
       if (focusedBlockIdRef.current !== pageId) return false; // navigated away meanwhile
-      const created = nodes.map(toBlock);
+      const created = blocksFromNodes(nodes);
       setBlocks((prev) => [...prev, ...created]);
       requestAnimationFrame(() => document.querySelector(`[data-block-id="${created[0].id}"]`)
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
@@ -6608,7 +6609,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           put(b.children, b.id);
         }
       };
-      put(nodes.map(toBlock), created.id);
+      put(blocksFromNodes(nodes), created.id);
       if (ops.length) await apiJson(`${API}/pages/${created.id}/ops`, { method: "POST", headers: json, body: JSON.stringify({ client: "", ops }) });
       await fetchHomeBlocks();
       setStatus(t("The note was saved as the page “{title}”.", { title: name }));
@@ -9430,23 +9431,30 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   function undoableStatus(msg) {
     sayUndoable(msg, () => commandById("app.undo").run(appCmdRef.current));
   }
+  // The open page as the clipboard knows a place (editor/blockClipboard.js
+  // placeOf): this server and workspace, the page, its file.
+  const placeHere = () => placeOf({ origin: window.location.origin, ws: wsId, page: focusedBlockId, doc: fileHash(doc) });
   // What the keys and the handle's menu do to a selection of notes
   // (editor/useBlockSelection.js): `ids` are its roots in document order,
-  // each taking the blocks under it along. A change of the tree is one
-  // setBlocks, so one undo step and one batch for the room. What comes back
-  // is selected next ([] lets the selection go); nothing keeps it.
-  function blockSelectionAction(action, ids) {
+  // each taking the blocks under it along; `data` the DataTransfer of the
+  // browser's own copy, cut or paste event (Edit ▸ Copy, Ctrl+V), if it was
+  // one. A change of the tree is one setBlocks, so one undo step and one
+  // batch for the room. What comes back (or a promise of it) is selected
+  // next ([] lets the selection go); nothing keeps it.
+  function blockSelectionAction(action, ids, data = null) {
     const tree = blocksRef.current;
     const n = ids.length;
     const roots = ids.map((id) => findBlock(tree, id)).filter(Boolean);
     // A locked page's notes stay as its file has them (vault/notesLock.js).
     const locked = (change, dir) => notesLocked && ids.some((id) => touchesLocked(tree, id, change, dir));
     if (action === "copy" || action === "cut") {
-      const text = roots.map((b) => subtreeMarkdown(b, 0)).join("\n");
-      sourceCopied(text, { outline: true });
-      copyText(text);
+      // The Markdown for other apps and the notes as they are for Gamma
+      // (editor/blockClipboard.js), remembered by this tab too.
+      const { text, json } = encodeBlocks(roots, placeHere());
+      sourceCopied(text, { blocks: json });
+      if (!copyFlavours(text, json ? { [BLOCKS_TYPE]: json } : {}, data)) copyText(text);
       if (action === "copy") {
-        setStatus(tn("Copied {n} block as markdown", "Copied {n} blocks as markdown", n));
+        setStatus(json ? tn("Copied {n} block.", "Copied {n} blocks.", n) : t("Copied as Markdown: too many to paste back as blocks."));
         return undefined;
       }
     }
@@ -9479,10 +9487,37 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       case "duplicate": {
         // On a locked page a copy would be a note, as onDuplicate's.
         if (notesLocked) return undefined;
-        const copies = roots.map(freshCopy);
+        const copies = roots.map((b) => copyFor(b, SAME_PLACE));
         setBlocks(insertBlocks(tree, { type: "sibling", id: ids[n - 1], above: false }, copies));
         setStatus(tn("{n} block duplicated.", "{n} blocks duplicated.", n));
         return copies.map((b) => b.id);
+      }
+      case "paste": {
+        // After the last note selected, and those it brings selected next:
+        // notes copied in Gamma as they were, another app's text as notes
+        // (as one note where it can't be split: a signed-out share editor).
+        if (notesLocked) return undefined;
+        const page = focusedBlockId;
+        const land = (source) => {
+          const now = blocksRef.current, at = ids[n - 1];
+          // Another page, or the note it follows gone, while the text was split.
+          if (focusedBlockIdRef.current !== page || !findBlock(now, at)) return undefined;
+          const { blocks: made, left } = pastedBlocks(source, at, now, placeHere());
+          if (!made.length) {
+            if (left) setStatus(pastedMessage(made, left));
+            return undefined;
+          }
+          setBlocks(insertBlocks(now, { type: "sibling", id: at, above: false }, made));
+          undoableStatus(pastedMessage(made, left));
+          return made.map((b) => b.id);
+        };
+        const own = readBlocks(data);
+        if (own) return land({ payload: own });
+        const text = (data?.getData("text/plain") || "").replace(/\r\n?/g, "\n").trim();
+        if (!text) return undefined;
+        return apiJson(`${API}/markdown-blocks`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+        }).then((d) => d?.blocks, () => null).then((nodes) => land({ nodes: nodes?.length ? nodes : [{ content: text }] }));
       }
       case "chat":
         if (!shareMode) roots.forEach(addBlockToChat);
@@ -12478,8 +12513,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const src = findBlock(blocks, id);
                     if (!src) return;
                     // Fresh ids all the way down, the PDF anchoring left
-                    // with the original (blockModel's freshCopy).
-                    const copy = freshCopy(src);
+                    // with the original (shared/model/blockCopy.js).
+                    const copy = copyFor(src, SAME_PLACE);
                     setBlocks(insertSibling(blocks, id, copy, !above));
                     setFocusedId(copy.id);
                     setStatus(t("Block duplicated."));
@@ -12497,12 +12532,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   },
                   // None on a page whose notes are locked: the blocks would be
                   // notes, so a paste stays text in the highlight's editor.
-                  onPasteBlocks: notesLocked ? null : (id, nodes, { replace = false } = {}) => {
-                    if (readOnly || !nodes?.length) return;
-                    // each a new block, stamped with the moment it was made
-                    const toBlock = (n) => makeNewBlock({ content: n.content || "", children: (n.children || []).map(toBlock) });
-                    const created = nodes.map(toBlock);
-                    const count = (list) => list.reduce((n, b) => n + 1 + count(b.children), 0);
+                  // `source`: {payload} or {nodes}, as blockClipboard.js pastedBlocks takes it.
+                  // True when blocks went in.
+                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false } = {}) => {
+                    if (readOnly) return false;
+                    const { blocks: created, left } = pastedBlocks(source, id, blocks, placeHere());
+                    if (!created.length) {
+                      if (left) setStatus(pastedMessage(created, left));
+                      return false;
+                    }
                     // A paste into an empty line (`replace`: nothing else in
                     // the block, no children) takes the line's place, as a
                     // text paste would, and the caret goes to the end of the
@@ -12516,10 +12554,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     // Functional: the paste handler dispatched the text removal
                     // in this same tick, so `blocks` here is one update behind.
                     setBlocks((prev) => {
-                      let out = prev;
-                      for (let i = created.length - 1; i >= 0; i--) {
-                        out = insertSibling(out, id, created[i], true);
-                      }
+                      const out = insertBlocks(prev, { type: "sibling", id, above: false }, created);
                       return dropHost ? removeBlockTree(out, id) : out;
                     });
                     if (dropHost) {
@@ -12527,8 +12562,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       pendingFocusRef.current = { id: last.id, caret: "end" };
                       setFocusedId(last.id);
                     }
-                    const n = count(created);
-                    setStatus(tn("Pasted {n} block.", "Pasted {n} blocks.", n));
+                    undoableStatus(pastedMessage(created, left));
+                    return true;
                   },
                   onStatus: (msg) => setStatus(msg),
                   onBlockDragOver: (e, block) => {

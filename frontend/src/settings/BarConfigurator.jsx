@@ -131,12 +131,12 @@ function Miniature({ frame, preview, chips, more }) {
 // (`previews` [[id, word]], `fade(item, preview)` the words why a tool is
 // faded there, "" where it applies) or "header". `icons` each item's
 // glyph, `glyph(item)` its own drawing on the miniature (the strip's zoom
-// trio, its highlighters); `note(item, preview)` words for its tile's
-// tooltip; `extra(item, close)` rows of its tile's menu; `fixed` the
+// trio, its highlighters); `itemWords` the bar's entry of barItemWords.js
+// (each item's hint, its tile tooltip's line); `note(item, preview)` words
+// for its tile's tooltip; `extra(item, close)` rows of its tile's menu; `fixed` the
 // header's muted tiles before its items. `setStatus(msg, action)` the
 // app's pill, for Reset's Undo (`resetSaid`).
-export function BarConfigurator({
-  frame = "topbar", bar, value, onChange, setStatus, title, scope, prefs, resetTitle, resetSaid,
+export function BarConfigurator({ itemWords, frame = "topbar", bar, value, onChange, setStatus, title, scope, prefs, resetTitle, resetSaid,
   icons, glyph, filter = everyItem, previews, fade = noFade, note, extra, fixed,
 }) {
   const strip = frame === "strip";
@@ -184,7 +184,7 @@ export function BarConfigurator({
     const label = t(x.label);
     return {
       label, glyph: glyphOf(x), auto, faded: !!off,
-      title: [`${label}: ${t(x.hint)}`, auto ? t(bar.modeTip(x, "auto")) : "", note?.(x, preview) || "", off].filter(Boolean).join("\n"),
+      title: [itemWords?.[x.id]?.hint ? `${label}: ${t(itemWords[x.id].hint)}` : label, auto ? t(bar.modeTip(x, "auto")) : "", note?.(x, preview) || "", off].filter(Boolean).join("\n"),
       state: [auto ? t(bar.modeLabel(x, "auto")) : "", off].filter(Boolean).join(", "),
     };
   };

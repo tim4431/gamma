@@ -16,29 +16,24 @@
 import { T } from "../shared/i18n/locales.js";
 import { defineBar } from "../shared/model/barLayout.js";
 
-// Each item: `id` (its key in the preference), `label` and `hint` (its
-// tile and search entry), `keywords` (English synonyms for the settings
-// search), and its modes: shown, the default, or hidden.
+// Each item: `id` (its key in the preference), `label` (its tile and
+// search entry; what Settings says about it is settings/barItemWords.js),
+// and its modes: shown, the default, or hidden.
 export const PAGE_HEADER_ITEMS = Object.freeze([
   {
-    id: "comment", label: T("Comments"), hint: T("The page's own comment thread"),
-    keywords: "comment thread discuss reply", modes: ["always", "hidden"],
+    id: "comment", label: T("Comments"), modes: ["always", "hidden"],
   },
   {
-    id: "attach", label: T("Document"), hint: T("Attach a document, or the attached one's menu"),
-    keywords: "attach PDF file upload replace detach download paperclip", modes: ["always", "hidden"],
+    id: "attach", label: T("Document"), modes: ["always", "hidden"],
   },
   {
-    id: "info", label: T("Paper metadata"), hint: T("Authors, venue, DOI and cite key"),
-    keywords: "metadata info citation authors DOI cite key", modes: ["always", "hidden"],
+    id: "info", label: T("Paper metadata"), modes: ["always", "hidden"],
   },
   {
-    id: "export", label: T("Export"), hint: T("This page as a PDF, Markdown and more; Export… stays in the View menu"),
-    keywords: "export download annotated PDF markdown", modes: ["always", "hidden"],
+    id: "export", label: T("Export"), modes: ["always", "hidden"],
   },
   {
-    id: "delete", label: T("Delete"), hint: T("Move this page to the trash"),
-    keywords: "delete trash remove bin", modes: ["always", "hidden"],
+    id: "delete", label: T("Delete"), modes: ["always", "hidden"],
   },
 ]);
 

@@ -91,9 +91,12 @@ goes out with the startup requests.
 folder 139, `parse5` 127, shared UI and helpers 92, the PDF viewer
 component 58, the guide's engine and tour data 50, collaboration 48, ink 39.
 
-- Note rendering (react-markdown, `rehype-raw` and its parse5, KaTeX,
-  `highlight.js`) paints every page's notes at first render. Loading any of
-  it late shows raw `$…$`, raw HTML or uncoloured code for a moment.
+- Note rendering (react-markdown, `rehype-raw` and its parse5, KaTeX)
+  paints every page's notes at first render. Loading any of it late shows
+  raw `$…$` or raw HTML for a moment. `highlight.js` was later moved out
+  (November 2026): uncoloured code for a moment is plain text, not wrong
+  text, and it costs no layout; App preloads it once the library is idle
+  ([frontend-refactor.md](../dev/frontend-refactor.md#lazy-boundaries)).
 - CodeMirror: an empty page opens with its seed block in the editor, and
   the editor's ref is used right after a block opens (caret, focus).
 - `App.jsx` holds the library and the page markup alike; it splits only

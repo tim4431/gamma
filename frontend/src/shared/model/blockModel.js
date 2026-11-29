@@ -593,6 +593,11 @@ export function makeNewBlock({ id = makeId(), content = "", properties = {}, chi
   return { id, children, content, properties: { t0: wallNow(), ...properties } };
 }
 
+// New blocks from parsed Markdown's nodes ({content, children}: POST
+// /api/markdown-blocks, a chat answer made a note), each made now.
+export const blocksFromNodes = (nodes) => (nodes || []).map((n) =>
+  makeNewBlock({ content: n.content || "", children: blocksFromNodes(n.children) }));
+
 // New sibling next to `id`, empty unless `content` — below by default
 // (Enter), above with `above` (the row's "+" handle with Alt held,
 // Notion-style), or its first child with `firstChild`. `keep`, when given,
@@ -957,15 +962,4 @@ export function insertBlocks(blocks, at, list) {
     prev = b.id;
   }
   return tree;
-}
-
-// A copy of block `b` and everything under it with fresh ids, as Duplicate
-// makes it. The anchoring stays with the original: a copy with the same
-// position would draw the highlight, a picture's region or a text range
-// twice (linkHighlightToBlock's rule), and so would the Zotero annotation an
-// import made it from. The quote is kept; the agent that made the original
-// (`agent`, blockAgent) is not: the copy is the person's own.
-export function freshCopy(b) {
-  const { pdf_position, image_position, text_position, imported_annot, annot_stripped, zotero_annotation, agent, ...props } = b.properties || {};
-  return { ...b, id: makeId(), properties: props, children: (b.children || []).map(freshCopy) };
 }

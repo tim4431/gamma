@@ -32,7 +32,6 @@ import { useRecordings } from "../recording/RecordingContext.js";
 import { useBlockFrame } from "../replay/useFrame.js";
 import { isTextBox } from "../markup/textBox.js";
 import { isPicture } from "../markup/picture.js";
-import { blockMarkdown, subtreeMarkdown } from "./blockSelection.js";
 import { PictureCard } from "../markup/PictureLayer";
 import { picturesDrag } from "../markup/pictureUpload.js";
 import { chordFromEvent, composing } from "../shared/lib/hotkeys.js";
@@ -64,11 +63,12 @@ import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
 import { noteTextParts } from "./noteText";
-import { highlightCode, makeCopyButton } from "./codeHighlight";
+import { highlightCode, makeCopyButton, useCodeHighlightReady } from "./codeHighlight";
 import { codeMarksAt, codePaste, fenceInnerAt } from "./fences.js";
 import { backspacePlan, enterPlan, pastePlacements } from "./mdLines.js";
 import { dollarMath, pasteMath } from "./pasteMath.js";
-import { isOutlineCopy, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { copiedBlocks, isSourceCopy, sourceCopied } from "./sourceCopy.js";
+import { noteText, readBlocks, validateBlocks } from "./blockClipboard.js";
 import { escapedAt } from "./latexInput.js";
 import { SlashMenuPopup } from "./SlashMenu";
 import { RefPickerPopup } from "./RefPicker";
@@ -448,7 +448,8 @@ function HighlightedCodePre({ children }) {
   const codeProps = React.Children.toArray(children).find((c) => c?.props)?.props || {};
   const lang = /language-([\w+#-]+)/.exec(codeProps.className || "")?.[1] || "";
   const raw = textOf(codeProps.children).replace(/\n$/, "");
-  const html = useMemo(() => highlightCode(raw, lang), [raw, lang]);
+  const ready = useCodeHighlightReady(); // colours once the highlighter is in
+  const html = useMemo(() => highlightCode(raw, lang), [raw, lang, ready]);
   const rawRef = useRef(raw);
   rawRef.current = raw;
   const preRef = useRef(null);
@@ -1410,17 +1411,19 @@ const BlockRow = React.memo(function BlockRow({
       // Only a table that landed counts toward the tables tour's offer.
       if (doReplace(text) && item.name === "table") noteTableMade(block.id, val, pm.start);
     } else if (item.name === "blocks") {
-      // Parse server-side (same parser as the .md file import), remove the
-      // pasted text from this block, then hand the tree to App to insert.
-      // A paste that can't be split (the server takes at most 5 MB and
-      // markdown_import.MAX_BLOCKS blocks) stays text, and says so.
-      apiJson(`${API}/markdown-blocks`, {
+      // Notes this tab copied go back as they were (the clip was theirs:
+      // sourceCopy.js remembers them); other text is parsed server-side (the
+      // .md file import's parser). Then the pasted text leaves this block and
+      // App inserts the blocks. A paste that can't be split (the server takes
+      // at most 5 MB and markdown_import.MAX_BLOCKS blocks) stays text, and
+      // says so.
+      const own = validateBlocks(pm.gamma);
+      (own ? Promise.resolve({ payload: own }) : apiJson(`${API}/markdown-blocks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: pm.text ?? pm.url, outline: !!pm.outline }),
-      }).then((d) => {
-        const nodes = d?.blocks || [];
-        if (!nodes.length) return;
+        body: JSON.stringify({ text: pm.text ?? pm.url }),
+      }).then((d) => ({ nodes: d?.blocks || [] }))).then((source) => {
+        if (source.nodes && !source.nodes.length) return;
         if (ta.value.slice(pm.start, pm.end) !== pm.url) return; // edited since
         const restore = pm.restore || "";
         ta.view?.dispatch({
@@ -1429,7 +1432,7 @@ const BlockRow = React.memo(function BlockRow({
           userEvent: "input",
         });
         // Pasted into an empty line: the blocks take this block's place.
-        onPasteBlocks?.(block.id, nodes, { replace: !(ta.value || "").trim() && !block.children?.length });
+        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length });
       }).catch((err) => onStatus?.(err.status === 413
         ? t("The paste is too large to split into blocks; it stays as text.")
         : t("Couldn't split the paste into blocks ({message}); it stays as text.", { message: err.message })));
@@ -1474,6 +1477,22 @@ const BlockRow = React.memo(function BlockRow({
     const files = clipboardFiles(e);
     if (!files.length) {
       const ta = ref.current;
+      // Notes copied in Gamma (editor/blockClipboard.js): several, nested,
+      // or more than their text go in as the blocks they were, beside this
+      // one (in its place when it is an empty line), with no chooser, and
+      // the selected text goes once they are in; one plain note's text goes
+      // in at the caret below, as written.
+      const own = readBlocks(e.clipboardData);
+      const ownText = own ? noteText(own) : null;
+      if (own && ownText === null && ta && onPasteBlocks) {
+        e.preventDefault();
+        const from = ta.selectionStart, to = ta.selectionEnd, val = ta.value || "";
+        const empty = !(val.slice(0, from) + val.slice(to)).trim() && !block.children?.length;
+        if (onPasteBlocks(block.id, { payload: own }, { replace: empty }) && to > from) {
+          ta.view?.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: "delete" });
+        }
+        return;
+      }
       // A clipboard that IS one html table (Excel / Sheets / a copied
       // rendered table) pastes as a markdown table.
       const html = e.clipboardData?.getData("text/html") || "";
@@ -1528,7 +1547,7 @@ const BlockRow = React.memo(function BlockRow({
       // Its \( \) and \[ \] math comes in as the $ and $$ a note renders
       // (pasteMath.js), and the chooser then always offers the text as copied;
       // a note's own source copied in Gamma stays as it is (sourceCopy.js).
-      const mathed = ta && !isSourceCopy(clip) ? pasteMath(val, from, clip) : clip;
+      const mathed = ta && !(isSourceCopy(clip) || ownText !== null) ? pasteMath(val, from, clip) : clip;
       const converted = mathed !== clip;
       const text = mathed.trim();
       const tsvMd = ta ? tsvToMarkdown(text) : null;
@@ -1587,10 +1606,11 @@ const BlockRow = React.memo(function BlockRow({
         const anchor = ta.caretCoords(from);
         // `restore`: the range as it was, without the paste (Blocks puts it back).
         const restore = val.slice(start, from) + val.slice(to, end);
-        // `outline`: Gamma's own copy of a subtree (the raw clip: `text` is trimmed).
-        const outline = isOutlineCopy(clip);
+        // `gamma`: the notes this tab copied, when that was the clip (the raw
+        // clip: `text` is trimmed), which Blocks puts back as they were.
+        const gamma = copiedBlocks(clip);
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, outline });
+          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, gamma });
           setPasteIdx(0);
         });
       }
@@ -2219,9 +2239,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
   };
   const many = handleMenu ? handleMenu.ids.length : 0;
 
-  const copy = (text, msg, source) => {
+  const copy = (text, msg) => {
     setHandleMenu(null);
-    sourceCopied(text, source);
+    sourceCopied(text);
     copyText(text);
     rowProps.onStatus?.(msg);
   };
@@ -2269,9 +2289,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
         <ContextMenu x={handleMenu.x} y={handleMenu.y} onClose={() => setHandleMenu(null)}>
           <MenuItem
             icon={CopyIcon}
-            title={t("Copy the {n} selected blocks as a markdown outline (sub-blocks indented under them)", { n: many })}
+            title={t("Copy the {n} selected blocks with their sub-blocks: Markdown in other apps, the blocks as they are in Gamma", { n: many })}
             onClick={() => selectionAction("copy")}
-          >{t("Copy as markdown")}</MenuItem>
+          >{t("Copy")}</MenuItem>
           {rowProps.onAddToChat ? (
             <MenuItem
               icon={SparklesIcon}
@@ -2309,13 +2329,9 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
           >{t("Copy link to block")}</MenuItem>
           <MenuItem
             icon={CopyIcon}
-            title={t("Copy this block's markdown source (sub-blocks become an indented list)")}
-            onClick={() => copy(
-              block.children?.length ? subtreeMarkdown(block, 0) : blockMarkdown(block),
-              t("Copied block as markdown"),
-              { outline: !!block.children?.length },
-            )}
-          >{t("Copy as markdown")}</MenuItem>
+            title={t("Copy this block with its sub-blocks: Markdown in other apps, the block as it is in Gamma")}
+            onClick={() => selectionAction("copy")}
+          >{t("Copy")}</MenuItem>
           {block.id !== "root" && rowProps.onProperties ? (
             <MenuItem
               icon={BracesIcon}

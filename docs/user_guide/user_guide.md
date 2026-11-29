@@ -838,7 +838,8 @@ Account menu → **Settings**, or **Ctrl+,**; the card with your name at the top
 | Drag from the blank beside notes · Shift+click · Alt+Shift+click · Esc | Select whole notes: those the box touches · from the note you are on to the one clicked · one more or one less · the note you are writing in |
 | ↑ / ↓ · Shift+↑ / Shift+↓ · Ctrl+Shift+↑ / Ctrl+Shift+↓ | With notes selected: select the one above / below · grow or shrink the selection · move them |
 | Del / Backspace · Tab / Shift+Tab · Enter | With notes selected: delete them · indent / outdent them · edit the last one picked |
-| Ctrl+C / Ctrl+X / Ctrl+D · Ctrl+A · Ctrl+/ | With notes selected: copy / cut as Markdown, duplicate · select every note · their menu |
+| Ctrl+C / Ctrl+X / Ctrl+D · Ctrl+A · Ctrl+/ | With notes selected: copy / cut (Markdown in other apps, the notes as they are in Gamma), duplicate · select every note · their menu |
+| Ctrl+V | In a note: notes copied in Gamma go in as they were, beside it (one plain note as its text) · with notes selected: after them · Ctrl+Shift+V: as plain text |
 | Ctrl+B / Ctrl+I / Ctrl+U / Ctrl+E / Ctrl+Shift+X / Ctrl+Shift+H | Bold / italic / underline / code / strike / highlight |
 | Ctrl+K | Link the selection, or edit the link at the cursor |
 | Ctrl+Shift+. | Quote or unquote the selected lines |

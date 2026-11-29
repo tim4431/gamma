@@ -14,6 +14,7 @@ import { PaneHead } from "./SettingsPaneKit";
 import { BarConfigurator, GlyphStack } from "./BarConfigurator";
 import { TextHighlighters } from "./TextHighlighters";
 import { SECTION_PREFS } from "./sectionPrefs.js";
+import { BAR_ITEM_WORDS } from "./barItemWords.js";
 import { useSettingsNav } from "./settingsNav.js";
 import {
   ExportIcon, FileTextIcon, FitWidthIcon, HighlightIcon, InfoIcon, LanguagesIcon, MessageSquareIcon, MicIcon, PanelTopIcon,
@@ -80,19 +81,19 @@ export function ToolbarSettings({ value }) {
     <div className="toolbarSettings">
       <PaneHead icon={PanelTopIcon} title={t("Toolbars")} />
 
-      <BarConfigurator frame="topbar" title={t("Top bar")} scope="account" prefs={SECTION_PREFS.toolbars["Top bar"]}
+      <BarConfigurator frame="topbar" itemWords={BAR_ITEM_WORDS.topbar} title={t("Top bar")} scope="account" prefs={SECTION_PREFS.toolbars["Top bar"]}
         bar={TOPBAR} value={value.topbar} onChange={value.setTopbar} setStatus={value.setStatus} icons={TOPBAR_ICONS}
         filter={(item) => item.id !== "inbox" || value.hasInbox} note={topbarNote}
         resetSaid={t("Top bar reset.")}
         resetTitle={t("Every button back on the bar in the default order, the sync pill on synced pages, and the page's own buttons in each pane while pages are side by side")} />
 
-      <BarConfigurator frame="header" title={t("Page header")} scope="account" prefs={SECTION_PREFS.toolbars["Page header"]}
+      <BarConfigurator frame="header" itemWords={BAR_ITEM_WORDS["page-header"]} title={t("Page header")} scope="account" prefs={SECTION_PREFS.toolbars["Page header"]}
         bar={PAGE_HEADER} value={pageHeaderLayout(value.pageHeader, value.pageExportButton)} onChange={value.setPageHeader}
         setStatus={value.setStatus} icons={PAGE_HEADER_ICONS} fixed={headerFixed}
         resetSaid={t("Page header reset.")}
         resetTitle={t("Every button back beside the page's title, in the default order")} />
 
-      <BarConfigurator frame="strip" title={t("Viewer tools")} scope="account" prefs={SECTION_PREFS.toolbars["Viewer tools"]}
+      <BarConfigurator frame="strip" itemWords={BAR_ITEM_WORDS["viewer-tools"]} title={t("Viewer tools")} scope="account" prefs={SECTION_PREFS.toolbars["Viewer tools"]}
         bar={VIEWER_TOOLS} value={value.viewerTools} onChange={value.setViewerTools} setStatus={value.setStatus} icons={VIEWER_TOOL_ICONS}
         previews={STRIP_PREVIEWS} fade={stripFade} glyph={stripGlyph} note={stripNote} extra={stripExtra}
         resetSaid={t("Viewer tools reset.")}

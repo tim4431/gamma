@@ -20,7 +20,7 @@ test("every item offers known modes, auto only with its own word, and has the pa
     ids.add(item.id);
     assert.ok(item.popover && !popovers.has(item.popover), `${item.id} has a popover name of its own`);
     popovers.add(item.popover);
-    assert.ok(item.label && item.hint && item.keywords, `${item.id} has a label, a hint and synonyms`);
+    assert.ok(item.label, `${item.id} has a label`);
     assert.ok(item.modes.length >= 2, `${item.id} offers a choice`);
     assert.ok(item.modes.includes("hidden"), `${item.id} can be hidden`);
     for (const mode of item.modes) {

@@ -2491,11 +2491,12 @@ needed. A read-only row has no gutter. `onBlockDragOver` counts in the same
 12 px: a drop nests past the row's text edge, 62 px from the row's box, and
 `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
 Add uses the same sibling creation path as Enter: below by default, above with Alt+click;
-a home-library row creates a page. The handle menu copies a link or the subtree as Markdown,
+a home-library row creates a page. The handle menu copies a link or the block
+with its sub-blocks ([Copying and pasting notes](#copying-and-pasting-notes)),
 shows the block's Properties ([The properties popover](#the-properties-popover)),
 attaches the block to chat (also Ctrl+click), duplicates with fresh IDs and
-without highlight anchors (`blockModel.freshCopy`), moves to another page, or
-deletes. A click on the handle selects its block, as Notion's does; on one of
+without highlight anchors (`shared/model/blockCopy.js` `copyFor`), moves to
+another page, or deletes. A click on the handle selects its block, as Notion's does; on one of
 several selected notes it opens their menu instead ([Selecting
 notes](#selecting-notes)).
 
@@ -2506,9 +2507,11 @@ Clipboard handling preserves Markdown storage:
 - Strict TSV offers Table / Text / Blocks; other multiline text offers Text /
   Blocks, or the placements below. Blocks uses `POST /api/markdown-blocks`,
   the Markdown import parser, and inserts siblings, replacing an empty block
-  without children. A list stays list blocks; Gamma's own Copy as markdown of
-  a block with sub-blocks, an outline of one `- ` per block, comes back as the
-  blocks it was (`sourceCopy.isOutlineCopy`, tested on the raw clipboard text).
+  without children. A list stays list blocks. Notes copied in Gamma skip all
+  this and come back as they were ([Copying and pasting
+  notes](#copying-and-pasting-notes)); when only their text arrives (a
+  plain-text paste), Blocks still rebuilds them from the tab's memory of its
+  last copy (`sourceCopy.copiedBlocks`, tested on the raw clipboard text).
 - Other multiline text keeps its shape and moves to the level of the line it
   lands on (`mdLines.pastePlacements`; not in a code fence or `$$` math). The
   chooser names the placements by that line's container: At this level (in
@@ -2632,15 +2635,16 @@ siblings (`moveSiblings`), Enter opens the last one picked, Delete and
 Backspace delete, Tab / Shift+Tab indent and outdent (`indentBlocks`
 refuses when one of them is the first of its siblings; `outdentBlocks`
 goes from the last), Ctrl+D duplicates after the last one (the copies are
-selected next), Ctrl+C / Ctrl+X copy or cut an outline of one `- ` per
-block that Paste as Blocks gets back, Ctrl+A selects every note and Ctrl+/
-opens their menu. Esc stays App's: it closes the popovers and lets every
+selected next), Ctrl+C / Ctrl+X copy or cut them ([Copying and pasting
+notes](#copying-and-pasting-notes)), Ctrl+V pastes after the last one (the
+pasted notes selected next), Ctrl+A selects every note and Ctrl+/ opens
+their menu. Esc stays App's: it closes the popovers and lets every
 selection go, this one too, unless a note's editor took it to select its
 note. They are the outliner's own keys, listed
 in `commands.js` `fixedKeys` ([hotkeys.md](hotkeys.md)). Dragging the
 handle of a selected note moves the selection's roots together
 (`_dragState.draggingIds`, `insertBlocks` one after another where the drop
-line says). The handle's menu for several notes has Copy as markdown, Add
+line says). The handle's menu for several notes has Copy, Add
 to chat, Duplicate, Move to page… (each root after the one before, so they
 keep their order there) and Delete. Every change to the tree is one
 `setBlocks`, so one undo step and one batch for the room, and a locked
@@ -2656,6 +2660,87 @@ The PDF selection popup on a read-only page (`PdfViewer`'s `selectable`,
 paragraph's ⋯. The swatches, Link, Comment, Move here and Add here are
 left out. The selection reaches the chat as any does. One rule in the
 shared layer, so a viewer gets it too.
+
+### Copying and pasting notes
+
+Notes copied whole (Ctrl+C or Ctrl+X on a selection, the handle's Copy,
+Edit ▸ Copy while notes are selected) go on the clipboard in two flavours
+at once (`editor/blockClipboard.js`). They are written in one synchronous
+copy event: `shared/lib/utils.js` `copyFlavours`, through a hidden
+textarea's `execCommand("copy")` or into the browser's own event. Only a
+copy event writes a type of its own (the async clipboard cannot), and it
+works over plain HTTP too.
+
+- `text/plain`, what every other app pastes. One note without sub-notes is
+  its own text. Several notes, or one with sub-notes, are an outline of one
+  `- ` per note, its sub-notes indented two spaces (`subtreeMarkdown`).
+- `application/x-gamma-blocks`, what Gamma pastes:
+  `{type: "gamma/blocks", v: 1, from, page, doc, blocks}`, each block
+  `{content, props?, children?}`. It holds no ids. `from`, `page` and `doc`
+  are FNV-1a tokens of the server and workspace, the page and its file;
+  they only tell a paste whether a place still holds. Past 5 MB or 5,000
+  notes the text goes alone, and the status line says so.
+
+The text alone could not carry the notes back. A note whose own text is a
+list writes the same lines as a note with sub-notes, a plain note the same
+as a list note, and properties have no text. So Gamma parses Markdown
+(`POST /api/markdown-blocks`) only from other apps.
+
+A paste reads the type as untrusted, since any web page can write it
+(`readBlocks`). `validateBlocks` takes JSON within the caps (5 MB, 5,000
+notes, 100 deep, a note's text within the server's 200,000 characters),
+walked without recursion. Each property passes only through `COPIED` in
+`shared/model/blockCopy.js`: the keys a copy carries, each value read as
+its kind (a colour normalised, a picture's or stroke file's address an
+upload, a link http(s) or relative, a recording finished and held by no
+tab). The server checks the inserts as it checks any edit. Without the
+type a paste is text, even of this tab's own copy; then only the chooser's
+Blocks row rebuilds the notes, from the tab's memory of its last copy when
+the text is exactly that copy's (`sourceCopy.copiedBlocks`). Ctrl/⌘+Shift+V
+reads no notes: Chromium leaves the type off that paste, and a keydown flag
+(by the key's place, `KeyV`) does it in the other engines. A share link's
+page has no workspace, so its copies count as another workspace's.
+
+Where pasted notes land:
+
+- In a note's editor, several notes, nested ones or one that is more than
+  its text go in as blocks beside the note, with no chooser. A selected
+  range goes first, and an empty line gives its place. One plain note goes
+  in as its text at the caret, as written (no `pasteMath`). In a text box,
+  a comment, an embed or the chat composer a Gamma copy is text, as
+  written.
+- With notes selected and no editor (Ctrl+V, Edit ▸ Paste), after the last
+  one, the pasted notes selected next (a document `paste` listener in
+  `useBlockSelection.js`; the `before*` events cancelled so WebKit offers
+  the menu items). Another app's text is split by
+  `POST /api/markdown-blocks`, or goes as one note where that fails (a
+  signed-out share editor). A paste of image files is the page's
+  (`markup/usePictures.js`).
+- A read-only page, one set to Reading, and a locked page's notes take no
+  blocks; on a locked page the text goes in as text.
+- A paste is one `setBlocks`: one undo step (the status line's Undo), one
+  batch for the room, one suggestion in Reviewing.
+
+What a pasted note keeps is Duplicate's rule (`copyFor`, by where the copy
+lands; Duplicate's own place is `SAME_PLACE`):
+
+| What | Kept when | Otherwise |
+|---|---|---|
+| Text, sub-notes, fold, `t0`, quote, colour, style, transcript, a sheet's paper, a link's address | always | — |
+| A highlight's, link region's or text range's place on its document | on another page of the same document, in the same workspace | left out; quote, colour and style stay (on its own page a copy would draw the mark twice) |
+| A text box, picture or handwriting on a PDF page | on the same document, in the same workspace (on its own page, over the original) | a box is a note of its text, a picture a note of its image line, handwriting a note of its caption, or left behind and counted in the status line (a paste of nothing else changes nothing in the editor) |
+| The same on a sheet of paper | under a sheet (a pasted sheet's own sub-notes too) | as above |
+| A link's target page or highlight, a note's highlight, a recording | in the same workspace | left out; a recording is a note of its title |
+| The agent that made it, Zotero's marks, the annotation it came from, a recording's hold on the microphone, any key `COPIED` does not list | never | — |
+
+Every copy takes new ids; `[[refs]]` in the text stay as written. Roots
+selected at different depths paste as siblings, each with its own
+sub-notes. A cut pastes as a copy, with new ids; Move to page moves notes.
+A text selection across notes copies text, not notes
+([Selecting notes](#selecting-notes)). `tests/blockClipboard.test.mjs` and
+`tests/blockCopy.test.mjs` (which also holds every Properties catalog key to
+a decision) pin the format and the rule; the browser step "notes copied
+whole paste back as they were" drives it.
 
 ## File map (frontend/src)
 
@@ -2735,7 +2820,8 @@ shared layer, so a viewer gets it too.
 | `editor/clickToSource.js` | maps the rendered view back to the raw source by text (the layouts differ too much for coordinates): the clicked character a new editor opens on (`sourceOffsetAtPoint`), the gap line between two rendered blocks (`renderedBlocks`, `renderedGaps`, `blockStartInSource`, `gapInSource`), a Ctrl-selection's source range for the chat (`sourceRangeOfSelection`, a note's part of a selection across notes too), and a source offset placed on the rendered view (`renderedPointAt` via `locateInRendered`: other people's carets, `renderedCaretRect`, and the start of a text selection carried across notes); `locateInSource` / `locateInRendered` / `gapInSource` are pure and unit-tested |
 | `editor/mdMarks.js` | the inline-mark table (regex + class per marker, inline code `mdCode.codeSpans`'s backtick runs, and a `close` where the closing delimiter differs: `<u>`…`</u>`, the colored run's `<span style>`…`</span>`) shared by the live renderer and the hotkeys, plus the pure `toggleMark`/`insertLink` transforms (wrap / unwrap / empty pair / per-line for multi-line selections) and `markedAt`, which reads the same target the toggle acts on. `scanMarks` allows proper nesting (`**a *b* c**`, `*a **b** c*`, a colored run in bold or bold in it; nothing inside inline code) and treats `***x***` as one bold+italic span with two `layers`, so Ctrl+B and Ctrl+I each peel off their own delimiters. `recolor` and `colorAt` are the color row's: a selection's runs restyled, split and merged, and the style they share |
 | `editor/mdLines.js` | the pure structure of a note's lines (`tests/mdLines.test.mjs`): `parseLine` splits one into where it sits (quote marks, nested `> > `, and indentation) and what it is (a bullet, number, to-do, heading or a callout's `[!type]` title) and its text, and everything else works on that. `enterPlan` is the line-break Enter's Obsidian-style continuation (`> - [x] ` continues as `> - [ ] `; on an empty item the list ends, then a quote level); `newBlockPlan` is the new-note Enter in a plain note, which splits the block at the caret and goes on with its list, and `backspacePlan` takes a list marker in one press ([hotkeys.md](hotkeys.md)); `pastePlacements` moves pasted lines to the level of the line they land on (the clipboard bullet above); `retypeLine` is the "/" menu's line commands, which swap what a line is and keep where it sits (`/todo` on `> - item` is `> - [ ] item`; `/quote` adds a quote level; `/callout` turns the quote the line starts into a callout, else starts a box there, one level in); `toggleQuotePlan` is Toggle quote (Ctrl+Shift+.) over the selected lines. Every line of a quote carries its marks, a blank one a bare `>`, so it stays one box here, in Obsidian and on GitHub |
-| `editor/pasteMath.js`, `editor/sourceCopy.js` | pasted `\( \)` and `\[ \]` math as the `$` and `$$` a note renders (`dollarMath`, `pasteMath`; `tests/pasteMath.test.mjs` and `tests/shared/pastemath.json`, the cases `backend/gamma/paste_math.py` passes too), and the note source Gamma last copied, which a paste leaves as it is ([latex_editing.md](latex_editing.md)) |
+| `editor/pasteMath.js`, `editor/sourceCopy.js` | pasted `\( \)` and `\[ \]` math as the `$` and `$$` a note renders (`dollarMath`, `pasteMath`; `tests/pasteMath.test.mjs` and `tests/shared/pastemath.json`, the cases `backend/gamma/paste_math.py` passes too), and the note source Gamma last copied, which a paste leaves as it is, with the notes it was when they were copied whole ([latex_editing.md](latex_editing.md)) |
+| `editor/blockClipboard.js`, `shared/model/blockCopy.js` | notes copied whole on the clipboard (*Copying and pasting notes* above): the two flavours, the untrusted read of Gamma's own, where a paste lands; the one rule of what a copy keeps, for Duplicate and paste (`copyFor`, `COPIED`) |
 | `shared/lib/mdCode.js` | where Markdown source is code, the one reading a note's keys and paste, the editor's protected spans, inline-code mark and formulas and the chat's math share: `codeFences` (every fence as the renderer reads it, by a stack of the quotes, list items and footnotes around it, with `cont`, what a new line of its code starts with), `codeSpans` (CommonMark's backtick runs on a line, a two-backtick span with a backtick inside one span), `codeTest` (whether a position is code) and `mapProse` (a transform outside both); `paste_math._fences`, `_code_spans`, `_code_test` and `map_prose` are the backend's twins ([latex_editing.md](latex_editing.md)) |
 | `editor/slashCommands.js`, `editor/SlashMenu.jsx`, `editor/useSlashMenu.js` (their text-only insertions in `editor/slashInserts.js`) | the "/" command catalog and its matching (pure, `tests/slashCommands.test.mjs`): headings, to-do, lists, quote, callout, divider, equations, `/page` (a new library page, linked) and `/note` (a sheet of paper), table, code, mermaid, image, date, link, embed, highlight, and the `hidden` text/background color commands from `mdMarks.TEXT_COLORS` that show only when the query matches. The bare "/" list is the catalog in order under the `SLASH_GROUPS` titles (Text, Math, Insert, Link, Style); a typed query is one ranked list, by tier: the command's own name, a name it begins, a word of its label it begins, a keyword it begins, then a VS Code-style fuzzy match of the name or label (anchored on the first letter, jumping to word starts: `/cb` → Code block), like the `\command` completion's ([latex_editing.md](latex_editing.md)). A command that `needs` an ability (`newPage`, `sheet`, `image`, `embed`) is left out where the editor lacks it (`filterSlashCommands`' `can`: a share's editor makes no library page, a comment's field writes text only). `SlashMenuPopup` draws a row as an icon tile (`MENU_ICONS` by the item's `icon` key; the colors keep a tinted "A" `glyph`), the label over a one-line description, and the `/name` to type at the right, the matched letters marked with search's `mark.searchMark` in the name or the label, wherever they matched; a key-hint footer (Tab or Enter inserts). The same popup is the "Paste as" chooser shown after a URL paste (gamma block link → mention/synced block/URL, other URLs → URL/titled link), without names. `useSlashMenu.js` owns the menu's trigger (typed only, never inside math or a code fence), its keys and the run of a command, for a note row and a comment's field; BlockTree owns the "Paste as" chooser |
 | `editor/RefPicker.jsx`, `editor/refLists.js` | the `[[` link picker: a caret-anchored popup (the "/" menu's placement) with pages matched by title, then by their folder and label chips and a sub-page's path (`rankRefPages`, the library matcher) above note blocks from `/api/block-search`, each block one plain line under its page path (`refBlockText` / `refBlockPath`, search's `plainSnippet`); when that search stopped at the server's time budget (`partial`) the key-hint footer leads with a "stopped early" line; the typed text is marked with search's `MarkedText` and a page row says `pageKindLabel()` ("Page" / "PDF"), as Search, Quick Open and the library do. `pageByTitle` is the hand-typed rule: `[[title]]` closed by hand becomes `[[id]]` when exactly one page has that title, and `[[title|words]]` becomes `[[id|words]]` (the whole tried as a title first, since a title may hold a pipe), else it renders as a dashed `.unlinkedRef` chip, which shows the words when it has them; `refQueryAt`, `refInsertEdit` and `typedTitleLink` are the typed `[[query` (a pipe ends it: what follows is the link's words), a picked row's edit and the hand-typed rule's edit. `editor/useRefPicker.js` owns the trigger, the keys and the insertion, for a note row and a comment's field; its `useRefRows` (the rows a query names, the block search) and RefPicker's `RefRows` (their markup) are the link card's Link field's too |

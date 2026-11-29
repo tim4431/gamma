@@ -15,7 +15,7 @@ import { citesSeveralSources, isSourceLink, parseGammaLink } from "../model/gamm
 import { remarkPaperLinks } from "../lib/remarkPaperLinks.js";
 import { diagramFence, normalizeChatMarkdown, remarkDiagrams, remarkLoneDisplayMath } from "../lib/diagramMarkdown.js";
 import { DiagramFigure, diagramCodeProps } from "./DiagramFigure";
-import { highlightCode } from "../../editor/codeHighlight.js";
+import { highlightCode, useCodeHighlightReady } from "../../editor/codeHighlight.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { IconSwap, MorphText } from "./MotionWidgets";
 
@@ -395,7 +395,8 @@ function HighlightedCode({ children }) {
   const codeProps = React.Children.toArray(children).find((c) => c?.props)?.props || {};
   const lang = /language-([\w+#-]+)/.exec(codeProps.className || "")?.[1] || "";
   const raw = textOf(codeProps.children).replace(/\n$/, "");
-  const html = useMemo(() => highlightCode(raw, lang), [raw, lang]);
+  const ready = useCodeHighlightReady(); // colours once the highlighter is in
+  const html = useMemo(() => highlightCode(raw, lang), [raw, lang, ready]);
   return <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 function ChatPre({ children, copy = false }) {

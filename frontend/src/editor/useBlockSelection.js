@@ -33,6 +33,7 @@ import {
 import { renderedPointAt } from "./clickToSource.js";
 import { scanMathSpans } from "./mdScan.js";
 import { notePointAt, noteTextParts, ownRendered } from "./noteText.js";
+import { BLOCKS_TYPE } from "./blockClipboard.js";
 
 // A press here does what it always did: a button, a link, a field, the
 // handle (its click and its drag are the row's), a page of paper in the
@@ -87,9 +88,11 @@ const rowOf = (list, id) => list?.querySelector(`.blockRowWrap[data-block-id="${
 // `tree()` / `view()` the page's blocks and view at event time; `anchorOf()`
 // where a Shift+click range starts without a selection; `closeEditor()`,
 // `edit(id)` (its editor opened, the caret at its end); `act(action,
-// roots)` runs "delete", "cut", "copy", "duplicate", "indent", "outdent",
-// "moveUp", "moveDown", "chat" or "move" on the selection's roots and
-// returns the ids to select next, or nothing to keep the selection.
+// roots, data)` runs "delete", "cut", "copy", "paste", "duplicate",
+// "indent", "outdent", "moveUp", "moveDown", "chat" or "move" on the
+// selection's roots (`data`: the DataTransfer of the browser's own copy,
+// cut or paste event, editor/blockClipboard.js) and returns the ids to
+// select next, or a promise of them, or nothing to keep the selection.
 export function useBlockSelection({ enabled, blocks, editing, list, tree, view, anchorOf, closeEditor, edit, act }) {
   const [selection, setSelection] = useState(NO_SELECTION);
   const selRef = useRef(selection);
@@ -118,8 +121,9 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
       const r = handle.getBoundingClientRect();
       handle.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.bottom }));
     };
-    // An action on the selection, from its keys or the handle's menu.
-    const run = (action) => {
+    // An action on the selection, from its keys, the handle's menu or the
+    // clipboard's events (`data`).
+    const run = (action, data = null) => {
       const o = opts.current, cur = selRef.current;
       if (action === "all") return set(selectAll(o.tree(), o.view()));
       if (action === "up" || action === "down") return step(action === "up" ? -1 : 1, false);
@@ -132,8 +136,7 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
         o.edit(cur.ids.has(cur.head) ? cur.head : ids[0]);
         return;
       }
-      const next = o.act(action, ids);
-      if (next) set(selectIds(next));
+      Promise.resolve(o.act(action, ids, data)).then((next) => { if (next) set(selectIds(next)); });
     };
     api.current = {
       set,
@@ -423,11 +426,40 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
       api.current.run(action);
     }
 
+    // The browser's own copy, cut and paste while notes are selected (Edit ▸
+    // Copy, a context menu's Paste, and Ctrl+V, which is no key of theirs)
+    // act on them with the event's DataTransfer. Their Ctrl+C and Ctrl+X
+    // write through copyFlavours' textarea, an event of its own
+    // (data-gamma-copy). Not while a field has the focus or text is selected
+    // (the browser's), nor a paste of files that are no notes (pictures,
+    // markup/usePictures.js). The before* events, cancelled, let WebKit
+    // offer Copy and Paste with nothing selected.
+    const clipboardTurn = (e) => {
+      if (!selRef.current.ids.size || !opts.current.enabled || e.defaultPrevented || e.target?.closest?.("[data-gamma-copy]")) return false;
+      const active = document.activeElement;
+      if (isTextField(active) || active?.closest?.(OWN_KEYS)) return false;
+      return window.getSelection()?.isCollapsed !== false;
+    };
+    function onClipboard(e) {
+      if (!clipboardTurn(e)) return;
+      const dt = e.clipboardData;
+      if (e.type === "paste" && dt?.files?.length && !dt.types?.includes(BLOCKS_TYPE)) return;
+      e.preventDefault();
+      api.current.run(e.type, dt);
+    }
+    function onBeforeClipboard(e) {
+      if (clipboardTurn(e)) e.preventDefault();
+    }
+    const CLIPBOARD = ["copy", "cut", "paste"];
+    const BEFORE = ["beforecopy", "beforecut", "beforepaste"];
+
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("mousemove", onMove, true);
     document.addEventListener("mouseup", onUp, true);
     document.addEventListener("selectionchange", onSelectionChange);
     window.addEventListener("keydown", onKey, true);
+    for (const type of CLIPBOARD) document.addEventListener(type, onClipboard);
+    for (const type of BEFORE) document.addEventListener(type, onBeforeClipboard);
     return () => {
       if (press) end();
       acrossList?.classList.remove(TEXT_ACROSS);
@@ -436,6 +468,8 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
       document.removeEventListener("mouseup", onUp, true);
       document.removeEventListener("selectionchange", onSelectionChange);
       window.removeEventListener("keydown", onKey, true);
+      for (const type of CLIPBOARD) document.removeEventListener(type, onClipboard);
+      for (const type of BEFORE) document.removeEventListener(type, onBeforeClipboard);
     };
   }, []);
 

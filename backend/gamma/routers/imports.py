@@ -671,22 +671,21 @@ def import_selected_gamma(request: Request, file: UploadFile = File(...), select
 
 class MarkdownBlocksRequest(BaseModel):
     text: str
-    outline: bool = False
 
 
 @router.post("/markdown-blocks")
 def markdown_blocks(payload: MarkdownBlocksRequest, request: Request):
     """Parse markdown text into a ``{content, children}`` block tree — the
-    editor's "paste as blocks" helper, same parser as the .md file import.
-    ``outline``: the text is Gamma's own copy of a block and its sub-blocks,
-    every ``- `` of it a block (editor/sourceCopy.js). Nothing is stored; the
-    client inserts the tree through its normal tree-edit/autosave path. 413
-    past 5 MB or MAX_BLOCKS blocks: the paste stays text."""
+    editor's "paste as blocks" helper for another app's text, same parser as
+    the .md file import (notes copied in Gamma carry their own tree,
+    editor/blockClipboard.js). Nothing is stored; the client inserts the
+    tree through its normal tree-edit/autosave path. 413 past 5 MB or
+    MAX_BLOCKS blocks: the paste stays text."""
     require_user_id(request)
     if len(payload.text.encode("utf-8", errors="ignore")) > MAX_MARKDOWN_BYTES:
         raise HTTPException(status_code=413, detail="text exceeds 5 MB")
     try:
-        return {"blocks": md_to_blocks(payload.text, outline=payload.outline)}
+        return {"blocks": md_to_blocks(payload.text)}
     except TooManyBlocks as exc:
         raise HTTPException(status_code=413, detail=f"text has {exc}")
 

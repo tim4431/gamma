@@ -56,6 +56,7 @@ does not show comes in chunks of its own, through `lazySurface` and
 | A vault page's Edit the file (`vault/FileSourceDialog.jsx`) and an opened PDF's Add to library… (`vault/FolderPickerDialog.jsx`) | while open | nothing |
 | The code view (`documents/viewers/TextViewer.jsx`, with `@codemirror/search` and `@codemirror/language-data`; each grammar a chunk of its own, fetched when a file of it opens; its marks, popup, Find row and margin layers, `textMarks.js`, `TextTip.jsx`, `FindPanel.jsx` and `TextOverlay.jsx`, come with it, and it imports nothing of pdf.js: the popup's frame is `shared/ui/TipFrame.jsx`, the marks' tools `pdf/MarkTools.jsx` and `pdf/selectionTip.js`, none of which loads it) and the picture, the player and the file pane (`documents/viewers/FileViews.jsx`) | with a page whose document is of their format (`documents/DocumentPane.jsx`); App fetches the chunk as the page starts to open (`preloadViewer`) | the pane's empty shell (`.docViewSkeleton`) |
 | pdf.js and its worker | `loadPdfEngine()` in `pdf/PdfViewer.jsx`, awaited just before `getDocument` | the viewer's skeleton and status pill |
+| The code highlighter (`highlight.js/lib/common`, its ~37 languages; 165 KB, 40 KB in Brotli) | through the one literal `import()` in `editor/codeHighlight.js` (`loadCodeHighlight`), asked for by the first fence that names a language; App preloads it with a deep-linked page's tree and once the library is idle | the code as plain text (the unknown language's fallback), coloured in place once it lands: the notes' and chat's code re-render through `useCodeHighlightReady`, the editor's code card refills its own code |
 | The citation engine (`citations/cslCore.js` with citeproc and `cslAssets.js`; DOMPurify it shares with `shared/lib/svgSanitize.js`), and each bundled style and CSL locale as a raw chunk of its own (`import.meta.glob` with `?raw`), fetched the first time a render needs it | through the one literal `import("./cslCore.js")` in `citations/render.js`, which nothing else may bypass; `preloadCitations()` fetches it on pointer-enter or focus of what renders (the page and selection menus' citation rows, the highlight menu's Copy with citation), as the share popover or the metadata popover's Reference line opens, and as the Export dialog's Bibliography card is picked; `preloadStyle(id)` a style's XML as its row is hovered ([citations.md](citations.md#the-engine-behind-a-lazy-boundary)) | the surface's "Formatting…" or nothing; a copy waits inside its click (`copyPayload`) |
 | The window's text recognition (`pdf/ocrTab.js` with tesseract.js and `pdf/ocrLoop.js`; 73 KB, 17 KB in Brotli), its worker script (111 KB, 28 KB) and its one core (`tesseract-core-simd-lstm.wasm.js`, 3.9 MB, 1.1 MB), the last two hashed assets fetched by the engine itself | when a scan's pages are first read in the window: `pdf/ocrRuns.js`, which is small and in the `App` chunk, imports it, through a loader its tests replace ([pdf_loading.md](pdf_loading.md#recognized-words)) | nothing: the Document menu's row and the task's row show the run |
 
@@ -102,9 +103,11 @@ screen downloads only what it paints.
 - What every page paints at first render stays in the `App` chunk: the
   block editor (BlockTree and CodeMirror; an empty page opens with its seed
   block in the editor), note rendering (react-markdown, rehype-raw and its
-  parse5, KaTeX, highlight.js), the PDF viewer component, the ink and markup
-  layers. What only some pages show once something is pressed is not: the
-  markup strip, the highlight review card, an SVG diagram's sanitizer.
+  parse5, KaTeX), the PDF viewer component, the ink and markup layers.
+  What only some pages show once something is pressed is not: the markup
+  strip, the highlight review card, an SVG diagram's sanitizer. Code
+  colouring is not either: a fence shows its code as plain text until the
+  highlighter is in, which needs no layout change.
 - The `App` chunk itself is imported once the locale catalog is in
   (`main.jsx`), a round trip after the entry; the build puts a `modulepreload`
   for it and its stylesheet in the page's head (`preloadApp` in
