@@ -1845,7 +1845,7 @@ the export puts on as always. With the translation hidden (the slashed 文A)
 the original goes out. There is no switch for it. The dialog's summary says
 that the translation replaces the original text, in which language and on
 how many pages, and that showing the original with the translate button
-first exports the original (`transfers/transferFormats.js` `exportSummary`,
+first exports the original (`transfers/transferDialog.js` `exportSummary`,
 one sentence after the plain or annotated base). The
 session's first translation to finish says so on the pill, with **Export…**.
 
@@ -2161,7 +2161,7 @@ viewer's own code and no viewer:
   the folder's annotated PDF: its summary says the translation replaces the
   original text of the papers this browser left showing it, "which are being
   counted", with its Export busy, then how many papers
-  (`transferFormats.exportSummary`). Export takes that read; closing the
+  (`transferDialog.exportSummary`). Export takes that read; closing the
   dialog, or another format, stops it.
 - **The request** carries `translations: [{page_id, doc_id, lang, pages}]`,
   each as `translation` is, in place of `translation` (400 with a page, 400

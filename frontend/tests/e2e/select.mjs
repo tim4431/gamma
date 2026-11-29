@@ -230,6 +230,9 @@ export const RULES = [
   ["frontend/src/chat/agents.js", [...CHAT, "local-agents", "remote-chat", "remote-asks", "review"]],
   ["frontend/src/chat/useLocalAgents.js", [...CHAT, "local-agents", "settings"]],
   ["frontend/src/chat/AgentPicker.jsx", [...CHAT, "local-agents", "remote-chat", "remote-asks"]],
+  // an agent's icon: the picker's and History's, and the avatar of what an agent wrote (a comment, an
+  // Inbox item, a highlight's row)
+  ["frontend/src/chat/agentIcons.js", [...CHAT, "comments", "inbox", "local-agents", "remote-chat", "remote-asks"]],
   ["frontend/src/chat/ModelChip.jsx", [...CHAT, "local-agents", "settings"]],
   ["frontend/src/shared/ui/StopSlider.jsx", ["chat-navigation", "local-agents", "settings"]],
   ["frontend/src/shared/ui/stopSlider.css", ["chat-navigation", "local-agents", "settings"]],
@@ -266,6 +269,9 @@ export const RULES = [
   ["frontend/src/settings/SettingsTextRecognition.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
   // the Server pane, whose Files & scans section draws the text recognition rows
   ["frontend/src/settings/SettingsServer.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  // the editor dialogs and their forms, which the import, export and folder dialogs, Recently deleted,
+  // the share popover and the chat's budget slider use beside Settings
+  ["frontend/src/settings/DialogKit.jsx", ["settings", "transfers", "explorer", "work-folders", "trash", "notes-pdf-share", "chat-navigation"]],
   ["frontend/src/settings/**", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link"]],
   // the sync pill and its popover, the conflict cards: a clone's, a publication's, a Zotero link's
   ["frontend/src/collaboration/MirrorPopover.jsx", ["mirror", "publish", "zotero-link"]],
@@ -322,6 +328,9 @@ export const RULES = [
   // the citation engine and its copies: the share popover's Citation section (notes-pdf-share), the
   // Export dialog's Bibliography (transfers); citations drives each of them, the library's and a
   // quote's copies and Settings → Citations
+  // the page header's Paper metadata popover: its fields and Verify (notes-pdf-share), its text status
+  // (scan-layer), a work folder's file once in the library, its motion
+  ["frontend/src/citations/MetadataPopover.jsx", ["notes-pdf-share", "scan-layer", "transfers", "work-folders", "motion", "citations"]],
   ["frontend/src/citations/**", ["notes-pdf-share", "transfers", "settings", "citations"]],
   // the Zotero account and links' calls (Workspaces › Zotero, the link dialog)
   ["frontend/src/transfers/zoteroApi.js", ["settings", "mirror", "zotero-link"]],

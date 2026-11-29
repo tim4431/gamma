@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORIES, bibliographyPreviewUrl, bibliographyUrl, exportFormatOf, exportJobBody, exportSummary, formattedFile,
-  hasReviewStep, importSource, notionFiles, offersSubPages, resolveExport, resolveImport } from "../src/transfers/transferFormats.js";
+import { bibliographyPreviewUrl, bibliographyUrl, exportFormatOf, exportJobBody, importSource } from "../src/transfers/transferFormats.js";
+import { CATEGORIES, exportSummary, formattedFile, hasReviewStep, notionFiles, offersSubPages, resolveExport, resolveImport }
+  from "../src/transfers/transferDialog.js";
 
 const allOff = Object.freeze({ highlights: false, notes: false, bundle: false });
 // The annotated PDF's own options, as every other format's payload has them,

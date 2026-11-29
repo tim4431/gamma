@@ -1,16 +1,18 @@
-// The settings building blocks only the panes use, beside SettingsKit.jsx:
-// PaneHead, NavAccountCard on the rail (with QuotaMeter), PercentMeter,
-// Stat/StatText, GlyphChoices, ToggleGroup, Stepper, UnitInput, NameInput,
-// TestResult, Caption, WorkspaceFolder and useDraftOf. SettingsKit.jsx is
-// in the startup chunk (the app's other dialogs use it); these ship with
-// the lazy Settings chunk, so a widget no other surface needs goes here.
+// The settings building blocks only the panes use, beside SettingsKit.jsx
+// (the rows, in the startup chunk) and DialogKit.jsx (the editor dialogs
+// and forms the app's other surfaces open too): PaneHead, NavAccountCard on
+// the rail (with QuotaMeter), PercentMeter, Stat/StatText, GlyphChoices,
+// ToggleGroup, Stepper, UnitInput, NameInput, TestResult, Caption,
+// WorkspaceFolder and useDraftOf. These ship with the lazy Settings chunk,
+// so a widget no other surface needs goes here.
 import React from "react";
 import { fmtBytes } from "../shared/lib/utils";
 import { CheckIcon, ChevronRightIcon, XIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
 import { INDEX_MIN, PaneIndex, usePaneSections } from "./PaneIndex.jsx";
-import { Section, Segmented, PictureChoices, Empty, StorageRing } from "./SettingsKit";
+import { Section, Segmented, Empty, StorageRing } from "./SettingsKit";
+import { PictureChoices } from "./DialogKit";
 
 // A form's draft over a value read from the server (`saved`, null until it
 // is in): it starts from `initial(saved)`, `empty` before, and follows the

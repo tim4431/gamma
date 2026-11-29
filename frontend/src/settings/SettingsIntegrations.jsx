@@ -15,7 +15,8 @@
 import React from "react";
 import { guideEvents } from "../guide/events.js";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
-import { CopyField, DialogButtons, Empty, Field, FormNotice, Row, Section, Segmented, Step, SubDialog, Toggle } from "./SettingsKit";
+import { Empty, FormNotice, Row, Section, Segmented, Toggle } from "./SettingsKit";
+import { CopyField, DialogButtons, Field, Step, SubDialog } from "./DialogKit";
 import { GlyphChoices, PaneHead } from "./SettingsPaneKit";
 import { Chevron, Collapse, MorphText } from "../shared/ui/MotionWidgets";
 import { GammaNavContext } from "../shared/ui/Widgets";

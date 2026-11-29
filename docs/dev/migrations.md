@@ -187,8 +187,10 @@ Every `/api` path answers the guidance as a 503 JSON (`error:
 data_directory_not_upgradable`, the shells' health rule), and every other
 address the app's own shell (`spa.serve`, the built frontend's files and
 `index.html`, as the app serves them). The app's first read, the server's
-config, gets that 503, and `PageHostGate` shows `auth/StandbyPage.jsx`
-instead of mounting the app: the page follows [ui-design.md](ui-design.md)
+config, gets that 503 (`STANDBY_ERROR` in `app/boot.js`), and
+`PageHostGate` shows `auth/StandbyPage.jsx` instead of mounting the app,
+a chunk of its own fetched behind the splash, which the shell serves as it
+serves the app's other files: the page follows [ui-design.md](ui-design.md)
 "Sign-in and status pages" (`AuthShell`, the app's buttons and boxes, the
 account's theme and language). A server without a frontend build (a
 checkout run by hand, whose page is Vite's) answers the guidance in a plain

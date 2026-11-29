@@ -3,13 +3,14 @@
 // this device draws; the pen's own gestures in a native app.
 import { MenuSelect } from "../shared/ui/Menus";
 import { T, t } from "../shared/i18n/i18n.js";
-import { Section, Row, Toggle, Segmented, IconChoices } from "./SettingsKit";
+import { Section, Row, Toggle, Segmented } from "./SettingsKit";
+import { IconChoices } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
 import { SECTION_PREFS } from "./sectionPrefs.js";
 import { DEFAULT_TOOLS, normalizeTools, sizesFor } from "../ink/ink.js";
 import { parseColor } from "../shared/model/palette.js";
 import { SQUEEZE_HOLDS } from "../ink/pencilActions.js";
-import { inkToolName } from "../markup/MarkupToolbar";
+import { inkToolName } from "../ink/InkLayer";
 import { nativeHost } from "../shared/lib/host.js";
 import { touchScreen } from "../shared/lib/pointer.js";
 import { hostCaps } from "./settingsSearch.js";

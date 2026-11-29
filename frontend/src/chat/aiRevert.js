@@ -15,7 +15,7 @@
 // chat/AgentChanges.jsx, and the dialog that takes back several at once,
 // any of the conversation's, chat/RevertChanges.jsx.
 import { t, tn } from "../shared/i18n/i18n.js";
-import { changePlace, isChange } from "./agentSteps.js";
+import { changePlace, isChange } from "./agentActions.js";
 
 const REVERTIBLE = new Set(["edit", "create", "move", "delete"]);
 // The library changes that record a revert: a deleted folder or label, put

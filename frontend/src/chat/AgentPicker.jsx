@@ -1,7 +1,8 @@
 // Who answers in the chat (docs/dev/ai.md "The picker"): with more than one
 // agent to talk to (chat/agents.js chatAgents), the chat window's header
 // leads its buttons with a pill naming the one picked, its icon before its
-// name ("Codex on TIM-PC"). Its menu lists them, each by its icon and
+// name ("Codex on TIM-PC"). Its menu lists them, each by its icon
+// (chat/agentIcons.js) and
 // where it runs, with a hint on one that cannot answer now ("offline",
 // "not ready": computerChat.js agentHint), and ends with Manage agents…
 // (Settings → AI → Local agents). Picking another agent is the chat's to
@@ -9,20 +10,11 @@
 // How the picked one answers (its model, effort and speed) is the
 // composer's model chip (chat/ModelChip.jsx).
 import { MenuSelect } from "../shared/ui/Menus";
-import { BotIcon, LinkIcon, SettingsIcon, SparklesIcon } from "../shared/ui/Icons";
+import { SettingsIcon } from "../shared/ui/Icons";
 import { T, t } from "../shared/i18n/i18n.js";
-import { GAMMA, agentChoice } from "./agents.js";
+import { agentChoice } from "./agents.js";
+import { agentIcon } from "./agentIcons.js";
 import { agentHint } from "./computer/computerChat.js";
-
-// An agent's icon by its name, in the picker and History's rows: Gamma
-// AI's sparkles, a computer agent's bot.
-export const agentIcon = (name) => (name === GAMMA ? SparklesIcon : BotIcon);
-
-// The same by an agent's kind (agents.js agentKind), for what an agent
-// wrote or made (a comment's avatar, a highlight's row): a connection's is
-// the link Settings → Integrations draws it with.
-const KIND_ICONS = { gamma: SparklesIcon, computer: BotIcon, connection: LinkIcon };
-export const agentKindIcon = (kind) => KIND_ICONS[kind] || BotIcon;
 
 // An agent's row of the menu: its icon, where it runs, and the hint of one
 // that cannot answer now, whose whole sentence is the row's title (and so

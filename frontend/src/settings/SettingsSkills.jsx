@@ -18,7 +18,8 @@
 import React from "react";
 import { API, apiJson, jsonInit, fmtBytes } from "../shared/lib/utils";
 import { pickFiles } from "../shared/lib/pickFiles.js";
-import { DialogButtons, Empty, Field, FormNotice, Row, Section, Segmented, SubDialog } from "./SettingsKit";
+import { Empty, FormNotice, Row, Section, Segmented } from "./SettingsKit";
+import { DialogButtons, Field, SubDialog } from "./DialogKit";
 import { useDraftOf } from "./SettingsPaneKit";
 import { FilterField, ScrollBox } from "./ScrollBox.jsx";
 import { matchesWords, queryWords } from "./listFilter.js";

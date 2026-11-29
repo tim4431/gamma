@@ -2638,7 +2638,7 @@ same `BarMore` the strip ends with; comment on the page, the Document
 menu and Delete have no other way in, so the ⋯ is what keeps a hidden
 one in reach. The Document and metadata popovers keep their anchor where
 the button would be, zero wide (`.popoverAnchor.offBar`), so a row opens
-them in their place; a thread from the comment row hangs from the ⋯.
+them in their place (the metadata popover measures it as it opens); a thread from the comment row hangs from the ⋯.
 While pages are side by side the other pane's stand-ins
 (`workspace/PagePane.jsx`) follow the same placement, ⋯ included
 (`shared.pageHeader`, the layout in effect).
@@ -3004,9 +3004,22 @@ their picker, the search results, where a jump landed) is
 `settingsDialog.css`, which `SettingsDialog.jsx` imports first, so it
 comes with the dialog's lazy chunk ahead of every pane's stylesheet.
 
-[SettingsKit.jsx](../../frontend/src/settings/SettingsKit.jsx) provides `Section`,
-`Row`, `Toggle`, `SubDialog` and the shared controls the app's other
-dialogs use too, in the startup chunk;
+The kit is three modules, by where what they hold is drawn.
+[SettingsKit.jsx](../../frontend/src/settings/SettingsKit.jsx) holds the
+rows and the small controls a row holds (`Section`, `Row`, `Toggle`,
+`Segmented`, `PasswordInput`, `PersonRow`, `Empty`, `FormNotice`,
+`RingMeter`/`StorageRing`, the scope tag), which popovers, pages and the
+first screen draw too (the account popover's storage ring, the sync pill's
+rows, the login page's password box), so it is in the startup chunk and
+takes nothing else.
+[DialogKit.jsx](../../frontend/src/settings/DialogKit.jsx) holds the editor
+dialogs and the forms in them (`SubDialog` › `Step`/`Field`, `CopyField`,
+`DialogButtons`, the unsaved-edits guard `SettingsDraftContext` /
+`useSettingsDraft`) and the controls that fill a form's width rather than
+a row's control slot (`PictureChoices`, `IconChoices`, `CharSlider`): only
+surfaces that load on first use draw them (Settings, the share popover,
+the chat, the import, export and folder dialogs), so it ships in their
+chunks.
 [SettingsPaneKit.jsx](../../frontend/src/settings/SettingsPaneKit.jsx) holds
 what only the panes use (`PaneHead`, `PaneOverview`, `NavAccountCard`,
 `Stat`/`StatText`, `Stepper`, `UnitInput`, `NameInput`, …), which ships with the dialog's
@@ -3251,7 +3264,8 @@ a time, the chart drawing it.
 
 The bigger widgets are modules of their own, each with its stylesheet,
 so they ship with the lazy Settings chunk and not the startup one
-`SettingsKit.jsx` is in (App imports `Empty` and `StorageRing` from it):
+`SettingsKit.jsx` is in (App imports `Empty` and `StorageRing` from it), as
+`DialogKit.jsx` and `SettingsPaneKit.jsx` do:
 
 - `ScrollBox` ([ScrollBox.jsx](../../frontend/src/settings/ScrollBox.jsx))
   bounds a list that can grow: past `boundAt` (8) lines (`rows`, by
@@ -3357,7 +3371,7 @@ so they ship with the lazy Settings chunk and not the startup one
   which preset the budgets match is the row above them that sets it
   (Chat's Text budgets). The slider says the pages and the characters, and both
   controls are named by `label`. The scale is `charBudget.js`'s (pure,
-  `tests/charBudget.test.mjs`), which the kit's compact `CharSlider` (the
+  `tests/charBudget.test.mjs`), which DialogKit's compact `CharSlider` (the
   chat popover's, `label` naming it too) shares.
 - `WorkspaceList` ([WorkspaceList.jsx](../../frontend/src/settings/WorkspaceList.jsx))
   is Workspaces' one list in a `ScrollBox`: chips by kind with their

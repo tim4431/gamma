@@ -9,7 +9,7 @@ import React from "react";
 import { T, t } from "../shared/i18n/i18n.js";
 import { MenuSelect } from "../shared/ui/Menus";
 import { Chevron } from "../shared/ui/MotionWidgets";
-import { IconChoices } from "./SettingsKit";
+import { IconChoices } from "./DialogKit";
 import { BanIcon, BookIcon, CheckIcon, CloudDownloadIcon, EyeIcon, FilePlusIcon, FileTextIcon, FolderIcon,
   FolderMinusIcon, FoldersIcon, GlobeIcon, HelpCircleIcon, HistoryIcon, ListIcon, LocateIcon, MessageSquareIcon, OutlineIcon,
   PagesIcon, PenIcon, PencilIcon, SearchIcon, ShapesIcon, ShieldIcon, SlashIcon, TrashIcon, UnlockIcon } from "../shared/ui/Icons";

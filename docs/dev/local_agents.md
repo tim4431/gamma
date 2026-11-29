@@ -2154,7 +2154,7 @@ nobody else learns it exists), 403 for a token or the guest
   deleted; opening it takes that agent on again), and each agent's current conversation while another
   agent is shown (Gamma AI's, or the computer's `active`), which picking
   that agent shows. Each row leads with its agent's icon while the chat
-  has several agents (`AgentPicker.agentIcon`). A row opens with its agent
+  has several agents (`agentIcon` in `chat/agentIcons.js`). A row opens with its agent
   picked: Gamma AI's swaps with its current one, a computer agent's is
   opened (`POST /chat/history/{id}/open`), and while that agent's turn is
   to end its rows are greyed and titled "Stop Codex or wait for it to

@@ -7,7 +7,8 @@
 // write-only (gamma/zotero_oauth.py `app`). docs/dev/zotero_sync.md.
 import React from "react";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
-import { CopyField, DialogButtons, Field, FormNotice, PasswordInput, Row, SubDialog } from "./SettingsKit";
+import { FormNotice, PasswordInput, Row } from "./SettingsKit";
+import { CopyField, DialogButtons, Field, SubDialog } from "./DialogKit";
 import { useSettingsRead } from "./settingsReads.js";
 import { BookIcon, ExternalLinkIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";

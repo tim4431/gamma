@@ -9,7 +9,8 @@ import {
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
   steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
-import { isChange, splitActions } from "../src/chat/agentSteps.js";
+import { isChange } from "../src/chat/agentActions.js";
+import { splitActions } from "../src/chat/agentSteps.js";
 import { failureCopy } from "../src/chat/chatErrors.js";
 import { farAgents, stripFacts } from "../src/chat/agents.js";
 

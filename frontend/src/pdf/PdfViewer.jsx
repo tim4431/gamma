@@ -53,16 +53,23 @@ import { useRecentIn } from "../guide/recent.js";
 import { darkPageColor, darkPageLine, lineColor } from "../shared/model/palette.js";
 import { isLineStyle } from "../shared/model/markStyle.js";
 import { TipMarks } from "./MarkTools.jsx";
-import { closestPlace, placedToCheck } from "../shared/model/blockModel.js";
+import { closestPlace, placeToReview, placedToCheck } from "../shared/model/blockModel.js";
 import { stampLabel } from "../chat/agents.js";
-import { HighlightReview, useHighlightReview } from "./HighlightReview.jsx";
+import { useHighlightReview } from "./useHighlightReview.js";
 import { pastLastPage, reviewList, waitingForAccept } from "./highlightReview.js";
 import { TipFrame } from "../shared/ui/TipFrame.jsx";
 import { TipAddHere, TipComment, TipCopy, TipDivider, TipMoveHere, TipTool } from "../shared/ui/SelectionTip.jsx";
 import { t } from "../shared/i18n/i18n.js";
+import { LazyBoundary, lazySurface } from "../shared/ui/lazy";
 import { ZOOM_MIN, clampZoom } from "../shared/model/zoom.js";
 import { SCALE_VAR, installViewerZoom, scaledPx } from "../shared/lib/viewerZoom.js";
 import { installSmoothWheel, installWheelAcross } from "../shared/lib/smoothWheel.js";
+
+// The review card of a highlight after its PDF was replaced
+// (HighlightReview.jsx), in a chunk of its own: fetched once the page
+// shows a highlight to review, so a hover or the Document menu finds it in.
+const HighlightReview = lazySurface(() => import("./HighlightReview.jsx"), (m) => m.HighlightReview);
+
 // The engine: pdf.js (the legacy build, not the default one: it ships the
 // core-js polyfills the modern build assumes — Promise.withResolvers is
 // Safari 17.4+, and pdf.js calls it the moment a loading task is created) and
@@ -1614,6 +1621,8 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   if (reviewRef) reviewRef.current = openReview;
   useEffect(() => () => { if (reviewRef) reviewRef.current = null; }, [reviewRef]);
   useEffect(() => { review.reset(); }, [url, fileId, pageId, review]);
+  const anyToReview = displayedUrl === url && (highlights || []).some((h) => placeToReview(h?.position));
+  useEffect(() => { if (anyToReview) HighlightReview.preload(); }, [anyToReview]);
   // The highlights a card moved or placed on its closest match, waiting
   // for its Accept (waitingForAccept), told to App (onReviewWaiting), whose
   // Document menu counts them with the review queue: none once the walk
@@ -2592,12 +2601,16 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         </TipFrame>
       )}
       </div>
-      <HighlightReview card={reviewCard} steps={reviewSteps} review={review} drawn={reviewDrawn}
-        highlights={displayedUrl === url ? highlights : null} positionOf={reviewPosition} noteOf={reviewNote}
-        viewerRef={viewerRef} darkPage={darkPage} fileId={fileId} pageCount={displayedUrl === url ? numPages : 0}
-        onAccept={onAcceptHighlight} onPlace={onPlaceHighlight}
-        onMove={onMoveHighlight} onDiscard={onDiscardHighlight} discardOf={discardOf}
-        onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
+      {reviewCard ? (
+        <LazyBoundary>
+          <HighlightReview card={reviewCard} steps={reviewSteps} review={review} drawn={reviewDrawn}
+            highlights={displayedUrl === url ? highlights : null} positionOf={reviewPosition} noteOf={reviewNote}
+            viewerRef={viewerRef} darkPage={darkPage} fileId={fileId} pageCount={displayedUrl === url ? numPages : 0}
+            onAccept={onAcceptHighlight} onPlace={onPlaceHighlight}
+            onMove={onMoveHighlight} onDiscard={onDiscardHighlight} discardOf={discardOf}
+            onUndo={onUndoReview} onOpen={openReview} onShow={showClosest} />
+        </LazyBoundary>
+      ) : null}
       {zoom ? (
         <ZoomWindow zoom={zoom} size={{ width: pageWidths[zoom.page - 1] || FALLBACK_W, height: pageHeights[zoom.page - 1] || FALLBACK_H }}
           page={zoomPage?.doc === pdfDoc && zoomPage.n === zoom.page ? zoomPage.page : null}

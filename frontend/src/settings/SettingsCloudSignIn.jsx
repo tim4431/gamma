@@ -24,7 +24,8 @@
 //   without the plan's pages (below).
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
-import { FormNotice, Row, Empty, PasswordInput, SettingsSyncContext, Toggle, useSettingsDraft } from "./SettingsKit";
+import { FormNotice, Row, Empty, PasswordInput, SettingsSyncContext, Toggle } from "./SettingsKit";
+import { useSettingsDraft } from "./DialogKit";
 import { useDraftOf } from "./SettingsPaneKit";
 import { useSettingsRead, useSettingsStore } from "./settingsReads.js";
 import { useSettingsNav } from "./settingsNav.js";

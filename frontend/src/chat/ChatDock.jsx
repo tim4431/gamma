@@ -48,11 +48,13 @@ import { pickFiles } from "../shared/lib/pickFiles.js";
 import { chordLabel, composing } from "../shared/lib/hotkeys.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
-import { BLOCK_TOOLS, changePlace, isChange, withHelper } from "./agentSteps";
+import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
+import { withHelper } from "./agentSteps";
 import { guideEvents } from "../guide/events.js";
 import { gammaLinksIn } from "../shared/model/gammaLinks.js";
 import { linesLabel } from "../shared/model/blockModel.js";
-import { CharSlider, Toggle, approxPages } from "../settings/SettingsKit";
+import { Toggle } from "../settings/SettingsKit";
+import { CharSlider, approxPages } from "../settings/DialogKit";
 import { AgentToolPicker, changePermission, chatKindName, permissionLabel } from "../settings/AssistantTools";
 import { aiServiceTiles } from "../settings/aiServices.js";
 import { PathLinkContext } from "../editor/pathLinkContext.js";
@@ -79,7 +81,8 @@ import {
 import { historyRows, lastTurnState, sessionRows, sessionsAway, sessionsDir, sessionsWords, sourceNote, steerTaken,
 } from "./computer/computerChat.js";
 import ComputerStrip from "./computer/ComputerStrip.jsx";
-import AgentPicker, { agentIcon } from "./AgentPicker.jsx";
+import AgentPicker from "./AgentPicker.jsx";
+import { agentIcon } from "./agentIcons.js";
 import ModelChip from "./ModelChip.jsx";
 import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";

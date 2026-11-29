@@ -71,6 +71,24 @@ import { t, T } from "../shared/i18n/i18n.js";
 // every colour, a custom one included, is named after the nearest of the
 // palette module's reference colours.
 export const inkColorName = (hex) => t(colorName(hex) || T("Custom color"));
+
+// A preset's name in words, the colour and the kind: "Blue pen", "Red
+// ballpoint pen", "Green brush pen", "Black pencil", "Pink highlighter" —
+// what its button, the Hidden tools menu and the strip's pills call it
+// (markup/MarkupToolbar.jsx), and the strip's keys and Settings →
+// Handwriting, which do not load the strip. The line is not named. The
+// stored brush is still `monoline`, a word that never shows.
+export function inkToolName(preset) {
+  const color = inkColorName(preset.color);
+  if (preset.kind === "highlighter") return t("{color} highlighter", { color });
+  const brush = brushValue(preset.brush);
+  if (brush === "monoline") return t("{color} ballpoint pen", { color });
+  if (brush === "brush") return t("{color} brush pen", { color });
+  if (brush === "pencil") return t("{color} pencil", { color });
+  if (brush === "calligraphy") return t("{color} calligraphy pen", { color });
+  return t("{color} pen", { color });
+}
+
 const inkKindName = (kind) => (kind === "highlighter" ? t("Highlighter") : t("Pen"));
 
 // Re-render when any draft or file changes.

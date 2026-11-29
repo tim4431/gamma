@@ -5,7 +5,8 @@
 // "Bibliography").
 import React from "react";
 import { FileIcon, FileTextIcon, PinIcon, QuoteMarkIcon } from "../shared/ui/Icons";
-import { CopyField, FormNotice, Row, Segmented, Step } from "../settings/SettingsKit";
+import { FormNotice, Row, Segmented } from "../settings/SettingsKit";
+import { CopyField, Step } from "../settings/DialogKit";
 import { CitationHtml } from "../citations/CitationHtml";
 import { CitationLanguageRow, styleMenuProps, useAddedStyles } from "../citations/CitationChoices";
 import { CopyBox, useCopied } from "../shared/ui/Widgets";
@@ -17,7 +18,8 @@ import { DEFAULT_STYLE } from "../citations/bundledStyles.js";
 import { styleInUse, styleKindLabel } from "../citations/citeRules.js";
 import { preloadCitations, render, renderPair, styleMeta } from "../citations/render.js";
 import { bibliographyPreview, shareToken, sharedBibliographyUrl } from "./exportApi";
-import { BIBLIOGRAPHY_FORMATS, FORMATTED_FILES, bibliographyFormat, bibliographyMode, formattedFile } from "./transferFormats";
+import { BIBLIOGRAPHY_FORMATS, bibliographyFormat, bibliographyMode } from "./transferFormats";
+import { FORMATTED_FILES, formattedFile } from "./transferDialog.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { guideEvents } from "../guide/events.js";
 

@@ -390,7 +390,11 @@ The fetch also kicks background search indexing for the paper
 document map and library-wide Ctrl+F shouldn't wait for the first search to
 discover it. `/api/metadata/update` saves hand-edited fields from the
 metadata popover (rebuilds BibTeX, source `manual`, invalidates the cached
-citation). The popover's **Date** row stands for the year
+citation). The popover is `frontend/src/citations/MetadataPopover.jsx`, a
+chunk of its own App fetches when the pointer or focus reaches the ⓘ
+button or its row in the page's ⋯: it holds its drafts, the text check
+and the save and Verify requests, and App takes the record it saved or
+verified (`metaSaved`, `metaVerified`) for the open page. The popover's **Date** row stands for the year
 (`itemTypes.metaDate`: the record's date while it agrees with the year,
 else the year as stored), and the save sends it as `date`:
 `meta_fields.parse_date` reads `2020`, `2020-03`, `2020-03-05` or

@@ -1,10 +1,12 @@
 import React from "react";
 import { FileIcon, HighlightIcon, IndentIcon, LayoutIcon, MessageSquareIcon, PaperclipIcon, PenIcon } from "../shared/ui/Icons";
-import { FormNotice, PictureChoices, Row, Segmented, Step, SubDialog, Toggle } from "../settings/SettingsKit";
+import { FormNotice, Row, Segmented, Toggle } from "../settings/SettingsKit";
+import { PictureChoices, Step, SubDialog } from "../settings/DialogKit";
 import { ExportPreview, FormatIllustration } from "../shared/illustrations";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { fmtBytes } from "../shared/lib/format.js";
-import { CATEGORIES, exportFormatOf, hasReviewStep, notionFiles, offersSubPages, resolveExport, resolveImport, exportSummary } from "./transferFormats";
+import { CATEGORIES, exportSummary, hasReviewStep, notionFiles, offersSubPages, resolveExport, resolveImport } from "./transferDialog.js";
+import { exportFormatOf } from "./transferFormats";
 import { BibliographyReview, useBibliographyStep } from "./BibliographyReview";
 import { canPickFolder, folderDrop } from "./folderZip.js";
 import { collectEntryFiles } from "../shared/lib/dropEntries.js";

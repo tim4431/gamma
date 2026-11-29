@@ -16,7 +16,7 @@ import { CommandMenuItem } from "../app/CommandMenuItem.jsx";
 import {
   DEFAULT_NIB, DEFAULT_TOOLS, MAX_TOOLS, NIB_MAX, NIB_MIN, NIB_STEP, defaultOpacity, presetSmoothing, sizesFor, toolId, visibleTools,
 } from "../ink/ink";
-import { ColorChoices, ERASER_SIZES, InkTooltips, inkColorName } from "../ink/InkLayer";
+import { ColorChoices, ERASER_SIZES, InkTooltips, inkColorName, inkToolName } from "../ink/InkLayer";
 import { InkLineChoices, InkStyleMenu, InkStylePicker, NibPreview, brushValue } from "../ink/InkStylePicker.jsx";
 import { nativeHost } from "../shared/lib/host.js";
 import { useDragOrder } from "../shared/ui/useDragOrder.js";
@@ -93,21 +93,6 @@ const ERASES = [
 // note's) focused.
 const keepFocus = (e) => e.preventDefault();
 
-// A preset's name in words, the colour and the kind: "Blue pen", "Red
-// ballpoint pen", "Green brush pen", "Black pencil", "Pink highlighter" —
-// what its button, the Hidden tools menu and the strip's pills call it (the
-// line is not named). The stored brush is still `monoline`, a word that
-// never shows.
-export function inkToolName(preset) {
-  const color = inkColorName(preset.color);
-  if (preset.kind === "highlighter") return t("{color} highlighter", { color });
-  const brush = brushValue(preset.brush);
-  if (brush === "monoline") return t("{color} ballpoint pen", { color });
-  if (brush === "brush") return t("{color} brush pen", { color });
-  if (brush === "pencil") return t("{color} pencil", { color });
-  if (brush === "calligraphy") return t("{color} calligraphy pen", { color });
-  return t("{color} pen", { color });
-}
 // A calligraphy pen's Style row adds its Nib angle (NIB_MIN … NIB_MAX in
 // NIB_STEP steps: − and + around a readout, for a mouse and a finger alike,
 // then the nib drawn at the angle) and, under a host whose Pencil reports

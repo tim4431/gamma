@@ -11,7 +11,8 @@
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { MenuSelect } from "../shared/ui/Menus";
-import { SubDialog, Field, DialogButtons, FormNotice } from "./SettingsKit";
+import { FormNotice } from "./SettingsKit";
+import { SubDialog, Field, DialogButtons } from "./DialogKit";
 import { AccountPicker } from "./AccountPicker";
 import { UnitInput } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";

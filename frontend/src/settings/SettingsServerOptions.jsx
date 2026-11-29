@@ -6,7 +6,8 @@
 // and OpenAlex key). Files & scans: the largest file a work folder keeps,
 // where this server keeps work folders. docs/dev/settings.md.
 import React from "react";
-import { DialogButtons, Field, FormNotice, PasswordInput, Row, Section, SubDialog, Toggle } from "./SettingsKit";
+import { FormNotice, PasswordInput, Row, Section, Toggle } from "./SettingsKit";
+import { DialogButtons, Field, SubDialog } from "./DialogKit";
 import { UnitInput } from "./SettingsPaneKit";
 import { useServerOptions } from "./serverOptions.js";
 import { useZoteroApp } from "./SettingsZoteroApp";
