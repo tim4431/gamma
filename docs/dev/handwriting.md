@@ -3824,10 +3824,10 @@ reach.
     encoded with. It carries the smoothing it draws with
     (`presetSmoothing`) and straightening onto the armed tool for the
     layer, never onto a stroke.
-  - `inkToolName(preset)` (`markup/MarkupToolbar.jsx`) reads "{color} pen",
-    "{color} ballpoint pen", "{color} brush pen", "{color} pencil",
-    "{color} calligraphy pen" and "{color} highlighter" (the line is not
-    named).
+  - `inkToolName(preset)` (`ink/InkLayer.jsx`, beside `inkColorName`)
+    reads "{color} pen", "{color} ballpoint pen", "{color} brush pen",
+    "{color} pencil", "{color} calligraphy pen" and "{color} highlighter"
+    (the line is not named).
   - `visibleTools(list)` is the list without the hidden ones, what the
     strip, the key table and the stylus's `backTool` read.
   - `inkBack()` is the previous distinct tool, the hand among them, else
@@ -4562,7 +4562,11 @@ reach.
   context carries for the handwriting commands (under `app/App.jsx`
   below).
 - `markup/` ([text_boxes.md](text_boxes.md) "Client"):
-  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip. Its first row
+  - `MarkupToolbar.jsx` `MarkupToolbar` is the strip, a lazy surface of
+    App's (`lazySurface`, [frontend-refactor.md](frontend-refactor.md#lazy-boundaries)):
+    its chunk is fetched when the pointer or focus reaches the pen button,
+    its row in the viewer's ⋯ menu or a sheet's pen, and once the library
+    is idle, so a Pencil gesture, a key or a tour finds it in. Its first row
     (`.pdfInkRow`) is five groups split by `.pdfInkSep`: the presets; the
     eraser, the lasso, the Text tool and the Picture button; the hand;
     **More** and close; and the history buttons last, whose labels follow
@@ -4607,9 +4611,10 @@ reach.
       past the ninth place), and *Hide* says "Blue pen hidden." with
       *Show*. `[` / `]` say "Blue pen · 2.8 pt." (`useStripKeys`).
     - The name is the preset's colour and kind in words, as the button's
-      label spells them (`inkToolName(preset)`, which `MarkupToolbar.jsx`
-      exports beside `moveTool(tools, id, to)`, the reorder a drop and Move
-      left / right share).
+      label spells them (`inkToolName(preset)`, `ink/InkLayer.jsx`'s, so
+      the strip's keys and Settings read it without the strip's chunk);
+      `MarkupToolbar.jsx` exports `moveTool(tools, id, to)`, the reorder a
+      drop and Move left / right share.
     - The options rows (`.pdfInkSub`):
       - A preset's holds the three captioned sub-rows (`.inkOptRow` with an
         `.inkOptCaption`).

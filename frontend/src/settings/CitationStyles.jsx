@@ -11,7 +11,8 @@ import { pickFiles } from "../shared/lib/pickFiles.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { CheckIcon, SearchIcon, UploadIcon } from "../shared/ui/Icons";
-import { DialogButtons, Empty, FormNotice, Row, SubDialog } from "./SettingsKit";
+import { Empty, FormNotice, Row } from "./SettingsKit";
+import { DialogButtons, SubDialog } from "./DialogKit";
 import { t } from "../shared/i18n/i18n.js";
 import "./citations.css";
 

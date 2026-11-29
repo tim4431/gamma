@@ -7,8 +7,7 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import { MergeChip } from "../collaboration/MergeResolver";
 import { ZoteroReadonlyBadge, warnOnce, zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse, remarkMathParse } from "../shared/lib/markdown.js";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import { rehypeNoteSanitize } from "./noteSanitize.js";
@@ -538,7 +537,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
       // remark-breaks: a single Enter inside a note renders as a real line
       // break (the editor lets you type them), not markdown's soft-break space.
       // remarkCallouts must run before it (it eats the marker line's "\n").
-      remarkPlugins={[remarkGfm, remarkMath, remarkCallouts, remarkBreaks, remarkDiagrams]}
+      remarkPlugins={[remarkGfmParse, remarkMathParse, remarkCallouts, remarkBreaks, remarkDiagrams]}
       rehypePlugins={diff ? DIFF_REHYPE : NOTE_REHYPE}
       // Upload URLs get the workspace / share token here (assetUrl): the
       // browser fetches <img> src and link hrefs without the API header.

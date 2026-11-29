@@ -436,7 +436,10 @@ translation, or a folder's that carried its papers', names its job as
 keeps it with the job,
 [translation.md](translation.md#exporting-the-translation)).
 
-`TasksTray.jsx` holds the button, the panel and its rows:
+`TasksTray.jsx` holds the button and its badge, and `TasksPanel.jsx` the
+panel and its rows, a chunk of its own that App fetches when the pointer or
+focus reaches the button or its row in the account menu
+([frontend-refactor.md](frontend-refactor.md#lazy-boundaries)):
 
 - The button shows a spinner while anything runs, a red dot for a failure
   worth a look, and an accent dot for a file waiting to be downloaded.

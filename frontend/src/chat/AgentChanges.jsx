@@ -32,7 +32,8 @@ import { ActivityIcon, BookIcon, BotIcon, CheckIcon, CloudDownloadIcon, ExportIc
   PencilIcon, PlusIcon, QuoteMarkIcon, RedoIcon, ScissorsIcon, SearchIcon, SlashIcon, TerminalIcon, TrashIcon, UndoIcon,
   XIcon } from "../shared/ui/Icons";
 import { PathLink } from "../editor/PathLink.jsx";
-import { changeCount, changePlace, isChange, noteChangeText } from "./agentSteps";
+import { changeCount, changePlace, isChange } from "./agentActions.js";
+import { noteChangeText } from "./agentSteps";
 import { canRedo, canRevert, refusalCopy, revertKind, revertRefusal } from "./aiRevert.js";
 import { WordDiff } from "./ApprovalShell";
 import { CHANGE_STATES, changeLanding, isUndone, noteReview, useChangeState } from "./noteReview.js";

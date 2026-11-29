@@ -20,7 +20,8 @@ import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import { AlertCircleIcon, CloudIcon, CopyIcon, DatabaseIcon, DownloadIcon, GlobeIcon, HardDriveIcon, HistoryIcon,
   ImportIcon, PlusIcon, Trash2Icon, UserIcon, UsersIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
-import { DialogButtons, Empty, FormNotice, Segmented, SubDialog } from "./SettingsKit";
+import { Empty, FormNotice, Segmented } from "./SettingsKit";
+import { DialogButtons, SubDialog } from "./DialogKit";
 import { SearchSelect } from "./SearchSelect.jsx";
 import { Timeline, TimelineDetail, TimelineDot, TimelineLine, TimelinePanel } from "./Timeline.jsx";
 import { byMonth, dayColumn, lineTime } from "./timelineGroups.js";

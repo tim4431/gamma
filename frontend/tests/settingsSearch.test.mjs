@@ -34,7 +34,7 @@ const PANE_FILES = {
   account: ["SettingsAccount.jsx", "SettingsMirrors.jsx", "SettingsCloudSignIn.jsx"],
   workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx"],
   backups: ["SettingsBackups.jsx", "BackupTasks.jsx", "BackupDestinations.jsx", "BackupCloud.jsx", "BackupBucket.jsx",
-    "SnapshotBrowser.jsx", "backupStores.js"],
+    "SnapshotBrowser.jsx", "backupStores.js", "storeNames.js"],
   maintenance: ["SettingsMaintenance.jsx"],
   users: ["SettingsUsers.jsx", "SettingsCloudSignIn.jsx", "SettingsGuests.jsx", "SettingsReports.jsx"],
   server: ["SettingsServer.jsx", "SettingsPublicUrl.jsx", "SettingsZoteroApp.jsx", "SettingsServerOptions.jsx",
@@ -46,7 +46,7 @@ const PANE_FILES = {
 // call, or the T() of a registry the row translates (the Top bar's, the
 // Page header's and the Viewer tools' items, a tile each, data-setting its label; the tool permissions and chat kinds, chat/toolCatalog.js;
 // Chat's prompts, SettingsChat.jsx PROMPTS; the pen section's words, SettingsHandwriting.jsx PEN_WORDS;
-// the backup destinations' rows, named in backupStores.js STORE).
+// the backup destinations' rows, named in storeNames.js STORE_NAMES).
 const FROM_TABLES = new Set(["Folder chat", "PDF chat", "Notes chat", "Single paper", "Metadata extraction", "Multi-paper total",
   "Chat system prompt", "With tools", "Slide citation", ...PERMISSION_TEXT.map((p) => p.label),
   "Google Drive", "OneDrive", "Bucket", "SearXNG for every account", "OpenAlex key for every account",

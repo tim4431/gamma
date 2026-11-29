@@ -56,6 +56,9 @@ In the web app:
   outline, the tip's move button.
 - `pdf/HighlightReview.jsx`, `pdf/highlightReview.js`: the review card, its
   queue, steps and note, the next one after a decision, Discard's step.
+  The card is a chunk of its own (a `lazySurface` of PdfViewer's), fetched
+  once the page shows a highlight to review; which card is open and the
+  steps taken are `pdf/useHighlightReview.js`, which every PDF holds.
 - `shared/lib/wordDiff.js`: the card's word comparison.
 - `shared/model/blockModel.js`: `placedToCheck`, `placeToReview`,
   `roughMatchPercent`, `acceptedPosition`, `closestPlace`,
@@ -927,7 +930,7 @@ A lost or pending highlight has no title, not even its comment's (a link
 region keeps its own), since its review card says what happened. The flags
 are the viewer's alone: exports and the AI read the position as any other.
 
-**The review card** (`HighlightReview.jsx`, `useHighlightReview`). Hovering
+**The review card** (`HighlightReview.jsx`, `useHighlightReview.js`). Hovering
 a dashed or hollow highlight opens a card anchored to it after 150 ms. The
 card waits 200 ms as the pointer leaves, so the pointer can cross into it.
 Leaving both closes it, as `NoteBadge`'s tip does. Only those highlights'

@@ -27,7 +27,8 @@
 import React from "react";
 import { API, apiJson, fmtBytes, jsonInit } from "../shared/lib/utils";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
-import { Section, Row, SubDialog, Field, DialogButtons, Empty, FormNotice, PersonRow, Segmented } from "./SettingsKit";
+import { Section, Row, Empty, FormNotice, PersonRow, Segmented } from "./SettingsKit";
+import { SubDialog, Field, DialogButtons } from "./DialogKit";
 import { AccountPicker } from "./AccountPicker";
 import { PaneHead, QuotaMeter, UnitInput, WorkspaceFolder } from "./SettingsPaneKit";
 import { duplicateName, zoteroPdfsNote } from "../transfers/workspaceCopy.js";

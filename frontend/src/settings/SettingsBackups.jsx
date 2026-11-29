@@ -34,7 +34,8 @@ import { NO_FILTER, TONE_WORDS, WORKSPACE_JOBS, browsable, firstSpace, fmtFull, 
 import { backupsOf, useSettingsRead, useSettingsReads } from "./settingsReads.js";
 import { useSettingsNav } from "./settingsNav.js";
 import { ActionMenu } from "../shared/ui/Menus";
-import { Section, Empty, FormNotice, CopyField, Row } from "./SettingsKit";
+import { Section, Empty, FormNotice, Row } from "./SettingsKit";
+import { CopyField } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
 import { ChevronRightIcon, CloudIcon, DatabaseIcon, DownloadIcon, HardDriveIcon, HistoryIcon, PlusIcon, Trash2Icon } from "../shared/ui/Icons";
 import { TaskBlock } from "../tasks/TasksTray";

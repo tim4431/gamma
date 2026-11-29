@@ -3073,7 +3073,7 @@ button.pdfOutlineChevron:hover { background: rgba(128, 128, 128, 0.28); color: v
 .mergeChipWrap { position: absolute; right: 4px; top: 2px; z-index: 4; }
 .mergeChip { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--warn); background: var(--bg-elevated); color: var(--warn); cursor: pointer; padding: 0; }
 .mergeChip:hover, .mergeChip.on { background: var(--warn); color: #fff; }
-.mergePopover { position: absolute; right: 0; top: 22px; width: 480px; max-width: calc(100vw - 24px); z-index: var(--z-float); cursor: default; text-align: left; font-weight: normal; }
+.mergePopover { position: fixed; width: 480px; max-width: calc(100vw - 24px); z-index: var(--z-float); cursor: default; text-align: left; font-weight: normal; } /* placed by MergePopover */
 .mergeCard { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mergeHead { display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 4px; }
 .mergeKindIcon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-md); background: var(--warn-bg); color: var(--warn); flex-shrink: 0; }

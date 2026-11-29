@@ -3,8 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { textOf } from "../lib/textOf";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } from "./Icons";
@@ -562,7 +561,7 @@ const ChatMarkdown = React.memo(function ChatMarkdown({ text, copyBlocks = false
     <div onCopy={handleMarkdownCopy}>
       <CiteMultiContext.Provider value={multiSource}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams]}
+          remarkPlugins={[remarkGfmParse, remarkMathParse, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams]}
           rehypePlugins={[rehypeKatex]}
           urlTransform={(url) => assetUrl(defaultUrlTransform(url))}
           components={copyBlocks ? CHAT_MARKDOWN_COPY_COMPONENTS : CHAT_MARKDOWN_COMPONENTS}

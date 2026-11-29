@@ -243,7 +243,7 @@ Annotations in this PDF imports at once, and it and Zotero (for the
 annotations inside its exported PDFs) send the strip preference above.
 Markdown, Notability & GoodNotes, Notion, Obsidian, Logseq and Gamma open the
 file picker directly, with their preparation notes under the selected card.
-`resolveImport` in `transfers/transferFormats.js` decides both.
+`resolveImport` in `transfers/transferDialog.js` decides both.
 On a read-only page (a viewer's, a page set to Reading) the dialog offers
 no import of the open PDF's annotations (`hasPdf` false), so its source
 starts at Zotero, and `runImport` refuses one asked for before the lock
@@ -640,7 +640,7 @@ download SVG separately; backend PDF exports retain code-block output. See
 `POST /api/import/markdown-zip` (Import dialog → "Markdown notes" or "Notion
 pages", pick a `.zip`; `gamma/markdown_zip_import.py`) turns a zip of `.md`
 files into one page per file. For a `.zip` the two cards differ only in their
-text (`IMPORT_SOURCES` in `transfers/transferFormats.js`) and the review's
+text (`IMPORT_TEXT` in `transfers/transferDialog.js`) and the review's
 title (`FORMATS` in `transfers/importApi.js`), and only Markdown's picker takes
 a `.md` as well: the server reads the zip's dialect, so a Notion export under
 Markdown notes reads the same. A review opened again from its job, which keeps
@@ -2652,9 +2652,13 @@ hold on the job, which goes on in Background tasks as if the window had
 closed, and `ExportDialog` reopens the setup at the step the crumb named. Both dialogs are a `SubDialog` (focus trap, Escape, backdrop)
 with its close-button header; the footer holds only Next or the final action.
 Zotero's post-export steps expand under "Open this export in Zotero".
-`transfers/transferFormats.js` owns the format table (label, category, hint,
-editable and fixed options, `EXPORT_SWITCH_TEXT`, the row order `CATEGORIES`)
-and `resolveExport`. The resolver turns the saved options into the controls,
+`transfers/transferFormats.js` owns the format table (id, server mode,
+label, category, editable and fixed options), which the export jobs and
+the file pickers read at startup. The dialogs' own part is
+`transfers/transferDialog.js`, which only they load: each card's hint
+(`EXPORT_HINTS`, an import's `IMPORT_TEXT` with its instructions),
+`EXPORT_SWITCH_TEXT`, the row order `CATEGORIES`, the summaries and
+`resolveExport`. The resolver turns the saved options into the controls,
 decides whether a review step is needed, and builds the one payload the
 preview and the download share. Zotero highlights
 live inside bundled PDFs, so turning bundling off disables Highlights without

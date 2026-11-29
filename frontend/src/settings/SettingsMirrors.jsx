@@ -34,7 +34,8 @@
 import React from "react";
 import { guideEvents } from "../guide/events.js";
 import { API, apiJson, jsonInit, fmtBytes } from "../shared/lib/utils";
-import { Section, Row, SubDialog, Field, DialogButtons, IconChoices, PasswordInput, Segmented, Empty } from "./SettingsKit";
+import { Section, Row, PasswordInput, Segmented, Empty } from "./SettingsKit";
+import { SubDialog, Field, DialogButtons, IconChoices } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
 import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import {

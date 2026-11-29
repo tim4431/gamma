@@ -17,7 +17,8 @@
 // useZoteroSignIn, ZoteroKeyDialog), so connecting there never leaves it.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
-import { DialogButtons, Field, FormNotice, PasswordInput, Row, Step, SubDialog } from "./SettingsKit";
+import { FormNotice, PasswordInput, Row } from "./SettingsKit";
+import { DialogButtons, Field, Step, SubDialog } from "./DialogKit";
 import { useSettingsRead } from "./settingsReads.js";
 import { ZOTERO_ACCOUNT, connectZoteroKey, disconnectZotero, startZoteroOAuth, zoteroKeyRefusal,
   zoteroOAuthStatus } from "../transfers/zoteroApi";

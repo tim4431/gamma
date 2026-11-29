@@ -16,7 +16,8 @@
 import React from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { MenuSelect } from "../shared/ui/Menus";
-import { Section, SubDialog, Empty, FormNotice, Row } from "./SettingsKit";
+import { Section, Empty, FormNotice, Row } from "./SettingsKit";
+import { SubDialog } from "./DialogKit";
 import { UnitInput } from "./SettingsPaneKit";
 import { SECTION_PREFS } from "./sectionPrefs.js";
 import { useSettingsRead } from "./settingsReads.js";

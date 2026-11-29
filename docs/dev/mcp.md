@@ -811,7 +811,9 @@ way and not the client's own prompt or a step-up sign-in:
   off.
 
 **The consent page** (`auth/McpConsent.jsx`, an MCP client's sign-in and a
-setup command's) is `AuthShell`'s card, wider (`.loginCard.mcpConsent`),
+setup command's; a chunk of its own, which App fetches behind the splash
+when the address carries `?gamma_oauth=` or `?gamma_device=`) is
+`AuthShell`'s card, wider (`.loginCard.mcpConsent`),
 built from the settings' own widgets: the headline "Connect Codex" over who
 is signed in, with **Use another account** beside it; a setup command's code
 in a box of its own; `Section`s for the workspaces (the `WorkspacePicker`

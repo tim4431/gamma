@@ -2180,7 +2180,8 @@ thread; absolute on MCP), and its action (kind `comment`, `resolve` or
 `title`, a reply's `reply`) lists it under the reply as a note change:
 "Commented in …", "Replied in a comment thread in …", "Resolved a comment
 thread in …", "Highlighted a passage in …" (`chat/agentSteps.js`); a
-highlight reloads the open page's tree as a block tool does (`BLOCK_TOOLS`).
+highlight reloads the open page's tree as a block tool does (`BLOCK_TOOLS`,
+`chat/agentActions.js`).
 A comment and a resolve have no revert row: they are the person's to delete
 or reopen. A highlight records a new block's revert (`after`, `parent`,
 `position`, `props`), journaled as kind `create`.

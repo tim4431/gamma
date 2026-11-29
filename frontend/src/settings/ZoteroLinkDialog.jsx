@@ -25,7 +25,8 @@
 // automatic tags, PDF pages without a record.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
-import { Empty, Field, IconChoices, Row, Segmented, Step, SubDialog, Toggle, DialogButtons } from "./SettingsKit";
+import { Empty, Row, Segmented, Toggle } from "./SettingsKit";
+import { Field, IconChoices, Step, SubDialog, DialogButtons } from "./DialogKit";
 import { MenuSelect } from "../shared/ui/Menus";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { ArrowDownIcon, ArrowUpDownIcon, BookIcon, FileIcon, LabelIcon, UploadIcon } from "../shared/ui/Icons";

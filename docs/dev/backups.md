@@ -115,10 +115,13 @@ switch per store (`TaskInput`), each checked when it is saved and copied
 to in turn when it runs. A copy that fails fails the run with
 `last_error` naming that store, after the other stores were tried. The
 pane's words for each store are `frontend/src/settings/backupStores.js`:
-one entry per store (its name as a label, inside a sentence and at a
-sentence's start; the read that says how it is set up; where that puts
-its copies), and every sentence about a store written once with its name
-in it. The off-site rounds go to the bucket only.
+one entry per store (its names, from `storeNames.js`: as a label, inside a
+sentence and at a sentence's start; the read that says how it is set up;
+where that puts its copies), and every sentence the pane says about a
+store written once with its name in it. The names are a module of their
+own because the tasks tray titles a job by its store at startup ("Restore
+“Lab” from Google Drive", `tasks/taskKinds.js`), and the rest is the lazy
+Settings chunk's. The off-site rounds go to the bucket only.
 
 Google Drive and OneDrive are signed in to with OAuth, and share all of it:
 

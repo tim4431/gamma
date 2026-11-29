@@ -36,13 +36,12 @@ import { fmtDate, getLocale, resolveLocale, t, T, tn } from "../shared/i18n/i18n
 import { REOPEN_SETTINGS_KEY, resolveSettingsPane, settingsItem } from "../settings/settingsNavigation.js";
 import { useTasks } from "../tasks/useTasks";
 import { useAppJobs } from "../tasks/useAppJobs";
-import { TaskBadge, TasksButton, TasksPanel } from "../tasks/TasksTray";
+import { TaskBadge, TasksButton } from "../tasks/TasksTray";
 import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } from "../tasks/taskKinds.js";
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
 import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
-import { ITEM_TYPES, itemTypeFields, itemTypeOf } from "../shared/lib/itemTypes.js";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -83,7 +82,7 @@ import { addPictures, isPdfPicture, pictureUrl, regionBox, regionPicture, round4
 import { MAX_CHAT_PASSAGES, MAX_INK_SELECTIONS, MAX_INK_SELECTION_BYTES } from "../chat/passageBudget.js";
 // Agent tools whose applied action changes the open page's block tree
 // (handleAgentEvent reloads it and lights the block up).
-import { BLOCK_TOOLS } from "../chat/agentSteps.js";
+import { BLOCK_TOOLS } from "../chat/agentActions.js";
 import { agentShows, landing } from "../chat/agentShows.js";
 import SearchPanel from "../search/SearchPanel";
 import LibraryEmpty from "../library/LibraryEmpty";
@@ -101,7 +100,6 @@ import { importSource } from "../transfers/transferFormats.js";
 import { useCitations } from "../citations/useCitations.js";
 import { CitationMenuRows } from "../citations/CitationMenuRows";
 import { CitationShareSection } from "../citations/CitationShareSection";
-import { ReferenceLine } from "../citations/ReferenceLine";
 import { preloadCitations } from "../citations/render.js";
 import { copyTargets } from "../transfers/workspaceCopy.js";
 import { collectEntryFiles } from "../shared/lib/dropEntries.js";
@@ -187,8 +185,6 @@ import { loadSession, saveSession, clearSession, setSessionScope } from "./sessi
 import { ROLE_LABEL, actingRole, workspaceMeta } from "../settings/workspaceRoles.js";
 import { LoginPage, SessionConflictPage, ShareBlockedPage, WorkspaceUnavailablePage, cloudOutcomeInUrl } from "../auth/LoginPage";
 import { guestExpiryLabel } from "../auth/guestExpiry";
-import { McpAuthorization } from "../auth/McpConsent";
-import { STANDBY_ERROR, StandbyPage } from "../auth/StandbyPage";
 import { TRANSLATE_LANGS, preloadPrefs, readPref, useAppPrefs, useProfileSync } from "./prefs";
 import { TOPBAR, TOPBAR_ITEMS } from "./topbarItems.js";
 import { pageHeaderLayout, pageHeaderPlaces } from "./pageHeaderItems.js";
@@ -196,7 +192,7 @@ import { BarMore } from "./BarMore.jsx";
 import { barItemRows } from "./barItemMenu.jsx";
 import { TOPBAR_ICONS } from "./topbarIcons.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
-import { adoptAccountLook, takeBootRead } from "./boot.js";
+import { STANDBY_ERROR, adoptAccountLook, takeBootRead } from "./boot.js";
 import { applyTheme } from "./theme.js";
 import { useNotices } from "./useNotices";
 import { useReminders } from "./useReminders";
@@ -204,7 +200,6 @@ import { ReminderAlerts } from "./ReminderAlerts";
 import { dotTone, noticeAction, noticeTarget, noticeText } from "./notices";
 import { useBlockHistory } from "../editor/blockHistory.js";
 import { useMarks } from "../markup/MarkupLayers";
-import { MarkupToolbar } from "../markup/MarkupToolbar";
 import { PageToolsContext } from "../markup/PageTools";
 import { makeStableActions, useStableActions } from "../shared/lib/stableActions.js";
 import { keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
@@ -310,13 +305,9 @@ import {
   deleteConfirm,
   topPageOf,
   pageAncestors,
-  friendlyApiError,
   pageKindLabel,
   defaultPageTitle,
-  metadataToDraft,
-  citationKeyOf,
   familyName,
-  authorsFromRow,
   NO_LABEL,
   NO_LABEL_TITLE,
   PATH_SEP,
@@ -357,6 +348,7 @@ import { useInbox } from "../inbox/useInbox";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
+import { preloadSvgSanitizer } from "../shared/ui/DiagramFigure";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
 import { LinkCardContext, useLinkCardValue } from "../shared/ui/LinkCard.jsx";
 import ListMotion from "../shared/ui/ListMotion";
@@ -365,6 +357,11 @@ import ListMotion from "../shared/ui/ListMotion";
 // (docs/dev/frontend-refactor.md, "Lazy boundaries"). `preload()` fetches
 // one ahead: on hover or focus of what opens it, at startup for the chat
 // dock a desktop shows from the start, when idle for the Ctrl+P palette.
+// The pages that replace the app, an MCP client's or a device's sign-in
+// consent (?gamma_oauth=, ?gamma_device=) and the server's standby page,
+// load behind the splash already showing.
+const McpAuthorization = lazySurface(() => import("../auth/McpConsent"), (m) => m.McpAuthorization);
+const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.StandbyPage);
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
@@ -389,6 +386,13 @@ const CommentsPanel = lazySurface(() => import("../comments/CommentsPanel"));
 // The Inbox's panel (docs/dev/comments.md "In the app"), fetched when the
 // pointer or the focus reaches the bell.
 const InboxPanel = lazySurface(() => import("../inbox/InboxPanel"));
+// The background tasks panel (tasks/TasksPanel.jsx; its button and badge
+// are TasksTray.jsx's), fetched when the pointer or focus reaches its
+// button or its row in the account menu.
+const TasksPanel = lazySurface(() => import("../tasks/TasksPanel"), (m) => m.TasksPanel);
+// The page header's Paper metadata popover (citations/MetadataPopover.jsx),
+// fetched when the pointer or focus reaches its button or its ⋯ row.
+const MetadataPopover = lazySurface(() => import("../citations/MetadataPopover"), (m) => m.MetadataPopover);
 // A synced vault's notes file edited whole (Edit the file, vault/VaultChip.jsx),
 // and Add to library…, an opened file's (vault/useVault.js), while open.
 const FileSourceDialog = lazySurface(() => import("../vault/FileSourceDialog"));
@@ -400,6 +404,11 @@ const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
 const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
+// The markup tool strip (markup/MarkupToolbar.jsx), shown once handwriting
+// is opened: fetched when the pointer or focus reaches the pen button or its
+// row, and once the library is idle, since a Pencil, a key or a tour can open
+// it with no button.
+const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) => m.MarkupToolbar);
 // What a header menu opens, fetched when the pointer or focus reaches its
 // button so nothing waits on the network after the click: the account menu
 // (Settings, Tours, Report a problem and, on a phone, the View rows) and the
@@ -648,7 +657,8 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   const requestId = params.get("gamma_oauth");
   const userCode = params.get("gamma_device");
-  return requestId || userCode ? <McpAuthorization requestId={requestId} userCode={userCode} /> : <PageHostGate />;
+  if (!requestId && !userCode) return <PageHostGate />;
+  return <LazyBoundary fallback={<Splash />}><McpAuthorization requestId={requestId} userCode={userCode} /></LazyBoundary>;
 }
 
 // A page host (the share host's hostname per account, server-config's
@@ -688,7 +698,7 @@ function PageHostGate() {
   }, [boot]);
   // The splash stays until the server's config is read.
   if (!boot) return <Splash />;
-  if (boot.standby) return <StandbyPage guide={boot.standby} />;
+  if (boot.standby) return <LazyBoundary fallback={<Splash />}><StandbyPage guide={boot.standby} /></LazyBoundary>;
   return <LibraryApp publicPage={boot.publicPage || null} initialServerConfig={boot.serverConfig || null} />;
 }
 
@@ -4034,125 +4044,37 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Pages whose slide citation this session already asked for (one try per
   // page — a failing AI call must not loop on every state change).
   const attemptedCiteRef = useRef(new Set());
-  const [metaPopPos, setMetaPopPos] = useState({ top: 0, right: 0 }); // fixed-position anchor for the metadata popover
   const [copiedKey, flashCopied, resetCopied] = useCopied(); // "bibtex" | "ppt" | "source"
-  // Editable copy of the metadata fields shown in the popover. Kept as flat
-  // strings (authors comma-joined); rebuilt whenever the popover opens or a
-  // fetch lands, so a refresh replaces any half-typed edits with the result.
-  const [metaDraft, setMetaDraft] = useState(null);
-  // The citation key pinned on the page (properties.cite_key), edited beside
-  // the record but stored apart from it: a pin outranks the generated key and
-  // survives a refetch, because the user's .tex files cite it.
-  const pageCiteKey = focusedBlock?.properties?.cite_key || "";
-  const [citeKeyDraft, setCiteKeyDraft] = useState("");
-  useEffect(() => {
-    if (openPopover !== "meta") return;
-    setMetaDraft(metadataToDraft(pageMeta));
-    setCiteKeyDraft(pageCiteKey);
-  }, [openPopover, pageMeta, pageCiteKey]);
-  // Unsaved edits in the popover — gates the Save button and Enter-to-save.
-  const metaDirty = metaDraft && (JSON.stringify(metaDraft) !== JSON.stringify(metadataToDraft(pageMeta))
-    || citeKeyDraft.trim() !== pageCiteKey);
-
-  // PDF-text health shown in the metadata popover: a scanned/image-only PDF is
-  // why metadata lookups fail and AI chat answers blind — surface it. One
-  // fetch serves both the popover-open effect and the ↻ recheck button.
-  const [pdfTextInfo, setPdfTextInfo] = useState(null); // null | {checking} | {error} | {found, ok, chars}
-  async function checkPdfText(retryMeta = false) {
-    setPdfTextInfo({ checking: true });
-    try {
-      const d = await apiJson(`${API}/pdf-text-status?doc_id=${encodeURIComponent(docId)}`);
-      setPdfTextInfo(d);
-      // Text became available (e.g. the source file was replaced) and there's
-      // still no metadata — retry the lookup right away.
-      if (retryMeta && d.ok && !pageMeta && focusedBlock) fetchMetadata(focusedBlock, true);
-    } catch (err) {
-      setPdfTextInfo({ error: friendlyApiError(err) });
-      if (retryMeta) setStatus(t("Text check failed: {message}", { message: err.message }));
+  // A record the metadata popover (citations/MetadataPopover.jsx) saved for
+  // page `blockId`: the open page takes it, unless another page opened
+  // meanwhile (false). Edited metadata invalidates the cached slide
+  // citation, which the citation effect makes again from the new record
+  // right away, and renames a page still titled automatically.
+  async function metaSaved(blockId, data) {
+    if (focusedBlockIdRef.current !== blockId) return false;
+    setPageMeta(data.meta || null);
+    setPageBibtex(data.bibtex || "");
+    setPptCite("");
+    attemptedCiteRef.current.delete(blockId);
+    setFocusedBlock((prev) => prev && prev.id === blockId
+      ? { ...prev, properties: { ...prev.properties, meta: data.meta, bibtex: data.bibtex,
+          cite_key: data.cite_key || undefined, ppt_cite: undefined, meta_error: undefined } }
+      : prev);
+    if (data.meta?.title && focusedBlock?.properties?.auto_title === focusedBlock?.content) {
+      await renameTitle(data.meta.title);
     }
+    fetchHomeBlocks({ still: true }); // keep the library's meta fresh for DOI-link matching
+    return true;
   }
-  // Read again when the PDF's recognized text changes while it is open
-  // (pdf/ocrState.js: a recognition or a forget ended, here or elsewhere).
-  useEffect(() => {
-    if (openPopover !== "meta" || !docId || shareMode) { setPdfTextInfo(null); return; }
-    checkPdfText();
-  }, [openPopover, docId, ocrState.revision(ocrDocId(doc, pdfUrl))]);
-
-  // Modal preview of what the AI actually gets to read.
-  const [pdfTextPreview, setPdfTextPreview] = useState(null); // null | {loading} | {text}
-  async function openPdfTextPreview() {
-    if (!docId) return;
-    setPdfTextPreview({ loading: true });
-    try {
-      const d = await apiJson(`${API}/pdf-text-status?doc_id=${encodeURIComponent(docId)}&preview=12000`);
-      setPdfTextPreview({ text: d.text || t("(no text)") });
-    } catch (err) {
-      setPdfTextPreview({ text: t("Preview failed: {err}", { err: friendlyApiError(err) }) });
-    }
-  }
-
-  // A DOI or arXiv id typed in place of the stored one is looked up by the
-  // save (the registry's record replaces the fields), which takes seconds.
-  const [metaSaving, setMetaSaving] = useState(false);
-  async function saveMetaEdits() {
-    const blockId = focusedBlockIdRef.current;
-    if (!blockId || !metaDraft || metaSaving) return;
-    setMetaSaving(true);
-    try {
-      const data = await apiJson(`${API}/metadata/update`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ block_id: blockId, meta: { ...metaDraft, authors: authorsFromRow(metaDraft.authors) },
-          cite_key: citeKeyDraft.trim() }),
-      });
-      if (focusedBlockIdRef.current !== blockId) return;
-      setPageMeta(data.meta || null);
-      setPageBibtex(data.bibtex || "");
-      // Edited metadata invalidates the cached slide citation; the citation
-      // effect regenerates it from the new record right away.
-      setPptCite("");
-      attemptedCiteRef.current.delete(blockId);
-      setFocusedBlock((prev) => prev && prev.id === blockId
-        ? { ...prev, properties: { ...prev.properties, meta: data.meta, bibtex: data.bibtex,
-            cite_key: data.cite_key || undefined, ppt_cite: undefined, meta_error: undefined } }
-        : prev);
-      if (data.meta?.title && focusedBlock?.properties?.auto_title === focusedBlock?.content) {
-        await renameTitle(data.meta.title);
-      }
-      fetchHomeBlocks({ still: true }); // keep the library's meta fresh for DOI-link matching
-      const site = data.lookup?.registry === "arxiv" ? "arXiv" : "doi.org";
-      setStatus(!data.lookup ? t("Metadata saved.")
-        : data.lookup.found ? t("Metadata filled in from {site} ({id}).", { site, id: data.lookup.id })
-          : t("{site} has no record of {id}; saved as typed.", { site, id: data.lookup.id }));
-    } catch (err) {
-      setStatus(t("Metadata save failed: {message}", { message: err.message }));
-    } finally {
-      setMetaSaving(false);
-    }
-  }
-  // The Source row's Verify: the user vouches for the record as it stands,
-  // which clears the red "!" everywhere. Unsaved edits are saved instead — a
-  // hand edit already counts as vouched for.
-  async function verifyMeta() {
-    if (metaDirty) { saveMetaEdits(); return; }
-    const blockId = focusedBlockIdRef.current;
-    if (!blockId) return;
-    try {
-      const data = await apiJson(`${API}/metadata/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ block_id: blockId }),
-      });
-      if (focusedBlockIdRef.current !== blockId) return;
-      setPageMeta(data.meta);
-      setFocusedBlock((prev) => prev && prev.id === blockId
-        ? { ...prev, properties: { ...prev.properties, meta: data.meta } }
-        : prev);
-      fetchHomeBlocks({ still: true });
-      setStatus(t("Metadata marked as verified."));
-    } catch (err) {
-      setStatus(t("Verify failed: {message}", { message: err.message }));
-    }
+  // The record the popover's Verify vouched for (the red "!" clears everywhere).
+  function metaVerified(blockId, data) {
+    if (focusedBlockIdRef.current !== blockId) return false;
+    setPageMeta(data.meta);
+    setFocusedBlock((prev) => prev && prev.id === blockId
+      ? { ...prev, properties: { ...prev.properties, meta: data.meta } }
+      : prev);
+    fetchHomeBlocks({ still: true });
+    return true;
   }
   // Draft copies of the editable prompts (empty = server default), rebuilt
   // from the saved values whenever the Prompts/Assistant pane opens.
@@ -4694,7 +4616,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // engine too when the address opens a page or a share; on the library it
   // waits until the listing has been in for a moment (the first screen
   // painted) and the main thread is idle, with the Ctrl+P palette, which has
-  // no button to hover.
+  // no button to hover, the markup strip and the SVG diagrams' sanitizer.
   useEffect(() => {
     if (!isPhone) ChatDock.preload();
     if (!isPhone && !files.hidden && !shareMode) FilesWindow.preload();
@@ -4703,7 +4625,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!homeLoaded) return undefined;
-    return whenIdle(() => { preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); }, 1500);
+    // the tasks panel too: the tasks tour opens it with a click that fires no
+    // hover, and the row it points at must not wait on the chunk
+    return whenIdle(() => {
+      preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); TasksPanel.preload(); preloadSvgSanitizer();
+    }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
   // drawing. A mouse holds Ctrl; a finger has no Ctrl, so a touch screen gets
@@ -6705,22 +6631,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // POST (attach) or PUT (replace) /pages/{id}/attachment — no new page is
   // created.
   const [attachUrl, setAttachUrl] = useState("");
-  // The metadata popover under its header button. Fixed positioning so it
-  // floats above the window stack instead of being clipped by the notes
-  // window / drawn under the chat below it.
+  // The metadata popover (citations/MetadataPopover.jsx) hangs from its
+  // header button, or from the button's zero-width anchor while the button
+  // is in the page's ⋯, which it measures as it opens.
   const metaBtnRef = useRef(null);
-  function openMetaPopover() {
-    const opening = openPopover !== "meta";
-    if (opening) {
-      const r = metaBtnRef.current?.getBoundingClientRect();
-      // its right edge under the button, moved right as far as its widest
-      // (app.css .metaPopover: 420px, the screen less 8px each side) needs
-      // to stay on screen: a phone's spans it
-      const widest = Math.min(420, window.innerWidth - 16);
-      if (r) setMetaPopPos({ top: r.bottom + 6, right: Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 8 - widest)) });
-    }
-    setOpenPopover(opening ? "meta" : null);
-  }
+  const openMetaPopover = () => setOpenPopover(openPopover === "meta" ? null : "meta");
   // `replace`: a new version of the page's document (a paper compiled again
   // from its TeX, a figure drawn again). The page keeps its title, notes and
   // highlights; the server keeps the page's format, and between two PDFs
@@ -11207,42 +11122,44 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   };
   const noteSheetCtx = notebook ? null : {
     marks, inkOpen: inkUi.open,
-    onPen: openInkTools, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
+    onPen: openInkTools, onPenPreload: MarkupToolbar.preload, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
     onNotebookView: hasSheets ? (sheetId) => setNotebookView(focusedBlockId, true, { id: sheetId, fy: 0 }) : undefined,
   };
   const markupToolbar = (
-    <MarkupToolbar
-      tools={inkTools} active={inkUi.tool} options={inkUi.options}
-      eraserMode={inkEraserMode} eraserSize={inkEraserSize} eraserReturn={inkEraserReturn} eraserFilter={inkEraserFilter}
-      lassoMode={inkLassoMode} textStyle={textBoxes.shownStyle}
-      onPick={pickInkTool} onTextStyle={textBoxes.restyle} blockHistory={boxUndo}
-      onPicture={readOnly ? undefined : pictures.pick}
-      onUndo={() => stripUndo(false)} onRedo={() => stripUndo(true)}
-      // the block history keeps no count to disable its buttons by: a step with nothing to undo says so
-      canUndo={boxUndo || inkHistoryState.undo > 0} canRedo={boxUndo || inkHistoryState.redo > 0}
-      // no argument: the armed tool's row; "ruler": the ruler's
-      onToggleOptions={toggleInkOptions}
-      ruler={inkRuler} rulerUnits={inkRulerUnits} onToggleRuler={toggleInkRuler} onRulerOptions={inkRulerOptions} onStampLine={stampRulerLine}
-      shapeKind={inkShapeKind} shapeFill={inkShapeFill} onToggleShape={toggleInkShape} stylusPen={inkPenPreset}
-      onShape={(patch) => {
-        if ("kind" in patch) setInkShapeKind(patch.kind);
-        if ("fill" in patch) setInkShapeFill(!!patch.fill);
-      }}
-      onChangeTools={setInkTools}
-      // the More menu's command rows and the strip's pills; Handwriting settings… lands on the section
-      cmdCtx={appCmdRef.current} bindings={keybindings} onStatus={setStatus}
-      onOpenSettings={() => openSettingsPane("handwriting")}
-      onEraser={(patch) => {
-        if ("mode" in patch) setInkEraserMode(patch.mode);
-        if ("size" in patch) setInkEraserSize(patch.size);
-        if ("filter" in patch) setInkEraserFilter(patch.filter);
-        if ("return" in patch) setInkEraserReturn(patch.return);
-      }}
-      onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
-      // the zoom window: on a PDF page in view, never on a phone
-      zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
-      onClose={closeInkStrip}
-    />
+    <LazyBoundary>
+      <MarkupToolbar
+        tools={inkTools} active={inkUi.tool} options={inkUi.options}
+        eraserMode={inkEraserMode} eraserSize={inkEraserSize} eraserReturn={inkEraserReturn} eraserFilter={inkEraserFilter}
+        lassoMode={inkLassoMode} textStyle={textBoxes.shownStyle}
+        onPick={pickInkTool} onTextStyle={textBoxes.restyle} blockHistory={boxUndo}
+        onPicture={readOnly ? undefined : pictures.pick}
+        onUndo={() => stripUndo(false)} onRedo={() => stripUndo(true)}
+        // the block history keeps no count to disable its buttons by: a step with nothing to undo says so
+        canUndo={boxUndo || inkHistoryState.undo > 0} canRedo={boxUndo || inkHistoryState.redo > 0}
+        // no argument: the armed tool's row; "ruler": the ruler's
+        onToggleOptions={toggleInkOptions}
+        ruler={inkRuler} rulerUnits={inkRulerUnits} onToggleRuler={toggleInkRuler} onRulerOptions={inkRulerOptions} onStampLine={stampRulerLine}
+        shapeKind={inkShapeKind} shapeFill={inkShapeFill} onToggleShape={toggleInkShape} stylusPen={inkPenPreset}
+        onShape={(patch) => {
+          if ("kind" in patch) setInkShapeKind(patch.kind);
+          if ("fill" in patch) setInkShapeFill(!!patch.fill);
+        }}
+        onChangeTools={setInkTools}
+        // the More menu's command rows and the strip's pills; Handwriting settings… lands on the section
+        cmdCtx={appCmdRef.current} bindings={keybindings} onStatus={setStatus}
+        onOpenSettings={() => openSettingsPane("handwriting")}
+        onEraser={(patch) => {
+          if ("mode" in patch) setInkEraserMode(patch.mode);
+          if ("size" in patch) setInkEraserSize(patch.size);
+          if ("filter" in patch) setInkEraserFilter(patch.filter);
+          if ("return" in patch) setInkEraserReturn(patch.return);
+        }}
+        onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
+        // the zoom window: on a PDF page in view, never on a phone
+        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
+        onClose={closeInkStrip}
+      />
+    </LazyBoundary>
   );
   const notesInkStrip = !viewerInk && !notebook && nbSheets.length > 0 && inkUi.open && !readOnly
     ? <div className="notesInkDock">{markupToolbar}</div> : null;
@@ -11423,6 +11340,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               : t("Edit metadata (authors, venue, DOI, cite key…)")}
           aria-label={t("Paper metadata")}
           onClick={() => openMetaPopover()}
+          onPointerEnter={MetadataPopover.preload}
+          onFocus={MetadataPopover.preload}
         >
           {/* Same busy affordance as the translate button: the
               icon becomes a spinner while a fetch is running. */}
@@ -11437,238 +11356,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <span className="metaWarnDot" aria-hidden="true">!</span>
         ) : null}
         {openPopover === "meta" ? (
-          <Popover
-            className="sourcePopover metaPopover"
-            style={{
-              position: "fixed",
-              top: metaPopPos.top,
-              right: metaPopPos.right,
-              left: "auto",
-              zIndex: 1400,
-              maxHeight: `calc(100vh - ${metaPopPos.top + 12}px)`,
-              overflowY: "auto",
-            }}
-          >
-            <div className="popoverTitle citeSectionRow">
-              <span>{t("Paper metadata")}</span>
-              <button
-                className="searchToggle"
-                title={t("Refresh metadata (arXiv → DOI → AI)")}
-                disabled={metaBusy}
-                onClick={() => focusedBlock && fetchMetadata(focusedBlock, true)}
-              >{metaBusy ? "…" : "↻"}</button>
-            </div>
-            <div className="metaTable">
-              {/* The item type (Zotero's names) picks the BibTeX
-                  entry type and the rows below it: a chapter's
-                  venue is its book, a thesis's publisher its
-                  university. */}
-              <div className="metaRow metaTypeRow">
-                <span className="metaKey">{t("Type")}</span>
-                <span className="metaVal metaValEdit">
-                  <MenuSelect
-                    value={metaDraft?.kind || itemTypeOf(pageMeta)}
-                    options={ITEM_TYPES}
-                    label={t("Item type")}
-                    onChange={(kind) => setMetaDraft((d) => ({ ...(d || metadataToDraft(pageMeta)), kind }))}
-                  />
-                </span>
-              </div>
-              {[
-                [T("Title"), "title"],
-                [T("Authors"), "authors"],
-                ...itemTypeFields(metaDraft?.kind || itemTypeOf(pageMeta), metaDraft),
-                ["DOI", "doi"],
-                ["arXiv", "arxiv_id"],
-              ].map(([label, key]) => (
-                <div className="metaRow" key={key}>
-                  <span className="metaKey">{t(label)}</span>
-                  <span className="metaVal metaValEdit">
-                    <input
-                      className="metaInput"
-                      value={metaDraft?.[key] ?? ""}
-                      onChange={(e) => setMetaDraft((d) => ({ ...(d || metadataToDraft(null)), [key]: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (composing(e)) return;
-                        if (e.key !== "Enter") return;
-                        e.preventDefault();
-                        // Enter = Save (only when something actually changed)
-                        if (metaDirty) saveMetaEdits();
-                      }}
-                      placeholder="—"
-                      title={key === "authors" ? t("One name per author, separated by semicolons") : undefined}
-                    />
-                    {/* Identifier rows: open the registry page, or copy its URL. */}
-                    {(key === "doi" || key === "arxiv_id") && metaDraft?.[key]?.trim() ? (() => {
-                      const id = metaDraft[key].trim();
-                      const url = key === "doi" ? `https://doi.org/${id}` : `https://arxiv.org/abs/${id}`;
-                      const site = key === "doi" ? "doi.org" : "arXiv";
-                      return (
-                        <>
-                          <a className="metaLink" href={url} target="_blank" rel="noreferrer" title={t("Open on {site}", { site: site })}>
-                            <ExternalLinkIcon size={14} />
-                          </a>
-                          <button
-                            className="chatMsgActionBtn metaRowBtn"
-                            title={t("Copy the {site} link", { site: site })}
-                            aria-label={t("Copy {site} link", { site: site })}
-                            onClick={() => copyFlash(key, url)}
-                          >
-                            <IconSwap swap={copiedKey === key} from={<CopyIcon size={14} />} to={<CheckIcon size={14} />} />
-                          </button>
-                        </>
-                      );
-                    })() : null}
-                    {key === "title" ? (
-                      <button
-                        className="searchToggle metaRowBtn"
-                        title={t("AI: read the PDF and fill in the paper's title")}
-                        aria-label={t("Fill in title with AI")}
-                        disabled={aiTitleBusy}
-                        onClick={aiFillTitle}
-                      >{aiTitleBusy ? "…" : <SparklesIcon size={14} />}</button>
-                    ) : null}
-                  </span>
-                </div>
-              ))}
-              {/* The citation key the bibliography export will
-                  use. Empty = generated from the record (shown as
-                  the placeholder); typed = pinned, and a refetch
-                  leaves it alone. */}
-              <div className="metaRow">
-                <span className="metaKey">{t("Cite key")}</span>
-                <span className="metaVal metaValEdit">
-                  <input
-                    className="metaInput metaCiteKey"
-                    value={citeKeyDraft}
-                    onChange={(e) => setCiteKeyDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (composing(e)) return;
-                      if (e.key !== "Enter") return;
-                      e.preventDefault();
-                      if (metaDirty) saveMetaEdits();
-                    }}
-                    placeholder={citationKeyOf(pageBibtex) || "—"}
-                    title={t("The key your LaTeX document cites this paper by. Leave it empty to generate it from the authors and year; type one to pin it, and a metadata refresh will keep it.")}
-                    aria-label={t("Citation key")}
-                  />
-                  {pageCiteKey ? (
-                    <button
-                      className="chatMsgActionBtn metaRowBtn"
-                      title={t("Unpin: go back to the generated key")}
-                      aria-label={t("Unpin the citation key")}
-                      onClick={() => setCiteKeyDraft("")}
-                    >
-                      <PinIcon size={14} />
-                    </button>
-                  ) : null}
-                </span>
-              </div>
-              {metaSrc ? (
-                <div className="metaRow">
-                  <span className="metaKey">{t("Source")}</span>
-                  <span className="metaVal metaValEdit">
-                    <span className={metaSrc.warn ? "metaValWarn" : undefined} title={t(metaSrc.hint)}>
-                      {t(metaSrc.label)}
-                    </span>
-                    {metaSrc.warn && !readOnly ? (
-                      <button
-                        className="uiBtn sm metaVerifyBtn"
-                        title={t("I checked these fields against the paper — mark the record as correct")}
-                        onClick={verifyMeta}
-                      >
-                        <CheckIcon size={12} />{t("Verify")}
-                      </button>
-                    ) : null}
-                  </span>
-                </div>
-              ) : null}
-              {pageMeta?.at ? (
-                <div className="metaRow">
-                  <span className="metaKey">{pageMeta.source === "manual" ? t("Edited") : t("Fetched")}</span>
-                  <span className="metaVal">{fmtDate(pageMeta.at, { dateStyle: "medium", timeStyle: "short" })}</span>
-                </div>
-              ) : null}
-              <div className="metaRow">
-                <span className="metaKey">{t("Status")}</span>
-                <span className="metaVal metaStatus">
-                  <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error ? "muted" : pdfTextInfo.ok ? "ok" : "bad"}`}
-                    title={ocrState.textStatusTitle(pdfTextInfo, ocrRow)
-                      || (!pdfTextInfo || pdfTextInfo.checking ? t("Checking whether the PDF has a text layer")
-                      : pdfTextInfo.error ? t("Text check failed — {error}", { error: pdfTextInfo.error })
-                      : !pdfTextInfo.found ? t("The PDF file is not on the server")
-                      : pdfTextInfo.ok ? t("The PDF has a text layer — the AI and search can read it")
-                      : t("No text layer — scanned or image-only? The AI can't read it"))}>
-                    <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "checking" : pdfTextInfo.error ? t("text ?") : !pdfTextInfo.found ? t("no file") : pdfTextInfo.ok ? "text" : t("no text")}
-                  </span>
-                  <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error || pdfTextInfo.indexed === undefined ? "muted" : pdfTextInfo.indexed ? "ok" : "muted"}`}
-                    title={t("Whether library-wide search can find text in this paper. Papers index automatically in the background; Settings → Maintenance → ⋯ → Rebuild the whole index forces a full re-index.")}>
-                    <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "…" : pdfTextInfo.error || pdfTextInfo.indexed === undefined ? t("index ?")
-                      : pdfTextInfo.indexed ? "indexed" : pdfTextInfo.index_stale ? t("stale index") : t("not indexed")}
-                  </span>
-                  {pdfTextInfo?.ok ? (
-                    <button className="searchToggle metaRowBtn" style={{ marginLeft: "auto" }}
-                      title={t("Preview the extracted text (what the AI reads)")}
-                      onClick={openPdfTextPreview}><EyeIcon size={14} /></button>
-                  ) : null}
-                  {pdfTextInfo && !pdfTextInfo.checking && !pdfTextInfo.ok ? (
-                    <button
-                      className="searchToggle metaRowBtn"
-                      style={{ marginLeft: "auto" }}
-                      title={t("Re-check text extraction (e.g. after replacing the source file) — retries the metadata lookup if text appears")}
-                      onClick={() => checkPdfText(true)}
-                    >↻</button>
-                  ) : null}
-                </span>
-              </div>
-              {doc && inputUrl ? (
-                <div className="metaRow">
-                  <span className="metaKey">{t("Source file")}</span>
-                  <span className="metaVal metaValEdit">
-                    <span className="metaPath" title={inputUrl}>{inputUrl}</span>
-                    <button
-                      className="chatMsgActionBtn metaRowBtn"
-                      title={t("Copy the source URL")}
-                      aria-label={t("Copy source URL")}
-                      onClick={() => copyFlash("source", inputUrl)}
-                    >
-                      <IconSwap swap={copiedKey === "source"} from={<CopyIcon size={14} />} to={<CheckIcon size={14} />} />
-                    </button>
-                  </span>
-                </div>
-              ) : null}
-              {pdfTextPreview ? (
-                <DialogOverlay {...backdropPress(() => setPdfTextPreview(null))}>
-                  <div className="reportModal" style={{ width: "min(640px, calc(100vw - 32px))" }} onClick={(e) => e.stopPropagation()}>
-                    <div className="reportModalTitle">{t("Extracted PDF text")}</div>
-                    <div className="reportPageList" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap", fontSize: "calc(12px * var(--ui-font-scale, 1))", color: "var(--text-secondary)", padding: 10 }}>
-                      {pdfTextPreview.loading ? t("Extracting…") : pdfTextPreview.text}
-                    </div>
-                    {!pdfTextPreview.loading ? <div className="reportModalHint">{t("First 12,000 characters — the AI context is drawn from this.")}</div> : null}
-                    <div className="reportModalBtns">
-                      <button className="uiBtn" onClick={() => setPdfTextPreview(null)}>{t("Close")}</button>
-                    </div>
-                  </div>
-                </DialogOverlay>
-              ) : null}
-            </div>
-            {/* the saved record as the default style cites it, under the table */}
-            <ReferenceLine cite={cite} pageId={focusedBlockId} pageBibtex={pageBibtex} meta={pageMeta} />
-            {!pageMeta ? (
-              <div className="popoverHint">{metaBusy
-                ? t("Fetching metadata…")
-                : focusedBlock?.properties?.meta_error
-                  ? t("A previous lookup found nothing — it won't retry automatically. Fill the fields in by hand, or hit ↻ to retry.")
-                  : t("No metadata found — fill the fields in by hand, or hit ↻ to retry.")}</div>
-            ) : null}
-            {metaDirty ? (
-              <div className="reportModalBtns">
-                <button className="uiBtn primary" disabled={metaSaving} onClick={saveMetaEdits}>
-                  <MorphText>{metaSaving ? t("Saving…") : t("Save metadata")}</MorphText>
-                </button>
-              </div>
-            ) : null}
-          </Popover>
+          <LazyBoundary>
+            <MetadataPopover anchorRef={metaBtnRef} pageId={focusedBlockId} pageMeta={pageMeta} pageBibtex={pageBibtex}
+              pageCiteKey={focusedBlock?.properties?.cite_key || ""} metaError={!!focusedBlock?.properties?.meta_error}
+              metaBusy={metaBusy} metaSrc={metaSrc} readOnly={readOnly} cite={cite}
+              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow}
+              sourceUrl={doc ? inputUrl : ""} copiedKey={copiedKey} copyFlash={copyFlash}
+              aiTitleBusy={aiTitleBusy} aiFillTitle={aiFillTitle} onRefresh={() => focusedBlock && fetchMetadata(focusedBlock, true)}
+              onSaved={metaSaved} onVerified={metaVerified} onStatus={setStatus} />
+          </LazyBoundary>
         ) : null}
       </span>
     ),
@@ -11700,7 +11396,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         {doc ? t("Document") : zoteroPdfShown ? t("PDF in Zotero") : t("Attach document")}
       </MenuItem>
     ),
-    info: (close) => <MenuItem key="info" icon={InfoIcon} onClick={() => { close(); openMetaPopover(); }}>{t("Paper metadata")}</MenuItem>,
+    info: (close) => (
+      <MenuItem key="info" icon={InfoIcon} onPointerEnter={MetadataPopover.preload} onClick={() => { close(); openMetaPopover(); }}>
+        {t("Paper metadata")}
+      </MenuItem>
+    ),
     export: (close) => <MenuItem key="export" icon={ExportIcon} onClick={() => { close(); setExportFolder(null); setExportOpen(true); }}>{t("Export…")}</MenuItem>,
     delete: (close) => <MenuItem key="delete" icon={TrashIcon} danger disabled={viewOnly} onClick={() => { close(); deleteOpenPage(); }}>{t("Delete this page")}</MenuItem>,
   };
@@ -13411,7 +13111,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         title={t("Add — a new page, a PDF by URL, arXiv id or DOI, or uploaded files")}>{t("Add…")}</MenuItem>
     ),
     tasks: () => !hasButton("tasks") && (
-      <MenuItem key="tasks" icon={ActivityIcon} onClick={() => setOpenPopover("downloads")}
+      <MenuItem key="tasks" icon={ActivityIcon} onPointerEnter={TasksPanel.preload} onClick={() => setOpenPopover("downloads")}
         title={t("Background tasks — exports, backups, imports, downloads and uploads")}
         trailing={<TaskBadge badge={tasks.badge} inline />}>
         {t("Background tasks")}
@@ -13519,10 +13219,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             happened; AI lookups are quiet) or an accent dot for a file
             waiting to be downloaded (tasks/TasksTray.jsx). */}
         {hasButton("tasks") ? (
-          <TasksButton tasks={tasks} open={openPopover === "downloads"}
+          <TasksButton tasks={tasks} open={openPopover === "downloads"} onPreload={TasksPanel.preload}
             onToggle={() => setOpenPopover((p) => (p === "downloads" ? null : "downloads"))} />
         ) : null}
-        {openPopover === "downloads" ? <TasksPanel tasks={tasks} onOpen={openTask} onRetry={retryTask} onStop={stopTask} /> : null}
+        {openPopover === "downloads" ? (
+          <LazyBoundary><TasksPanel tasks={tasks} onOpen={openTask} onRetry={retryTask} onStop={stopTask} /></LazyBoundary>
+        ) : null}
       </span>
     ),
     search: () => (
@@ -14057,6 +13759,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         className={inkUi.open ? "modeActive" : ""}
         data-guide="pdf.inkButton"
         onClick={openInkTools}
+        onPointerEnter={MarkupToolbar.preload}
+        onFocus={MarkupToolbar.preload}
         title={inkUi.open ? t("Close the markup tools (Esc)") : t("Handwriting: draw on the page with a pen, highlighter or eraser")}
         aria-label={t("Handwriting tools")}
       >
@@ -14157,7 +13861,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <MenuItem key="zoomIn" icon={ZoomInIcon} onClick={stripRow(() => zoomStep(1))}>{t("Zoom in")}</MenuItem>,
       <MenuItem key="fit" icon={FitIcon} onClick={stripRow(() => zoomTo("page-width"))}>{fitLabel}</MenuItem>,
     ],
-    ink: () => <MenuItem key="ink" icon={PenIcon} onClick={stripRow(openInkTools)}>{t("Handwriting tools")}</MenuItem>,
+    ink: () => (
+      <MenuItem key="ink" icon={PenIcon} onPointerEnter={MarkupToolbar.preload} onClick={stripRow(openInkTools)}>{t("Handwriting tools")}</MenuItem>
+    ),
     record: () => (
       <MenuItem key="record" icon={MicIcon} onClick={stripRow(toggleRecording)}>
         {recordingNow ? t("Stop recording") : t("Record audio")}
