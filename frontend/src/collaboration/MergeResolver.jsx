@@ -34,6 +34,7 @@ import {
 } from "../shared/ui/Icons";
 import { conflictPlace, inkMergeLines, isTextual, isVaultConflict, isZotero, kindOf as conflictKind, zoteroReason } from "./conflictKinds.js";
 import { Popover } from "../shared/ui/Surfaces";
+import { growFrom, placeFloating, surfaceSize, useFloatingPosition } from "../shared/ui/placement.js";
 import { lcs, tokens, wordDiff } from "../shared/lib/wordDiff.js";
 
 // The word diff itself is shared (shared/lib/wordDiff.js); MirrorPopover
@@ -392,6 +393,26 @@ export function ConflictCard({ conflict, busy, onResolve, nav, onOpen, showPage 
   );
 }
 
+// The open card, placed as every floating surface is (shared/ui/placement.js):
+// under its chip, their right edges level, flipped above when there is no
+// room below, kept inside the window — wherever the chip stands (a block
+// row, the page header's chips), never cut off by the pane it sits in.
+function MergePopover({ anchor, children }) {
+  const ref = React.useRef(null);
+  const pos = useFloatingPosition(ref, (el) => {
+    const size = surfaceSize(el);
+    const r = anchor.current.getBoundingClientRect();
+    const at = placeFloating(size, { x: r.right, y: r.bottom + 4, anchorRight: true, flipY: r.top - 4 });
+    return { ...at, origin: growFrom(r.right, r.bottom + 4, at) };
+  }, [], { follow: true });
+  return (
+    <Popover ref={ref} className="mergePopover" role="dialog" aria-label={t("Merge")}
+      style={pos ? { left: pos.left, top: pos.top, transformOrigin: pos.origin } : { left: 0, top: 0, visibility: "hidden" }}>
+      {children}
+    </Popover>
+  );
+}
+
 // The chip on a block row and its popover. Controlled when `open` +
 // `onOpenChange` are given (App walks the page's conflicts through `nav`),
 // self-contained otherwise. `onResolve(conflict, choice)`.
@@ -402,6 +423,7 @@ export function MergeChip({ conflict, onResolve, open: openProp, onOpenChange, n
   const setOpen = controlled ? onOpenChange : setOpenState;
   const [busy, setBusy] = React.useState(false);
   const ref = React.useRef(null);
+  const chipRef = React.useRef(null);
   React.useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -417,14 +439,14 @@ export function MergeChip({ conflict, onResolve, open: openProp, onOpenChange, n
   }
   return (
     <span className="mergeChipWrap" ref={ref} onMouseDown={(e) => e.stopPropagation()}>
-      <button type="button" className={`mergeChip ${open ? "on" : ""}`} title={t("{short} — click to resolve", { short: t(kind.short) })}
+      <button ref={chipRef} type="button" className={`mergeChip ${open ? "on" : ""}`} title={t("{short} — click to resolve", { short: t(kind.short) })}
         aria-label={t("Conflict to resolve")} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>
         <kind.Icon size={14} />
       </button>
       {open ? (
-        <Popover className="mergePopover" role="dialog" aria-label={t("Merge")}>
+        <MergePopover anchor={chipRef}>
           <ConflictCard conflict={conflict} busy={busy} onResolve={resolve} nav={nav} />
-        </Popover>
+        </MergePopover>
       ) : null}
     </span>
   );
