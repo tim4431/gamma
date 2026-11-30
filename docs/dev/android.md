@@ -163,10 +163,12 @@ ported; `PageView` is its `WebShell.swift`.
   WebViews see none, `env(safe-area-inset-*)` is zero in every page, and
   the pages pad for nothing. With the keyboard up the frame ends above
   it (`adjustResize`), so the page resizes rather than pans, which the
-  pen's places rely on. Bottom to top the frame holds the pen layer (the
-  page's WebView with the live line over it), the launcher's WebView
-  while it is up, and the bar's WebView, a 44 dp strip at the top
-  (`bar.html`'s touch row) that is see-through around its row.
+  pen's places rely on. The page keeps its layout through that
+  ([ipad.md](ipad.md#layout-by-orientation)): the viewport a docked
+  keyboard leaves is no tablet turned. Bottom to top the frame holds the
+  pen layer (the page's WebView with the live line over it), the
+  launcher's WebView while it is up, and the bar's WebView, a 44 dp strip
+  at the top (`bar.html`'s touch row) that is see-through around its row.
 - **The bar's placing.** The page and the launcher start under the
   strip, or at the frame's top while the bar is away. The bar hides with
   its chevron, Ctrl+Shift+B or the web app's View → *Server bar*, all
@@ -1196,7 +1198,8 @@ touches the app.
   `host.js` as shipped over a stand-in `gammaAndroidHost` port carrying
   JSON strings both ways, in a tablet-sized touch context: the host
   declared and spoken to through `post`, the theme, the layout by
-  orientation, no install offer; a stylus stroke claimed and committed
+  orientation and kept through a docked keyboard, no install offer; a
+  stylus stroke claimed and committed
   from the host's samples with their tilt, a cancelled one saving
   nothing, the pen's two buttons switching tools with their ticks; a
   declined claim committed by the page; a hold snapping a still line; the
@@ -1495,6 +1498,13 @@ Checked on an emulator (an Android 16 tablet image, WebView 133):
   its own dot. A finger's swipe scrolls the page and claims nothing.
 - `save`, `saveData` and `saveDone` write `Download/Gamma/<name>` through
   MediaStore and show the banner.
+- The soft keyboard (Gboard, docked): the frame ends above it and the
+  page resizes, from 1280 × 700 to 1280 × 364 CSS px in landscape and from
+  800 × 1180 to 800 × 844 upright, keeping its layout. A note beside a
+  PDF, a note on a page of notes and the search field keep the keyboard
+  and take the typing. Before the fix for #189, the landscape page swapped
+  to the compact shell, the note beside the PDF lost the focus, and the
+  keyboard closed within about 120 ms of opening.
 - During development: Ctrl+Shift+B and Ctrl+Shift+L; Back closing the
   bar's menu and the launcher; rotation and the system turning dark
   keeping the document; a crashed renderer's WebView replaced with the
@@ -1539,8 +1549,10 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
    the finger still down; a stylus down with its first button held
    erasing, with no claim and no `pencil`; strokes after a renderer
    crash; a hold answered `cancel` (*Paste here*).
-10. **The soft keyboard.** The frame ends above it and the page resizes
-    (the emulator had a hardware keyboard).
+10. **The soft keyboard on real hardware.** The emulator ran Gboard
+    docked. A maker's own keyboard (Samsung's, Xiaomi's, Huawei's),
+    docked, split and floating, upright and in landscape, keeping the
+    layout and the field the same way.
 11. **Gamma Cloud sign-in:** an Auth Tab where the browser has one, a
     Custom Tab where it has not, the return through
     `gamma-android://cloud-signin` closing the tab, Google's sign-in, a

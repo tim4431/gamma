@@ -223,6 +223,7 @@ import { useInkRuler } from "../ink/useInkRuler.js";
 import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
+import { useIsPhone } from "./useIsPhone.js";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
 import { NotebookViewer, PaperMenu, readPlace, showPlace } from "../notebook/NotebookViewer";
@@ -440,35 +441,6 @@ const OPENING_PILL_MS = 300;
 // for a page outside any: no page above it and none inside.
 const NO_FAMILY = { page: "", ancestors: [], subPages: [] };
 
-// The compact layout ("phone" in the code): below 700px the desktop dock
-// system is unusable, so the workspace switches to a single full-width panel
-// with a bottom tab bar. The second clause keeps a rotated (landscape) phone
-// in it — the width crosses 700px but a touch device that short is still a
-// phone, and flipping to the desktop docks mid-rotation is jarring. The third
-// gives a tablet held upright the same shell: two docks squeezed into 820px
-// leave ~200px columns, while a full-width reader with full-screen Notes and
-// Chat fits; turning it to landscape brings the docks back (docs/dev/ipad.md).
-// ui-allow-start pointer-kind: the layout follows the screen (ui-design.md, Device questions)
-const PHONE_MQ = "(max-width: 700px), (pointer: coarse) and (max-height: 500px), "
-  + "(pointer: coarse) and (orientation: portrait) and (max-width: 1024px)";
-// ui-allow-end
-// A browser that declares itself mobile gets the phone layout regardless of
-// the viewport numbers. "Request desktop site" flips this flag along with the
-// UA, so it stays the escape hatch back to the desktop docks. Android tablets
-// ("Android" without "Mobile") and iPads (desktop-class UA) are not phones:
-// they get the compact layout only while upright, from PHONE_MQ.
-const UA_MOBILE = navigator.userAgentData?.mobile
-  ?? /iPhone|iPod|Android.+Mobile|Mobile.+Android/i.test(navigator.userAgent);
-function useIsPhone() {
-  const [mqPhone, setMqPhone] = useState(() => window.matchMedia(PHONE_MQ).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(PHONE_MQ);
-    const apply = () => setMqPhone(mq.matches);
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
-  return UA_MOBILE || mqPhone;
-}
 // Safari on an iPhone or iPad (desktop-class UA plus touch points), not yet
 // running as the installed home-screen app or inside a native app's shell
 // (docs/dev/ipad.md).

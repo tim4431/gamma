@@ -1592,7 +1592,7 @@ reading `pointerType`, `matchMedia` or `navigator` itself:
 
 Where a pointer's kind is the point, the code reads it where it is: the ink
 layer, where a pen draws and a finger scrolls ([handwriting.md](handwriting.md));
-the layout, which follows the screen (`PHONE_MQ`,
+the layout, which follows the screen (`PHONE_MQ` in `app/useIsPhone.js`,
 [ipad.md](ipad.md#layout-by-orientation)).
 
 `shared/lib/pickFiles.js` opens the system file picker from code. iOS
