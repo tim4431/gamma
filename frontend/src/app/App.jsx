@@ -4776,12 +4776,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // ops applied — the base already has them, so the diff sends only our own
   // edits in the same render). Neither is an undo step, and a load empties
   // the undo stack. "fold" (foldBlocks) is an edit here that belongs to the
-  // one before it, a text box's measured size: sent like any edit, part of
-  // that edit's undo step rather than one of its own. Kept on the tree
-  // VALUE, never a flag beside setBlocks: a flag outlived a load React
-  // skipped (nothing changed) or was set by an effect that runs before the
-  // autosave one, and the edit committed with it was taken for a load and
-  // never sent — the server later refused the block as unknown.
+  // one before it, a text box's measured size or what the Paste as chooser
+  // made of a paste: sent like any edit, part of that edit's undo step
+  // rather than one of its own. Kept on the tree VALUE, never a flag beside
+  // setBlocks: a flag outlived a load React skipped (nothing changed) or was
+  // set by an effect that runs before the autosave one, and the edit
+  // committed with it was taken for a load and never sent — the server
+  // later refused the block as unknown.
   const treeOriginRef = useRef(new WeakMap());
   const loaded = (tree) => { treeOriginRef.current.set(tree, "load"); return tree; };
   const foldBlocks = (fn) => setBlocks((prev) => {
@@ -12317,11 +12318,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // the tree), where the closure's tree can be a render stale
                   // and would overwrite a structural change. Closing an editor
                   // saves right away (the autosave skips its debounce once).
-                  onChangeText: (id, text, selectionBefore) => {
+                  // `fold`: the change belongs to the undo step before it
+                  // (BlockCmEditor's foldEdit: a Paste as choice).
+                  onChangeText: (id, text, selectionBefore, { fold = false } = {}) => {
                     if (readOnly) return;
                     caretBeforeRef.current = selectionBefore ? { id, ...selectionBefore } : null;
                     textBoxes.touch(id); // a text box refits to the text typed in its row
-                    setBlocks((prev) => setBlockText(prev, id, text));
+                    (fold ? foldBlocks : setBlocks)((prev) => setBlockText(prev, id, text));
                   },
                   // The open editor's selection: the history's caret
                   // bookkeeping, and our caret for the others on the page.
@@ -12537,8 +12540,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // None on a page whose notes are locked: the blocks would be
                   // notes, so a paste stays text in the highlight's editor.
                   // `source`: {payload} or {nodes}, as blockClipboard.js pastedBlocks takes it.
-                  // True when blocks went in.
-                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false } = {}) => {
+                  // True when blocks went in. `fold`: they are what the Paste
+                  // as chooser made of a paste, part of its undo step.
+                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false, fold = false } = {}) => {
                     if (readOnly) return false;
                     const { blocks: created, left } = pastedBlocks(source, id, blocks, placeHere());
                     if (!created.length) {
@@ -12557,7 +12561,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     // open, so its content is never rewritten under it).
                     // Functional: the paste handler dispatched the text removal
                     // in this same tick, so `blocks` here is one update behind.
-                    setBlocks((prev) => {
+                    (fold ? foldBlocks : setBlocks)((prev) => {
                       const out = insertBlocks(prev, { type: "sibling", id, above: false }, created);
                       return dropHost ? removeBlockTree(out, id) : out;
                     });

@@ -791,6 +791,11 @@ const remoteCursorField = StateField.define({
 // carets map through, and never reported back as a local change.
 const externalSync = Annotation.define();
 
+// A change that belongs to the undo step before it (App's foldBlocks),
+// reported to `onChange` as `fold`: what the Paste as chooser makes of a
+// paste is part of the paste.
+export const foldEdit = Annotation.define();
+
 // Textarea-compatible facade + component. blockTree talks to ref.current
 // exactly like it talked to the textarea (value / selectionStart / focus /
 // setSelectionRange / getBoundingClientRect), plus caretCoords(index) which
@@ -1166,7 +1171,8 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
             // The selection the change started from — the history stores it
             // with the entry so undo can put the cursor back there.
             const s = u.startState.selection.main;
-            cbRef.current.onChange?.({ target: api, selectionBefore: { from: s.from, to: s.to } });
+            const fold = u.transactions.some((tr) => tr.annotation(foldEdit));
+            cbRef.current.onChange?.({ target: api, selectionBefore: { from: s.from, to: s.to }, fold });
           }
           else if (u.selectionSet) cbRef.current.onSelect?.({ target: api });
         }),
