@@ -3681,7 +3681,7 @@ mark.searchMark {
 .chatPanel.chatWindow { padding: 0 6px 6px; display: flex; flex-direction: column; overflow: hidden; }
 
 /* --- compact layout (phones, and tablets held upright — PHONE_MQ in
-   App.jsx): dock slots collapse, windows become full-screen overlays over
+   app/useIsPhone.js): dock slots collapse, windows become full-screen overlays over
    the work area, switched from a bottom tab bar --- */
 .phonePanel {
   position: absolute;
