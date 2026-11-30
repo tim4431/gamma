@@ -39,7 +39,8 @@ import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { locateCitation } from "./pdfCitation.js";
 import { runChars } from "./pageChars.js";
-import { COLUMN_GAP, noteBadgeAnchor } from "./noteAnchor.js";
+import { noteBadgeAnchor } from "./noteAnchor.js";
+import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
 import { inTextLayer, nearRelease, tipAnchor, tipWaiter } from "./selectionTip.js";
 import { beginTextDrag, textDragging } from "./textDrag.js";
@@ -2232,12 +2233,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       showTip(snap);
     }
     // A selection of the text layer's: {pageEl, text, lineRects, rect}, rects
-    // in viewport px, one per line. pdf.js's text layer has many spans per
-    // line and getClientRects() gives one rect per span, so those that share
-    // a line merge, unless a column's gutter lies between them
-    // (noteAnchor.js COLUMN_GAP): a selection from the foot of one column
-    // into the top of the next covers the two parts, not the gutter and the
-    // lines beside them that share their height. A span standing down under
+    // in viewport px, one per line (selectionLines.js): pdf.js's text layer
+    // has many spans per line, a superscript or a subscript among them, and
+    // getClientRects() gives a rect or two per span. A span standing down under
     // a translation (.transMasked) is not selected, but the range still has
     // its rects: they go, so a drag between two blocks left original over a
     // translated one between them highlights those two alone.
@@ -2252,26 +2250,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         const x = (cr.left + cr.right) / 2, y = (cr.top + cr.bottom) / 2;
         return masked.some((m) => x >= m.left && x <= m.right && y >= m.top && y <= m.bottom);
       };
-      const raw = Array.from(range.getClientRects())
+      const lineRects = selectionLines(Array.from(range.getClientRects())
         .filter(cr => cr.width > 1 && cr.height > 1 && !under(cr))
-        .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom }))
-        .sort((a, b) => a.top - b.top || a.left - b.left);
-      const lineRects = [];
-      for (const cr of raw) {
-        const line = lineRects.find((l) => {
-          const overlap = Math.min(l.bottom, cr.bottom) - Math.max(l.top, cr.top);
-          const minH = Math.min(l.bottom - l.top, cr.bottom - cr.top);
-          return overlap >= minH * 0.5 && Math.max(cr.left - l.right, l.left - cr.right) <= minH * COLUMN_GAP;
-        });
-        if (line) {
-          line.left = Math.min(line.left, cr.left);
-          line.right = Math.max(line.right, cr.right);
-          line.top = Math.min(line.top, cr.top);
-          line.bottom = Math.max(line.bottom, cr.bottom);
-        } else {
-          lineRects.push({ ...cr });
-        }
-      }
+        .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom })));
       return { pageEl, text, lineRects, rect: masked.length ? null : range.getBoundingClientRect() };
     }
     // A selection with an end in translated text, on the page its anchor is
