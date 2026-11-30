@@ -41,6 +41,8 @@ These are the rules the code keeps.
   ([handwriting_ai.md](handwriting_ai.md#convert-to-text)).
 - **Typing.** In the box, Enter is a new line and only the formatting keys
   work ([hotkeys.md](hotkeys.md#widget-keys-the-markup-strip-and-a-text-box)).
+  Selected text has a note's selection toolbar
+  ([ui-design.md](ui-design.md#the-selection-toolbar)).
 - **An empty box** with no notes under it goes when its editor closes. A
   box made and left empty leaves no undo entry and keeps the redo steps.
 - **Selecting.** With the hand armed or the strip closed, a click selects a

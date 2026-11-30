@@ -1,20 +1,21 @@
 // The field a comment is written in (a new thread, a reply, an edit): the
 // note editor (editor/BlockCmEditor.jsx) with a note's typing aids — chips
 // for [[links]], @people and dates, inline marks and math drawn in place,
-// the "[[" link picker (editor/useRefPicker.js), the "@" menu without
-// reminders or "Invite…" but with the agents a comment can be sent to
-// (editor/useMentionMenu.js), the "/" menu of the
-// commands that write text (editor/useSlashMenu.js: no page, sheet, upload
-// or embed), and inside $…$ the live preview and \command completion
-// (editor/useMathUi.js). Return sends, as in the chat; Shift+Return breaks
-// the line as in a note, continuing a list or quote (chat/enterKey.js
-// sendsOnEnter: on an on-screen keyboard Return breaks the line and the
-// button sends). An open picker, menu or completion takes
-// ↑ ↓ Enter Tab and Escape first; Escape without one is the caller's
-// (`onCancel` for an edit, else `onEscape`: the popover closes). The field
-// keeps its own undo history. Unsent text is kept by `draftKey` for as long
-// as the tab lives, so closing the popover (a press outside it, Escape,
-// another block's comments) loses none of it. A new comment's and a
+// the selection toolbar and the formatting keys (its `formatting`: Ctrl+B,
+// I, K…), the "[[" link picker (editor/useRefPicker.js), the "@" menu
+// without reminders or "Invite…" but with the agents a comment can be sent
+// to (editor/useMentionMenu.js), the "/" menu of the commands that write
+// text (editor/useSlashMenu.js: no page, sheet, upload or embed), and
+// inside $…$ the live preview and \command completion (editor/useMathUi.js).
+// Return sends, as in the chat; Shift+Return breaks the line as in a note,
+// continuing a list or quote (chat/enterKey.js sendsOnEnter: on an
+// on-screen keyboard Return breaks the line and the button sends). Escape
+// puts a shown selection toolbar away; an open picker, menu or completion
+// takes ↑ ↓ Enter Tab and Escape next; Escape without either is the
+// caller's (`onCancel` for an edit, else `onEscape`: the popover closes).
+// The field keeps its own undo history. Unsent text is kept by `draftKey`
+// for as long as the tab lives, so closing the popover (a press outside
+// it, Escape, another block's comments) loses none of it. A new comment's and a
 // reply's field has the *Send to {agent}* tick under it while an agent can
 // be sent the comment (comments/sendTo.js): ticked, the comment is also
 // the instruction of a turn of that agent, which the send button's name
@@ -224,6 +225,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
         <BlockCmEditor
           ref={ref}
           ownHistory
+          formatting
           className="blockEditorCm commentField"
           value={text}
           placeholder={fieldLabel}

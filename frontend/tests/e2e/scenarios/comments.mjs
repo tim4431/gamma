@@ -473,6 +473,33 @@ export async function commentScenarios({ server, browser, makePdf, step, until, 
     assertNoProblems(A);
   });
 
+  await step("comments: the field has a note's formatting: a press on the selection toolbar keeps the popover, Ctrl+B takes the Bold off, and Escape puts the bar away before the popover", async () => {
+    await openControl(A, "The second claim");
+    await popover(A).locator(".commentNewBtn").click();
+    const box = field(popover(A).locator(".commentNew"));
+    await focused(box, "the new field takes the focus");
+    const typed = () => box.evaluate((el) => el.cmTile.root.view.state.doc.toString());
+    await A.keyboard.type("Bold me");
+    await A.keyboard.press("Shift+Home");
+    const bar = A.locator(".selTools");
+    await bar.locator('[data-command="block.bold"]').click();
+    await until(async () => (await typed()) === "**Bold me**", { what: "the toolbar's Bold" });
+    assert(await popover(A).isVisible(), "a press on the bar is no press outside the popover");
+    await A.keyboard.press("ControlOrMeta+b");
+    await until(async () => (await typed()) === "Bold me", { what: "Ctrl+B takes it off" });
+    await A.keyboard.press("Escape");
+    await bar.waitFor({ state: "detached" });
+    // the first Escape is the bar's alone: the popover stays, the field typing on
+    await A.keyboard.press("End");
+    await A.keyboard.type("!");
+    await until(async () => (await typed()) === "Bold me!", { what: "the field still takes the typing" });
+    assert(await popover(A).isVisible(), "the popover stays");
+    await A.keyboard.press("ControlOrMeta+a");
+    await A.keyboard.press("Backspace"); // no draft left for the steps after
+    await closePopover(A);
+    assertNoProblems(A);
+  });
+
   await step("comments: the field's \"/\" menu writes text only: /h2 makes a heading, a list continues, the Equation block previews; the small send button's title names Enter", async () => {
     await openControl(A, "The first claim");
     await popover(A).locator(".commentNewBtn").click();

@@ -179,7 +179,7 @@ import { sourceCopied } from "../editor/sourceCopy.js";
 import { chordLabel, composing, dispatch as dispatchHotkey, effectiveKeys, isTextField } from "../shared/lib/hotkeys.js";
 import { APP_COMMANDS, liveAppCommands } from "./appCommands.js";
 import { BLOCK_COMMANDS } from "../editor/blockCommands.js";
-import { commandById, commandChord } from "./commands.js";
+import { KeybindingsContext, commandById, commandChord } from "./commands.js";
 import { CommandMenuItem } from "./CommandMenuItem.jsx";
 import { loadSession, saveSession, clearSession, setSessionScope } from "./sessionState";
 import { ROLE_LABEL, actingRole, workspaceMeta } from "../settings/workspaceRoles.js";
@@ -4821,7 +4821,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const textBoxes = useTextBoxes({
     blocks, blocksRef, setBlocks, foldBlocks, readOnly, pageId: focusedBlockId,
     rowEditingId: view.editingId, closeRowEditor: () => setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v)),
-    style: textBoxStyle, setStyle: setTextBoxStyle, keybindings,
+    style: textBoxStyle, setStyle: setTextBoxStyle,
     inert: !!inkUi.tool && inkUi.tool !== "text", onSelect: () => { clearInkSelection(); pictures.deselect(); },
   });
   const blockHistory = useBlockHistory(blocks, setBlocks, {
@@ -13950,6 +13950,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <MarkToolsContext.Provider value={textHighlighter.markTools}>
     <MentionContext.Provider value={mentionPeople}>
     <MentionClock.Provider value={reminders.now}>
+    <KeybindingsContext.Provider value={keybindings}>
     <div
       ref={appRef}
       className={`app ${pseudoFullscreen ? "pseudoFullscreen" : ""} ${isPhone ? "phoneUI" : ""}`}
@@ -15661,6 +15662,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <ReminderAlerts due={reminders.due} now={reminders.now} labelOf={refText} phone={isPhone}
         onOpen={openReminder} onDismiss={reminders.dismiss} />
     </div>
+    </KeybindingsContext.Provider>
     </MentionClock.Provider>
     </MentionContext.Provider>
     </MarkToolsContext.Provider>
