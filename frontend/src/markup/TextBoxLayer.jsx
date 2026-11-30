@@ -133,7 +133,6 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
   // shaded until the moment it was written, and a click plays from there.
   const replayState = useBlockFrame(block.properties?.t0);
   const ref = useRef(null);
-  const editorRef = useRef(null);
   // A press on the box, its band or its width handle: {id, mode ("move" |
   // "width"), x, y, shown (its size as drawn), el (the element holding the
   // pointer), moved, dead (a second contact made it a pinch), off (its
@@ -160,12 +159,13 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
     return { w: r.width / k, h: r.height / k, k };
   };
 
-  // A selected box: a press anywhere else but its menu and the tool strip
-  // (whose Text options restyle it) lets go of it; its keys (a focused
-  // field or dialog keeps its own) move, delete, open or leave it.
+  // A selected box: a press anywhere else but its menu, the tool strip
+  // (whose Text options restyle it) and its text's selection toolbar lets
+  // go of it; its keys (a focused field or dialog keeps its own) move,
+  // delete, open or leave it.
   useEffect(() => {
     if (!selected) return undefined;
-    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.(".pdfInkBar, .textBoxMenu")) actions.onBoxDeselect(); };
+    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.(".pdfInkBar, .textBoxMenu, .selTools")) actions.onBoxDeselect(); };
     const key = (e) => {
       if (isTextField(e.target) || e.target.closest?.(".reportOverlay") || e.ctrlKey || e.metaKey || e.altKey) return;
       const step = ARROWS[e.key], d = e.shiftKey ? 10 : 1;
@@ -295,12 +295,12 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
       onPointerCancel={cancel} onLostPointerCapture={lost} onClickCapture={onClick}>
       <div className="textBoxBody" style={{ color: box.color, background: box.bg || undefined }}>
         {editing ? (
-          <BlockCmEditor ref={editorRef} autoFocus className="blockEditorCm textBoxEditor" value={block.content || ""}
+          <BlockCmEditor autoFocus formatting className="blockEditorCm textBoxEditor" value={block.content || ""}
             clickPos={editing.at} pinScroll refLabels={NO_LABELS} renderTable={renderNoteTable}
             onChange={(e) => actions.onBoxText(block.id, e.target.value)}
             onBlur={() => actions.onBoxLeave(block.id, false)}
             onKeyDown={(e) => {
-              if (e.key !== "Escape") { actions.onBoxKey(e, editorRef.current); return; }
+              if (e.key !== "Escape") return;
               e.preventDefault();
               e.stopPropagation();
               actions.onBoxLeave(block.id, true);

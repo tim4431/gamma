@@ -771,7 +771,8 @@ in to comment" (the share's sign-in gate) in place of the fields.
 send button. It has a note's typing aids, from the modules a note row
 uses: `[[links]]`, @people and date chips, inline marks and math drawn in
 place (App's MentionContext as `mentions`, `labelsFor(text)` as
-`refLabels`). The pickers read App's `links` (`pages`, the open page as
+`refLabels`), and a note's formatting, the selection toolbar and Ctrl+B,
+I, K and the rest (`formatting`, [ui-design.md](ui-design.md#the-selection-toolbar)). The pickers read App's `links` (`pages`, the open page as
 `rootId`, `lookupBlock`, `refCache`, `onCacheRef`), handed through the
 popover.
 
@@ -808,8 +809,9 @@ sends, as in the chat. Shift+Enter breaks the line as in a note,
 continuing a list or a quote (`mdLines.enterPlan`) outside a code fence or
 `$$…$$`. On an on-screen keyboard Return breaks the line and the button
 sends; Ctrl/⌘+Enter sends on either, for a tablet's keyboard. An edit's
-Save follows the same rule. While a picker, the "/" menu or the completion is open, it takes
-↑ ↓ Enter Tab and Escape first. The field keeps its own undo history
+Save follows the same rule. Escape puts a shown selection toolbar away
+first. While a picker, the "/" menu or the completion is open, it takes
+↑ ↓ Enter Tab and Escape next. The field keeps its own undo history
 (`ownHistory`), so Ctrl/⌘+Z stays out of the page's block history, and F2
 stays with it too. The history starts afresh when the field's text is set
 from outside (emptied on sending, put back when a send fails), so an undo

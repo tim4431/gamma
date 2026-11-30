@@ -5,7 +5,7 @@
 // [[block-ref]]) whose text the caret is NOT touching renders in place;
 // moving the caret into it (arrow keys, or clicking the rendered chip)
 // expands it back to source.
-import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Annotation, Compartment, EditorState, Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
 import {
@@ -32,7 +32,11 @@ import { pasteMath } from "./pasteMath.js";
 import { copiedText, isSourceCopy, sourceCopied } from "./sourceCopy.js";
 import { BLOCKS_TYPE } from "./blockClipboard.js";
 import { assetUrl } from "../shared/lib/utils";
-import { commandById } from "../app/commands.js";
+import { KeybindingsContext, commandById } from "../app/commands.js";
+import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
+import { BLOCK_COMMANDS, GROUP_FORMAT } from "./blockCommands.js";
+import SelectionToolbar from "./SelectionToolbar";
+import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { menuPress } from "../shared/ui/press.js";
 import { personColor } from "../collaboration/personColor.js";
 
@@ -217,8 +221,9 @@ export const OBJECT_DRAG_TYPE = "application/x-gamma-object";
 // browser: preventing it would cancel the native drag. A click on a table's
 // cell, where the editor's owner edits cells (ctx.tableCell, a note row's),
 // is a click away from the editor onto that cell: the owner is told which,
-// and the editor blurs, so the rendered table opens the cell's field, where
-// a drag selects the table's text. (Here a drag moves the table: the editor
+// and where in it (`at`, from the cell's corner), and the editor blurs, so
+// the rendered table opens the cell's field with the caret there, where a
+// drag selects the table's text. (Here a drag moves the table: the editor
 // keeps no selection inside a widget, it draws its own.)
 function objectWidget(view, el, { kind, idx, length, ctx }) {
   el.dataset.kind = kind;
@@ -229,7 +234,8 @@ function objectWidget(view, el, { kind, idx, length, ctx }) {
     e.preventDefault();
     const cell = kind === "table" && ctx.tableCell ? e.target.closest?.("td, th") : null;
     if (cell) {
-      ctx.tableCell(idx, { row: cell.closest("tr").rowIndex, col: cell.cellIndex });
+      const r = cell.getBoundingClientRect();
+      ctx.tableCell(idx, { row: cell.closest("tr").rowIndex, col: cell.cellIndex, at: { dx: e.clientX - r.left, dy: e.clientY - r.top } });
       view.contentDOM.blur();
       return;
     }
@@ -299,8 +305,9 @@ class ImageWidget extends WidgetType {
 // rendered view does. The same object rules as the picture: it stays a
 // table while the caret steps past it, a right-click or a held finger shows
 // the source, and it can be dragged to another block.
-// Cells are edited in the rendered view, never as raw text (mdTools): in a
-// note row a click on one closes the editor onto it (objectWidget).
+// Cells are edited in the rendered view, never as raw text (MdTools'
+// TableCellField, an editor like this one over the cell): in a note row a
+// click on one closes the editor onto it (objectWidget).
 const tableResizes = new WeakMap(); // box → its ResizeObserver
 class TableWidget extends WidgetType {
   constructor(source, idx, ctx) {
@@ -996,6 +1003,10 @@ function pasteWithMath(e, view) {
   view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
 }
 
+// What `formatting` gives an editor's keys: bold, italic, link… (Ctrl+B, I,
+// K…), not the block commands, which are a note row's.
+const FORMAT_COMMANDS = BLOCK_COMMANDS.filter((cmd) => cmd.group === GROUP_FORMAT);
+
 const noteCopy = (view) => sourceCopied(copiedText(view.state),
   { marks: codeMarksAt(view.state.doc.toString(), view.state.selection.main.from) });
 
@@ -1005,17 +1016,31 @@ const noteCopy = (view) => sourceCopied(copiedText(view.state),
 // no block), and `ariaLabel` names its text box; both are read when it
 // mounts, as `placeholder` is. `renderTable(source, refLabels)`: a table as
 // the rendered view draws it (BlockTree's renderNoteTable), which the
-// editor's table widgets show.
+// editor's table widgets show. `selectAll`: it opens with its whole text
+// selected (a table cell a key moved to), read when it mounts.
+//
+// `formatting`: the editor edits a note's text — a row's, a table cell's, a
+// comment's, a text box's — and has a note's formatting: the selection
+// toolbar over selected text (SelectionToolbar.jsx; useSelectionToolbar.js
+// decides when it shows) and the Formatting group's keys of
+// blockCommands.js, under the account's keybindings (KeybindingsContext).
+// Escape over the toolbar puts it away before `onKeyDown` sees the key; a
+// formatting key runs after it, when it left the key alone.
 let tableKeys = 0;
 const BlockCmEditor = React.forwardRef(function BlockCmEditor({
   value, onChange, onSelect, onKeyDown, onBlur, onPaste, onUndo, ownHistory = false, ariaLabel,
-  placeholder, autoFocus, clickPos, pinScroll = false, dataBlockId, className, refLabels, mentions, remoteCursors,
-  onObjectDrag, onObjectDragOver, onObjectDrop, onTableCell, renderTable,
+  placeholder, autoFocus, clickPos, selectAll = false, pinScroll = false, dataBlockId, className, refLabels, mentions, remoteCursors,
+  onObjectDrag, onObjectDragOver, onObjectDrop, onTableCell, renderTable, formatting = false,
 }, forwardedRef) {
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const cbRef = useRef({});
   cbRef.current = { onChange, onSelect, onKeyDown, onBlur, onPaste, onUndo, onObjectDragOver, onObjectDrop };
+  const keybindings = useContext(KeybindingsContext);
+  const selTools = useSelectionToolbar(formatting);
+  // What the editor's listeners read of `formatting`: null without it.
+  const formatRef = useRef(null);
+  formatRef.current = formatting ? { tools: selTools, keybindings } : null;
   // What the decoration pass reads lazily (see buildInlineDecos).
   const decoCtx = useRef({ labels: refLabels, mentions, objectDrag: onObjectDrag, tableCell: onTableCell }).current;
   decoCtx.labels = refLabels;
@@ -1068,8 +1093,12 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
     get view() { return viewRef.current; },
   }), []);
   useImperativeHandle(forwardedRef, () => api, [api]);
+  // What the toolbar's commands run with: this editor.
+  const toolbarContext = () => ({ editor: api });
 
   useLayoutEffect(() => {
+    // Whether the editor has placed its caret as it opens (below).
+    let placed = false;
     const state = EditorState.create({
       doc: value || "",
       extensions: [
@@ -1089,7 +1118,10 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
               e.preventDefault();
               return true;
             }
+            const format = formatRef.current;
+            if (format?.tools.keyDown(e)) return true;
             cbRef.current.onKeyDown?.(e);
+            if (format && !e.defaultPrevented) dispatchHotkey(FORMAT_COMMANDS, e, { editor: api }, format.keybindings);
             return e.defaultPrevented;
           },
           paste: (e, view) => {
@@ -1110,7 +1142,9 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
           // The focus going into the link card's form keeps the session.
           blur: (e) => {
             if (e.relatedTarget?.closest?.(".linkCard")) return;
-            if (document.hasFocus()) cbRef.current.onBlur?.();
+            if (!document.hasFocus()) return;
+            formatRef.current?.tools.close();
+            cbRef.current.onBlur?.();
           },
           // The iPad keyboard's undo and redo keys (and three-finger
           // swipes) arrive as these input types, not as Ctrl+Z: an editor
@@ -1156,6 +1190,10 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
         chipCompartment.of(inlineRenderField(decoCtx)),
         remoteCursorField,
         EditorView.updateListener.of((u) => {
+          // The toolbar follows every edit and caret move but the
+          // editor's own as it opens: the bar waits for a selection the
+          // person made.
+          if (placed && (u.docChanged || u.selectionSet)) formatRef.current?.tools.update(api);
           if (u.transactions.some((tr) => tr.annotation(externalSync))) {
             // Not our edit, but it moved our caret (a remote change before
             // it, a merged save): tell the others where we are now.
@@ -1189,7 +1227,13 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
     if (clickPos?.insertLine) view.dispatch({ changes: { from: pos, insert: "\n" }, selection: { anchor: pos } });
     // A key opened this editor, under the editing bar perhaps: focus scrolls
     // nothing, so the caret is brought clear of the bar here.
-    else view.dispatch({ selection: { anchor: pos }, scrollIntoView: autoFocus && !clickPos && editBarSpace() > 0 });
+    else {
+      view.dispatch({
+        selection: selectAll ? { anchor: 0, head: view.state.doc.length } : { anchor: pos },
+        scrollIntoView: autoFocus && !clickPos && editBarSpace() > 0,
+      });
+    }
+    placed = true;
     if (clickPos && !pinScroll) keepUnderPointer(view, pos, clickPos.y);
     // Opened by a press on the rendered text: while the button stays down
     // the drag selects, as in any editor — the press landed on the rendered
@@ -1322,6 +1366,7 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
       />
       {tables.map(({ box, source, key }) => createPortal(renderTable(source, refLabels), box, key))}
       {links.element}
+      {selTools.selection ? <SelectionToolbar context={toolbarContext} selection={selTools.selection} keybindings={keybindings} /> : null}
     </>
   );
 });

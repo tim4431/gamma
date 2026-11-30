@@ -56,10 +56,8 @@ import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
 import { useMathUi } from "./useMathUi.js";
 import { BlockCmEditor, OBJECT_DRAG_TYPE } from "./BlockCmEditor";
 import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
-import { BLOCK_COMMANDS, codeBreak, newBlockKey } from "./blockCommands.js";
+import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCommands.js";
 import { EditBarHost, useEditBarRow } from "./EditBar";
-import SelectionToolbar from "./SelectionToolbar";
-import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
 import { noteTextParts } from "./noteText";
@@ -662,6 +660,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
                 onEdit={editable ? onTableEdit : undefined}
                 model={editable ? parseTable(content.slice(info.from, info.to)) : null}
                 editKey={editable ? `${blockId}:${tableIdx}` : null}
+                refLabels={refLabels}
               >
                 {children}
               </MdTableWrap>
@@ -750,6 +749,10 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
 
 // Whether this tab's own text for block `id` is on its way (`pending`:
 // collaboration/collabSession.js textPending; none, never).
+// The commands a row's keys run: its editor runs the formatting ones
+// (BlockCmEditor's `formatting`), as every editor of a note's text does.
+const ROW_COMMANDS = BLOCK_COMMANDS.filter((cmd) => cmd.group !== GROUP_FORMAT);
+
 const NO_PENDING = { has: () => false, subscribe: () => () => {} };
 const useTextPending = (pending, id) => {
   const store = pending || NO_PENDING;
@@ -1172,9 +1175,6 @@ const BlockRow = React.memo(function BlockRow({
       if (row.kind === "invite") onInvite?.();
     },
   });
-  // The formatting bar over selected text (useSelectionToolbar.js decides
-  // when it shows, SelectionToolbar.jsx draws it).
-  const selTools = useSelectionToolbar(!readOnly && editing);
   // Notion-style "Paste as" chooser after pasting a URL: the URL text is
   // already inserted; { start, end, url, items, anchor }. Pasted text also
   // has `text`, as copied (`url` is what went in, placed at the line's
@@ -1888,6 +1888,7 @@ const BlockRow = React.memo(function BlockRow({
             <BlockCmEditor
               ref={ref}
               autoFocus
+              formatting
               className={`blockEditor blockEditorCm${tracked ? " tracked" : ""}`}
               dataBlockId={block.id}
               clickPos={clickPosRef.current}
@@ -1910,13 +1911,11 @@ const BlockRow = React.memo(function BlockRow({
                 updateMathUi(e.target, true);
                 slash.update(e.target, true);
                 atPicker.update(e.target, true);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onSelect={(e) => {
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onBlur={() => {
@@ -1924,7 +1923,6 @@ const BlockRow = React.memo(function BlockRow({
                 setMathUi(null);
                 slash.close();
                 atPicker.close();
-                selTools.close();
                 setPasteMenu(null);
                 setTimeout(refPicker.close, 120);
               }}
@@ -1944,7 +1942,6 @@ const BlockRow = React.memo(function BlockRow({
                 if (refPicker.keyDown(e)) return;
                 if (slash.keyDown(e)) return;
                 if (atPicker.keyDown(e)) return;
-                if (selTools.keyDown(e)) return;
                 // The \command completion's keys (useMathUi.js acKey).
                 if (acKey(e, ref.current)) return;
                 // Notion's way into a selection of whole notes
@@ -1962,10 +1959,11 @@ const BlockRow = React.memo(function BlockRow({
                   return;
                 }
                 // The block commands (blockCommands.js, docs/dev/hotkeys.md):
-                // move / duplicate / delete the block, formatting, the hop to
-                // the neighbouring block at the caret's top or bottom line…
-                // A handled key stops here; the outliner's own keys follow.
-                if (dispatchHotkey(BLOCK_COMMANDS, e, commandContext(), keybindings)) return;
+                // move / duplicate / delete the block, the hop to the
+                // neighbouring block at the caret's top or bottom line…
+                // A handled key stops here; the outliner's own keys follow,
+                // then the editor's formatting keys (`formatting`).
+                if (dispatchHotkey(ROW_COMMANDS, e, commandContext(), keybindings)) return;
                 // Tab inside raw math (popup closed) hops between argument
                 // groups (useMathUi.js tabJumpKey); with nowhere to go it
                 // falls through to the outliner's indent.
@@ -2172,9 +2170,6 @@ const BlockRow = React.memo(function BlockRow({
             <LatexAcPopup items={mathUi.ac.items} selected={mathAcIdx} anchor={mathUi.anchor} onPick={acceptLatexAc} />
           ) : null}
         </>
-      ) : null}
-      {selTools.selection ? (
-        <SelectionToolbar context={commandContext} selection={selTools.selection} keybindings={keybindings} />
       ) : null}
       {!readOnly && editing && slash.popup ? (
         <SlashMenuPopup {...slash.popup} guide="editor.slashMenu" event="slash.opened" />

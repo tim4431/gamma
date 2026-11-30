@@ -52,6 +52,14 @@ async function stillEditing(page, text) {
   }, text, { timeout: 5000 });
 }
 
+// A table cell's open field (TableCellField.jsx: a CodeMirror editor over
+// the cell), and its text and selection as [text, from, to].
+export const cellField = (page) => page.locator(".mdTableCellInput .cm-content");
+export const cellState = (page) => cellField(page).evaluate((el) => {
+  const { doc, selection } = el.cmTile.root.view.state;
+  return [doc.toString(), selection.main.from, selection.main.to];
+});
+
 // An in-page blur closes the editor. (Escape, once no popup takes it, closes
 // it too and selects its note: useBlockSelection.js.)
 export async function closeEditor(page) {
@@ -2286,35 +2294,37 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     await p.locator(".blockEditorCm .cmTableWidget").waitFor();
     assertEq(await p.locator(".mdObjectSelected").count(), 0, "the margin press did not select the table");
     // A click on a cell of the editor's table closes the editor onto that
-    // cell's field, as a click on the rendered table's would.
-    await p.locator(".blockEditorCm .cmTableWidget td").nth(1).click();
-    await p.locator(".mdTableCellInput").waitFor();
-    assertEq(await p.locator(".blockEditorCm").count(), 0, "the cell click closed the raw editor");
-    assertEq(await p.inputValue(".mdTableCellInput"), "two words", "the clicked cell's field opened");
+    // cell's field, the caret where the click was, as a click on the
+    // rendered table's puts it.
+    const drawnCell = await p.locator(".blockEditorCm .cmTableWidget td").nth(1).boundingBox();
+    await p.mouse.click(drawnCell.x + drawnCell.width - 4, drawnCell.y + drawnCell.height / 2);
+    await cellField(p).waitFor();
+    assertEq(await p.locator(".blockEditorCm[data-block-id]").count(), 0, "the cell click closed the raw editor");
+    assertEq(JSON.stringify(await cellState(p)), JSON.stringify(["two words", 9, 9]), "the clicked cell's field opened, the caret at the click");
     // A drag inside the field selects part of its text: the table's frame
     // around it does not start dragging the table instead.
     const field = await p.locator(".mdTableCellInput").boundingBox();
     const midY = field.y + field.height / 2;
-    await p.mouse.click(field.x + field.width - 4, midY); // the caret, out of the selection the field opened with
     await p.mouse.move(field.x + 3, midY);
     await p.mouse.down();
     await p.mouse.move(field.x + field.width * 0.4, midY, { steps: 8 });
     await p.mouse.up();
-    const dragged = await p.$eval(".mdTableCellInput", (el) => [el.selectionStart, el.selectionEnd]);
-    assert(dragged[0] === 0 && dragged[1] > 0 && dragged[1] < "two words".length, `a drag selected part of the cell's text (${dragged})`);
+    const [, selFrom, selTo] = await cellState(p);
+    assert(selFrom === 0 && selTo > 0 && selTo < "two words".length, `a drag selected part of the cell's text (${selFrom}-${selTo})`);
     // The arrows walk the cells; each opens with its text selected, so ←
     // and → step on at once.
     for (const [key, text] of [["ArrowUp", "b"], ["ArrowLeft", "a"], ["ArrowDown", "1"]]) {
       await p.keyboard.press(key);
-      await until(async () => (await p.inputValue(".mdTableCellInput")) === text, { what: `${key} moved to the cell "${text}"` });
+      await until(async () => (await cellState(p).catch(() => []))[0] === text, { what: `${key} moved to the cell "${text}"` });
     }
-    assertEq(await p.$eval(".mdTableCellInput", (el) => `${el.selectionStart}-${el.selectionEnd}`), "0-1", "the reached cell's text is selected");
+    assertEq(JSON.stringify(await cellState(p)), JSON.stringify(["1", 0, 1]), "the reached cell's text is selected");
+    assertEq(await p.locator(".selTools").count(), 0, "the selection a cell opens with brings no toolbar");
     await p.keyboard.press("Escape");
     await p.locator(".mdTableCellInput").waitFor({ state: "detached" });
     // A click on the table's own body (a cell) edits the cell, not the source.
     await frameOf(withTable.id, "table").locator("td").first().click();
-    await p.locator(".mdTableCellInput").waitFor();
-    assertEq(await p.locator(".blockEditorCm").count(), 0, "a cell press never opens the raw editor");
+    await cellField(p).waitFor();
+    assertEq(await p.locator(".blockEditorCm[data-block-id]").count(), 0, "a cell press never opens the raw editor");
     await p.keyboard.press("Escape");
     await p.locator(".mdTableCellInput").waitFor({ state: "detached" });
     // A mouse drag over the table's text selects it, as any text's: no
@@ -2523,15 +2533,19 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await until(async () => /\| !\[\\\|\d+\]\(\/api\/uploads\//.test(await content()), { what: "the size written as ![\\|N](…) in its cell" });
       assertEq(cellsOf(await content(), "![\\|"), 2, "the picture's row keeps its two cells");
 
-      // The long address's cell: the field holds it whole, growing right
-      // over the cells beside it to the note's edge, then wrapping and
-      // growing down; the table keeps its width.
+      // The long address's cell: the field draws it as the note's editor
+      // does, a chip, and with the caret inside it its source whole, the
+      // field growing right over the cells beside it to the note's edge,
+      // then wrapping and growing down; the table keeps its width.
       const width = (await table.boundingBox()).width;
       const edge = await wrap.locator(".blockRendered").first().evaluate((el) => el.getBoundingClientRect().right);
       const lb = await cell(2).boundingBox();
       await cell(2).click({ position: { x: lb.width - 4, y: lb.height / 2 } }); // the row handle lies over its left edge
       await field.waitFor();
-      assertEq(await field.inputValue(), link, "the field holds the whole address");
+      assertEq((await cellState(p))[0], link, "the field holds the whole address");
+      assertEq(await field.locator(".linkChip").count(), 1, "the address is a chip, as in the note's editor");
+      await cellField(p).evaluate((el) => el.cmTile.root.view.dispatch({ selection: { anchor: 8 } }));
+      await field.locator(".linkChip").waitFor({ state: "detached" });
       const fb = await field.boundingBox();
       assert(fb.width > lb.width && Math.abs(fb.x + fb.width - edge) <= 1 && fb.height > lb.height * 1.8,
         `the field reaches the note's edge and grows down (${fb.x}+${fb.width}×${fb.height} over ${lb.width}×${lb.height}, edge ${edge})`);
@@ -2539,15 +2553,15 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
 
       // Tab to the empty cell beside it; a pasted picture goes in at the caret.
       await p.keyboard.press("Tab");
-      await until(async () => (await field.inputValue()) === "", { what: "Tab moved to the empty cell" });
+      await until(async () => (await cellState(p).catch(() => []))[0] === "", { what: "Tab moved to the empty cell" });
       const shot = (await png(40, 30)).toString("base64");
       await p.evaluate((b64) => {
         const dt = new DataTransfer();
         dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "shot.png", { type: "image/png" }));
-        document.querySelector(".mdTableCellInput")
+        document.querySelector(".mdTableCellInput .cm-content")
           .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
       }, shot);
-      await until(async () => /^!\[\]\(\/api\/uploads\/\w+\.png\)$/.test(await field.inputValue()), { what: "the pasted picture's markdown in the field" });
+      await until(async () => /^!\[\]\(\/api\/uploads\/\w+\.png\)$/.test((await cellState(p))[0]), { what: "the pasted picture's markdown in the field" });
       await p.keyboard.press("Enter");
       await field.waitFor({ state: "detached" });
       await until(async () => { const row = (await content()).split("\n").find((l) => l.includes(link)); return /\| !\[\]\(\/api\/uploads\//.test(row); },
@@ -2571,6 +2585,55 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertNoProblems(p);
     } finally {
       await ctxT.close();
+    }
+  });
+
+  // A cell edits as the note's text does (TableCellField.jsx): the
+  // selection toolbar over what is selected in it and the formatting keys;
+  // and what was typed is kept when the next press lands on the note's own
+  // text, which opens the note's editor over the table without the cell's
+  // field ever losing the focus.
+  await step("notes: a table cell edits like the note's text — the selection toolbar, Ctrl+B, and a press on the note's text keeps the typing", async () => {
+    const ctxF = await alice2.context(browser);
+    const p = await openPage(ctxF, `${server.base}/?ws=${second.id}`);
+    try {
+      const fmtPage = await alice2.api("/api/pages", { method: "POST", body: { title: "Cell formatting" } });
+      const block = await alice2.api("/api/blocks", { method: "POST", body: { parent_id: fmtPage.id,
+        content: "Schedule\n\n| day | hotel |\n| --- | --- |\n| D2 | Guanlan x2, 215 |" } });
+      await p.goto(`${server.base}/?ws=${second.id}&page=${fmtPage.id}`);
+      const content = async () => (await alice2.api(`/api/blocks/${fmtPage.id}/subtree`)).block.children[0].content;
+      const wrap = p.locator(`.blockRowWrap[data-block-id="${block.id}"]`);
+      const cell = wrap.locator(".mdObject-table td").nth(1);
+      await cell.waitFor();
+      const cb = await cell.boundingBox();
+      await cell.click({ position: { x: cb.width - 4, y: cb.height / 2 } });
+      await cellField(p).waitFor();
+      // "215" selected: the toolbar comes over it, and its strikethrough
+      // marks it with the focus staying in the cell.
+      for (let i = 0; i < 3; i++) await p.keyboard.press("Shift+ArrowLeft");
+      await p.locator(".selTools").waitFor();
+      await p.locator('.selTools [data-command="block.strike"]').click();
+      await until(async () => (await cellState(p))[0] === "Guanlan x2, ~~215~~", { what: "the toolbar's strikethrough marked the selection" });
+      assert(await p.evaluate(() => !!document.activeElement?.closest(".mdTableCellInput")), "the toolbar kept the focus in the cell");
+      await p.keyboard.press("Home");
+      for (let i = 0; i < 7; i++) await p.keyboard.press("Shift+ArrowRight");
+      await p.keyboard.press("ControlOrMeta+b");
+      await until(async () => (await cellState(p))[0] === "**Guanlan** x2, ~~215~~", { what: "Ctrl+B bolded the selection" });
+      // A press on the note's text above the table: its editor opens there
+      // and the cell's typing is in the note.
+      await p.keyboard.press("End");
+      await p.keyboard.type(" booked");
+      const typed = (await cellState(p))[0];
+      assert(typed.startsWith("**Guanlan** x2, ~~215") && typed.includes(" booked"), `typed into the cell (${typed})`);
+      await wrap.locator(".blockRendered p", { hasText: "Schedule" }).click();
+      await p.locator(".blockEditorCm[data-block-id]").waitFor();
+      await until(async () => (await content()).includes(`| ${typed} |`), { what: "the cell's edit saved as the note's editor opened" });
+      await closeEditor(p);
+      await sleep(400);
+      assertEq(await cellField(p).count(), 0, "the cell's field does not come back as the editor closes");
+      assertNoProblems(p);
+    } finally {
+      await ctxF.close();
     }
   });
 
