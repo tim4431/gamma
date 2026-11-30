@@ -432,6 +432,33 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     assertNoProblems(page);
   });
 
+  // A highlight is drawn over its text and takes the pointer, so a mouse
+  // drag begun on it selected nothing, and one ended on it ran on to the end
+  // of the page's text (pdf/textDrag.js). The highlight is "entanglement in
+  // Rydberg", plain text on either side.
+  await step("pdf: a mouse drag inside, out of or into a highlight selects the text under it, and is no click on it", async () => {
+    const hls = await page.locator('[data-page="1"] div[data-hl-id]').count();
+    await page.evaluate(() => {
+      window.e2eHlClicks = 0;
+      window.e2eCountHlClick = (e) => { if (e.target.closest?.("[data-hl-id]")) window.e2eHlClicks++; };
+      document.addEventListener("click", window.e2eCountHlClick, true);
+    });
+    try {
+      for (const needle of ["in Rydberg", "Rydberg arrays", "Quantum entanglement"]) {
+        await dragSelectPdfText(page, 1, needle); // throws unless exactly the needle is selected
+        await page.waitForSelector(".plainTip .colorBtn", { timeout: 5000 });
+      }
+      assertEq(await page.evaluate(() => window.e2eHlClicks), 0, "clicks a drag delivered to the highlight");
+    } finally {
+      await page.evaluate(() => document.removeEventListener("click", window.e2eCountHlClick, true));
+    }
+    await page.evaluate(() => { window.getSelection().removeAllRanges(); document.querySelector(".pdfViewer").scrollTop += 40; });
+    await page.waitForSelector(".plainTip", { state: "detached", timeout: 3000 });
+    await page.evaluate(() => { document.querySelector(".pdfViewer").scrollTop = 0; });
+    assertEq(await page.locator('[data-page="1"] div[data-hl-id]').count(), hls, "highlights on the page");
+    assertNoProblems(page);
+  });
+
   // With the notes window closed the new highlight's row can't render. The
   // jump to it used to keep "unfolding" the tree as a load, so the highlight
   // was never sent, and the next edit was refused for naming a block the

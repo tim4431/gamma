@@ -42,7 +42,7 @@ import { runChars } from "./pageChars.js";
 import { COLUMN_GAP, noteBadgeAnchor } from "./noteAnchor.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
 import { inTextLayer, nearRelease, tipAnchor, tipWaiter } from "./selectionTip.js";
-import { beginPenSelect, penSelecting } from "./penSelect.js";
+import { beginTextDrag, textDragging } from "./textDrag.js";
 import { nativeHost, postToHost } from "../shared/lib/host.js";
 import { commentOnlyHighlight } from "../comments/comments.js";
 import { marginLeft as besideMargin, pageLeft } from "../comments/marginLayout.js";
@@ -2082,9 +2082,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // A pen's press on a page (PdfPage penDrag) clears what a mouse's would,
   // since it sends no mousedown and moves no focus: an open note would keep
   // the keyboard up and write its own selection over the pen's. Its drag
-  // over the text goes to the selection listeners below.
-  const penSelectRef = useRef(null);
-  const onPenSelect = useCallback((e) => penSelectRef.current?.(e), []);
+  // over the text, and a mouse's press on the text or a mark over it
+  // (PdfPage mouseDrag), go to the selection listeners below.
+  const textDragRef = useRef(null);
+  const onTextDrag = useCallback((e) => textDragRef.current?.(e), []);
   const onPenPress = useCallback(() => {
     setSelPopup(null);
     setOutlineOpen(false);
@@ -2331,21 +2332,22 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       syncHostMenu();
       if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
-      if (!penSelecting()) selTimer = setTimeout(() => syncSelPopup(), 350);
+      if (!textDragging()) selTimer = setTimeout(() => syncSelPopup(), 350);
     }
     // A scroll closes the popup (the viewer's onScroll), and a touch scroll
     // keeps the selection: the popup opens again where it is once the
     // scroll stops, as the system's menu does, which may be off.
     const scroller = viewerRef.current;
     function onScroll() {
-      if (lastPointer() === "mouse" || penSelecting() || !inTextLayer(window.getSelection())) return;
+      if (lastPointer() === "mouse" || textDragging() || !inTextLayer(window.getSelection())) return;
       clearTimeout(selTimer);
       selTimer = setTimeout(() => syncSelPopup(), 350);
     }
     // A pen's drag over the text: the chat hears of the selection as at a
     // mouse's release, and the popup or the highlighter takes it, or the
-    // popup alone from a drag the system cancelled.
-    penSelectRef.current = (e) => beginPenSelect(e, scroller, (released) => {
+    // popup alone from a drag the system cancelled. A mouse's drag ends at
+    // its mouseup (onMouseUp).
+    textDragRef.current = (e) => beginTextDrag(e, scroller, (released) => {
       cbRef.current.onPenSelection?.();
       syncSelPopup(null, released);
     });
@@ -2356,7 +2358,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     scroller?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(selTimer);
-      penSelectRef.current = null;
+      textDragRef.current = null;
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mousedown", onMouseDown, true);
@@ -2532,7 +2534,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           selectable={canSelect} forceRender={forcePages.has(i + 1) || activeCitation?.page === i + 1}
           hideEmbeddedAnnots={!!hideEmbeddedAnnots}
           areaMode={canAnnotate ? !!areaMode : false} areaKey={areaKey}
-          onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onPenSelect={onPenSelect}
+          onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onTextDrag={onTextDrag}
           pendingArea={selPopup?.kind === "area" && selPopup.pageNumber === i + 1 ? selPopup : null}
           findMarks={marksByPage.get(i + 1) || EMPTY_MARKS}
           trans={transMap.get(i + 1) || null}
@@ -2685,7 +2687,7 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
 // (pdf/ocrState.js pageRevision), under which its text layer is built.
 // selectable: its text may be selected (PdfViewer's canSelect): else the
 // text layer, a translation, a pen's drag and an area drag take no pointer.
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onPenSelect, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
   const baseRef = useRef(null);
   const detailRef = useRef(null);
@@ -2924,7 +2926,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // one region drag the picture's view shares (shared/ui/regionDrag.js):
   // the rect clamped to the page box, a second finger cancelling, tiny
   // drags clicks — ignored, so Ctrl+click on highlights (additive chat
-  // quote) keeps working.
+  // quote) keeps working. Whether it took the press.
   const [marquee, setMarquee] = useState(null); // live drag rect, current-render px
   function beginAreaDrag(e) {
     if (!selectable || !onAreaSelected) return;
@@ -2944,16 +2946,25 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         tip: { left: box.left + r.x1, top: box.top + r.y2 + 8 },
       }),
     });
+    return true;
   }
   // A pen with no ink tool armed does what a mouse does on the page. Its
   // press comes from its ink layer (InkLayer.jsx onPenDrag), which holds the
   // touch for the drag, never the wrap's: the rectangle in rectangle mode,
-  // else the text (pdf/penSelect.js). What takes a press of its own keeps it.
+  // else the text (pdf/textDrag.js). What takes a press of its own keeps it.
   function penDrag(e) {
     onPenPress();
     if (e.target.closest?.(".textBox, .pagePicture, .pdfNoteAnchor")) return;
     if (areaMode) beginAreaDrag(e);
-    else onPenSelect(e);
+    else onTextDrag(e);
+  }
+  // A mouse's press with its primary button, not the area drag's, on the
+  // text or on a mark over it that takes a click but no drag (a highlight,
+  // a link box): its drag selects the text across the marks, and a click on
+  // a mark is still the mark's (pdf/textDrag.js).
+  function mouseDrag(e) {
+    if (lastPointer() !== "mouse" || e.button !== 0 || !selectable || toolArmed) return;
+    if (e.target.closest?.(".textLayer, .pdfTransText, [data-hl-id]:not(.pdfNoteBadge), .pdfLinkBox")) onTextDrag(e);
   }
 
   // Whether translated text is on screen: gates the overlay.
@@ -3022,7 +3033,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   return (
     <div ref={wrapRef} data-page={pageNumber} data-pt-width={baseW} data-guide="pdf.page" className="pdfPageWrap"
       data-base-w={baseW || undefined}
-      onPointerDown={(e) => { if (e.pointerType !== "pen") beginAreaDrag(e); }}
+      onPointerDown={(e) => { if (e.pointerType !== "pen" && !beginAreaDrag(e)) mouseDrag(e); }}
       onContextMenu={onTransMenu}
       style={{
         // down, centred under one another (or beside the comment margin);

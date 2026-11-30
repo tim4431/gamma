@@ -701,7 +701,7 @@ not take, the text selection and the rectangle with nothing armed, a press
 on a strip button. iPadOS's WebKit now and then sends neither for the
 Pencil. Without them a pen stayed down for the page: every finger on
 the PDF was a palm (no scroll, pinch or tap), the page's marks took no
-pointer while the text selection held them off (`data-pen-select`), the
+pointer while the text selection held them off (`data-text-drag`), the
 layer ignored the Pencil's next press, and the double tap waited for a
 stroke that was over, until the app was left. So whatever holds a pen's
 contact also ends it when the pen is plainly up (`penLifted`,
@@ -710,7 +710,7 @@ pressed, which WebKit sends on an iPad with Pencil hover. The Pencil
 going down again counts too, since there is one pen to a screen and an
 iPad without hover has only that. It ends as its lift would, where the pen
 last touched: `InkLayer.jsx` `penGone` (the drag, the shell's pointer, the
-pen's place among the contacts), `pdf/penSelect.js`, `shared/ui/regionDrag.js`,
+pen's place among the contacts), `pdf/textDrag.js`, `shared/ui/regionDrag.js`,
 `shared/ui/useDragOrder.js` and the finger chords' palm rule
 (`ink/fingerChords.js`). Which touches lose their lift, and why, is device
 check 38. Some of what was put down to lost lifts may have been the capture

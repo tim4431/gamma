@@ -9,7 +9,7 @@ import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
 import { highlightSpot, rangeSpot } from "../pdf/pdfSelectionSpot";
-import { penSelecting } from "../pdf/penSelect.js";
+import { textDragging } from "../pdf/textDrag.js";
 import { pageInMiddle, pageLanded } from "../pdf/pageLayout.js";
 import { addTerm, briefRequest, chunkRequest, endTranslations, forgetTranslation, lookupRequest, useTranslateJobs } from "./translateClient.js";
 import { createRecall, langOfKey, modelOfKey, openKey } from "../pdf/translateRecall.js";
@@ -4444,7 +4444,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     function onSelectionChange() {
       if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
-      if (!penSelecting()) selTimer = setTimeout(readSelection, 350);
+      if (!textDragging()) selTimer = setTimeout(readSelection, 350);
     }
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("selectionchange", onSelectionChange);

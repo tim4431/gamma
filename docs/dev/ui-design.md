@@ -1752,6 +1752,20 @@ on the right, Files first on the left, which is empty by default).
   layout) the zoom column carries a sticky text / rectangle toggle
   (`viewer.selectMode`; the viewer tour's step for it requires the guide
   fact `touch`, [onboarding.md](onboarding.md)).
+- **Selecting across the marks.** A highlight and a link box lie over the
+  text and take the pointer, and a selection's hit test stops at them
+  (`pdf/textDrag.js`; `data-text-drag` on the viewer lets only the text
+  answer, app.css). A mouse's press on the text is the browser's own
+  selection, with its double and triple clicks, Shift and the autoscroll at
+  the edge; the marks are deaf until the button goes up, so its end may lie
+  in a highlight (over one, the browser put it at the end of the page's
+  text). A mouse's press on a mark lands on the mark, so its drag is read
+  as a pen's is ([handwriting.md](handwriting.md) "Claiming input"): the
+  selection set from the caret under it, the marks deaf once it has gone
+  8 px, its mousedown heard but its default prevented. Its release is a
+  mouse's as any (the popup, the highlighter, the chat). A click on a mark
+  is still the mark's; a drag from one is not. That drag does not autoscroll
+  at the viewer's edge, as a pen's does not.
 - **Menus.** A highlight, its note badge, a link and the translate button
   open their menus through `menuPress`. A strip tool hidden in the ⋯ menu
   keeps its menu: the Translate row opens the translate button's menu beside

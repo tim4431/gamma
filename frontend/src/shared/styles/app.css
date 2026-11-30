@@ -7031,9 +7031,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
   user-select: none !important;
   -webkit-user-select: none !important;
 }
-/* A pen's text selection (pdf/penSelect.js): the caret under the pen comes
-   from a hit test, so while it drags only the text answers one. */
-.pdfViewer[data-pen-select] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
+/* A text selection across the marks over the text (pdf/textDrag.js): a
+   hit test stops at a mark, so while a press selects only the text answers
+   one. */
+.pdfViewer[data-text-drag] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
   pointer-events: none !important;
 }
 :is(.pdfCtlBox button, .ctlBtn).modeActive {
