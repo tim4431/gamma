@@ -2529,6 +2529,12 @@ Clipboard handling preserves Markdown storage:
   then always opens. One line offers Math / As copied, or, onto an empty
   item, its placements and As copied. In every case As copied puts the
   clipboard's own text in.
+- What the chooser makes of a paste is part of the paste: one Ctrl+Z takes
+  both back, never to the text as first pasted. The choice's editor change
+  carries `foldEdit` (`editor/BlockCmEditor.jsx`), and App commits it, and
+  Blocks' insertion, through `foldBlocks`, so the block history records no
+  step of its own. A choice that lands after the block was typed in (a
+  title fetched late) is a step of its own.
 - A clipboard containing one HTML table becomes a formatted Markdown table.
   Files upload and insert at the caret ([files and documents](block_centric.md#stage-4--files-and-documents-done-2026-09-13)).
 

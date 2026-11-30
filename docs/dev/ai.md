@@ -1753,9 +1753,10 @@ row: Enter keeps, Escape leaves it) and Move up / down.
   read ahead (`TurnRead.events`). A message steered in, or the client
   leaving (Stop, a dropped connection: the reply's `stopped` is an
   `ai_client.Alarm`, which wakes what watches it), ends the reply's wait
-  for the next event at once, on every system. The call is then given up
-  (`_OpenCall.interrupt`): its call slot is freed at once, so the next
-  round never waits for one, and its socket is shut down. That ends the
+  for the next event at once, on every system. The call is given up first
+  (`_OpenCall.interrupt`), and only then does the reply go on: its call
+  slot is free before the next round opens, so that round never waits for
+  one, and its socket is shut down. That ends the
   abandoned read at once on Linux and macOS, and on Windows only when the
   provider next sends (a blocked receive there does not wake, and closing
   the socket from another thread could hand a reused handle to the read).

@@ -318,8 +318,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await pasteText(" where \\( x^2 \\) holds");
       await until(async () => (await content(0)) === "Inline where $x^2$ holds", { what: "the inline formula stored with dollars" });
       await until(async () => /^Math.*\|As copied/.test(await rows()), { what: "the chooser offers the text as copied" });
+      await sleep(600); // a choice read past the typing run (blockHistory TYPING_MERGE_MS)
       await items.filter({ hasText: "As copied" }).first().click();
       await until(async () => (await content(0)) === "Inline where \\( x^2 \\) holds", { what: "As copied puts the clipboard's text back" });
+      // The choice is part of its paste: one Ctrl+Z takes both back.
+      await p2.keyboard.press("ControlOrMeta+z");
+      await until(async () => (await content(0)) === "Inline", { what: "one undo takes the paste and its choice back" });
       await closeEditor(p2);
 
       await editRow(p2, "Energy");
@@ -1944,6 +1948,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       ]), { what: "the list took the empty line's place, its markers kept" });
       await until(async () => (await p2.locator(".blockEditorCm .cm-content").innerText()).endsWith("two"),
         { what: "the caret ends in the last pasted block" });
+      // The blocks are part of the paste: one Ctrl+Z takes them back to the
+      // empty line, never to the pasted text.
+      await p2.keyboard.press("ControlOrMeta+z");
+      await until(async () => same(await tree(alice2, pg.id), [
+        { content: "above the paste", children: [] }, { content: "", children: [] },
+      ]), { what: "one undo takes the whole paste back" });
       await closeEditor(p2);
       assertNoProblems(p2);
     } finally {

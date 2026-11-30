@@ -338,7 +338,8 @@ export async function reviewScenarios({ server, browser, alice, bob, makePdf, st
       assertEq(await A.locator(".plainTip").getByRole("button", { name: "Copy", exact: true }).count(), 1, "Copy stays");
       assertEq(await A.locator(".plainTip").getByRole("button", { name: "Comment on this passage" }).count(), 0, "no comment on a new passage");
       await closeTip(A);
-      // Notes are still selected and copied.
+      // Notes are still selected and copied: a drag across them selects
+      // their text, and Esc on it the notes it runs across.
       const centre = async (id) => {
         const b = await rowOf(A, id).locator(".blockBody").first().boundingBox();
         return { x: b.x + Math.min(30, b.width / 2), y: b.y + b.height / 2 };
@@ -348,6 +349,9 @@ export async function reviewScenarios({ server, browser, alice, bob, makePdf, st
       await A.mouse.down();
       await A.mouse.move(to.x, to.y, { steps: 12 });
       await A.mouse.up();
+      await until(async () => (await A.evaluate(() => getSelection().toString())).includes("note one"),
+        { what: "the drag selected text across the notes" });
+      await A.keyboard.press("Escape");
       await until(async () => (await A.locator(".blockRow.selected").count()) >= 2, { what: "the two notes selected" });
       await A.evaluate(() => navigator.clipboard.writeText("before"));
       await A.keyboard.press("ControlOrMeta+c");

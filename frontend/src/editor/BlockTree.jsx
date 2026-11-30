@@ -54,7 +54,7 @@ import { isRelativeHref } from "../explorer/workPaths.js";
 import { InternalLinkChip, PathLink, PathLinkScope } from "./PathLink";
 import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
 import { useMathUi } from "./useMathUi.js";
-import { BlockCmEditor, OBJECT_DRAG_TYPE } from "./BlockCmEditor";
+import { BlockCmEditor, OBJECT_DRAG_TYPE, foldEdit } from "./BlockCmEditor";
 import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
 import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCommands.js";
 import { EditBarHost, useEditBarRow } from "./EditBar";
@@ -1176,10 +1176,11 @@ const BlockRow = React.memo(function BlockRow({
     },
   });
   // Notion-style "Paste as" chooser after pasting a URL: the URL text is
-  // already inserted; { start, end, url, items, anchor }. Pasted text also
-  // has `text`, as copied (`url` is what went in, placed at the line's
-  // level), and `restore`, what [start, end) held before the paste. Any
-  // further edit, caret move or blur keeps the URL and dismisses the menu.
+  // already inserted; { start, end, url, value, items, anchor }, `value` the
+  // block's text with the paste in. Pasted text also has `text`, as copied
+  // (`url` is what went in, placed at the line's level), and `restore`, what
+  // [start, end) held before the paste. Any further edit, caret move or blur
+  // keeps the URL and dismisses the menu.
   const [pasteMenu, setPasteMenu] = useState(null);
   const [pasteIdx, setPasteIdx] = useState(0);
   const [fileDragOver, setFileDragOver] = useState(false);
@@ -1386,6 +1387,10 @@ const BlockRow = React.memo(function BlockRow({
     setPasteMenu(null);
     const ta = ref.current;
     if (!pm || !ta) return;
+    // What the chooser makes of the paste is part of the paste: one undo
+    // step takes both back (foldEdit), while the block still holds what the
+    // paste left it (a title fetched late can land after more typing).
+    const folds = () => ta.value === pm.value;
     // True once the text is in; false when the paste was abandoned.
     const doReplace = (text) => {
       // The pasted URL must still be where we left it (typing dismisses the
@@ -1395,6 +1400,7 @@ const BlockRow = React.memo(function BlockRow({
         changes: { from: pm.start, to: pm.end, insert: text },
         selection: { anchor: pm.start + text.length },
         userEvent: "input",
+        annotations: folds() ? foldEdit.of(true) : [],
       });
       ta.focus();
       return true;
@@ -1426,13 +1432,15 @@ const BlockRow = React.memo(function BlockRow({
         if (source.nodes && !source.nodes.length) return;
         if (ta.value.slice(pm.start, pm.end) !== pm.url) return; // edited since
         const restore = pm.restore || "";
+        const fold = folds();
         ta.view?.dispatch({
           changes: { from: pm.start, to: pm.end, insert: restore },
           selection: { anchor: pm.start + restore.length },
           userEvent: "input",
+          annotations: fold ? foldEdit.of(true) : [],
         });
         // Pasted into an empty line: the blocks take this block's place.
-        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length });
+        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length, fold });
       }).catch((err) => onStatus?.(err.status === 413
         ? t("The paste is too large to split into blocks; it stays as text.")
         : t("Couldn't split the paste into blocks ({message}); it stays as text.", { message: err.message })));
@@ -1527,10 +1535,10 @@ const BlockRow = React.memo(function BlockRow({
           userEvent: "input",
         });
         const gammaLink = parseGammaLink(url, window.location.origin);
-        const anchor = ta.caretCoords(start);
+        const anchor = ta.caretCoords(start), value = ta.value;
         // After the onChange the dispatch just fired (it clears pasteMenu).
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + url.length, url, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
+          setPasteMenu({ start, end: start + url.length, url, value, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
           setPasteIdx(0);
         });
         return;
@@ -1608,9 +1616,9 @@ const BlockRow = React.memo(function BlockRow({
         const restore = val.slice(start, from) + val.slice(to, end);
         // `gamma`: the notes this tab copied, when that was the clip (the raw
         // clip: `text` is trimmed), which Blocks puts back as they were.
-        const gamma = copiedBlocks(clip);
+        const gamma = copiedBlocks(clip), value = ta.value;
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, gamma });
+          setPasteMenu({ start, end: start + insert.length, url: insert, value, text, restore, items, anchor, gamma });
           setPasteIdx(0);
         });
       }
@@ -1905,7 +1913,7 @@ const BlockRow = React.memo(function BlockRow({
               renderTable={renderNoteTable}
               value={block.content || ""}
               onChange={(e) => {
-                onChangeText(block.id, e.target.value, e.selectionBefore);
+                onChangeText(block.id, e.target.value, e.selectionBefore, { fold: e.fold });
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 refPicker.onEdit(e);
                 updateMathUi(e.target, true);
