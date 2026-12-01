@@ -14,7 +14,7 @@ from urllib.request import urlopen
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer, ai_usage,
                 chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
@@ -240,18 +240,21 @@ class AIChatRequest(BaseModel):
     delegate_reads: bool = True
     context_char_limit: int = Field(default=60000, ge=100, le=1_000_000)
     multi_context_char_limit: int = Field(default=120000, ge=100, le=1_000_000)
-    # The skill this message runs ("/name" at its start, docs/dev/skills.md):
-    # {id, name, args}, `args` the text after the name, which is also the
-    # message's `prompt`. Its instructions are rendered from the account's
+    # The skills this message runs ("/name" mentions in it, docs/dev/skills.md):
+    # [{id, name, args}], `args` the text after each one's mention; `prompt`
+    # keeps the mentions. Their instructions are rendered from the account's
     # catalog by id (gamma/skills.py turn_text), as they are for a history
-    # item carrying `skill`; an id the catalog no longer holds is a 400
-    # with kind "skill" (_chat_prompt).
+    # item's; an id the catalog no longer holds is a 400 with kind "skill"
+    # (_chat_prompt). A tab from before several sends one, `skill`, its
+    # mention cut off `prompt`: read as that one with the mention put back
+    # (skills.of_message), so it never runs the text without them.
+    skills: list | None = None
     skill: dict | None = None
 
-    @field_validator("skill")
-    @classmethod
-    def _skill_invocation(cls, value):
-        return skills.invocation(value)
+    @model_validator(mode="after")
+    def _skills_run(self):
+        self.skills, self.prompt = skills.of_message({"skills": self.skills, "skill": self.skill, "text": self.prompt})
+        return self
 
 
 def resolve_effort(requested: str) -> str:
@@ -1849,10 +1852,12 @@ def _chat_prompt(ws: str, payload, scope: dict, tools, allow_native: bool, drop:
     ``quote_budget`` sizes what the message points at (the request's
     ``passage_budget`` unless the window fit shrank it); what it cut is
     kept on the scope as ``quoted`` (ai_context.gather_inputs). A
-    ``skill`` the scope's catalog does not hold is skills.SkillGone."""
+    skill the message runs that the scope's catalog does not hold is
+    skills.SkillGone."""
     catalog = scope.get("skills") or []
-    if payload.skill and not skills.find(catalog, payload.skill["id"]):
-        raise skills.SkillGone(payload.skill)
+    gone = next((one for one in payload.skills if not skills.find(catalog, one["id"])), None)
+    if gone is not None:
+        raise skills.SkillGone(gone)
     # A change undone since, by whoever and wherever, replays as undone
     # (its journal row, not the mark the chat saved).
     agent_changes.mark_history(ws, payload.history)
