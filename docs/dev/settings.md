@@ -3003,6 +3003,11 @@ shell, `PaneHead`, the tiles, the prompt accordion, the colour groups and
 their picker, the search results, where a jump landed) is
 `settingsDialog.css`, which `SettingsDialog.jsx` imports first, so it
 comes with the dialog's lazy chunk ahead of every pane's stylesheet.
+Those stylesheets are global once the chunk loads, and it is preloaded
+while the app is idle, so their classes are names no other surface uses:
+the toolbar tiles' round chip (`.tileIcon`) was once `.tileGlyph`, the
+library cards' glyph class, and put a circle behind every card's glyph a
+while after the library opened.
 
 The kit is three modules, by where what they hold is drawn.
 [SettingsKit.jsx](../../frontend/src/settings/SettingsKit.jsx) holds the
