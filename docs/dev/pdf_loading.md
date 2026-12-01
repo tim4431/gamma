@@ -265,6 +265,23 @@ compares one (at 20 Mbps, 0.6 to 0.85 s of every open — the research note has
 the measurement). The static route in `gamma/app.py` compares the ETag
 itself, so the unhashed files (`index.html`, favicons) get a real 304.
 
+**pdf.js's data files.** pdf.js fetches some files by name from folders that
+`getDocument` is given. The CMaps (`cMapUrl`, packed) are what a CID font
+with no ToUnicode map needs for its text: a font that names Adobe-GB1, CNS1,
+Japan1 or Korea1 is read through that collection's `-UCS2` CMap, as most
+Chinese, Japanese and Korean PDFs' fonts are. A font encoded with a predefined
+CMap needs them at all. The standard fonts' data (`standardFontDataUrl`) is
+loaded for Symbol and ZapfDingbats when a PDF names them without embedding
+them; the other standard fonts come from the system. Without these folders
+pdf.js drops such a font, and its text is neither drawn nor in the text layer
+(#192). The `pdfjsData` plugin in `frontend/vite.config.js` copies the
+installed package's `cmaps/` (1.2 MB) and `standard_fonts/` (0.8 MB) into
+the build under `assets/pdfjs-<version>/`, and the dev server serves the same
+paths from `node_modules`. The viewer names the folder by the version of the
+pdf.js it loaded (`PDF_DATA`). A document fetches only the files its fonts
+need, each once. Being under `assets/`, the files are cached for good, and an
+upgrade changes the folder's name.
+
 The build writes a Brotli (quality 11) and a gzip (level 9) copy beside every
 emitted js, mjs, css, html and svg file of 1 KB or more, where the copy is
 smaller. That is the `precompress` plugin in `frontend/vite.config.js`, about
