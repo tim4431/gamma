@@ -63,8 +63,10 @@ const GUIDE_ASK = "Is night the right time?";
 const STEER_ASK = "tighten the method";
 const STEER_REPLY = "Tightened the method.";
 const STEER = "keep the equation numbers";
-// A message that runs the built-in skill /summarize: what it works on, and Codex's reply to it.
+// A message that runs the built-in skill /summarize: what it works on, the message whole (its
+// mention kept), and Codex's reply to it.
 const SKILL_ASK = "for a journal club";
+const SKILL_MESSAGE = `/summarize ${SKILL_ASK}`;
 const SKILL_REPLY = "Summarized for the journal club.";
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
@@ -131,7 +133,7 @@ export async function localAgentScenarios(env) {
           body: LIB_QUESTION } }], delay: 0, typing: 0, chat: LIB_REPLY },
         [SESSION_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SESSION_REPLY },
         [STEER_ASK]: { edits: [], ask: [], delay: 4, typing: 0, chat: STEER_REPLY },
-        [SKILL_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
+        [SKILL_MESSAGE]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -731,7 +733,7 @@ export async function localAgentScenarios(env) {
 
     // A skill run in the chat (docs/dev/skills.md), picked from the menu and sent to Codex; what its
     // prompt says of the skill is the backend's test (test_local_agents_skills.py).
-    await step("local-agents: a message that runs a skill goes to Codex with it, picked from the / menu, and the bubble shows its chip", async () => {
+    await step("local-agents: a message that runs a skill goes to Codex with it, picked from the / menu, and the bubble marks its mention", async () => {
       const ctx = await desktop();
       const page = await openPage(ctx, at(main.id));
       try {
@@ -746,13 +748,14 @@ export async function localAgentScenarios(env) {
         await dock.getByRole("button", { name: "Send", exact: true }).click();
         await dock.locator(".chatBubble.ai", { hasText: SKILL_REPLY }).waitFor({ timeout: 40000 });
         assertEq((await dock.locator(".chatBubble.user").last().locator(".chatMsgSkill").innerText()).trim(), "/summarize",
-          "the bubble's chip");
+          "the bubble marks the mention");
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const asked = (await conversation()).messages.findLast((m) => m.role === "user");
-      assertEq(JSON.stringify(asked.skill), JSON.stringify({ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }),
-        "the message posted and stored the skill it ran");
+      assertEq(JSON.stringify([asked.text, asked.skills]),
+        JSON.stringify([SKILL_MESSAGE, [{ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }]]),
+        "the message posted and stored the skill it ran, its text whole");
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {

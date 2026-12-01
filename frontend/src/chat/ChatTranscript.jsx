@@ -27,7 +27,7 @@ import { areaPicturesNote, canContinueAfterLimit, continueAfterLimitPrompt, cove
   toolsOffNote, truncatedNote } from "./coverage.js";
 import { failureCopy } from "./chatErrors";
 import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary } from "./agentSteps";
-import { skillText } from "./skills.js";
+import { skillMentions, skillsOf, skillText } from "./skills.js";
 import { sendsOnEnter } from "./enterKey.js";
 import { splitQuoted } from "./chatQuotes.js";
 import { effortLabel } from "./modelPrefs.js";
@@ -245,49 +245,43 @@ function ToolCallDetail({ action: a }) {
 }
 
 // A user message's words, the passages it quoted drawn as quotes ahead of
-// or after them (chat/chatQuotes.js splitQuoted): a quote of the
-// transcript, the start of a PDF passage or note text it carried. A quote
-// shows a few lines, the whole of it in its title.
-function UserText({ text }) {
+// or after them (chat/chatQuotes.js splitQuoted), the skills it ran
+// (`skills`) marked where its words mention them (chat/skills.js
+// skillMentions), each titled and copied as "/name" (the copy serializer
+// reads `data-mention`, shared/ui/Widgets.jsx). A quote shows a few lines,
+// the whole of it in its title.
+function UserText({ text, skills = [] }) {
   const parts = useMemo(() => splitQuoted(text), [text]);
-  if (!parts.some((p) => p.quote)) return <div className="chatUserText">{text}</div>;
+  const words = (said) => {
+    const out = [];
+    let from = 0;
+    for (const m of skillMentions(said, skills.map((s) => s.name))) {
+      out.push(said.slice(from, m.start), (
+        <span key={m.start} className="chatMsgSkill" data-mention={`/${m.name}`}
+          title={t("Ran the skill /{name}", { name: m.name })}>/{m.name}</span>
+      ));
+      from = m.end;
+    }
+    return from ? [...out, said.slice(from)] : said;
+  };
+  if (!parts.some((p) => p.quote)) return <div className="chatUserText">{words(text)}</div>;
   return parts.map((p, i) => (p.quote ? (
     <blockquote key={i} className="chatUserQuote" title={p.text.slice(0, 2000)}>
       <ChipPreview text={p.text} max={1200} className="chatUserQuoteText" />
     </blockquote>
-  ) : <div key={i} className="chatUserText">{p.text}</div>));
-}
-
-// The skill a user message ran (chat/skills.js), as a chip ahead of its
-// text: a copy of the transcript's text writes it as "/name" (the copy
-// serializer reads `data-mention`, shared/ui/Widgets.jsx). `onDrop` gives
-// it the × that drops the skill (an edited message's).
-function SkillChip({ skill, onDrop = null }) {
-  return (
-    <div className="chatMsgSkillRow">
-      <span className="uiTag chatMsgSkill" data-mention={`/${skill.name}`} title={t("Ran the skill /{name}", { name: skill.name })}>
-        /{skill.name}
-        {onDrop ? (
-          <button type="button" className="chatMsgSkillDrop" onClick={onDrop}
-            title={t("Send it without the skill")} aria-label={t("Remove the skill /{name}", { name: skill.name })}>
-            <XIcon size={10} />
-          </button>
-        ) : null}
-      </span>
-    </div>
-  );
+  ) : <div key={i} className="chatUserText">{words(p.text)}</div>));
 }
 
 // A sent message edited in place (Gamma AI's): Send goes again from it,
-// replacing it and everything after it, with the skill it ran unless its
-// chip's × dropped it.
+// replacing it and everything after it, with the skills its text mentions
+// then (`editing.skills`, the ones it ran, keep their ids: ChatDock
+// resendFrom).
 function EditBubble({ i, editing, onEdit, onResend, replying }) {
-  const resend = () => { const { text, skill = null } = editing; onEdit(null); onResend(i, text, skill); };
+  const resend = () => { const { text, skills = [] } = editing; onEdit(null); onResend(i, text, skills); };
   return (
     <div className="chatBubbleRow user" data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
         <div className="chatBubble user chatEditBubble">
-          {editing.skill ? <SkillChip skill={editing.skill} onDrop={() => onEdit({ ...editing, skill: null })} /> : null}
           <AutoGrowTextarea
             autoFocus
             className="chatEditTextarea"
@@ -304,7 +298,7 @@ function EditBubble({ i, editing, onEdit, onResend, replying }) {
           <div className="chatEditBtns">
             <button type="button" className="uiBtn sm" onClick={() => onEdit(null)}>{t("Cancel")}</button>
             <button type="button" className="uiBtn sm chatEditSend"
-              disabled={(!editing.text.trim() && !editing.skill) || replying}
+              disabled={!editing.text.trim() || replying}
               onClick={resend}
               title={t("Re-send — replaces this message and everything after it")}>{t("Send")}</button>
           </div>
@@ -411,9 +405,8 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           {isUser && m.contextPages?.length ? <div className="chatMsgPdfs" data-markdown-copy-ignore="">
             {m.contextPages.map((p) => <button type="button" key={p.id} className="crumbBtn" title={p.title} onClick={() => onOpenPage?.(p.id)}><BookIcon size={14} /><span className="linkChipText">{p.title}</span></button>)}
           </div> : null}
-          {isUser && m.skill?.name ? <SkillChip skill={m.skill} /> : null}
           {isUser
-            ? <UserText text={m.text} />
+            ? <UserText {...skillsOf(m)} />
             : m.text && !(m.error && m.errorKind) ? <ChatMarkdown text={m.text} copyBlocks /> : null}
           {responding && m.approval ? (
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}
@@ -471,7 +464,7 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           ) : null}
           {onEdit && isUser && !replying ? (
             <button type="button" className="chatMsgActionBtn" title={t("Edit and re-send (removes later messages)")}
-              onClick={() => onEdit({ idx: i, text: m.text, skill: m.skill || null })}>
+              onClick={() => onEdit({ idx: i, ...skillsOf(m) })}>
               <PencilIcon size={14} />
             </button>
           ) : null}

@@ -701,7 +701,7 @@ not take, the text selection and the rectangle with nothing armed, a press
 on a strip button. iPadOS's WebKit now and then sends neither for the
 Pencil. Without them a pen stayed down for the page: every finger on
 the PDF was a palm (no scroll, pinch or tap), the page's marks took no
-pointer while the text selection held them off (`data-pen-select`), the
+pointer while the text selection held them off (`data-text-drag`), the
 layer ignored the Pencil's next press, and the double tap waited for a
 stroke that was over, until the app was left. So whatever holds a pen's
 contact also ends it when the pen is plainly up (`penLifted`,
@@ -710,7 +710,7 @@ pressed, which WebKit sends on an iPad with Pencil hover. The Pencil
 going down again counts too, since there is one pen to a screen and an
 iPad without hover has only that. It ends as its lift would, where the pen
 last touched: `InkLayer.jsx` `penGone` (the drag, the shell's pointer, the
-pen's place among the contacts), `pdf/penSelect.js`, `shared/ui/regionDrag.js`,
+pen's place among the contacts), `pdf/textDrag.js`, `shared/ui/regionDrag.js`,
 `shared/ui/useDragOrder.js` and the finger chords' palm rule
 (`ink/fingerChords.js`). Which touches lose their lift, and why, is device
 check 38. Some of what was put down to lost lifts may have been the capture
@@ -1520,7 +1520,8 @@ owner shares the file.
   the Android app's own `assets/shell/host.js`, its HostInfo filled in,
   over a stand-in for its message port that carries JSON strings both
   ways (`androidShell` in `shells.mjs`). It covers the host found and
-  spoken to through `post`, the theme and the layout by orientation, a
+  spoken to through `post`, the theme, the layout by orientation and
+  kept through a docked keyboard, a
   stylus's claim and stroke and a declined claim, the hold and its tick,
   the two pen buttons, the Stylus settings and their search gated by
   `pencilGestures`, no *Lock angle* without `pencilRoll`, the saves (a
@@ -1862,7 +1863,7 @@ app counts as one browser, separate from Safari).
 ### Layout by orientation
 
 An iPad's Safari sends a desktop-class UA, so the layout follows the
-screen, not the device (`PHONE_MQ` / `useIsPhone` in App.jsx):
+screen, not the device (`PHONE_MQ` / `useIsPhone` in `app/useIsPhone.js`):
 
 - **Upright** — a coarse pointer, portrait, at most 1024px wide (every iPad
   up to the 12.9" Pro, and Android tablets) — gets the compact shell the
@@ -1876,6 +1877,15 @@ screen, not the device (`PHONE_MQ` / `useIsPhone` in App.jsx):
   swaps the shell live; the dock arrangement is kept for the way back.
 - A phone keeps the compact shell both ways: 700px wide or less, or a
   coarse pointer on a screen at most 500px tall.
+- **An on-screen keyboard is no turn.** The Android app's frame ends
+  above a docked keyboard ([android.md](android.md#the-shell)), and a
+  browser that resizes its content for one does the same: upright, a
+  tablet is then wider than tall, and in landscape shorter than 500px.
+  A window that loses height at the same width while a text field has
+  the focus keeps its layout until the height comes back or the width
+  changes, even once the field has let the focus go. Swapping it would
+  unmount the field, and the keyboard would close as it opened (#189).
+  A turn or a resized window is followed at once, typing or not.
 
 #### The compact shell
 

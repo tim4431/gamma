@@ -21,8 +21,8 @@ import GrantChip from "./GrantChip";
 import RevertChanges from "./RevertChanges";
 import { forReplay, markReverted, revertible } from "./aiRevert.js";
 import * as chatQueue from "./chatQueue.js";
-import { canSteer, messageText, quotedText, quotesOf, sentText, steerBody, steeredMessage, useChatQueue } from "./chatQueue.js";
-import { skillText, skillTitle, splitSkill } from "./skills.js";
+import { canSteer, messageText, quotedText, quotesOf, steerBody, steeredMessage, useChatQueue } from "./chatQueue.js";
+import { skillsIn, skillsOf, skillText, skillTitle } from "./skills.js";
 import { effectiveSkills, refreshSkills, useSkills } from "./useSkills.js";
 import { MAX_CHAT_QUOTES, addQuote, noteTitle, structuredNote, structurePrompt } from "./chatQuotes.js";
 import ChatSelectionTip from "./ChatSelectionTip.jsx";
@@ -435,7 +435,7 @@ export default function ChatDock({
     return () => { live = false; };
   }, [wantsSetup]);
   const aiKnown = readOnly || (aiInfo ? aiInfo.enabled || !!setupInfo : aiInfoFailed);
-  // The skills a message can run, "/name" at its start (chat/skills.js,
+  // The skills a message can run, a "/name" mention in it (chat/skills.js,
   // chat/useSkills.js): none while the catalog is unknown, so a "/word"
   // goes as text then. The composer offers them to whichever agent it
   // sends to, where it sends at all.
@@ -1317,26 +1317,27 @@ export default function ChatDock({
   });
 
   // The /api/ai/chat request for `text` after `prevMessages`, with `parts`
-  // (what the composer holds now, by default, and the skill the message
-  // runs, `parts.skill`) — the send and the context export build the same
+  // (what the composer holds now, by default, and the skills the message
+  // runs, `parts.skills`) — the send and the context export build the same
   // one.
   function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey } = {}) {
     const { notes, cursorSel } = notesOf(parts);
     const contextIds = [...new Set([focusedBlockId, ...selectedDocs].filter(Boolean))];
     return {
       prompt: messageText(text, parts),
-      ...(parts.skill ? { skill: parts.skill } : {}),
+      ...(parts.skills?.length ? { skills: parts.skills } : {}),
       page_id: focusedBlockId || "",
       // Only what the server replays: the text and the tool calls of
       // each turn, and a user message's pictures by URL (the server reads
       // the newest back within the picture budget; a data URL of an old
       // chat is never re-sent) — not the reports and counts saved with
       // them, nor the texts kept for reverting a change (failed replies
-      // aren't answers). A user message that ran a skill names it, which
-      // the server renders again from the catalog (docs/dev/skills.md).
-      history: prevMessages.filter((m) => !m.error).map(({ role, text: turnText, actions: turnActions, reasoning, images: turnImages, skill }) => {
+      // aren't answers). A user message that ran skills names them, which
+      // the server renders again from the catalog (docs/dev/skills.md); one
+      // from before several goes as it is kept, which the server reads too.
+      history: prevMessages.filter((m) => !m.error).map(({ role, text: turnText, actions: turnActions, reasoning, images: turnImages, skills, skill }) => {
         const sent = historyPictures(turnImages);
-        return { role, text: turnText, ...(skill ? { skill } : {}), ...(turnActions?.length ? { actions: forReplay(turnActions) } : {}),
+        return { role, text: turnText, ...(skills ? { skills } : skill ? { skill } : {}), ...(turnActions?.length ? { actions: forReplay(turnActions) } : {}),
           ...(reasoning ? { reasoning } : {}), ...(sent.length ? { images: sent } : {}) };
       }),
       chat_key: key, // the conversation, for the provider's prompt cache
@@ -1388,10 +1389,10 @@ export default function ChatDock({
   // Download what the model would be sent now — system prompt, tools, every
   // turn with the pages' context, the draft as the last message — as Markdown.
   const exportContext = () => {
-    const draft = splitSkill(chatInput, skillCatalog);
+    const ran = skillsIn(chatInput, skillCatalog);
     return exportWith(() => downloadFetched(`${API}/ai/chat/context`, {
       method: "POST", headers: JSON_HEADERS,
-      body: JSON.stringify({ ...chatRequest(draft.text.trim(), chatMessages, { parts: { ...composerParts(), skill: draft.skill } }),
+      body: JSON.stringify({ ...chatRequest(chatInput.trim(), chatMessages, { parts: { ...composerParts(), skills: ran } }),
         title: activeTitle }),
     }, `${fileBase} - context.md`), (message) => t("Couldn't export the chat context: {message}", { message }));
   };
@@ -1424,20 +1425,20 @@ export default function ChatDock({
   // Core chat send. baseMessages overrides the history (used when re-sending
   // an edited message: everything after the edited message is discarded,
   // ChatGPT-style); `parts` what goes with the message (a queued one's),
-  // else what the composer holds, taken off it; `skill` the skill it runs
-  // ({id, name, args}, chat/skills.js splitSkill: its text is then the
-  // arguments, and may be empty), by default the queued one's.
-  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skill = parts?.skill || null } = {}) {
+  // else what the composer holds, taken off it; `skills` the skills it runs
+  // ([{id, name, args}], chat/skills.js skillsIn: the text keeps their
+  // mentions), by default the queued one's.
+  async function sendChat(rawText, { baseMessages, referenceMessage, model, parts, skills = parts?.skills || [] } = {}) {
     if (readOnly || aiOff) return;
     const text = (rawText || "").trim();
-    if ((!text && !skill) || busyHere) return;
+    if (!text || busyHere) return;
     // pdf: the whole file goes with this message (the PDF switch's hint).
     guideEvents.emit("chat.sent", { pdf: !!(pdfInContext && attachPdf && nativePdf) });
     const selectedDocs = referenceMessage ? (referenceMessage.contextPages || []).map((p) => p.id) : chatDocs;
     const includeNotes = referenceMessage ? !!referenceMessage.includeNotes : chatIncludeNotes;
     if (referenceMessage) { setChatDocs(selectedDocs); setChatIncludeNotes(includeNotes); }
-    const { skill: _queued, ...given } = parts || takeComposer();
-    const taken = skill ? { ...given, skill } : given;
+    const { skills: _queued, ...given } = parts || takeComposer();
+    const taken = skills.length ? { ...given, skills } : given;
     const { images = [], files = [] } = taken;
     const prevMessages = baseMessages ?? chatMessages;
     const shown = quotedText(messageText(text, taken), quotesOf(taken));
@@ -1463,7 +1464,7 @@ export default function ChatDock({
       includeNotes,
       role: "user",
       text: shown,
-      ...(skill ? { skill } : {}),
+      ...(skills.length ? { skills } : {}),
       ...(images.length ? { images } : {}),
       // pdfDocs records WHICH documents rode along, so reloading the page
       // can tell whether this document was already sent in the conversation
@@ -1681,7 +1682,7 @@ export default function ChatDock({
         // message would have.
         refreshSkills();
         const box = composerNow.current;
-        if (box?.key === sendKey && box.empty) giveBack(taken, skillText({ skill, text }));
+        if (box?.key === sendKey && box.empty) giveBack(taken, text);
         session.update(sendKey, [...prevMessages, aiMsg({ text: `Error: ${reason}`, error: true, ...failureFields(err) })], true)
           ?.catch((saveErr) => setStatus(t("Couldn't save the conversation: {message}", { message: saveErr.message })));
       } else {
@@ -1733,16 +1734,16 @@ export default function ChatDock({
   // follow-up preference says Steer, the default (`other`, Ctrl/⌘+Enter:
   // when it says Queue; chat/enterKey.js followUpSteers). One that cannot steer
   // stays queued, as does one that runs a skill. `text` a dictation's, sent
-  // in the composer's place. The text as typed is split once here, before
-  // anything goes with it, into the skill it runs ("/name" at its start,
-  // chat/skills.js splitSkill) and what it says; a queued message keeps
-  // that split.
+  // in the composer's place. The text as typed is read once here, before
+  // anything goes with it, for the skills it runs ("/name" mentions,
+  // chat/skills.js skillsIn), and goes whole; a queued message keeps
+  // what was read.
   async function sendChatMessage({ other = false, text = chatInput } = {}) {
-    const { skill, text: said } = splitSkill(text, skillCatalog);
+    const ran = skillsIn(text, skillCatalog);
     if (replying) {
       if (!queues(text)) return;
       const parts = onComputer ? { selections: pdfSelections, quotes: chatQuotes } : takeComposer();
-      const item = { id: makeId(), text, parts: skill ? { ...parts, skill } : parts };
+      const item = { id: makeId(), text, parts: ran.length ? { ...parts, skills: ran } : parts };
       if (onComputer) { setPdfSelections([]); setChatQuotes(NO_QUOTES); }
       chatQueue.enqueue(queueKey, item);
       setChatInput("");
@@ -1751,12 +1752,12 @@ export default function ChatDock({
     }
     if (onComputer) {
       chatStickRef.current = true;
-      if (await side.send(messageText(said, { quotes: chatQuotes }), null, skill)) { setChatInput(""); setChatQuotes(NO_QUOTES); }
+      if (await side.send(messageText(text, { quotes: chatQuotes }), null, ran)) { setChatInput(""); setChatQuotes(NO_QUOTES); }
       return;
     }
-    if ((!said.trim() && !skill) || busyHere) return;
+    if (!text.trim() || busyHere) return;
     setChatInput("");
-    sendChat(said, { skill });
+    sendChat(text, { skills: ran });
   }
   sendTextRef.current = (text) => sendChatMessage({ text });
 
@@ -1825,12 +1826,12 @@ export default function ChatDock({
   // the queue paused.
   async function sendQueued(item) {
     if (!onComputer) {
-      sendChat(sentText(item), { parts: item.parts });
+      sendChat(item.text, { parts: item.parts });
       return;
     }
     chatQueue.started(queueKey);
     chatStickRef.current = true;
-    if (!(await side.send(messageText(sentText(item), item.parts), item.parts.selections || [], item.parts.skill || null))) {
+    if (!(await side.send(messageText(item.text, item.parts), item.parts.selections || [], item.parts.skills || []))) {
       chatQueue.enqueue(queueKey, item);
       chatQueue.move(queueKey, item.id, 0);
       chatQueue.ended(queueKey, false);
@@ -1852,7 +1853,7 @@ export default function ChatDock({
   // A computer agent's turn says what it took in (its message's `steers`):
   // those messages leave the queue, as Gamma AI's stream says (sendChat).
   const lastTurn = onComputer ? lastTurnState(side.chat.conversation) : "";
-  const canTakeQueued = onComputer ? side.ready(sentText(queue.items[0]), queue.items[0]?.parts?.skill)
+  const canTakeQueued = onComputer ? side.ready(queue.items[0]?.text)
     : !readOnly && !aiOff && loadedFor === chatKey;
   useEffect(() => {
     if (!onComputer) return;
@@ -2012,18 +2013,18 @@ export default function ChatDock({
 
   // Edit-and-resend (ChatGPT-style): user message `idx` goes again as
   // `text`, and it and everything after it are replaced; `model` overrides
-  // the chat's pick, and `skill` is the skill it runs: the message's own
-  // unless the edit dropped it (null).
-  function resendFrom(idx, text, { model, skill = chatMessages[idx]?.skill || null } = {}) {
-    sendChat(text, { baseMessages: chatMessages.slice(0, idx), referenceMessage: chatMessages[idx], model, skill });
+  // the chat's pick, and `skills` are the skills it runs: by default the
+  // message's own (an edit reads its text again, chat/skills.js skillsIn).
+  function resendFrom(idx, text, { model, skills = skillsOf(chatMessages[idx]).skills } = {}) {
+    sendChat(text, { baseMessages: chatMessages.slice(0, idx), referenceMessage: chatMessages[idx], model, skills });
   }
 
-  // Re-send the user message a failed reply answered, with the skill it
+  // Re-send the user message a failed reply answered, with the skills it
   // ran; `model` retries with another model.
   function retryReply(idx, model) {
     const asked = chatMessages[idx - 1];
     if (asked?.role !== "user" || busyHere) return;
-    resendFrom(idx - 1, asked.text, { model });
+    resendFrom(idx - 1, skillText(asked), { model });
   }
 
   // An error card's buttons: the fix for its kind (open the failing
@@ -2360,7 +2361,7 @@ export default function ChatDock({
   // started, or the message carries what only a message of its own takes.
   const steerTarget = onComputer ? side.steering : queue.reply;
   const steerNote = (item) => (!replying ? ""
-    : item?.parts?.skill ? t("A skill runs in a message of its own: this one is sent when the reply ends")
+    : item?.parts?.skills?.length ? t("A skill runs in a message of its own: this one is sent when the reply ends")
     : !canSteer(item) ? t("Files, attached blocks and handwriting go with a message of their own: this one is sent when the reply ends")
       : steerTarget ? "" : onComputer ? t("{agent} hasn't started yet: this one goes when its turn ends", { agent: side.label })
         : t("This reply can't take messages in: this one is sent when it ends"));
@@ -2476,7 +2477,7 @@ export default function ChatDock({
             findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
             titleOf={pageTitleOf} onOpenPage={onOpenPage} openActions={openActions} toggleAction={toggleAction}
             editing={onComputer ? null : editingMsg} onEdit={readOnly || onComputer ? undefined : setEditingMsg}
-            onResend={(idx, text, skill) => resendFrom(idx, text, { skill })}
+            onResend={(idx, text, own) => resendFrom(idx, text, { skills: skillsIn(text, skillCatalog, own) })}
             copiedIdx={copiedMsgIdx} onCopy={copyChatMessage} canReport={!onComputer}
             approvals={{ answered: answeredApprovals, kindLabel: chatKindLabel, onDecide: decideApproval }}
             onAnswer={(m, ask, decision, note) => side.chat.answer(m.turnId, ask.id, decision, note)}
@@ -2534,7 +2535,8 @@ export default function ChatDock({
       <ChatQueue items={queue.items} paused={queue.paused && !replying}
         steers={(item) => !!steerTarget && canSteer(item)} steerNote={steerNote}
         onSteer={steerQueued} onSend={sendNow} onRemove={(id) => chatQueue.remove(queueKey, id)}
-        onEdit={(id, text) => chatQueue.edit(queueKey, id, text, splitSkill(text, skillCatalog).skill)}
+        onEdit={(id, text) => chatQueue.edit(queueKey, id, text,
+          skillsIn(text, skillCatalog, queue.items.find((m) => m.id === id)?.parts?.skills))}
         onMove={(id, to) => chatQueue.move(queueKey, id, to)}
         setStatus={setStatus} />
       {/* One box: the context chips on top, the message at full

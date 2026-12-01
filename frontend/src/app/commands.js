@@ -4,6 +4,7 @@
 // in docs/user_guide/user_guide.md honest. The catalogs themselves live next to their
 // dispatchers: app/appCommands.js (App's window listener) and
 // editor/blockCommands.js (a block row's keydown).
+import { createContext } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { APP_COMMANDS, GROUP_HANDWRITING, GROUP_LIBRARY, GROUP_NAVIGATION, GROUP_PAGE, GROUP_PDF, GROUP_VIEW } from "./appCommands.js";
 import { BLOCK_COMMANDS, GROUP_FORMAT, GROUP_NOTES } from "../editor/blockCommands.js";
@@ -22,6 +23,11 @@ export function commandChord(id, bindings) {
   const cmd = BY_ID.get(id);
   return (cmd && effectiveKeys(cmd, bindings)[0]) || "";
 }
+
+// The account's keybindings, which App provides to everything under it:
+// what a note editor's formatting keys and its selection toolbar's titles
+// follow (BlockCmEditor's `formatting`), wherever that editor is.
+export const KeybindingsContext = createContext(undefined);
 
 // The pane's order.
 export const GROUPS = Object.freeze([GROUP_NAVIGATION, GROUP_PAGE, GROUP_VIEW, GROUP_LIBRARY, GROUP_PDF, GROUP_HANDWRITING, GROUP_NOTES, GROUP_FORMAT]);

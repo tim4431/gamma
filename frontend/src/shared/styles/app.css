@@ -1121,30 +1121,29 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .mdObject.mdObject-diagram.mdObjectSelected .diagramCard { border-color: transparent; }
 /* Dropping an object inside a block: the line in the gap it lands in. */
 .dropIndicatorInside { transform: translateY(-1px); border-radius: 1px; }
-/* The in-place cell editor: a field laid over the clicked cell, as wide as
-   its column (MdTableWrap lends a narrow cell the room to its right), its
-   text wrapping and the field growing down over the rows below with it.
-   Tab/Shift-Tab and the arrows move between cells, Enter commits, Esc
-   cancels. */
+/* The in-place cell editor (editor/TableCellField.jsx): the note's own
+   editor in a field laid over the clicked cell, at the table's type. It is
+   as wide as its text, never narrower than the cell nor wider than the room
+   MdTableWrap measures to the note's edge (min- / max-width), and past that
+   its text wraps and the field grows down over the rows below. Tab/Shift-Tab
+   and the arrows move between cells, Enter commits, Esc cancels. */
 .mdTableCellInput {
   position: absolute;
   z-index: 5;
-  display: block;
   box-sizing: border-box;
-  margin: 0;
-  padding: 2px 7px;
-  font: inherit;
+  width: max-content;
   font-size: 0.95em;
-  color: var(--text-primary);
   background: var(--bg-input);
-  border: 1.5px solid var(--accent);
   border-radius: var(--radius-xs);
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  box-shadow: var(--shadow-1);
+  /* The accent ring outside the box, which is the cell's: its text lies
+     where the cell's did. */
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-1);
 }
+/* ui-allow inherit-size: no control, the editor's text at the table's size, where .blockEditorCm sets a note's */
+.mdTableCellInput .blockEditorCm .cm-scroller { font-size: inherit; }
+/* The cell's padding and height are the text's own, so a press anywhere in
+   the field places the caret. */
+.mdTableCellInput .blockEditorCm .cm-content { padding: 3px 8px; min-height: var(--cell-height); }
 
 /* Images (MdImage): centred on their own row, Notion-style, with a hover
    toolbar pill, a resize grip on each side, alt text shown as a caption line,
@@ -3682,7 +3681,7 @@ mark.searchMark {
 .chatPanel.chatWindow { padding: 0 6px 6px; display: flex; flex-direction: column; overflow: hidden; }
 
 /* --- compact layout (phones, and tablets held upright — PHONE_MQ in
-   App.jsx): dock slots collapse, windows become full-screen overlays over
+   app/useIsPhone.js): dock slots collapse, windows become full-screen overlays over
    the work area, switched from a bottom tab bar --- */
 .phonePanel {
   position: absolute;
@@ -5846,18 +5845,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
   border: 1px solid var(--border-subtle);
 }
 .chatMsgPdfs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); }
-/* The skill a user message ran (chat/skills.js), a chip ahead of its text;
-   an edited message's has the × that drops it. */
-.chatMsgSkillRow { display: flex; margin-bottom: var(--space-1); }
-.chatMsgSkill {
-  display: inline-flex; align-items: center; gap: 2px; margin-left: 0;
-  font-family: var(--font-mono); font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); color: var(--accent);
-}
-.chatMsgSkillDrop {
-  display: inline-flex; align-items: center; justify-content: center; margin-right: -4px; padding: 1px;
-  border: none; border-radius: var(--radius-full); background: none; color: inherit; cursor: pointer;
-}
-.chatMsgSkillDrop:hover { background: var(--bg-hover); }
+/* A skill a user message ran, marked where its text mentions it
+   (chat/skills.js skillMentions), as Codex marks one: the accent's colour
+   in the text's own line. */
+.chatMsgSkill { font-family: var(--font-mono); font-size: 0.9em; color: var(--accent); }
 /* A message the user steered into the reply while it ran (chat/chatQueue.js). */
 .chatMsgSteered {
   display: flex; align-items: center; gap: var(--space-2);
@@ -7032,9 +7023,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
   user-select: none !important;
   -webkit-user-select: none !important;
 }
-/* A pen's text selection (pdf/penSelect.js): the caret under the pen comes
-   from a hit test, so while it drags only the text answers one. */
-.pdfViewer[data-pen-select] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
+/* A text selection across the marks over the text (pdf/textDrag.js): a
+   hit test stops at a mark, so while a press selects only the text answers
+   one. */
+.pdfViewer[data-text-drag] .pdfPageWrap :not(.textLayer, .textLayer *, .pdfTransText, .pdfTransText *) {
   pointer-events: none !important;
 }
 :is(.pdfCtlBox button, .ctlBtn).modeActive {

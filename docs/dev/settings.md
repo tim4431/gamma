@@ -2796,7 +2796,7 @@ reader may write on. The strip's buttons, the keys 1–9 and the command
 palette's toggle and next follow that one gate. While one is, PdfViewer's
 `highlighter` prop is its selection tint (`selectionTint`: the wash it
 lays, or its line's tone at a quarter): a text selection ended by a
-mouse's `mouseup` or a pen's lift (`pdf/penSelect.js`), not a finger's,
+mouse's `mouseup` or a pen's lift (`pdf/textDrag.js`), not a finger's,
 goes to `onSelectionFinished` with `{highlighter: true}` instead of
 opening the popup, and App adds it in the armed highlighter's look with
 its note open for typing (for a mouse: a pen's waits for a tap on its row,

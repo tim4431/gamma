@@ -39,10 +39,11 @@ import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { locateCitation } from "./pdfCitation.js";
 import { runChars } from "./pageChars.js";
-import { COLUMN_GAP, noteBadgeAnchor } from "./noteAnchor.js";
+import { noteBadgeAnchor } from "./noteAnchor.js";
+import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
 import { inTextLayer, nearRelease, tipAnchor, tipWaiter } from "./selectionTip.js";
-import { beginPenSelect, penSelecting } from "./penSelect.js";
+import { beginTextDrag, textDragging } from "./textDrag.js";
 import { nativeHost, postToHost } from "../shared/lib/host.js";
 import { commentOnlyHighlight } from "../comments/comments.js";
 import { marginLeft as besideMargin, pageLeft } from "../comments/marginLayout.js";
@@ -86,12 +87,20 @@ let pdfjsLib = null;
 // a shared one outlives every DOC_CACHE eviction. Created with the engine,
 // which is what starts its script downloading.
 let PDF_WORKER = null;
+// Where pdf.js fetches its CMaps and standard fonts' data by name: the
+// installed package's folders, beside the build's assets in a folder named for
+// its version (vite.config.js, pdfjsData). Without the CMaps a CID font with
+// no ToUnicode map (most Chinese, Japanese and Korean PDFs) fails to load, and
+// its text is neither drawn nor selectable.
+let PDF_DATA = {};
 let enginePending = null;
 export function loadPdfEngine() {
   enginePending ||= import("pdfjs-dist/legacy/build/pdf.mjs").then((lib) => {
     // Bypass immutable responses cached with text/plain before the server
     // MIME fix. Keep this stable: Vite's content hash handles later upgrades.
     lib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?mime=js`;
+    const data = new URL(`${import.meta.env.BASE_URL}assets/pdfjs-${lib.version}/`, document.baseURI).href;
+    PDF_DATA = { cMapUrl: `${data}cmaps/`, cMapPacked: true, standardFontDataUrl: `${data}standard_fonts/` };
     try {
       PDF_WORKER = new lib.PDFWorker({ name: "gamma-pdf" });
       // Startup can fail before a document opens. getDocument still receives
@@ -108,7 +117,7 @@ export function loadPdfEngine() {
 }
 export const preloadPdfEngine = () => { loadPdfEngine().catch(() => {}); };
 // getDocument parameters every open shares.
-const openParams = (params) => (PDF_WORKER ? { ...params, worker: PDF_WORKER } : params);
+const openParams = (params) => ({ ...PDF_DATA, ...params, ...(PDF_WORKER && { worker: PDF_WORKER }) });
 
 const EMPTY_MARKS = [];
 
@@ -2082,9 +2091,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // A pen's press on a page (PdfPage penDrag) clears what a mouse's would,
   // since it sends no mousedown and moves no focus: an open note would keep
   // the keyboard up and write its own selection over the pen's. Its drag
-  // over the text goes to the selection listeners below.
-  const penSelectRef = useRef(null);
-  const onPenSelect = useCallback((e) => penSelectRef.current?.(e), []);
+  // over the text, and a mouse's press on the text or a mark over it
+  // (PdfPage mouseDrag), go to the selection listeners below.
+  const textDragRef = useRef(null);
+  const onTextDrag = useCallback((e) => textDragRef.current?.(e), []);
   const onPenPress = useCallback(() => {
     setSelPopup(null);
     setOutlineOpen(false);
@@ -2231,12 +2241,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       showTip(snap);
     }
     // A selection of the text layer's: {pageEl, text, lineRects, rect}, rects
-    // in viewport px, one per line. pdf.js's text layer has many spans per
-    // line and getClientRects() gives one rect per span, so those that share
-    // a line merge, unless a column's gutter lies between them
-    // (noteAnchor.js COLUMN_GAP): a selection from the foot of one column
-    // into the top of the next covers the two parts, not the gutter and the
-    // lines beside them that share their height. A span standing down under
+    // in viewport px, one per line (selectionLines.js): pdf.js's text layer
+    // has many spans per line, a superscript or a subscript among them, and
+    // getClientRects() gives a rect or two per span. A span standing down under
     // a translation (.transMasked) is not selected, but the range still has
     // its rects: they go, so a drag between two blocks left original over a
     // translated one between them highlights those two alone.
@@ -2251,26 +2258,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         const x = (cr.left + cr.right) / 2, y = (cr.top + cr.bottom) / 2;
         return masked.some((m) => x >= m.left && x <= m.right && y >= m.top && y <= m.bottom);
       };
-      const raw = Array.from(range.getClientRects())
+      const lineRects = selectionLines(Array.from(range.getClientRects())
         .filter(cr => cr.width > 1 && cr.height > 1 && !under(cr))
-        .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom }))
-        .sort((a, b) => a.top - b.top || a.left - b.left);
-      const lineRects = [];
-      for (const cr of raw) {
-        const line = lineRects.find((l) => {
-          const overlap = Math.min(l.bottom, cr.bottom) - Math.max(l.top, cr.top);
-          const minH = Math.min(l.bottom - l.top, cr.bottom - cr.top);
-          return overlap >= minH * 0.5 && Math.max(cr.left - l.right, l.left - cr.right) <= minH * COLUMN_GAP;
-        });
-        if (line) {
-          line.left = Math.min(line.left, cr.left);
-          line.right = Math.max(line.right, cr.right);
-          line.top = Math.min(line.top, cr.top);
-          line.bottom = Math.max(line.bottom, cr.bottom);
-        } else {
-          lineRects.push({ ...cr });
-        }
-      }
+        .map(cr => ({ top: cr.top, left: cr.left, right: cr.right, bottom: cr.bottom })));
       return { pageEl, text, lineRects, rect: masked.length ? null : range.getBoundingClientRect() };
     }
     // A selection with an end in translated text, on the page its anchor is
@@ -2331,21 +2321,22 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
       syncHostMenu();
       if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
-      if (!penSelecting()) selTimer = setTimeout(() => syncSelPopup(), 350);
+      if (!textDragging()) selTimer = setTimeout(() => syncSelPopup(), 350);
     }
     // A scroll closes the popup (the viewer's onScroll), and a touch scroll
     // keeps the selection: the popup opens again where it is once the
     // scroll stops, as the system's menu does, which may be off.
     const scroller = viewerRef.current;
     function onScroll() {
-      if (lastPointer() === "mouse" || penSelecting() || !inTextLayer(window.getSelection())) return;
+      if (lastPointer() === "mouse" || textDragging() || !inTextLayer(window.getSelection())) return;
       clearTimeout(selTimer);
       selTimer = setTimeout(() => syncSelPopup(), 350);
     }
     // A pen's drag over the text: the chat hears of the selection as at a
     // mouse's release, and the popup or the highlighter takes it, or the
-    // popup alone from a drag the system cancelled.
-    penSelectRef.current = (e) => beginPenSelect(e, scroller, (released) => {
+    // popup alone from a drag the system cancelled. A mouse's drag ends at
+    // its mouseup (onMouseUp).
+    textDragRef.current = (e) => beginTextDrag(e, scroller, (released) => {
       cbRef.current.onPenSelection?.();
       syncSelPopup(null, released);
     });
@@ -2356,7 +2347,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
     scroller?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(selTimer);
-      penSelectRef.current = null;
+      textDragRef.current = null;
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mousedown", onMouseDown, true);
@@ -2532,7 +2523,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           selectable={canSelect} forceRender={forcePages.has(i + 1) || activeCitation?.page === i + 1}
           hideEmbeddedAnnots={!!hideEmbeddedAnnots}
           areaMode={canAnnotate ? !!areaMode : false} areaKey={areaKey}
-          onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onPenSelect={onPenSelect}
+          onAreaSelected={canAnnotate ? onAreaSelected : undefined} onPenPress={onPenPress} onTextDrag={onTextDrag}
           pendingArea={selPopup?.kind === "area" && selPopup.pageNumber === i + 1 ? selPopup : null}
           findMarks={marksByPage.get(i + 1) || EMPTY_MARKS}
           trans={transMap.get(i + 1) || null}
@@ -2685,7 +2676,7 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
 // (pdf/ocrState.js pageRevision), under which its text layer is built.
 // selectable: its text may be selected (PdfViewer's canSelect): else the
 // text layer, a translation, a pen's drag and an area drag take no pointer.
-const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onPenSelect, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
+const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom, textRev = 0, highlights, anchors, flashId, onJump, onHighlightJump, onLinkHighlight, onHighlightContext, onHighlightThread, onReview, reviewGhost = null, selectable, forceRender, baseWidth = 0, baseHeight = 0, findMarks, onInternalLink, onExternalLink, onLinkContext, onPainted, onAreaSelected, onPenPress, onTextDrag, pendingArea, areaMode, areaKey, hideEmbeddedAnnots, trans, transKey, transShown, transSpan, onParaMenu = null, toolArmed, marks, across = false, marginLeft = null, pageTop = 0, marginScale = 0, activeHl = null, extendId = "" }) {
   const wrapRef = useRef(null);
   const baseRef = useRef(null);
   const detailRef = useRef(null);
@@ -2924,7 +2915,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   // one region drag the picture's view shares (shared/ui/regionDrag.js):
   // the rect clamped to the page box, a second finger cancelling, tiny
   // drags clicks — ignored, so Ctrl+click on highlights (additive chat
-  // quote) keeps working.
+  // quote) keeps working. Whether it took the press.
   const [marquee, setMarquee] = useState(null); // live drag rect, current-render px
   function beginAreaDrag(e) {
     if (!selectable || !onAreaSelected) return;
@@ -2944,16 +2935,25 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         tip: { left: box.left + r.x1, top: box.top + r.y2 + 8 },
       }),
     });
+    return true;
   }
   // A pen with no ink tool armed does what a mouse does on the page. Its
   // press comes from its ink layer (InkLayer.jsx onPenDrag), which holds the
   // touch for the drag, never the wrap's: the rectangle in rectangle mode,
-  // else the text (pdf/penSelect.js). What takes a press of its own keeps it.
+  // else the text (pdf/textDrag.js). What takes a press of its own keeps it.
   function penDrag(e) {
     onPenPress();
     if (e.target.closest?.(".textBox, .pagePicture, .pdfNoteAnchor")) return;
     if (areaMode) beginAreaDrag(e);
-    else onPenSelect(e);
+    else onTextDrag(e);
+  }
+  // A mouse's press with its primary button, not the area drag's, on the
+  // text or on a mark over it that takes a click but no drag (a highlight,
+  // a link box): its drag selects the text across the marks, and a click on
+  // a mark is still the mark's (pdf/textDrag.js).
+  function mouseDrag(e) {
+    if (lastPointer() !== "mouse" || e.button !== 0 || !selectable || toolArmed) return;
+    if (e.target.closest?.(".textLayer, .pdfTransText, [data-hl-id]:not(.pdfNoteBadge), .pdfLinkBox")) onTextDrag(e);
   }
 
   // Whether translated text is on screen: gates the overlay.
@@ -3022,7 +3022,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   return (
     <div ref={wrapRef} data-page={pageNumber} data-pt-width={baseW} data-guide="pdf.page" className="pdfPageWrap"
       data-base-w={baseW || undefined}
-      onPointerDown={(e) => { if (e.pointerType !== "pen") beginAreaDrag(e); }}
+      onPointerDown={(e) => { if (e.pointerType !== "pen" && !beginAreaDrag(e)) mouseDrag(e); }}
       onContextMenu={onTransMenu}
       style={{
         // down, centred under one another (or beside the comment margin);

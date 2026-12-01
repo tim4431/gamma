@@ -160,7 +160,7 @@ a placeholder that only lists its model.
 
 Tablet screenshots are still to make. A tablet's WebView has no "Mobile"
 in its user agent, so the web app gives it the compact layout only while
-upright and the desktop's docks in landscape (`frontend/src/app/App.jsx`,
+upright and the desktop's docks in landscape (`frontend/src/app/useIsPhone.js`,
 `PHONE_MQ`); the landscape set needs a tablet emulator and shots of its
 own.
 

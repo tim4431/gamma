@@ -47,6 +47,7 @@ import { T, t } from "../../shared/i18n/i18n.js";
 import { agentWorking, sinceText } from "../../vault/vaultState.js";
 import { GAMMA, agentChoice, agentLabel } from "../agents.js";
 import { stepsSummary, toolWords } from "../agentSteps.js";
+import { skillsOf } from "../skills.js";
 
 // How long a message may be (the server's cap).
 export const TEXT_MAX = 20000;
@@ -110,12 +111,12 @@ const passages = (selections) =>
 // agent picked, the model, effort and speed, none sent when it is the
 // agent's default, and where a conversation that begins works (`dir`: an
 // offered directory's id, "" for one of its own; null, not sent, for the
-// conversation's own), and the skill the message runs (`skill`: {id, name,
-// args}, chat/skills.js splitSkill; its text is then the arguments).
-export function turnBody(id, bucket, text, selections = [], choice = null, skill = null) {
+// conversation's own), and the skills the message runs (`skills`: [{id,
+// name, args}], chat/skills.js skillsIn; its text keeps their mentions).
+export function turnBody(id, bucket, text, selections = [], choice = null, skills = []) {
   return {
     id, bucket, text: String(text || "").trim(), selections: passages(selections),
-    ...(skill ? { skill } : {}),
+    ...(skills?.length ? { skills } : {}),
     ...(choice?.agent ? { agent: choice.agent } : {}),
     ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}),
     ...(choice?.speed ? { speed: choice.speed } : {}),
@@ -323,14 +324,16 @@ export function turnChanges(message) {
 }
 
 // The person's message a failed turn answered, what Retry sends again
-// ({text, selections, skill}: `skill` null for a message that ran none);
-// null when there is none or the turn is not the conversation's newest.
+// ({text, selections, skills}, chat/skills.js skillsOf: one from before
+// several reads with its mention); null when there is none or the turn is
+// not the conversation's newest.
 export function retryOf(conversation, message) {
   const messages = conversation?.messages || [];
   const at = messages.indexOf(message);
   const asked = at > 0 ? messages[at - 1] : null;
-  if (message?.state !== "failed" || at !== messages.length - 1 || asked?.role !== "user" || !(asked.text || asked.skill)) return null;
-  return { text: asked.text || "", selections: asked.selections || [], skill: asked.skill || null };
+  const { skills, text } = skillsOf(asked);
+  if (message?.state !== "failed" || at !== messages.length - 1 || asked?.role !== "user" || !text.trim()) return null;
+  return { text, selections: asked.selections || [], skills };
 }
 
 // How a turn ended, when it did not answer: the reason it failed (the
@@ -607,8 +610,8 @@ export function stripLine(info, live = null, now = new Date()) {
 // is not known to be unable to run (the server refuses the rest, with its
 // reason). Another computer that is away takes none: the server queues
 // nothing for it.
-export function canSend(info, conversation, text, skill = null) {
-  return (!!String(text || "").trim() || !!skill) && !liveTurn(conversation) && !info?.turn && !info?.paused
+export function canSend(info, conversation, text) {
+  return !!String(text || "").trim() && !liveTurn(conversation) && !info?.turn && !info?.paused
     && info?.ready !== false && !awayFrom(info);
 }
 
@@ -673,7 +676,8 @@ export function shownMessages(conversation, info) {
   const vault = info?.dir?.kind === "vault";
   return (conversation?.messages || []).flatMap((m) => {
     if (m.role === "user") {
-      return [{ id: m.id, role: "user", text: m.text || "", passages: passagesOf(m.selections), ...(m.skill ? { skill: m.skill } : {}) }];
+      const { skills, text } = skillsOf(m);
+      return [{ id: m.id, role: "user", text, passages: passagesOf(m.selections), ...(skills.length ? { skills } : {}) }];
     }
     const live = isLive(m);
     const by = m.label || label;

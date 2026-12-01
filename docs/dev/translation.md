@@ -528,7 +528,7 @@ selection with an end in translated text stands for whole blocks
   original with a translated one between) keeps none of their rects: the
   range has them though they are not selected.
 - **Its ways in.** Mouse, a held finger and a pen's drag select translated
-  text as any text (`pdf/penSelect.js` reads a caret in `.pdfTransText`), and
+  text as any text (`pdf/textDrag.js` reads a caret in `.pdfTransText`), and
   the popup opens the same way (`selectionTip.inTextLayer` takes a selection
   with an end there). No `menuPress` sits on a paragraph: its hold is the
   system's word selection, and the popup's ⋯ opens the paragraph's menu

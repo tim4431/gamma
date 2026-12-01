@@ -83,7 +83,7 @@ export async function triggeredGuideScenarios(env) {
       await page.waitForSelector('[data-guide-overlay="table-cell"] .guideCard');
       await until(async () => await pointedAt(tables.nth(1)), { what: "the step points at the new table" });
       await tables.nth(1).locator("td").first().click();
-      await page.locator(".mdTableCellInput").fill("42");
+      await page.locator(".mdTableCellInput .cm-content").fill("42");
       await page.keyboard.press("Enter");
       await until(async () => (await user.api(`/api/blocks/${pg.id}/subtree`)).block.children.find((b) => b.id === grid.id)?.content.includes("42"),
         { what: "the cell edit is saved" });

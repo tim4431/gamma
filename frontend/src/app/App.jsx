@@ -9,7 +9,7 @@ import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
 import { highlightSpot, rangeSpot } from "../pdf/pdfSelectionSpot";
-import { penSelecting } from "../pdf/penSelect.js";
+import { textDragging } from "../pdf/textDrag.js";
 import { pageInMiddle, pageLanded } from "../pdf/pageLayout.js";
 import { addTerm, briefRequest, chunkRequest, endTranslations, forgetTranslation, lookupRequest, useTranslateJobs } from "./translateClient.js";
 import { createRecall, langOfKey, modelOfKey, openKey } from "../pdf/translateRecall.js";
@@ -179,7 +179,7 @@ import { sourceCopied } from "../editor/sourceCopy.js";
 import { chordLabel, composing, dispatch as dispatchHotkey, effectiveKeys, isTextField } from "../shared/lib/hotkeys.js";
 import { APP_COMMANDS, liveAppCommands } from "./appCommands.js";
 import { BLOCK_COMMANDS } from "../editor/blockCommands.js";
-import { commandById, commandChord } from "./commands.js";
+import { KeybindingsContext, commandById, commandChord } from "./commands.js";
 import { CommandMenuItem } from "./CommandMenuItem.jsx";
 import { loadSession, saveSession, clearSession, setSessionScope } from "./sessionState";
 import { ROLE_LABEL, actingRole, workspaceMeta } from "../settings/workspaceRoles.js";
@@ -223,6 +223,7 @@ import { useInkRuler } from "../ink/useInkRuler.js";
 import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
+import { useIsPhone } from "./useIsPhone.js";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
 import { NotebookViewer, PaperMenu, readPlace, showPlace } from "../notebook/NotebookViewer";
@@ -440,35 +441,6 @@ const OPENING_PILL_MS = 300;
 // for a page outside any: no page above it and none inside.
 const NO_FAMILY = { page: "", ancestors: [], subPages: [] };
 
-// The compact layout ("phone" in the code): below 700px the desktop dock
-// system is unusable, so the workspace switches to a single full-width panel
-// with a bottom tab bar. The second clause keeps a rotated (landscape) phone
-// in it — the width crosses 700px but a touch device that short is still a
-// phone, and flipping to the desktop docks mid-rotation is jarring. The third
-// gives a tablet held upright the same shell: two docks squeezed into 820px
-// leave ~200px columns, while a full-width reader with full-screen Notes and
-// Chat fits; turning it to landscape brings the docks back (docs/dev/ipad.md).
-// ui-allow-start pointer-kind: the layout follows the screen (ui-design.md, Device questions)
-const PHONE_MQ = "(max-width: 700px), (pointer: coarse) and (max-height: 500px), "
-  + "(pointer: coarse) and (orientation: portrait) and (max-width: 1024px)";
-// ui-allow-end
-// A browser that declares itself mobile gets the phone layout regardless of
-// the viewport numbers. "Request desktop site" flips this flag along with the
-// UA, so it stays the escape hatch back to the desktop docks. Android tablets
-// ("Android" without "Mobile") and iPads (desktop-class UA) are not phones:
-// they get the compact layout only while upright, from PHONE_MQ.
-const UA_MOBILE = navigator.userAgentData?.mobile
-  ?? /iPhone|iPod|Android.+Mobile|Mobile.+Android/i.test(navigator.userAgent);
-function useIsPhone() {
-  const [mqPhone, setMqPhone] = useState(() => window.matchMedia(PHONE_MQ).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(PHONE_MQ);
-    const apply = () => setMqPhone(mq.matches);
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
-  return UA_MOBILE || mqPhone;
-}
 // Safari on an iPhone or iPad (desktop-class UA plus touch points), not yet
 // running as the installed home-screen app or inside a native app's shell
 // (docs/dev/ipad.md).
@@ -4444,7 +4416,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     function onSelectionChange() {
       if (lastPointer() === "mouse") return;
       clearTimeout(selTimer);
-      if (!penSelecting()) selTimer = setTimeout(readSelection, 350);
+      if (!textDragging()) selTimer = setTimeout(readSelection, 350);
     }
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("selectionchange", onSelectionChange);
@@ -4776,12 +4748,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // ops applied — the base already has them, so the diff sends only our own
   // edits in the same render). Neither is an undo step, and a load empties
   // the undo stack. "fold" (foldBlocks) is an edit here that belongs to the
-  // one before it, a text box's measured size: sent like any edit, part of
-  // that edit's undo step rather than one of its own. Kept on the tree
-  // VALUE, never a flag beside setBlocks: a flag outlived a load React
-  // skipped (nothing changed) or was set by an effect that runs before the
-  // autosave one, and the edit committed with it was taken for a load and
-  // never sent — the server later refused the block as unknown.
+  // one before it, a text box's measured size or what the Paste as chooser
+  // made of a paste: sent like any edit, part of that edit's undo step
+  // rather than one of its own. Kept on the tree VALUE, never a flag beside
+  // setBlocks: a flag outlived a load React skipped (nothing changed) or was
+  // set by an effect that runs before the autosave one, and the edit
+  // committed with it was taken for a load and never sent — the server
+  // later refused the block as unknown.
   const treeOriginRef = useRef(new WeakMap());
   const loaded = (tree) => { treeOriginRef.current.set(tree, "load"); return tree; };
   const foldBlocks = (fn) => setBlocks((prev) => {
@@ -4820,7 +4793,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const textBoxes = useTextBoxes({
     blocks, blocksRef, setBlocks, foldBlocks, readOnly, pageId: focusedBlockId,
     rowEditingId: view.editingId, closeRowEditor: () => setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v)),
-    style: textBoxStyle, setStyle: setTextBoxStyle, keybindings,
+    style: textBoxStyle, setStyle: setTextBoxStyle,
     inert: !!inkUi.tool && inkUi.tool !== "text", onSelect: () => { clearInkSelection(); pictures.deselect(); },
   });
   const blockHistory = useBlockHistory(blocks, setBlocks, {
@@ -12317,11 +12290,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // the tree), where the closure's tree can be a render stale
                   // and would overwrite a structural change. Closing an editor
                   // saves right away (the autosave skips its debounce once).
-                  onChangeText: (id, text, selectionBefore) => {
+                  // `fold`: the change belongs to the undo step before it
+                  // (BlockCmEditor's foldEdit: a Paste as choice).
+                  onChangeText: (id, text, selectionBefore, { fold = false } = {}) => {
                     if (readOnly) return;
                     caretBeforeRef.current = selectionBefore ? { id, ...selectionBefore } : null;
                     textBoxes.touch(id); // a text box refits to the text typed in its row
-                    setBlocks((prev) => setBlockText(prev, id, text));
+                    (fold ? foldBlocks : setBlocks)((prev) => setBlockText(prev, id, text));
                   },
                   // The open editor's selection: the history's caret
                   // bookkeeping, and our caret for the others on the page.
@@ -12537,8 +12512,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   // None on a page whose notes are locked: the blocks would be
                   // notes, so a paste stays text in the highlight's editor.
                   // `source`: {payload} or {nodes}, as blockClipboard.js pastedBlocks takes it.
-                  // True when blocks went in.
-                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false } = {}) => {
+                  // True when blocks went in. `fold`: they are what the Paste
+                  // as chooser made of a paste, part of its undo step.
+                  onPasteBlocks: notesLocked ? null : (id, source, { replace = false, fold = false } = {}) => {
                     if (readOnly) return false;
                     const { blocks: created, left } = pastedBlocks(source, id, blocks, placeHere());
                     if (!created.length) {
@@ -12557,7 +12533,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     // open, so its content is never rewritten under it).
                     // Functional: the paste handler dispatched the text removal
                     // in this same tick, so `blocks` here is one update behind.
-                    setBlocks((prev) => {
+                    (fold ? foldBlocks : setBlocks)((prev) => {
                       const out = insertBlocks(prev, { type: "sibling", id, above: false }, created);
                       return dropHost ? removeBlockTree(out, id) : out;
                     });
@@ -13946,6 +13922,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <MarkToolsContext.Provider value={textHighlighter.markTools}>
     <MentionContext.Provider value={mentionPeople}>
     <MentionClock.Provider value={reminders.now}>
+    <KeybindingsContext.Provider value={keybindings}>
     <div
       ref={appRef}
       className={`app ${pseudoFullscreen ? "pseudoFullscreen" : ""} ${isPhone ? "phoneUI" : ""}`}
@@ -15657,6 +15634,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <ReminderAlerts due={reminders.due} now={reminders.now} labelOf={refText} phone={isPhone}
         onOpen={openReminder} onDismiss={reminders.dismiss} />
     </div>
+    </KeybindingsContext.Provider>
     </MentionClock.Provider>
     </MentionContext.Provider>
     </MarkToolsContext.Provider>

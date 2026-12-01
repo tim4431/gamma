@@ -33,7 +33,7 @@ from .picture import is_picture, markdown_of, picture_page
 from .recording import recording_label
 from .search import index as text_index, indexer
 from .server_settings import can_store
-from .skills import turn_text as skill_turn
+from .skills import of_message as skills_of_message, turn_text as skill_turn
 from .storage import find_upload_file, put_upload
 from .text_box import box_page, is_text_box
 from .textnorm import normalize_text
@@ -828,8 +828,9 @@ def build_messages(payload, context: str, with_tools: bool = False,
     it without the line, and that message would pay for the turn and its
     tool rounds again.
     ``skills`` is the requester's skill catalog (gamma/skills.py
-    ``catalog``). A user turn that ran a skill (``skill: {id, name, args}``
-    on a history item, or the request's own ``skill``) reads its
+    ``catalog``). A user turn that ran skills (``skills: [{id, name,
+    args}]`` on a history item, or one from before several,
+    ``skills.of_message``; the request's own ``skills``) reads their
     instructions ahead of its text, rendered from that catalog by id on
     every request (``skills.turn_text``), so the turn is the same bytes
     while the skill stands and a conversation never stores them; a
@@ -852,8 +853,9 @@ def build_messages(payload, context: str, with_tools: bool = False,
     for i, history_item in enumerate(history):
         role = "assistant" if history_item.get("role") == "ai" else "user"
         content = history_item.get("text", "")
-        if role == "user" and isinstance(history_item.get("skill"), dict):
-            content = skill_turn(history_item["skill"], content, catalog)
+        ran, said = skills_of_message(history_item) if role == "user" else ([], "")
+        if ran:
+            content = skill_turn(ran, said, catalog)
         thinking = reasoning_text(history_item.get("reasoning")) if role == "assistant" else {}
         if with_tools:
             actions = _replayable(history_item)
@@ -899,9 +901,9 @@ def build_messages(payload, context: str, with_tools: bool = False,
                          **({"files": list(files)} if head_turn and files else {}),
                          **({"images": list(sent["images"])} if sent and sent.get("images") else {})})
     content = final_prompt(payload, located, quote_budget)
-    invocation = getattr(payload, "skill", None)
-    if isinstance(invocation, dict):
-        content = skill_turn(invocation, content, catalog)
+    ran = getattr(payload, "skills", None)
+    if ran:
+        content = skill_turn(ran, content, catalog)
     head = f"{CONTEXT_INTRO}\n\n{context}" if context and not context_used else ""
     if message_context:
         head = (f"{head}\n\n---\n\n" if head else "") + f"{MESSAGE_CONTEXT_INTRO}\n\n{message_context}"

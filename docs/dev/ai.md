@@ -1054,11 +1054,12 @@ set — some models reject it; see "Reasoning effort" below), optional `speed`
 (the provider's service tier; see "Speed" below), optional `system` override, the message's
 `images` and their budget `max_pictures` ("Pictures" below), and the context PAGES: `pages`
 (several — a report across pages) or, when empty, the one page of `page_id`
-(the open page). A message that began with `/name` carries `skill: {id,
-name, args}`, and a history item may carry one too: the server renders
-the skill's instructions ahead of the turn's text from the account's
-catalog, by id, on every request, and answers a skill it no longer holds
-with 400 kind `skill` ([skills.md](skills.md#what-the-model-reads)).
+(the open page). A message that mentions `/name` carries `skills: [{id,
+name, args}]` (an older tab's one `skill` is read too), and a history item
+may carry them too: the server renders the skills' instructions ahead of
+the turn's text from the account's catalog, by id, on every request, and
+answers a skill it no longer holds with 400 kind `skill`
+([skills.md](skills.md#what-the-model-reads)).
 A page's PDF attachment, or its text file, is derived
 server-side from its document (`documents.model.page_document`): the stored
 file it shows (`file_hash`), so a duplicated page reads the original's PDF; a
@@ -1899,12 +1900,14 @@ missing pages and non-page blocks are ignored.
 
 ### Running a skill
 
-Type "/" at the start of the composer to pick one of the account's skills
-or a built-in one; a message that begins with `/name` sends its
-instructions ahead of the text after the name. The picker shares the "@"
-picker's shell and key rules (`chat/ComposerPicker.jsx`). The message
-carries `skill: {id, name, args}`, its user bubble a `/name` chip, and it
-never steers: it waits in the queue as a turn of its own. Gamma AI and a
+Type "/" at the start of a word, at the message's start or further on, to
+pick one of the account's skills or a built-in one; a message that
+mentions `/name` sends its instructions ahead of the text, the text after
+the name what it works on, and one message runs several. The picker
+shares the "@" picker's shell and key rules (`chat/ComposerPicker.jsx`).
+The message carries `skills: [{id, name, args}]` and keeps its text whole,
+its user bubble marking each mention, and it never steers: it waits in the
+queue as a turn of its own. Gamma AI and a
 computer's agent both run skills; the library agent can also load one
 itself with `load_skill`. [skills.md](skills.md) has the format, the
 catalog, the turn the model reads and the Settings sections (Settings → AI → Chat).
@@ -3648,7 +3651,7 @@ preceding tool_result turn to keep roles alternating. The client sends
 only what is replayed — each turn's `role`, `text` and `actions`, never
 the pictures, coverage and counts saved with it, nor the texts an action
 keeps for reverting (`revert`), nor a batch's per-page `items`; a user
-turn that ran a skill sends its `skill`, whose instructions are rendered
+turn that ran skills sends its `skills` (or an older message's `skill`), whose instructions are rendered
 again from the requester's catalog by id, and a `load_skill` call replays
 its instructions the same way, outside `TOOL_REPLAY_BUDGET` and without
 the replay note ([skills.md](skills.md#replay-across-turns)). Plain chats never replay

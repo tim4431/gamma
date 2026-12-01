@@ -1054,7 +1054,7 @@ The styles an account adds beside the bundled ones, kept in users.db `citation_s
 | GET | `/ai/handoffs/{id}/go` | no auth: the HTML page the card's Open leads to when it cannot hand the tab to Gamma Connector (desktop app, no answer yet) — for the request's owner it goes straight on to `url`, anyone else gets a "Continue to host?" link; 404 page when expired |
 
 ### Skills (`routers/skills.py`, `gamma/skills.py`) — see [skills.md](skills.md)
-Session only: an integration token is refused; a guest lists the built-ins and its writes are 403. A chat request's `skill: {id, name, args}` (`/ai/chat`, `/ai/chat/context`, `/local-agents/chat/turns`) is described there too.
+Session only: an integration token is refused; a guest lists the built-ins and its writes are 403. A chat request's `skills: [{id, name, args}]` (`/ai/chat`, `/ai/chat/context`, `/local-agents/chat/turns`; an older tab's one `skill` is read too) is described there too.
 
 | Method | Path | Purpose |
 |---|---|---|

@@ -54,12 +54,10 @@ import { isRelativeHref } from "../explorer/workPaths.js";
 import { InternalLinkChip, PathLink, PathLinkScope } from "./PathLink";
 import { findMathAtCursor, LatexAcPopup, MathLivePreview } from "./LatexEditor";
 import { useMathUi } from "./useMathUi.js";
-import { BlockCmEditor, OBJECT_DRAG_TYPE } from "./BlockCmEditor";
+import { BlockCmEditor, OBJECT_DRAG_TYPE, foldEdit } from "./BlockCmEditor";
 import { expandBlankLines, sizedImagesHtml } from "./mdMarks";
-import { BLOCK_COMMANDS, codeBreak, newBlockKey } from "./blockCommands.js";
+import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCommands.js";
 import { EditBarHost, useEditBarRow } from "./EditBar";
-import SelectionToolbar from "./SelectionToolbar";
-import { useSelectionToolbar } from "./useSelectionToolbar.js";
 import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
 import { noteTextParts } from "./noteText";
@@ -662,6 +660,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
                 onEdit={editable ? onTableEdit : undefined}
                 model={editable ? parseTable(content.slice(info.from, info.to)) : null}
                 editKey={editable ? `${blockId}:${tableIdx}` : null}
+                refLabels={refLabels}
               >
                 {children}
               </MdTableWrap>
@@ -750,6 +749,10 @@ function AreaSnapshot({ block, captureArea, docNonce, docKey }) {
 
 // Whether this tab's own text for block `id` is on its way (`pending`:
 // collaboration/collabSession.js textPending; none, never).
+// The commands a row's keys run: its editor runs the formatting ones
+// (BlockCmEditor's `formatting`), as every editor of a note's text does.
+const ROW_COMMANDS = BLOCK_COMMANDS.filter((cmd) => cmd.group !== GROUP_FORMAT);
+
 const NO_PENDING = { has: () => false, subscribe: () => () => {} };
 const useTextPending = (pending, id) => {
   const store = pending || NO_PENDING;
@@ -1172,14 +1175,12 @@ const BlockRow = React.memo(function BlockRow({
       if (row.kind === "invite") onInvite?.();
     },
   });
-  // The formatting bar over selected text (useSelectionToolbar.js decides
-  // when it shows, SelectionToolbar.jsx draws it).
-  const selTools = useSelectionToolbar(!readOnly && editing);
   // Notion-style "Paste as" chooser after pasting a URL: the URL text is
-  // already inserted; { start, end, url, items, anchor }. Pasted text also
-  // has `text`, as copied (`url` is what went in, placed at the line's
-  // level), and `restore`, what [start, end) held before the paste. Any
-  // further edit, caret move or blur keeps the URL and dismisses the menu.
+  // already inserted; { start, end, url, value, items, anchor }, `value` the
+  // block's text with the paste in. Pasted text also has `text`, as copied
+  // (`url` is what went in, placed at the line's level), and `restore`, what
+  // [start, end) held before the paste. Any further edit, caret move or blur
+  // keeps the URL and dismisses the menu.
   const [pasteMenu, setPasteMenu] = useState(null);
   const [pasteIdx, setPasteIdx] = useState(0);
   const [fileDragOver, setFileDragOver] = useState(false);
@@ -1386,6 +1387,10 @@ const BlockRow = React.memo(function BlockRow({
     setPasteMenu(null);
     const ta = ref.current;
     if (!pm || !ta) return;
+    // What the chooser makes of the paste is part of the paste: one undo
+    // step takes both back (foldEdit), while the block still holds what the
+    // paste left it (a title fetched late can land after more typing).
+    const folds = () => ta.value === pm.value;
     // True once the text is in; false when the paste was abandoned.
     const doReplace = (text) => {
       // The pasted URL must still be where we left it (typing dismisses the
@@ -1395,6 +1400,7 @@ const BlockRow = React.memo(function BlockRow({
         changes: { from: pm.start, to: pm.end, insert: text },
         selection: { anchor: pm.start + text.length },
         userEvent: "input",
+        annotations: folds() ? foldEdit.of(true) : [],
       });
       ta.focus();
       return true;
@@ -1426,13 +1432,15 @@ const BlockRow = React.memo(function BlockRow({
         if (source.nodes && !source.nodes.length) return;
         if (ta.value.slice(pm.start, pm.end) !== pm.url) return; // edited since
         const restore = pm.restore || "";
+        const fold = folds();
         ta.view?.dispatch({
           changes: { from: pm.start, to: pm.end, insert: restore },
           selection: { anchor: pm.start + restore.length },
           userEvent: "input",
+          annotations: fold ? foldEdit.of(true) : [],
         });
         // Pasted into an empty line: the blocks take this block's place.
-        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length });
+        onPasteBlocks?.(block.id, source, { replace: !(ta.value || "").trim() && !block.children?.length, fold });
       }).catch((err) => onStatus?.(err.status === 413
         ? t("The paste is too large to split into blocks; it stays as text.")
         : t("Couldn't split the paste into blocks ({message}); it stays as text.", { message: err.message })));
@@ -1527,10 +1535,10 @@ const BlockRow = React.memo(function BlockRow({
           userEvent: "input",
         });
         const gammaLink = parseGammaLink(url, window.location.origin);
-        const anchor = ta.caretCoords(start);
+        const anchor = ta.caretCoords(start), value = ta.value;
         // After the onChange the dispatch just fired (it clears pasteMenu).
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + url.length, url, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
+          setPasteMenu({ start, end: start + url.length, url, value, link: gammaLink, items: pasteAsItems(gammaLink), anchor });
           setPasteIdx(0);
         });
         return;
@@ -1608,9 +1616,9 @@ const BlockRow = React.memo(function BlockRow({
         const restore = val.slice(start, from) + val.slice(to, end);
         // `gamma`: the notes this tab copied, when that was the clip (the raw
         // clip: `text` is trimmed), which Blocks puts back as they were.
-        const gamma = copiedBlocks(clip);
+        const gamma = copiedBlocks(clip), value = ta.value;
         requestAnimationFrame(() => {
-          setPasteMenu({ start, end: start + insert.length, url: insert, text, restore, items, anchor, gamma });
+          setPasteMenu({ start, end: start + insert.length, url: insert, value, text, restore, items, anchor, gamma });
           setPasteIdx(0);
         });
       }
@@ -1888,6 +1896,7 @@ const BlockRow = React.memo(function BlockRow({
             <BlockCmEditor
               ref={ref}
               autoFocus
+              formatting
               className={`blockEditor blockEditorCm${tracked ? " tracked" : ""}`}
               dataBlockId={block.id}
               clickPos={clickPosRef.current}
@@ -1904,19 +1913,17 @@ const BlockRow = React.memo(function BlockRow({
               renderTable={renderNoteTable}
               value={block.content || ""}
               onChange={(e) => {
-                onChangeText(block.id, e.target.value, e.selectionBefore);
+                onChangeText(block.id, e.target.value, e.selectionBefore, { fold: e.fold });
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 refPicker.onEdit(e);
                 updateMathUi(e.target, true);
                 slash.update(e.target, true);
                 atPicker.update(e.target, true);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onSelect={(e) => {
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
-                selTools.update(e.target);
                 setPasteMenu(null);
               }}
               onBlur={() => {
@@ -1924,7 +1931,6 @@ const BlockRow = React.memo(function BlockRow({
                 setMathUi(null);
                 slash.close();
                 atPicker.close();
-                selTools.close();
                 setPasteMenu(null);
                 setTimeout(refPicker.close, 120);
               }}
@@ -1944,7 +1950,6 @@ const BlockRow = React.memo(function BlockRow({
                 if (refPicker.keyDown(e)) return;
                 if (slash.keyDown(e)) return;
                 if (atPicker.keyDown(e)) return;
-                if (selTools.keyDown(e)) return;
                 // The \command completion's keys (useMathUi.js acKey).
                 if (acKey(e, ref.current)) return;
                 // Notion's way into a selection of whole notes
@@ -1962,10 +1967,11 @@ const BlockRow = React.memo(function BlockRow({
                   return;
                 }
                 // The block commands (blockCommands.js, docs/dev/hotkeys.md):
-                // move / duplicate / delete the block, formatting, the hop to
-                // the neighbouring block at the caret's top or bottom line…
-                // A handled key stops here; the outliner's own keys follow.
-                if (dispatchHotkey(BLOCK_COMMANDS, e, commandContext(), keybindings)) return;
+                // move / duplicate / delete the block, the hop to the
+                // neighbouring block at the caret's top or bottom line…
+                // A handled key stops here; the outliner's own keys follow,
+                // then the editor's formatting keys (`formatting`).
+                if (dispatchHotkey(ROW_COMMANDS, e, commandContext(), keybindings)) return;
                 // Tab inside raw math (popup closed) hops between argument
                 // groups (useMathUi.js tabJumpKey); with nowhere to go it
                 // falls through to the outliner's indent.
@@ -2172,9 +2178,6 @@ const BlockRow = React.memo(function BlockRow({
             <LatexAcPopup items={mathUi.ac.items} selected={mathAcIdx} anchor={mathUi.anchor} onPick={acceptLatexAc} />
           ) : null}
         </>
-      ) : null}
-      {selTools.selection ? (
-        <SelectionToolbar context={commandContext} selection={selTools.selection} keybindings={keybindings} />
       ) : null}
       {!readOnly && editing && slash.popup ? (
         <SlashMenuPopup {...slash.popup} guide="editor.slashMenu" event="slash.opened" />

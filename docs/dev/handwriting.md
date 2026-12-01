@@ -3047,18 +3047,19 @@ reach.
       and the popup, since a cancelled `pointerdown` sends no `mousedown`.
       In rectangle mode the drag is `beginAreaDrag`, where a second contact
       under a pen is a palm, and the wrapper's own `onPointerDown` leaves
-      pens to this path. Otherwise it is `pdf/penSelect.js`.
-    - `beginPenSelect`: a stylus selects no text by itself, the browser
+      pens to this path. Otherwise it is `pdf/textDrag.js`, which a
+      mouse's press on the text or a mark over it shares ([ui-design.md](ui-design.md#the-pdf-viewer)).
+    - `beginTextDrag`: a stylus selects no text by itself, the browser
       pans with it, so the drag is read from its pointer events and the
       selection set from the caret under it (`shared/lib/caret.js`) with
       `setBaseAndExtent`, one path for the iPad, Android and a desktop's
       pen. A caret counts only in a text node of the text layer: over a gap
       the browsers answer the top of the layer, and the focus stays where
-      it was. Past 8 css px a press is a drag, and `data-pen-select` on the
+      it was. Past 8 css px a press is a drag, and `data-text-drag` on the
       viewer lets only the text answer the caret's hit test (app.css), so a
       highlight, a link box or ink over the text never stops it. Before
       that nothing is transparent, so a tap still lands on them.
-    - `PdfViewer`'s `selectionchange` waits while `data-pen-select` is set.
+    - `PdfViewer`'s `selectionchange` waits while `data-text-drag` is set.
       The lift calls `syncSelPopup(null, true)` as a mouse's release does,
       and the popup or the highlighter takes the selection. The bar of a
       highlight the highlighter made outlives the empty selection it leaves.

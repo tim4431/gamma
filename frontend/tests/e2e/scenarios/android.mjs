@@ -4,7 +4,8 @@
 // over a stand-in for its message port that carries JSON strings both ways
 // (../shells.mjs). It covers what the Android host changes for the page:
 // the host found and spoken to through its script's `post`, the theme, the
-// layout by orientation; the stylus's claim and stroke over the port, a
+// layout by orientation and kept through a docked keyboard; the stylus's
+// claim and stroke over the port, a
 // declined claim left to the page, the hold and its tick, the pen's two
 // buttons; the Stylus settings and their search, gated by the gestures the
 // host forwards, and no Lock angle without a barrel roll; the saves the app
@@ -23,6 +24,7 @@ import path from "node:path";
 import { Account, ROOT } from "../harness.mjs";
 import { decodeStroke } from "../../../src/ink/ink.js";
 import { newInkStrokes, savedInkStrokes } from "./ink.mjs";
+import { closeEditor, editRow, tree } from "./notes.mjs";
 import { waitForPdf } from "./pdf.mjs";
 import { ANDROID_UA, T_SNAP, androidShell, heldLine, shellPaper } from "../shells.mjs";
 
@@ -82,6 +84,47 @@ export async function androidScenarios(env) {
       assertEq(await page.evaluate(() => window.e2eHellos), 1, "one hello per document");
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  // The app's frame ends above a docked keyboard, so the page's viewport
+  // loses the keyboard's height (docs/dev/android.md "The shell"): upright,
+  // 800 × 1280 becomes wider than tall; in landscape, 1280 × 800 becomes
+  // shorter than a phone's 500px. Swapping the layout then took the note
+  // beside the PDF away, and the keyboard closed as it opened (#189).
+  await step("android shell: a docked keyboard keeps the layout and the note it types into, upright and in landscape; the height back, the layout is as it was, and a turn still swaps it", async () => {
+    const { paper } = await pdfPage("Android keyboard paper", "A paper read with the keyboard up.");
+    await alice.api(`/api/pages/${paper.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "kbdnote01", parent: paper.id, position: "a0", content: "typed under the keyboard" }] } });
+    const editing = (page) => page.evaluate(() => !!document.activeElement?.closest(".blockEditorCm"));
+    const settled = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    for (const [what, open, shown, compact] of [["upright", { width: 800, height: 1280 }, { width: 800, height: 780 }, 1],
+      ["landscape", LANDSCAPE, { width: 1280, height: 420 }, 0]]) {
+      const { ctx, page } = await androidPage(`${server.base}/?ws=${alice.ws}&block=${paper.id}`, {}, open);
+      try {
+        await waitForPdf(page, 1);
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the layout before the keyboard`);
+        if (compact) await page.getByRole("button", { name: "Notes", exact: true }).tap();
+        await editRow(page, "typed under the keyboard");
+        await page.keyboard.press("Control+End"); // the note wraps in the dock: End is its first line's
+        await page.setViewportSize(shown);
+        await settled(page);
+        await sleep(300); // a layout swap would have taken the note away by now
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the keyboard is no turn of the screen`);
+        assert(await editing(page), `${what}: the note keeps the focus, so the keyboard stays`);
+        await page.keyboard.type(` ${what}`);
+        await page.setViewportSize(open);
+        await settled(page);
+        assert(await editing(page), `${what}: the keyboard put away, the note still has the focus`);
+        assertEq(await page.locator(".app.phoneUI").count(), compact, `${what}: the height back`);
+        await closeEditor(page);
+        await until(async () => (await tree(alice, paper.id))[0]?.content.endsWith(` ${what}`), { what: `${what}: the typing saved` });
+        // a turn while typing is a change of the window: the shell swaps
+        await editRow(page, "typed under the keyboard");
+        await page.setViewportSize({ width: open.height, height: open.width });
+        await until(async () => (await page.locator(".app.phoneUI").count()) === 1 - compact, { what: `${what}: turned` });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    }
   });
 
   await step("android shell: a stylus stroke is claimed and committed from the host's samples with their tilt; a cancelled touch saves nothing; the pen's button and its second button switch tools, ticking", async () => {
