@@ -11,7 +11,7 @@ import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } 
 import { ContextMenu, MenuItem, MenuLabel, SubMenuItem, useMenuTrigger } from "./Menus";
 import { LinkHover, describeLink } from "./LinkCard.jsx";
 import { doublePress } from "./press.js";
-import { assetUrl, copyText } from "../lib/utils";
+import { API, assetUrl, copyText } from "../lib/utils";
 import { citesSeveralSources, isSourceLink, parseGammaLink } from "../model/gammaLinks.js";
 import { remarkPaperLinks } from "../lib/remarkPaperLinks.js";
 import { diagramFence, normalizeChatMarkdown, remarkDiagrams, remarkLoneDisplayMath } from "../lib/diagramMarkdown.js";
@@ -268,13 +268,6 @@ function DockBar({ title, guide, onGrip, onFold, onClose }) {
   );
 }
 
-// Markdown + KaTeX rendering for AI chat messages. Unlike block rendering this
-// deliberately omits rehypeRaw: model output is untrusted, so raw HTML stays inert.
-// Models often emit \( \) / \[ \] LaTeX delimiters, which remark-math doesn't
-// recognize — normalize them to $ / $$ so math always renders.
-// Memoized: the chat input re-renders all of ChatDock on every keystroke,
-// and without the memo each keypress re-ran ReactMarkdown + KaTeX over every
-// AI message in the conversation — visible typing lag on long chats.
 // Selecting rendered chat/note text and hitting Ctrl+C would copy the plain
 // rendered characters — **bold**, *italics*, `code`, links, and list markers
 // all vanish, and KaTeX's double DOM (hidden MathML + visual layer) duplicates
@@ -580,24 +573,51 @@ function ChatWebLink({ href, title, children }) {
 const CHAT_MARKDOWN_COMPONENTS = { a: ChatMarkdownLink, pre: ChatPre };
 const CHAT_MARKDOWN_COPY_COMPONENTS = { ...CHAT_MARKDOWN_COMPONENTS, ...CHAT_COPY_COMPONENTS };
 
+// Markdown + KaTeX rendering for AI chat messages (a highlight's note badge
+// and a citation's preview draw with it too). Unlike block rendering this
+// deliberately omits rehypeRaw: model
+// output is untrusted, so raw HTML stays inert. Models often emit \( \) /
+// \[ \] LaTeX delimiters, which remark-math doesn't recognize — normalize
+// them to $ / $$ so math always renders.
+//
+// What ReactMarkdown makes of a text, kept for the last CHAT_TREES_KEPT
+// texts drawn: the chat draws a row again as it comes back near its view
+// (chat/ChatTranscript.jsx), and the parse, KaTeX's formulas most of all,
+// is most of what that costs. An upload's address in it carries the
+// workspace and the share link it is drawn in (assetUrl), so they are part
+// of the key. `keep` false parses without keeping: a reply streaming in has
+// a new text with every delta.
+const CHAT_TREES_KEPT = 100;
+const chatTrees = new Map();
+const CHAT_REMARK = [remarkGfmParse, remarkMathParse, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams];
+const CHAT_REHYPE = [rehypeKatex];
+const chatUrl = (url) => assetUrl(defaultUrlTransform(url));
+function chatMarkdownTree(text, copyBlocks, keep) {
+  const parse = () => ReactMarkdown({ children: text, remarkPlugins: CHAT_REMARK, rehypePlugins: CHAT_REHYPE, urlTransform: chatUrl,
+    components: copyBlocks ? CHAT_MARKDOWN_COPY_COMPONENTS : CHAT_MARKDOWN_COMPONENTS });
+  if (!keep) return parse();
+  const key = `${copyBlocks ? 1 : 0}${assetUrl(`${API}/uploads/`)}\n${text}`;
+  const kept = chatTrees.get(key) || parse();
+  chatTrees.delete(key);
+  chatTrees.set(key, kept);
+  if (chatTrees.size > CHAT_TREES_KEPT) chatTrees.delete(chatTrees.keys().next().value);
+  return kept;
+}
+
 // Gamma's own links (the library agent links the pages it found as
 // /?page=<id>, citations add the PDF page and quote) open in place through
-// GammaNavContext; Ctrl/Cmd-click still opens a new tab.
+// GammaNavContext; Ctrl/Cmd-click still opens a new tab. The text it was
+// drawn with is the one kept (chatMarkdownTree). Memoized: a row that draws
+// again for what it offers (Copy's check, a chip unfolded) reconciles none
+// of its text's tree.
 const ChatMarkdown = React.memo(function ChatMarkdown({ text, copyBlocks = false }) {
+  const [drawnWith] = useState(text);
   const normalized = useMemo(() => normalizeChatMarkdown(text), [text]);
   const multiSource = useMemo(() => citesSeveralSources(normalized), [normalized]);
+  const tree = useMemo(() => chatMarkdownTree(normalized, copyBlocks, text === drawnWith), [normalized, copyBlocks, text, drawnWith]);
   return (
     <div onCopy={handleMarkdownCopy}>
-      <CiteMultiContext.Provider value={multiSource}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfmParse, remarkMathParse, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams]}
-          rehypePlugins={[rehypeKatex]}
-          urlTransform={(url) => assetUrl(defaultUrlTransform(url))}
-          components={copyBlocks ? CHAT_MARKDOWN_COPY_COMPONENTS : CHAT_MARKDOWN_COMPONENTS}
-        >
-          {normalized}
-        </ReactMarkdown>
-      </CiteMultiContext.Provider>
+      <CiteMultiContext.Provider value={multiSource}>{tree}</CiteMultiContext.Provider>
     </div>
   );
 });

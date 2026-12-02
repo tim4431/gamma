@@ -1655,6 +1655,77 @@ an agent when no AI service is connected (`pickAgent`). What needs a
 connection still asks for one: metadata, translation, handwriting and
 dictation.
 
+### A long conversation
+
+A long conversation keeps the window around it about as fast as a short
+one (issue #194, [research note](../research/chat-performance.md)). Its
+transcript draws only the rows near its view, as the PDF viewer draws its
+pages.
+
+- **Drawn near the view.** Two IntersectionObservers on the scroller
+  (`chat/nearRows.js`) watch each row. Within a view's height of what is
+  shown, a row is drawn, in a transition so scrolling stays smooth, as a
+  comment's text is. Beyond three views it is let go. Reading back and
+  forth over a few views draws nothing again.
+- **A row let go.** It keeps its box: `data-msg-idx` (Find's target),
+  `data-motion-key`, and the height it was drawn at (120 px before it ever
+  was). Its React tree and DOM go. A keystroke in a note, a scroll of the
+  PDF or a hit test anywhere in the window then walks a few rows, not the
+  whole conversation.
+- **Rows that stay drawn.** A row stays drawn while it replies, while
+  Find is on it, while the selection reaches into it, and while it holds
+  the focus (a list ticked in Save to library, an Undo under way). When
+  the selection or the focus moves on, the rows held for it are observed
+  afresh, which reports them again. A selection over rows already let go
+  (a Shift+click far below) draws them, so a copy or *Ask about this*
+  takes them whole. A transcript out of sight (a folded window keeps its
+  size under `visibility: hidden`) or with no room draws nothing and lets
+  nothing go.
+- **Opening.** A conversation opens at its end. Its last two rows are
+  drawn before the observers report, and the count doubles until they fill
+  the view twice over. Each pass runs before the browser paints, so no row
+  in view is first painted empty. Before each paint the dock keeps the end
+  in view if it follows it (`keepEnd`, ChatDock's `keepChatEnd`). A
+  conversation is its bucket's, known by its first message, and its rows
+  are keyed by it. A bucket switch, a stored copy read after the switch and
+  an entry opened from History each open their own rows. A row that comes
+  later is drawn from the start: a message sent, a reply, or a message back
+  from being edited.
+- **Memoized rows.** A render of the dock or of App draws no row again, and
+  a streaming reply draws only its own. What the transcript hands its rows
+  keeps its identity while it reads the same. Every handler, and each group
+  of them (`approvals`, `changes`, `handoffs`, `papers`), is a stable
+  wrapper (`makeStableActions`, `shared/lib/stableActions.js`) that calls
+  the latest one of the conversation shown. An Undo that ends after a
+  switch therefore reaches the conversation it was made in. `titleOf` reads
+  data, so it is passed as it is, and the dock memoizes it on the pages it
+  reads. An error card's buttons are worked out on each render for the rows
+  that have one. App hands over `paperSave` as a new object on every render,
+  so the dock keeps it (`paperOptions`). A computer agent's conversation is
+  built again on every read; each message that reads the same keeps its
+  identity (`keepEach`, `shared/lib/keepIfSame.js`).
+- **The parse is kept.** `ChatMarkdown` (`shared/ui/Widgets.jsx`) keeps what
+  react-markdown made of the last 100 texts it was drawn with
+  (`chatMarkdownTree`, which calls react-markdown's `Markdown` as a
+  function). A row drawn again with one of them parses nothing. The key
+  carries what `assetUrl` makes of an upload's address, its workspace and
+  share link. A reply streaming in has a new text with every delta, so only
+  the text a row was first drawn with is kept.
+- **Following the end.** The dock's scroll handler no longer counts a move
+  up that leaves the view at the end as the reader leaving it. The browser
+  makes such a move when a row above is drawn shorter than it stood, a
+  picture there loads, or the window grows.
+- **Without scroll anchoring** (Safari 26 and older; `ANCHORS` in
+  `nearRows.js`), a row drawn while it lies wholly above the view moves the
+  view by what it grew, as the browser's anchoring does elsewhere. At the
+  end the browser's clamp has kept the view there already. Find draws its
+  match first (`flushSync`) and then scrolls to it, gliding only where the
+  browser anchors, because the correction would stop a glide.
+
+Covered by the e2e steps "a long conversation draws the rows near its view"
+and "where the browser has no scroll anchoring", and the touch step "a fold
+keeps the window".
+
 ### The composer
 
 The composer is one rounded box: the context chips on top, the message at

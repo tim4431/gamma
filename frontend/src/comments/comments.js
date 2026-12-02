@@ -129,22 +129,6 @@ export function estimatedLines(body) {
   return lines + 2 * displayCount(body);
 }
 
-// `next` with each thread that reads the same as one in `prev` replaced by
-// that one, so a refetch that changed nothing keeps every thread's identity
-// (and the folded maps their entries: keepIfSame upstream).
-export function keepThreads(prev, next) {
-  if (!prev?.length) return next;
-  const old = new Map(prev.map((th) => [th.id, th]));
-  let same = prev.length === next.length;
-  const out = next.map((th, i) => {
-    const was = old.get(th.id);
-    const kept = was && JSON.stringify(was) === JSON.stringify(th) ? was : th;
-    if (kept !== prev[i]) same = false;
-    return kept;
-  });
-  return same ? prev : out;
-}
-
 // The comment and its thread, by the comment's id.
 export function findComment(threads, id) {
   for (const thread of threads) {

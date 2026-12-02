@@ -7,6 +7,7 @@
 // one transcript (ChatTranscript), one composer and one History draw both,
 // a computer agent's conversation read through chat/computer/.
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { API, apiJson, copyRich, copyText, downloadFetched, isPdfFile, makeId, readNdjson } from "../shared/lib/utils";
 import { DEFAULT_PICTURE_BUDGET, addPictures, historyPictures, isPictureFile, pictureAlt, pictureUrl } from "./chatPictures.js";
 import { pictureSrc } from "./pictureSrc.js";
@@ -16,6 +17,7 @@ import { DockWindow, GammaNavContext, useCopied, useTextScale } from "../shared/
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import ChatComposerInput from "./ChatComposerInput";
 import ChatTranscript, { UsageLine, knobsLabel } from "./ChatTranscript";
+import { ANCHORS } from "./nearRows.js";
 import ChatHistoryPop, { deleteQuestion, matchRows } from "./ChatHistoryPop";
 import GrantChip from "./GrantChip";
 import RevertChanges from "./RevertChanges";
@@ -46,6 +48,7 @@ import { useAltVariant } from "../shared/ui/altVariant.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import { chordLabel, composing } from "../shared/lib/hotkeys.js";
+import { useStableActions } from "../shared/lib/stableActions.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
 import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
@@ -917,8 +920,13 @@ export default function ChatDock({
   }, [historyOpen, historyRead, chatKey, readOnly]);
   const activeTitle = chatTitle || deriveTitle(chatMessages) || t("Untitled");
   // The page an agent step names (a citation pill gets its paper from
-  // GammaNavContext's citeSource).
-  const pageTitleOf = (id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "";
+  // GammaNavContext's citeSource); kept while the pages it reads are, since
+  // a new one draws the transcript's rows again.
+  const pageTitleOf = useCallback((id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "",
+    [homeBlocks, focusedBlockId, pageTitle]);
+  // App hands these over as a new object on every render; the transcript's
+  // Save to library reads them, and keeps its rows while they read the same.
+  const paperOptions = useStableActions(paperSave);
   // Reserve the reply's bubble before the first stream event. This placeholder
   // is display-only; tool activity and answer text replace it in the same row.
   const visibleMessages = busyHere && (!chatMessages.length || chatMessages.at(-1).role === "user")
@@ -1221,12 +1229,16 @@ export default function ChatDock({
   }, [chatFind, transcriptMessages]);
   useEffect(() => { setChatFindIdx(0); }, [chatFind]);
 
+  // The match's row is drawn first (the transcript draws a row far from its
+  // view only for Find), then brought to the middle; it glides only where
+  // the browser keeps the view's place as rows above it are drawn, since
+  // the transcript's own correction elsewhere stops a glide (chat/nearRows.js).
   function gotoChatFind(n) {
     if (!chatFindMatches.length) return;
     const idx = ((n % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length;
-    setChatFindIdx(idx);
+    flushSync(() => setChatFindIdx(idx));
     const el = chatScrollRef.current?.querySelector(`[data-msg-idx="${chatFindMatches[idx]}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "center", behavior: ANCHORS ? "smooth" : "instant" });
   }
 
   // Ctrl+F while focus is inside the chat opens find-in-chat (App's global
@@ -1255,15 +1267,18 @@ export default function ChatDock({
 
   // Follow the newest message only while stuck to the bottom (ChatGPT-style):
   // ANY upward scroll — wheel, scrollbar drag, touch — unsticks immediately,
-  // even a small one; scrolling back down to the bottom re-sticks. Our own
-  // scroll-to-bottom writes are flagged so their scroll events can't re-stick.
+  // even a small one, unless it leaves the view at the end (the browser
+  // keeping it there as a row above changes height); scrolling back down
+  // to the bottom re-sticks. Our own scroll-to-bottom writes are flagged so
+  // their scroll events can't re-stick.
   const chatStickRef = useRef(true);
   const chatProgScrollRef = useRef(false);
   const chatLastScrollTopRef = useRef(0);
   useEffect(() => { chatStickRef.current = true; }, [chatKey]);
   // Another agent picked shows another conversation, which follows its end
-  // as the one before did.
-  useEffect(() => {
+  // as the one before did. The transcript asks again as a conversation
+  // opens and draws more of its rows (ChatTranscript `keepEnd`).
+  const keepChatEnd = useCallback(() => {
     const el = chatScrollRef.current;
     if (!el || !chatStickRef.current) return;
     const target = el.scrollHeight - el.clientHeight;
@@ -1271,7 +1286,8 @@ export default function ChatDock({
       chatProgScrollRef.current = true;
       el.scrollTop = target;
     }
-  }, [transcriptMessages, busyHere, onComputer]);
+  }, []);
+  useEffect(keepChatEnd, [transcriptMessages, busyHere, onComputer, keepChatEnd]);
 
   // What goes with a message from the composer (Gamma AI's): its pictures,
   // files, PDF passages, note chips, the cursor's block and the
@@ -2439,7 +2455,10 @@ export default function ChatDock({
           const last = chatLastScrollTopRef.current;
           chatLastScrollTopRef.current = el.scrollTop;
           if (chatProgScrollRef.current) { chatProgScrollRef.current = false; return; }
-          if (el.scrollTop < last) {
+          // An upward move that leaves the view at the end is the browser
+          // keeping it there: a row above drawn shorter than it stood
+          // (ChatTranscript), a picture there loaded.
+          if (el.scrollTop < last && el.scrollHeight - el.scrollTop - el.clientHeight >= 2) {
             chatStickRef.current = false; // any upward move de-sticks
           } else if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
             chatStickRef.current = true; // back at the bottom → follow again
@@ -2474,7 +2493,7 @@ export default function ChatDock({
             </div>
           )}
         <PathLinkContext.Provider value={onComputer ? side.links : outerLinks}>
-          <ChatTranscript messages={transcriptMessages}
+          <ChatTranscript messages={transcriptMessages} box={chatBox} keepEnd={keepChatEnd}
             scope={onComputer ? `${chatKey}\n${agent.id}\n${side.chat.conversation?.id || ""}` : chatKey}
             replying={onComputer ? side.working : busyHere} still={onComputer ? false : fromLoad}
             findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
@@ -2489,7 +2508,7 @@ export default function ChatDock({
             handoffs={{ readOnly: readOnly || aiOff, autoOpen: fetchInBackground, onNeverWait: neverWaitHere,
               onContinue: (text) => sendChat(text), draft: composerHasDraft }}
             papers={!readOnly && canSave ? { folder: paperFolder, folderName: libraryTree.folders.get(paperFolder)?.name || "",
-              options: paperSave, onOpenPage, onLibraryChange } : null} />
+              options: paperOptions, onOpenPage, onLibraryChange } : null} />
         </PathLinkContext.Provider>
         {/* An earlier conversation stays readable; the card follows it. */}
         {visibleMessages.length ? setupCard : null}
