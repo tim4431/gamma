@@ -445,13 +445,13 @@ label, which never wraps (`min-width: min-content`: "Language &
 translation" is one line with a scrollbar beside it, and in any
 language); the account card's name gives way instead (`contain:
 inline-size`). Its rows are 25.5 px. The groups' rows touch
-and their captions sit 4 px apart, so an admin's twenty-one panes fit the
+and their captions sit 4 px apart, so an admin's twenty panes fit the
 dialog's full height. On a shorter window
 anyone's may not fit: then the groups scroll between the
 account card and Help, which stay where they are (`.settingsNavList`, a
 thin scrollbar).
-Panes carry no explanatory subtitle, but for three whose name says little
-of what they hold: Integrations, Backups and Network proxy
+Panes carry no explanatory subtitle, but for two whose name says little
+of what they hold: Integrations and Backups
 ([research/settings-layout.md](../research/settings-layout.md) "Weighed and
 left"). Elsewhere a section's tag at its label line's right end
 (`Section`'s `scope` prop, matching the settings' scope in `PREFS`: the
@@ -687,17 +687,27 @@ Preferences:
   *Handwriting settings…* opens; its layout in `handwriting.css`): the
   pen, in four sections. **Your pens** (account scope,
   `SECTION_PREFS.handwriting["Your pens"]`): no row under its title, but
-  a picture of the strip's preset group (`.penPreview`, the search's
-  *Pens and highlighters* target, a media block of the card, the inset
-  all round): one bar in the strip's fill and edge
-  holding the presets as the strip draws its buttons, flat, since they
-  take no click (the kind's glyph over a line of the preset's colour, as
-  thick as its width; the shown ones in their order, each named "Blue pen
-  · 2 pt · key 1" as its button is, then, after a rule, the hidden ones
-  faded; a near-black or near-white ink's line gets an edge, so a black
-  pen still shows on a dark theme's strip), and beside it on the same
-  line, under it only where the card is too narrow, a caption: a preset is
-  changed on the strip, by clicking the armed pen again. *Reset pens* sits on the section's rule, as every
+  the pen editor (`PenEditor.jsx` in `.penPreview`, the search's *Pens
+  and highlighters* target, a media block of the card, the inset all
+  round), which changes the presets as the strip does, with the strip's
+  own pieces: one bar in the strip's fill and edge (`.penEditor`, which
+  app.css styles with `.pdfInkBar`'s controls; not that class, which the
+  ink layer looks up) holding the presets as the strip's buttons
+  (`ink/PresetOptions.jsx` `PresetMark`: the kind's glyph over a line of
+  the preset's colour, as thick as its width, a near-black or near-white
+  ink's line with an edge, so a black pen still shows on a dark strip; the
+  shown ones in their order, each named "Blue pen · 2 pt · key 1" as its
+  button is, then, after a rule, the hidden ones faded). A press picks
+  one (pressed, as the armed one is on the strip; the first shown to
+  start); a drag, or ← / → on a shown one, moves it along the strip
+  (`useDragOrder`, with the pill "Blue pen is now key 3."). Under them the
+  picked one's options are the strip's options rows (`PresetOptionRows`:
+  Style, Color, Width), then a *Tool* row of pills: Duplicate (off at
+  `MAX_TOOLS`), Hide or, for a hidden one, Show, Remove (with Undo in the
+  pill) and Reset, Hide and Remove off at the last preset shown. Every
+  edit is `ink/presetList.js`'s, the strip's own, and goes through
+  `setInkTools`. Under the editor a caption: pick one to change it, drag
+  one to reorder, or on the strip click the armed pen again. *Reset pens* sits on the section's rule, as every
   reset in Settings does (`uiBtn sm`, off while `inkTools` is
   `DEFAULT_TOOLS`; it puts the strip's `setInkTools`, `ink/useInkStrip.js`,
   back to `DEFAULT_TOOLS` and says so in the pill with Undo, which sets
@@ -1151,8 +1161,21 @@ AI:
     ChatGPT, Work key", `connectionsInUse`), one `/api/ai/health` each.
     "+ Add connection" sits on the section's rule.
   - **What each task uses**, once a connection exists: Chat, Metadata &
-    citations and Handwriting, each a row with its `TaskModelMenu`
-    ([ai.md](ai.md#the-model-menu)) and under its name what `roleStatus`
+    citations and Handwriting. **Chat** is the chat models
+    (`ChatModels.jsx`, [ai.md](ai.md#models-for-each-task)): the row, its
+    hint "The models the chat offers; new chats start with the default"
+    (or `roleStatus`'s red line while the chat's pick is missing), its
+    control **Choose models…** (a `MenuSelect` opening the model menu as a
+    checklist of every connection's models: a tick adds one, another takes
+    it off, the menu stays open, the default ticked and inert), then under
+    it (`.setSubRows`, a list named *Chat models*) a row per chat model in
+    `chatModelList`'s order: its connection's logo, the model, its
+    connection, its facts (`ModelFacts`), a *default* tag on the one new
+    chats start with (the account's chat model, which the chip switches
+    too), **Make default** on the others and Remove (×) on each but the
+    default; one no longer offered stays, tagged *unavailable*, with only
+    Remove. Metadata & citations and Handwriting are each a row with its
+    `TaskModelMenu` ([ai.md](ai.md#the-model-menu)) and under its name what `roleStatus`
     says: the model's connection and billing, "Follows Chat" (the same
     words on every task that follows Chat's pick), or, red
     (`aiTaskMissing`), "claude-sonnet-4-6 (Work key) is no longer available.
@@ -1166,8 +1189,7 @@ AI:
     (`go("translation", "Translate with")`): a link, not a menu's outline,
     which a narrow pane puts under the row's words from S2, as the other
     tasks' menus go, rather than squeeze them beside it.
-    The chat models, which the chip offers to switch between, have no row:
-    a star in any model menu sets them. While no connection has a model
+    While no connection has a model
     picked the task rows give way to one red row, "No model picked yet".
     **Speech to text** (the transcription model, a browser pref that
     dictation and recording transcripts use, its hint naming the
@@ -1439,16 +1461,21 @@ AI:
 - **Integrations** ([SettingsIntegrations.jsx](../../frontend/src/settings/SettingsIntegrations.jsx)):
   the account's assistant connections, whichever workspace is open
   ([mcp.md](mcp.md)), its head's line saying in one sentence what they
-  may do. Its two sections come in the order the visit needs: a first
-  visit (the first answer lists nothing connected) leads with **Connect an
-  assistant**, open, and keeps it there and open while its steps are
-  followed (a connection made meanwhile moves nothing); a returning visit
-  leads with **Connected apps** and folds the setup under it, its header
-  alone with **Setup steps** (a Chevron disclosure, `aria-expanded`) on its
-  rule, which unfolds it in place with the tile picked before; it is open
-  again whenever nothing is connected, and a search result for it
-  (`useJumpTo`) or the assistants guide pointing at it
-  (`data-guide-active` on its anchor) unfolds it. **Connect an
+  may do. Two sections, always in this order: **Connect an assistant**,
+  open, then **Connected apps**, folded (the kit's `fold` with a
+  `summary`) to a digest of who is connected, so a visit sees the setup
+  and what is connected at a glance without the list's height. The digest
+  is one row, how many of each group ("2 assistants · 1 access token · 2
+  computers", an amber "1 expired" tag after it) with **Show all** at its
+  end, over every app once as a chip, its logo (or its group's glyph)
+  before its name and "×2" where two share it (`connectionsDigest` in
+  `connections.js`); Show all, the section's title, a search result or a
+  jump to it (`useJumpTo`), the assistants guide pointing at it
+  (`data-guide-active` on its anchor) and a connection made while the
+  pane is open (a token from New token…, an assistant whose setup was
+  just followed, seen as the list is read again) unfold it, in place, for
+  the visit. With nothing connected it does not
+  fold. **Connect an
   assistant**'s card holds the setup as a media block (`setMedia`: the
   inset all round, the tiles and the steps' numbers on S1, the steps'
   words on S2). It opens with a tile per assistant
@@ -1469,7 +1496,7 @@ AI:
   **Confirm the public server URL ›**, which opens Server at Public server
   URL (`useSettingsNav`), and the server's reason folded under it.
   **Connected apps** (not "Connections", which is Models' word for the
-  services Gamma uses; here apps reach Gamma) lists every connection,
+  services Gamma uses; here apps reach Gamma) unfolded lists every connection,
   under a caption per group once there is more than one (the kit's
   in-card sub-group caption, `setSubCaption`, a hairline over each but
   the first): *Assistants*
@@ -1919,7 +1946,12 @@ Library:
   is the one index control: *Rebuild the whole index* (`POST
   /api/search-reindex`), *Reload the table* and *Look up every paper
   again…* (the shown ones while a tile or a search narrows them),
-  confirmed with how many it asks for.
+  confirmed with how many it asks for. For an admin, **OCR** follows
+  (below): how this server reads the words of the scans *Without text*
+  counts, server-wide, its label tagged *admin* as Backups › Backup
+  destinations' is, since the pane is everyone's
+  (`MaintenancePane`'s `admin`; the pane's reads add `/admin/settings`
+  for an admin, `settingsReads.js`).
 
 Administration (admins only):
 
@@ -1994,8 +2026,8 @@ Administration (admins only):
 - **Server** ([SettingsServer.jsx](../../frontend/src/settings/SettingsServer.jsx)):
   the machine itself, in sections the `PaneIndex` its head draws leads
   to, a chip each (Overview, This server, Online services, Plan on a
-  hosted container, Files & scans where the server does either, Data
-  safety, Server snapshots, Log; the Data safety chip counts damaged
+  hosted container, Network proxy, Work folders where the server keeps
+  them, Data safety, Server snapshots, Log; the Data safety chip counts damaged
   database files in red, and the Log chip the errors since the start in
   red or, while there are none, the warnings in amber, as the Log tile
   does, through their sections' `chip`, which `LogBox` hands on).
@@ -2018,7 +2050,7 @@ Administration (admins only):
   from the lines held, `serverLog.js` `jumpLevel`, or before they are
   read from the counts); **Network** (Direct, System proxy or Manual proxy
   and through what, or the system proxy that can't be used, from `GET
-  /api/admin/proxy`) to the Network proxy pane; **Databases** (the last
+  /api/admin/proxy`) to the Network proxy section; **Databases** (the last
   check: All passed, N damaged, Not checked, Checking…) to Check
   databases; **Backups** (the newest server snapshot and how many, or
   "None yet" and that one is taken before every data upgrade) to Server
@@ -2055,9 +2087,12 @@ Administration (admins only):
   Save's failure, never a switch's from the card behind it.
   On a hosted container the **Plan** (`HostedPlan`,
   [cloud_accounts.md](cloud_accounts.md) "Hosted containers").
-  **Files & scans**: the largest file a work folder keeps
-  (`vault_keep_mb`, where this server keeps work folders) and **Text
-  recognition**'s rows (below); left out where neither applies.
+  **Network proxy** (below), after Online services: what the server asks
+  on the internet, then how it reaches it.
+  **Work folders**: the largest file a work folder keeps
+  (`vault_keep_mb`); left out where this server keeps no work folders.
+  (The OCR of scanned PDFs, which this section held as Files & scans,
+  is Maintenance's, beside the papers it serves: **OCR** below.)
   **Data safety**: Check databases (a quick check of every database file
   as a `db-check` job, [tasks.md](tasks.md), its result with the date
   and time, the damaged ones listed under the row; the Overview's tile
@@ -2088,16 +2123,16 @@ Administration (admins only):
   has lines to show.
   The shared AI provider is Models' (Shared with everyone) and the shared
   workspaces are Workspaces'.
-- **Network proxy** (pane id `proxy`,
-  [SettingsProxy.jsx](../../frontend/src/settings/SettingsProxy.jsx)): how
-  this server reaches the internet ([network_proxy.md](network_proxy.md)).
-  It is shown where the Server pane is, as one card with no heading (a
-  `Section` without a title draws no header; one named "Proxy settings"
-  only said the pane's name again): the settings, then the Test that
-  tries them; the head has no line under its title, as Users' and
-  Server's have none, what the pane is and is not (not a library proxy,
-  EZproxy; on the desktop, that the app's windows and updates follow the
-  system's proxy settings) being on the Proxy row's hover. Its Proxy row
+  **Network proxy**, Server's section after Online services
+  ([SettingsProxy.jsx](../../frontend/src/settings/SettingsProxy.jsx)
+  `NetworkProxySection`; a pane of its own once, whose id `proxy` is now
+  the section's entry point, `SECTIONS.proxy`, which the chat's network
+  failures' Fix… and old links name): how this server reaches the
+  internet ([network_proxy.md](network_proxy.md)). One card under its
+  heading: the settings, then the Test that tries them; what the section
+  is and is not (not a library proxy, EZproxy; on the desktop, that the
+  app's windows and updates follow the system's proxy settings) is on
+  the Proxy row's hover. Its Proxy row
   is a `Segmented` of System, None and Manual (their tooltips the Network
   tile's words: System proxy, Direct, Manual proxy), its hint
   saying what the mode does: under the system's settings, the proxy found
@@ -2117,7 +2152,7 @@ Administration (admins only):
   names" (hint "For fake-IP VPNs, or when only the proxy resolves names",
   the rest on hover) shows wherever a proxy is in use (Manual, or the system's
   settings with a proxy found, an http-only one too). Save sits on the
-  pane's head (`PaneHead`'s `action`) while the draft differs, one place
+  section's rule (`Section`'s `action`) while the draft differs, one place
   for a changed mode and a changed field alike, and the unsaved bar offers
   it on leaving. What Save and Test send is worked out once
   (`payload`): the mode, the name lookups while their switch shows, and
@@ -2140,7 +2175,7 @@ Administration (admins only):
   words (S2, as a connection's chips are under its row in Integrations);
   empty, the region takes no room in the card. An edit, or
   discarding the draft, drops the lines. Server's Overview names the
-  mode in force in its Network tile, which opens this pane. On a hosted container (`managed`) every
+  mode in force in its Network tile, which lands on this section. On a hosted container (`managed`) every
   setting is disabled, the Proxy row's hint is "Gamma Cloud manages this
   server's network" (the mode's hint moves to its hover), and Test tries
   the setting in force. The search rows shown only under Manual, and the
@@ -2183,35 +2218,38 @@ checkout, which a store's app may not lead to ([android.md](android.md)
 "Publishing on Google Play", [cloud_accounts.md](cloud_accounts.md) "From a
 native app").
 
-**Text recognition** (Server › Files & scans,
-[SettingsTextRecognition.jsx](../../frontend/src/settings/SettingsTextRecognition.jsx))
-has three rows over the server options (`serverOptions.js`,
-[documents.md](documents.md#recognized-text)):
-- **Recognize text in scanned PDFs** (`ocr`, on unless an admin turns it
-  off): off, nobody can start a recognition and the words recognized stay.
+**OCR** (Maintenance, an admin's section,
+[SettingsOcr.jsx](../../frontend/src/settings/SettingsOcr.jsx)) has three
+rows over the server options (`serverOptions.js`,
+[documents.md](documents.md#recognized-text)). The app calls the feature
+OCR wherever people read it: the Document menu's *Run OCR on this PDF*,
+the metadata popover's *Run OCR*, *OCR text* in its Status row, the tasks'
+*Running OCR on …*.
+- **OCR for scanned PDFs** (`ocr`, on unless an admin turns it
+  off): off, nobody can start OCR and the words already read stay.
   Under `GAMMA_OCR` the switch is disabled and the hint names the
   variable. The row is there where the server has the models and is no
   hosted container or demo server (where recognition is off unless that
   variable says on).
-- **Recognize scans automatically** (`ocr_auto`, on unless an admin turns
-  it off): a PDF uploaded whose pages are all pictures is read on the
+- **Automatic OCR** (`ocr_auto`, on unless an admin turns
+  it off): a PDF uploaded whose pages are all pictures is OCR'd on the
   server by itself, one file at a time, and a file someone asks for goes
   first. Its hint says what each state does ("A PDF uploaded with no text
-  is read from its page pictures", "Only when someone asks"), and its
+  is OCR'd from its page pictures", "Only when someone asks"), and its
   hover adds that off starts nothing new while a run under way finishes.
-- **Files recognized at once** (`ocr_workers`, a `Stepper`, 1 to 64, 1
+- **OCR jobs at once** (`ocr_workers`, a `Stepper`, 1 to 64, 1
   by default, each step saved): the jobs' `ocr` lane and the engines kept
   loaded.
 
 The last two depend on the first: they hang under its switch
 (`.setSubRows`), idle while it is off. They are there only where the
-server recognizes text itself, not
+server runs OCR itself, not
 where the window reads the pages (the apps, macOS before 15); which rows
-apply is the options' `text_recognition` (`textRecognitionShown`), and
-with none and no work folders either the Files & scans section is left
-out. Settings search finds each under Files & scans (its
-`settingsSearch.js` entry, with OCR, scan, Tesseract and text recognition
-among its words).
+apply is the options' `text_recognition` (`ocrShown`), and with none the
+section is left out (a failed read says so in its card). Settings search
+finds each under OCR, for admins alone (`admin()` entries of the
+Maintenance pane, with OCR, scan, Tesseract and text recognition among
+their words).
 
 The guests' rows (Users › Sign-in, under Gamma Cloud's,
 [SettingsGuests.jsx](../../frontend/src/settings/SettingsGuests.jsx))
@@ -2397,7 +2435,7 @@ as a list; else "You have unsaved edits."), and offers Save beside Keep
 editing and Discard changes when every draft has a `save`. Save runs the
 saves and carries on once every draft is clean; one a save leaves edited
 (the server refused it) keeps the question up, its pane saying why. Chat ›
-Prompts, Server › Public server URL, Users › Sign-in and Network proxy pass
+Prompts, Server › Public server URL, Users › Sign-in and Server › Network proxy pass
 both; a `SubDialog` with a `draft` passes its title.
 
 ### What a pane reads
@@ -3103,8 +3141,8 @@ the card's own list: no frame of its own, a hairline from what is before
 and after it; its head and foot start on S1 and end on E1 either way. A
 section without children draws no card, and one without a title (nor tag,
 scope or action) no header: a pane that is one card, which a heading
-would only name again (Network proxy), the card then standing the pane
-head's gap below it like a first header.
+would only name again, the card then standing the pane head's gap below
+it like a first header.
 `plain` keeps the card's header and drops the card, for a widget that is
 its own surface: stat tiles, a timeline, a bar's miniature, a wide table,
 a theme gallery. `tone="danger"` is the card with a red edge. A text field in a row's control
@@ -3127,15 +3165,20 @@ control (Server › Public server URL's *confirmed*). `Section`'s `chip`
 `PaneIndex` says: a count after its title (Server's Data safety in red,
 its Log's errors in red or its warnings in amber), or `short` words in
 place of a long title (Local agents' "This computer: TIM-PC" reads "This
-computer"). `Section`'s `fold` (`{open, onToggle, disabled, still}`)
-makes a section that folds (Keyboard's groups): its title, with its
+computer"). `Section`'s `fold` (`{open, onToggle, disabled, still,
+summary, id}`) makes a section that folds (Keyboard's groups,
+Integrations' Connected apps): its title, with its
 `tag`, is the button (`.setFoldBtn`, `aria-expanded`, `aria-controls`
 the card's `Collapse`), the line's width with the chevron at its end,
 its hover fill a `::before` a little outside the line so the title keeps
 S0; the card unfolds under it (`still` at once), header and card in one
 column (`.setFold`, `role="group"` named by the title) whose label gap
 folds with the card; `disabled` shows it open with the button inert (a
-narrowed list). A warning or a note
+narrowed list). `summary` is what a folded section still says, in a card
+of its own that gives way to the rows as they unfold (Connected apps'
+digest of who is connected), so a fold is never a bare title; `id` is
+the unfolding card's, for a control in the summary that opens it too (its
+`aria-controls`). A warning or a note
 that appears on its own takes `FormNotice`'s `role="status"` (a plan a
 sync turned to its grace period), as an error is an `alert`. A summary that leads somewhere
 (a tile, a count, a link to another pane's row) calls `useSettingsNav().go`
@@ -3461,8 +3504,8 @@ started with `GAMMA_S3_BUCKET`; Google Drive connected with a code and on
 Google's page, OneDrive on Microsoft's page (back at `localhost`) and a
 task copying to it, its row saying what it holds and the timeline kept
 to it by Kept in; and
-Administration › Network proxy: no pane or search
-match for a member, an admin's search landing on it, an `https://` proxy
+Server › Network proxy: no pane or search
+match for a member, an admin's search landing on it in the Server pane, an `https://` proxy
 refused with nothing saved and the refusal gone once the address is
 corrected, a Test of the unreachable proxy
 `http://127.0.0.1:1` failing every site through it while a typed loopback

@@ -26,10 +26,11 @@ import { useProviderEditor } from "./providerEditor.js";
 import { ProviderForm, ServiceTiles } from "./ProviderForm.jsx";
 import { ConnectionCard } from "./ConnectionCard.jsx";
 import { serviceSections } from "./aiServices.js";
-import { ActivityIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MessageSquareIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
+import { ActivityIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
   RefreshIcon, SparklesIcon, UserIcon, UsersIcon } from "../shared/ui/Icons";
 import { connectionsInUse, modelName, roleStatus, taskRow } from "../ai/aiModels.js";
 import { TaskModelMenu } from "../ai/ModelMenu.jsx";
+import { ChatModels } from "./ChatModels.jsx";
 import { T, getLocale, t } from "../shared/i18n/i18n.js";
 
 // Spoken languages for dictation, by native name. The pick "" follows the
@@ -291,7 +292,8 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
         </Section>
       )}
 
-      {/* What each task uses: once a model is offered, a row per task; the
+      {/* What each task uses: once a model is offered, a row per task, the
+          chat's with its list of models under it (ChatModels.jsx); the
           translation's pick is Language & translation's, beside the
           services, so its row says the pick and leads there. Speech to
           text needs an OpenAI credential, not a picked model
@@ -303,10 +305,7 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
               <Row icon={SparklesIcon} label={t("No model picked yet")} hint={t("Edit… a connection to choose its models")}
                 className="aiTaskMissing" />
             ) : <>
-              <Row icon={MessageSquareIcon} label={t("Chat")} {...taskRow(info, "chat")}
-                title={t("The model a new chat starts with, and the one titles and structured notes use. The chat's model chip changes it too, on every device; a star in any model menu keeps a model a click away there.")}>
-                <TaskModelMenu role="chat" ai={ai} label={t("Chat")} />
-              </Row>
+              <ChatModels ai={ai} />
               <Row icon={PaperIcon} label={t("Metadata & citations")} {...taskRow(info, "metadata")}
                 title={t("Metadata first tries arXiv and DOI records. This model checks which of the records the PDF's text names is this document, reads the metadata off the PDF when no registry has it, and writes the slide citation; a fast, cheap model is usually enough.")}>
                 <TaskModelMenu role="metadata" ai={ai} label={t("Metadata & citations")} />

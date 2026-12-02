@@ -1771,7 +1771,7 @@ Only an iPad can show these, and none has been run yet:
     in Safari (downloaded, or shown with no script run). Then an annotated
     PDF and a Notability export of that page on This iPad, whose server
     draws the SVG itself, with no time limit.
-40. Text recognition in the window on This iPad: a scan of a few pages
+40. OCR in the window on This iPad: a scan of a few pages
     recognized from the Document menu, the screen staying on past
     Auto-Lock while it runs (`keepAwake`) and locking again once it ends,
     the app sent Home and brought back mid-run (the screen kept on again

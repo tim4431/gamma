@@ -146,7 +146,7 @@ rules: `index.html` for any path that is no file, `/assets/*` cached
 
 ### Text recognition
 
-Recognize text in this PDF ([documents.md](documents.md#recognized-text))
+Run OCR on this PDF ([documents.md](documents.md#recognized-text))
 needs nothing beyond `requirements.txt`: the `tesserocr` wheel carries
 Tesseract and Leptonica, and the models are in `backend/tessdata`. The
 wheels exist for Linux (amd64, arm64), Windows and macOS 15 or later. On
@@ -161,10 +161,10 @@ it out). Where recognition is on and the
 models are there, a server without the engine leaves the reading to the
 window that asks (tesseract.js, `ocr.where` `window` in
 `/api/server-config`); without the models it reports no `ocr` and offers
-no Recognize text. Read when asked:
+no Run OCR on this PDF. Read when asked:
 
 - `GAMMA_OCR`: `on` or `off` (also 1/0, true/false, yes/no), over the
-  admin's switch (Settings → Server → Files & scans, the server option
+  admin's switch (Settings → Maintenance › OCR, the server option
   `ocr`, on by default). Unset, recognition is off on a hosted container
   and in demo mode whatever the switch says.
 - `GAMMA_OCR_ENGINE=window`: a server with the engine reads no text itself
@@ -1693,15 +1693,15 @@ The scenarios live in `tests/e2e/scenarios/`:
   with the real engine ([documents.md](documents.md#recognized-text)), on
   a printed scan under a garbled layer (`printed_scan_pdf` of
   `backend/tests/ocr_fixtures.py`, built through the backend Python): the
-  Document menu's Recognize text in this PDF, its Background tasks row and
+  Document menu's Run OCR on this PDF, its Background tasks row and
   summary, and the job's result; the text layer of recognized words, each
   over its printed word; Ctrl+F finding a word only the recognition read;
   a highlight made before the run taking the recognized line as its quote
   and a heavily garbled one keeping its own, both in place; the metadata
   popover's text cell after the run, the menu row gone then; Forget the
-  recognized text…, asked first (Cancel forgets nothing), its summary and
+  OCR text…, asked first (Cancel forgets nothing), its summary and
   row, then the garbled layer and the old quote back, the highlights in
-  place, Ctrl+F finding the garbled word and Recognize text offered again;
+  place, Ctrl+F finding the garbled word and Run OCR on this PDF offered again;
   and the row and the popover's prompt for a scan with no layer. Then a
   second account's tab open on a shared workspace's scan reading the
   recognized words, and later its own layer again, from the page socket's
@@ -1711,7 +1711,7 @@ The scenarios live in `tests/e2e/scenarios/`:
   that server, the spans over their printed words, Ctrl+F); and on a
   server with the option `ocr_auto` on a 40-page picture-only scan
   recognized by itself (the workspace's job, its row, its summary on the
-  page shown) and Settings → Server → Files & scans' text recognition rows, its
+  page shown) and Settings → Maintenance › OCR's rows, its
   automatic switch saved off and on. The harness starts every other
   server with `ocr_auto` off.
 - `translation.mjs`: a two-column page whose paragraph runs over the column

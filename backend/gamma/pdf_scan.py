@@ -96,7 +96,7 @@ def is_picture_page(page, blocks=None) -> bool:
     layer: no invisible glyph, at most ``PICTURE_STAMP_CHARS`` shown
     non-space characters (annotations do not count, as for
     ``is_scan_page``), and images covering most of the page
-    (``IMAGE_COVERAGE``). Text recognition reads such a page from its
+    (``IMAGE_COVERAGE``). OCR reads such a page from its
     picture alone; a cover, a plate or a photo is one too, and the
     recognition finds no text there.
 

@@ -63,6 +63,7 @@ import { formatOf } from "../documents/formats.js";
 import ChipPreview from "./ChipPreview.jsx";
 import { effortFor, fastChoice, modelLabel } from "./modelPrefs";
 import { modelChoiceLabel } from "../ai/modelMenu.js";
+import { chatModelList } from "../ai/aiModels.js";
 // What the server knows of the chat's model (its context window, effort
 // levels, service tiers, pictures), one read per model per page load,
 // shared with App's translation requests.
@@ -580,14 +581,14 @@ export default function ChatDock({
   // must not default on, and turning it on by hand gets a warning, not silence.
   const activeModel = (aiInfo?.models || []).find((m) => m.id === chatModel) || null;
   // Every connection's models; a pick is the account's chat model, on
-  // every device (useAiModels setRole). The chip's panel lists the one in
-  // use and the chat models (the favorites), and opens the menu of all of
-  // them (ModelChip).
+  // every device (useAiModels setRole), and joins the chat models. The
+  // chip's panel lists the chat models (ai/aiModels.js chatModelList, the
+  // list Settings → AI → Models keeps), and opens the menu of all of them
+  // (ModelChip).
   const headerModels = aiInfo?.models || [];
   const headerModel = headerModels.find((m) => m.id === chatModel) || headerModels[0] || null;
   const setChatModel = (id) => aiModels?.setRole("chat", id);
-  const favoriteModels = (aiModels?.favorites || []).map((id) => headerModels.find((m) => m.id === id)).filter(Boolean);
-  const quickModels = headerModel && !favoriteModels.includes(headerModel) ? [headerModel, ...favoriteModels] : favoriteModels;
+  const quickModels = chatModelList(aiInfo).map((row) => row.model).filter(Boolean);
   // The model can't call tools on its connection: its chats go without them,
   // which the composer's No tools chip says (a click checks it again, on an
   // own connection or by an administrator), and the agent's intro and
@@ -2054,8 +2055,8 @@ export default function ChatDock({
     // A skill that is gone leaves no message to retry: it went back in the composer.
     if (latest && m.errorKind !== "skill") {
       out.push(<button key="retry" type="button" className="uiBtn sm" onClick={() => retryReply(idx)}>{t("Retry")}</button>);
-      // The favorites, else every other model.
-      const quick = favoriteModels.filter((x) => x.id !== chatModel);
+      // The other chat models, else every other model.
+      const quick = quickModels.filter((x) => x.id !== chatModel);
       const others = !copy.switchModel ? [] : quick.length ? quick : headerModels.filter((x) => x.id !== chatModel);
       if (others.length) {
         out.push(<ActionMenu key="switch" label={t("Switch model")} items={others.map((x) => ({

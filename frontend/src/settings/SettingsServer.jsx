@@ -3,16 +3,17 @@
 // (PaneHead draws it; Data safety's and Log's chips count what is wrong,
 // their Sections' `chip`). Overview: tiles, that each lead to what
 // they sum up (the version to Latest version, the log's warnings and
-// errors to the Log filtered to them, the network to the Network proxy
-// pane, the last database check to Check databases, the newest snapshot to
+// errors to the Log filtered to them, the network to Network proxy, the
+// last database check to Check databases, the newest snapshot to
 // Server backups). This server: the release check, where there is one to
 // run or an update to take, and the public URL people, apps and
 // assistants reach it at (SettingsPublicUrl.jsx). Online services: what it
 // asks on the internet, its Zotero app and the search services every
-// account shares (SettingsServerOptions.jsx). On a hosted container the
-// Plan its limits come from (HostedPlan). Files & scans: the largest file a
-// work folder keeps and the recognition of scanned PDFs
-// (SettingsTextRecognition.jsx), where the server does either. Data safety:
+// account shares (SettingsServerOptions.jsx). Network proxy: how it
+// reaches the internet (SettingsProxy.jsx). On a hosted container the
+// Plan its limits come from (HostedPlan). Work folders: the largest file
+// a work folder keeps, where the server has them. (OCR, which reads
+// scanned PDFs, is Maintenance's: SettingsOcr.jsx.) Data safety:
 // the database check, the whole-data-directory snapshots and the way to
 // copies off this disk in one card, the snapshots' timeline after it in a
 // plain section of its own, Server snapshots, so it stands in the pane's
@@ -38,7 +39,7 @@ import { useServerBackups } from "./SettingsBackups";
 import { serverBackupsSummary } from "./snapshotTimeline.js";
 import { PublicUrlSettings } from "./SettingsPublicUrl";
 import { OnlineServices, WorkFolderRow } from "./SettingsServerOptions";
-import { TextRecognitionRows, textRecognitionShown } from "./SettingsTextRecognition";
+import { NetworkProxySection } from "./SettingsProxy";
 import { policyName } from "./SettingsCloudSignIn";
 import { ActivityIcon, AlertCircleIcon, CloudDownloadIcon, CloudIcon, DatabaseIcon, ExternalLinkIcon, GlobeIcon, HistoryIcon,
   ServerIcon, UsersIcon } from "../shared/ui/Icons";
@@ -57,7 +58,7 @@ export function ServerSettings({ value }) {
   const { setStatus, confirm, tasks } = value;
   // The pane's head reads what its index and its Overview say: the build
   // and the log's counts (polled while the pane is open), the settings
-  // (whether a plan or files-and-scans section is there) and the database
+  // (whether a plan or a work folders section is there) and the database
   // check, which the Overview's tile and the Data safety row share.
   const server = useSettingsRead(SERVER_INFO, { poll: 30000 });
   const options = useSettingsRead("/admin/settings").data;
@@ -65,7 +66,7 @@ export function ServerSettings({ value }) {
   const backups = useServerBackups({ setStatus, confirm, tasks });
   const counts = server.data?.log_counts;
   const errors = counts?.error || 0, warnings = counts?.warning || 0;
-  const files = !!options?.options?.work_folders || textRecognitionShown(options?.options);
+  const workFolders = !!options?.options?.work_folders;
   return (
     <>
       <PaneHead icon={ServerIcon} title={t("Server")} />
@@ -75,11 +76,11 @@ export function ServerSettings({ value }) {
         <PublicUrlSettings setStatus={setStatus} />
       </Section>
       <OnlineServices setStatus={setStatus} confirm={confirm} />
+      <NetworkProxySection setStatus={setStatus} />
       <HostedPlan setStatus={setStatus} onSynced={() => value.refreshQuota?.()} />
-      {files ? (
-        <Section title={t("Files & scans")}>
+      {workFolders ? (
+        <Section title={t("Work folders")}>
           <WorkFolderRow setStatus={setStatus} />
-          <TextRecognitionRows setStatus={setStatus} />
         </Section>
       ) : null}
       <Section title={t("Data safety")} chip={{ count: check.bad.length || null, tone: "danger",
@@ -159,7 +160,7 @@ const hostOf = (url) => { try { return new URL(url.includes("://") ? url : `http
 // What the Network tile says of GET /api/admin/proxy (SettingsProxy.jsx):
 // the way this server's traffic goes and, under it, through what. A
 // system proxy the server cannot use (a socks:// one, an unreadable
-// entry) is named, as the Network proxy pane names it.
+// entry) is named, as the Network proxy section names it.
 function networkWords(proxy) {
   const system = proxy.system || {};
   const unusable = system.unsupported?.includes("://") ? hostOf(system.unsupported) : system.unsupported;
@@ -173,7 +174,7 @@ function networkWords(proxy) {
 }
 
 // Server › Overview: one tile per thing an admin comes to look at, each a
-// button to its section (or its pane) — the version to Latest version
+// button to its section — the version to Latest version
 // (amber when one is out; a reading only where there is no check to run),
 // the log's warnings and errors to the Log filtered to them (the errors
 // the log holds if any, else its warnings and errors: serverLog.js
@@ -233,7 +234,7 @@ function ServerOverview({ read, check }) {
           : level === "warn" ? t("Show the warnings and errors in the log") : t("Show the log")} />
       <StatText icon={GlobeIcon} label={t("Network")} value={net[0]} hint={net[1]}
         title={t("How this server reaches the internet")}
-        onClick={nav?.has("proxy") ? () => nav.go("proxy") : undefined} actionLabel={t("Open Network proxy")} />
+        onClick={to(t("Network proxy"))} actionLabel={t("Show the network proxy")} />
       <StatText icon={DatabaseIcon} label={t("Databases")} tone={bad.length ? "error" : check.error ? "warn" : ""}
         value={job ? t("Checking…") : !result ? (check.error ? t("Check failed") : t("Not checked")) : bad.length
           ? tn("{n} damaged", "{n} damaged", bad.length) : t("All passed")}

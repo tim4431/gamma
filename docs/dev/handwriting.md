@@ -798,11 +798,15 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
 - **Settings** for handwriting sit in the Handwriting pane
   ([settings.md](settings.md) "Handwriting"). More → *Handwriting
   settings…* opens the pane.
-  - **Your pens**, the account's: a picture of the strip's preset group
-    (`inkTools`), one bar with the presets drawn as the strip draws them
-    but flat, the hidden ones faded, read-only (a preset is edited on the
-    strip, as its caption says), and *Reset pens* on the section's rule (off
-    at the defaults, with Undo in the pill). The eraser's *Erases* and
+  - **Your pens**, the account's: the pen editor (`settings/PenEditor.jsx`),
+    which edits the presets (`inkTools`) as the strip does, with its own
+    pieces (`ink/PresetOptions.jsx`, the edits `ink/presetList.js`'s): the
+    presets as the strip's buttons, the hidden ones faded after a rule; a
+    press picks one, a drag or ← / → moves a shown one; under them the
+    picked one's options row (Style, Color, Width) and a Tool row
+    (Duplicate, Hide or Show, Remove with Undo in the pill, Reset); and
+    *Reset pens* on the section's rule (off at the defaults, with Undo in
+    the pill). The eraser's *Erases* and
     *Back to last tool* have no row: the eraser's options row is their
     one place.
   - **Gestures**, the account's: *Draw and hold*, *Scribble to erase*.

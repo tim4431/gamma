@@ -12,7 +12,9 @@
 // background job), and Index them, each worded with how many it acts on
 // and shown only with papers to act on, the first of them primary. The ⋯
 // menu on the rule rebuilds the whole search index, reloads the table and
-// looks the papers shown up again.
+// looks the papers shown up again. For an admin, OCR follows: how this
+// server reads the words of the scans the Without text tile counts
+// (SettingsOcr.jsx).
 import React from "react";
 import { API, apiJson, metaSourceInfo } from "../shared/lib/utils";
 import { ActionMenu } from "../shared/ui/Menus";
@@ -20,6 +22,7 @@ import { MorphText } from "../shared/ui/MotionWidgets";
 import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { Section, Empty, FormNotice } from "./SettingsKit";
 import { PaneHead, StatText } from "./SettingsPaneKit";
+import { OcrSection } from "./SettingsOcr";
 import { FilterField, Marked, ScrollBox } from "./ScrollBox.jsx";
 import { queryWords } from "./listFilter.js";
 import { useSettingsRead } from "./settingsReads.js";
@@ -43,13 +46,15 @@ async function requestReindex(setStatus, scheduledSuffix, wakeTasks) {
   }
 }
 
-export function MaintenancePane({ value }) {
+// `admin`: the account administers the server, which adds OCR.
+export function MaintenancePane({ value, admin = false }) {
   const name = value.workspace?.name;
   return <>
     <PaneHead icon={HardDriveIcon} title={t("Maintenance")}>
       {name ? t("The papers of “{name}”, the workspace open in this tab", { name }) : null}
     </PaneHead>
     <PapersSection value={value} />
+    {admin ? <OcrSection setStatus={value.setStatus} /> : null}
   </>;
 }
 
@@ -76,7 +81,7 @@ const TILES = [
     T("Papers with no metadata, or a record nothing confirmed (an AI guess, an unconfirmed identifier): Fetch, under the table, looks them up"),
     T("Show the papers without a verified record")],
   ["text", FileTextIcon, T("Without text"),
-    T("PDFs that yielded no text, scanned or image-only: choose Recognize text in this PDF in the Document menu"),
+    T("PDFs that yielded no text, scanned or image-only: choose Run OCR on this PDF in the Document menu"),
     T("Show the papers without a text layer")],
   ["index", SearchIcon, T("To index"),
     T("Papers the search index is missing, holds at an older extractor version or has not read yet: Index, under the table, reads them"),

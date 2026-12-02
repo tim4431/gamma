@@ -349,6 +349,7 @@ export async function mcpScenarios(env) {
       await tab.locator('[data-guide="header.account"]').click();
       await tab.getByRole("menuitem", { name: "Settings…", exact: true }).click();
       await tab.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Integrations", exact: true }).click();
+      await tab.getByRole("button", { name: "Show all", exact: true }).click(); // the connected apps start folded to their digest
       await tab.locator('.settingsPane [data-setting="Reviewed agent"]').getByRole("button", { name: "Changes", exact: true }).click();
       const changeRows = tab.getByRole("option", { name: /Added a note in “Reviewed paper”/ });
       await until(async () => (await changeRows.count()) === 2, { what: "both notes among its changes" });

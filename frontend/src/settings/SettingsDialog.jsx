@@ -33,7 +33,6 @@ import { WorkspacesSettings } from "./SettingsWorkspace";
 import { WorkspaceBackups } from "./SettingsBackups";
 import { MaintenancePane } from "./SettingsMaintenance";
 import { ServerSettings } from "./SettingsServer";
-import { ProxySettings } from "./SettingsProxy";
 import { HelpPane } from "./SettingsHelp";
 import { dotTone } from "../app/notices";
 import { PANE_LABELS, resolveSettingsPane, settingsIntent, settingsSection } from "./settingsNavigation";
@@ -42,7 +41,7 @@ import { SettingsReadsContext, createSettingsReads, useSettingsRead } from "./se
 import { TranslationSettings } from "./SettingsTranslation";
 import { CitationSettings } from "./SettingsCitations";
 import {
-  ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, GlobeIcon, HardDriveIcon,
+  ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, HardDriveIcon,
   HelpCircleIcon, KeyboardIcon, LanguagesIcon, LinkIcon, MessageSquareIcon, PanelTopIcon, PenIcon, QuoteMarkIcon, SearchIcon,
   ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
 } from "../shared/ui/Icons";
@@ -89,7 +88,6 @@ const LIBRARY_NAV = [
 const ADMIN_NAV = [
   railItem("users", UsersIcon),
   railItem("server", ServerIcon),
-  railItem("proxy", GlobeIcon),
 ];
 const HELP_NAV = railItem("diagnostics", HelpCircleIcon);
 
@@ -280,7 +278,7 @@ export default function SettingsDialog({
     if (id === "integrations") return !!users && !users.isGuest;
     if (["account", "users"].includes(id)) return !!users && (id !== "users" || users.isAdmin);
     if (["workspaces", "backups"].includes(id)) return !!workspace;
-    if (id === "server" || id === "proxy") return !!server;
+    if (id === "server") return !!server;
     if (id === "agents") return agentsShown ?? (agentsBefore.current || requested === "agents");
     return true;
   };
@@ -527,7 +525,7 @@ export default function SettingsDialog({
                     <TranslationSettings value={papers} keybindings={keyboard?.keybindings} />
                   </> : null}
                   {pane === "keyboard" && keyboard ? <KeyboardSettings value={keyboard} /> : null}
-                  {pane === "maintenance" ? <MaintenancePane value={library} /> : null}
+                  {pane === "maintenance" ? <MaintenancePane value={library} admin={who.admin} /> : null}
                   {pane === "agents" ? <>
                     <PaneHead icon={BotIcon} title={t("Local agents")} help="local-agents" />
                     <SettingsAgents signedIn={who.signedIn} setStatus={workspace?.setStatus} />
@@ -551,7 +549,6 @@ export default function SettingsDialog({
                   {pane === "workspaces" ? <WorkspacesSettings value={workspace} /> : null}
                   {pane === "backups" && backups ? <WorkspaceBackups value={backups} /> : null}
                   {pane === "server" ? <ServerSettings value={server} /> : null}
-                  {pane === "proxy" ? <ProxySettings setStatus={server.setStatus} /> : null}
                   {pane === "diagnostics" ? <HelpPane value={diagnostics} tours={papers} /> : null}
                 </SectionLookContext.Provider>
               </main>

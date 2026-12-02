@@ -639,8 +639,8 @@ same words in the same places.
   rows of words too ([documents.md](documents.md)).
 - **What it cannot fix**, pixel-free: wrong letters ("Rksum4"), a layer
   drifting against its picture, a producer's baseline offset, scans with no
-  layer at all. Those need the words read from the picture: Recognize text
-  in this PDF (below).
+  layer at all. Those need the words read from the picture: Run OCR on this
+  PDF (below).
 
 ### Recognized words
 
@@ -792,29 +792,29 @@ the recognized words in place of their own layer, here as on the server.
   its Stop calls the run off. At the run's turn the job's row takes over.
 - **The Document menu rows** (`ocrState.useOcrMenu`), for a writer with an
   account (never a guest), outside share views, for a stored PDF.
-  **Recognize text in this PDF** shows on a server whose `ocr` names a
+  **Run OCR on this PDF** shows on a server whose `ocr` names a
   `where`, while `GET /api/ocr` counts pages a run would read (`todo`), a
   stopped run's pages wait to be applied (`staged`) or the last apply's
   steps are due (`pending`). Before a run has read which pages are scans,
   it shows while the server counts more scanned pages than it recognized
   or kept, or once `pageText` met a scan's layer or a page with no text
   (`noteScan`), and not once `good_layer` is said. With staged pages and
-  nothing running it reads "Go on recognizing this PDF's text". On the
+  nothing running it reads "Continue OCR on this PDF". On the
   window path its title adds "The pages are read in this window: keep it
   open and in front until it is done.", and a click starts the run in
   `ocrRuns`. A run of 50 pages or fewer on the server follows in the
-  status pill. **Forget the recognized text…** (a trash icon, `danger`)
+  status pill. **Forget the OCR text…** (a trash icon, `danger`)
   shows while a page reads recognized words, needs no engine, and asks
-  first ("Forget the recognized text?", `ocrState.forgetBox`); its Forget
+  first ("Forget the OCR text?", `ocrState.forgetBox`); its Forget
   starts `POST /api/jobs/ocr-drop`. Both rows are disabled while an `ocr`,
   `ocr-tab` or `ocr-drop` job of the file waits or runs, or this window
-  reads it, their title then saying it is being recognized or forgotten.
+  reads it, their title then saying OCR is running or its text is being forgotten.
   There is one exception: the account's own `ocr-tab` job that is running
   and not stopping, for another window, while no run of the file goes
   here. The job's `params.window.client` is not this window's
   `ocrRuns.windowClient()`, so it belongs to a window reloaded since, or
-  another one. The Recognize row is then offered as "Go on recognizing
-  this PDF's text", and its title says the pages are read on in this
+  another one. The Run OCR row is then offered as "Continue OCR on this
+  PDF", and its title says the pages are read on in this
   window from the pages read, and that a window reading them now stops.
   A click starts the run here, and the server hands it that job
   (`window_take`, [documents.md](documents.md#recognized-text)). Known
@@ -822,20 +822,20 @@ the recognized words in place of their own layer, here as on the server.
   it, so that window's row stays disabled until the job ends.
 - **The metadata popover** (`ocrState.textStatus`, its tone, label and
   title): its Status row's text cell says whose text the file has, by its
-  label: *text* (its own layer), *recognized text* (`/api/pdf-text-status`'s
-  `ocr`, the title saying when), *little text* (recognized, `ok` false: "The
-  scanned pages were recognized from their pictures on {date}, but they
-  hold little or no readable text."), *recognizing…* while a run of the
-  file goes ("… — see Background tasks."), or *no text*. While the
-  Document menu shows its Recognize row, the row's run is a **Recognize
-  text** button at the Status row's end (App's `recognizeText`, the menu
+  label: *text* (its own layer), *OCR text* (`/api/pdf-text-status`'s
+  `ocr`, the title saying when), *little text* (OCR'd, `ok` false: "OCR
+  read the scanned pages' pictures on {date}, but they hold little or no
+  readable text."), *running OCR…* while a run of the file goes ("OCR is
+  reading its page pictures — see Background tasks."), or *no text*. While
+  the Document menu shows its Run OCR row, the row's run is a **Run OCR**
+  button at the Status row's end (App's `recognizeText`, the menu
   row's own), the row's title its tooltip. The popover reads the status
   again when the file's revision moves on.
 - **A replaced PDF** whose answer has `text_not_recognized`
-  (`ocrState.replacedNote`): the status line adds "The new file's text is
-  not recognized: choose Recognize text in this PDF in the Document menu."
+  (`ocrState.replacedNote`): the status line adds "The new file has no OCR
+  text: choose Run OCR on this PDF in the Document menu."
   where the row would be offered (a writer with an account, a server that
-  recognizes text, itself or in the window).
+  runs OCR, itself or in the window).
 
 Tests: `tests/ocrText.test.mjs` (the shape, the tiling, a one-character
 word, rotations and a crop box through real pdf.js viewports),

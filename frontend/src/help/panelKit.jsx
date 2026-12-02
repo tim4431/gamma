@@ -58,7 +58,7 @@ export function TopicRow({ topic, title, summary, go, result = false }) {
 
 // The panes only an admin has (Settings' own rule is SettingsDialog's
 // `available`; App's `settingsPanes`, when it passes them, wins).
-const ADMIN_PANES = new Set(["users", "server", "proxy"]);
+const ADMIN_PANES = new Set(["users", "server"]);
 // The panes this account may open, for the search's Settings entries and a
 // topic's "Open Settings ›": the open dialog's rail, else Settings' rule
 // as far as Help can tell (no admin's panes; Local agents in the desktop

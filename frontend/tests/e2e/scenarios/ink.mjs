@@ -1247,7 +1247,7 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
     return Math.max(...ys) - Math.min(...ys);
   };
 
-  await step("ink: Settings → Handwriting shows the strip's pens with Reset, the gestures and this device's rows; a finger's rows only on a touch screen", async () => {
+  await step("ink: Settings → Handwriting edits the strip's pens as the strip does, with Reset, then the gestures and this device's rows; a finger's rows only on a touch screen", async () => {
     const dialog = await openHandwritingSettings();
     const row = settingRow;
     for (const name of ["Your pens", "Pens and highlighters", "Gestures", "Draw and hold", "Scribble to erase",
@@ -1260,13 +1260,41 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
     }
     // Your pens: the account's presets as the strip draws them, the shown ones in order with their keys, the hidden ones faded
     // (what this browser draws with: the stored list, the defaults until one is)
-    const tools = await page.evaluate(() => JSON.parse(localStorage.getItem("gamma-ink-tools") || "null")) || DEFAULT_TOOLS;
-    const chips = page.locator(".settingsPane .penStrip [role=listitem]");
-    assertEq(await chips.count(), tools.length, "a chip per preset");
-    assertEq(await page.locator(".settingsPane .penStrip .penChip.off").count(), tools.filter((p) => p.hidden).length, "the hidden ones faded");
-    assertEq(await page.locator(".settingsPane .penStrip .inkToolInk").count(), tools.length, "each with its colour's line");
-    const first = await chips.first().getAttribute("aria-label");
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("gamma-ink-tools") || "null"));
+    const tools = await stored() || DEFAULT_TOOLS;
+    const editor = page.locator(".settingsPane .penEditor");
+    const presets = editor.locator(".pdfInkRow .inkToolBtn");
+    assertEq(await presets.count(), tools.length, "a button per preset");
+    assertEq(await editor.locator(".pdfInkRow .inkToolBtn.off").count(), tools.filter((p) => p.hidden).length, "the hidden ones faded");
+    assertEq(await editor.locator(".pdfInkRow .inkToolInk").count(), tools.length, "each with its colour's line");
+    const first = await presets.first().getAttribute("aria-label");
     assert(/ pt · key 1$/.test(first), `the first is named as the strip names it, with its key: ${first}`);
+    // A press picks one; its options are the strip's rows, and a change is the account's list's
+    assertEq(await presets.first().getAttribute("aria-pressed"), "true", "the first picked to start");
+    await presets.nth(1).click();
+    assertEq(await presets.nth(1).getAttribute("aria-pressed"), "true", "a press picks a preset");
+    const options = editor.locator(".inkPresetOptions");
+    const widths = options.getByRole("button", { name: /^Width \d+ pt$/ });
+    const size = Number((await widths.last().getAttribute("aria-label")).match(/\d+/)[0]);
+    const picked = tools[1];
+    await widths.last().click();
+    await until(async () => (await stored())?.[1]?.size === size, { what: "the width saved to the account's pens" });
+    // the arrow keys move a shown one along the strip, as a drag does
+    await presets.nth(1).focus();
+    await page.keyboard.press("ArrowLeft");
+    await until(async () => (await stored())[0].id === picked.id, { what: "the preset moved first" });
+    // Hide takes it off the strip, kept here faded and picked; Show puts it back
+    await options.getByRole("button", { name: "Hide", exact: true }).click();
+    await until(async () => (await stored()).find((p) => p.id === picked.id)?.hidden === true, { what: "the preset hidden" });
+    assertEq(await editor.locator(".pdfInkRow .inkToolBtn.off.modeActive").count(), 1, "hidden, still picked, faded");
+    await options.getByRole("button", { name: "Show", exact: true }).click();
+    await until(async () => !(await stored()).find((p) => p.id === picked.id)?.hidden, { what: "the preset shown again" });
+    // put back as it was: the list ends as it started
+    await editor.locator(`.pdfInkRow .inkToolBtn[data-order-id="${picked.id}"]`).focus();
+    await page.keyboard.press("ArrowRight");
+    await options.getByRole("button", { name: `Width ${picked.size} pt`, exact: true }).click();
+    const shape = (list) => JSON.stringify(list.map((p) => [p.id, p.kind, p.color, p.size, !!p.hidden]));
+    await until(async () => shape(await stored()) === shape(tools), { what: "the pens as they started" });
     // Reset is the section's action, on its rule, as every reset in Settings is
     assertEq(await page.locator('.settingsPane .setSection[data-setting="Your pens"]').getByRole("button", { name: "Reset pens", exact: true }).count(),
       1, "Reset pens on the Your pens rule");

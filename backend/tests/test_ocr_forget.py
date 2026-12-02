@@ -105,7 +105,7 @@ def test_forgetting_reads_the_pdfs_own_text_again(fay):
     r = forget(fay, page_id)
     assert r.status_code == 200, r.text
     job = r.json()
-    assert (job["kind"], job["title"]) == ("ocr-drop", "Forgetting the recognized text of “A scanned paper”")
+    assert (job["kind"], job["title"]) == ("ocr-drop", "Forgetting the OCR text of “A scanned paper”")
     assert job["params"] == {"page_id": page_id, "doc_id": doc, "title": "A scanned paper"}
     done = jobs.wait(job["id"])
     assert done["state"] == "done", done
@@ -150,7 +150,7 @@ def test_who_may_forget_and_when(fay, guest, monkeypatch):
     assert forget(fay, "no-such-page").status_code == 404
     # no engine needed: a server that recognizes nothing (the apps, recognition turned off since) forgets
     recognized(fay, mine)
-    monkeypatch.setattr(ocr_engine, "check", lambda: "Text recognition is turned off on this server.")
+    monkeypatch.setattr(ocr_engine, "check", lambda: "OCR is turned off on this server.")
     monkeypatch.setattr(ocr_engine, "capability", lambda: None)
     r = forget(fay, mine)
     assert r.status_code == 200 and jobs.wait(r.json()["id"])["state"] == "done"

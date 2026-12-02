@@ -91,12 +91,16 @@ export const SectionLookContext = React.createContext("flat");
 // `chip`: what the section's chip in the pane's index says beside its
 // title ({count, tone, title, short}: Server's Log, its errors in red),
 // written on the header for the index to read (PaneIndex.jsx).
-// `fold` ({open, onToggle, disabled, still}): a section that folds (the
-// Keyboard pane's groups): its title, with its `tag`, is the button that
-// folds it, the line's width, the chevron at its end; its card unfolds
-// under it (Collapse, `still` at once), and header and card stand in one
-// column whose gap folds with the card. `disabled` shows it open, the
-// button inert (a narrowed list).
+// `fold` ({open, onToggle, disabled, still, summary, id}): a section that
+// folds (the Keyboard pane's groups, Integrations' Connected apps): its
+// title, with its `tag`, is the button that folds it, the line's width, the
+// chevron at its end; its card unfolds under it (Collapse, `still` at
+// once), and header and card stand in one column whose gap folds with the
+// card. `disabled` shows it open, the button inert (a narrowed list).
+// `summary`: what a card says while folded (who is connected), in a card
+// of its own that gives way to the rows as they unfold, so a folded
+// section is not a bare title. `id`: the unfolding card's, for a control
+// in the summary that opens it too (its aria-controls).
 // In a card the header (`.setSection.card`, the jump target, data-setting
 // on it) is followed by the card (`.setGroup`) holding the children; `plain`
 // keeps the card's header but not the card, for a widget that is its own
@@ -117,9 +121,10 @@ export function Section({ title, tag, scope, prefs, action, guide, tone, chip, f
   const danger = tone === "danger";
   const card = React.useContext(SectionLookContext) === "card";
   const id = React.useId();
-  const bodyId = React.useId();
+  const ownBodyId = React.useId();
+  const bodyId = fold?.id || ownBodyId;
   const named = !!(title || tag);
-  const shown = !fold || fold.open || fold.disabled;
+  const shown = !fold || !!(fold.open || fold.disabled);
   const helped = named && !!help;
   const head = !title && !tag && !scope && !action ? null : (
     <div className={`setSection${card ? " card" : ""}${danger ? " danger" : ""}${helped ? " hasHelp" : ""}`} data-setting={title}
@@ -143,9 +148,13 @@ export function Section({ title, tag, scope, prefs, action, guide, tone, chip, f
     : plain || !React.Children.toArray(children).length ? children
       : <div className={`setGroup${danger ? " danger" : ""}${density ? ` ${density}` : ""}`}
         {...(head && named && !fold ? { role: "group", "aria-labelledby": id } : {})}>{children}</div>;
+  const summary = fold?.summary ? (
+    <Collapse open={!shown} still={fold.still}>{card ? <div className="setGroup">{fold.summary}</div> : fold.summary}</Collapse>
+  ) : null;
   const body = fold ? (
     <div className="setFold" role="group" aria-labelledby={id}>
       {head}
+      {summary}
       <Collapse open={shown} still={fold.still} id={bodyId}>{rows}</Collapse>
     </div>
   ) : <>{head}{rows}</>;

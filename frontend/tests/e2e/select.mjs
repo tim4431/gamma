@@ -274,9 +274,10 @@ export const RULES = [
   ["frontend/src/settings/SettingsCitations.jsx", ["settings", "i18n", "citations"]],
   ["frontend/src/settings/CitationStyles.jsx", ["settings", "i18n", "citations"]],
   // ipad: Apple Pencil, under its host; android: the Stylus section and the server inside the app (SettingsServer.jsx)
-  ["frontend/src/settings/SettingsTextRecognition.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
-  // the Server pane, whose Files & scans section draws the text recognition rows
   ["frontend/src/settings/SettingsServer.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  // the Maintenance pane, whose OCR section (SettingsOcr.jsx) draws the rows scan-layer saves
+  ["frontend/src/settings/SettingsOcr.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
+  ["frontend/src/settings/SettingsMaintenance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "scan-layer"]],
   // the editor dialogs and their forms, which the import, export and folder dialogs, Recently deleted,
   // the share popover and the chat's budget slider use beside Settings
   ["frontend/src/settings/DialogKit.jsx", ["settings", "transfers", "explorer", "work-folders", "trash", "notes-pdf-share", "chat-navigation"]],
@@ -360,7 +361,7 @@ export const RULES = [
   // and the share popover's Citation section read
   ["frontend/src/transfers/exportApi.js", [...EXPORTS, "citations", "notes-pdf-share"]],
   ["frontend/src/transfers/**", EXPORTS],
-  ["frontend/src/tasks/**", [...EXPORTS, "settings", "ipad", "android", "remote-chat", "remote-asks", "scan-layer"]], // the Background tasks tray and its store; android: a job's file saved through the app; remote-chat: a turn on another computer; remote-asks: one that waits there for an answer; scan-layer: the recognition's rows
+  ["frontend/src/tasks/**", [...EXPORTS, "settings", "ipad", "android", "remote-chat", "remote-asks", "scan-layer"]], // the Background tasks tray and its store; android: a job's file saved through the app; remote-chat: a turn on another computer; remote-asks: one that waits there for an answer; scan-layer: the OCR rows
   ["frontend/src/support/**", ["settings"]],
   ["frontend/src/auth/StandbyPage.jsx", ["standby"]], // the page a server shows while it cannot open its library
   ["frontend/src/auth/**", ["auth", "cloud-sign-in", "publish", "ipad", "standby"]], // ipad: the sign-in page's Server link
@@ -563,7 +564,7 @@ export const RULES = [
   ["backend/gamma/routers/notices.py", ["settings"]],
   ["backend/gamma/version.py", ["settings"]],
   ["backend/gamma/server_settings.py", ["settings", "mcp", "cloud-sign-in"]],
-  ["backend/gamma/routers/admin.py", ["settings", "mcp", "cloud-sign-in", "scan-layer"]], // scan-layer: Server › Files & scans
+  ["backend/gamma/routers/admin.py", ["settings", "mcp", "cloud-sign-in", "scan-layer"]], // scan-layer: Maintenance › OCR
   ["backend/gamma/routers/shares.py", ["notes-pdf-share", "publish", "collab", "inbox", "cloud-sign-in", "sub-pages"]],
   // a share's invitations by Gamma Cloud username (claimed on every cloud sign-in) and its Inbox item
   ["backend/gamma/shares.py", ["notes-pdf-share", "publish", "collab", "inbox", "cloud-sign-in", "sub-pages"]],
