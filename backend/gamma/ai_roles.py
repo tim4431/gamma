@@ -1,6 +1,7 @@
 """The model each task uses: the account's reserved ``ai-models`` pref
 ({"chat", "metadata", "translate", "ink": a registry id, or "" for the chat
-model; "favorites": [ids]; "chat_migrated"}), written only by set_roles and
+model; "favorites": [ids], the chat models: the list the chat offers;
+"chat_migrated"}), written only by set_roles and
 import_roles (PUT /api/ai/models/roles, the one-time POST
 /api/ai/models/import), and how a request settles the model it runs on.
 
@@ -108,12 +109,17 @@ def _roles_view(rt: dict, prefs: dict, engines: list) -> dict:
 
 
 def set_roles(user_id: str, rt: dict, picks: dict, add=(), remove=()) -> dict:
-    """Set some tasks' models and add or remove favorites, in one
-    read-modify-write of the ``ai-models`` pref. Each pick is "" (the chat
-    model) or an id ``rt`` (an ai_runtime) offers (translate: or a
-    configured engine), else a 400; a chat pick clears ``chat_migrated``;
-    more than MAX_FAVORITES favorites is a 400. Returns ``{roles,
-    favorites, chat_migrated}``."""
+    """Set some tasks' models and add or remove favorites (the chat
+    models), in one read-modify-write of the ``ai-models`` pref. Each pick
+    is "" (the chat model) or an id ``rt`` (an ai_runtime) offers
+    (translate: or a configured engine), else a 400; a chat pick clears
+    ``chat_migrated``. The chat models are the list the chat offers, and
+    the client shows the chat model in use at their head when they lack it
+    (a pick from before them, the first model offered): a write starts
+    from the list as shown, so that model joins them first, and a new chat
+    pick joins them last, each while there is room. More than
+    MAX_FAVORITES favorites added is a 400. Returns ``{roles, favorites,
+    chat_migrated}``."""
     engines = translate_engines.configured(user_id)
     for role, pick in picks.items():
         if pick and not _offered(rt, role, pick, engines):
@@ -122,14 +128,21 @@ def set_roles(user_id: str, rt: dict, picks: dict, add=(), remove=()) -> dict:
 
     def change(value):
         prefs = model_prefs(value)
+        shown = resolve_roles(rt["models"], prefs, engines)["chat"]["model"]
+        favorites = prefs["favorites"]
+        if shown and shown not in favorites and len(favorites) < MAX_FAVORITES:
+            favorites = [shown, *favorites]
         for role, pick in picks.items():
             prefs[role] = pick
             if role == "chat":
                 prefs["chat_migrated"] = False
-        favorites = [f for f in prefs["favorites"] if f not in set(remove)]
+        favorites = [f for f in favorites if f not in set(remove)]
         favorites += [f for f in dict.fromkeys(add) if f not in favorites]
         if len(favorites) > MAX_FAVORITES:
             raise HTTPException(status_code=400, detail=f"at most {MAX_FAVORITES} favorite models")
+        chat = picks.get("chat")
+        if chat and chat not in favorites and len(favorites) < MAX_FAVORITES:
+            favorites.append(chat)
         prefs["favorites"] = favorites
         return prefs
     return _roles_view(rt, update_pref(user_id, AI_MODELS_PREF_KEY, change), engines)

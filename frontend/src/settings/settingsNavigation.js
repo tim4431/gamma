@@ -28,7 +28,6 @@ export const PANE_LABELS = {
   maintenance: T("Maintenance"),
   users: T("Users"),
   server: T("Server"),
-  proxy: T("Network proxy"),
   diagnostics: T("Help & diagnostics"),
 };
 
@@ -75,6 +74,9 @@ export const SECTIONS = {
   "server-log": ["server", T("Log"), { level: "error" }],
   databases: ["server", T("Check databases")],
   updates: ["server", T("Latest version")],
+  // The chat's network failures' Fix… (chat/chatErrors.js), an admin's:
+  // Server, at Network proxy (a pane of its own once; links still name it).
+  proxy: ["server", T("Network proxy")],
   // The account's notices (app/notices.js noticeTarget): Account & sync at
   // Storage, at Gamma Cloud (linking, the settings sync) and at Publishing.
   storage: ["account", T("Storage")],

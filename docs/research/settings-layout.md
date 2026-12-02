@@ -102,7 +102,9 @@ step passes again at 900 px and scrolls at 640 px.
 - **Network proxy into Server.** It would have saved a rail row, and a
   proxy is the server's. It stayed a pane: it is a subject of its own, with
   its own Save and Test, and Server would have grown back by most of what
-  it lost.
+  it lost. Taken up in December 2026: it is Server's section after Online
+  services, its Save on the section's rule and its Test its last row, and
+  Server's OCR rows went to Maintenance in the same change.
 - **Storage shows four times** was taken up again in the Settings
   redesign: the four were not one number (`/api/quota` answers for the
   open workspace's billing), so Workspaces › Storage and Maintenance ›

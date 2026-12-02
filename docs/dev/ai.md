@@ -212,9 +212,16 @@ sync never copies it, and only the two writes below change it:
 - **A pick** is a registry id, or `""` to follow the chat model. The chat's
   own `""` is the first model offered, the account's own before the
   server's.
-- **`favorites`**: the chat models, at most 50: the models the chat's
-  chip offers beside the one in use, set by the star in any model menu
-  ("The model menu").
+- **`favorites`**: the chat models, at most 50: the list the chat's chip
+  offers, kept under Settings → AI → Models › Chat (a checklist adds one
+  or takes it off, Make default picks the chat model among them) and by
+  the star in the chip's All models… ("The model menu"). The client
+  lists the chat model in use at their head while they lack it (a pick
+  from before them, the first model offered: `chatModelList`), so a
+  write starts from the list as shown and that model joins it first, and
+  a chat pick joins it last, each while there is room (`set_roles`): the
+  model a chat runs on is one the chat offers, and nothing the list showed
+  leaves it but by Remove.
 - **`chat_migrated`**: the chat pick is still the one migration step 71
   wrote from the old one-connection pref, `ai-provider` (that entry's first
   model).
@@ -273,7 +280,8 @@ result (the last lookup's, `fallback` when any lookup fell back), on
 `translate` and `ink` (a registry id offered, `""`, or for translate a
 configured `engine:<id>`; a role left out is unchanged) and
 `favorites_add` / `favorites_remove`, never a whole favorites list. A pick
-not offered, or a 51st favorite, is a 400 and writes nothing. A chat pick
+not offered, or a 51st favorite added, is a 400 and writes nothing (the
+joins above never fail: past 50 they are skipped). A chat pick
 clears `chat_migrated`. It is one read-modify-write (`set_roles` over
 `db.update_pref`) and answers `{roles, favorites, chat_migrated}`.
 `POST /api/ai/models/import` is the client's one-time move of a browser's
@@ -318,7 +326,9 @@ is in flight, and the old picks' import run once.
 (a task row's line) and `taskRow` (the row's hint and class, shared by
 Settings → AI and Translate with), `tasksAffectedBy` and `removalNotice`
 (what removing a connection does to the tasks), `connectionsInUse`,
-`probeModel` and `importLegacyPicks`.
+`probeModel`, `importLegacyPicks`, and the chat models' `chatModelList`
+(what the chip and Settings list), `shownChatModels` (what a write starts
+from) and `toggledChatModel`.
 
 The client never parses a registry id. `/api/ai/models` carries `missing:
 {"<registry id>": {model, connection}}` for every id a task or a favorite
@@ -368,8 +378,10 @@ groups, in order (`menuGroups` in `ai/modelMenu.js`,
 - the current pick when it is no longer offered, marked unavailable;
 - a task's "Use chat model (X)" ("Default: Microsoft (free)" for
   translation with no model offered);
-- the chat models (the favorites), in the order they were added, under
-  "Chat models" (one no longer offered stays, so its star can come off);
+- in the chat's own menu (the chip's All models…), the chat models (the
+  favorites), in the order they were added, under "Chat models" (one no
+  longer offered stays, so its star can come off); a task's menu lists
+  no chat models of its own and has no stars;
 - one group per connection, in the registry's order, under its logo and
   named with its billing tag;
 - for translation, the services.
@@ -388,7 +400,7 @@ which the connect dialog's model checklist shows too, with one formatter
 (`fmtTokens`, `fmtPrice` in `chat/tokenUsage.js`); the dialog shows prices
 only for a pay-per-token connection, and its checklist lines each fact up
 in a column of its own (`data-fact`, a subgrid), under the model's name on
-a phone. Its star, a `ctlBtn` sized to
+a phone. In the chat's menu a row's star, a `ctlBtn` sized to
 `--ctl-icon-btn-xs`, adds the model to the chat models or takes it off. A task row whose pick is missing
 turns its trigger amber (`.aiTaskMissing .uiSelectBtn`), and so does
 Speech to text's when nothing transcribes.
@@ -399,14 +411,19 @@ starts its fetch for the next read; `price` only for billing `api`). No
 model name or price is written in the code, and an unknown fact is left
 out.
 
-The chat models, the models the chat's model chip switches between, are
-set where they are listed: a star in any model menu (a task's in Settings
-→ AI → Models, the chip's All models…) adds one or takes it off, and the
-menu stays open for the next. One no longer offered stays in the menus'
-Chat models group, marked unavailable, so its star can come off. The
-writes are `favorites_add` / `favorites_remove` ("Models for each task").
-Settings has no row of its own for them; the Chat row is the one model a
-new chat starts with.
+The chat models, the models the chat's model chip switches between, are a
+list of their own: Settings → AI → Models › Chat lists them
+(`settings/ChatModels.jsx`), the default (the model new chats start
+with, the chip's pick) tagged, each with Make default and Remove, and its
+**Choose models…** opens this menu as a checklist (`ModelMenuList`'s
+`checked` and `onToggle`): every connection's models, a tick adding one or
+taking it off with the menu left open, the default ticked and inert. In
+the chat, the chip's All models… keeps the star, which adds one or takes
+it off, the menu staying open for the next; one no longer offered stays in
+its Chat models group, marked unavailable, so its star can come off. The
+writes are `favorites_add` / `favorites_remove` ("Models for each task");
+a task's menu (Metadata & citations, Handwriting, Translate with) has no
+stars.
 
 ### The model chip
 
@@ -426,13 +443,14 @@ above it (a `MenuSelect` whose `listbox` slot is the panel, `popup`
   agent says it), and is bare where it is not (Gamma AI's, which sends no
   effort then): nothing shows a level that is not the one at work;
 - the middle of the head opens the models, "Select model": for Gamma AI
-  the one in use, then the chat models, each with its connection's logo
+  the chat models (`chatModelList`: the one in use first while they lack
+  it), each with its connection's logo
   and name (the connection's name gives way first), then **All models…**,
   which turns the panel into the model menu, for any other model and for
   the stars, and **Manage models…** (Settings → AI → Models); for a
   computer's agent its own models. A pick comes back to the first view,
   where the new model's effort can be set; Gamma AI's is the account's
-  chat model, so every device follows.
+  chat model, so every device follows, and joins the chat models.
 
 A model with neither levels nor Fast has the list alone, and a pick closes
 it. The levels' names are `effortLabel`'s (`chat/modelPrefs.js`: "Low" …
@@ -1128,7 +1146,7 @@ Update key / Sign in again / Edit connection open Settings → AI → Models
 on that entry's form (`openAiKeysEditor({entry})` in App). Connect AI and
 Add your own key open the pane, and so does Choose model
 (`model_unavailable`); Network proxy (`blocked`, an admin's) opens
-Settings → Network proxy; New chat starts over. On the latest reply,
+Settings → Server › Network proxy; New chat starts over. On the latest reply,
 Retry re-sends the question through the edit-and-resend path, and Switch
 model retries with the model picked, from the favorites, else from every
 other model. The provider's own text is folded under "Details from the

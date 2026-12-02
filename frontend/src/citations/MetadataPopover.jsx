@@ -16,7 +16,7 @@
 // provenance (utils.js metaSourceInfo); `docId` the PDF whose text it
 // checks ("" in a share), read again when `textRevision` changes (a
 // recognition ended, pdf/ocrState.js), and `ocrRow` the Document menu's
-// Recognize row, which `onRecognize()` runs from beside the text cell; `sourceUrl`
+// Run OCR row, which `onRecognize()` runs from beside the text cell; `sourceUrl`
 // the page's source file ("" with none); `copiedKey`/`copyFlash` App's copy
 // tick, which the share popover shares; `aiTitleBusy`/`aiFillTitle` the
 // title row's AI; `onRefresh()` fetches the record again (arXiv → DOI → AI).
@@ -322,11 +322,11 @@ export function MetadataPopover({
                 : pdfTextInfo.indexed ? t("indexed") : pdfTextInfo.index_stale ? t("stale index") : t("not indexed")}
             </span>
             <span className="metaStatusEnd">
-              {/* the Document menu's Recognize row, where it has one, here too:
+              {/* the Document menu's Run OCR row, where it has one, here too:
                   the text cell is where a scan shows that it has none */}
               {ocrRow && !ocrRow.busy && onRecognize ? (
                 <button className="uiBtn sm metaRecognizeBtn" title={ocrRow.title} data-ocr="recognize" onClick={onRecognize}>
-                  <ScanTextIcon size={14} />{t("Recognize text")}
+                  <ScanTextIcon size={14} />{t("Run OCR")}
                 </button>
               ) : null}
               {pdfTextInfo?.ok ? (

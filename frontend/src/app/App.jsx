@@ -8807,14 +8807,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const relocating = tasks.jobs.some((job) => job.kind === "relocate-highlights" && isActive(job)
     && job.params?.page_id === focusedBlockId);
   const pdfStored = !!fileHash(doc);
-  // The Document menu's "Recognize text in this PDF" (where the server recognizes text, on
-  // it or in this window) and "Forget the recognized text…", decided by pdf/ocrState.js (a
+  // The Document menu's "Run OCR on this PDF" (where the server recognizes text, on
+  // it or in this window) and "Forget the OCR text…", decided by pdf/ocrState.js (a
   // guest cannot start either); a change of the recognized words of the PDF on screen
   // re-runs a pinned search (the search panel's docNonce).
   const { recognize: ocrRow, forget: ocrDrop } = ocrState.useOcrMenu({ docId: fileHash(doc),
     offered: isPdf(doc) && !viewOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
     jobs: tasks.jobs, translated: pdfTransState.translated && pdfTransState.url === pdfUrl });
-  // the Recognize row's run, from the Document menu or the metadata popover's text cell
+  // the Run OCR row's run, from the Document menu or the metadata popover's text cell
   const recognizeText = () => ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus })
     .catch((err) => setStatus(t("Could not start: {message}", { message: err.message })));
   const ocrNonce = ocrState.useOcrNonce(ocrDocId(doc, pdfUrl) || "");
@@ -11233,7 +11233,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 {ocrDrop ? (
                   <MenuItem icon={Trash2Icon} danger disabled={loading || ocrDrop.busy} title={ocrDrop.title} data-ocr="forget"
                     onClick={() => { setOpenPopover(null); setConfirmBox(ocrState.forgetBox(tasks, focusedBlockId, pageTitle || defaultPageTitle(doc), setStatus)); }}>
-                    {t("Forget the recognized text…")}
+                    {t("Forget the OCR text…")}
                   </MenuItem>
                 ) : null}
                 {!pdfLinked ? <MenuItem icon={ScissorsIcon} onClick={detachPdfFromPage}>{t("Detach the file…")}</MenuItem> : null}

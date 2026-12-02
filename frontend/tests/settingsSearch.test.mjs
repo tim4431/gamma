@@ -26,7 +26,7 @@ const PANE_FILES = {
   translation: ["SettingsTranslation.jsx"],
   keyboard: ["SettingsKeyboard.jsx"],
   agents: ["SettingsDialog.jsx", "SettingsAgents.jsx"],
-  ai: ["SettingsDialog.jsx", "SettingsAi.jsx", "ProviderForm.jsx"],
+  ai: ["SettingsDialog.jsx", "SettingsAi.jsx", "ChatModels.jsx", "ProviderForm.jsx"],
   usage: ["SettingsDialog.jsx", "SettingsAiUsage.jsx"],
   assistant: ["SettingsChat.jsx", "SettingsSkills.jsx"],
   tools: ["SettingsTools.jsx", "ToolAccess.jsx", "AssistantTools.jsx", "OnlineSearch.jsx", "../chat/toolCatalog.js"],
@@ -35,11 +35,10 @@ const PANE_FILES = {
   workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx"],
   backups: ["SettingsBackups.jsx", "BackupTasks.jsx", "BackupDestinations.jsx", "BackupCloud.jsx", "BackupBucket.jsx",
     "SnapshotBrowser.jsx", "backupStores.js", "storeNames.js"],
-  maintenance: ["SettingsMaintenance.jsx"],
+  maintenance: ["SettingsMaintenance.jsx", "SettingsOcr.jsx"],
   users: ["SettingsUsers.jsx", "SettingsCloudSignIn.jsx", "SettingsGuests.jsx", "SettingsReports.jsx"],
   server: ["SettingsServer.jsx", "SettingsPublicUrl.jsx", "SettingsZoteroApp.jsx", "SettingsServerOptions.jsx",
-    "SettingsTextRecognition.jsx", "SettingsBackups.jsx"],
-  proxy: ["SettingsProxy.jsx"],
+    "SettingsProxy.jsx", "SettingsBackups.jsx"],
   diagnostics: ["SettingsHelp.jsx"],
 };
 // Rows a pane draws from a table (label={label}): the table holds the t()
@@ -114,25 +113,26 @@ test("labels that hold the query come first; hints and synonyms find the rest", 
   const zotero = searchSettings("zotero", all).map((r) => `${r.pane}/${r.label}`);
   assert.deepEqual(zotero.slice(0, 3), ["workspaces/Zotero", "workspaces/Zotero account", "workspaces/Link a Zotero library"]);
   assert.equal(searchSettings("clone", all)[0]?.target, "Your workspaces", "a clone is made from the list's New menu");
-  // the Server pane's text recognition rows, the switch of recognition itself first
+  // Maintenance › OCR, an admin's: the section, then its rows, the switch of OCR itself first
   const ocr = searchSettings("ocr", all).map((r) => r.label);
-  assert.deepEqual(ocr.slice(0, 3), ["Recognize text in scanned PDFs", "Recognize scans automatically", "Files recognized at once"]);
-  assert.equal(searchSettings("text recognition", all)[0]?.section, "Files & scans");
+  assert.deepEqual(ocr.slice(0, 4), ["OCR", "OCR for scanned PDFs", "Automatic OCR", "OCR jobs at once"]);
+  assert.equal(searchSettings("text recognition", all)[0]?.pane, "maintenance");
 });
 
 test("an admin-only section is found only by admins (the Server pane is theirs alone)", () => {
   const all = Object.keys(PANE_FILES);
   assert.equal(searchSettings("bucket", all)[0]?.label, "Bucket");
-  const member = all.filter((pane) => !["server", "users", "proxy"].includes(pane));
+  const member = all.filter((pane) => !["server", "users"].includes(pane));
   assert.ok(!searchSettings("bucket", member).some((r) => r.label === "Bucket"));
+  assert.ok(!searchSettings("ocr", member).some((r) => r.pane === "maintenance"), "Maintenance › OCR is an admin's");
 });
 
-test("Network proxy is found where its pane is offered (admins), and a row shown only under Manual lands on the Proxy row", () => {
+test("Network proxy, a section of Server, is found by admins, and a row shown only under Manual lands on the Proxy row", () => {
   const all = Object.keys(PANE_FILES);
   const found = searchSettings("socks5", all);
-  assert.equal(found[0]?.label, "Network proxy");
+  assert.deepEqual([found[0]?.pane, found[0]?.label], ["server", "Network proxy"]);
   assert.equal(found.find((r) => r.label === "Proxy server")?.target, "Proxy");
-  assert.deepEqual(searchSettings("socks5", all.filter((pane) => pane !== "proxy")), [], "no pane, no match");
+  assert.deepEqual(searchSettings("socks5", all.filter((pane) => pane !== "server")), [], "no Server pane, no match");
 });
 
 test("an Apple Pencil setting is found only under a native host with its flag (the iPad app)", () => {

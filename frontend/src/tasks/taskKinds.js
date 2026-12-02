@@ -135,15 +135,15 @@ export const TASK_KINDS = {
     retry: ({ params }) => ["relocate-highlights", { page_id: params.page_id }],
   },
   // A stored PDF's scanned pages read from their pictures (the Document
-  // menu's "Recognize text in this PDF", gamma/ocr_run.py), one run at a
+  // menu's "Run OCR on this PDF", gamma/ocr_run.py), one run at a
   // time on the server: one waiting its turn reads so. While it recognizes,
   // the line says how long it still takes (`ocrLeft`). The server's own run
   // of a scan uploaded with no text (`params.auto`, gamma/ocr_auto.py) is the
   // workspace's, and says so; started again, it is a run someone asked for.
   ocr: {
     icon: "scanText",
-    title: ({ params }) => (params.auto ? t("Recognizing the text of “{title}” automatically", { title: named(params.title) })
-      : t("Recognizing the text of “{title}”", { title: named(params.title) })),
+    title: ({ params }) => (params.auto ? t("Running OCR on “{title}” automatically", { title: named(params.title) })
+      : t("Running OCR on “{title}”", { title: named(params.title) })),
     retry: ({ params }) => ["ocr", { page_id: params.page_id }],
     left: ({ progress }, now) => ocrLeft(progress, now),
   },
@@ -159,18 +159,18 @@ export const TASK_KINDS = {
   // this tab's own of this kind (pdf/ocrRuns.js), until its job's.
   "ocr-tab": {
     icon: "scanText",
-    title: ({ params }) => t("Reading the text of “{title}” in a window", { title: named(params.title) }),
+    title: ({ params }) => t("Running OCR on “{title}” in a window", { title: named(params.title) }),
     retry: ({ params }) => ["ocr", { page_id: params.page_id, window: params.window }],
     left: ({ progress, params }, now, here = ocrRuns.running(params?.doc_id)) => (
       ocrLeft(progress, now, here && Number.isFinite(progress?.since) ? ocrRuns.hiddenSince(progress.since, now) : 0)),
     halt: ({ id }) => ocrRuns.jobStopped(id),
   },
   // The recognized text of a stored PDF forgotten (the Document menu's
-  // "Forget the recognized text…", gamma/ocr_run.py forget_recognized): no
+  // "Forget the OCR text…", gamma/ocr_run.py forget_recognized): no
   // stop (it updates from its start), no retry (its confirm starts it).
   "ocr-drop": {
     icon: "scanText",
-    title: ({ params }) => t("Forgetting the recognized text of “{title}”", { title: named(params.title) }),
+    title: ({ params }) => t("Forgetting the OCR text of “{title}”", { title: named(params.title) }),
   },
   // Settings → Maintenance's batch lookup and the one after an upload of
   // several PDFs. A start while it runs adds papers to it, so the count is
@@ -307,7 +307,7 @@ const PHASES = {
   connector: t("Gamma Connector is on it"),
   transcribing: t("Transcribing"),
   reading: t("Reading the PDF"),
-  recognizing: t("Recognizing text"),
+  recognizing: t("Running OCR"),
   updating: t("Updating search and highlights — can no longer be stopped"),
   matching: t("Finding each highlight's text"),
   keeping: t("Keeping a final copy"),
@@ -481,26 +481,26 @@ export function ocrSummary(job, result) {
   if (job.state === "cancelled") {
     const { phase, done, total } = job.progress || {};
     return phase === "recognizing" && total > 0
-      ? t("Text recognition of “{title}” stopped after {done} of {total} pages; recognizing again goes on from there.", { title, done: done || 0, total })
-      : t("Text recognition of “{title}” was stopped.", { title });
+      ? t("OCR of “{title}” stopped after {done} of {total} pages; running it again goes on from there.", { title, done: done || 0, total })
+      : t("OCR of “{title}” was stopped.", { title });
   }
   const r = result || {};
   const after = [
     r.highlights_respelled ? tn("{n} highlight took the new text.", "{n} highlights took the new text.", r.highlights_respelled) : "",
-    r.failed ? tn("{n} page could not be read; recognizing again tries it once more.", "{n} pages could not be read; recognizing again tries them once more.", r.failed) : "",
+    r.failed ? tn("{n} page could not be read; running OCR again tries it once more.", "{n} pages could not be read; running OCR again tries them once more.", r.failed) : "",
   ];
   if (r.good_layer) {
     const share = Number(r.shared) || 0;
     return [
-      t("“{title}”'s own text already reads well ({p}% of its words match a fresh recognition), so it was kept.",
+      t("“{title}”'s own text already reads well ({p}% of its words match a fresh OCR), so it was kept.",
         { title, p: Math.round(share <= 1 ? share * 100 : share) }),
-      r.recognized ? tn("Text recognized on its {n} picture page.", "Text recognized on its {n} picture pages.", r.recognized) : "",
+      r.recognized ? tn("OCR read its {n} picture page.", "OCR read its {n} picture pages.", r.recognized) : "",
       ...after,
     ].filter(Boolean).join(" ");
   }
   if (!r.scanned) return t("“{title}” has no scanned pages, so its text was left as it is.", { title });
   return [
-    tn("Text recognized on {n} page of “{title}”.", "Text recognized on {n} pages of “{title}”.", r.recognized || 0, { title }),
+    tn("OCR read {n} page of “{title}”.", "OCR read {n} pages of “{title}”.", r.recognized || 0, { title }),
     ...after,
   ].filter(Boolean).join(" ");
 }
@@ -535,7 +535,7 @@ export function ocrEnding(job, { started = false, here = false, pageId = "", run
 // whose text it recognized; "" when it recognized none.
 export function ocrAutoSummary(job, result) {
   const n = Number(result?.recognized) || 0;
-  return n ? tn("Text recognized automatically on {n} page of “{title}”.", "Text recognized automatically on {n} pages of “{title}”.", n,
+  return n ? tn("Automatic OCR read {n} page of “{title}”.", "Automatic OCR read {n} pages of “{title}”.", n,
     { title: named(job.params?.title) }) : "";
 }
 
@@ -556,8 +556,8 @@ export function ocrDropSummary(job, result) {
       "{n} highlights took the PDF's own text as their quote.", r.highlights_respelled) : "",
     r.highlights_kept ? tn("{n} highlight kept its quote, which does not read like the PDF's own text under it.",
       "{n} highlights kept their quotes, which do not read like the PDF's own text under them.", r.highlights_kept) : "",
-    r.highlights_unread ? tn("{n} highlight on a page with no text of its own keeps the recognized words as its quote.",
-      "{n} highlights on pages with no text of their own keep the recognized words as their quotes.", r.highlights_unread) : "",
+    r.highlights_unread ? tn("{n} highlight on a page with no text of its own keeps the OCR text as its quote.",
+      "{n} highlights on pages with no text of their own keep the OCR text as their quotes.", r.highlights_unread) : "",
   ].filter(Boolean).join(" ");
 }
 

@@ -1531,7 +1531,7 @@ PAGES_SCHEMA = [
 # deleted, and everything in it comes back on demand: the cover
 # thumbnails, the viewer's PDF manifests, the kept translations below
 # (made again by a model, so they cost tokens to come back), the text
-# recognized from scanned pages (recognized again by Recognize text, so it
+# recognized from scanned pages (recognized again by Run OCR, so it
 # costs hours of CPU on a long book) and the document text index
 # (text_fts, extracted again by the next search), whose tables
 # gamma/search/index.py applies itself (index.SCHEMA), since that is where

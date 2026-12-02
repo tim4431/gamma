@@ -30,11 +30,11 @@ Codex does not invoke Gamma's AI provider.
 Open Gamma in your browser and go to **Settings → AI → Integrations**. The
 pane is the account's, whichever workspace is open: **Connect an assistant**
 has a tile per assistant (Claude Code, Codex, DeepSeek Harness, Other) and
-then its steps, and **Connected apps** lists every connection with what it may do in
+then its steps, always first and open, and **Connected apps** lists every connection with what it may do in
 each workspace, grouped as assistants, access tokens and computers, with
-**New token…** on its rule to make a token by hand. A first visit leads with
-the setup; once something is connected the list leads and the setup folds
-under it (**Setup steps** unfolds it). One connection may read
+**New token…** on its rule to make a token by hand. The list starts
+folded to a digest (how many of each group, each app once); **Show all**
+or its title unfolds it. One connection may read
 several workspaces: they are ticked at sign-in (the consent screen's
 checklist, the open workspace ticked to start) or in the DeepSeek Harness tab,
 and changed later from the connection's row (**Choose workspaces**, a

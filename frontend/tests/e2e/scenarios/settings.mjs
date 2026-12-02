@@ -999,18 +999,23 @@ export async function settingsScenarios(env) {
       await user.api(`/api/integrations/tokens/${commentToken.id}`, { method: "DELETE" });
       await page.locator('.settingsPane .setSection[data-setting="Connected apps"]').getByRole("button", { name: "Refresh", exact: true }).click();
       await until(() => page.getByRole("button", { name: "Disconnect", exact: true }).count().then((n) => n === 1));
-      // Coming back with an app connected: the connected apps lead, the setup
-      // folded under them behind its Setup steps, which unfolds it in place
+      // Coming back with an app connected: the setup still leads, open, and
+      // the connected apps follow folded to their digest (how many of each
+      // group, each app once), which Show all or the title unfolds in place
       await nav(page, "Appearance").click();
       await nav(page, "Integrations").click();
       await row(page, "Connected apps").waitFor();
-      assertEq(await page.locator(".settingsPane .setSection").first().getAttribute("data-setting"), "Connected apps", "the connected apps first");
-      const setupSteps = page.locator('.settingsPane .setSection[data-setting="Connect an assistant"]').getByRole("button", { name: "Setup steps", exact: true });
-      assertEq(await setupSteps.getAttribute("aria-expanded"), "false", "the setup folded");
-      assertEq(await page.getByRole("group", { name: "Assistant", exact: true }).count(), 0, "no tiles while folded");
-      await setupSteps.click();
+      assertEq(await page.locator(".settingsPane .setSection").first().getAttribute("data-setting"), "Connect an assistant", "the setup first");
       await page.getByRole("textbox", { name: "Claude Code connection command", exact: true }).waitFor();
-      assertEq(await setupSteps.getAttribute("aria-expanded"), "true");
+      const appsFold = page.locator('.settingsPane .setSection[data-setting="Connected apps"] .setFoldBtn');
+      assertEq(await appsFold.getAttribute("aria-expanded"), "false", "the connected apps folded");
+      await row(page, "1 access token").waitFor();
+      assertEq(JSON.stringify(await page.getByRole("list", { name: "Connected apps", exact: true }).getByRole("listitem").allInnerTexts()),
+        JSON.stringify(["Codex test"]), "the digest names each app");
+      assertEq(await page.getByRole("button", { name: "Choose workspaces", exact: true }).count(), 0, "no rows while folded");
+      await page.getByRole("button", { name: "Show all", exact: true }).click();
+      await page.getByRole("button", { name: "Choose workspaces", exact: true }).waitFor();
+      assertEq(await appsFold.getAttribute("aria-expanded"), "true");
       // Change what the connection reads, without connecting again: its own dialog
       await page.getByRole("button", { name: "Choose workspaces", exact: true }).click();
       const access = page.getByRole("dialog", { name: "What Codex test may read", exact: true });
@@ -1153,7 +1158,8 @@ export async function settingsScenarios(env) {
       const { token } = await claimed.json();
       assertEq((await post("device/token", { device_code: deviceCode })).status, 400, "the token is collected once");
       await signIn.close();
-      // Back in settings, the connection is listed.
+      // Back in settings, the connection is listed: one made while the pane
+      // is open unfolds the connected apps.
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await until(() => page.getByRole("button", { name: "Disconnect", exact: true }).count().then((n) => n === 1));
       await page.getByRole("group", { name: /Reads all workspaces/ }).waitFor();
@@ -2892,12 +2898,12 @@ export async function settingsScenarios(env) {
     }
   });
 
-  // Settings → Network proxy (SettingsProxy.jsx, gamma/proxy_settings.py,
-  // docs/dev/network_proxy.md): an admin's pane under Administration. The
+  // Settings → Server › Network proxy (SettingsProxy.jsx, gamma/proxy_settings.py,
+  // docs/dev/network_proxy.md): a section of an admin's Server pane. The
   // proxy is the unreachable 127.0.0.1:1, so the Test's sites all fail
   // there and nothing leaves this machine; the address typed beside Test is
   // a stand-in site on loopback, which is always reached directly.
-  await step("settings: Network proxy is an admin's pane; Manual is tested against an unreachable proxy, saved with a write-only password, read back after a reload, and set back to the system's", async () => {
+  await step("settings: Network proxy is a section of an admin's Server pane; Manual is tested against an unreachable proxy, saved with a write-only password, read back after a reload, and set back to the system's", async () => {
     const site = http.createServer((req, res) => { res.writeHead(204); res.end(); });
     site.unref();
     await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
@@ -2905,7 +2911,7 @@ export async function settingsScenarios(env) {
     let admin = false;
     try {
       await openSettings(page);
-      assertEq(await nav(page, "Network proxy").count(), 0, "a member has no Network proxy pane");
+      assertEq(await nav(page, "Server").count(), 0, "a member has no Server pane, so no Network proxy");
       const box = page.getByRole("searchbox", { name: "Search settings" });
       await box.fill("socks5");
       await page.getByText('No settings found. Try "model", "PDF", or "storage".', { exact: true }).waitFor();
@@ -2916,16 +2922,16 @@ export async function settingsScenarios(env) {
       await page.reload();
       await page.waitForSelector(".folderNewBtn");
       await openSettings(page);
-      // The search finds the pane's rows; one shown only under Manual lands
-      // on the Proxy row, which offers Manual.
+      // The search finds the section's rows; one shown only under Manual
+      // lands on the Proxy row, which offers Manual.
       await box.fill("socks5");
       const results = page.locator(".settingsSearchResult");
       await results.first().waitFor();
-      assertEq(await results.first().locator(".settingLabel").innerText(), "Network proxy", "the pane leads an admin's matches");
+      assertEq(await results.first().locator(".settingLabel").innerText(), "Network proxy", "the section leads an admin's matches");
       await results.filter({ has: page.getByText("Proxy server", { exact: true }) }).click();
       const proxyRow = row(page, "Proxy");
       await proxyRow.waitFor();
-      assertEq(await nav(page, "Network proxy").getAttribute("aria-current"), "page", "the match opens Network proxy");
+      assertEq(await nav(page, "Server").getAttribute("aria-current"), "page", "the match opens Server, at Network proxy");
       await until(async () => proxyRow.evaluate((el) => el === document.activeElement), { what: "the jump to focus the Proxy row" });
 
       const mode = (name) => proxyRow.getByRole("button", { name, exact: true });
@@ -2937,13 +2943,11 @@ export async function settingsScenarios(env) {
         : system.http ? `Uses ${system.http} for http:// addresses only; https connects directly`
         : system.unsupported ?`${system.unsupported} can't be used, so this server connects directly` : "No system proxy found: connects directly";
       assertEq(await hint(), found, "the hint says what the system's settings give");
-      // one card, no heading to name the pane again: the settings, then the
-      // Test that tries them; Save on the pane's head while the draft differs
-      const connection = page.locator(".settingsPane .setHead");
-      assertEq(await connection.getByRole("button").count(), 0, "no Save in the head");
-      assertEq(await page.locator(".settingsPane .setSection").count(), 0, "no section heading");
-      assertEq(await page.locator(".settingsPane .setGroup").count(), 1, "one card");
-      await page.locator('.settingsPane .setHead + .setGroup [data-setting="Test the connection"]').waitFor();
+      // one card under its heading: the settings, then the Test that tries
+      // them; Save on the section's rule while the draft differs
+      const connection = page.locator('.settingsPane .setSection[data-setting="Network proxy"]');
+      assertEq(await connection.getByRole("button").count(), 0, "no Save on the rule");
+      await page.locator('.settingsPane .setSection[data-setting="Network proxy"] + .setGroup [data-setting="Test the connection"]').waitFor();
 
       // Manual: the address, the sign-in, the list and the name lookups.
       await mode("Manual").click();
@@ -2959,7 +2963,7 @@ export async function settingsScenarios(env) {
       assertEq(await reset.count(), 0, "nothing to reset");
       assert(!await page.getByRole("checkbox", { name: "Let the proxy look up names", exact: true }).isChecked(), "the proxy looks up no names by default");
       const save = connection.getByRole("button", { name: "Save", exact: true });
-      // Saved once the head has no button left: while the PUT is out, Save
+      // Saved once the rule has no button left: while the PUT is out, Save
       // reads "Saving…", which `save` no longer matches.
       const saveAndWait = async () => {
         await save.click();
@@ -2982,7 +2986,7 @@ export async function settingsScenarios(env) {
       const testRow = row(page, "Test the connection");
       await testRow.getByLabel("Address to test", { exact: true }).fill(`http://127.0.0.1:${port}/`);
       await testRow.getByRole("button", { name: "Test", exact: true }).click();
-      const lines = page.locator(".settingsPane .aiKeyCheck");
+      const lines = page.locator(".settingsPane .proxyTestLines .aiKeyCheck");
       await until(async () => (await lines.count()) >= 5, { what: "a line per site the Test tried", timeout: 30000 });
       const tried = await lines.evaluateAll((els) => els.map((el) => {
         const tag = el.querySelector(".uiTag");
@@ -3013,11 +3017,11 @@ export async function settingsScenarios(env) {
       }
       assert(!(await (await user.api("/api/admin/proxy", { raw: true })).text()).includes("e2e-proxy-secret"), "the password never comes back");
 
-      // Reloaded, the pane reads them back; the password stays on the server.
+      // Reloaded, the section reads them back; the password stays on the server.
       await page.reload();
       await page.waitForSelector(".folderNewBtn");
       await openSettings(page);
-      await nav(page, "Network proxy").click();
+      await nav(page, "Server").click();
       await address.waitFor();
       assert(await pressed("Manual"), "Manual, as saved");
       assertEq(await address.inputValue(), "http://127.0.0.1:1");
@@ -3405,16 +3409,23 @@ export async function settingsScenarios(env) {
   });
 
   await step("settings: chat shortcuts update global model, context, and tool preferences", async () => {
+    const ownId = (await user.api("/api/ai/settings")).providers.find((p) => p.name === "Test connection").id;
+    await user.api("/api/ai/models/roles", { method: "PUT", body: { chat: `${ownId}:test-model-a`, favorites_remove: [`${ownId}:test-model-b`] } });
     const { ctx, page } = await setup();
     try {
       await openSettings(page);
       await nav(page, "Models").click();
-      // The chat's model is the account's: Models › Chat and the composer's
-      // chip set the same one.
-      const chatModel = () => row(page, "Chat").getByRole("button", { name: "Chat", exact: true });
-      await chatModel().click();
-      await page.getByRole("listbox", { name: "Chat", exact: true }).getByRole("option", { name: /^test-model-b/ }).click();
-      await until(async () => (await chatModel().innerText()) === "test-model-b", { what: "the row on the pick" });
+      // The chat's model is the account's: Models › Chat's default and the
+      // composer's chip are the same one. The checklist adds a model to the
+      // chat models, its row's Make default picks it.
+      const chatModels = page.getByRole("list", { name: "Chat models", exact: true });
+      const defaultModel = () => chatModels.getByRole("button", { name: /^Remove .* from the chat models$/, disabled: true }).getAttribute("aria-label");
+      await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
+      await page.getByRole("listbox", { name: "Chat models", exact: true }).getByRole("option", { name: /^test-model-b/ }).first().click();
+      await page.keyboard.press("Escape");
+      await chatModels.getByRole("listitem").filter({ has: page.getByText("test-model-b", { exact: true }) })
+        .getByRole("button", { name: "Make default", exact: true }).click();
+      await until(async () => (await defaultModel()) === "Remove test-model-b from the chat models", { what: "the default on the pick" });
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       // The model (with its reasoning effort and speed) is the composer's chip:
       // the model in use and the chat models, then every connection's under All models….
@@ -3423,7 +3434,7 @@ export async function settingsScenarios(env) {
       await modelChip.click();
       await page.locator(".modelPanelPick").click();
       await page.locator(".modelPanel").getByRole("button", { name: "All models…", exact: true }).click();
-      await page.getByRole("listbox", { name: "All models", exact: true }).getByRole("option", { name: /^test-model-a/ }).click();
+      await page.getByRole("listbox", { name: "All models", exact: true }).getByRole("option", { name: /^test-model-a/ }).first().click();
       await until(async () => (await modelChip.innerText()).includes("test-model-a"), { what: "the chip on the pick" });
       await until(async () => (await user.api("/api/ai/models")).roles.chat.pick.endsWith(":test-model-a"), { what: "the account's chat model" });
       await page.locator('[title^="Chat settings"]').click();
@@ -3435,7 +3446,7 @@ export async function settingsScenarios(env) {
       await page.locator('[title^="Chat settings"]').click();
       await openSettings(page);
       await nav(page, "Models").click();
-      assertEq(await chatModel().innerText(), "test-model-a", "the chip's pick is the row's");
+      await until(async () => (await defaultModel()) === "Remove test-model-a from the chat models", { what: "the chip's pick, the default" });
       await nav(page, "Tools & permissions").click();
       assertEq(await page.getByRole("checkbox", { name: "Assistant tools" }).isChecked(), false);
       // Off, one line stands where the chat kinds' access is.
@@ -3483,35 +3494,43 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  // The chat models (docs/dev/ai.md "The model menu"): the models the
-  // composer's chip offers beside the one in use (the account's
-  // favorites). A star in any model menu adds one or takes it off; Models
-  // has no row of its own for them.
-  await step("settings: a star in a model menu makes a chat model the chip switches to, and takes it off again", async () => {
+  // The chat models (docs/dev/ai.md "Models for each task"): the models the
+  // composer's chip switches between, listed under Models › Chat with the
+  // default: Choose models… is a checklist that adds one or takes it off,
+  // the default ticked and kept; each row offers Make default and Remove,
+  // the default's Remove off; a model picked in the chat is the default.
+  await step("settings: the chat models are a list under Chat: the checklist adds one, the chip switches to it, Make default and Remove change it", async () => {
     const ownId = (await user.api("/api/ai/settings")).providers.find((p) => p.name === "Test connection").id;
     const [a, b] = [`${ownId}:test-model-a`, `${ownId}:test-model-b`];
     const favorites = async () => (await user.api("/api/ai/models")).favorites;
-    await user.api("/api/ai/models/roles", { method: "PUT", body: { chat: a, favorites_remove: await favorites() } });
+    await user.api("/api/ai/models/roles", { method: "PUT", body: { chat: a } });
+    await user.api("/api/ai/models/roles", { method: "PUT", body: { favorites_remove: (await favorites()).filter((id) => id !== a) } });
     const { ctx, page } = await setup();
     try {
       await openSettings(page);
       await nav(page, "Models").click();
-      assertEq(await row(page, "Chat models").count(), 0, "no row of its own: the menus' stars set them");
-      const chatMenu = () => row(page, "Chat").getByRole("button", { name: "Chat", exact: true });
-      const listbox = page.getByRole("listbox", { name: "Chat", exact: true });
-      await chatMenu().click();
-      await page.getByRole("button", { name: "Add test-model-b to the chat models", exact: true }).click();
-      await until(async () => JSON.stringify(await favorites()) === JSON.stringify([b]), { what: "the account's chat models" });
+      // each row's Remove names its model; the default's is off
+      const list = page.getByRole("list", { name: "Chat models", exact: true });
+      const listed = () => list.getByRole("button", { name: /^Remove .* from the chat models$/ }).evaluateAll((els) => els.map((el) =>
+        el.getAttribute("aria-label").replace(/^Remove (.*) from the chat models$/, "$1") + (el.disabled ? " (default)" : "")).join());
+      await until(async () => (await listed()) === "test-model-a (default)", { what: "the list holds the default" });
+      await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
+      const checklist = page.getByRole("listbox", { name: "Chat models", exact: true });
+      const option = (name) => checklist.getByRole("option", { name: new RegExp(`^${name}`) }).first();
+      assertEq(await option("test-model-a").getAttribute("aria-disabled"), "true", "the default ticked and kept");
+      await option("test-model-b").click();
+      await until(async () => JSON.stringify(await favorites()) === JSON.stringify([a, b]), { what: "the account's chat models" });
+      assertEq(await option("test-model-b").getAttribute("aria-checked"), "true", "ticked, the checklist still open");
       await page.keyboard.press("Escape");
-      await listbox.waitFor({ state: "detached" });
-      assertEq(await chatMenu().innerText(), "test-model-a", "a star leaves the chat's own model as it was");
+      await checklist.waitFor({ state: "detached" });
+      await until(async () => (await listed()) === "test-model-a (default),test-model-b", { what: "the list with the model added" });
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
-      // The chip's panel offers the model in use and the chat models, a click apart.
+      // The chip's panel offers the chat models, a click apart.
       const modelChip = page.getByRole("button", { name: "Model, reasoning effort and speed", exact: true });
       await modelChip.click();
       await page.locator(".modelPanelPick").click();
       const offered = page.locator(".modelPanel").getByRole("group", { name: "Select model", exact: true }).locator(".modelMenuName");
-      assertEq((await offered.allInnerTexts()).join(), "test-model-a,test-model-b", "the panel lists the one in use, then the chat models");
+      assertEq((await offered.allInnerTexts()).join(), "test-model-a,test-model-b", "the panel lists the chat models");
       await offered.filter({ hasText: "test-model-b" }).click();
       await page.locator(".modelPanelPick", { hasText: "test-model-b" }).waitFor(); // back where its effort is set
       await page.keyboard.press("Escape");
@@ -3519,13 +3538,16 @@ export async function settingsScenarios(env) {
       await until(async () => (await user.api("/api/ai/models")).roles.chat.pick === b, { what: "the account's chat model" });
       await openSettings(page);
       await nav(page, "Models").click();
-      await chatMenu().click();
-      await page.getByRole("button", { name: "Remove test-model-b from the chat models", exact: true }).first().click();
-      await until(async () => (await favorites()).length === 0, { what: "the chat model removed" });
+      await until(async () => (await listed()) === "test-model-a,test-model-b (default)", { what: "the model picked in the chat is the default" });
+      await list.getByRole("button", { name: "Make default", exact: true }).click();
+      await until(async () => (await user.api("/api/ai/models")).roles.chat.pick === a, { what: "Make default picks the chat model" });
+      await list.getByRole("button", { name: "Remove test-model-b from the chat models", exact: true }).click();
+      await until(async () => JSON.stringify(await favorites()) === JSON.stringify([a]), { what: "the chat model removed" });
+      await until(async () => (await listed()) === "test-model-a (default)", { what: "the list without it" });
       assertNoProblems(page);
     } finally {
       await ctx.close();
-      await user.api("/api/ai/models/roles", { method: "PUT", body: { chat: a, favorites_remove: await favorites() } });
+      await user.api("/api/ai/models/roles", { method: "PUT", body: { chat: a } });
     }
   });
 
@@ -4565,13 +4587,15 @@ export async function settingsScenarios(env) {
         assertEq(await memberPage.locator('.settingsPane [data-setting="Shared with everyone"]').count(), 0, "the admins' section is theirs");
         assertNoProblems(memberPage);
       } finally { await memberCtx.close(); }
-      // Its models are in every task's menu, under the connection.
-      const chatModel = row(page, "Chat").getByRole("button", { name: "Chat", exact: true });
-      await chatModel.click();
-      const group = page.getByRole("listbox", { name: "Chat", exact: true }).getByRole("group").filter({ hasText: "Shared by this server" });
+      // Its models are in every model menu, under the connection: the chat
+      // models' checklist adds it, its row's Make default picks it.
+      await row(page, "Chat").getByRole("button", { name: "Chat models", exact: true }).click();
+      const group = page.getByRole("listbox", { name: "Chat models", exact: true }).getByRole("group").filter({ hasText: "Shared by this server" });
       assertEq((await group.locator(".modelMenuName").allInnerTexts()).join(), "lab-model", "the shared connection's model, the one picked");
       await group.getByRole("option", { name: /^lab-model/ }).click();
-      await until(async () => (await chatModel.innerText()) === "lab-model", { what: "the chat on the shared model" });
+      await page.keyboard.press("Escape");
+      await page.getByRole("list", { name: "Chat models", exact: true }).getByRole("listitem").filter({ has: page.getByText("lab-model", { exact: true }) })
+        .getByRole("button", { name: "Make default", exact: true }).click();
       await until(async () => (await user.api("/api/ai/models")).roles.chat.pick.startsWith("server:"),
         { what: "the chat on the shared entry's model, saved" });
       // Usage says what is left of the allowance.
@@ -4918,7 +4942,7 @@ export async function settingsScenarios(env) {
           await openSettings(page);
           const names = await page.getByRole("navigation", { name: "Settings categories" }).locator("button")
             .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim()));
-          assert(names.length >= 20, `an admin's rail lists every pane: ${names.join(", ")}`);
+          assert(names.length >= 19, `an admin's rail lists every pane: ${names.join(", ")}`);
           if (!pass.phone) panes = names.length;
           for (const [i, pane] of names.entries()) {
             await nav(page, pane).click();

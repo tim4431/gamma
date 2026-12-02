@@ -213,7 +213,7 @@ def _record_kinds(ws: str, doc_id: str, total: int, kinds: dict) -> None:
     them."""
     pdf_ocr.set_scanned(ws, doc_id, total, len(kinds), kinds)
     if len(kinds) > MAX_PAGES:
-        raise ValueError(f"This PDF has {len(kinds)} scanned pages; text recognition reads at most "
+        raise ValueError(f"This PDF has {len(kinds)} scanned pages; OCR reads at most "
                          f"{MAX_PAGES} pages of a file.")
 
 
@@ -270,7 +270,7 @@ def _state_to_keep(ws: str, doc_id: str) -> dict:
     ValueError when data.db cannot be read now."""
     found = pdf_ocr.state(ws, doc_id)
     if found is None:
-        raise ValueError("the recognized text cannot be kept now")
+        raise ValueError("the OCR text cannot be kept now")
     return found
 
 

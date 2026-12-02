@@ -1612,7 +1612,7 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
     selection set from script, so the page's popup is all that finishes
     one. The cost of unbuffered dispatch on such a stroke, which no claim
     follows.
-26. **Text recognition in the window** on This device: a scan of a few
+26. **OCR in the window** on This device: a scan of a few
     pages recognized from the Document menu, the screen staying on past
     the screen timeout while it runs (`keepAwake`) and sleeping again once
     it ends, the app sent to the background and brought back mid-run, and
