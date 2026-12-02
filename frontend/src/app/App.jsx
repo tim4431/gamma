@@ -193,7 +193,7 @@ import { barItemRows } from "./barItemMenu.jsx";
 import { TOPBAR_ICONS } from "./topbarIcons.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
 import { STANDBY_ERROR, adoptAccountLook, takeBootRead } from "./boot.js";
-import { applyTheme } from "./theme.js";
+import { applyTheme, onSystemScheme, resolveTheme, themeScheme } from "./theme.js";
 import { useNotices } from "./useNotices";
 import { useReminders } from "./useReminders";
 import { ReminderAlerts } from "./ReminderAlerts";
@@ -3431,7 +3431,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
   });
   const {
-    theme, setTheme, pdfDarkPage, setPdfDarkPage, uiScale, setUiScale, recentThumbs, setRecentThumbs,
+    theme, setTheme, pdfDarkPage, setPdfDarkPage, pdfFollowTheme, setPdfFollowTheme, uiScale, setUiScale, recentThumbs, setRecentThumbs,
     palette, setPalette,
     language, setLanguage,
     fileLabels, setFileLabels,
@@ -5689,17 +5689,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // colour changes in one frame, with no transition (app/theme.js). The
   // theme-color meta follows: installed as a home-screen app, the status bar
   // is painted with it, so it matches what sits under it (docs/dev/ipad.md).
+  // PDF pages go dark always, never, or while the theme shown is dark
+  // (Appearance › Theme › Dark PDF pages). A layout effect puts the theme
+  // on before the frame that draws the pages' new class is painted, so the
+  // two change in the same frame.
   const phoneBareTopRef = useRef(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      applyTheme(theme === "system" ? (mq.matches ? "dark" : "light") : theme);
-      paintStatusBar(phoneBareTopRef.current);
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [theme]);
+  const shownTheme = useSyncExternalStore(onSystemScheme, () => resolveTheme(theme));
+  const pdfDarkShown = pdfFollowTheme ? themeScheme(shownTheme) === "dark" : pdfDarkPage;
+  useLayoutEffect(() => {
+    applyTheme(shownTheme);
+    paintStatusBar(phoneBareTopRef.current);
+  }, [shownTheme]);
 
   // Interface language (shared/i18n/i18n.js): a change reloads the page, so
   // every module evaluates its text again under the new catalog (main.jsx).
@@ -10908,10 +10908,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
-    textScaleStyle: notesTextScale.style, darkPage: pdfDarkPage, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
+    textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkPage, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -14326,7 +14326,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               pageFlow={pdfFlow}
               onPageInView={onPageInView}
               zoomHeight={appPrefs.inkZoomHeight} onZoomHeight={appPrefs.setInkZoomHeight} onZoomChange={changeInkZoom}
-              darkPage={pdfDarkPage}
+              darkPage={pdfDarkShown}
               translateKey={paperKey}
               translateScope={pdfTransScope}
               translateParallel={translateParallel}
@@ -14894,6 +14894,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           refreshAiModels, // saving a service's key updates that list
           pdfDarkPage,
           setPdfDarkPage,
+          pdfFollowTheme,
+          setPdfFollowTheme,
+          pdfDarkShown, // what the pages show: the Dark PDF pages row's picture
           palette,
           setPalette,
           highlightPresets,
