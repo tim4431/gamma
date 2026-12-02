@@ -105,7 +105,7 @@ export function ReadingPane({ value }) {
         onChange={value.setSmoothWheel}
       />
     </Section>
-    <Section title={t("Opening & replacing PDFs")} scope="account" prefs={SECTION_PREFS.reading["Opening & replacing PDFs"]}>
+    <Section title={t("Opening & replacing PDFs")} help="add-papers" scope="account" prefs={SECTION_PREFS.reading["Opening & replacing PDFs"]}>
       <Row
         icon={HighlightIcon}
         label={t("Annotations inside a PDF")}

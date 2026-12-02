@@ -31,20 +31,22 @@ import { useRefRows } from "../../editor/useRefPicker.js";
 import { isLinkInput, normalizeLinkInput, pageKindLabel } from "../../library/libraryUtils";
 import { plainSnippet } from "../../search/snippets.js";
 
-// What App gives every card: the library's pages (`pages`, pageBlocksOf),
-// the [[ref]] labels (`refCache`) and their cache's writer (`onCacheRef`),
+// What App gives every card: the library's pages (`pages`, pageBlocksOf)
+// and where the account is (`near`, which their ranking weighs), the
+// [[ref]] labels (`refCache`) and their cache's writer (`onCacheRef`),
 // and navigation (`nav`, GammaNavContext's). One object for the app's life,
 // its fields read when a card shows (getters), so no link renders again
 // when they change.
 export const LinkCardContext = createContext(null);
 
-// App's value for LinkCardContext from the latest `values` ({pages,
+// App's value for LinkCardContext from the latest `values` ({pages, near,
 // refCache, onCacheRef, nav}).
 export function useLinkCardValue(values) {
   const ref = useRef(values);
   ref.current = values;
   return useMemo(() => ({
     get pages() { return ref.current.pages; },
+    get near() { return ref.current.near; },
     get refCache() { return ref.current.refCache; },
     get nav() { return ref.current.nav; },
     onCacheRef: (...a) => ref.current.onCacheRef?.(...a),
@@ -223,7 +225,7 @@ function LinkEditForm({ edit, target, focus, onCancel, onDone, onRemove }) {
   const [sel, setSel] = useState(0);
   const textRef = useRef(null), linkRef = useRef(null);
   const { rows: refRows, partial } = useRefRows(query?.trim() ? query : null, {
-    excludeId: edit.excludeId, pages: ctx?.pages, rootId: edit.excludeId, refCache: ctx?.refCache,
+    excludeId: edit.excludeId, pages: ctx?.pages, rootId: edit.excludeId, near: ctx?.near, refCache: ctx?.refCache,
   });
   const url = query != null && isLinkInput(query) ? normalizeLinkInput(query) : "";
   const rows = [

@@ -50,11 +50,11 @@ export const PANE_READS = {
     "/backup-tasks", ...(admin ? ["/admin/clouds/drive", "/admin/clouds/onedrive", "/admin/offsite"] : [])],
   // Server: the Overview's status (the build, the log's counts), the
   // settings every section over /admin/settings shares, the Zotero app,
-  // the network the Overview's tile names and the snapshots its Backups
-  // tile and Server backups list; the log, at the pane's end, later.
+  // the network proxy (its section and the Overview's tile) and the
+  // snapshots its Backups tile and Server backups list; the log, at the
+  // pane's end, later.
   server: () => ["/admin/server-info", "/admin/settings", "/admin/zotero-app", "/admin/proxy",
     "/admin/backups", { path: LOG_START, later: true }],
-  proxy: () => ["/admin/proxy"],
   integrations: () => ["/integrations/tokens"],
   // Local agents: the account's other computers (which the rail reads too,
   // to know whether to offer the pane: chat/agents.js showsLocalAgents),
@@ -72,8 +72,9 @@ export const PANE_READS = {
   // Tools & permissions › Web: the account's search services (the ones
   // every account shares are Server's, which reads them with its settings).
   tools: () => ["/ai/search-services"],
-  // Maintenance: the open workspace's papers.
-  maintenance: () => ["/metadata/status"],
+  // Maintenance: the open workspace's papers; for an admin, the server
+  // options its OCR section shows.
+  maintenance: ({ admin }) => ["/metadata/status", admin && "/admin/settings"],
 };
 export const backupsOf = (id) => `/workspaces/${encodeURIComponent(id)}/backups`;
 // The workspace's glossary in one target language.

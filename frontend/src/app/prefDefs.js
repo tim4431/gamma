@@ -241,6 +241,11 @@ export const PREFS = {
   // or turned down in one browser is not offered again in another, nor on
   // the account's other servers.
   tourProgress: pref("gamma-tour-progress", ACCOUNT, {}, json(normalizeTourProgress)),
+  // The newest Gamma version this account has run ("" until its first load
+  // with this): Help shows What's new by itself on the first load of a
+  // newer version that brought a feature (help/useWhatsNew.js), once for
+  // the account, on any of its browsers and servers. Written, never shown.
+  helpSeenVersion: pref("gamma-help-seen-version", ACCOUNT, ""),
 
   // --- Library display (Settings → Appearance › Library) ---
   // Recently-viewed cards on the home page (only — library cards always use

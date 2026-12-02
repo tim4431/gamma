@@ -4,7 +4,7 @@ server by itself, one file at a time, by the ``ocr`` job of
 gamma/ocr_run.py (docs/dev/documents.md "Recognized text").
 
 The switch is the admin's (the server option ``ocr_auto``, on by default:
-Settings → Server → Files & scans), and it works only where the
+Settings → Maintenance → OCR), and it works only where the
 server recognizes text itself (``available``: never on a hosted container,
 a demo server or the apps, where the window that asks reads the pages).
 
@@ -365,7 +365,7 @@ def _start(ws: str, doc_id: str, by: str) -> dict | None:
         return result
 
     try:
-        return jobs.start(OCR, owner=jobs.WORKSPACE, ws=ws, key=key, title=f"Recognizing the text of “{title}” automatically",
+        return jobs.start(OCR, owner=jobs.WORKSPACE, ws=ws, key=key, title=f"Running OCR on “{title}” automatically",
                           params={"page_id": page_id, "doc_id": doc_id, "title": title, "auto": True}, run=run,
                           writes=True, exclusive=ocr_run.OCR_KINDS, yields=True,
                           ended=lambda state: ended(ws, doc_id, state))

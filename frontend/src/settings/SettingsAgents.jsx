@@ -218,7 +218,7 @@ function ThisComputer({ listing, desktop, ask, change }) {
   }, (message) => t("Couldn't change the directories: {message}", { message }));
   return <>
     <Section title={listing.computer ? t("This computer: {computer}", { computer: listing.computer }) : t("This computer")}
-      chip={{ short: t("This computer") }}>
+      chip={{ short: t("This computer") }} guide="settings.localAgents">
       {desktop ? null : (
         <FormNotice tone="info">
           {t("Here you can turn off an agent you turned on, or take a person off it. Change the rest in Gamma on {computer}.", { computer: name })}

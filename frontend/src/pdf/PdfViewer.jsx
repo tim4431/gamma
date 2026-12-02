@@ -2424,7 +2424,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   return (
     <div style={{ position: "relative", height: "100%" }}>
       {outline ? (
-        <div className="pdfCtlBox pdfOutlineBox" data-guide="viewer.outline">
+        <div className="pdfCtlBox pdfOutlineBox">
           <button
             className={outlineOpen ? "modeActive" : ""}
             onClick={() => setOutlineOpen((o) => !o)}
@@ -2683,8 +2683,8 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   const rasterRef = useRef(null);
   const textRef = useRef(null);
   const textScaleRef = useRef(0); // the scale the text layer's spans were last measured at
-  // The highlight made last, when it is on this page: the guide's highlight
-  // tour points at it (guide/recent.js).
+  // The highlight made last, when it is on this page: the highlights tip
+  // and Show me point at it (guide/recent.js).
   const recentHl = useRecentIn("highlight", highlights);
   const [pageSize, setPageSize] = useState(null);
   const [loaded, setLoaded] = useState(null); // {doc, page}: the pdf.js page, once this one has come near the view

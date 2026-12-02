@@ -61,7 +61,7 @@ can set in Settings.
 | `GAMMA_DEMO` | Users › Sign-in → Demo mode (the public demo) | the saved one |
 | `GAMMA_GUEST_TTL_HOURS` | Users › Sign-in → Guest workspaces last (the public demo) | the saved one |
 | `GAMMA_GUEST_MAX` | Users › Sign-in → Most guests at once (the public demo; 0 on every hosted container) | the saved one |
-| `GAMMA_OCR` | Server → Files & scans → Recognize text in scanned PDFs (a hosted container's fleet variables turn it on there; the desktop's engine check, so it opens no users.db) | the saved one; off on a hosted container and in demo mode |
+| `GAMMA_OCR` | Maintenance › OCR → OCR for scanned PDFs (a hosted container's fleet variables turn it on there; the desktop's engine check, so it opens no users.db) | the saved one; off on a hosted container and in demo mode |
 | `GAMMA_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_ACCESS_KEY`, `_SECRET_KEY`, `_PREFIX` | Backups → Bucket (set, every field comes from here; also the off-site rounds' bucket) | the saved bucket |
 
 ## Moved into Settings

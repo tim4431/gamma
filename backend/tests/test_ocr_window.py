@@ -121,7 +121,7 @@ def test_a_run_in_a_window_from_start_to_end(wendy):
     r = start(wendy, page_id, doc)
     assert r.status_code == 200, r.text
     job = r.json()
-    assert job["kind"] == "ocr-tab" and job["title"] == "Reading the text of “A scanned paper” in a window"
+    assert job["kind"] == "ocr-tab" and job["title"] == "Running OCR on “A scanned paper” in a window"
     assert job["params"] == {"page_id": page_id, "doc_id": doc, "title": "A scanned paper", "window": window_of(doc)}
     progress = recognizing(job["id"])["progress"]
     assert (progress["phase"], progress["done"], progress["total"], progress["unit"]) == ("recognizing", 0, 1, "pages")
@@ -163,7 +163,7 @@ def test_who_may_start_a_run_in_a_window_and_where(wendy, guest, monkeypatch):
     assert r.status_code == 503 and r.json()["detail"] == ocr_engine.IN_WINDOW, "no run on this server itself"
     monkeypatch.setenv("GAMMA_OCR", "off")
     r = start(wendy, page_id, doc)
-    assert r.status_code == 503 and r.json()["detail"] == "Text recognition is turned off on this server."
+    assert r.status_code == 503 and r.json()["detail"] == "OCR is turned off on this server."
     monkeypatch.setenv("GAMMA_OCR", "on")
     monkeypatch.delenv("GAMMA_OCR_ENGINE")
     install(monkeypatch)

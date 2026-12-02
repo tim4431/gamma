@@ -279,7 +279,7 @@ not a second page. Each app keeps its own re-import key
 note's app (`note_apps`), and the import job's params carry the apps of the
 selected notes (`apps`), which `useAppJobs` turns into one
 `import.finished` per app, so only an import that brought Notability notes
-offers the Notability setup guide. The one-app sources `notability` and
+offers the Notability tip. The one-app sources `notability` and
 `goodnotes` stay for scripts and the plain endpoints, and a review staged
 on one of them reopens on the card (`importApi.js` `dialogSource`).
 Zotero is the default source (a numbered step guide reusing

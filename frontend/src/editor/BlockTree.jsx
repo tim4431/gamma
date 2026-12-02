@@ -839,6 +839,7 @@ const BlockRow = React.memo(function BlockRow({
   onMoveObject,
   onStatus,
   pages,
+  near, // where the account is (App's recents and tabs), which the pickers' page ranking weighs
   rootId,
   view,
   inlineSheets,
@@ -1116,7 +1117,7 @@ const BlockRow = React.memo(function BlockRow({
   // The [[ link picker (useRefPicker.js): a picked row's [[id]] goes in
   // through the row's own text path, the caret after it a frame later.
   const refPicker = useRefPicker({
-    editorRef: ref, excludeId: block.id, pages, rootId, lookupBlock, refCache, onCacheRef,
+    editorRef: ref, excludeId: block.id, pages, rootId, near, lookupBlock, refCache, onCacheRef,
     write: (edit) => {
       const ta = ref.current;
       onChangeText(block.id, edit.value);
@@ -1169,7 +1170,7 @@ const BlockRow = React.memo(function BlockRow({
   // reminders, "Invite…" opens the Share popover — inside the key press or
   // click, the gesture a notification prompt needs.
   const atPicker = useMentionMenu({
-    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, canInvite: !!onInvite, onCacheRef,
+    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, near, canInvite: !!onInvite, onCacheRef,
     onPicked: (row) => {
       if (row.kind === "remind") onReminderSet?.();
       if (row.kind === "invite") onInvite?.();
@@ -1247,8 +1248,8 @@ const BlockRow = React.memo(function BlockRow({
   const lines = placeKey === POSITION_KEY.text ? textSpan(pos) : null;
   // How alike its text and the replaced file's were, for one matched roughly.
   const roughPercent = isHighlight ? roughMatchPercent(pos) : null;
-  // The highlight made last: its card is the one the guide's highlight tour
-  // points at (guide/recent.js).
+  // The highlight made last: its card is the one the highlights topic's
+  // Show me points at (guide/recent.js).
   const recentHighlight = useIsRecent("highlight", block.id);
   // A handwriting group (docs/dev/handwriting.md): pen marker + the strokes
   // as a card; its content is the caption. A text box
@@ -1414,7 +1415,7 @@ const BlockRow = React.memo(function BlockRow({
         if (pm.start > 0 && val[pm.start - 1] !== "\n") text = "\n" + text;
         if (pm.end < val.length && val[pm.end] !== "\n") text += "\n";
       }
-      // Only a table that landed counts toward the tables tour's offer.
+      // Only a table that landed counts toward the tables tip.
       if (doReplace(text) && item.name === "table") noteTableMade(block.id, val, pm.start);
     } else if (item.name === "blocks") {
       // Notes this tab copied go back as they were (the clip was theirs:

@@ -261,10 +261,18 @@ main { padding-bottom: var(--rhythm); }
 /* Chosen before it goes, as a selection */
 .typer--chosen .typer__word::after { content: ""; position: absolute; inset: 0.04em -0.04em; border-radius: 0.06em; background: var(--accent); opacity: 0.3; }
 /* Handwriting: from the baseline to just under the line's top, its strokes
-   running past it */
+   running past it. Each stroke is one dash of its length, offset by what is
+   still to write; the gap is twice the stroke, because with a gap of one an
+   unwritten stroke ends where the next dash begins, and that dash of no
+   length is drawn as a dot by its round cap. */
 .typer__ink { display: inline-block; width: 2.26em; height: 0.86em; max-width: none; overflow: visible; } /* the viewBox's 210 by 80 */
-.typer__ink path { fill: none; stroke: currentColor; stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.typer__ink path { fill: none; stroke: currentColor; stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1; }
 .typer__nib { fill: var(--accent); opacity: 0; }
+/* The eraser, as the app's: a faint disc in a faint ring, the ink seen
+   fading through it; and its trail in the mask, black there being what is
+   cut out, 26 to each side against the disc's 23 */
+.typer__eraser { fill: currentColor; fill-opacity: 0.06; stroke: currentColor; stroke-opacity: 0.28; stroke-width: 1.5; opacity: 0; transition: opacity 0.12s; }
+.typer__ink .typer__rub { stroke: black; stroke-width: 52; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dot { color: var(--muted); }
 .eyebrow .dot { color: inherit; }
@@ -512,6 +520,13 @@ html:has(.prose) { scroll-behavior: auto; } /* a deep link into a long document 
 .prose kbd { font-size: 0.85em; }
 .prose input[type="checkbox"] { margin-right: 6px; }
 .prose p > img:only-child { margin: 8px 0 20px; }
+/* Help (docs/user_guide/help.md, wrapped by build.mjs): where the column has
+   room, each topic's clip floats beside its summary and steps. */
+.topics { container-type: inline-size; display: flow-root; }
+.topics h2, .topics h3 { clear: both; }
+@container (min-width: 640px) {
+  .topics h3 + img { float: right; width: 320px; margin: 6px 0 16px 32px; } /* labels need 300px */
+}
 
 /* Diagrams: a ```mermaid fence drawn at build time (build.mjs). Its colours
    are the --dg-* variables, set here from the site's tokens, so the same SVG

@@ -1,16 +1,16 @@
-// Settings → Network proxy (admins only): how this server reaches the
-// internet. One proxy carries every outbound connection the server makes
+// Settings → Server › Network proxy (admins only): how this server reaches
+// the internet. One proxy carries every outbound connection the server makes
 // (AI providers, paper lookups and downloads, translation, Zotero, Gamma
 // Cloud, other Gamma servers), routed by destination: the hosts under
 // "Don't use the proxy for", this computer and the proxy itself are reached
 // directly. System (the default) follows the server's environment or the
-// OS; None ignores both. The pane is one card, no heading to name it again,
-// Save on the pane's head while the draft differs. GET/PUT /api/admin/proxy
+// OS; None ignores both. One section of the Server pane, after Online
+// services, Save on its rule while the draft differs. GET/PUT /api/admin/proxy
 // (the password is write-only: `password_set` says one is stored, and a PUT
 // without `password` keeps it), POST /api/admin/proxy/test tries the unsaved
 // fields on a few well-known hosts and an address of the admin's, saving
 // nothing. A hosted server's network is Gamma Cloud's (`managed`), so the
-// pane is read-only there. The desktop app's own windows are not the
+// section is read-only there. The desktop app's own windows are not the
 // server's traffic and keep following the OS. docs/dev/network_proxy.md.
 import React from "react";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
@@ -18,7 +18,7 @@ import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { Empty, FormNotice, PasswordInput, Row, Section, Segmented, Toggle } from "./SettingsKit";
 import { useSettingsDraft } from "./DialogKit";
-import { PaneHead, TestResult, useDraftOf } from "./SettingsPaneKit";
+import { TestResult, useDraftOf } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";
 import { GlobeIcon, KeyIcon, LinkIcon, ListIcon, SearchIcon, ServerIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
@@ -111,7 +111,7 @@ function testSummary(results) {
   return { ok: reached === n, message: [head, ways.filter(Boolean).join(", ")].filter(Boolean).join(" · ") };
 }
 
-export function ProxySettings({ setStatus }) {
+export function NetworkProxySection({ setStatus }) {
   const proxy = useSettingsRead("/admin/proxy");
   const saved = proxy.data;
   const [draft, setDraft] = useDraftOf(saved, fromSaved, NO_DRAFT);
@@ -176,17 +176,15 @@ export function ProxySettings({ setStatus }) {
       {!saved ? <>{" "}<button type="button" className="uiBtn sm" onClick={() => proxy.reload().catch(() => {})}>{t("Try again")}</button></> : null}
     </FormNotice>
   ) : null;
-  // What the pane is (and is not) on the Proxy row's hover, as no other
-  // Administration pane's head carries a line.
+  // What the section is (and is not) on the Proxy row's hover.
   const about = [t("How this server reaches the internet; not a library proxy (EZproxy)."),
     IS_DESKTOP ? t("This app's windows and its updates follow your system's proxy settings.") : null];
   const modes = t("System follows the server's environment or this computer's network settings; None connects directly; Manual uses a proxy you set");
-  // One card, no heading: the settings, then the Test that tries them.
-  return <>
-    <PaneHead icon={GlobeIcon} title={t("Network proxy")} action={dirty ? (
-      <button className="uiBtn sm primary" disabled={busy} onClick={save}><MorphText>{busy ? t("Saving…") : t("Save")}</MorphText></button>
-    ) : null} />
-    <Section>
+  // One card: the settings, then the Test that tries them.
+  return (
+    <Section title={t("Network proxy")} action={dirty ? (
+      <button type="button" className="uiBtn sm primary" disabled={busy} onClick={save}><MorphText>{busy ? t("Saving…") : t("Save")}</MorphText></button>
+    ) : null}>
       {!saved ? errorLine || <Empty icon={GlobeIcon} loading>{t("Loading…")}</Empty> : <>
         <Row icon={GlobeIcon} label={t("Proxy")} hint={managed ? t("Gamma Cloud manages this server's network") : modeHint(draft.mode, system)}
           title={[managed ? modeHint(draft.mode, system) : modes, ...about].filter(Boolean).join("\n")}>
@@ -249,5 +247,5 @@ export function ProxySettings({ setStatus }) {
         </div>
       </>}
     </Section>
-  </>;
+  );
 }

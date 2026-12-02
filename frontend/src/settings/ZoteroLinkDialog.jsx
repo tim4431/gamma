@@ -148,7 +148,7 @@ export function ZoteroLinkDialog({ busy, error, onSubmit, onClose, candidates = 
   }
 
   const dialog = (
-    <SubDialog title={t("Link a Zotero library")} onClose={onClose} draft={into || name || null} guide="zotero.dialog">
+    <SubDialog title={t("Link a Zotero library")} onClose={onClose} draft={into || name || null} guide="zotero.dialog" help="zotero">
       <div className="settingsForm">
         {!account && accountError ? (
           <Empty icon={BookIcon}>

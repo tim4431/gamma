@@ -95,7 +95,7 @@ def test_a_run_through_the_api_and_what_it_reads_back(alice, monkeypatch):
     r = start(alice, page_id)
     assert r.status_code == 200, r.text
     job = r.json()
-    assert job["kind"] == "ocr" and job["title"] == "Recognizing the text of “A scanned paper”"
+    assert job["kind"] == "ocr" and job["title"] == "Running OCR on “A scanned paper”"
     assert job["params"] == {"page_id": page_id, "doc_id": doc, "title": "A scanned paper"}
     done = jobs.wait(job["id"])
     assert done["state"] == "done" and done["result"]["recognized"] == 1 and done["result"]["scanned"] == 1
@@ -158,9 +158,9 @@ def test_who_may_start_and_which_pdfs(alice, guest, monkeypatch):
 def test_a_server_without_the_engine_answers_503(alice, monkeypatch):
     install(monkeypatch)
     page_id, _doc = scan_page(alice)
-    monkeypatch.setattr(ocr_engine, "check", lambda: "Text recognition is turned off on this server.")
+    monkeypatch.setattr(ocr_engine, "check", lambda: "OCR is turned off on this server.")
     r = start(alice, page_id)
-    assert r.status_code == 503 and r.json()["detail"] == "Text recognition is turned off on this server."
+    assert r.status_code == 503 and r.json()["detail"] == "OCR is turned off on this server."
 
 
 def test_one_run_at_a_time_for_a_workspaces_file_whoever_starts_it(alice, lab, monkeypatch):

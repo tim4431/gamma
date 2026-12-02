@@ -104,7 +104,9 @@ person's `PersonAvatar` in the icon column.
   the comment is a turn of its thread ([local_agents.md](local_agents.md)
   "A comment sent to an agent"). A note's menu never lists them.
 - **Link to page.** Pages come from `rankRefPages`, the `[[` picker's
-  ranking, which gives the recent ones before anything is typed: the
+  ranking, which gives the pages viewed lately and the open tabs before
+  anything is typed, and under a query puts an open tab first among close
+  matches (`near`, [home_library.md](home_library.md#sub-pages)): the
   title, then as weaker hits the page's folder and label chips by name
   and, for a page inside another, the pages it is in, its folders being
   its top's ([home_library.md](home_library.md#sub-pages) "In the

@@ -15,21 +15,22 @@
 // found nothing, `metaBusy` that a fetch runs, `metaSrc` the record's
 // provenance (utils.js metaSourceInfo); `docId` the PDF whose text it
 // checks ("" in a share), read again when `textRevision` changes (a
-// recognition ended, pdf/ocrState.js) and titled by `ocrRow`; `sourceUrl`
+// recognition ended, pdf/ocrState.js), and `ocrRow` the Document menu's
+// Run OCR row, which `onRecognize()` runs from beside the text cell; `sourceUrl`
 // the page's source file ("" with none); `copiedKey`/`copyFlash` App's copy
 // tick, which the share popover shares; `aiTitleBusy`/`aiFillTitle` the
 // title row's AI; `onRefresh()` fetches the record again (arXiv → DOI → AI).
 import { useEffect, useLayoutEffect, useState } from "react";
 import { API, apiJson } from "../shared/lib/utils";
 import { authorsFromRow, citationKeyOf, friendlyApiError, metadataToDraft } from "../library/libraryUtils";
-import { ITEM_TYPES, itemTypeFields, itemTypeOf } from "../shared/lib/itemTypes.js";
+import { ITEM_TYPES, itemTypeFields } from "../shared/lib/itemTypes.js";
 import * as ocrState from "../pdf/ocrState.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { backdropPress } from "../shared/ui/press.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
 import { MenuSelect } from "../shared/ui/Menus";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, EyeIcon, PinIcon, SparklesIcon } from "../shared/ui/Icons";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, EyeIcon, PinIcon, ScanTextIcon, SparklesIcon } from "../shared/ui/Icons";
 import { fmtDate, t, T } from "../shared/i18n/i18n.js";
 import { ReferenceLine } from "./ReferenceLine";
 
@@ -47,7 +48,7 @@ function placeUnder(anchor) {
 
 export function MetadataPopover({
   anchorRef, pageId, pageMeta, pageBibtex, pageCiteKey, metaError, metaBusy, metaSrc, readOnly, cite,
-  docId, textRevision, ocrRow, sourceUrl, copiedKey, copyFlash, aiTitleBusy, aiFillTitle,
+  docId, textRevision, ocrRow, onRecognize, sourceUrl, copiedKey, copyFlash, aiTitleBusy, aiFillTitle,
   onRefresh, onSaved, onVerified, onStatus,
 }) {
   const [pos, setPos] = useState(null);
@@ -63,9 +64,14 @@ export function MetadataPopover({
     setMetaDraft(metadataToDraft(pageMeta));
     setCiteKeyDraft(pageCiteKey);
   }, [pageMeta, pageCiteKey]);
-  // Unsaved edits — gates the Save button and Enter-to-save.
-  const metaDirty = metaDraft && (JSON.stringify(metaDraft) !== JSON.stringify(metadataToDraft(pageMeta))
-    || citeKeyDraft.trim() !== pageCiteKey);
+  // Unsaved edits, which Save and Enter save. A draft whose every field but
+  // the type is blank is no record: the server keeps none, nor a pinned key
+  // without one (POST /metadata/update). So with no record yet it has
+  // nothing to save (a type or a key alone waits for a field), and over a
+  // record its save clears it, which the button says.
+  const blank = !Object.entries(metaDraft).some(([key, value]) => key !== "kind" && String(value).trim());
+  const metaDirty = (JSON.stringify(metaDraft) !== JSON.stringify(metadataToDraft(pageMeta))
+    || citeKeyDraft.trim() !== pageCiteKey) && !(blank && !pageMeta);
 
   // PDF-text health: a scanned/image-only PDF is why metadata lookups fail
   // and AI chat answers blind — surface it. One fetch serves the check as
@@ -109,7 +115,7 @@ export function MetadataPopover({
   const [metaSaving, setMetaSaving] = useState(false);
   async function saveMetaEdits() {
     const blockId = pageId;
-    if (!blockId || !metaDraft || metaSaving) return;
+    if (!blockId || !metaDirty || metaSaving) return;
     setMetaSaving(true);
     try {
       const data = await apiJson(`${API}/metadata/update`, {
@@ -118,9 +124,12 @@ export function MetadataPopover({
         body: JSON.stringify({ block_id: blockId, meta: { ...metaDraft, authors: authorsFromRow(metaDraft.authors) },
           cite_key: citeKeyDraft.trim() }),
       });
+      const had = !!pageMeta;
       if (!(await onSaved(blockId, data))) return;
       const site = data.lookup?.registry === "arxiv" ? "arXiv" : "doi.org";
-      onStatus(!data.lookup ? t("Metadata saved.")
+      // what the server kept, which may be no record (the fields it reads empty)
+      onStatus(!data.meta ? (had ? t("Metadata cleared.") : t("Nothing was saved: every field is empty."))
+        : !data.lookup ? t("Metadata saved.")
         : data.lookup.found ? t("Metadata filled in from {site} ({id}).", { site, id: data.lookup.id })
           : t("{site} has no record of {id}; saved as typed.", { site, id: data.lookup.id }));
     } catch (err) {
@@ -148,6 +157,7 @@ export function MetadataPopover({
     }
   }
 
+  const textCell = ocrState.textStatus(pdfTextInfo, ocrRow);
   if (!pos) return null;
   return (
     <Popover
@@ -180,17 +190,17 @@ export function MetadataPopover({
           <span className="metaKey">{t("Type")}</span>
           <span className="metaVal metaValEdit">
             <MenuSelect
-              value={metaDraft?.kind || itemTypeOf(pageMeta)}
+              value={metaDraft.kind}
               options={ITEM_TYPES}
               label={t("Item type")}
-              onChange={(kind) => setMetaDraft((d) => ({ ...(d || metadataToDraft(pageMeta)), kind }))}
+              onChange={(kind) => setMetaDraft((d) => ({ ...d, kind }))}
             />
           </span>
         </div>
         {[
           [T("Title"), "title"],
           [T("Authors"), "authors"],
-          ...itemTypeFields(metaDraft?.kind || itemTypeOf(pageMeta), metaDraft),
+          ...itemTypeFields(metaDraft.kind, metaDraft),
           ["DOI", "doi"],
           ["arXiv", "arxiv_id"],
         ].map(([label, key]) => (
@@ -199,8 +209,8 @@ export function MetadataPopover({
             <span className="metaVal metaValEdit">
               <input
                 className="metaInput"
-                value={metaDraft?.[key] ?? ""}
-                onChange={(e) => setMetaDraft((d) => ({ ...(d || metadataToDraft(null)), [key]: e.target.value }))}
+                value={metaDraft[key] ?? ""}
+                onChange={(e) => setMetaDraft((d) => ({ ...d, [key]: e.target.value }))}
                 onKeyDown={(e) => {
                   if (composing(e)) return;
                   if (e.key !== "Enter") return;
@@ -212,7 +222,7 @@ export function MetadataPopover({
                 title={key === "authors" ? t("One name per author, separated by semicolons") : undefined}
               />
               {/* Identifier rows: open the registry page, or copy its URL. */}
-              {(key === "doi" || key === "arxiv_id") && metaDraft?.[key]?.trim() ? (() => {
+              {(key === "doi" || key === "arxiv_id") && metaDraft[key]?.trim() ? (() => {
                 const id = metaDraft[key].trim();
                 const url = key === "doi" ? `https://doi.org/${id}` : `https://arxiv.org/abs/${id}`;
                 const site = key === "doi" ? "doi.org" : "arXiv";
@@ -305,33 +315,30 @@ export function MetadataPopover({
         <div className="metaRow">
           <span className="metaKey">{t("Status")}</span>
           <span className="metaVal metaStatus">
-            <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error ? "muted" : pdfTextInfo.ok ? "ok" : "bad"}`}
-              title={ocrState.textStatusTitle(pdfTextInfo, ocrRow)
-                || (!pdfTextInfo || pdfTextInfo.checking ? t("Checking whether the PDF has a text layer")
-                : pdfTextInfo.error ? t("Text check failed — {error}", { error: pdfTextInfo.error })
-                : !pdfTextInfo.found ? t("The PDF file is not on the server")
-                : pdfTextInfo.ok ? t("The PDF has a text layer — the AI and search can read it")
-                : t("No text layer — scanned or image-only? The AI can't read it"))}>
-              <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "checking" : pdfTextInfo.error ? t("text ?") : !pdfTextInfo.found ? t("no file") : pdfTextInfo.ok ? "text" : t("no text")}
-            </span>
+            <span className={`metaCell ${textCell.tone}`} title={textCell.title}><i className="setDot" />{textCell.label}</span>
             <span className={`metaCell ${!pdfTextInfo || pdfTextInfo.checking || pdfTextInfo.error || pdfTextInfo.indexed === undefined ? "muted" : pdfTextInfo.indexed ? "ok" : "muted"}`}
               title={t("Whether library-wide search can find text in this paper. Papers index automatically in the background; Settings → Maintenance → ⋯ → Rebuild the whole index forces a full re-index.")}>
               <i className="setDot" />{!pdfTextInfo || pdfTextInfo.checking ? "…" : pdfTextInfo.error || pdfTextInfo.indexed === undefined ? t("index ?")
-                : pdfTextInfo.indexed ? "indexed" : pdfTextInfo.index_stale ? t("stale index") : t("not indexed")}
+                : pdfTextInfo.indexed ? t("indexed") : pdfTextInfo.index_stale ? t("stale index") : t("not indexed")}
             </span>
-            {pdfTextInfo?.ok ? (
-              <button className="searchToggle metaRowBtn" style={{ marginLeft: "auto" }}
-                title={t("Preview the extracted text (what the AI reads)")}
-                onClick={openPdfTextPreview}><EyeIcon size={14} /></button>
-            ) : null}
-            {pdfTextInfo && !pdfTextInfo.checking && !pdfTextInfo.ok ? (
-              <button
-                className="searchToggle metaRowBtn"
-                style={{ marginLeft: "auto" }}
-                title={t("Re-check text extraction (e.g. after replacing the source file) — retries the metadata lookup if text appears")}
-                onClick={() => checkPdfText(true)}
-              >↻</button>
-            ) : null}
+            <span className="metaStatusEnd">
+              {/* the Document menu's Run OCR row, where it has one, here too:
+                  the text cell is where a scan shows that it has none */}
+              {ocrRow && !ocrRow.busy && onRecognize ? (
+                <button className="uiBtn sm metaRecognizeBtn" title={ocrRow.title} data-ocr="recognize" onClick={onRecognize}>
+                  <ScanTextIcon size={14} />{t("Run OCR")}
+                </button>
+              ) : null}
+              {pdfTextInfo?.ok ? (
+                <button className="searchToggle metaRowBtn" title={t("Preview the extracted text (what the AI reads)")}
+                  onClick={openPdfTextPreview}><EyeIcon size={14} /></button>
+              ) : null}
+              {pdfTextInfo && !pdfTextInfo.checking && !pdfTextInfo.ok ? (
+                <button className="searchToggle metaRowBtn"
+                  title={t("Re-check text extraction (e.g. after replacing the source file) — retries the metadata lookup if text appears")}
+                  onClick={() => checkPdfText(true)}>↻</button>
+              ) : null}
+            </span>
           </span>
         </div>
         {sourceUrl ? (
@@ -376,8 +383,9 @@ export function MetadataPopover({
       ) : null}
       {metaDirty ? (
         <div className="reportModalBtns">
-          <button className="uiBtn primary" disabled={metaSaving} onClick={saveMetaEdits}>
-            <MorphText>{metaSaving ? t("Saving…") : t("Save metadata")}</MorphText>
+          <button className={`uiBtn ${blank ? "danger" : "primary"}`} disabled={metaSaving} onClick={saveMetaEdits}
+            title={blank ? t("Every field is empty: the paper's record and its pinned citation key go") : undefined}>
+            <MorphText>{metaSaving ? t("Saving…") : blank ? t("Clear metadata") : t("Save metadata")}</MorphText>
           </button>
         </div>
       ) : null}

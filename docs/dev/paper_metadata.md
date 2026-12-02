@@ -426,7 +426,14 @@ re-reads the PDF and does not keep a typed DOI. The popover sends the
 Type row's choice as `meta.kind`; one not
 sent, or not an item type, keeps the stored type, so a conference paper
 stays an `@inproceedings` after its title is corrected. The type alone is not
-a record: blanking every field clears the metadata. In the popover, the DOI and arXiv rows carry an open-on-registry
+a record: blanking every field clears the metadata, its pinned key with it.
+The popover follows the same rule, so what it says is what the server
+kept: with no record yet, a draft whose fields are all blank (a Type or a
+Cite key alone) offers no Save until a field is filled; over a record, the
+button reads **Clear metadata** (danger), and the status line says
+"Metadata cleared." from the answer's `meta: null`. The URL row reads an
+address typed without its scheme (`example.org/book`) as the https one
+(`_typed_url`), as an address bar does, before `clean_url` judges it. In the popover, the DOI and arXiv rows carry an open-on-registry
 link and a copy button for that URL beside the field. A page with a PDF
 also gets a read-only Source file row (the attachment's path, with a copy
 button); replacing the PDF goes through the paperclip (detach, attach).
@@ -516,7 +523,14 @@ the page's title as it stands after the write (`title_updated` says whether
 background lookup after a clip and the one the app starts when the page is
 opened — and the loser still has to show the winner's rename, so the client
 (`mergeMetaResult` in App.jsx) takes the server's title over its own copy and
-drops the marker once the title has moved off it. The AI fallback model is the account's
+drops the marker once the title has moved off it. A lookup that is not
+forced fills in a missing record, and checks again inside its write:
+a record saved while it ran (a hand edit in the popover during the
+lookup the app starts on open, another lookup) stands, and the lookup
+answers with it (`cached`, `_stored_answer`), found or not, with no
+`meta_error` beside it (`unless_held` in `fetch_page_metadata`; a change
+function given to `_save_props` returns None to write nothing). The ↻
+refresh is forced and replaces it. The AI fallback model is the account's
 metadata task, picked in Settings → AI → Models (Metadata & citations);
 the fetch, the batch job and `/metadata/cite` take no model of their own.
 A lookup whose AI part ran says which model ran (`routed`); when the chat

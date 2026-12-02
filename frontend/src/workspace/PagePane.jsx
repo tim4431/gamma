@@ -50,6 +50,7 @@ import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
 import { API, apiJson, assetUrl } from "../shared/lib/utils";
 import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, MoreIcon, NotebookIcon, PaperclipIcon, TrashIcon } from "../shared/ui/Icons";
+import { InWindowHeader } from "../shared/ui/Widgets";
 import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
 import { t } from "../shared/i18n/i18n.js";
 
@@ -435,7 +436,9 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
             </div>
           ) : null}
         </div>
+        {/* in the Notes window, its title bar, as the live page's (InWindowHeader) */}
         <div className="pageHeadSide">
+          <InWindowHeader>
           <div className="pageActionCol">
             {/* the account's mode, as the live page's header has it where it may be changed */}
             {shared?.review ? <ReviewModeStandIn pageId={pageId} onPress={() => press()} /> : null}
@@ -449,6 +452,7 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
             ))}
             {header.more.length ? <button type="button" className="pageActionBtn" tabIndex={-1} onClick={() => press()}><MoreIcon size={16} /></button> : null}
           </div>
+          </InWindowHeader>
         </div>
       </div>
       <div className="blockList" ref={listRef} style={shared?.textScaleStyle}>

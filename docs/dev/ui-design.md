@@ -200,7 +200,7 @@ layer from these scales instead of a number of its own:
 | Spacing | `--space-1`…`-8` = 2 · 4 · 6 · 8 · 12 · 16 · 24 · 32 | the 4 px grid ([below](#grid-and-alignment)): 4 to 32 place blocks, 2 and 6 are half steps within one line of content or one control. Every padding, margin, gap and inset is a step, a `--layout-*` line or a `calc()` of them; the `space` ratchet ([Ratchets](#ratchets)) counts any other length over 2 px and holds the Settings stylesheets at none |
 | Controls | `--ctl-btn` 35 · `-btn-sm` 31 · `-icon-btn` 29 · `-icon-btn-xs` 24 · `-close-sm` 22 · `-close` 26 · `-close-lg` 31 · `-tab` 33 | a `uiBtn` and a `uiBtn sm` (an `iconSq` is that square, a topbar icon button a button tall); the frameless icon button (`ctlBtn`, the viewer's control boxes, search toggles); a compact button inside a line of text (find arrows, metadata rows, the chat's change list); the round × in its three sizes; a tab. One set for a mouse and a finger alike: no pointer media query changes them ([below](#one-behaviour-for-mouse-and-finger)). What sits around a control derives from them with `calc()` (a control box's width, a field's room for its eye button, the gap kept clear of the viewer's control boxes), so a size changes in one place |
 | Motion | durations `--dur-fast` 100 ms · `-base` 160 ms · `-slow` 240 ms · `-long` 400 ms; easings `--ease-out` · `--ease-swap` · `--ease-pop`; travel `--move-sm` 4 · `-md` 8 · `-lg` 16; `--scale-in` 0.97 · `--scale-out` 0.99; `--blur-swap` 2 px | fast: hover, press, a tooltip going; base: a surface leaving, a swap in place, a tooltip coming; slow: a surface arriving, bars and larger moves; long: a toast or panel arriving, a reveal. `--ease-out` for whatever moves, scales or resizes, `--ease-swap` for a cross-fade in place, `--ease-pop` for a badge or a switch's thumb; a colour or opacity fade leaves its easing out. Loops and attention effects of half a second or more (spinners, pulses, the landed flash) keep their own period and easing. How each kind of thing moves is [Motion](#motion) |
-| Layers | `--z-dock` 20 · `--z-float` 30 · `--z-phone-overlay` 80 · `--z-editbar` 90 · `--z-dropdown` 100 · `--z-overlay` 1000 · `--z-popover` 1100 · `--z-modal` 1200 · `--z-modal-pill` 1250 (the status pill over an open dialog) · `--z-subdialog` 1290 · `--z-confirm` 1300 · `--z-lightbox` 1500 · `--z-ctxmenu` 1600 · `--z-refpopup` 2000 · `--z-drop` 9999 · `--z-tip` 30000 | every z-index above 9 is a layer token (one step above a layer is `calc(var(--z-dock) + 1)`); 1–9 only orders siblings inside one component |
+| Layers | `--z-dock` 20 · `--z-float` 30 · `--z-phone-overlay` 80 · `--z-editbar` 90 · `--z-dropdown` 100 · `--z-overlay` 1000 · `--z-popover` 1100 · `--z-modal` 1200 · `--z-modal-pill` 1250 (the status pill over an open dialog) · `--z-subdialog` 1290 · `--z-help` 1295 (the Help panel over an editor dialog over Settings) · `--z-confirm` 1300 · `--z-lightbox` 1500 · `--z-ctxmenu` 1600 · `--z-refpopup` 2000 · `--z-drop` 9999 · `--z-tip` 30000 | every z-index above 9 is a layer token (one step above a layer is `calc(var(--z-dock) + 1)`); 1–9 only orders siblings inside one component |
 
 **Reduced motion.** One rule in app.css's primitives layer honours the OS
 setting. Under `prefers-reduced-motion: reduce` every transition and
@@ -874,14 +874,12 @@ divider between the rest, so a menu a viewer sees half of has no doubled
 rule. A menu or flyout none of whose rows has a glyph keeps no empty icon
 column (one rule in app.css): its labels start at the rows' own padding.
 A flyout drawn inline in the phone's sheet keeps the column the sheet's
-rows have, so its rows stay indented under their row's label (the account
-menu's Tours). A `MenuSelect` longer than it can show opens
+rows have, so its rows stay indented under their row's label. A `MenuSelect` longer than it can show opens
 scrolled to its checked row, in its middle (a style far down its class). Popover menus use the same rows: the topbar's account, View and Add
 menus and the page header's Document popover. The account, View and
 Document menus render their panel as a `MenuScope` (the flyout state and
-the menu role a `ContextMenu` carries), so the account menu's **Tours** is
-a `SubMenuItem` like any other (`data-guide="account.tour"` on its trigger,
-`data-tour` on its rows); the Add popover, whose rows sit under its URL
+the menu role a `ContextMenu` carries), so a flyout among their rows is a
+`SubMenuItem` like any other; the Add popover, whose rows sit under its URL
 field, keeps a plain panel. A
 click on a flyout's trigger opens it and never toggles it shut. A row that opens a nested list is a
 `SubMenuItem` — it renders its panel *inside* the parent menu's DOM (a
@@ -1035,7 +1033,8 @@ edge for a hover card under or over its anchor. A link's card
 (`LinkHover`, shared/ui/LinkCard.jsx: a citation pill's, a page link's, a
 web link's) is such a card: leaving the link for it holds the close while
 the pointer heads into the card, so the card's buttons can be clicked.
-A move that lands inside the panel keeps it, and `active: false` stops the
+So is a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
+button, [help.md](help.md#the-hover-card-helpcardjsx)). A move that lands inside the panel keeps it, and `active: false` stops the
 hook from tracking the pointer while nothing is open.
 
 ### Menus and popups open in place
@@ -1656,10 +1655,22 @@ popup's other tools) carry one.
 
 `DockWindow` (`shared/ui/Widgets.jsx`) is the header the Notes, Chat,
 Comments and Files windows share: the grip ("⠿ Chat"), the close button,
-then the window's own controls (`headerContent`: the chat's Read only or
+then what the window's body puts in its header, then the window's own
+controls (`headerContent`: the chat's Read only or
 Not saved tag, the Comments' Open and Resolved) and its actions (`actions`: the chat's
 icon strip, the Comments' Notify me, the Files window's
-Collapse all). App keeps
+Collapse all). The body's part is `InWindowHeader`: its children are drawn
+in the open window's header (a portal into `.dockHeaderSlot`, which is
+`display: contents`), nowhere while the window is folded, and in place
+outside a dock window. The notes put the page's buttons there (the editing
+mode, the state chips, the page header's buttons and its ⋯, `.pageActionCol`),
+the live page's and a pane's stand-ins alike, so in the Notes window they
+sit in its title bar as the chat's controls sit in the Chat window's, and
+beside the title where the notes are the center or a page in a group;
+there the review switch keeps its name down to a 26rem header, and a
+window too narrow for them and its title on one row takes them onto a
+second row of the header, at its right (they have their own ⋯, so they
+never fold into the header's). App keeps
 the four in one layout of three slots (left, right, bottom), each window's
 showing its own flag and its grip's guide anchor one table (`GRIP_GUIDE`);
 a window shown with no slot holding it takes its first one (Comments last
@@ -1750,8 +1761,7 @@ on the right, Files first on the left, which is empty by default).
 - **What a drag does.** A mouse draws an area note with Ctrl held. A
   finger has no Ctrl, so on any touch screen (`touchScreen()`, in either
   layout) the zoom column carries a sticky text / rectangle toggle
-  (`viewer.selectMode`; the viewer tour's step for it requires the guide
-  fact `touch`, [onboarding.md](onboarding.md)).
+  (`viewer.selectMode`).
 - **Selecting across the marks.** A highlight and a link box lie over the
   text and take the pointer, and a selection's hit test stops at them
   (`pdf/textDrag.js`; `data-text-drag` on the viewer lets only the text
@@ -2001,7 +2011,8 @@ what the motion does, not by the nearest number:
 
 - **Coming is slower than going.** A surface arrives on `--dur-slow` and
   leaves on `--dur-base`. A toast or a panel arrives on `--dur-long`. Hover,
-  press and a tooltip's going take `--dur-fast`.
+  press and a tooltip's going take `--dur-fast`. A jump's landed mark
+  fades over `--dur-landed`.
 - **What moves eases out.** A move, a scale or a resize takes `--ease-out`,
   both ways: a quick start that settles softly. A cross-fade between two
   things in one place takes `--ease-swap`. A badge or a switch's thumb may
@@ -2837,7 +2848,7 @@ whole paste back as they were" drives it.
 | `search/SearchPanel.jsx`, `search/snippets.js`, `search/queryParse.js`, `search/searchFilters.js`, `library/librarySearch.js` | workspace search (Ctrl+F); `MarkedText`, the query's matches as `mark.searchMark` (quick open's rows and the `[[` picker's too), over the pure result text of `snippets.js`; the typed qualifiers' grammar (`queryParse.js`) and table (`searchFilters.js`), whose dropdown is the shared `.categorySuggestions` list (role listbox, quick open's option props) placed by CSS under the input, and whose "searched as text" line is `.searchHint.warn`; the title scorer it shares with chat, and the library matcher (title + folder/label chips) shared by the home filter box and quick open |
 | `library/QuickOpen.jsx` | quick open (Ctrl+P): a `.reportOverlay` palette over the library ([home_library.md](home_library.md)) — no query: recents, open tabs, the rest; a query: pages, files (a member's: the server's rows, each a `FileOption` with the matched spans as `mark.searchMark`), folders and labels in sections (the listbox named "Pages, files, folders and labels"), then the search-everywhere and create-page actions, with Palette's `note` line while files are asked for, on a failure, or when nothing matched; rows are the chat mention picker's `chatMentionOption`; a query starting with `>` (Ctrl+Shift+P) is the command palette over App's `paletteCommands()` ([hotkeys.md](hotkeys.md)) |
 | `library/PageOption.jsx` | a library page as a picker option, for quick open and the chat mention picker: kind glyph, marked title, authors and year, folder/label chips, then a check, "Current" or the time; also the Recent / Open tabs / Everything else headings (`recencySections`). A work folder's file is one row wherever a picker lists it (a recent, a tab, a title hit, a file the server found): `FileOption`, its file's name in bold over its place in `small.quickOpenPath` ("W / a / b", `explorer/workPaths.js` `filePlace`, the one spelling of a file's place, which the search panel's lead and the crumbs share), its library folders and labels (`filingChips` leaves a file's directory out), then the same end |
-| `chat/ChatComposerInput.jsx`, `chat/ComposerPicker.jsx`, `chat/paperMentions.js` | the chat composer's field and its pickers' shared shell: the "@" mention picker (quick open's page list over the composer) and the "/" skill picker ([skills.md](skills.md#running-a-skill-from-)), mention text edits and `MAX_CHAT_REFERENCES` (six attached pages plus the current page) |
+| `chat/ChatComposerInput.jsx`, `chat/ComposerPicker.jsx`, `chat/paperMentions.js` | the chat composer's field and its pickers' shared shell: the "@" mention picker (quick open's page list over the composer) and the "/" skill picker ([skills.md](skills.md#running-a-skill-from-)), mention text edits and `MAX_CHAT_REFERENCES` (six attached pages plus the current page), a sent message's mentions (`pageMentions`, drawn in its words as `.chatMsgPage`) and the pills of what it carried, each page once (`sentChips`, `.chatPdfChip`) |
 | `chat/ApprovalShell.jsx` | the one shell of every card a call waits on while the user decides: Gamma AI's (`ApprovalCard`) and a computer agent's (`AskCard`, in `ApprovalCard.jsx`). The caption and head, the card's preview as children, the answers that allow as props (`[{decision, label, primary, danger, title, disabled}]`), then a spacer and the ghost **Don't allow**, which opens the line for what to do instead (focused unless `touchTyping()`; Enter declines, Escape or **Back** closes it). Once answered it says "Allowed. … goes on…" / "Not allowed. … goes on without it…", by the agent that asked (Gamma AI by name, never "the assistant"), and a refusal as an inline `role="alert"` line (`useApprovalAnswer` + `ApprovalAnswers`). Its `WordDiff` is the one word diff: a card's preview, a revert that stopped and a refused Reject by a suggestion's buttons draw it. A new card a call waits on is this shell, never a copy of its rows |
 | `chat/ApprovalCard.jsx`, `chat/approvals.js` | the card a tool call waits on while the user decides ([ai.md](ai.md#asking-before-a-call-approvals)), on `ApprovalShell`: the fetch handoff card's look (accent border and tint), a caption naming the permission, the change as a word diff (`del` on `--danger-bg`, `ins` on an `--ok` tint), then the answers (`toolAnswers`): **Allow once** primary, **Allow in this chat** and **Always allow**, and **Don't allow** ghost. The buttons never take the focus themselves. A card for a call naming several pages has a counted headline ("Rename 37 pages"), one diff line per page in the same scrolling box, and `.chatApprovalNote` lines for a folder or labels made first, the pages left out and the pages already so. A deletion's card (a `delete_*` tool) has the same answers, its **Allow once** as `uiBtn sm primary danger`. The desktop bar's card of an agent's ask on this computer (`desktop/ui/bar.html`, its words from `desktop/lib/agentAsks.js`) repeats the shell in the shell's own stylesheet: a shield before the caption, **Allow once** primary, **Don't allow** ghost at the right end, the "Scroll to the end first" line while Allow waits, the same outcome lines. A permission's state (Allow / Ask / Off) is a `MenuSelect` whose icon is tinted by state (`.agentPermState` in settings.css) |
 | `chat/AgentChanges.jsx`, `chat/aiRevert.js` | what an agent reply changed, under its steps pill ([ai_tools.md](ai_tools.md#reverting-a-note-change)): `.chatChanges` rows behind an accent rule, a note row, a deleted folder's or label's row, or pages renamed, moved, labelled, deleted or restored (one or many), ending in a frameless `ctlBtn` undo icon, before it a frameless `ctlBtn` check (Accept this suggestion) while a journaled change is a suggestion, tagged "Suggestion"; in the reply's first group's head **Accept all** (`uiBtn sm ghost`, the check), shown while some of its journaled changes are suggestions, then "Undo…" (`uiBtn sm ghost`, the undo icon); an undone row muted with its "Undone" tag and a redo icon in the undo's place; a call that changed several pages is one row whose muted "Show the pages" `<summary>` (a native `<details>`, `.chatChangeItems`) unfolds each page's one-page row in a box that scrolls past 16em; a row that stops shows its reason, the approval card's `WordDiff`, and **Undo anyway** (`uiBtn sm`; **Redo anyway**, or a move's or a deletion's own force) beside **Keep it** (ghost) — a stop that can't be forced (`gone`, the pages' `kept`) shows **Dismiss** alone; an undo or redo that left some pages as they are adds a `role="status"` note with **Dismiss** only. `ChangesCard` is the card alone (head, its tail, the rows), which the computer side lists a turn's changed files in: a `PathLink` a row, the first three then "and N more" as a `.chatChangeItems` `<details>` |
@@ -2894,5 +2905,5 @@ whole paste back as they were" drives it.
 | `shared/ui/DiagramFigure.jsx`, `shared/ui/ResizeGrip.jsx` | the diagram figure (a Mermaid diagram inline, or a sanitized SVG drawing shown as an image) with its toolbar of `ctlBtn`s, ended by a note's object "⋯" (`tools`) ([diagrams.md](diagrams.md)); the two-sided drag grips (`ResizeGrips`) + `useDragResize` hook that size centred note images and diagrams alike, a double-click or double tap on a grip restoring the natural size |
 | `shared/ui/press.js`, `shared/lib/pointer.js`, `shared/lib/pickFiles.js` | one behaviour for mouse and finger (above): `menuPress` / `doublePress` / `pressAt` / `triggerPress` / `tipPress`, the three device questions, and the system file picker opened from code |
 | `app/CommandMenuItem.jsx` | a catalog command as a menu row (the View menu's Undo, Redo, Go to page, Command palette; [Menus and submenus](#menus-and-submenus)) |
-| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx` and `LinkHover` |
+| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover` and the (?)'s `HelpCard` |
 | `shared/ui/LinkCard.jsx`, `shared/lib/webLinks.js`, `editor/linkEdit.js`, `editor/editorLinks.jsx`, `editor/linkCardHost.js` | the link card ([mentions.md](mentions.md#the-link-card)): `describeLink` (what a card shows for any link), `LinkCardSurface` (the card and its Text / Link form, placed by `placement.js`), `LinkHover` (a rendered link's: hover or focus previews, `menuPress` pins), `LinkCardContext` / `useLinkCardValue` (App's pages, labels and navigation, read through getters); `webLinks.js` a web address's chip label, icon and short line, and its page's title from `/api/link-preview`, asked once per address; `linkEdit.js` the pure part (the links of a note's text, the Markdown a change writes, a paste over words); `editorLinks.jsx` a note editor's links (the chip widget, a paste over words, the card under the caret's link and its form: `useEditorLinkCard`); `linkCardHost.js` how Ctrl+K reaches a note editor's card |

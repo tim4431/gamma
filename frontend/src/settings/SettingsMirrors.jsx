@@ -573,7 +573,7 @@ export function ZoteroSection({ sync, listLabel, setStatus, confirm }) {
   const unconnected = !!account && !account.connected;
   const linked = sync.zoteroLinks.map((l) => `${zoteroLibraryLabel(l)} → ${sync.nameOf(l)}`).join(" · ");
   return (
-    <Section title={t("Zotero")} action={(
+    <Section title={t("Zotero")} help="zotero" action={(
       <button className="uiBtn sm" disabled={sync.busy || sync.loading} data-guide="settings.zoteroLink" onClick={() => sync.create("zotero")}
         title={unconnected ? t("Connects your Zotero account first, then links one of its libraries") : t("Keep a workspace in step with a Zotero library, both ways")}>
         <BookIcon size={14} /> {unconnected ? t("Connect and link…") : t("Link a Zotero library…")}

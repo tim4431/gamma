@@ -1265,12 +1265,13 @@ dispatched from `main` (the `release` skill):
   once a release carries one ([sites/README.md](../../sites/README.md)).
 - **Google Play.** The bundle is the `store-android` artifact, kept 30
   days. The `play` job ([github_actions.md "The store jobs"](github_actions.md#the-store-jobs))
-  sends it to Google Play's internal track, for a release from `main`
-  that is not a pre-release and was signed, once the service account's
-  secret exists; a refusal is a warning, never a failed release. While
-  `PLAY_RELEASE_STATUS` is `draft`, what it sends waits on the track as a
+  sends it to Google Play's internal track and the closed test's track
+  (`alpha`, both in `PLAY_TRACK`), for a release from `main` that is not
+  a pre-release and was signed, once the service account's secret exists;
+  a refusal is a warning, never a failed release. While
+  `PLAY_RELEASE_STATUS` is `draft`, what it sends waits on the tracks as a
   draft release until someone rolls it out by hand in the Play Console.
-  Promotion to the closed and production tracks is done by hand there too
+  Promotion to production is done by hand there too
   ([below](#publishing-on-google-play)).
 - **Pull requests** touching the app run `android.yml`: the JVM tests, an
   unsigned 64-bit ARM release build checked for 16 KB alignment, and the
@@ -1306,9 +1307,10 @@ wins over the labels here.
   Someone opted into the internal test does not count for the closed one
   until they leave the internal test
   ([testing tracks](https://support.google.com/googleplay/android-developer/answer/9845334)).
-  So CI feeds the internal track, a release is promoted to the closed
-  track by hand for testers kept off the internal list, and the
-  application for production comes after the 14 days. The first
+  So the closed test's testers are kept off the internal list, CI sends
+  each release to both tracks in one edit (the closed track's copy
+  reaching its testers after Google's review), and the application for
+  production comes after the 14 days. The first
   production release cannot be staged: it goes to every country chosen
   at once ([staged rollouts](https://support.google.com/googleplay/android-developer/answer/6346149)).
 - **Play App Signing: the release key.** A new app is enrolled by
@@ -1612,7 +1614,7 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
     selection set from script, so the page's popup is all that finishes
     one. The cost of unbuffered dispatch on such a stroke, which no claim
     follows.
-26. **Text recognition in the window** on This device: a scan of a few
+26. **OCR in the window** on This device: a scan of a few
     pages recognized from the Document menu, the screen staying on past
     the screen timeout while it runs (`keepAwake`) and sleeping again once
     it ends, the app sent to the background and brought back mid-run, and

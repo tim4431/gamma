@@ -49,12 +49,51 @@ export function resolveRoles(models, picks, engines = []) {
 const picksOf = (roles) => Object.fromEntries(ROLES.map((role) => [role, roles?.[role]?.pick || ""]));
 const engineIds = (info) => (info?.translate_engines || []).map((e) => e.id);
 
+// The most chat models an account keeps (gamma/ai_roles.py MAX_FAVORITES).
+export const MAX_CHAT_MODELS = 50;
+
+// The chat models a write starts from, as gamma/ai_roles.py set_roles
+// takes them: the list as chatModelList shows it, the chat model in use at
+// its head when the list lacks it (while there is room).
+export function shownChatModels(info) {
+  const favorites = info?.favorites || [];
+  const chat = modelFor(info, "chat");
+  return chat && !favorites.includes(chat) && favorites.length < MAX_CHAT_MODELS ? [chat, ...favorites] : favorites;
+}
+
 // The list (/api/ai/models' answer) with task `role` picking `id` ("" for
 // the chat model), resolved as the server will: what a pick shows until the
-// server answers. A chat pick is the user's own, no longer the migrated one.
+// server answers. A chat pick is the user's own, no longer the migrated
+// one, and joins the chat models, last, while there is room.
 export function withPick(info, role, id) {
-  return { ...info, roles: resolveRoles(info.models, { ...picksOf(info.roles), [role]: id }, engineIds(info)),
-    ...(role === "chat" ? { chat_migrated: false } : {}) };
+  const roles = resolveRoles(info.models, { ...picksOf(info.roles), [role]: id }, engineIds(info));
+  const shown = shownChatModels(info);
+  if (role !== "chat") return { ...info, roles, favorites: shown };
+  const joins = id && !shown.includes(id) && shown.length < MAX_CHAT_MODELS;
+  return { ...info, roles, chat_migrated: false, favorites: joins ? [...shown, id] : shown };
+}
+
+// The list with chat model `id` added, or taken off when it is listed:
+// {on (listed before), favorites}, as the server will answer.
+export function toggledChatModel(info, id) {
+  const shown = shownChatModels(info);
+  const on = shown.includes(id);
+  return { on, favorites: on ? shown.filter((x) => x !== id) : [...shown, id] };
+}
+
+// The chat models (the account's `favorites`): the models the chat's model
+// chip offers and Settings → AI → Models lists under Chat, in the order
+// they were added, [{id, model, label, current}]. `model` is the registry's
+// row, null for one no longer offered (kept, so it can be taken off:
+// `label` its name as `missing` gives it); `current` marks the chat model
+// (the model new chats start with), listed first when the list lacks it
+// (a pick from before the list, the first model offered).
+export function chatModelList(info) {
+  const models = info?.models || [];
+  const byId = new Map(models.map((m) => [m.id, m]));
+  const chat = modelFor(info, "chat");
+  const ids = [...new Set([...(chat && !(info?.favorites || []).includes(chat) ? [chat] : []), ...(info?.favorites || [])])];
+  return ids.map((id) => ({ id, model: byId.get(id) || null, label: modelName(info, id), current: id === chat }));
 }
 
 // What task `role` uses without a pick of its own: the model its menu's

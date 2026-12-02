@@ -14,7 +14,7 @@ On a scanned page under an invisible OCR layer, whose words MuPDF often
 reads as a line each, the page text and the glyph walk put the lines of
 one visual row back together (gamma/pdf_scan.py).
 A stored PDF whose scanned pages had their text recognized
-(gamma/pdf_ocr.py, the Document menu's Recognize text) is read with the
+(gamma/pdf_ocr.py, the Document menu's Run OCR) is read with the
 recognized words on those pages, by every reader here that takes a path:
 the page text, the glyphs under a highlight, the brief's scan test and the
 title guess (``_ocr_view``; each reader's ``ocr=False`` reads the file's own

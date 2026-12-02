@@ -2,11 +2,11 @@
 // with its pane below) comes after them in the chunk's CSS.
 import "./settingsDialog.css";
 import React from "react";
-import { stepList } from "../shared/ui/listKeys.js";
+import { stepList, tabbables } from "../shared/ui/listKeys.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { backdropPress } from "../shared/ui/press.js";
 import { API, apiJson, getCurrentWorkspace } from "../shared/lib/utils";
-import { T, localeTag, t, tn } from "../shared/i18n/i18n.js";
+import { localeTag, t, tn } from "../shared/i18n/i18n.js";
 import { Empty, Section, SectionLookContext, SettingsSyncContext } from "./SettingsKit";
 import { SettingsDraftContext } from "./DialogKit";
 import { PaneHead, NavAccountCard } from "./SettingsPaneKit";
@@ -33,20 +33,20 @@ import { WorkspacesSettings } from "./SettingsWorkspace";
 import { WorkspaceBackups } from "./SettingsBackups";
 import { MaintenancePane } from "./SettingsMaintenance";
 import { ServerSettings } from "./SettingsServer";
-import { ProxySettings } from "./SettingsProxy";
 import { HelpPane } from "./SettingsHelp";
 import { dotTone } from "../app/notices";
-import { resolveSettingsPane, settingsIntent, settingsSection } from "./settingsNavigation";
+import { PANE_LABELS, resolveSettingsPane, settingsIntent, settingsSection } from "./settingsNavigation";
 import { hostCaps, searchSettings } from "./settingsSearch.js";
 import { SettingsReadsContext, createSettingsReads, useSettingsRead } from "./settingsReads.js";
 import { TranslationSettings } from "./SettingsTranslation";
 import { CitationSettings } from "./SettingsCitations";
 import {
-  ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, GlobeIcon, HardDriveIcon,
+  ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, HardDriveIcon,
   HelpCircleIcon, KeyboardIcon, LanguagesIcon, LinkIcon, MessageSquareIcon, PanelTopIcon, PenIcon, QuoteMarkIcon, SearchIcon,
   ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
 } from "../shared/ui/Icons";
 import { DialogOverlay } from "../shared/ui/Surfaces";
+import { helpBus } from "../help/helpBus.js";
 
 // One rail: the account card on top (the Account & sync pane), then
 // captioned groups — everyday preferences, AI, the library's housekeeping
@@ -60,35 +60,36 @@ import { DialogOverlay } from "../shared/ui/Surfaces";
 // one to show) apart from the models and the AI services that supply them
 // (Models). A pane's head says its rail label (the e2e harness's
 // settingsPane() opens a pane by it).
-const ACCOUNT_NAV = ["account", T("Account & sync"), UserIcon];
+// (Each pane's label is settingsNavigation.js PANE_LABELS.)
+const railItem = (id, Icon) => [id, PANE_LABELS[id], Icon];
+const ACCOUNT_NAV = railItem("account", UserIcon);
 const PREFERENCE_NAV = [
-  ["appearance", T("Appearance"), ContrastIcon],
-  ["toolbars", T("Toolbars"), PanelTopIcon],
-  ["reading", T("Reading & editing"), BookIcon],
-  ["handwriting", T("Handwriting"), PenIcon],
-  ["citations", T("Citations"), QuoteMarkIcon],
-  ["translation", T("Language & translation"), LanguagesIcon],
-  ["keyboard", T("Keyboard"), KeyboardIcon],
+  railItem("appearance", ContrastIcon),
+  railItem("toolbars", PanelTopIcon),
+  railItem("reading", BookIcon),
+  railItem("handwriting", PenIcon),
+  railItem("citations", QuoteMarkIcon),
+  railItem("translation", LanguagesIcon),
+  railItem("keyboard", KeyboardIcon),
 ];
 const AI_NAV = [
-  ["agents", T("Local agents"), BotIcon],
-  ["ai", T("Models"), SparklesIcon],
-  ["usage", T("Usage"), ActivityIcon],
-  ["assistant", T("Chat"), MessageSquareIcon],
-  ["tools", T("Tools & permissions"), SlidersIcon],
-  ["integrations", T("Integrations"), LinkIcon],
+  railItem("agents", BotIcon),
+  railItem("ai", SparklesIcon),
+  railItem("usage", ActivityIcon),
+  railItem("assistant", MessageSquareIcon),
+  railItem("tools", SlidersIcon),
+  railItem("integrations", LinkIcon),
 ];
 const LIBRARY_NAV = [
-  ["workspaces", T("Workspaces"), FoldersIcon],
-  ["backups", T("Backups"), DatabaseIcon],
-  ["maintenance", T("Maintenance"), HardDriveIcon],
+  railItem("workspaces", FoldersIcon),
+  railItem("backups", DatabaseIcon),
+  railItem("maintenance", HardDriveIcon),
 ];
 const ADMIN_NAV = [
-  ["users", T("Users"), UsersIcon],
-  ["server", T("Server"), ServerIcon],
-  ["proxy", T("Network proxy"), GlobeIcon],
+  railItem("users", UsersIcon),
+  railItem("server", ServerIcon),
 ];
-const HELP_NAV = ["diagnostics", T("Help & diagnostics"), HelpCircleIcon];
+const HELP_NAV = railItem("diagnostics", HelpCircleIcon);
 
 // The dialog's own phone layout (settings.css): the rail is the index then.
 const PHONE_LAYOUT = "(max-width: 620px)";
@@ -216,6 +217,11 @@ export default function SettingsDialog({
     lang: papers?.translateLang }),
     [users?.isAdmin, users?.me, users?.isGuest, papers?.translateLang]);
   const [query, setQuery] = React.useState("");
+  // Help opened while Settings is open renders in Settings' own column
+  // (help/HelpPanel.jsx portals into it, help/helpBus.js `docked`): inside
+  // this modal dialog it stays reachable, and the pane it explains stays
+  // in view beside it, reflowed to its narrow layout.
+  const help = React.useSyncExternalStore(helpBus.subscribe, helpBus.getSnapshot);
   const [mobileIndex, setMobileIndex] = React.useState(false);
   const phone = usePhoneLayout();
   // The index on a phone: no pane is shown, so none is marked current.
@@ -272,7 +278,7 @@ export default function SettingsDialog({
     if (id === "integrations") return !!users && !users.isGuest;
     if (["account", "users"].includes(id)) return !!users && (id !== "users" || users.isAdmin);
     if (["workspaces", "backups"].includes(id)) return !!workspace;
-    if (id === "server" || id === "proxy") return !!server;
+    if (id === "server") return !!server;
     if (id === "agents") return agentsShown ?? (agentsBefore.current || requested === "agents");
     return true;
   };
@@ -343,6 +349,13 @@ export default function SettingsDialog({
     const label = settingsSection(activePane);
     if (label) setJump({ label: t(label), intent: settingsIntent(activePane) });
   }, [activePane]);
+  // Help beside Settings (help/helpBus.js setSettings): the pane shown, the
+  // panes the rail offers and the way to one (a pane or a section name, at a
+  // row's label), for Help's "Open Settings ›" and its search's Settings rows.
+  React.useEffect(() => {
+    helpBus.setSettings(activePane ? { pane, panes: allowedIds.split(" "), go: (...args) => goRef.current(...args) } : null);
+  }, [activePane, pane, allowedIds]);
+  React.useEffect(() => () => helpBus.setSettings(null), []);
   // Looking at a pane resolves the notices pointing at it (app/useNotices.js):
   // not while search results cover it, nor while a phone shows the index.
   React.useEffect(() => {
@@ -449,8 +462,7 @@ export default function SettingsDialog({
               else guard(onClose);
             }
             if (event.key === "Tab") {
-              const targets = [...modalRef.current.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
-                .filter((el) => el.getClientRects().length && !el.closest("[inert]"));
+              const targets = tabbables(modalRef.current);
               const first = targets[0], last = targets.at(-1);
               if (event.shiftKey && (document.activeElement === first || document.activeElement === modalRef.current)) { event.preventDefault(); last?.focus(); }
               else if (!event.shiftKey && (document.activeElement === last || document.activeElement === modalRef.current)) { event.preventDefault(); first?.focus(); }
@@ -509,17 +521,17 @@ export default function SettingsDialog({
                     <CitationSettings value={papers} keybindings={keyboard?.keybindings} setStatus={library?.setStatus} />
                   </> : null}
                   {pane === "translation" ? <>
-                    <PaneHead icon={LanguagesIcon} title={t("Language & translation")} />
+                    <PaneHead icon={LanguagesIcon} title={t("Language & translation")} help={{ topic: "reading", part: 1 }} />
                     <TranslationSettings value={papers} keybindings={keyboard?.keybindings} />
                   </> : null}
                   {pane === "keyboard" && keyboard ? <KeyboardSettings value={keyboard} /> : null}
-                  {pane === "maintenance" ? <MaintenancePane value={library} /> : null}
+                  {pane === "maintenance" ? <MaintenancePane value={library} admin={who.admin} /> : null}
                   {pane === "agents" ? <>
-                    <PaneHead icon={BotIcon} title={t("Local agents")} />
+                    <PaneHead icon={BotIcon} title={t("Local agents")} help="local-agents" />
                     <SettingsAgents signedIn={who.signedIn} setStatus={workspace?.setStatus} />
                   </> : null}
                   {pane === "ai" ? <>
-                    <PaneHead icon={SparklesIcon} title={t("Models")} />
+                    <PaneHead icon={SparklesIcon} title={t("Models")} help="ai-services" />
                     <AiSettings value={aiValue} admin={!!users?.isAdmin} confirm={workspace?.confirm || server?.confirm}
                       setStatus={workspace?.setStatus || server?.setStatus} />
                   </> : null}
@@ -537,7 +549,6 @@ export default function SettingsDialog({
                   {pane === "workspaces" ? <WorkspacesSettings value={workspace} /> : null}
                   {pane === "backups" && backups ? <WorkspaceBackups value={backups} /> : null}
                   {pane === "server" ? <ServerSettings value={server} /> : null}
-                  {pane === "proxy" ? <ProxySettings setStatus={server.setStatus} /> : null}
                   {pane === "diagnostics" ? <HelpPane value={diagnostics} tours={papers} /> : null}
                 </SectionLookContext.Provider>
               </main>
@@ -549,6 +560,7 @@ export default function SettingsDialog({
                 </div>
               ) : null}
             </div>
+            <div className="settingsHelp" ref={helpBus.setHost} hidden={!(help.open && help.docked)} />
           </div>
           {pending ? <div className="settingsUnsaved" role="alertdialog" aria-label={t("Unsaved changes")}>
             <span>{unsavedLine(unsaved)}</span>

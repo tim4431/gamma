@@ -60,8 +60,8 @@ export function useJumpTo(labels, onArrive) {
 // (settings.css [data-landed]): a tint that shows at once, holds a moment,
 // then fades and is gone (at once under reduced motion, whose transitions
 // end at once). A second jump to the same element starts it over.
-const LANDED_HOLD_MS = 900;
-const LANDED_FADE_MS = 1200; // settings.css's transition
+export const LANDED_HOLD_MS = 900;
+const LANDED_FADE_MS = 1200; // tokens.css --dur-landed, the mark's transition
 const landedTimers = new WeakMap();
 // The element the last jump landed on, for a moment after: what a section
 // index drawn a render after the jump (PaneIndex) brings out from under it.

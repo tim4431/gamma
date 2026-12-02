@@ -298,7 +298,7 @@ export function openTableCell(editKey, cell) { _tableEditSession.set(editKey, ce
 
 // Blocks that just got a table from /table or a paste, and where in the
 // block it went: when that table first renders as an editable one, the guide
-// hears "table.created" — the tables tour is offered beside the table the
+// hears "table.created" — the tables tip comes up beside the table the
 // user made, never merely for opening a page that has one. `source` is the
 // block's text before the insert at `at`; the tables starting before `at`
 // give the new table's index.
@@ -333,7 +333,6 @@ export function MdTableWrap({ idx, onEdit, model, editKey, refLabels, children }
   const editable = !!onEdit;
   useEffect(() => {
     if (!editable) return;
-    guideEvents.emit("table.shown");
     const blockId = editKey?.slice(0, editKey.lastIndexOf(":"));
     if (editKey && _madeTables.get(blockId) === idx) {
       _madeTables.delete(blockId);

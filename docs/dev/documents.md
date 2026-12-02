@@ -551,15 +551,15 @@ page-text cache lives in memory, so a restart reads the new text. Tests:
 ### Recognized text
 
 A layer that misreads its words ("Rksum4") and a scan with no layer at all
-need the words read from the picture. The Document menu's **Recognize text
-in this PDF** starts a run ([tasks.md](tasks.md#the-kinds)). The `ocr` job
+need the words read from the picture. The Document menu's **Run OCR on
+this PDF** starts a run (the app calls the feature OCR wherever people read it) ([tasks.md](tasks.md#the-kinds)). The `ocr` job
 reads the words of a stored PDF's scanned pages with Tesseract on the
 server. Where the server has no engine of its own, the `ocr-tab` job takes
 them from the window that asked, which reads the pages with tesseract.js.
 Either keeps them in the workspace's data.db. From then on every reader of
 the file reads those words on the pages they apply to. The PDF file does
 not change. A scan uploaded with no text at all is recognized by itself,
-and **Forget the recognized text…** goes back to the file's own text. The
+and **Forget the OCR text…** goes back to the file's own text. The
 engine and the thresholds were measured in
 [research/ocr.md](../research/ocr.md#stage-2-what-real-ocr-adds).
 
@@ -716,7 +716,7 @@ Only that idle end sets `progress.idle`. A stop by the job's owner (`POST
 /api/jobs/{id}/cancel`: a person's Stop, or the window's own when it
 fails on its side) ends the job at its next report, within 2 s, cancelled
 without `idle`, its staged pages kept; the window's pages after it get 409
-"This PDF's recognition stopped.".
+"This PDF's OCR stopped.".
 
 A reload of the window gives it a new id. A start from it while the same
 account's run goes moves the run there (`window_take`), even before the
@@ -736,7 +736,7 @@ server and finished in a window reads both.
 **Automatic runs** (`gamma/ocr_auto.py`). A PDF uploaded whose pages are
 all pictures, with no text to select or search, is recognized by itself,
 on a server whose capability is `server` and whose switch is on
-(the server option `ocr_auto`, Settings → Server → Files & scans, on
+(the server option `ocr_auto`, Settings → Maintenance › OCR, on
 by default). The routes that make a library page of a
 person's upload call `consider`: `POST /api/blocks/by-doc` when it made
 the page, `/api/clip` for a new page, `POST /api/pages/by-file` for a new
@@ -854,7 +854,7 @@ words are read 32 pages at a time.
   reads both files that way for a highlight measured on a file whose text
   was not recognized.
 
-**Settings** (Server → Files & scans, [settings.md](settings.md);
+**Settings** (Maintenance › OCR, [settings.md](settings.md);
 [debugging.md](debugging.md#text-recognition)). Three server options
 (`gamma/server_options.py`): `ocr` turns recognition on or off
 (`server_options.ocr_enabled`: `GAMMA_OCR` overrides it, and unset that,

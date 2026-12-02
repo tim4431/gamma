@@ -10,7 +10,7 @@
 import {
   ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BackspaceIcon, BoldIcon, BookIcon, BracesIcon, BugIcon, ChevronDownIcon, ChevronRightIcon,
   ChevronUpIcon, ClipboardIcon, CodeIcon, CollapseIcon, CopyIcon, CornerDownLeftIcon, DatabaseIcon, DeleteLineIcon, DuplicateIcon,
-  DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FolderFilesIcon, HighlightIcon,
+  DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FolderFilesIcon, HelpCircleIcon, HighlightIcon,
   ImportIcon, IndentIcon, InfoIcon, InsertAboveIcon, InsertBelowIcon, ItalicIcon, KeyboardIcon, LanguagesIcon, LinkIcon,
   MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SquareCheckIcon,
@@ -36,6 +36,7 @@ const COMMAND_ICONS = {
   "app.splitRight": SplitColumnsIcon,
   "app.joinGroups": MergeIcon,
   "app.settings": SettingsIcon,
+  "app.help": HelpCircleIcon, // as the account menu's Help
   "app.keyboardSettings": KeyboardIcon,
   "app.workspaces": UsersIcon,
   "app.share": LinkIcon,

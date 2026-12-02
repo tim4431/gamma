@@ -141,33 +141,58 @@
     };
 
     // Handwriting: the strokes drawn in turn at an even pace, a nib at the
-    // pen's point; rubbed out by running them back.
+    // pen's point; then a faint eraser scrubs across from the left, and the
+    // ink it meets fades away: its trail, drawn the same way in a mask, is
+    // cut out of the strokes.
+    // The eraser's way: down and up across the word, 22 apart, turning just
+    // inside its top and bottom. A trail a little wider than the eraser
+    // clears the corners between its turns.
+    const RUB = 'M0 16C11 16 11 72 22 72C33 72 33 16 44 16C55 16 55 72 66 72C77 72 77 16 88 16C99 16 99 72 110 72C121 72 121 16 132 16C143 16 143 72 154 72C165 72 165 16 176 16C187 16 187 72 198 72C209 72 209 16 220 16';
+    // The ink fades over FADE ms in RUBS even steps from the moment the
+    // eraser meets it: the trail is laid RUBS times, each a little behind
+    // the one before, the first taking 1/RUBS of the ink, the next
+    // 1/(RUBS - 1) of what is left, and so on, the last all that remains.
+    const RUBS = 8, FADE = 320;
     const INK = '<svg class="typer__ink" viewBox="2 0 210 80">'
+      + '<mask id="typer-rub" maskUnits="userSpaceOnUse" x="-30" y="-30" width="280" height="140">'
+      + '<rect x="-30" y="-30" width="280" height="140" fill="white"/>'
+      + Array.from({ length: RUBS }, (_, j) => `<path class="typer__rub" pathLength="1" stroke-opacity="${1 / (RUBS - j)}" d="${RUB}"/>`).join('')
+      + '</mask><g mask="url(#typer-rub)">'
       // One stroke in a hand's order: n (lead-in, leg, arch, leg), up to the
       // top of the o and round it anticlockwise, out of its top into the t
       // (up, then down), the e's loop anticlockwise, the s; the t crossed last.
-      + '<path pathLength="1" d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
-      + '<path pathLength="1" d="M104 33C112 32 122 30 131 29"/>'
-      + '<circle class="typer__nib" r="4.5"/></svg>';
-    const pen = (ink, ms, back = false) => new Promise(resolve => {
-      const strokes = [...ink.querySelectorAll('path')], nib = ink.querySelector('circle');
-      const lengths = strokes.map(p => p.getTotalLength()), total = lengths.reduce((a, b) => a + b);
+      + '<path class="typer__stroke" pathLength="1" d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
+      + '<path class="typer__stroke" pathLength="1" d="M104 33C112 32 122 30 131 29"/>'
+      + '</g><circle class="typer__nib" r="4.5"/><circle class="typer__eraser" r="23"/></svg>';
+    // step(t) each frame, t the ms since the start, ending on t = ms.
+    const frames = (ms, step) => new Promise(resolve => {
       const start = performance.now();
       const frame = now => {
-        const k = Math.min(1, (now - start) / ms), eased = (1 - Math.cos(Math.PI * k)) / 2;
-        let left = (back ? 1 - eased : eased) * total, tip = null;
-        strokes.forEach((p, i) => {
-          const drawn = Math.max(0, Math.min(lengths[i], left));
-          p.style.strokeDashoffset = 1 - drawn / lengths[i];
-          if (left > 0 && left < lengths[i]) tip = p.getPointAtLength(drawn);
-          left -= lengths[i];
-        });
-        nib.style.opacity = tip && !back ? 1 : 0;
-        if (tip) { nib.setAttribute('cx', tip.x); nib.setAttribute('cy', tip.y); }
-        if (k < 1) requestAnimationFrame(frame); else resolve();
+        const t = Math.min(ms, now - start);
+        step(t);
+        if (t < ms) requestAnimationFrame(frame); else resolve();
       };
       requestAnimationFrame(frame);
     });
+    const ease = k => (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, k)))) / 2;
+    const put = (tip, at) => {
+      tip.style.opacity = at ? 1 : 0;
+      if (at) { tip.setAttribute('cx', at.x); tip.setAttribute('cy', at.y); }
+    };
+    // The paths drawn in turn at an even pace, `tip` at the point.
+    const trace = (paths, tip, ms) => {
+      const lengths = paths.map(p => p.getTotalLength()), total = lengths.reduce((a, b) => a + b);
+      return frames(ms, t => {
+        let left = ease(t / ms) * total, at = null;
+        paths.forEach((p, i) => {
+          const drawn = Math.max(0, Math.min(lengths[i], left));
+          p.style.strokeDashoffset = 1 - drawn / lengths[i];
+          if (left > 0 && left < lengths[i]) at = p.getPointAtLength(drawn);
+          left -= lengths[i];
+        });
+        put(tip, at);
+      });
+    };
     const write = async () => {
       mode('pen', true);
       const sheet = document.createElement('span');
@@ -176,11 +201,17 @@
       show(ink);
       fit(300);
       await pause(320);
-      await pen(ink, 1300);
+      await trace([...ink.querySelectorAll('.typer__stroke')], ink.querySelector('.typer__nib'), 1300);
       return ink;
     };
-    const rubOut = async ink => {
-      await pen(ink, 450, true);
+    // Each trail runs the eraser's course, later by its share of FADE.
+    const rubOut = async (ink, ms = 1000) => {
+      const trails = [...ink.querySelectorAll('.typer__rub')], eraser = ink.querySelector('.typer__eraser');
+      const length = trails[0].getTotalLength(), lag = FADE / (RUBS - 1);
+      await frames(ms + FADE, t => {
+        trails.forEach((p, j) => { p.style.strokeDashoffset = 1 - ease((t - j * lag) / ms); });
+        put(eraser, t < ms && trails[0].getPointAtLength(ease(t / ms) * length));
+      });
       show();
       fit(220);
       mode('pen', false);

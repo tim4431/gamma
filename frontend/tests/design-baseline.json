@@ -23,7 +23,7 @@
     "space": 87
   },
   "markup/markup.css": {
-    "space": 8
+    "space": 7
   },
   "notebook/notebook.css": {
     "space": 16
@@ -32,10 +32,10 @@
     "space": 15
   },
   "shared/styles/app.css": {
-    "color": 79,
+    "color": 78,
     "shadow": 3,
     "family": 2,
-    "space": 806
+    "space": 796
   },
   "shared/ui/diagram.css": {
     "space": 9

@@ -30,6 +30,7 @@ import { areaPicturesNote, canContinueAfterLimit, continueAfterLimitPrompt, cove
 import { failureCopy } from "./chatErrors";
 import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary } from "./agentSteps";
 import { skillMentions, skillsOf, skillText } from "./skills.js";
+import { pageMentions, sentChips } from "./paperMentions.js";
 import { sendsOnEnter } from "./enterKey.js";
 import { splitQuoted } from "./chatQuotes.js";
 import { effortLabel } from "./modelPrefs.js";
@@ -247,24 +248,29 @@ function ToolCallDetail({ action: a }) {
 }
 
 // A user message's words, the passages it quoted drawn as quotes ahead of
-// or after them (chat/chatQuotes.js splitQuoted), the skills it ran
-// (`skills`) marked where its words mention them (chat/skills.js
-// skillMentions), each titled and copied as "/name" (the copy serializer
-// reads `data-mention`, shared/ui/Widgets.jsx). A quote shows a few lines,
-// the whole of it in its title.
-function UserText({ text, skills = [] }) {
+// or after them (chat/chatQuotes.js splitQuoted), and what they mention
+// marked where they do: the skills it ran (`skills`, chat/skills.js
+// skillMentions), each titled "/name", and the pages (chat/paperMentions.js
+// pageMentions) as chips, one that names a page of its context (`pages`,
+// the message's contextPages) opening it (`onOpenPage`). Each copies as it
+// was written (the copy serializer reads `data-mention`,
+// shared/ui/Widgets.jsx). A quote shows a few lines, the whole of it in its
+// title.
+function UserText({ text, skills = [], pages = [], onOpenPage }) {
   const parts = useMemo(() => splitQuoted(text), [text]);
   const words = (said) => {
+    const marks = [...skillMentions(said, skills.map((s) => s.name)), ...pageMentions(said)].sort((a, b) => a.start - b.start);
+    if (!marks.length) return said;
     const out = [];
     let from = 0;
-    for (const m of skillMentions(said, skills.map((s) => s.name))) {
-      out.push(said.slice(from, m.start), (
+    for (const m of marks) {
+      out.push(said.slice(from, m.start), m.name ? (
         <span key={m.start} className="chatMsgSkill" data-mention={`/${m.name}`}
           title={t("Ran the skill /{name}", { name: m.name })}>/{m.name}</span>
-      ));
+      ) : <PageMention key={m.start} title={m.title} page={pages.find((p) => p.title === m.title)} onOpen={onOpenPage} />);
       from = m.end;
     }
-    return from ? [...out, said.slice(from)] : said;
+    return [...out, said.slice(from)];
   };
   if (!parts.some((p) => p.quote)) return <div className="chatUserText">{words(text)}</div>;
   return parts.map((p, i) => (p.quote ? (
@@ -272,6 +278,16 @@ function UserText({ text, skills = [] }) {
       <ChipPreview text={p.text} max={1200} className="chatUserQuoteText" />
     </blockquote>
   ) : <div key={i} className="chatUserText">{words(p.text)}</div>));
+}
+
+// A page a user message mentions (@“title”), drawn in its words without
+// the quotes: one its context carried (`page`) opens with a press.
+function PageMention({ title, page, onOpen }) {
+  const written = `@“${title}”`;
+  return page && onOpen ? (
+    <button type="button" className="chatMsgPage" data-mention={written} title={t("Open {title}", { title })}
+      onClick={() => onOpen(page.id)}>@{title}</button>
+  ) : <span className="chatMsgPage" data-mention={written} title={title}>@{title}</span>;
 }
 
 // A sent message edited in place (Gamma AI's): Send goes again from it,
@@ -353,6 +369,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
         style={{ height: standsAt }} />
     );
   }
+  const chips = sentChips(m);
   return (
     <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
@@ -363,14 +380,23 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
               {m.images.map((p, j) => <img key={j} src={pictureSrc(p)} className="chatMsgImage" alt={pictureAlt(p)} title={pictureAlt(p)} loading="lazy" />)}
             </div>
           ) : null}
-          {m.pdfs?.length || m.passages?.length ? (
+          {/* what went with the message, each once (paperMentions.js
+              sentChips): the files, the open page's PDF, the pages of its
+              context, each opening with a press */}
+          {chips.length || m.passages?.length ? (
             <div className="chatMsgPdfs" data-markdown-copy-ignore="">
-              {(m.pdfs || []).map((n, j) => (
-                <span key={j} className="chatPdfChip" title={n}>
+              {chips.map((c, j) => (c.kind === "page" ? (
+                <button type="button" key={c.id} className="chatPdfChip" onClick={() => onOpenPage?.(c.id)}
+                  title={c.pdf ? t("{title} — its PDF went with this message", { title: c.title }) : c.title}>
+                  {c.pdf ? <FileIcon size={14} /> : <BookIcon size={14} />}
+                  <span className="linkChipText">{c.title}</span>
+                </button>
+              ) : (
+                <span key={j} className="chatPdfChip" title={c.name}>
                   <FileIcon size={14} />
-                  {n.slice(0, 40)}{n.length > 40 ? "…" : ""}
+                  <span className="linkChipText">{c.name}</span>
                 </span>
-              ))}
+              )))}
               {(m.passages || []).map((s, j) => (
                 <span key={`q${j}`} className="chatPdfChip" title={s.text}>
                   <QuoteMarkIcon size={14} />
@@ -437,11 +463,8 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
               <CornerDownRightIcon size={14} />{t("Steered")}
             </div>
           ) : null}
-          {isUser && m.contextPages?.length ? <div className="chatMsgPdfs" data-markdown-copy-ignore="">
-            {m.contextPages.map((p) => <button type="button" key={p.id} className="crumbBtn" title={p.title} onClick={() => onOpenPage?.(p.id)}><BookIcon size={14} /><span className="linkChipText">{p.title}</span></button>)}
-          </div> : null}
           {isUser
-            ? <UserText {...skillsOf(m)} />
+            ? <UserText {...skillsOf(m)} pages={m.contextPages} onOpenPage={onOpenPage} />
             : m.text && !(m.error && m.errorKind) ? <ChatMarkdown text={m.text} copyBlocks /> : null}
           {responding && m.approval ? (
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}

@@ -17,7 +17,7 @@ import { CHAT_KIND_TEXT, PERMISSION_TEXT } from "../chat/toolCatalog.js";
 // workspace's Manage page or a row's menu — the `target` that is on the pane
 // itself. tests/settingsSearch.test.mjs checks every target against its
 // pane's source. An admin-only section of a pane everyone has (Backups ›
-// Backup destinations) is wrapped in `admin()`, a setting shown only under a
+// Backup destinations, Maintenance › OCR) is wrapped in `admin()`, a setting shown only under a
 // native host with a capability (Handwriting › the pen section, in
 // the iPad and Android apps) in `hostOnly(flags, entry)`, a flag or the list
 // of flags its row is shown under: the host's own, or those hostCaps
@@ -30,7 +30,7 @@ const admin = (entry) => ({ ...entry, admin: true });
 const hostOnly = (flags, entry) => ({ ...entry, host: [].concat(flags) });
 const desktopOnly = (entry) => ({ ...entry, desktop: true });
 const touchOnly = (entry) => ({ ...entry, touch: true });
-// What people call a proxy setting, shared by every row of the Network proxy pane.
+// What people call a proxy setting, shared by every row of Server › Network proxy.
 const PROXY_WORDS = "proxy http https socks socks5 vpn clash v2ray network firewall no_proxy bypass internet china";
 const entries = [
   e("server", t("Public server URL"), t("This server"), t("The address people, apps and assistants reach this server at"), "public address HTTPS HTTP LAN NAS remote proxy OAuth MCP assistant sign-in"),
@@ -66,7 +66,9 @@ const entries = [
     `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${barItemWords("viewer-tools", item.id).keywords}`)),
   ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(barItemWords("page-header", item.id).hint),
     `page header title button show hide order reorder arrange drag move more menu ${barItemWords("page-header", item.id).keywords}`)),
-  e("diagnostics", t("Suggest tours"), t("Support"), t("A short tour the first time a feature comes up"), "guide onboarding hints help"),
+  e("diagnostics", t("Help"), t("Support"), t("Short animated guides to everything in Gamma"), "help guide guides tutorial tutorials how to manual documentation animation topics F1"),
+  e("diagnostics", t("Show tips"), t("Support"), t("A one-line tip the first time you do something, at most one per session"), "tips hints suggestions onboarding tours guide help"),
+  e("diagnostics", t("Show tips again"), t("Support"), t("Tips you have seen or dismissed come back"), "reset tips hints again restore dismissed seen tours onboarding"),
   e("reading", t("Page direction"), t("Viewing PDFs"), t("Pages one under another, or side by side"), "page direction horizontal vertical scroll scrolling across down side by side layout spread book flip PDF"),
   e("reading", t("Smooth wheel scrolling"), t("Viewing PDFs"), t("Glide one mouse-wheel notch at a time instead of jumping"), "smooth scroll scrolling mouse wheel animation glide PDF"),
   // no row: the search panel's own arrow sets it, and the next search opens
@@ -87,7 +89,8 @@ const entries = [
   // the section's action, on its rule
   e("handwriting", t("Reset pens"), t("Your pens"), t("The strip's pens and highlighters back to the default seven"), "handwriting pen highlighter tool strip presets default restore reset ink",
     t("Your pens")),
-  e("handwriting", t("Pens and highlighters"), t("Your pens"), t("On the tool strip, click an armed pen again to change it"), "handwriting pen highlighter tool strip presets colors widths ink"),
+  e("handwriting", t("Pens and highlighters"), t("Your pens"), t("Pick one to change it, drag one to reorder; on the tool strip, click the armed pen again"),
+    "handwriting pen highlighter tool strip presets colors colours widths style brush pencil calligraphy smoothing dash order reorder hide show duplicate remove edit configure ink"),
   // the eraser's two account choices have no row: the strip's eraser
   // options set them; their entries say where
   e("handwriting", t("Erases"), t("Your pens"), t("On the tool strip, click the armed eraser again for its options"), "handwriting eraser filter pens highlighters only ink",
@@ -152,8 +155,8 @@ const entries = [
     "provider providers credentials API key ChatGPT Gemini Google login service billing subscription add connect test edit remove models tools"),
   e("ai", t("Check connections when Gamma opens"), t("Connections"), t("Checks the connections your tasks use"), "check at login connection test credential ping startup"),
   e("ai", t("What each task uses"), null, t("Each task can use any connection's model"), "AI model models for each task role per task default"),
-  e("ai", t("Chat"), t("What each task uses"), t("The model a new chat starts with"),
-    "default chat model titles structured notes favorites star chat models switch quick list"),
+  e("ai", t("Chat"), t("What each task uses"), t("The models the chat offers; new chats start with the default"),
+    "default chat model models list titles structured notes favorites star chat models switch quick list choose add remove"),
   e("ai", t("Metadata & citations"), t("What each task uses"), t("Used when identifiers do not settle which paper the PDF is"), "metadata model AI extraction identifiers check slide citation"),
   e("ai", t("Translation"), t("What each task uses"), t("Picked in Language & translation"), "translation model translate with engine service"),
   e("ai", t("Handwriting"), t("What each task uses"), t("Redraw as shapes and Convert to text"), "handwriting ink model convert text shapes redraw"),
@@ -291,10 +294,10 @@ const entries = [
     "administration searxng web search engine server-wide shared instance"),
   e("server", t("OpenAlex key for every account"), t("Online services"), t("Not set: OpenAlex is asked without a key"),
     "administration openalex scholarly search api key server-wide shared budget"),
-  e("server", t("Largest file a work folder keeps"), t("Files & scans"), t("A larger file is listed, but not copied or served"),
+  e("server", t("Largest file a work folder keeps"), t("Work folders"), t("A larger file is listed, but not copied or served"),
     "administration vault work folders synced folder size limit large files keep"),
   e("users", t("Most guests at once"), t("Sign-in"), t("Past it, new guests are turned away until one expires"), "administration guest limit cap maximum accounts demo"),
-  e("server", t("Server"), null, t("Its status, address, online services, files, data safety and log"),
+  e("server", t("Server"), null, t("Its status, address, online services, network proxy, data safety and log"),
     "administration dashboard overview status version update log health"),
   e("server", t("Overview"), null, t("Version, uptime, the log, network, databases and backups at a glance"),
     "administration dashboard status health uptime version warnings errors network databases backups tiles"),
@@ -303,12 +306,15 @@ const entries = [
   e("server", t("Updates"), t("This server"), t("Whether a newer Gamma is out, and how this server gets it"),
     "administration version release upgrade update new check GitHub Docker image pull store latest", t("This server")),
   e("users", t("Default quota"), t("Accounts"), t("For accounts without a limit of their own"), "administration storage quota limit space upload size default unlimited"),
-  e("server", t("Recognize text in scanned PDFs"), t("Files & scans"), t("The Document menu offers Recognize text for a scan"),
-    "administration OCR scan scanned tesseract text recognition picture pages turn off disable"),
-  e("server", t("Recognize scans automatically"), t("Files & scans"), t("A PDF uploaded with no text is read from its page pictures"),
-    "administration OCR scan scanned automatic tesseract text recognition picture pages upload"),
-  e("server", t("Files recognized at once"), t("Files & scans"), t("Each keeps a core busy and about 50 MB of memory while it runs"),
-    "administration OCR workers parallel concurrent CPU cores memory text recognition"),
+  // Maintenance › OCR, an admin's section of a pane everyone has
+  admin(e("maintenance", t("OCR"), null, t("How this server reads the words of scanned PDFs"),
+    "administration OCR scan scanned tesseract text recognition recognize picture pages without text")),
+  admin(e("maintenance", t("OCR for scanned PDFs"), t("OCR"), t("The Document menu offers Run OCR for a scan"),
+    "administration OCR scan scanned tesseract text recognition recognize picture pages turn off disable")),
+  admin(e("maintenance", t("Automatic OCR"), t("OCR"), t("A PDF uploaded with no text is OCR'd from its page pictures"),
+    "administration OCR scan scanned automatic tesseract text recognition recognize picture pages upload")),
+  admin(e("maintenance", t("OCR jobs at once"), t("OCR"), t("Each keeps a core busy and about 50 MB of memory while it runs"),
+    "administration OCR workers parallel concurrent CPU cores memory text recognition files")),
   e("users", t("Guest sign-in"), t("Sign-in"), t("The login page offers a throwaway account"), "administration guests visitors anonymous turn off disable try it login button"),
   e("users", t("Guest workspaces last"), t("Sign-in"), t("Then the guest's account and workspace are deleted"), "administration guests temporary expiry hours delete throwaway"),
   e("users", t("Demo mode"), t("Sign-in"), t("The login page leads with Try the demo"), "administration guests try the demo public login page first-run tour"),
@@ -323,20 +329,20 @@ const entries = [
   // late in the table, so a search for "zotero" finds the account's own link first
   e("server", t("Zotero app"), t("Online services"), t("Lets people connect Zotero by signing in at zotero.org"),
     "administration zotero oauth app client key secret callback sign-in connect register"),
-  // Network proxy: the rows shown only under Manual (and the name lookups,
-  // under a proxy) jump to the Proxy row, which always is, and offers Manual.
-  e("proxy", t("Network proxy"), null, t("How this server reaches the internet; not a library proxy (EZproxy)."),
+  // Server › Network proxy: the rows shown only under Manual (and the name
+  // lookups, under a proxy) jump to the Proxy row, which always is, and
+  // offers Manual.
+  e("server", t("Network proxy"), null, t("How this server reaches the internet; not a library proxy (EZproxy)."),
     `administration ${PROXY_WORDS} outbound connections AI providers paper lookups downloads translation Zotero Gamma Cloud`),
-  // (The pane is one card with no heading: the rows have no section.)
-  e("proxy", t("Proxy"), null, t("System follows the server's environment or this computer's network settings; None connects directly; Manual uses a proxy you set"),
+  e("server", t("Proxy"), t("Network proxy"), t("System follows the server's environment or this computer's network settings; None connects directly; Manual uses a proxy you set"),
     `administration ${PROXY_WORDS} system environment HTTPS_PROXY ALL_PROXY manual direct none`),
-  e("proxy", t("Proxy server"), null, t("http:// or socks5://, with its port"), `administration ${PROXY_WORDS} address host port`, t("Proxy")),
-  e("proxy", t("Proxy sign-in"), null, t("Only if the proxy asks for one"), `administration ${PROXY_WORDS} username password credentials authentication login`, t("Proxy")),
-  e("proxy", t("Don't use the proxy for"), null, t("Hosts, domains, IPs and ranges reached directly"),
+  e("server", t("Proxy server"), t("Network proxy"), t("http:// or socks5://, with its port"), `administration ${PROXY_WORDS} address host port`, t("Proxy")),
+  e("server", t("Proxy sign-in"), t("Network proxy"), t("Only if the proxy asks for one"), `administration ${PROXY_WORDS} username password credentials authentication login`, t("Proxy")),
+  e("server", t("Don't use the proxy for"), t("Network proxy"), t("Hosts, domains, IPs and ranges reached directly"),
     `administration ${PROXY_WORDS} exceptions direct local lan intranet domains ip ranges`, t("Proxy")),
-  e("proxy", t("Let the proxy look up names"), null, t("For fake-IP VPNs, or when only the proxy resolves names"),
+  e("server", t("Let the proxy look up names"), t("Network proxy"), t("For fake-IP VPNs, or when only the proxy resolves names"),
     `administration ${PROXY_WORDS} dns resolve names fake-ip tun socks5h`, t("Proxy")),
-  e("proxy", t("Test the connection"), null, t("Tries OpenAI, Anthropic, Zotero, arXiv… with these settings, saved or not"),
+  e("server", t("Test the connection"), t("Network proxy"), t("Tries OpenAI, Anthropic, Zotero, arXiv… with these settings, saved or not"),
     `administration ${PROXY_WORDS} check try reach test address`),
   e("diagnostics", t("Report a problem"), t("Support"), t("A GitHub issue prefilled with this browser's log and the build"),
     "bug issue crash error broken GitHub feedback report support help diagnostics"),

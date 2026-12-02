@@ -19,8 +19,8 @@ variables stay beside them, and why: docs/research/environment-variables.md):
   without its own uses (Server → Online services): the admin's
   SearXNG instance, which may be private, and an OpenAlex API key, stored
   encrypted and never returned.
-- ``ocr``, ``ocr_auto`` and ``ocr_workers`` — the text recognition of
-  scanned PDFs (Server → Files & scans, docs/dev/documents.md
+- ``ocr``, ``ocr_auto`` and ``ocr_workers`` — the OCR of
+  scanned PDFs (Maintenance → OCR, docs/dev/documents.md
   "Recognized text"): whether this server recognizes text at all
   (``ocr_enabled``: ``GAMMA_OCR`` overrides it, and a hosted container or
   a demo server recognizes none unless that says on), whether a scan
@@ -144,7 +144,7 @@ def check_admin_change(changes: dict) -> None:
     if "guest_max" in changes and config.guest_max_override() is not None:
         raise ValueError("The most guests at once is set by GAMMA_GUEST_MAX on this server.")
     if "ocr" in changes and config.ocr_override() is not None:
-        raise ValueError("Text recognition is set by GAMMA_OCR on this server.")
+        raise ValueError("OCR is set by GAMMA_OCR on this server.")
 
 
 def get(name: str):
@@ -177,7 +177,7 @@ def view() -> dict:
     read-only); ``work_folders``, whether this server keeps work folders
     at all (the Work folders row); ``ocr`` as in force, with ``ocr_env``
     when ``GAMMA_OCR`` sets it, and ``text_recognition`` (``ocr_rows``),
-    which of the Text recognition rows apply here."""
+    which of the OCR rows apply here."""
     out = {}
     for name, option in OPTIONS.items():
         if option.kind == "secret":
@@ -216,7 +216,7 @@ def ocr_enabled() -> bool:
 
 
 def ocr_rows() -> dict:
-    """Which text recognition rows of Settings → Server → Files & scans apply here:
+    """Which OCR rows of Settings → Maintenance › OCR apply here:
     ``switch``, whether recognition is this server's to turn on or off (it
     has the models, the window's engine needs them too; and it is no hosted
     container or demo server, unless ``GAMMA_OCR`` decides there, the row

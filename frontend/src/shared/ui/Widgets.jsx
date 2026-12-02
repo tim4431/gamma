@@ -1,6 +1,7 @@
 // Shared presentational widgets: dockable windows, chat markdown and its
 // links, and the auto-growing textarea. The tab strip is workspace/OpenTabs.jsx.
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { textOf } from "../lib/textOf";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
@@ -18,12 +19,14 @@ import { DiagramFigure, diagramCodeProps } from "./DiagramFigure";
 import { highlightCode, useCodeHighlightReady } from "../../editor/codeHighlight.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { IconSwap, MorphText } from "./MotionWidgets";
+import { HelpFor } from "../../help/HelpButton.jsx";
 
 // Shared chrome for every dockable window: one grip (drag to move or
 // reorder, double press to fold), the close button right beside it, then
-// the window's own controls. Notes and chat both use this so their behavior
-// can't drift apart. Without `onGrip` (the compact shell has no drag and no
-// fold) the title is a plain label.
+// what the window's body puts in its header (`InWindowHeader`: the notes'
+// page buttons), then the window's own controls (the chat's). Notes and
+// chat both use this so their behavior can't drift apart. Without `onGrip`
+// (the compact shell has no drag and no fold) the title is a plain label.
 //
 // Folded (`collapsed`), a window is its header alone: its slot shows the
 // header as a bar (`DockBar`), and one press on the bar anywhere but a
@@ -113,7 +116,9 @@ function itemRows(items, done) {
   ));
 }
 
-function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed }) {
+// `help`: the window's Help topic (HelpButton.jsx helpOf), its (?) before
+// the header's buttons (the Files window's: synced folders).
+function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed, help, slotRef }) {
   const shown = collapsed ? [] : actions;
   const [folded, headerRef, rowRef] = useHeaderFold(shown.length);
   const { kind, trigger, menu, close } = useMenuTrigger();
@@ -183,7 +188,9 @@ function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, acti
         <button className="uiClose" onClick={onClose} title={t("Close window (reopen from the View menu)")} aria-label={t("Close {title}", { title: title })}><XIcon size={14} /></button>
       ) : null}
       <span className="dockHeaderSpacer" />
+      {slotRef ? <span className="dockHeaderSlot" ref={slotRef} /> : null}
       {collapsed ? null : headerContent}
+      {collapsed ? null : <HelpFor help={help} />}
       {shown.length ? (
         <div className="ctlBtnRow dockHeaderActions" ref={rowRef}>
           {shown.filter((a) => !away.has(a)).map(button)}
@@ -219,13 +226,35 @@ function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, acti
 const DockFolded = createContext(false);
 const useDockFolded = () => useContext(DockFolded);
 
-function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, children }) {
+// Where the open window's header takes what its body puts there
+// (InWindowHeader): the header's slot, null while there is none (the
+// window folded, or its header not yet drawn), undefined outside a window.
+const DockHeaderSlot = createContext(undefined);
+
+// What a window's body draws in the window's header instead of in place:
+// the notes' page buttons go beside the window's title, as the chat's
+// controls do. Inside a dock window it is in the header while the window
+// is open and nowhere while it is folded (its header is its bar); outside
+// one (the notes in the center, a page in a group) it stands where it is.
+function InWindowHeader({ children }) {
+  const slot = useContext(DockHeaderSlot);
+  if (slot === undefined) return children;
+  return slot ? createPortal(children, slot) : null;
+}
+
+function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, help, children }) {
+  const [slot, setSlot] = useState(null);
   return (
     <div className={`dockWindow${collapsed ? " dockWindowFolded" : ""}`} inert={!!collapsed}>
       {collapsed ? null : (
-        <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} headerContent={headerContent} actions={actions} />
+        <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} headerContent={headerContent} actions={actions}
+          help={help} slotRef={setSlot} />
       )}
-      <div className="dockWindowBody"><DockFolded.Provider value={!!collapsed}>{children}</DockFolded.Provider></div>
+      <div className="dockWindowBody">
+        <DockFolded.Provider value={!!collapsed}>
+          <DockHeaderSlot.Provider value={collapsed ? null : slot}>{children}</DockHeaderSlot.Provider>
+        </DockFolded.Provider>
+      </div>
     </div>
   );
 }
@@ -521,8 +550,8 @@ function ChatMarkdownLink({ href, children, title }) {
   const link = nav ? parseGammaLink(href, window.location.origin) : null;
   // The chat writes its own citations, so a link it produced is this
   // library's by construction; a foreign host in chat text is an ordinary
-  // external link. The citation tour is the PDF's: a file's line pill is not
-  // its anchor.
+  // external link. The citations tip is the PDF's: a file's line pill is
+  // not its anchor.
   if (link && !link.foreign && isSourceLink(link)) {
     return <CitationPill link={{ ...link, href }} multi={multi} guide={link.kind === "citation" ? "chat.citation" : undefined}>{children}</CitationPill>;
   }
@@ -739,6 +768,7 @@ export {
   DockBar,
   DockWindow,
   handleMarkdownCopy,
+  InWindowHeader,
   linePlace,
   PopoverAnchor,
   useCopied,

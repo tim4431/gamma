@@ -103,7 +103,7 @@ def test_a_scan_uploaded_with_no_text_is_recognized_by_itself(amy):
     job = automatic(ws, doc)
     assert job["state"] == "done", job
     assert (job["owner"], job["workspace"], job["title"]) == (jobs.WORKSPACE, ws,
-                                                              "Recognizing the text of “A scanned book” automatically")
+                                                              "Running OCR on “A scanned book” automatically")
     assert job["params"] == {"page_id": page_id, "doc_id": doc, "title": "A scanned book", "auto": True}
     assert job["result"]["recognized"] == 2 and ocr_auto.marker(ws, doc) == ocr_auto.DONE
     found = amy.get(f"/api/ocr/{doc}").json()
@@ -223,7 +223,7 @@ def test_an_automatic_run_gives_way_to_a_person_and_goes_on_after(amy, fake, mon
         _page, doc = uploaded(amy, scan(2))
         assert held.reading.wait(10)
         auto = jobs.live("ocr", f"{ws}:{doc}")
-        page_id, other = scan_page(amy, scan(1))  # a page made by hand: a person's Recognize text
+        page_id, other = scan_page(amy, scan(1))  # a page made by hand: a person's Run OCR
         mine.append(other)
         manual = start(amy, page_id).json()
         assert manual["state"] == "queued", "the lane is the automatic run's"
@@ -280,7 +280,7 @@ def test_a_stop_declines_the_file_and_a_failure_settles_it(amy, fake, monkeypatc
     assert jobs.latest(jobs.WORKSPACE, "ocr", f"{ws}:{doc}")["id"] == auto["id"]
 
     def too_long(*_args, **_kwargs):
-        raise ValueError("This PDF has 3000 scanned pages; text recognition reads at most 2000 pages of a file.")
+        raise ValueError("This PDF has 3000 scanned pages; OCR reads at most 2000 pages of a file.")
 
     monkeypatch.setattr(ocr_run, "run", too_long)
     _page, long = uploaded(amy, scan(1))
@@ -376,7 +376,7 @@ def test_a_failed_metadata_lookup_is_cleared_once_the_text_is_recognized(amy, fa
 
 
 def test_the_switch_is_a_server_option(admin, anon, monkeypatch):
-    """Settings → Server → Text recognition: the automatic recognition's
+    """Settings → Maintenance → OCR: the automatic OCR's
     switch is the server option ``ocr_auto`` (on by default; the suite
     starts with it off, conftest), and it acts only where the server
     recognizes text itself."""

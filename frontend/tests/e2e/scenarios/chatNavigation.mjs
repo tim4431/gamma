@@ -939,13 +939,15 @@ export async function chatNavigationScenarios(env) {
     const chatPage = await admin.api("/api/pages", { method: "POST", body: { title: "Refused network" } });
     const ctx = await admin.context(browser);
     const page = await openPage(ctx, `${server.base}/?ws=${admin.ws}&page=${chatPage.id}`);
-    const proxyPane = page.locator('.settingsPane .setHead[data-setting="Network proxy"]');
+    // Server, at its Network proxy section (the `proxy` entry point).
+    const proxyPane = page.locator('.settingsPane .setSection[data-setting="Network proxy"]');
     try {
-      // The login check: the strip names the network, and Fix… opens Network proxy.
+      // The login check: the strip names the network, and Fix… opens Server at Network proxy.
       const strip = page.locator(".chatHealthStrip", { hasText: "OpenAI refused this server's network" });
       await strip.waitFor();
       await strip.getByRole("button", { name: "Fix…" }).click();
       await proxyPane.waitFor();
+      await until(() => proxyPane.evaluate((el) => el === document.activeElement), { what: "the jump to land on Network proxy" });
       await page.keyboard.press("Escape");
       await proxyPane.waitFor({ state: "detached" });
       // A chat: the card says the key is kept, and its fix is the proxy.

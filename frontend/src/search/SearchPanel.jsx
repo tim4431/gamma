@@ -295,7 +295,7 @@ export default function SearchPanel({
     }
     const timer = setTimeout(() => {
       setBusy(true);
-      let pdfText = 0; // hits inside PDFs, this one's or the library's, for the guide's search tour
+      let pdfText = 0; // hits inside PDFs, this one's or the library's: the search.results event's `pdf`
       let fileText = 0; // hits inside text files
       // `partial`: the server's scan ran out of time, so the notes found
       // are only some of them (the notes group says so).
