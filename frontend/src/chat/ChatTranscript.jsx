@@ -8,8 +8,10 @@
 // from the handlers the dock passes: editing a sent message, reporting a
 // reply, reverting a change, saving its papers are Gamma AI's, and a
 // conversation with a computer's agent passes none of them.
-import { useMemo, useState } from "react";
+import { memo, startTransition, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { API, withWorkspace } from "../shared/lib/utils";
+import { makeStableActions } from "../shared/lib/stableActions.js";
+import { useNearRows } from "./nearRows.js";
 import { chipPicture, pictureAlt } from "./chatPictures.js";
 import { pictureSrc } from "./pictureSrc.js";
 import { AutoGrowTextarea, ChatMarkdown } from "../shared/ui/Widgets";
@@ -308,18 +310,51 @@ function EditBubble({ i, editing, onEdit, onResend, replying }) {
   );
 }
 
+// A row's height before it was ever drawn, and how many rows a conversation
+// opens with drawn (doubled while they don't fill its view twice over).
+const ROW_GUESS = 120;
+const OPEN_ROWS = 2;
+
 // One message's row. A reply that had ended when its row was first drawn
 // is still, as one loaded is (`still`): its pill folds and relabels at once
-// and is not read out.
-function MessageRow({ m, i, last, responding, still, findHit, props }) {
+// and is not read out. `errors`: its error card's buttons (errorActions).
+// Drawn while near the view (`rows`, chat/nearRows.js), in a transition
+// so scrolling stays smooth, as a comment's text is (comments/Thread.jsx
+// CommentText); before the window first says, while `opening`, or from the
+// start if it came `late` (a message back from being edited); always while
+// it replies or holds Find's match. A row let go holds nothing and stands
+// at the height it was drawn at.
+const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, findHit, titleOf, errors, rows, opening, late, props }) {
   const {
-    replying, titleOf, onOpenPage, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
-    errorActions, changes, handoffs, papers,
+    replying, onOpenPage, openActions, toggleAction, onEdit, copiedIdx, onCopy, canReport, approvals, onAnswer,
+    changes, handoffs, papers,
   } = props;
   const [settled] = useState(!responding);
+  const ref = useRef(null);
+  // What the window last said of the row: null before it has, true near,
+  // else the height the row stood at as it went away.
+  const [seen, setSeen] = useState(late ? true : null);
+  useLayoutEffect(() => rows?.observe(ref.current, {
+    draw: (now) => (now ? setSeen(true) : startTransition(() => setSeen(true))),
+    away: (height) => setSeen(height),
+  }), [rows]);
+  // The height it stands at while not drawn (0 while drawn), and the one it
+  // stood at last, for the view to keep its place as it is drawn.
+  const standsAt = responding || findHit || (seen === null ? opening : seen === true) ? 0 : seen || ROW_GUESS;
+  const stood = useRef(0);
+  useLayoutEffect(() => {
+    if (standsAt) stood.current = standsAt;
+    else if (stood.current) { rows?.drawn(ref.current, stood.current); stood.current = 0; }
+  }, [standsAt, rows]);
   const isUser = m.role === "user";
+  if (standsAt) {
+    return (
+      <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}`} data-msg-idx={i} data-motion-key={i}
+        style={{ height: standsAt }} />
+    );
+  }
   return (
-    <div className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
+    <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
         <div className={`chatBubble ${isUser ? "user" : "ai"}${m.error && !m.errorKind ? " error" : ""}`}>
           {m.notice ? <div className="chatNotice">{m.notice}</div> : null}
@@ -420,12 +455,12 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
               autoOpen={handoffs.autoOpen} onNeverWait={handoffs.onNeverWait} />
           ) : null}
           {!isUser && !responding && m.actions?.some((a) => a.handoff) ? (
-            <FetchHandoffCards actions={m.actions} isLast={i === last}
+            <FetchHandoffCards actions={m.actions} isLast={isLast}
               busy={replying} draft={handoffs.draft} readOnly={handoffs.readOnly}
               autoOpen={handoffs.autoOpen} onContinue={handoffs.onContinue} />
           ) : null}
           {!isUser && !responding && canContinueAfterLimit({ limit: m.limit, truncated: m.truncated,
-            isLast: i === last, idle: !replying && !handoffs.draft, readOnly: handoffs.readOnly }) ? (
+            isLast, idle: !replying && !handoffs.draft, readOnly: handoffs.readOnly }) ? (
             <div className="chatLimitActions">
               <button type="button" className="uiBtn sm primary"
                 title={t("Carry on where the reply stopped, in a new message with a fresh budget")}
@@ -437,9 +472,7 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
           {!isUser && !responding && papers && !m.error ? (
             <ReplyPapers actions={m.actions} text={m.text} {...papers} />
           ) : null}
-          {!isUser && m.errorKind && !responding ? (
-            <ReplyErrorCard message={m} compact={!m.error} actions={errorActions(m, i)} />
-          ) : null}
+          {errors ? <ReplyErrorCard message={m} compact={!m.error} actions={errors} /> : null}
         </div>
         {!responding ? <div className="chatMsgFoot" data-markdown-copy-ignore="">
           {!isUser && m.model ? (
@@ -473,14 +506,17 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
       </div>
     </div>
   );
-}
+});
 
 // `messages` the rows (Gamma AI's with the reply's placeholder while one is
 // on its way, or a computer agent's conversation, shownMessages), `scope`
 // what they are of (a switch is another list: nothing of the one before
 // moves into it), `replying` while the last one is under way, `still` when
 // they were loaded, not this tab's own, `findHit` the row Find is on (-1:
-// none). The rest are what the rows offer:
+// none), `box` the scroller they are drawn in (the rows near its view are
+// drawn: chat/nearRows.js), `keepEnd()` the dock's way to keep its end in
+// view if it follows it, asked before paint as a conversation opens and as
+// rows come. The rest are what the rows offer:
 //   titleOf(pageId)          a page a step names; onOpenPage(id) opens one
 //   openActions, toggleAction  the chips unfolded ("<row>:<chip>", "<row>:steps")
 //   editing, onEdit, onResend  a sent message edited and sent again
@@ -501,23 +537,73 @@ function MessageRow({ m, i, last, responding, still, findHit, props }) {
 //                            draft}
 //   papers                   Save to library's props; null where nothing is
 //                            saved
-export default function ChatTranscript({ messages, scope, replying, still, findHit = -1, editing = null, onResend, ...props }) {
+//
+// The rows are memoized: a render of the dock or of App around it (a
+// keystroke in a note, a page of the PDF scrolled in) draws none of them
+// again, and a streaming reply only its own. So what they are handed keeps
+// its identity while it reads the same: each handler, here and in each
+// group, a stable wrapper that calls the latest one of the conversation
+// shown (shared/lib/stableActions.js), so a call a row started that ends
+// after a switch (an Undo under way) reaches the conversation it was made
+// in. `titleOf` reads data and is passed as it is: a new one draws the
+// rows again. An error card's buttons are worked out here, for the rows
+// that have one.
+export default function ChatTranscript({ messages, scope, box, keepEnd, replying, still, findHit = -1, editing = null, onResend,
+  titleOf, errorActions, approvals, changes, handoffs, papers, ...props }) {
   // The messages' keys for ListMotion: their places, as React keys them (a
   // reply takes its placeholder's place, so it does not come in twice).
   const motionKeys = useMemo(() => messages.map((_, i) => String(i)), [messages.length]);
   const last = messages.length - 1;
-  const all = { ...props, replying };
+  const rows = useNearRows(box);
+  // The conversation shown: the scope's, known by its first message (an
+  // entry opened from History is another one in the same bucket).
+  const head = messages[0];
+  const shows = `${scope}\n${head ? String(head.id || head.text).slice(0, 200) : ""}`;
+  // It opens at its end: the rows from `from` on are drawn before the
+  // window has said where they are, as many as fill the view twice over,
+  // grown before the browser paints so no row on screen shows empty. It
+  // opens when its rows first come (a stored copy read after the switch
+  // too) and keeps that; a row that comes later is drawn from the start
+  // (MessageRow `late`: a message sent, a reply, one edited far up). The
+  // dock keeps the end in view, if it follows it, before each paint.
+  const [opened, setOpened] = useState({ shows: null, from: 0 });
+  let from = opened.from;
+  if (opened.shows !== shows) {
+    from = Math.max(0, messages.length - OPEN_ROWS);
+    setOpened({ shows, from });
+  }
+  const shown = useRef(null); // the conversation shown before this render
+  useLayoutEffect(() => { shown.current = shows; });
+  useLayoutEffect(() => {
+    keepEnd();
+    if (!box || from <= 0) return;
+    const top = box.querySelector(`[data-msg-idx="${from}"]`), end = box.querySelector(`[data-msg-idx="${last}"]`);
+    if (top && end && end.getBoundingClientRect().bottom - top.getBoundingClientRect().top < 2 * box.clientHeight) {
+      setOpened((was) => ({ ...was, from: Math.max(0, 2 * from - last - 1) }));
+    }
+  }, [box, from, last, keepEnd]);
+  const stable = useMemo(() => ({ rows: makeStableActions(), approvals: makeStableActions(), changes: makeStableActions(),
+    handoffs: makeStableActions(), papers: makeStableActions() }), [shows]);
+  const all = stable.rows({ ...props, replying, approvals: stable.approvals(approvals), changes: stable.changes(changes),
+    handoffs: stable.handoffs(handoffs), papers: papers ? stable.papers(papers) : null });
   return (
     // A message sent or answered rises into place; a conversation loaded or
     // switched to shows still (its messages are the ones just loaded). Rows
     // are keyed by their conversation as well as their place, so a switch
-    // mounts its own: nothing of the one before opens, folds or morphs
-    // into it.
+    // or an entry opened from History mounts its own: nothing of the one
+    // before opens, folds or morphs into it.
     <ListMotion scope={scope} keys={motionKeys} enter="rise" moves={false} still={still}>
-      {messages.map((m, i) => (editing?.idx === i
-        ? <EditBubble key={`${scope}:${i}`} i={i} editing={editing} onEdit={props.onEdit} onResend={onResend} replying={replying} />
-        : <MessageRow key={`${scope}:${i}`} m={m} i={i} last={last} still={still} findHit={findHit === i} props={all}
-            responding={replying && m.role !== "user" && !!m.partial && i === last} />))}
+      {messages.map((m, i) => {
+        if (editing?.idx === i) {
+          return <EditBubble key={`${shows}:${i}`} i={i} editing={editing} onEdit={props.onEdit} onResend={onResend} replying={replying} />;
+        }
+        const responding = replying && m.role !== "user" && !!m.partial && i === last;
+        return (
+          <MessageRow key={`${shows}:${i}`} m={m} i={i} isLast={i === last} still={still} findHit={findHit === i}
+            titleOf={titleOf} props={all} responding={responding} rows={rows} opening={i >= from} late={shown.current === shows}
+            errors={m.role !== "user" && m.errorKind && !responding ? errorActions(m, i) : null} />
+        );
+      })}
     </ListMotion>
   );
 }

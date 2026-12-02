@@ -13,6 +13,7 @@ import { generateNKeysBetween } from "fractional-indexing";
 import { assertMenuRoles, fakeAiModels, wanted } from "../harness.mjs";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { PNG_1PX } from "./notes.mjs";
+import { chatProbes } from "./chatNavigation.mjs";
 import { TOPBAR } from "../../../src/app/topbarItems.js";
 
 // The tablet held in landscape (the docks) and upright (the compact shell).
@@ -264,20 +265,24 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await page.locator(".sidebar .blockRowWrap", { hasText: "Fold note 29" }).waitFor({ state: "attached" });
       const reads = [];
       page.on("request", (r) => { if (r.url().includes("/api/chats/")) reads.push(r.url()); });
-      const place = () => page.evaluate(() => {
-        const msgs = document.querySelector(".chatMessages");
-        return { chat: Math.round(msgs.scrollTop), notes: Math.round(document.querySelector(".sidebar .blockList").scrollTop),
-          draft: document.querySelector(".chatInputArea").value };
-      });
+      // The chat's place is the row at the top of its view and how far into
+      // it the view starts: a row drawn above as the window grows (Notes
+      // folded) moves scrollTop, not what is shown (ChatTranscript).
+      await chatProbes(page);
+      const place = () => page.evaluate(() => ({ chat: window.chatPlace(),
+        notes: Math.round(document.querySelector(".sidebar .blockList").scrollTop), draft: document.querySelector(".chatInputArea").value }));
+      const samePlace = (a, b, what) => assert(a.idx === b.idx && a.drawn && Math.abs(a.offset - b.offset) <= 1,
+        `${what}: ${JSON.stringify(b)} → ${JSON.stringify(a)}`);
       await page.evaluate(() => {
         const msgs = document.querySelector(".chatMessages");
         msgs.scrollTop = Math.round((msgs.scrollHeight - msgs.clientHeight) / 2);
         document.querySelector(".sidebar .blockList").scrollTop = 300;
       });
       await page.getByRole("combobox", { name: "Message AI" }).fill("half a thought");
-      await sleep(300);
+      await until(() => page.evaluate(() => window.chatSettled()), { what: "the rows near the chat's view drawn" });
       const before = await place();
-      assert(before.chat > 100 && before.notes > 100, `scrolled into both windows: ${JSON.stringify(before)}`);
+      const chatTop = await page.evaluate(() => document.querySelector(".chatMessages").scrollTop);
+      assert(chatTop > 100 && before.notes > 100 && before.chat.drawn, `scrolled into both windows: ${chatTop}, ${JSON.stringify(before)}`);
       await chatGrip(page).dblclick();
       await until(() => chatFolded(page), { what: "Chat folded" });
       assert(!(await page.locator(".chatBubbleRow").first().isVisible()), "folded, the conversation is out of sight");
@@ -287,19 +292,21 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
         document.querySelector('.collapsedBar [data-guide="chat.grip"]').closest(".dockWindowHeader").click();
         requestAnimationFrame(() => {
           const msgs = document.querySelector(".chatMessages");
-          resolve({ bubbles: msgs.querySelectorAll(".chatBubbleRow").length, height: Math.round(msgs.clientHeight), chat: Math.round(msgs.scrollTop) });
+          resolve({ bubbles: msgs.querySelectorAll(".chatBubbleRow").length, height: Math.round(msgs.clientHeight), chat: window.chatPlace() });
         });
       }));
       assertEq(opened.bubbles, 24, "the first frame open shows the whole conversation");
       assert(opened.height > 100, `and its transcript has its room: ${opened.height}px`);
-      assertEq(opened.chat, before.chat, "at the place it was read");
+      samePlace(opened.chat, before.chat, "at the place it was read, drawn");
       await sleep(900); // past the opening click's echo
       await page.locator('[data-guide="notes.grip"]').dblclick();
       await page.locator('.dockWindow.collapsed [data-guide="notes.grip"]').waitFor();
       await sleep(900);
       await page.locator('[data-guide="notes.grip"]').click();
       await page.locator('.dockWindow:not(.collapsed) [data-guide="notes.grip"]').waitFor();
-      assertEq(JSON.stringify(await place()), JSON.stringify(before), "both windows keep their place, and the draft stays");
+      const after = await place();
+      samePlace(after.chat, before.chat, "the chat keeps its place");
+      assertEq(JSON.stringify({ ...after, chat: null }), JSON.stringify({ ...before, chat: null }), "the notes keep theirs, and the draft stays");
       assertEq(reads.length, 0, `nothing is read again: ${reads.join(", ")}`);
       assertNoProblems(page);
     } finally { await ctx.close(); }

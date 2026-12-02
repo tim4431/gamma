@@ -19,11 +19,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { guideEvents } from "../guide/events.js";
 import { API, apiJson, jsonInit, makeId } from "../shared/lib/utils";
 import { nowStamp } from "../library/libraryUtils";
-import { keepIfSame, sameMap } from "../shared/lib/keepIfSame.js";
+import { keepEach, keepIfSame, sameMap } from "../shared/lib/keepIfSame.js";
 import { t } from "../shared/i18n/i18n.js";
 import { CLIENT_ID } from "../collaboration/usePageCollab";
 import {
-  addComment, deleteComment, editComment, findComment, foldThreads, keepThreads, resolveThread, upsertThread,
+  addComment, deleteComment, editComment, findComment, foldThreads, resolveThread, upsertThread,
 } from "./comments.js";
 // The row control's, the PDF badge's and the lazy surfaces' rules: in the
 // startup bundle with the rows that need them.
@@ -96,7 +96,7 @@ export function useComments({ pageId, enabled, me, onStatus, flush }) {
       for (const p of pendingRef.current.values()) {
         if (p.pageId === page) threads = addComment(threads, p.comment, p);
       }
-      setState((s) => ({ pageId: page, loaded: true, readable: true, threads: keepThreads(s.pageId === page ? s.threads : null, threads) }));
+      setState((s) => ({ pageId: page, loaded: true, readable: true, threads: keepEach(s.pageId === page ? s.threads : null, threads) }));
       done({ pageId: page, threads });
     }).catch((err) => {
       done(null);
@@ -152,7 +152,7 @@ export function useComments({ pageId, enabled, me, onStatus, flush }) {
   const { threadsByBlock, countByBlock } = useMemo(() => {
     const { byBlock, counts } = foldThreads(threads);
     return {
-      // (a block's list is new on every fold; its threads keep their identity: keepThreads)
+      // (a block's list is new on every fold; its threads keep their identity: keepEach)
       threadsByBlock: keepIfSame(byBlockRef, byBlock, (x, y) => sameMap(x, y, sameList)),
       countByBlock: keepIfSame(countsRef, counts, sameMap),
     };

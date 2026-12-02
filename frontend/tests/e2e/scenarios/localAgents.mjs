@@ -804,8 +804,8 @@ export async function localAgentScenarios(env) {
           === "Waiting for you: Codex wants to run a command", { what: "the strip waits for the person" });
         await answer(card);
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 40000, what: "the turn ends" });
-        const replies = (await conversation()).messages.filter((m) => m.role === "agent" && m.text === CHAT_REPLY).length;
-        await until(async () => (await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).count()) === replies,
+        // the conversation's last row: its earlier replies, far up, may stand undrawn (ChatTranscript)
+        await until(async () => (await dock.locator(".chatBubbleRow").last().innerText().catch(() => "")).includes(CHAT_REPLY),
           { what: "the turn's reply in the window" });
         assertEq(await dock.locator(".chatAsk").count(), 0, "no card left");
         assertNoProblems(page);
