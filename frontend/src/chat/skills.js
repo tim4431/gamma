@@ -11,6 +11,7 @@
 import { fuzzyIndices } from "../editor/slashCommands.js";
 import { T, t } from "../shared/i18n/i18n.js";
 import { isQuoteLine } from "./chatQuotes.js";
+import { pageMentions } from "./paperMentions.js";
 
 // The built-in skills' descriptions and argument hints
 // (gamma/builtin_skills/<name>/SKILL.md), named here so the catalog scanner
@@ -43,9 +44,6 @@ const CLOSING = ",;:!?)]}\"'”’，。；：！？）、";
 const closes = (ch) => CLOSING.includes(ch);
 const closesAt = (text, i) => i >= text.length || /\s/.test(text[i]) || closes(text[i])
   || (text[i] === "." && (i + 1 >= text.length || /\s/.test(text[i + 1])));
-// A page's mention as the "@" picker writes it (chat/paperMentions.js): its
-// title is no place for a skill's.
-const PAGE_MENTION = /@“[^”\n]*”/g;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 // The "/" being typed at the start of a word (the start of a line, or
@@ -86,7 +84,8 @@ export function skillMentions(text, names) {
   let offset = 0;
   for (const line of String(text || "").split("\n")) {
     if (wanted.size && !isQuoteLine(line)) {
-      const pages = [...line.matchAll(PAGE_MENTION)].map((m) => [m.index, m.index + m[0].length]);
+      // a page's mention (paperMentions.js): its title is no place for a skill's
+      const pages = pageMentions(line).map((m) => [m.start, m.end]);
       for (const m of line.matchAll(/(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)/g)) {
         const start = m.index + m[1].length;
         const end = start + 1 + m[2].length;

@@ -839,6 +839,7 @@ const BlockRow = React.memo(function BlockRow({
   onMoveObject,
   onStatus,
   pages,
+  near, // where the account is (App's recents and tabs), which the pickers' page ranking weighs
   rootId,
   view,
   inlineSheets,
@@ -1116,7 +1117,7 @@ const BlockRow = React.memo(function BlockRow({
   // The [[ link picker (useRefPicker.js): a picked row's [[id]] goes in
   // through the row's own text path, the caret after it a frame later.
   const refPicker = useRefPicker({
-    editorRef: ref, excludeId: block.id, pages, rootId, lookupBlock, refCache, onCacheRef,
+    editorRef: ref, excludeId: block.id, pages, rootId, near, lookupBlock, refCache, onCacheRef,
     write: (edit) => {
       const ta = ref.current;
       onChangeText(block.id, edit.value);
@@ -1169,7 +1170,7 @@ const BlockRow = React.memo(function BlockRow({
   // reminders, "Invite…" opens the Share popover — inside the key press or
   // click, the gesture a notification prompt needs.
   const atPicker = useMentionMenu({
-    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, canInvite: !!onInvite, onCacheRef,
+    editorRef: ref, people: mentions.people, me: mentions.me, pages, rootId, near, canInvite: !!onInvite, onCacheRef,
     onPicked: (row) => {
       if (row.kind === "remind") onReminderSet?.();
       if (row.kind === "invite") onInvite?.();

@@ -498,26 +498,36 @@ export function forgetBox(tasks, pageId, name, setStatus) {
   };
 }
 
-// The metadata popover's title for its text cell (GET /api/pdf-text-status,
-// `info`), where recognition has a say: its text being recognized (`row`,
-// the Document menu's Recognize row, busy with a run), text recognized from
-// the page pictures (`info.ocr`, pages that read recognized words), too
-// little of it to read, or none to read while the Document menu offers to
-// recognize it (the row is there); else null, the popover's own titles.
-export function textStatusTitle(info, row) {
-  if (!info || info.checking || info.error || !info.found) return null;
-  if (row?.busy && !row.dropping) return t("Its text is being recognized from the page pictures — see Background tasks.");
-  const canRecognize = !!row;
+// The metadata popover's text cell, from the PDF's text check (GET
+// /api/pdf-text-status, `info`: null or {checking} while it runs, {error},
+// or the answer) and the Document menu's Recognize row (`row`, menuRow's,
+// null where it has none): {tone, label, title}, `tone` the dot's "ok",
+// "bad" or "muted". It says whether the file has text, whose: its own
+// layer or the words recognized from its page pictures (`info.ocr`, pages
+// that read such words), too few of those to read, or none while a
+// recognition runs or the row offers one, which the popover offers beside
+// the cell.
+export function textStatus(info, row) {
+  if (!info || info.checking) return { tone: "muted", label: t("checking"), title: t("Checking whether the PDF has a text layer") };
+  if (info.error) return { tone: "muted", label: t("text ?"), title: t("Text check failed — {error}", { error: info.error }) };
+  if (!info.found) return { tone: "bad", label: t("no file"), title: t("The PDF file is not on the server") };
+  if (row?.busy && !row.dropping) {
+    return { tone: "muted", label: t("recognizing…"), title: t("Its text is being recognized from the page pictures — see Background tasks.") };
+  }
   const ocr = info.ocr;
   if (ocr?.recognized > 0) {
     const at = new Date(ocr.at || "");
     const date = Number.isNaN(at.getTime()) ? "—" : fmtDate(at, { dateStyle: "medium" });
     return info.ok
-      ? t("Text recognized from the page pictures on {date}: the AI and search read it; the PDF file itself is unchanged.", { date })
-      : t("The scanned pages were recognized from their pictures on {date}, but they hold little or no readable text.", { date });
+      ? { tone: "ok", label: t("recognized text"),
+        title: t("Text recognized from the page pictures on {date}: the AI and search read it; the PDF file itself is unchanged.", { date }) }
+      : { tone: "bad", label: t("little text"),
+        title: t("The scanned pages were recognized from their pictures on {date}, but they hold little or no readable text.", { date }) };
   }
-  if (!info.ok && canRecognize) return t("No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
-  return null;
+  if (info.ok) return { tone: "ok", label: t("text"), title: t("The PDF has a text layer — the AI and search can read it") };
+  return { tone: "bad", label: t("no text"), title: row
+    ? t("No text layer — a scan? Recognize its text so the AI and search can read it.")
+    : t("No text layer — scanned or image-only? The AI can't read it") };
 }
 
 // What the status of a replaced PDF adds when the server's answer (PUT

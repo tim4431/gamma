@@ -2647,7 +2647,13 @@ the button would be, zero wide (`.popoverAnchor.offBar`), so a row opens
 them in their place (the metadata popover measures it as it opens); a thread from the comment row hangs from the ⋯.
 While pages are side by side the other pane's stand-ins
 (`workspace/PagePane.jsx`) follow the same placement, ⋯ included
-(`shared.pageHeader`, the layout in effect).
+(`shared.pageHeader`, the layout in effect). In the Notes window the
+buttons, chips and ⋯ stand in the window's title bar after its title, as
+the chat's controls do in the Chat window, and the title row keeps the
+title, the labels and who else is here (a narrow window takes the
+buttons onto a second row of its bar); where the notes are no window
+(the center, a page in a group) they stand beside the title
+(`InWindowHeader`, [ui-design.md](ui-design.md#dock-windows)).
 
 **Ways to the setting.** A right-click or a held finger (`menuPress`) on
 the topbar's own background or one of its items' buttons, not on a link,

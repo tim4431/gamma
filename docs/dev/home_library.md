@@ -360,7 +360,10 @@ path, Quick open's, the page pickers' and the `@` picker's on their
 second line, the `+` picker's after the title, and a sub-page's row shows
 its label chips only. The `[[` picker and the editor's `@` menu rank
 through `rankRefPages` (editor/refLists.js) over App's page blocks,
-folder and label chips by name; the `[[` picker's meta reads "kind ·
+folder and label chips by name, the same way: every picker weighs where
+the account is, App's recents and open tabs (`near`; librarySearch.js
+`nearRank` with no query and among ties, `nearBonus` under one, an open
+tab first among close matches, [ai.md](ai.md#mentioning-library-papers)); the `[[` picker's meta reads "kind ·
 path" and the `@` menu's page row the path, each else the page's first
 folder. The Ctrl+F search panel names a hit's page "Parent › Child", the
 pages above it muted and shrinking first.
