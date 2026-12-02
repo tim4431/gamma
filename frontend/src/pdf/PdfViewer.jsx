@@ -87,12 +87,20 @@ let pdfjsLib = null;
 // a shared one outlives every DOC_CACHE eviction. Created with the engine,
 // which is what starts its script downloading.
 let PDF_WORKER = null;
+// Where pdf.js fetches its CMaps and standard fonts' data by name: the
+// installed package's folders, beside the build's assets in a folder named for
+// its version (vite.config.js, pdfjsData). Without the CMaps a CID font with
+// no ToUnicode map (most Chinese, Japanese and Korean PDFs) fails to load, and
+// its text is neither drawn nor selectable.
+let PDF_DATA = {};
 let enginePending = null;
 export function loadPdfEngine() {
   enginePending ||= import("pdfjs-dist/legacy/build/pdf.mjs").then((lib) => {
     // Bypass immutable responses cached with text/plain before the server
     // MIME fix. Keep this stable: Vite's content hash handles later upgrades.
     lib.GlobalWorkerOptions.workerSrc = `${pdfWorkerUrl}?mime=js`;
+    const data = new URL(`${import.meta.env.BASE_URL}assets/pdfjs-${lib.version}/`, document.baseURI).href;
+    PDF_DATA = { cMapUrl: `${data}cmaps/`, cMapPacked: true, standardFontDataUrl: `${data}standard_fonts/` };
     try {
       PDF_WORKER = new lib.PDFWorker({ name: "gamma-pdf" });
       // Startup can fail before a document opens. getDocument still receives
@@ -109,7 +117,7 @@ export function loadPdfEngine() {
 }
 export const preloadPdfEngine = () => { loadPdfEngine().catch(() => {}); };
 // getDocument parameters every open shares.
-const openParams = (params) => (PDF_WORKER ? { ...params, worker: PDF_WORKER } : params);
+const openParams = (params) => ({ ...PDF_DATA, ...params, ...(PDF_WORKER && { worker: PDF_WORKER }) });
 
 const EMPTY_MARKS = [];
 

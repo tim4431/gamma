@@ -48,6 +48,7 @@ import {
   DockBar,
   DockWindow,
   GammaNavContext,
+  InWindowHeader,
   PopoverAnchor,
   useCopied,
   useTextScale,
@@ -193,7 +194,7 @@ import { barItemRows } from "./barItemMenu.jsx";
 import { TOPBAR_ICONS } from "./topbarIcons.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
 import { STANDBY_ERROR, adoptAccountLook, takeBootRead } from "./boot.js";
-import { applyTheme } from "./theme.js";
+import { applyTheme, onSystemScheme, resolveTheme, themeScheme } from "./theme.js";
 import { useNotices } from "./useNotices";
 import { useReminders } from "./useReminders";
 import { ReminderAlerts } from "./ReminderAlerts";
@@ -3433,7 +3434,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
   });
   const {
-    theme, setTheme, pdfDarkPage, setPdfDarkPage, uiScale, setUiScale, recentThumbs, setRecentThumbs,
+    theme, setTheme, pdfDarkPage, setPdfDarkPage, pdfFollowTheme, setPdfFollowTheme, uiScale, setUiScale, recentThumbs, setRecentThumbs,
     palette, setPalette,
     language, setLanguage,
     fileLabels, setFileLabels,
@@ -5690,17 +5691,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // colour changes in one frame, with no transition (app/theme.js). The
   // theme-color meta follows: installed as a home-screen app, the status bar
   // is painted with it, so it matches what sits under it (docs/dev/ipad.md).
+  // PDF pages go dark always, never, or while the theme shown is dark
+  // (Appearance › Theme › Dark PDF pages). A layout effect puts the theme
+  // on before the frame that draws the pages' new class is painted, so the
+  // two change in the same frame.
   const phoneBareTopRef = useRef(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      applyTheme(theme === "system" ? (mq.matches ? "dark" : "light") : theme);
-      paintStatusBar(phoneBareTopRef.current);
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [theme]);
+  const shownTheme = useSyncExternalStore(onSystemScheme, () => resolveTheme(theme));
+  const pdfDarkShown = pdfFollowTheme ? themeScheme(shownTheme) === "dark" : pdfDarkPage;
+  useLayoutEffect(() => {
+    applyTheme(shownTheme);
+    paintStatusBar(phoneBareTopRef.current);
+  }, [shownTheme]);
 
   // Interface language (shared/i18n/i18n.js): a change reloads the page, so
   // every module evaluates its text again under the new catalog (main.jsx).
@@ -8813,6 +8814,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { recognize: ocrRow, forget: ocrDrop } = ocrState.useOcrMenu({ docId: fileHash(doc),
     offered: isPdf(doc) && !viewOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
     jobs: tasks.jobs, translated: pdfTransState.translated && pdfTransState.url === pdfUrl });
+  // the Recognize row's run, from the Document menu or the metadata popover's text cell
+  const recognizeText = () => ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus })
+    .catch((err) => setStatus(t("Could not start: {message}", { message: err.message })));
   const ocrNonce = ocrState.useOcrNonce(ocrDocId(doc, pdfUrl) || "");
   // A PDF read where it lies on this computer (gamma/linked_files.py), or a
   // work folder's file, whose PDF is its file's wherever the server keeps
@@ -10015,6 +10019,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (libraryUtils.pageBlocksOf)
   const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
+  // where the account is in the library, which the page pickers weigh (librarySearch.js nearRank, nearBonus)
+  const pageNear = useMemo(() => ({ recentViews, openTabs }), [recentViews, openTabs]);
   // The home view's own pages: a sub-page is reached through its parent
   // (the crumbs, Pages inside, a link), so the listing, the root feed and
   // the folder and label counts leave it out, and so they do a work
@@ -10590,7 +10596,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     people,
     labelsFor: (body) => marginFns.current.commentLabels(body),
     links: {
-      pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache,
+      pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache,
       onCacheRef: (...args) => marginFns.current.onCacheRef(...args), agents: commentAgentList, sendTo: commentSend,
       onOpenChat: (thread) => marginFns.current.openThreadChat(thread), onStopTurn: comments.stopTurn,
     },
@@ -10604,7 +10610,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onActivate: (blockId, threadId) => marginFns.current.openThread(blockId, null, { threadId, toggle: false, pdf: true }),
     onClose: () => setThreadPop(null),
   } : null), [commentsOn, isPhone, comments.threadsByBlock, threadPop, commentMe, shareMode, workspace?.role, canComment, people, // eslint-disable-line react-hooks/exhaustive-deps
-    pageBlocks, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
+    pageBlocks, pageNear, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
     comments.resolve, comments.stopTurn]);
   // A press on a highlight or a region in the viewer: a note's ⊕ waiting
   // for its highlight picks it; else its row in the notes, and the chat is
@@ -10860,7 +10866,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What every link card reads (shared/ui/LinkCard.jsx): one object for the
   // app's life, its fields read through getters when a card shows, so no
   // link renders again when the pages or the [[ref]] labels change.
-  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, refCache, onCacheRef, nav: gammaNav });
+  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, near: pageNear, refCache, onCacheRef, nav: gammaNav });
 
   // What the views of pages in the tab groups (PagePane) take from App:
   // the [[ref]] labels and their fetches, the library's labels, file chips,
@@ -10874,10 +10880,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
-    textScaleStyle: notesTextScale.style, darkPage: pdfDarkPage, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
+    textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkPage, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -11219,7 +11225,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 ) : null}
                 {ocrRow ? (
                   <MenuItem icon={ScanTextIcon} disabled={loading || ocrRow.busy} title={ocrRow.title} data-ocr="recognize"
-                    onClick={() => { setOpenPopover(null); ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus }).catch((err) => setStatus(t("Could not start: {message}", { message: err.message }))); }}>
+                    onClick={() => { setOpenPopover(null); recognizeText(); }}>
                     {ocrRow.label}
                   </MenuItem>
                 ) : null}
@@ -11299,7 +11305,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             <MetadataPopover anchorRef={metaBtnRef} pageId={focusedBlockId} pageMeta={pageMeta} pageBibtex={pageBibtex}
               pageCiteKey={focusedBlock?.properties?.cite_key || ""} metaError={!!focusedBlock?.properties?.meta_error}
               metaBusy={metaBusy} metaSrc={metaSrc} readOnly={readOnly} cite={cite}
-              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow}
+              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow} onRecognize={recognizeText}
               sourceUrl={doc ? inputUrl : ""} copiedKey={copiedKey} copyFlash={copyFlash}
               aiTitleBusy={aiTitleBusy} aiFillTitle={aiFillTitle} onRefresh={() => focusedBlock && fetchMetadata(focusedBlock, true)}
               onSaved={metaSaved} onVerified={metaVerified} onStatus={setStatus} />
@@ -11551,9 +11557,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             </div>
             {/* The right of the header: the page's buttons, with who else is
-                here under them. */}
+                here under them; in the Notes window the buttons are in its
+                title bar, as the chat's are in the Chat window's
+                (InWindowHeader). */}
             <div className="pageHeadSide">
             {focusedBlockId ? (
+              <InWindowHeader>
               <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
                 {!shareMode ? (<>
                 {/* how this page takes edits for the account, and its
@@ -11596,6 +11605,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     rows={(close, el) => headerPlaces.more.map((id) => pageMoreRow[id](close, el))} />
                 ) : null}
               </div>
+              </InWindowHeader>
             ) : null}
             {focusedBlockId && collab.peers.length ? (
               <PresenceBar
@@ -12209,6 +12219,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   aiScan,
                   rootId: focusedBlockId,
                   pages: pageBlocks, // the [[ link picker's page list
+                  near: pageNear, // and where the account is, which it weighs
                   onJump: jumpToHighlightId,
                   onShowOnPage: showOnPage,
                   // Sheets: numbered as pages; drawn in place unless a notebook's viewer draws them.
@@ -14282,7 +14293,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               pageFlow={pdfFlow}
               onPageInView={onPageInView}
               zoomHeight={appPrefs.inkZoomHeight} onZoomHeight={appPrefs.setInkZoomHeight} onZoomChange={changeInkZoom}
-              darkPage={pdfDarkPage}
+              darkPage={pdfDarkShown}
               translateKey={paperKey}
               translateScope={pdfTransScope}
               translateParallel={translateParallel}
@@ -14854,6 +14865,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           refreshAiModels, // saving a service's key updates that list
           pdfDarkPage,
           setPdfDarkPage,
+          pdfFollowTheme,
+          setPdfFollowTheme,
+          pdfDarkShown, // what the pages show: the Dark PDF pages row's picture
           palette,
           setPalette,
           highlightPresets,
@@ -15550,7 +15564,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             people={people}
             labelsFor={commentLabels}
             // the fields' [[ and @ pickers, as a note row's (rowProps)
-            links={{ pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
+            links={{ pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
               agents: commentAgentList, sendTo: commentSend, onOpenChat: openThreadChat, onStopTurn: comments.stopTurn }}
             onBlockRefClick={openBlockLink}
             onAdd={comments.add}

@@ -167,8 +167,13 @@ export const PREFS = {
   language: pref("gamma-language", ACCOUNT, "system", oneOf(LANGUAGES.map(([code]) => code))),
   // Flip page colors: display-only inverted (night) rendering of the PDF
   // canvas (Appearance › Theme › Dark PDF pages; Gamma Dark draws its pages
-  // dark whatever this holds).
+  // dark whatever this holds). pdfFollowTheme is that choice's "With
+  // theme": dark pages while the theme on screen is dark, System's
+  // resolved on each device. It is a flag of its own, so pdfDarkPage keeps
+  // Off or Always for when it is turned off and a Gamma from before it
+  // still reads a choice it knows.
   pdfDarkPage: flag("gamma-pdf-dark", ACCOUNT, false),
+  pdfFollowTheme: flag("gamma-pdf-follow-theme", ACCOUNT, false),
   // The colour palette (Settings → Appearance › Colors;
   // shared/model/palette.js): {wash: [8 hex], ink: [14 hex]}, the swatches
   // the selection popup, a highlight's menu, the tool strip and a text

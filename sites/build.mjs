@@ -45,6 +45,9 @@ const MEDIA = {
   'demo-native-agentic.webp': 'docs/assets/demos/demo-native-agentic.webp',
   'inter.woff2': 'desktop/ui/fonts/inter-latin-wght-normal.woff2',
   'inter-OFL.txt': 'desktop/ui/fonts/OFL.txt',
+  // The headline's rendered LaTeX: KaTeX's main face, from the site's own dev dependency.
+  'katex-main.woff2': 'sites/node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2',
+  'katex-LICENSE.txt': 'sites/node_modules/katex/LICENSE',
 };
 // The clips' docs copies (docs/user_guide/clips/, generated from the app's
 // clips by frontend/tools/helpClips.mjs) at /media/clips/<id>.svg, for a

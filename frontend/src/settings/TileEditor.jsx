@@ -206,7 +206,7 @@ export function TileEditor({
         }}
         onFocus={() => { if (stops[z] !== x.id) setStops((s) => ({ ...s, [z]: x.id })); }}
         {...sourceProps(x.id)}>
-        <span className="tileGlyph" aria-hidden="true">{face.glyph}</span>
+        <span className="tileIcon" aria-hidden="true">{face.glyph}</span>
         <span className="tileLabel">{face.label}</span>
         {face.badge ? <span className="tileBadge" aria-hidden="true">{face.badge}</span> : null}
       </button>
@@ -218,7 +218,7 @@ export function TileEditor({
   const fixedEl = (f, stop) => (
     <button key={f.id} type="button" role="option" aria-selected="false" aria-disabled="true" tabIndex={stop ? 0 : -1} className="tile fixed"
       data-setting={f.label} title={f.title || f.label}>
-      <span className="tileGlyph" aria-hidden="true">{f.glyph}</span>
+      <span className="tileIcon" aria-hidden="true">{f.glyph}</span>
       <span className="tileLabel">{f.label}</span>
     </button>
   );
@@ -299,7 +299,7 @@ export function TileEditor({
       {menuEl}
       {ghost ? createPortal(
         <div className="dragGhost tileGhost" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
-          <span className="tileGlyph">{ghost.glyph}</span>{ghost.label}
+          <span className="tileIcon">{ghost.glyph}</span>{ghost.label}
         </div>,
         document.body,
       ) : null}

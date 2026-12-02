@@ -36,7 +36,7 @@ const entries = [
   e("server", t("Public server URL"), t("This server"), t("The address people, apps and assistants reach this server at"), "public address HTTPS HTTP LAN NAS remote proxy OAuth MCP assistant sign-in"),
   e("appearance", t("Theme"), null, t("System, light, dark and five more"), "dark light gamma amber gold sepia solarized gray system colors"),
   e("translation", t("Interface language"), t("Languages"), t("Menus and messages, not your notes or PDFs"), "interface text locale english chinese 中文 语言"),
-  e("appearance", t("Dark PDF pages"), t("Theme"), t("Light text on a dark page; figures invert too"), "flip invert page colors night gamma dark"),
+  e("appearance", t("Dark PDF pages"), t("Theme"), t("Light text on a dark page; figures invert too"), "flip invert page colors night gamma dark follow match system auto with theme always"),
   // the groups sit in the Colors card under its rows, Add group on its rule
   e("appearance", t("Color groups"), t("Colors"), t("The groups of swatches the pickers offer, each yours to edit"), "palette swatches colours colors alpha opacity transparency add group delete duplicate rename",
     t("Colors")),

@@ -1930,6 +1930,11 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 @container pageTitleRow (max-width: 30rem) {
   .reviewModeLabel { display: none; }
 }
+/* In the Notes window's title bar (InWindowHeader) it shares the row with
+   the window's title alone, so it keeps its name down to a narrower window. */
+@container dockHeader (max-width: 26rem) {
+  .reviewModeLabel { display: none; }
+}
 .reviewModeMenu { max-width: min(20rem, calc(100vw - 2 * var(--space-4))); }
 .reviewModeMenu .ctxMenuText:has(> .reviewModeHint) { display: flex; flex-direction: column; white-space: normal; }
 .reviewModeHint { font-size: var(--fs-xs); color: var(--text-muted); }
@@ -3638,6 +3643,13 @@ mark.searchMark {
 /* Folded, the whole header opens it. */
 .dockWindow.collapsed .dockWindowHeader { cursor: pointer; }
 .dockHeaderSpacer { flex: 1; min-width: 0; }
+/* What the window's body puts in its header (InWindowHeader in
+   Widgets.jsx: the notes' page buttons) stands in the header's own row; a
+   window too narrow for it and the title on one row takes it onto a second,
+   at the right, as the title row did (it has its own ⋯, so it never folds
+   into the header's). */
+.dockHeaderSlot { display: contents; }
+.dockWindowHeader:has(> .dockHeaderSlot > *) { flex-wrap: wrap; row-gap: 2px; }
 .dockWindow.collapsed { flex: 0 0 auto; background: var(--bg-page); }
 /* slot layout: collapsed windows are fixed header bars above/beside the
    resizable group of expanded windows */
@@ -4097,7 +4109,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   pointer-events: none;
 }
 .metaValWarn { color: var(--danger); }
-.metaStatus { display: flex; align-items: center; gap: 8px; flex: 1; }
+.metaStatus { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 8px; flex: 1; }
 .metaStatus .metaCell { font-size: var(--fs-xs); }
 /* Provenance beside "Slide citation" in the share dialog (same "!" dot, inline) */
 .citeSourceTag {
@@ -5376,8 +5388,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatReferenceStrip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 2px; max-height: 100px; overflow-y: auto; flex-shrink: 0; }
 .chatReferenceLabel { font-size: var(--fs-2xs); color: var(--text-dim); margin-right: 3px; }
 .chatReferenceChip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; font-size: var(--fs-2xs); }
-.chatReferenceChip .crumbBtn, .chatMsgPdfs .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
-.chatReferenceChip svg, .chatMsgPdfs .crumbBtn svg { flex-shrink: 0; }
+.chatReferenceChip .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.chatReferenceChip svg { flex-shrink: 0; }
 .chatReferenceChip .uiClose { flex-shrink: 0; margin-right: 3px; }
 /* --- Login page --- */
 /* The card hangs from a fixed height near the optical centre instead of being
@@ -5849,26 +5861,39 @@ a.shareBrand:hover { background: var(--bg-hover); }
    (chat/skills.js skillMentions), as Codex marks one: the accent's colour
    in the text's own line. */
 .chatMsgSkill { font-family: var(--font-mono); font-size: 0.9em; color: var(--accent); }
+/* A page a user message mentions (@“title”, chat/paperMentions.js), the
+   same accent in the text's own line and font, the quotes left out; one
+   of its context's pages is a button that opens it. */
+.chatMsgPage { color: var(--accent); font-weight: 500; }
+button.chatMsgPage { display: inline; padding: 0; border: none; background: none; font-family: inherit; text-align: inherit; cursor: pointer; }
+button.chatMsgPage:hover { text-decoration: underline; }
 /* A message the user steered into the reply while it ran (chat/chatQueue.js). */
 .chatMsgSteered {
   display: flex; align-items: center; gap: var(--space-2);
   margin-bottom: var(--space-1);
   font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); color: var(--text-muted);
 }
-.chatBubble.user .crumbBtn { color: inherit; }
+/* What a sent message carried (chat/paperMentions.js sentChips), one pill
+   each, a title ellipsized at about 40 characters: a file, a passage, a
+   page of its context, which is a button that opens it. */
 .chatPdfChip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: inherit;
   font-size: calc(var(--fs-2xs) * var(--text-scale, 1));
   padding: 1px 8px;
+  border: none;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: inherit;
   white-space: nowrap;
-  max-width: 100%;
+  max-width: min(100%, 40ch);
   overflow: hidden;
 }
+.chatPdfChip svg { flex-shrink: 0; }
+button.chatPdfChip { cursor: pointer; }
+button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
 /* A reply's status pills, one look — both buttons, so they scale alike with
    the interface size: what the model was given (ContextCoverage in
    ChatDock, a click unfolds why) and the agent's steps (AgentSteps). */
@@ -7227,9 +7252,12 @@ a.shareBrand:hover { background: var(--bg-hover); }
    what the hit target stands above a 12 px line, so it never inflates the
    text row's height and keys and values stay on one baseline. */
 .metaTable .metaRowBtn { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); margin-block: calc((12px - var(--ctl-icon-btn-xs)) / 2); }
-/* The Source row's Verify, at the row's end: a compact uiBtn whose negative
-   margins keep the row's height, like the icon buttons above. */
-.metaTable .uiBtn.metaVerifyBtn { gap: 4px; min-height: var(--ctl-icon-btn-xs); margin-block: calc((16px - var(--ctl-icon-btn-xs)) / 2); margin-left: auto; padding: 0 var(--space-3); }
+/* The Source row's Verify and the Status row's Recognize text, at the row's
+   end: compact uiBtns whose negative margins keep the row's height, like
+   the icon buttons above. */
+.metaTable .uiBtn:is(.metaVerifyBtn, .metaRecognizeBtn) { gap: 4px; min-height: var(--ctl-icon-btn-xs); margin-block: calc((16px - var(--ctl-icon-btn-xs)) / 2); padding: 0 var(--space-3); }
+.metaTable .uiBtn.metaVerifyBtn { margin-left: auto; }
+.metaStatusEnd { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 /* The Type row's select: quiet like the inputs (a border on hover), its
    text flush at the value column, the same negative margins as Verify. */
 .metaTable .metaTypeRow .uiSelectBtn {

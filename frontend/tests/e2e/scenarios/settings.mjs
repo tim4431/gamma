@@ -35,6 +35,8 @@ export async function settingsScenarios(env) {
   }
   const nav = (page, name) => page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name, exact: true });
   const row = (page, name) => page.locator(`.settingsPane [data-setting="${name}"]`).first();
+  // Appearance › Theme › Dark PDF pages: Off, With theme or Always
+  const pageChoice = (page, name) => row(page, "Dark PDF pages").getByRole("button", { name, exact: true });
   async function search(page, query, label) {
     await page.getByRole("searchbox", { name: "Search settings" }).fill(query);
     await page.locator(".settingsSearchResult").filter({ has: page.getByText(label, { exact: true }) }).click();
@@ -1747,6 +1749,45 @@ export async function settingsScenarios(env) {
     }
   });
 
+  await step("settings: Dark PDF pages With theme draws the pages dark while the theme is, System's as the OS turns, and keeps Always for after", async () => {
+    const before = (await user.api("/api/prefs/profile")).value?.theme;
+    await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { theme: "system", pdfDarkPage: true, pdfFollowTheme: false } } });
+    const up = await user.upload("/api/uploads", makePdf([["Theme pages", "A page that follows the theme"]]), "theme-pages.pdf", "application/pdf");
+    const doc = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Theme pages", source_url: up.source_url } });
+    const ctx = await user.context(browser, { colorScheme: "light" });
+    await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
+    try {
+      const page = await openPage(ctx, `${server.base}/?page=${doc.id}&ws=${user.ws}`);
+      const pages = (scheme, dark) => page.locator(`html[data-scheme="${scheme}"] .pdfViewer${dark ? ".pdfDark" : ":not(.pdfDark)"}`).waitFor();
+      await pages("light", true); // Always: dark pages on a light screen
+      await openSettings(page);
+      await nav(page, "Appearance").click();
+      assertEq(await pageChoice(page, "Always").getAttribute("aria-pressed"), "true");
+      await pageChoice(page, "With theme").click();
+      await pages("light", false);
+      assert(await page.locator(".appearancePdfPreview:not(.isDark)").isVisible(), "the row's page is drawn light with them");
+      await until(async () => (await user.api("/api/prefs/profile")).value?.pdfFollowTheme === true);
+      // the OS turns dark, then light again: the interface and the pages turn with it
+      await page.emulateMedia({ colorScheme: "dark" });
+      await pages("dark", true);
+      assert(await page.locator(".appearancePdfPreview.isDark").isVisible(), "the row's page is drawn dark with them");
+      await page.emulateMedia({ colorScheme: "light" });
+      await pages("light", false);
+      // a pinned dark theme on a light OS draws them dark too
+      await page.getByRole("button", { name: "Dark", exact: true }).click();
+      await pages("dark", true);
+      assertEq((await user.api("/api/prefs/profile")).value?.pdfDarkPage, true, "Always is kept while With theme is on");
+      await page.getByRole("button", { name: "Light", exact: true }).click();
+      await pageChoice(page, "Always").click();
+      await pages("light", true);
+      await until(async () => (await user.api("/api/prefs/profile")).value?.pdfFollowTheme === false);
+      await assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { theme: before ?? "system", pdfDarkPage: false, pdfFollowTheme: false } } });
+    }
+  });
+
   await step("settings: navigation, search, scoped management, and preferences survive reload", async () => {
     const { ctx, page } = await setup();
     try {
@@ -1766,9 +1807,9 @@ export async function settingsScenarios(env) {
         assertEq(await page.getByRole("button", { name: label, exact: true }).getAttribute("aria-pressed"), "true");
         if (flags.keep) await page.screenshot({ path: `${server.dir}/settings-${theme}.png`, animations: "disabled" });
       }
-      // Gamma Dark always draws its pages dark: the switch under the themes shows it, on and fixed
-      const darkPages = page.getByRole("checkbox", { name: "Dark PDF pages", exact: true });
-      assert(await darkPages.isChecked() && await darkPages.isDisabled(), "under Gamma Dark the pages are dark, the switch fixed");
+      // Gamma Dark always draws its pages dark: the choice under the themes shows it, Always and fixed
+      assert(await pageChoice(page, "Always").getAttribute("aria-pressed") === "true" && await pageChoice(page, "Always").isDisabled(),
+        "under Gamma Dark the pages are dark, the choice fixed");
       assert(await page.locator(".appearancePdfPreview.isDark").isVisible(), "the row's page is drawn dark");
       await page.getByRole("button", { name: "Sepia", exact: true }).click();
       await until(() => page.locator("html").getAttribute("data-theme").then((v) => v === "sepia"));
@@ -1790,10 +1831,10 @@ export async function settingsScenarios(env) {
       const tops = await themes.getByRole("button").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
       assertEq(JSON.stringify([tops.length, new Set(tops.slice(0, 4)).size, new Set(tops.slice(4)).size]), "[8,1,1]", `the gallery's rows: ${tops}`);
       assert(tops[4] > tops[0], "two rows");
-      await page.getByRole("checkbox", { name: "Dark PDF pages", exact: true }).check();
+      await pageChoice(page, "Always").click();
       await until(() => user.api("/api/prefs/profile").then((v) => v.value?.pdfDarkPage === true));
       assert(await page.locator(".appearancePdfPreview.isDark").isVisible());
-      await page.getByRole("checkbox", { name: "Dark PDF pages", exact: true }).uncheck();
+      await pageChoice(page, "Off").click();
       await until(() => user.api("/api/prefs/profile").then((v) => v.value?.pdfDarkPage === false));
       // Colors: groups of swatches; a swatch opens an editor (colour, opacity, Remove); groups are added and
       // deleted; each picker chooses groups; Reset puts the defaults back

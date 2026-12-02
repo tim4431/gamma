@@ -100,7 +100,7 @@
   -webkit-touch-callout: none;
   transition: background var(--dur-fast), border-color var(--dur-fast), opacity var(--dur-fast), box-shadow var(--dur-fast);
 }
-.tileGlyph {
+.tileIcon {
   position: relative;
   flex: none;
   display: inline-flex;
@@ -112,7 +112,7 @@
   background: var(--accent-bg);
   color: var(--accent-text);
 }
-.tileZone.tray .tile:not(.fixed) .tileGlyph { background: var(--bg-subtle); color: var(--text-secondary); }
+.tileZone.tray .tile:not(.fixed) .tileIcon { background: var(--bg-subtle); color: var(--text-secondary); }
 .tileLabel {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -146,7 +146,7 @@
 .tile:active { cursor: grabbing; }
 /* it shows only while it has something to show: dashed, a dot on its round */
 .tile.auto { border-style: dashed; border-color: var(--border-hover); }
-.tile.auto .tileGlyph::after {
+.tile.auto .tileIcon::after {
   content: "";
   position: absolute;
   top: 0;
@@ -157,12 +157,12 @@
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg-block);
 }
-.tile.faded > :is(.tileGlyph, .tileLabel) { opacity: 0.4; }
+.tile.faded > :is(.tileIcon, .tileLabel) { opacity: 0.4; }
 .tile.selected { border-color: var(--accent); background: var(--bg-selected); box-shadow: 0 0 0 1px var(--accent); }
 .tile.lifted { opacity: 0.35; }
 /* always there: muted, out of the drag */
 .tile.fixed { cursor: default; border-style: dashed; background: transparent; color: var(--text-hint); }
-.tile.fixed .tileGlyph { background: transparent; color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.tile.fixed .tileIcon { background: transparent; color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 /* The dialog rings whatever its jumps focus; a tile keeps the ring for the
    keyboard alone. */
 .settingsPane .tile:focus:not(:focus-visible) { outline: none; }
@@ -176,7 +176,7 @@
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
-.dragGhost.tileGhost .tileGlyph { width: 28px; height: 28px; }
+.dragGhost.tileGhost .tileIcon { width: 28px; height: 28px; }
 
 /* The selected tile's editor (a highlighter's): the card goes on under a
    hairline, an inspector form — its head a media row's (the tile's look

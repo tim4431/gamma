@@ -450,26 +450,26 @@ test("a refresh always reads the state again, so a message about the file is nev
   assert.equal(s.statesAsked(), 3, "a file this tab has not opened is not asked for");
 });
 
-test("the metadata popover says the text was recognized, or where to have it recognized", () => {
-  assert.match(ocrState.textStatusTitle({ found: true, ok: true, ocr: { recognized: 3, at: "2026-11-18T10:00:00Z" } }, false),
+test("the metadata popover says whose text the PDF has: its own, recognized, being recognized, or none", () => {
+  const cell = (info, row = null) => { const s = ocrState.textStatus(info, row); return `${s.tone} ${s.label}`; };
+  const recognized = { found: true, ok: true, ocr: { recognized: 3, at: "2026-11-18T10:00:00Z" } };
+  assert.equal(cell(recognized), "ok recognized text");
+  assert.match(ocrState.textStatus(recognized, null).title,
     /^Text recognized from the page pictures on .*2026.*: the AI and search read it; the PDF file itself is unchanged\.$/);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, true),
-    "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, false), null, "the menu has no row: the popover's own title");
-  // Recognized, and too little text for the AI: no row to point to.
-  assert.match(ocrState.textStatusTitle({ found: true, ok: false, ocr: { recognized: 2, at: "2026-11-18T10:00:00Z" } }, true),
-    /^The scanned pages were recognized from their pictures on .*2026.*, but they hold little or no readable text\.$/);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: true }, true), null);
-  assert.equal(ocrState.textStatusTitle({ checking: true }, true), null);
-  // While the row waits for a recognition (the server's own run of a scan
-  // just uploaded, most often), it says so, not to choose a row that waits.
-  const recognizing = "Its text is being recognized from the page pictures — see Background tasks.";
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, { busy: true, dropping: false }), recognizing);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: true, ocr: { recognized: 3, at: "" } }, { busy: true }), recognizing);
-  assert.equal(ocrState.textStatusTitle({ found: true, ok: false }, { busy: true, dropping: true }),
-    "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.",
-    "a forget under way recognizes nothing");
-  assert.equal(ocrState.textStatusTitle({ checking: true }, { busy: true }), null);
+  assert.equal(cell({ found: true, ok: true }), "ok text", "the file's own layer");
+  // Recognized, and too little text for the AI to read.
+  assert.equal(cell({ found: true, ok: false, ocr: { recognized: 2, at: "2026-11-18T10:00:00Z" } }, {}), "bad little text");
+  // None: where the Document menu offers a recognition the popover offers it beside the cell.
+  assert.equal(ocrState.textStatus({ found: true, ok: false }, {}).title,
+    "No text layer — a scan? Recognize its text so the AI and search can read it.");
+  assert.equal(ocrState.textStatus({ found: true, ok: false }, null).title, "No text layer — scanned or image-only? The AI can't read it");
+  // While a recognition runs (the server's own run of a scan just
+  // uploaded, most often) it says so; a forget under way recognizes nothing.
+  assert.equal(cell({ found: true, ok: false }, { busy: true, dropping: false }), "muted recognizing…");
+  assert.equal(cell(recognized, { busy: true }), "muted recognizing…");
+  assert.equal(cell({ found: true, ok: false }, { busy: true, dropping: true }), "bad no text");
+  assert.equal(cell({ checking: true }, { busy: true }), "muted checking", "the check comes first");
+  assert.equal(cell({ found: false, ok: false }), "bad no file");
 });
 
 test("a replaced PDF's status says the new file's text is not recognized, where the menu would offer it", () => {

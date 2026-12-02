@@ -159,7 +159,11 @@ mappings for hashed assets, public files and the SPA fallback.
 The pdf.js worker is one of those hashed assets: `frontend/src/pdf/PdfViewer.jsx`
 imports `pdfjs-dist/legacy/build/pdf.worker.min.mjs?url`, so it is always the
 installed package's legacy build and is cached like the bundle. Nothing to
-copy or check when `pdfjs-dist` is upgraded.
+copy or check when `pdfjs-dist` is upgraded. Its data files, the CMaps and
+the standard fonts' data, are copied from the installed package into the build
+under `assets/pdfjs-<version>/` by the `pdfjsData` plugin in
+`frontend/vite.config.js`, so they follow an upgrade too
+([pdf_loading.md](pdf_loading.md)).
 The worker URL carries a stable `?mime=js` query, so a browser holding an
 immutable copy of the worker under a wrong MIME type (from an older server)
 fetches it again.

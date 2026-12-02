@@ -1859,8 +1859,9 @@ selected in a reply is quoted into the next message".
 
 ### Mentioning library papers
 
-`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits
-and `MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
+`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits,
+finding them in a sent message and the pills of what it carried, and
+`MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
 mirrors the API's seven-page limit (`pages`, de-duplicated server-side),
 leaving one slot for the current page.
 
@@ -1869,8 +1870,10 @@ Type `@` in the chat composer to pick a library page the way quick open
 `rankLibraryPages` (`library/librarySearch.js`) drawn by
 `library/PageOption.jsx`. With nothing typed they list the recent pages, the
 open tabs and the rest under their headings. A query matches the title or a
-folder/label chip, typos forgiven, recency breaking ties, with the matched
-characters marked. A row shows authors and year, the page's folder and label
+folder/label chip, typos forgiven, with the matched characters marked, and
+weighs where the account is (`nearBonus`): an open tab counts two thirds of
+an exact phrase, a page viewed lately up to a third, so among close matches
+the paper on screen or beside it comes first. A row shows authors and year, the page's folder and label
 chips, and a check once attached, "Current" on the open page, or else its
 time. In a narrow dock the time goes and the chip line shortens
 (`.chatMentionPicker`'s container query). Arrow keys choose a result; Enter
@@ -1881,7 +1884,14 @@ picker lists and searches through the same `rankLibraryPages`, as rows to
 tick.
 
 References persist for follow-up questions and are saved as `contextPages`
-on each user message. Loading a conversation restores its last references;
+on each user message. A sent message shows what went with it, each once,
+in the pills over its text (`paperMentions.sentChips`): the files picked
+from the computer, the open page's PDF, then each page of its context,
+which opens on a press and wears the PDF icon when its PDF went along (its
+title among the message's `pdfs`). In its text an `@“title”` is drawn as
+an accent `@title` without the quotes (`.chatMsgPage`, `pageMentions`),
+a button that opens the page when it names one of the context's pages; it
+copies as written (`data-mention`). Loading a conversation restores its last references;
 editing an earlier message reuses that message's references. Each contributes
 its title, metadata, summary, and PDF excerpt (or native PDF) or text
 file's numbered lines (head and outline), its open comment threads, with
