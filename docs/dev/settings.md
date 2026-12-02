@@ -518,7 +518,7 @@ Preferences:
 
 - **Appearance** ([SettingsAppearance.jsx](../../frontend/src/settings/SettingsAppearance.jsx),
   its layout in `appearance.css`): how things look, in four sections.
-  **Theme** (account scope, `theme` and `pdfDarkPage`): the eight themes
+  **Theme** (account scope, `theme`, `pdfDarkPage` and `pdfFollowTheme`): the eight themes
   as a gallery, four to a row (on a narrow pane still four, smaller, each
   preview over its name alone, the hint left to the tile's title, so the
   gallery takes two short rows and the next row shows on a phone's first
@@ -530,13 +530,19 @@ Preferences:
   tokens, with its name and a one-line hint under it (`PictureChoices`
   with `columns={4}`, restyled inside `.themeGallery`, a media block of
   the card, 8 between its tiles). Under the gallery
-  the **Dark PDF pages** switch, whose icon is a page drawn light or dark
-  as the viewer will draw it (`PdfPreview`: off, a light page in every
-  theme, white or the paper of a theme that tints its pages; on, a dark
-  one). Gamma Dark draws its pages
-  dark whatever the switch holds, so under it the switch shows on and is
-  fixed, hinted "Always dark in Gamma Dark"; the stored `pdfDarkPage` is
-  left as it was for the next theme. **Colors** (account scope, `palette`,
+  the **Dark PDF pages** row, a `Segmented` choice of Off, With theme and
+  Always, whose icon is a page drawn light or dark as the viewer draws it
+  now (`PdfPreview`: light, white or the paper of a theme that tints its
+  pages; dark). With theme draws the pages dark while the theme on screen
+  is dark: a pinned Dark or Gamma Dark, or System while this device is
+  dark, followed live (App.jsx resolves the theme with
+  `useSyncExternalStore` over `onSystemScheme` in `app/theme.js`, so the
+  pages and the interface change in one frame). The choice is two flags:
+  `pdfFollowTheme` for With theme, and `pdfDarkPage` for Off or Always,
+  kept while With theme is on, so a Gamma from before With theme reads a
+  choice it knows. Gamma Dark draws its pages dark whatever the choice, so
+  under it the row shows Always and is fixed, hinted "Always dark in Gamma
+  Dark"; the stored choice is left as it was for the next theme. **Colors** (account scope, `palette`,
   [shared/model/palette.js](../../frontend/src/shared/model/palette.js)
   `{groups, pickers}`) opens with what the colours are for: four rows,
   Text highlights (the selection bar and a highlight's recolour menu), Ink
