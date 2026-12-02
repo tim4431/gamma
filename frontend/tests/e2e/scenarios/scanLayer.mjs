@@ -40,8 +40,8 @@
 //   page reads its garbled layer again, the highlight that took the
 //   recognized line quotes the layer again, and Recognize text is offered
 //   again;
-// - a scan with no layer at all: the popover's cell points to Recognize text,
-//   which the Document menu offers.
+// - a scan with no layer at all: the popover's cell offers Recognize text,
+//   as the Document menu does.
 //
 // Then what reaches the other readers and the other servers
 // (docs/dev/pdf_loading.md "Recognized words", gamma/ocr_auto.py,
@@ -559,8 +559,10 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       return ready(now || "") && now;
     }, { what: "the text cell's check" });
     const text = (await cell.innerText()).trim();
+    // the Document menu's Recognize row, offered beside the cell too
+    const recognize = await page.locator('.metaPopover [data-ocr="recognize"]').count();
     await page.click("button[aria-label='Paper metadata']");
-    return { title, text };
+    return { title, text, recognize };
   };
 
   try {
@@ -711,7 +713,8 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(state.at));
       const cell = await textCell((title) => title.startsWith("Text recognized"));
       assertEq(cell.title, `Text recognized from the page pictures on ${date}: the AI and search read it; the PDF file itself is unchanged.`);
-      assertEq(cell.text, "text");
+      assertEq(cell.text, "recognized text");
+      assertEq(cell.recognize, 0, "nothing left to recognize: no Recognize text beside the cell");
       await documentMenu();
       await page.locator(".attachPopover .ctxMenuItem", { hasText: "Find highlights in this PDF" }).waitFor();
       assertEq(await recognizeRow().count(), 0, "every scanned page is recognized: no Recognize text in this PDF");
@@ -792,7 +795,7 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       assertNoProblems(page);
     });
 
-    await step("scan layer: a scan with no layer: the metadata popover's text cell points to Recognize text in this PDF, which the Document menu offers", async () => {
+    await step("scan layer: a scan with no layer: the metadata popover's text cell offers Recognize text, as the Document menu does", async () => {
       const bare = printedScan(server.dir, "none");
       const up = await alice.upload("/api/uploads", bare.bytes, "picture-scan.pdf", "application/pdf");
       const created = await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Picture scan", source_url: up.source_url } });
@@ -805,8 +808,9 @@ async function recognitionSteps({ server, browser, alice, step, until, assert, a
       assert(await recognizeRow().isEnabled(), "the row can be chosen");
       await page.keyboard.press("Escape");
       const cell = await textCell((title) => title.startsWith("No text layer"));
-      assertEq(cell.title, "No text layer — a scan? Choose Recognize text in this PDF in the Document menu so the AI and search can read it.");
+      assertEq(cell.title, "No text layer — a scan? Recognize its text so the AI and search can read it.");
       assertEq(cell.text, "no text");
+      assertEq(cell.recognize, 1, "Recognize text beside the cell");
       assertNoProblems(page);
     });
   } finally {

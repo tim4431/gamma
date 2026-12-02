@@ -820,15 +820,17 @@ the recognized words in place of their own layer, here as on the server.
   (`window_take`, [documents.md](documents.md#recognized-text)). Known
   limit: after a take-over the job still names the window that started
   it, so that window's row stays disabled until the job ends.
-- **The metadata popover** (`ocrState.textStatusTitle`): its text cell says
-  when the text was recognized from the page pictures (`/api/pdf-text-status`'s
-  `ocr`), and "Its text is being recognized from the page pictures — see
-  Background tasks." while a run of the file goes. With `ocr` there and too
-  little text (`ok` false) it says "The scanned pages were recognized from
-  their pictures on {date}, but they hold little or no readable text." On
-  a PDF without text it points to Recognize text only while the Document
-  menu shows the row. The popover reads the status again when the file's
-  revision moves on.
+- **The metadata popover** (`ocrState.textStatus`, its tone, label and
+  title): its Status row's text cell says whose text the file has, by its
+  label: *text* (its own layer), *recognized text* (`/api/pdf-text-status`'s
+  `ocr`, the title saying when), *little text* (recognized, `ok` false: "The
+  scanned pages were recognized from their pictures on {date}, but they
+  hold little or no readable text."), *recognizing…* while a run of the
+  file goes ("… — see Background tasks."), or *no text*. While the
+  Document menu shows its Recognize row, the row's run is a **Recognize
+  text** button at the Status row's end (App's `recognizeText`, the menu
+  row's own), the row's title its tooltip. The popover reads the status
+  again when the file's revision moves on.
 - **A replaced PDF** whose answer has `text_not_recognized`
   (`ocrState.replacedNote`): the status line adds "The new file's text is
   not recognized: choose Recognize text in this PDF in the Document menu."

@@ -73,7 +73,8 @@ const fieldKey = (e) => e.key === "F2"
 // field's unsent text is kept. `blockId`: the block the thread is on, left
 // out of the link picker's blocks; `thread`: the thread a reply goes in
 // (null for a new one). `links`: App's {pages, rootId (the open page),
-// lookupBlock, refCache, onCacheRef, agents, sendTo} for the pickers,
+// near (its recents and tabs), lookupBlock, refCache, onCacheRef, agents,
+// sendTo} for the pickers,
 // `agents` the agents a comment on the page can be sent to (chat/agents.js
 // commentAgents): the @ menu lists them, the field chips them and ticks
 // for them; `sendTo` {ticked, remember(ticked)}: how the person left the
@@ -91,7 +92,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
   }, [draftKey, text, initial]);
   const cancel = onCancel ? () => { if (draftKey) drafts.delete(draftKey); onCancel(); } : null;
   const ref = useRef(null);
-  const { pages, rootId, lookupBlock, refCache, onCacheRef, agents = NO_AGENTS, sendTo = null } = links;
+  const { pages, rootId, near, lookupBlock, refCache, onCacheRef, agents = NO_AGENTS, sendTo = null } = links;
   // Whom the field's chips name: the page's people, and the agents.
   const named = useContext(MentionContext);
   const mentions = useMemo(() => (agents.length ? { ...named, agents } : named), [named, agents]);
@@ -112,7 +113,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
   };
   const { mathUi, setMathUi, mathAcIdx, updateMathUi, acceptCompletion, acKey, tabJumpKey } = useMathUi();
   const refPicker = useRefPicker({
-    editorRef: ref, excludeId: blockId, pages, rootId, lookupBlock, refCache, onCacheRef,
+    editorRef: ref, excludeId: blockId, pages, rootId, near, lookupBlock, refCache, onCacheRef,
     write: (edit) => {
       ref.current?.view?.dispatch({
         changes: { from: edit.from, to: edit.to, insert: edit.insert },
@@ -122,7 +123,7 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
       ref.current?.focus();
     },
   });
-  const atPicker = useMentionMenu({ editorRef: ref, people, me, pages, rootId, reminders: false, agents, onCacheRef });
+  const atPicker = useMentionMenu({ editorRef: ref, people, me, pages, rootId, near, reminders: false, agents, onCacheRef });
   // A command's text replaces the field's in one edit, which the field's
   // undo takes back; "Link to note" opens this field's [[ picker.
   const slash = useSlashMenu({

@@ -48,6 +48,7 @@ import {
   DockBar,
   DockWindow,
   GammaNavContext,
+  InWindowHeader,
   PopoverAnchor,
   useCopied,
   useTextScale,
@@ -8815,6 +8816,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { recognize: ocrRow, forget: ocrDrop } = ocrState.useOcrMenu({ docId: fileHash(doc),
     offered: isPdf(doc) && !viewOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
     jobs: tasks.jobs, translated: pdfTransState.translated && pdfTransState.url === pdfUrl });
+  // the Recognize row's run, from the Document menu or the metadata popover's text cell
+  const recognizeText = () => ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus })
+    .catch((err) => setStatus(t("Could not start: {message}", { message: err.message })));
   const ocrNonce = ocrState.useOcrNonce(ocrDocId(doc, pdfUrl) || "");
   // A PDF read where it lies on this computer (gamma/linked_files.py), or a
   // work folder's file, whose PDF is its file's wherever the server keeps
@@ -10049,6 +10053,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (libraryUtils.pageBlocksOf)
   const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
+  // where the account is in the library, which the page pickers weigh (librarySearch.js nearRank, nearBonus)
+  const pageNear = useMemo(() => ({ recentViews, openTabs }), [recentViews, openTabs]);
   // The home view's own pages: a sub-page is reached through its parent
   // (the crumbs, Pages inside, a link), so the listing, the root feed and
   // the folder and label counts leave it out, and so they do a work
@@ -10624,7 +10630,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     people,
     labelsFor: (body) => marginFns.current.commentLabels(body),
     links: {
-      pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache,
+      pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache,
       onCacheRef: (...args) => marginFns.current.onCacheRef(...args), agents: commentAgentList, sendTo: commentSend,
       onOpenChat: (thread) => marginFns.current.openThreadChat(thread), onStopTurn: comments.stopTurn,
     },
@@ -10638,7 +10644,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onActivate: (blockId, threadId) => marginFns.current.openThread(blockId, null, { threadId, toggle: false, pdf: true }),
     onClose: () => setThreadPop(null),
   } : null), [commentsOn, isPhone, comments.threadsByBlock, threadPop, commentMe, shareMode, workspace?.role, canComment, people, // eslint-disable-line react-hooks/exhaustive-deps
-    pageBlocks, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
+    pageBlocks, pageNear, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
     comments.resolve, comments.stopTurn]);
   // A press on a highlight or a region in the viewer: a note's ⊕ waiting
   // for its highlight picks it; else its row in the notes, and the chat is
@@ -10894,7 +10900,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What every link card reads (shared/ui/LinkCard.jsx): one object for the
   // app's life, its fields read through getters when a card shows, so no
   // link renders again when the pages or the [[ref]] labels change.
-  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, refCache, onCacheRef, nav: gammaNav });
+  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, near: pageNear, refCache, onCacheRef, nav: gammaNav });
 
   // What the views of pages in the tab groups (PagePane) take from App:
   // the [[ref]] labels and their fetches, the library's labels, file chips,
@@ -11253,7 +11259,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 ) : null}
                 {ocrRow ? (
                   <MenuItem icon={ScanTextIcon} disabled={loading || ocrRow.busy} title={ocrRow.title} data-ocr="recognize"
-                    onClick={() => { setOpenPopover(null); ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus }).catch((err) => setStatus(t("Could not start: {message}", { message: err.message }))); }}>
+                    onClick={() => { setOpenPopover(null); recognizeText(); }}>
                     {ocrRow.label}
                   </MenuItem>
                 ) : null}
@@ -11333,7 +11339,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             <MetadataPopover anchorRef={metaBtnRef} pageId={focusedBlockId} pageMeta={pageMeta} pageBibtex={pageBibtex}
               pageCiteKey={focusedBlock?.properties?.cite_key || ""} metaError={!!focusedBlock?.properties?.meta_error}
               metaBusy={metaBusy} metaSrc={metaSrc} readOnly={readOnly} cite={cite}
-              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow}
+              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow} onRecognize={recognizeText}
               sourceUrl={doc ? inputUrl : ""} copiedKey={copiedKey} copyFlash={copyFlash}
               aiTitleBusy={aiTitleBusy} aiFillTitle={aiFillTitle} onRefresh={() => focusedBlock && fetchMetadata(focusedBlock, true)}
               onSaved={metaSaved} onVerified={metaVerified} onStatus={setStatus} />
@@ -11585,9 +11591,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             </div>
             {/* The right of the header: the page's buttons, with who else is
-                here under them. */}
+                here under them; in the Notes window the buttons are in its
+                title bar, as the chat's are in the Chat window's
+                (InWindowHeader). */}
             <div className="pageHeadSide">
             {focusedBlockId ? (
+              <InWindowHeader>
               <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
                 {!shareMode ? (<>
                 {/* how this page takes edits for the account, and its
@@ -11630,6 +11639,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     rows={(close, el) => headerPlaces.more.map((id) => pageMoreRow[id](close, el))} />
                 ) : null}
               </div>
+              </InWindowHeader>
             ) : null}
             {focusedBlockId && collab.peers.length ? (
               <PresenceBar
@@ -12243,6 +12253,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   aiScan,
                   rootId: focusedBlockId,
                   pages: pageBlocks, // the [[ link picker's page list
+                  near: pageNear, // and where the account is, which it weighs
                   onJump: jumpToHighlightId,
                   onShowOnPage: showOnPage,
                   // Sheets: numbered as pages; drawn in place unless a notebook's viewer draws them.
@@ -15592,7 +15603,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             people={people}
             labelsFor={commentLabels}
             // the fields' [[ and @ pickers, as a note row's (rowProps)
-            links={{ pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
+            links={{ pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
               agents: commentAgentList, sendTo: commentSend, onOpenChat: openThreadChat, onStopTurn: comments.stopTurn }}
             onBlockRefClick={openBlockLink}
             onAdd={comments.add}

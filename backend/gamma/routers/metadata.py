@@ -1254,7 +1254,8 @@ def _save_props(ws: str, block_id: str, updates=None, remove: tuple = (),
     be a function of the properties the write reads, returning ``(updates,
     remove)``: a change made from what is stored (a hand edit that keeps
     the record's fields it did not send) is then made from what is stored
-    now, not from what another write replaced meanwhile.
+    now, not from what another write replaced meanwhile. One that returns
+    None writes nothing (a lookup finding a record saved while it ran).
 
     Returns ``(renamed, title)``: whether THIS write replaced the automatic
     title, and the page's title as it stands after the write — which may
@@ -1273,7 +1274,10 @@ def _save_props(ws: str, block_id: str, updates=None, remove: tuple = (),
         content = row[0] or ""
         props = json.loads(row[1] or "{}")
         if callable(updates):
-            updates, more = updates(json.loads(row[1] or "{}"))
+            change = updates(json.loads(row[1] or "{}"))
+            if change is None:
+                return False, content
+            updates, more = change
             remove = (*remove, *more)
         props.update(updates or {})
         for key in remove:
@@ -1295,6 +1299,16 @@ def _save_props(ws: str, block_id: str, updates=None, remove: tuple = (),
         # keystrokes — an activity view or a sync can tell them apart.
         after_commit(ws, conn, apply_ops(conn, block_id, [op], actor=actor, client="meta"))
         return rename, (auto_title if rename else content)
+
+
+def _stored_answer(props: dict, title: str) -> dict:
+    """The record the page holds, as a lookup answers with it (``cached``):
+    one not forced that found the record there, before it began or once
+    it was done (``fetch_page_metadata``). ``title`` is the page's."""
+    return {"meta": props["meta"], "bibtex": bibtex_mod.page_entry(props),
+            "ppt_cite": props.get("ppt_cite", ""), "cite_key": props.get("cite_key", ""),
+            "source": props["meta"].get("source", ""), "cached": True,
+            "title_updated": False, "page_title": title}
 
 
 @router.get("/metadata/status")
@@ -1512,10 +1526,21 @@ def fetch_page_metadata(ws: str, block_id: str, actor: str, prompt: str = "", fo
     if view is not None and not is_pdf(view):
         raise HTTPException(status_code=409, detail=NO_PAPER)
     if props.get("meta") and not force:
-        return {"meta": props["meta"], "bibtex": bibtex_mod.page_entry(props),
-                "ppt_cite": props.get("ppt_cite", ""), "cite_key": props.get("cite_key", ""),
-                "source": props["meta"].get("source", ""), "cached": True,
-                "title_updated": False, "page_title": content}
+        return _stored_answer(props, content)
+    # A lookup that is not forced fills in a missing record, so a record
+    # saved while it runs (a hand edit in the popover, another lookup)
+    # stands, as it would have had it been there when the lookup started:
+    # its writes go through ``unless_held``, which keeps the page's
+    # properties in ``held`` instead of writing.
+    held = {}
+
+    def unless_held(updates: dict, remove: tuple = ()):
+        def write(current: dict):
+            if current.get("meta") and not force:
+                held.update(current)
+                return None
+            return updates, remove
+        return write
 
     doc_id = own_hash(view) if is_pdf(view) else ""
     source_url = source_address(view)
@@ -1748,9 +1773,11 @@ def fetch_page_metadata(ws: str, block_id: str, actor: str, prompt: str = "", fo
         # Negative cache: remember the failed attempt on the page so clients
         # stop auto-retrying on every open. Manual ↻ (force) still retries,
         # and a success below clears the marker.
-        _save_props(ws, block_id, {
-            "meta_error": {"at": page_now(), "detail": "no arXiv id, DOI, Crossref, or AI match"}},
+        _, now = _save_props(ws, block_id, unless_held({
+            "meta_error": {"at": page_now(), "detail": "no arXiv id, DOI, Crossref, or AI match"}}),
             actor=actor)
+        if held:
+            return _stored_answer(held, now)
         raise HTTPException(status_code=404, detail="no metadata found (no arXiv id, DOI, Crossref, or AI match)")
 
     # A citation key pinned on the page outranks both the generated key and
@@ -1782,13 +1809,14 @@ def fetch_page_metadata(ws: str, block_id: str, actor: str, prompt: str = "", fo
     if ppt_cite:
         updates["ppt_cite"] = ppt_cite
     title_updated, page_title = _save_props(
-        ws, block_id, updates,
         # A stale citation (generated from the previous record) is dropped.
+        ws, block_id, unless_held(updates, ("meta_error",) + (() if ppt_cite else ("ppt_cite",))),
         # An unconfirmed record does not rename the page: the automatic title
         # waits for a confirmed one, a typed identifier or a hand edit.
-        remove=("meta_error",) + (() if ppt_cite else ("ppt_cite",)),
         auto_title="" if meta["unverified"] else title, actor=actor,
     )
+    if held:
+        return _stored_answer(held, page_title)
     # page_title is ALWAYS the page's current title, not only when this call
     # renamed it: a concurrent lookup may have done the rename first, and the
     # client shows whatever comes back here.
@@ -1998,6 +2026,16 @@ def _split_authors(text: str, known=()) -> list[str]:
     return out
 
 
+def _typed_url(text) -> str:
+    """The URL row as typed, an address written without its scheme
+    ("example.org/book") read as https, as a browser's address bar reads
+    it; anything else as it is, for ``meta_fields.clean_url`` to judge."""
+    url = str(text or "").strip()
+    if not re.match(r"[a-z][a-z0-9+.-]*:", url, re.I) and re.match(r"[^\s/.]+\.[^\s/.]", url):
+        return f"https://{url}"
+    return url
+
+
 def _edited_record(m: dict, known_authors=()) -> dict:
     """The record the popover's fields ``m`` say, each as the store keeps
     it: the fields every record has ("" when not sent, as the form always
@@ -2028,7 +2066,7 @@ def _edited_record(m: dict, known_authors=()) -> dict:
     }
     cited = {"issue": meta_fields.clean_cited("issue", m.get("issue")),
              "journal_abbr": meta_fields.clean_cited("journal_abbr", m.get("journal_abbr")),
-             "url": meta_fields.clean_url(m.get("url"))}
+             "url": meta_fields.clean_url(_typed_url(m.get("url")))}
     meta.update((k, v) for k, v in cited.items() if k in m and v)
     if date:
         meta["date"] = date
