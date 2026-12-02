@@ -6,7 +6,12 @@ the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with sta
 Nothing here is part of the app. The front page and `/pricing` are written by
 hand; the front page tells three stories, shows six tiles and carries the
 download and self-hosting sections, and the README and the user guide keep the
-full feature list. The artwork, badges and
+full feature list. The hero's headline writes its word the ways a note takes
+it (`site.js`): *papers* typed, *books* typed as `$\text{books}$` and
+rendered as LaTeX, *documents* typed as `` `documents` `` and rendered as
+code, *notes* handwritten, each deleted before the next, the line gliding to
+stay centred. It stays on *papers* without script or under
+`prefers-reduced-motion`. The artwork, badges and
 demos are the README's, the font is the app's, and every other page is a
 Markdown file of the repository rendered at build time. The pricing page's
 numbers follow the account server's plans
@@ -45,8 +50,10 @@ sites/
    the native-agentic
    demo (`docs/assets/demos/`), the hero
    still (`docs/assets/screenshots/hero-app.webp`, shot by
-   `tools/readme-media/shoot-hero.mjs`), and the app's Latin subset of Inter
-   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`). The site keeps no
+   `tools/readme-media/shoot-hero.mjs`), the app's Latin subset of Inter
+   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`), and KaTeX's main
+   face with its licence, for the headline's rendered LaTeX, from the site's
+   own `katex` dev dependency (`sites/node_modules/katex/`). The site keeps no
    copies of these, so regenerating brand assets or re-recording that demo
    updates the site on its next deploy. The one exception is `site/media/`:
    the shorter cuts of ink-import and notes, which start at the marks and the
@@ -119,7 +126,8 @@ request. On the front page `site.js` asks the GitHub API for the release list
 to fill in the
 version, the per-OS installer links, the extension zip and the Android APK (a
 visitor on Android gets the APK once a release carries one), and for the star
-count, which the hero's Star on GitHub button shows whenever the API answers;
+count, which the hero's GitHub button shows as GitHub does, a solid yellow
+star in a counter, whenever the API answers;
 when it does not, its place in the button goes. It names the primary
 download buttons after the visitor's system and marks the visitor's card in
 the download section. On the pricing page it also
