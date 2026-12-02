@@ -52,7 +52,7 @@ export function ToolsPane({ value, connections = null }) {
   const nav = useSettingsNav();
   const unconnected = !!connections && !(connections.providers || []).length;
   return <>
-    <PaneHead icon={SlidersIcon} title={t("Tools & permissions")} />
+    <PaneHead icon={SlidersIcon} title={t("Tools & permissions")} help="library-agent" />
     <Section title={t("Tools")} scope="account" prefs={SECTION_PREFS.tools["Tools"]}>
       <Toggle icon={SparklesIcon} label={t("Assistant tools")}
         hint={t("Read, search and change your library")}

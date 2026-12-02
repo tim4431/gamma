@@ -37,9 +37,10 @@ export async function mentionScenarios(env) {
       await page.getByRole("option", { name: new RegExp(title) }).click();
       await input.press("Enter");
       await until(() => requests.length === 1);
-      const reference = page.locator(".chatBubble.user .chatMsgPdfs .crumbBtn").last();
+      // the sent message's pill for the page (chat/paperMentions.js sentChips), a button
+      const reference = page.locator(".chatBubble.user .chatMsgPdfs button.chatPdfChip").last();
       await reference.waitFor();
-      for (const selector of [".chatReferenceChip", ".chatReferenceChip .crumbBtn", ".chatBubble.user .chatMsgPdfs .crumbBtn"]) {
+      for (const selector of [".chatReferenceChip", ".chatReferenceChip .crumbBtn", ".chatBubble.user .chatMsgPdfs button.chatPdfChip"]) {
         const fits = await page.locator(selector).last().evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
         assert(fits, `${selector} truncates long titles without overflowing`);
       }

@@ -342,6 +342,11 @@ def test_the_date_row_sets_the_year_and_the_date(guest):
     meta = save(date="2021", issue="", url="javascript:alert(1)")
     assert meta["year"] == "2021" and "date" not in meta and "issue" not in meta and "url" not in meta
     assert meta["journal_abbr"] == "Phys. Rev. Lett."  # not sent: kept
+    # An address typed without its scheme is the https one, as an address
+    # bar reads it; a bare word is still no address.
+    assert save(url="book.sciencereading.cn/shop/book/Booksimple/show.do?id=B1")["url"] \
+        == "https://book.sciencereading.cn/shop/book/Booksimple/show.do?id=B1"
+    assert "url" not in save(url="somewhere")
 
 
 def test_a_save_keeps_a_last_first_name_whole(guest):

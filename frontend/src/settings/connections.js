@@ -112,3 +112,33 @@ export function groupConnections(items) {
   return CONNECTION_GROUPS.map((kind) => ({ kind, items: (items || []).filter((item) => connectionKind(item) === kind) }))
     .filter((group) => group.items.length);
 }
+
+const GROUP_COUNTS = {
+  assistant: (n) => tn("{n} assistant", "{n} assistants", n),
+  token: (n) => tn("{n} access token", "{n} access tokens", n),
+  computer: (n) => tn("{n} computer", "{n} computers", n),
+};
+
+// What the folded Connected apps card says: `groups`, how many of each
+// group in one line ("2 assistants · 1 access token"), in the groups'
+// order; `expired`, how many have lapsed ("1 expired"), else ""; `apps`,
+// [{key, kind, name, mark, n}], each name of a group once in the list's
+// order, `n` how many connections share it (one computer connected twice).
+export function connectionsDigest(items, now = Date.now()) {
+  const groups = groupConnections(items);
+  const lapsed = (items || []).filter((item) => connectionStatus(item, now).expired).length;
+  const apps = [];
+  for (const group of groups) {
+    for (const item of group.items) {
+      const name = connectionName(item);
+      const same = apps.find((app) => app.kind === group.kind && app.name === name);
+      if (same) same.n += 1;
+      else apps.push({ key: item.id, kind: group.kind, name, mark: connectionMark(name), n: 1 });
+    }
+  }
+  return {
+    groups: groups.map((group) => GROUP_COUNTS[group.kind](group.items.length)).join(" · "),
+    expired: lapsed ? tn("{n} expired", "{n} expired", lapsed) : "",
+    apps,
+  };
+}

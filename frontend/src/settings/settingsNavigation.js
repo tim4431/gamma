@@ -5,6 +5,32 @@ import { PAGE_HEADER } from "../app/pageHeaderItems.js";
 import { TOPBAR } from "../app/topbarItems.js";
 import { VIEWER_TOOLS } from "../app/viewerToolItems.js";
 
+// Each pane's rail label (SettingsDialog's rail, its head, the e2e
+// harness's settingsPane()), and what names a pane elsewhere: a Help
+// topic's "Open Settings › {pane}".
+export const PANE_LABELS = {
+  account: T("Account & sync"),
+  appearance: T("Appearance"),
+  toolbars: T("Toolbars"),
+  reading: T("Reading & editing"),
+  handwriting: T("Handwriting"),
+  citations: T("Citations"),
+  translation: T("Language & translation"),
+  keyboard: T("Keyboard"),
+  agents: T("Local agents"),
+  ai: T("Models"),
+  usage: T("Usage"),
+  assistant: T("Chat"),
+  tools: T("Tools & permissions"),
+  integrations: T("Integrations"),
+  workspaces: T("Workspaces"),
+  backups: T("Backups"),
+  maintenance: T("Maintenance"),
+  users: T("Users"),
+  server: T("Server"),
+  diagnostics: T("Help & diagnostics"),
+};
+
 // sessionStorage: the Settings pane to reopen after a reload that leaves the
 // page (a language change, a round trip through the account server).
 export const REOPEN_SETTINGS_KEY = "gamma-reopen-settings";
@@ -12,8 +38,9 @@ export const REOPEN_SETTINGS_KEY = "gamma-reopen-settings";
 // pane and the label of the row SettingsDialog jumps to (the row's
 // data-setting). Every other name is a pane's own.
 // (The markup strip's More → Handwriting settings… names the Handwriting
-// pane itself, `handwriting`.)
-const SECTIONS = {
+// pane itself, `handwriting`.) A Help topic's `settings` names one of these
+// (help/topics/, tests/help.test.mjs): its "Open Settings › {pane}".
+export const SECTIONS = {
   // Settings opened without naming a pane (the account menu's Settings…
   // with no notice, Ctrl+,): Account & sync, and on a phone the category
   // index first (SettingsDialog's `home`).
@@ -47,6 +74,9 @@ const SECTIONS = {
   "server-log": ["server", T("Log"), { level: "error" }],
   databases: ["server", T("Check databases")],
   updates: ["server", T("Latest version")],
+  // The chat's network failures' Fix… (chat/chatErrors.js), an admin's:
+  // Server, at Network proxy (a pane of its own once; links still name it).
+  proxy: ["server", T("Network proxy")],
   // The account's notices (app/notices.js noticeTarget): Account & sync at
   // Storage, at Gamma Cloud (linking, the settings sync) and at Publishing.
   storage: ["account", T("Storage")],
@@ -68,6 +98,22 @@ const SECTIONS = {
   "cloud-setup": ["users", T("Sign in with Gamma Cloud")],
   "join-requests": ["users", T("Waiting to join")],
   reports: ["users", T("Reports"), { shown: "open" }],
+  // Help topics' Open Settings › {pane} (help/topics/): the pane, at the
+  // section the topic is about ("" at the pane's top).
+  "local-agents": ["agents", ""],
+  "agent-dirs": ["agents", T("Directories")],
+  assistants: ["integrations", T("Connect an assistant")],
+  "workspace-list": ["workspaces", T("Your workspaces")],
+  "chat-sending": ["assistant", T("Sending")],
+  "chat-tools": ["tools", T("Tools")],
+  "ai-connections": ["ai", T("Connections")],
+  pens: ["handwriting", T("Your pens")],
+  "translate-pdfs": ["translation", T("Translating PDFs")],
+  "highlight-matching": ["reading", T("Highlight matching")],
+  "reading-notes": ["reading", T("Notes")],
+  "linked-from": ["reading", T("Linked from")],
+  snapshots: ["backups", T("Saved snapshots")],
+  shortcuts: ["keyboard", ""],
 };
 // A bar's entry point may name one of its items after a colon (Customize…
 // on a top bar button or a strip tool: "topbar:search", settingsItem):

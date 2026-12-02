@@ -2,7 +2,7 @@
 // pages go dark with it, the colors each tool offers and the groups they
 // come from, the library's cards, and this browser's interface.
 import React from "react";
-import { Section, Row, Toggle } from "./SettingsKit";
+import { Section, Row, Segmented, Toggle } from "./SettingsKit";
 import { PictureChoices } from "./DialogKit";
 import { NameInput, PaneHead, Stepper } from "./SettingsPaneKit";
 import { MenuSelect } from "../shared/ui/Menus";
@@ -20,7 +20,7 @@ import {
 } from "../shared/model/palette.js";
 import { ColorPicker } from "../shared/ui/ColorPicker";
 import { GroupDots } from "../pdf/MarkTools.jsx";
-import { t, tn } from "../shared/i18n/i18n.js";
+import { T, t, tn } from "../shared/i18n/i18n.js";
 import { THEME_CHOICES } from "./themeChoices.js"; // each choice's swatch paints from its theme's own tokens (ThemePreview)
 import "./appearance.css";
 
@@ -170,10 +170,17 @@ export function AppearanceSettings({ value }) {
   };
   const setPicker = (picker) => (id) => setPalette({ ...palette, pickers: { ...palette.pickers, [picker]: id } });
   const isUsed = (group) => PICKERS.some((p) => palette.pickers[p] === group.id);
-  // Gamma Dark draws its pages dark whatever the switch holds: the switch
-  // shows it, on and fixed, and the stored choice waits for another theme.
+  // Dark PDF pages: Off, With theme (pdfFollowTheme) or Always, from two
+  // flags (prefDefs.js), the row's page drawn as the viewer draws them now.
+  // Gamma Dark draws its pages dark whatever the choice: the row shows
+  // Always, fixed, and the stored choice waits for another theme.
   const gammaDark = value.theme === "gamma-dark";
-  const darkPages = !!value.pdfDarkPage || gammaDark;
+  const darkPages = value.pdfDarkShown || gammaDark;
+  const pageMode = gammaDark ? "on" : value.pdfFollowTheme ? "theme" : value.pdfDarkPage ? "on" : "off";
+  const setPageMode = (mode) => {
+    value.setPdfFollowTheme(mode === "theme");
+    if (mode !== "theme") value.setPdfDarkPage(mode === "on");
+  };
   return (
     <div className="appearanceSettings">
       <PaneHead icon={ContrastIcon} title={t("Appearance")} />
@@ -183,10 +190,14 @@ export function AppearanceSettings({ value }) {
           <PictureChoices label={t("Theme")} value={value.theme} onChange={value.setTheme} columns={4}
             options={THEME_CHOICES.map(([id, label, hint]) => ({ value: id, label, hint, preview: <ThemePreview theme={id} scheme={themeScheme(id)} /> }))} />
         </div>
-        <Toggle icon={darkPages ? DarkPage : LightPage} label={t("Dark PDF pages")}
-          hint={gammaDark ? t("Always dark in Gamma Dark") : t("Light text on a dark page; figures invert too")}
-          title={t("Display only — your files and exports keep their original colors.")}
-          checked={darkPages} disabled={gammaDark} onChange={value.setPdfDarkPage} />
+        <Row icon={darkPages ? DarkPage : LightPage} label={t("Dark PDF pages")}
+          hint={gammaDark ? t("Always dark in Gamma Dark")
+            : pageMode === "theme" ? t("Dark while the theme is dark; figures invert too")
+              : t("Light text on a dark page; figures invert too")}
+          title={t("Display only — your files and exports keep their original colors.")}>
+          <Segmented value={pageMode} onChange={setPageMode} disabled={gammaDark}
+            options={[["off", T("Off")], ["theme", T("With theme")], ["on", T("Always")]]} />
+        </Row>
       </Section>
 
       {/* One card for the one palette: which group each picker shows

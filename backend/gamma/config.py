@@ -301,7 +301,7 @@ def demo_override() -> bool:
     return _env_on("GAMMA_DEMO")
 
 
-# --- Text recognition (gamma/ocr_engine.py, gamma/pdf_ocr.py) -----------------
+# --- OCR (gamma/ocr_engine.py, gamma/pdf_ocr.py) -----------------
 
 def tessdata_dir() -> Path:
     """Where the text recognition models are: ``GAMMA_TESSDATA_DIR`` (the
@@ -319,7 +319,7 @@ def ocr_override() -> bool | None:
     0/false/no/off), as a hosted container's environment turns text
     recognition on (docs/dev/hosted.md) or the desktop's engine check does;
     None when it is unset or says neither. Elsewhere an admin sets it in
-    Settings → Server → Files & scans (gamma/server_options.py
+    Settings → Maintenance → OCR (gamma/server_options.py
     ``ocr_enabled``). Read when asked, so a test can turn it either way."""
     raw = os.environ.get("GAMMA_OCR", "").strip().lower()
     if raw in ("1", "true", "yes", "on"):

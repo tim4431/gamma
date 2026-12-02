@@ -7,6 +7,7 @@
 // one transcript (ChatTranscript), one composer and one History draw both,
 // a computer agent's conversation read through chat/computer/.
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { API, apiJson, copyRich, copyText, downloadFetched, isPdfFile, makeId, readNdjson } from "../shared/lib/utils";
 import { DEFAULT_PICTURE_BUDGET, addPictures, historyPictures, isPictureFile, pictureAlt, pictureUrl } from "./chatPictures.js";
 import { pictureSrc } from "./pictureSrc.js";
@@ -16,6 +17,7 @@ import { DockWindow, GammaNavContext, useCopied, useTextScale } from "../shared/
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import ChatComposerInput from "./ChatComposerInput";
 import ChatTranscript, { UsageLine, knobsLabel } from "./ChatTranscript";
+import { ANCHORS } from "./nearRows.js";
 import ChatHistoryPop, { deleteQuestion, matchRows } from "./ChatHistoryPop";
 import GrantChip from "./GrantChip";
 import RevertChanges from "./RevertChanges";
@@ -46,6 +48,7 @@ import { useAltVariant } from "../shared/ui/altVariant.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import { chordLabel, composing } from "../shared/lib/hotkeys.js";
+import { useStableActions } from "../shared/lib/stableActions.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
 import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
@@ -63,6 +66,7 @@ import { formatOf } from "../documents/formats.js";
 import ChipPreview from "./ChipPreview.jsx";
 import { effortFor, fastChoice, modelLabel } from "./modelPrefs";
 import { modelChoiceLabel } from "../ai/modelMenu.js";
+import { chatModelList } from "../ai/aiModels.js";
 // What the server knows of the chat's model (its context window, effort
 // levels, service tiers, pictures), one read per model per page load,
 // shared with App's translation requests.
@@ -88,6 +92,7 @@ import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { extensionFor } from "../recording/recording.js";
+import { HelpButton } from "../help/HelpButton.jsx";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 // A conversation this tab has nothing of yet (one array, never written).
@@ -579,14 +584,14 @@ export default function ChatDock({
   // must not default on, and turning it on by hand gets a warning, not silence.
   const activeModel = (aiInfo?.models || []).find((m) => m.id === chatModel) || null;
   // Every connection's models; a pick is the account's chat model, on
-  // every device (useAiModels setRole). The chip's panel lists the one in
-  // use and the chat models (the favorites), and opens the menu of all of
-  // them (ModelChip).
+  // every device (useAiModels setRole), and joins the chat models. The
+  // chip's panel lists the chat models (ai/aiModels.js chatModelList, the
+  // list Settings → AI → Models keeps), and opens the menu of all of them
+  // (ModelChip).
   const headerModels = aiInfo?.models || [];
   const headerModel = headerModels.find((m) => m.id === chatModel) || headerModels[0] || null;
   const setChatModel = (id) => aiModels?.setRole("chat", id);
-  const favoriteModels = (aiModels?.favorites || []).map((id) => headerModels.find((m) => m.id === id)).filter(Boolean);
-  const quickModels = headerModel && !favoriteModels.includes(headerModel) ? [headerModel, ...favoriteModels] : favoriteModels;
+  const quickModels = chatModelList(aiInfo).map((row) => row.model).filter(Boolean);
   // The model can't call tools on its connection: its chats go without them,
   // which the composer's No tools chip says (a click checks it again, on an
   // own connection or by an administrator), and the agent's intro and
@@ -915,8 +920,13 @@ export default function ChatDock({
   }, [historyOpen, historyRead, chatKey, readOnly]);
   const activeTitle = chatTitle || deriveTitle(chatMessages) || t("Untitled");
   // The page an agent step names (a citation pill gets its paper from
-  // GammaNavContext's citeSource).
-  const pageTitleOf = (id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "";
+  // GammaNavContext's citeSource); kept while the pages it reads are, since
+  // a new one draws the transcript's rows again.
+  const pageTitleOf = useCallback((id) => homeBlocks.find((b) => b.id === id)?.content || (id === focusedBlockId ? pageTitle : "") || "",
+    [homeBlocks, focusedBlockId, pageTitle]);
+  // App hands these over as a new object on every render; the transcript's
+  // Save to library reads them, and keeps its rows while they read the same.
+  const paperOptions = useStableActions(paperSave);
   // Reserve the reply's bubble before the first stream event. This placeholder
   // is display-only; tool activity and answer text replace it in the same row.
   const visibleMessages = busyHere && (!chatMessages.length || chatMessages.at(-1).role === "user")
@@ -1219,12 +1229,16 @@ export default function ChatDock({
   }, [chatFind, transcriptMessages]);
   useEffect(() => { setChatFindIdx(0); }, [chatFind]);
 
+  // The match's row is drawn first (the transcript draws a row far from its
+  // view only for Find), then brought to the middle; it glides only where
+  // the browser keeps the view's place as rows above it are drawn, since
+  // the transcript's own correction elsewhere stops a glide (chat/nearRows.js).
   function gotoChatFind(n) {
     if (!chatFindMatches.length) return;
     const idx = ((n % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length;
-    setChatFindIdx(idx);
+    flushSync(() => setChatFindIdx(idx));
     const el = chatScrollRef.current?.querySelector(`[data-msg-idx="${chatFindMatches[idx]}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "center", behavior: ANCHORS ? "smooth" : "instant" });
   }
 
   // Ctrl+F while focus is inside the chat opens find-in-chat (App's global
@@ -1253,15 +1267,18 @@ export default function ChatDock({
 
   // Follow the newest message only while stuck to the bottom (ChatGPT-style):
   // ANY upward scroll — wheel, scrollbar drag, touch — unsticks immediately,
-  // even a small one; scrolling back down to the bottom re-sticks. Our own
-  // scroll-to-bottom writes are flagged so their scroll events can't re-stick.
+  // even a small one, unless it leaves the view at the end (the browser
+  // keeping it there as a row above changes height); scrolling back down
+  // to the bottom re-sticks. Our own scroll-to-bottom writes are flagged so
+  // their scroll events can't re-stick.
   const chatStickRef = useRef(true);
   const chatProgScrollRef = useRef(false);
   const chatLastScrollTopRef = useRef(0);
   useEffect(() => { chatStickRef.current = true; }, [chatKey]);
   // Another agent picked shows another conversation, which follows its end
-  // as the one before did.
-  useEffect(() => {
+  // as the one before did. The transcript asks again as a conversation
+  // opens and draws more of its rows (ChatTranscript `keepEnd`).
+  const keepChatEnd = useCallback(() => {
     const el = chatScrollRef.current;
     if (!el || !chatStickRef.current) return;
     const target = el.scrollHeight - el.clientHeight;
@@ -1269,7 +1286,8 @@ export default function ChatDock({
       chatProgScrollRef.current = true;
       el.scrollTop = target;
     }
-  }, [transcriptMessages, busyHere, onComputer]);
+  }, []);
+  useEffect(keepChatEnd, [transcriptMessages, busyHere, onComputer, keepChatEnd]);
 
   // What goes with a message from the composer (Gamma AI's): its pictures,
   // files, PDF passages, note chips, the cursor's block and the
@@ -2053,8 +2071,8 @@ export default function ChatDock({
     // A skill that is gone leaves no message to retry: it went back in the composer.
     if (latest && m.errorKind !== "skill") {
       out.push(<button key="retry" type="button" className="uiBtn sm" onClick={() => retryReply(idx)}>{t("Retry")}</button>);
-      // The favorites, else every other model.
-      const quick = favoriteModels.filter((x) => x.id !== chatModel);
+      // The other chat models, else every other model.
+      const quick = quickModels.filter((x) => x.id !== chatModel);
       const others = !copy.switchModel ? [] : quick.length ? quick : headerModels.filter((x) => x.id !== chatModel);
       if (others.length) {
         out.push(<ActionMenu key="switch" label={t("Switch model")} items={others.map((x) => ({
@@ -2242,7 +2260,7 @@ export default function ChatDock({
       onClick: () => exportRow({ agent: agent.id, active: true, title: side.chat.conversation?.title || "" }) },
     findAction,
     historyAction,
-    { id: "new", icon: PlusIcon, label: t("New chat"), guide: "chat.new", keep: 3,
+    { id: "new", icon: PlusIcon, label: t("New chat"), keep: 3,
       disabled: !!side.shown || side.working || side.chat.busy || !side.chat.conversation, onClick: () => side.chat.newChat(),
       title: shownWhy || (side.working ? t("Stop {agent} or wait for it to finish to start a new chat", { agent: side.label })
         : t("New chat — keeps this conversation in history and starts a fresh one")) },
@@ -2265,7 +2283,8 @@ export default function ChatDock({
       popover: { name: "chatsettings", content: settingsOpen ? (
         <Popover className="chatSettingsPop">
           <div className="chatSetHead">
-            <span className="popoverTitle">{t("Chat settings")}</span>
+            {/* the (?) right after the title: what the tools below let the chat do */}
+            <span className="popoverTitle">{t("Chat settings")} <HelpButton topic="library-agent" /></span>
             {openSettings ? (
               <button type="button" className="uiBtn sm ghost" onClick={() => openSettings("assistant")}
                 title={t("Every chat setting, in Settings → AI → Chat")}>{t("All settings…")}</button>
@@ -2315,7 +2334,7 @@ export default function ChatDock({
     findAction,
     historyAction,
     {
-      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), guide: "chat.new", keep: 3,
+      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), keep: 3,
       glyph: <IconSwap swap={discardArmed} from={<PlusIcon size={16} />} to={<TrashIcon size={16} />} />,
       danger: discardArmed, disabled: busyHere, props: newChatAltProps, onClick: (e) => newChat(e.altKey),
       title: discardArmed ? t("Discard chat — it isn't kept in history")
@@ -2436,7 +2455,10 @@ export default function ChatDock({
           const last = chatLastScrollTopRef.current;
           chatLastScrollTopRef.current = el.scrollTop;
           if (chatProgScrollRef.current) { chatProgScrollRef.current = false; return; }
-          if (el.scrollTop < last) {
+          // An upward move that leaves the view at the end is the browser
+          // keeping it there: a row above drawn shorter than it stood
+          // (ChatTranscript), a picture there loaded.
+          if (el.scrollTop < last && el.scrollHeight - el.scrollTop - el.clientHeight >= 2) {
             chatStickRef.current = false; // any upward move de-sticks
           } else if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) {
             chatStickRef.current = true; // back at the bottom → follow again
@@ -2471,7 +2493,7 @@ export default function ChatDock({
             </div>
           )}
         <PathLinkContext.Provider value={onComputer ? side.links : outerLinks}>
-          <ChatTranscript messages={transcriptMessages}
+          <ChatTranscript messages={transcriptMessages} box={chatBox} keepEnd={keepChatEnd}
             scope={onComputer ? `${chatKey}\n${agent.id}\n${side.chat.conversation?.id || ""}` : chatKey}
             replying={onComputer ? side.working : busyHere} still={onComputer ? false : fromLoad}
             findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
@@ -2486,7 +2508,7 @@ export default function ChatDock({
             handoffs={{ readOnly: readOnly || aiOff, autoOpen: fetchInBackground, onNeverWait: neverWaitHere,
               onContinue: (text) => sendChat(text), draft: composerHasDraft }}
             papers={!readOnly && canSave ? { folder: paperFolder, folderName: libraryTree.folders.get(paperFolder)?.name || "",
-              options: paperSave, onOpenPage, onLibraryChange } : null} />
+              options: paperOptions, onOpenPage, onLibraryChange } : null} />
         </PathLinkContext.Provider>
         {/* An earlier conversation stays readable; the card follows it. */}
         {visibleMessages.length ? setupCard : null}

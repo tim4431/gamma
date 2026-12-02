@@ -12,11 +12,13 @@ import React from "react";
 import { copyText } from "../shared/lib/utils";
 import { CheckIcon, CopyIcon, XIcon } from "../shared/ui/Icons";
 import { backdropPress } from "../shared/ui/press.js";
+import { tabbables } from "../shared/ui/listKeys.js";
 import { CHARS_MAX, CHARS_MIN, SLIDER_STEPS, charsOf, fromSlider, pageCount, toSlider } from "./charBudget.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import { SectionLookContext } from "./SettingsKit";
+import { HelpFor } from "../help/HelpButton.jsx";
 
 // The dialog's unsaved edits: {current: Map(key → {discard, label, save}),
 // changed()}, provided by SettingsDialog, whose guard asks before a pane
@@ -83,8 +85,9 @@ export function IconChoices({ label, value, onChange, options, columns }) {
 // (an upload under way); the footer's Cancel asks only for a draft, or when
 // the guard says the Cancel itself destroys something (`cancel: true`: a
 // work folder still being made, which it removes). The question takes the
-// footer's place.
-export function SubDialog({ title, onClose, children, draft, guard = null, className = "", closeButton = true, guide }) {
+// footer's place. `help`: the dialog's Help topic (HelpButton.jsx helpOf), its
+// (?) in the title row before the ×.
+export function SubDialog({ title, onClose, children, draft, guard = null, className = "", closeButton = true, guide, help }) {
   const key = React.useId();
   const [initial] = React.useState(() => JSON.stringify(draft));
   const dirty = draft !== undefined && JSON.stringify(draft) !== initial;
@@ -125,9 +128,7 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
           }
           if (event.key === "Tab") {
             event.stopPropagation();
-            // a tree's or a list's one row in the tab order counts (tabindex 0), and a link (Get a key at…)
-            const targets = [...ref.current.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
-              .filter((el) => el.getClientRects().length && !el.closest("[inert]"));
+            const targets = tabbables(ref.current);
             const first = targets[0], last = targets.at(-1);
             if (event.shiftKey && (document.activeElement === first || !targets.includes(document.activeElement))) { event.preventDefault(); last?.focus(); }
             else if (!event.shiftKey && (document.activeElement === last || document.activeElement === ref.current)) { event.preventDefault(); first?.focus(); }
@@ -135,6 +136,7 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
         }}>
         {closeButton ? <div className="settingsDialogHeader" inert={!!asking}>
           <div className="reportModalTitle">{title}</div>
+          <HelpFor help={help} />
           <button type="button" className="uiClose uiCloseLg" onClick={close} aria-label={t("Close {title}", { title: title })} title={t("Close")}><XIcon size={16} /></button>
         </div> : <div className="reportModalTitle">{title}</div>}
         <div className="settingsDialogContent" inert={!!asking}>

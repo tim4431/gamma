@@ -2,6 +2,28 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { Account, FAKE_AI_MODELS, aiModelsAnswer, arrived, fakeAiModels, guideProgress, live, wanted } from "../harness.mjs";
 import { TOURS } from "../../../src/guide/tours/index.js";
+
+// The chat's place as its reader sees it, put in the page (so a frame's
+// callback can read it too): window.chatPlace() is the row at the top of
+// the view (its data-msg-idx), how far into it the view starts, and whether
+// it is drawn (a row far from the view stands empty: ChatTranscript);
+// window.chatSettled() is whether every row within a view of it is drawn.
+export const chatProbes = (page) => page.evaluate(() => {
+  const box = () => document.querySelector(".chatMessages");
+  window.chatPlace = () => {
+    const top = box().getBoundingClientRect().top;
+    const at = [...box().querySelectorAll(".chatBubbleRow")].find((r) => r.getBoundingClientRect().bottom > top);
+    return { idx: at.dataset.msgIdx, offset: top - at.getBoundingClientRect().top, drawn: at.childElementCount > 0 };
+  };
+  window.chatSettled = () => {
+    const view = box().getBoundingClientRect();
+    return [...box().querySelectorAll(".chatBubbleRow")].every((r) => {
+      const at = r.getBoundingClientRect();
+      return at.bottom < view.top - view.height || at.top > view.bottom + view.height || r.childElementCount > 0;
+    });
+  };
+});
+
 export async function chatNavigationScenarios(env) {
   const { server, browser, alice, bob, makePdf, step, until, assert, assertEq, assertNoProblems, openPage, flags } = env;
   if (!wanted("chat navigation")) return;
@@ -917,13 +939,15 @@ export async function chatNavigationScenarios(env) {
     const chatPage = await admin.api("/api/pages", { method: "POST", body: { title: "Refused network" } });
     const ctx = await admin.context(browser);
     const page = await openPage(ctx, `${server.base}/?ws=${admin.ws}&page=${chatPage.id}`);
-    const proxyPane = page.locator('.settingsPane .setHead[data-setting="Network proxy"]');
+    // Server, at its Network proxy section (the `proxy` entry point).
+    const proxyPane = page.locator('.settingsPane .setSection[data-setting="Network proxy"]');
     try {
-      // The login check: the strip names the network, and Fix… opens Network proxy.
+      // The login check: the strip names the network, and Fix… opens Server at Network proxy.
       const strip = page.locator(".chatHealthStrip", { hasText: "OpenAI refused this server's network" });
       await strip.waitFor();
       await strip.getByRole("button", { name: "Fix…" }).click();
       await proxyPane.waitFor();
+      await until(() => proxyPane.evaluate((el) => el === document.activeElement), { what: "the jump to land on Network proxy" });
       await page.keyboard.press("Escape");
       await proxyPane.waitFor({ state: "detached" });
       // A chat: the card says the key is kept, and its fix is the proxy.
@@ -3307,6 +3331,148 @@ export async function chatNavigationScenarios(env) {
       }
     });
   }
+
+  // A page whose conversation is 40 questions and their answers, far longer
+  // than the chat's view.
+  async function longConversation(title) {
+    const made = await alice.api("/api/pages", { method: "POST", body: { title } });
+    const messages = [];
+    for (let k = 0; k < 40; k++) {
+      messages.push({ id: `q${k}`, role: "user", text: `Question ${k}` });
+      messages.push({ id: `a${k}`, role: "ai", text: `Answer ${k}: ${"The lattice sums $f_i$ over its velocities. ".repeat(12)}` });
+    }
+    await alice.api(`/api/chats/${made.id}`, { method: "PUT", body: { messages } });
+    return made;
+  }
+
+  await step("chat navigation: a long conversation draws the rows near its view — it opens at its end, after a tab switch too; a message scrolled to, back from being edited, found or holding the selection is drawn; a selection over rows let go takes them whole; a reply is followed as the window grows", async () => {
+    const made = await longConversation("Long conversation");
+    const other = await alice.api("/api/pages", { method: "POST", body: { title: "A short page beside it" } });
+    const ctx = await streamingContext();
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+    try {
+      const box = page.locator(".chatMessages");
+      const row = (k) => box.locator(`.chatBubbleRow[data-msg-idx="${k}"]`);
+      const drawn = (k) => row(k).evaluate((el) => el.childElementCount > 0);
+      const shown = () => box.evaluate((el) => ({ fromEnd: el.scrollHeight - el.scrollTop - el.clientHeight,
+        drawn: [...el.querySelectorAll(".chatBubbleRow")].filter((r) => r.childElementCount).length }));
+      const opensAtItsEnd = async (what) => {
+        await row(79).getByText("Answer 39").waitFor();
+        const opened = await shown();
+        assert(opened.fromEnd < 2, `${what}, it is at its end (${opened.fromEnd}px from it)`);
+        assert(opened.drawn < 30, `${what}, it draws the rows near its view, not all 80 (${opened.drawn})`);
+        assertEq(await drawn(0), false, `${what}, the first question, far up, stands empty`);
+      };
+      await opensAtItsEnd("opened");
+      await openFromLibrary(page, "A short page beside it");
+      await tabOf(page, "Long conversation").click();
+      await opensAtItsEnd("switched back to from another tab");
+      // A question far above where the conversation opened, edited and left:
+      // it is back, drawn, in the frame it comes back in.
+      await row(20).scrollIntoViewIfNeeded();
+      await until(() => drawn(20), { what: "the question scrolled to drawn" });
+      await row(20).hover();
+      await row(20).getByTitle("Edit and re-send (removes later messages)").click();
+      await page.locator(".chatEditBubble").waitFor();
+      const back = await page.evaluate(() => new Promise((resolve) => {
+        [...document.querySelectorAll(".chatEditBtns button")].find((b) => b.textContent === "Cancel").click();
+        requestAnimationFrame(() => resolve(document.querySelector('.chatMessages .chatBubbleRow[data-msg-idx="20"]').childElementCount > 0));
+      }));
+      assert(back, "the question edited and left is drawn in the frame it comes back in");
+      // Scrolled to the top: the first question is drawn, the last reply let go.
+      await box.evaluate((el) => { el.scrollTop = 0; });
+      await row(0).getByText("Question 0").waitFor();
+      await until(async () => !(await drawn(79)), { what: "the last reply let go" });
+      // A selection keeps its row drawn when it is scrolled far away, while
+      // the rows beside it are let go.
+      await until(() => drawn(1), { what: "the first answer drawn" });
+      await row(1).locator(".chatBubble").evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await box.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await row(79).getByText("Answer 39").waitFor();
+      await until(async () => !(await drawn(3)), { what: "the answer beside the selected one let go" });
+      assert(await drawn(1), "the selected answer is still drawn");
+      // Extended to the last answer (a Shift+click there), the selection
+      // takes the rows between, let go a moment ago, whole.
+      await page.evaluate(() => {
+        const last = document.querySelector('.chatMessages .chatBubbleRow[data-msg-idx="79"] .chatBubble');
+        getSelection().extend(last, last.childNodes.length);
+      });
+      await until(async () => (await page.evaluate(() => getSelection().toString())).includes("Answer 20"),
+        { what: "the selection takes the answers between" });
+      assert((await page.evaluate(() => getSelection().toString())).includes("Answer 0"), "and the first one still");
+      // Let go of, the selection holds no row any more.
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await until(async () => !(await drawn(1)), { what: "the answer selected before let go" });
+      // Find reaches a question far up: drawn, with its outline, in the view.
+      await page.getByRole("button", { name: "Find in this conversation" }).click();
+      const find = page.getByPlaceholder("Find in chat…");
+      await find.fill("Question 7");
+      await find.press("Enter");
+      await row(14).and(page.locator(".findHit")).getByText("Question 7").waitFor();
+      await until(() => row(14).evaluate((el) => {
+        const at = el.getBoundingClientRect(), view = el.closest(".chatMessages").getBoundingClientRect();
+        return at.top >= view.top && at.bottom <= view.bottom;
+      }), { what: "the question found in the chat's view" });
+      await find.press("Escape");
+      // A question sent from there snaps back to the end, and its reply is
+      // followed, also as the window grows under it (the view clamped to the
+      // end, which is no move away from it).
+      await ask(page, "And the last one?");
+      await push(page, { delta: "The last answer. ".repeat(20) });
+      await until(async () => (await shown()).fromEnd < 2, { what: "the view at the reply's end" });
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await push(page, { delta: "Still answering. ".repeat(60) });
+      await page.evaluate(() => window.chatStream.finish());
+      await row(81).getByText("Still answering.", { exact: false }).first().waitFor();
+      await until(async () => (await shown()).fromEnd < 2, { what: "the view at the reply's end, the window grown" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      for (const p of [made, other]) await alice.api(`/api/blocks/${p.id}`, { method: "DELETE" });
+    }
+  });
+
+  await step("chat navigation: where the browser has no scroll anchoring (Safari 26 and older), rows drawn above the view leave what it shows in place", async () => {
+    const made = await longConversation("Long conversation without anchoring");
+    const ctx = await streamingContext();
+    // Safari 26's answer, and its scroller, which anchors nothing.
+    await ctx.addInitScript(() => {
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (...args) => (args.join(" ").includes("overflow-anchor") ? false : supports(...args));
+    });
+    const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${made.id}`);
+    try {
+      const box = page.locator(".chatMessages");
+      await box.locator('.chatBubbleRow[data-msg-idx="79"]').getByText("Answer 39").waitFor();
+      await box.evaluate((el) => { el.style.overflowAnchor = "none"; });
+      await chatProbes(page);
+      // Half a view up at a time, so the row at the top of the view is one
+      // already drawn, while the rows a view above it come near and are drawn.
+      let grew = 0;
+      for (let k = 0; k < 8; k++) {
+        const before = await box.evaluate((el) => {
+          el.scrollTop -= Math.round(el.clientHeight / 2);
+          return { ...window.chatPlace(), height: el.scrollHeight };
+        });
+        assert(before.drawn, `scrolled up ${k + 1} times, the row at the top is drawn`);
+        await until(() => page.evaluate(() => window.chatSettled()), { what: "the rows near the view drawn" });
+        const after = await box.evaluate((el) => ({ ...window.chatPlace(), height: el.scrollHeight }));
+        if (after.height !== before.height) grew++;
+        assert(after.idx === before.idx && Math.abs(after.offset - before.offset) <= 1,
+          `scrolled up ${k + 1} times, the view shows what it showed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      }
+      assert(grew > 0, "rows above were drawn at heights other than they stood at");
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api(`/api/blocks/${made.id}`, { method: "DELETE" });
+    }
+  });
 }
 
 // A chat model's API as the server reaches it (the OpenAI wire, streamed), as inkAi.mjs's drawingModel: the

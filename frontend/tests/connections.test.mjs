@@ -3,7 +3,7 @@
 // what it may do as chips and the one sentence that says them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connectionAccess, connectionKind, connectionMark, connectionName, connectionStatus, groupConnections } from "../src/settings/connections.js";
+import { connectionAccess, connectionKind, connectionMark, connectionName, connectionStatus, connectionsDigest, groupConnections } from "../src/settings/connections.js";
 
 const NOW = Date.UTC(2026, 10, 27, 12);
 const DAY = 86400000;
@@ -53,4 +53,17 @@ test("what it may do, a chip per workspace at its level, and the sentence a scre
   assert.deepEqual(connectionAccess(token({ scope: "write", workspaces: ["far"] }), names).chips.map((c) => [c.name, c.level]), [["Far", "write"]]);
   const computer = connectionAccess(token({ scope: "computer", workspaces: ["lab"] }), names);
   assert.deepEqual([computer.chips.map((c) => c.level), computer.summary], [["shows"], "Shows its synced folders and files of Lab"]);
+});
+
+test("the folded card's digest: how many of each group, how many expired, each app once with its logo", () => {
+  const digest = connectionsDigest([
+    token({ id: "c", name: "Codex (OAuth)" }), token({ id: "s" }),
+    token({ id: "p1", name: "Gamma desktop: TIM-PC", scope: "computer" }), token({ id: "p2", name: "Gamma desktop: TIM-PC", scope: "computer" }),
+    token({ id: "old", name: "Old", expires_at: (NOW - DAY) / 1000 }),
+  ], NOW);
+  assert.equal(digest.groups, "1 assistant · 2 access tokens · 2 computers");
+  assert.equal(digest.expired, "1 expired");
+  assert.deepEqual(digest.apps.map((app) => [app.name, app.kind, app.mark, app.n]),
+    [["Codex", "assistant", "openai", 1], ["Script", "token", "", 1], ["Old", "token", "", 1], ["TIM-PC", "computer", "", 2]]);
+  assert.deepEqual(connectionsDigest([token()], NOW), { groups: "1 access token", expired: "", apps: [{ key: "t1", kind: "token", name: "Script", mark: "", n: 1 }] });
 });

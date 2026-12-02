@@ -15,7 +15,9 @@
     "e2e:latex": "node tests/e2e/latexEditor.mjs",
     "i18n": "node tools/i18n.mjs",
     "i18n:audit": "node tools/i18n-audit.mjs",
-    "copy-tokens": "node tools/copy-tokens.mjs"
+    "copy-tokens": "node tools/copy-tokens.mjs",
+    "help-clips": "node tools/helpClips.mjs",
+    "clip-frames": "node tools/clipFrames.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",

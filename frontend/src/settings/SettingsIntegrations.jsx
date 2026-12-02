@@ -9,9 +9,9 @@
 // may do as chips, and its actions: Choose workspaces (a dialog), Changes
 // (a Timeline unfolded under it) and Disconnect; New token… on its rule, a
 // dialog that asks the name, the scope and the workspaces, Create last,
-// then shows the token once. A first visit (nothing connected) leads with
-// the setup; a returning one with the connected apps, the setup folded
-// under them.
+// then shows the token once. The setup leads the pane, open; the connected
+// apps follow, folded to a digest of who is connected (ConnectionsDigest)
+// until their title or Show all unfolds them.
 import React from "react";
 import { guideEvents } from "../guide/events.js";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
@@ -33,7 +33,7 @@ import { codexSetupCommand, claudeConnectCommand, claudePluginInstallCommands, d
 import { WorkspacePicker } from "./WorkspacePicker";
 import { accessBody, accessOf, edits as editsIn } from "./workspaceAccess.js";
 import { useSettingsRead } from "./settingsReads.js";
-import { connectionAccess, connectionKind, connectionMark, connectionName, connectionStatus, groupConnections } from "./connections.js";
+import { connectionAccess, connectionKind, connectionMark, connectionName, connectionStatus, connectionsDigest, groupConnections } from "./connections.js";
 import { Timeline, TimelineDetail, TimelineDot, TimelineLegend, TimelineLine, TimelinePanel } from "./Timeline.jsx";
 import { byDay, lineTime, stampDate } from "./timelineGroups.js";
 import { fmtDate, T, t, tn } from "../shared/i18n/i18n.js";
@@ -91,6 +91,36 @@ function AccessChip({ chip }) {
       <span className="intgChipName">{chip.name}</span>
     </span>
   );
+}
+
+// What the folded Connected apps card says (connections.js
+// connectionsDigest): how many of each group, an amber tag for those
+// expired, and Show all, which unfolds the list (`onShow`, `controls` the
+// list's id); under it every app once as a chip, its logo (or its
+// group's glyph) before its name, "×2" where two share it.
+function ConnectionsDigest({ items, onShow, controls }) {
+  const digest = connectionsDigest(items);
+  return <>
+    <Row icon={LinkIcon} label={digest.groups} tag={digest.expired ? <span className="uiTag warn">{digest.expired}</span> : null}>
+      <button type="button" className="uiBtn sm ghost intgShowAll" aria-expanded={false} aria-controls={controls} onClick={onShow}>
+        <span>{t("Show all")}</span><Chevron open={false} dir="right" />
+      </button>
+    </Row>
+    <div className="setSubRows intgMore">
+      <span className="intgChips" role="list" aria-label={t("Connected apps")}>
+        {digest.apps.map((app) => {
+          const Glyph = MARK_ICONS[app.mark] || KIND_ICONS[app.kind];
+          return (
+            <span key={app.key} role="listitem" className="intgChip intgApp" title={t(GROUP_WORDS[app.kind])}>
+              <Glyph size={14} aria-hidden="true" />
+              <span className="intgChipName">{app.name}</span>
+              {app.n > 1 ? <span className="intgAppCount">{t("×{n}", { n: app.n })}</span> : null}
+            </span>
+          );
+        })}
+      </span>
+    </div>
+  </>;
 }
 
 // One connection: its logo and name, one status line (how it signed in,
@@ -400,12 +430,17 @@ export function IntegrationSettings({ workspaceId, setStatus, closeSettings }) {
   const [failed, setFailed] = React.useState("");
   const loadError = tokens.error;
   // The connections the last read listed: one more since, after the user
-  // ran an assistant's setup and allowed it, is the setup guide's step.
+  // ran an assistant's setup and allowed it, is the setup guide's step,
+  // and unfolds the connected apps, where it now shows.
   const known = React.useRef(null);
+  const [appsOpen, setAppsOpen] = React.useState(false);
   React.useEffect(() => {
     if (!data) return;
     const ids = new Set((data.tokens || []).map((item) => item.id));
-    if (known.current && [...ids].some((id) => !known.current.has(id))) guideEvents.emit("mcp.connected");
+    if (known.current && [...ids].some((id) => !known.current.has(id))) {
+      guideEvents.emit("mcp.connected");
+      setAppsOpen(true);
+    }
     known.current = ids;
   }, [data]);
   // Read again in place; a read sent before a revocation's set() never
@@ -442,31 +477,24 @@ export function IntegrationSettings({ workspaceId, setStatus, closeSettings }) {
   const spaces = data?.workspaces || [];
   const names = new Map(spaces.map((w) => [w.id, w.name]));
   const groups = groupConnections(data?.tokens);
-  // The setup leads the pane on a first visit, when the first answer lists
-  // nothing connected, and stays open there; a returning visit leads with
-  // the connected apps and folds the setup under them (the picked tile
-  // kept), open again while nothing is connected. Decided once, so a
-  // connection made while its steps are followed does not move them.
-  const [leads, setLeads] = React.useState(null);
-  if (data && leads === null) setLeads(!(data.tokens || []).length);
-  const [unfolded, setUnfolded] = React.useState(false);
-  const foldable = leads === false && groups.length > 0;
-  const setupOpen = !foldable || unfolded;
-  const setupId = React.useId();
-  // A search result or a jump to the setup unfolds it, and so does the
-  // assistants guide pointing at it (its anchor marked data-guide-active,
-  // guide/GuideOverlay.jsx).
-  useJumpTo([t("Connect an assistant")], () => setUnfolded(true));
-  const setupToggle = React.useRef(null);
+  // The connected apps fold to their digest until asked for: their title
+  // or Show all, a search result or a jump to them, the assistants guide
+  // pointing at them (its anchor marked data-guide-active,
+  // guide/GuideOverlay.jsx), or a connection made while the pane is open
+  // (a token made here, an assistant's setup followed: above), which then
+  // shows in the list. With nothing connected there is nothing to fold.
+  useJumpTo([t("Connected apps")], () => setAppsOpen(true));
+  const appsActions = React.useRef(null);
   React.useEffect(() => {
-    const anchor = setupToggle.current?.closest("[data-guide]");
+    const anchor = appsActions.current?.closest("[data-guide]");
     if (!anchor) return undefined;
-    const look = () => { if (anchor.hasAttribute("data-guide-active")) setUnfolded(true); };
+    const look = () => { if (anchor.hasAttribute("data-guide-active")) setAppsOpen(true); };
     look();
     const watch = new MutationObserver(look);
     watch.observe(anchor, { attributes: true, attributeFilter: ["data-guide-active"] });
     return () => watch.disconnect();
-  }, [foldable]);
+  }, []);
+  const listId = React.useId();
   const nav = useSettingsNav();
   const platformPick = <div role="group" aria-label={t("Terminal platform")}>
     <Segmented value={platform} onChange={setPlatform} options={PLATFORMS} />
@@ -558,32 +586,30 @@ export function IntegrationSettings({ workspaceId, setStatus, closeSettings }) {
       <p className="settingDesc">{t("If your assistant cannot sign in through the browser, make it a token with New token… under Connected apps.")}</p>
     </>}
   </>;
-  // Folded, the setup is its header alone, the toggle on its rule.
+  // The setup, always open: the tiles, then the picked assistant's steps.
   const setup = (
-    <Section key="setup" title={t("Connect an assistant")} guide="settings.assistantSetup" action={foldable ? (
-      <button ref={setupToggle} type="button" className="uiBtn sm ghost intgFoldToggle" aria-expanded={setupOpen}
-        aria-controls={setupOpen ? setupId : undefined} onClick={() => setUnfolded(!unfolded)}>
-        <Chevron open={setupOpen} dir="right" /><span>{t("Setup steps")}</span>
-      </button>
-    ) : null}>
+    <Section title={t("Connect an assistant")} guide="settings.assistantSetup">
       {data ? (
-        <Collapse open={setupOpen} id={setupId} className="intgSetup setMedia">
-          <div className="integrationDetails">
-            <GlyphChoices label={t("Assistant")} value={assistant} onChange={setAssistant} options={ASSISTANT_TILES} />
-            {steps}
-          </div>
-        </Collapse>
+        <div className="integrationDetails intgSetup setMedia">
+          <GlyphChoices label={t("Assistant")} value={assistant} onChange={setAssistant} options={ASSISTANT_TILES} />
+          {steps}
+        </div>
       ) : !loadError ? <Empty icon={LinkIcon} loading>{t("Loading…")}</Empty> : null}
     </Section>
   );
-  // Every connection by group, New token… on the rule (tokens are listed
-  // here with the rest: no section of their own), and Refresh beside it
-  // once there is a list to read again (the pane reads it again anyway as
-  // the window comes back into focus or view, where a new one shows up),
-  // the two 8 apart, ending on E1.
+  // Every connection by group, folded to its digest (the kit's fold with a
+  // summary); New token… on the rule (tokens are listed here with the
+  // rest: no section of their own), and Refresh beside it once there is a
+  // list to read again (the pane reads it again anyway as the window comes
+  // back into focus or view, where a new one shows up), the two 8 apart,
+  // ending on E1.
+  const fold = groups.length ? {
+    open: appsOpen, onToggle: () => setAppsOpen(!appsOpen), id: listId,
+    summary: <ConnectionsDigest items={data.tokens} controls={listId} onShow={() => setAppsOpen(true)} />,
+  } : undefined;
   const apps = (
-    <Section key="apps" title={t("Connected apps")} guide="settings.assistantAccess" action={(
-      <span className="setHeadAction">
+    <Section title={t("Connected apps")} guide="settings.assistantAccess" fold={fold} action={(
+      <span className="setHeadAction" ref={appsActions}>
         {groups.length ? (
           <button type="button" className="uiBtn sm iconSq" aria-label={t("Refresh")} title={t("Refresh")} onClick={() => refresh()}>
             <RefreshIcon size={16} />
@@ -604,11 +630,12 @@ export function IntegrationSettings({ workspaceId, setStatus, closeSettings }) {
     </Section>
   );
   return <>
-    <PaneHead icon={LinkIcon} title={t("Integrations")}>{t("Let Claude Code, Codex or any MCP assistant work in your library")}</PaneHead>
+    <PaneHead icon={LinkIcon} title={t("Integrations")} help="assistants">{t("Let Claude Code, Codex or any MCP assistant work in your library")}</PaneHead>
     {loadError ? <FormNotice>{t("Could not load your connections. {loadError}", { loadError: loadError })}{" "}
       <button type="button" className="uiBtn sm" onClick={() => refresh()}>{t("Try again")}</button>
     </FormNotice> : null}
-    {leads === false ? [apps, setup] : [setup, apps]}
+    {setup}
+    {apps}
     {editing ? <AccessDialog item={editing} name={connectionName(editing)} spaces={spaces} onClose={() => setEditing(null)} onSaved={refresh} /> : null}
     {making ? <NewTokenDialog spaces={spaces} workspaceId={workspaceId} onClose={() => setMaking(false)} onCreated={refresh} /> : null}
   </>;

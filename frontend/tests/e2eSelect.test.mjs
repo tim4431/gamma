@@ -45,7 +45,13 @@ test("every app source file is placed by a rule, not the catch-all", () => {
 
 test("a change selects the groups that exercise it", () => {
   const pick = (files, lines) => selectGroups(files, lines).groups;
-  assert.deepEqual(pick(["frontend/src/guide/useGuide.js"]).sort(), ["contextual-guide", "guide", "triggered-guide"]);
+  assert.deepEqual(pick(["frontend/src/guide/useGuide.js"]).sort(), ["contextual-guide", "guide", "help", "triggered-guide"]);
+  // Help: its own group, and the tours whose cards play its clips
+  assert.deepEqual(pick(["frontend/src/help/HelpPanel.jsx"]).sort(), ["contextual-guide", "guide", "help", "triggered-guide"]);
+  // Settings holds Help's column; Help's search reads its catalog and lands on a row; a section's (?) opens a topic
+  for (const file of ["SettingsDialog.jsx", "settingsSearch.js", "settingsNav.js", "SettingsKit.jsx", "SettingsAppearance.jsx"]) {
+    assert.ok(pick([`frontend/src/settings/${file}`]).includes("help"), file);
+  }
   assert.deepEqual(pick(["docs/dev/debugging.md", "desktop/main.js", "backend/tests/test_ink.py"]), []);
   assert.equal(pick(["frontend/src/app/App.jsx"]).length, GROUPS.length);
   // the pens' "Use this browser's pens instead?" (prefs.js useProfileSync, App's onReplaced) is ink.mjs's

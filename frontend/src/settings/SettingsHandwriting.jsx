@@ -1,21 +1,21 @@
 // Settings › Handwriting (docs/dev/settings.md, docs/dev/handwriting.md):
-// the tool strip's pens as they are, with Reset; the pen's gestures; how
-// this device draws; the pen's own gestures in a native app.
+// the tool strip's pens, to change here as on the strip (PenEditor.jsx),
+// with Reset; the pen's gestures; how this device draws; the pen's own
+// gestures in a native app.
 import { MenuSelect } from "../shared/ui/Menus";
 import { T, t } from "../shared/i18n/i18n.js";
 import { Section, Row, Toggle, Segmented } from "./SettingsKit";
 import { IconChoices } from "./DialogKit";
 import { PaneHead } from "./SettingsPaneKit";
 import { SECTION_PREFS } from "./sectionPrefs.js";
-import { DEFAULT_TOOLS, normalizeTools, sizesFor } from "../ink/ink.js";
-import { parseColor } from "../shared/model/palette.js";
+import { DEFAULT_TOOLS, normalizeTools } from "../ink/ink.js";
 import { SQUEEZE_HOLDS } from "../ink/pencilActions.js";
-import { inkToolName } from "../ink/InkLayer";
+import { PenEditor } from "./PenEditor.jsx";
 import { nativeHost } from "../shared/lib/host.js";
 import { touchScreen } from "../shared/lib/pointer.js";
 import { hostCaps } from "./settingsSearch.js";
 import {
-  BrushIcon, EraseStrokeIcon, EyeIcon, HandIcon, HighlightIcon, MinimizeIcon, PencilIcon, PenIcon, PressureIcon, ShapesIcon, UndoIcon, ZapIcon,
+  BrushIcon, EraseStrokeIcon, EyeIcon, HandIcon, MinimizeIcon, PencilIcon, PenIcon, PressureIcon, ShapesIcon, UndoIcon, ZapIcon,
 } from "../shared/ui/Icons";
 import "./handwriting.css";
 
@@ -64,52 +64,11 @@ const PEN_WORDS = {
   },
 };
 
-// --- Your pens: the strip's presets, read-only -----------------------------
+// --- Your pens --------------------------------------------------------------
 
 // The strip's presets as the defaults are, compared in their stored form.
 const DEFAULT_TOOLS_KEY = JSON.stringify(normalizeTools(DEFAULT_TOOLS));
 const isDefaultTools = (tools) => JSON.stringify(normalizeTools(tools)) === DEFAULT_TOOLS_KEY;
-
-// An ink the strip's fill could swallow, near black on a dark theme's or
-// near white on a light one's: its line gets an edge (handwriting.css
-// .inkEdge) so a black pen still reads as one.
-function inkEdge(color) {
-  const c = parseColor(color);
-  if (!c) return false;
-  const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-  return lum < 0.15 || lum > 0.85;
-}
-
-// The tool strip's presets drawn as the strip draws them
-// (markup/MarkupToolbar.jsx), a picture of its preset group: one bar, each
-// preset the kind's glyph over a line of its colour, as thick as its width;
-// the shown ones in their order, each named with the digit key that arms
-// it, then, after a rule, the hidden ones faded. Read-only, so nothing in
-// it looks pressable: a preset is changed on the strip.
-function PenStrip({ tools }) {
-  const shown = tools.filter((p) => !p.hidden);
-  const hidden = tools.filter((p) => p.hidden);
-  const chip = (p, key) => {
-    const hl = p.kind === "highlighter";
-    const k = Math.max(0, sizesFor(p.kind).indexOf(p.size));
-    const label = t("{name} · {size} pt", { name: inkToolName(p), size: p.size })
-      + (key > 0 && key <= 9 ? t(" · key {key}", { key }) : "") + (p.hidden ? t(" · hidden") : "");
-    return (
-      <span key={p.id} role="listitem" className={`penChip${p.hidden ? " off" : ""}`} title={label} aria-label={label}>
-        {hl ? <HighlightIcon size={16} /> : <PenIcon size={16} />}
-        <span className={`inkToolInk${inkEdge(p.color) ? " inkEdge" : ""}`}
-          style={{ background: p.color, height: hl ? 3 + Math.round(k / 2) : 2 + Math.round(k / 3), opacity: hl ? 0.85 : 1 }} />
-      </span>
-    );
-  };
-  return (
-    <div className="penStrip" role="list" aria-label={t("Pens and highlighters on the tool strip")}>
-      {shown.map((p, i) => chip(p, i + 1))}
-      {hidden.length ? <span className="penStripRule" aria-hidden="true" /> : null}
-      {hidden.map((p) => chip(p, 0))}
-    </div>
-  );
-}
 
 // --- Handwriting: the pens, the gestures, this device, the pen's gestures --
 
@@ -126,8 +85,8 @@ function HandwritingSettings({ value }) {
   const touch = touchScreen();
   return (
     <>
-      {/* The account's pens: the strip's presets, shown here and edited on
-          the strip, with the strip's other account choices that have no row
+      {/* The account's pens: the strip's presets, edited here as on the
+          strip, with the strip's other account choices that have no row
           (the eraser's Erases and Back to last tool, the Shapes tool's kind
           and fill; docs/dev/handwriting.md "What the user sees"). */}
       <Section title={t("Your pens")} scope="account" prefs={SECTION_PREFS.handwriting["Your pens"]}
@@ -138,14 +97,13 @@ function HandwritingSettings({ value }) {
             {t("Reset pens")}
           </button>
         )}>
-        {/* The section's one thing, under its own title: the picture and,
-            beside it, a caption, no row label to say "Your pens" again, a
+        {/* The section's one thing, under its own title: the editor and,
+            under it, a caption, no row label to say "Your pens" again, a
             media block of the card (the inset all round). Its data-setting
             is the search's target for the pens. */}
-        <div className="penPreview setMedia" data-setting={t("Pens and highlighters")}
-          title={t("Tap an armed pen on the tool strip again for its style, color and width; its menu moves, hides or duplicates it. Tapping the armed eraser shows what it erases and whether it returns to the last tool.")}>
-          <PenStrip tools={tools} />
-          <span className="settingDesc">{t("On the tool strip, click an armed pen again to change it")}</span>
+        <div className="penPreview setMedia" data-setting={t("Pens and highlighters")}>
+          <PenEditor tools={tools} setTools={value.setInkTools} setStatus={value.setStatus} />
+          <span className="settingDesc">{t("Pick one to change it, drag one to reorder; on the tool strip, click the armed pen again")}</span>
         </div>
       </Section>
       <Section title={t("Gestures")} scope="account" prefs={SECTION_PREFS.handwriting["Gestures"]}>
@@ -255,7 +213,7 @@ function PencilSettings({ value }) {
 
 export function HandwritingPane({ value }) {
   return <>
-    <PaneHead icon={PenIcon} title={t("Handwriting")} />
+    <PaneHead icon={PenIcon} title={t("Handwriting")} help="handwriting" />
     <HandwritingSettings value={value} />
   </>;
 }

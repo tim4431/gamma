@@ -84,7 +84,7 @@ export function NoteSheet({ block, number }) {
         {editable ? (
           <button type="button" className={"ctlBtn" + (ctx.inkOpen ? " modeActive" : "")} aria-pressed={ctx.inkOpen}
             onClick={press || ctx.onPen} onPointerEnter={ctx.onPenPreload} onFocus={ctx.onPenPreload}
-            aria-label={t("Write on this page")} data-guide="sheet.pen"
+            aria-label={t("Write on this page")}
             title={ctx.inkOpen ? t("Close the markup tools (Esc)") : t("Handwriting: write on this page with a pen, highlighter or eraser")}>
             <PenIcon size={16} />
           </button>

@@ -58,6 +58,7 @@ import {
 } from "../shared/ui/Icons";
 import { Collapse } from "../shared/ui/MotionWidgets";
 import { Popover } from "../shared/ui/Surfaces";
+import { HelpButton } from "../help/HelpButton.jsx";
 import "./zoteroLink.css";
 
 // The server's sync_log actions, in git's words.
@@ -778,6 +779,9 @@ export function MirrorPopover({ wsId, kind = "mirror", mirrorOf: listedAs, publi
                     <span className="popoverHint mirrorEllipsis" title={info?.remote_url}>{headHint}</span>
                   </span>
                   <span className="mirrorPopBtns">
+                    {/* what this link is: a Zotero link or a clone of a workspace (no topic
+                        explains a publication yet, so it has no (?)) */}
+                    {publication ? null : <HelpButton topic={zotero ? "zotero" : "workspaces"} />}
                     <button className={`iconBtn sm ${running ? "mirrorSpin" : ""}`} disabled={roundNow || info?.detached} onClick={syncNow} aria-label={t("Sync")}
                       title={roundNow ? t("A round is running") : info?.detached ? t("Detached — reattach in the sync settings")
                         : pull ? t(LINK_ACTIONS[linkKind(kind)].receiveNow) : t("Sync now")}>

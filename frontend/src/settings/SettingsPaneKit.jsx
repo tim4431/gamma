@@ -12,6 +12,7 @@ import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
 import { INDEX_MIN, PaneIndex, usePaneSections } from "./PaneIndex.jsx";
 import { Section, Segmented, Empty, StorageRing } from "./SettingsKit";
+import { HelpLink } from "../help/HelpButton.jsx";
 import { PictureChoices } from "./DialogKit";
 
 // A form's draft over a value read from the server (`saved`, null until it
@@ -56,8 +57,10 @@ export function PaneOverview({ title, className = "", status = null, children, .
 
 // Under the head, the pane's section index (PaneIndex.jsx), drawn from the
 // pane's own sections once it has INDEX_MIN of them; `index={false}` for a
-// head over what is no pane's sections (the search results).
-export function PaneHead({ icon: Icon, title, crumbs, action, index = true, children }) {
+// head over what is no pane's sections (the search results). `help`: the
+// pane's Help topic (HelpButton.jsx helpOf), an inline "Learn more" at the
+// end of the line of context.
+export function PaneHead({ icon: Icon, title, crumbs, action, index = true, help, children }) {
   const headRef = React.useRef(null);
   const sections = usePaneSections(headRef, index);
   return (
@@ -74,7 +77,11 @@ export function PaneHead({ icon: Icon, title, crumbs, action, index = true, chil
             ))}
             {title}
           </h2>
-          {children ? <span className="settingsPaneHint">{children}</span> : null}
+          {children || help ? (
+            <span className="settingsPaneHint">
+              {children}{children && help ? " " : null}{help ? <HelpLink help={help} /> : null}
+            </span>
+          ) : null}
         </div>
         {action ? <span className="setHeadAction">{action}</span> : null}
       </div>

@@ -212,9 +212,16 @@ sync never copies it, and only the two writes below change it:
 - **A pick** is a registry id, or `""` to follow the chat model. The chat's
   own `""` is the first model offered, the account's own before the
   server's.
-- **`favorites`**: the chat models, at most 50: the models the chat's
-  chip offers beside the one in use, set by the star in any model menu
-  ("The model menu").
+- **`favorites`**: the chat models, at most 50: the list the chat's chip
+  offers, kept under Settings → AI → Models › Chat (a checklist adds one
+  or takes it off, Make default picks the chat model among them) and by
+  the star in the chip's All models… ("The model menu"). The client
+  lists the chat model in use at their head while they lack it (a pick
+  from before them, the first model offered: `chatModelList`), so a
+  write starts from the list as shown and that model joins it first, and
+  a chat pick joins it last, each while there is room (`set_roles`): the
+  model a chat runs on is one the chat offers, and nothing the list showed
+  leaves it but by Remove.
 - **`chat_migrated`**: the chat pick is still the one migration step 71
   wrote from the old one-connection pref, `ai-provider` (that entry's first
   model).
@@ -273,7 +280,8 @@ result (the last lookup's, `fallback` when any lookup fell back), on
 `translate` and `ink` (a registry id offered, `""`, or for translate a
 configured `engine:<id>`; a role left out is unchanged) and
 `favorites_add` / `favorites_remove`, never a whole favorites list. A pick
-not offered, or a 51st favorite, is a 400 and writes nothing. A chat pick
+not offered, or a 51st favorite added, is a 400 and writes nothing (the
+joins above never fail: past 50 they are skipped). A chat pick
 clears `chat_migrated`. It is one read-modify-write (`set_roles` over
 `db.update_pref`) and answers `{roles, favorites, chat_migrated}`.
 `POST /api/ai/models/import` is the client's one-time move of a browser's
@@ -318,7 +326,9 @@ is in flight, and the old picks' import run once.
 (a task row's line) and `taskRow` (the row's hint and class, shared by
 Settings → AI and Translate with), `tasksAffectedBy` and `removalNotice`
 (what removing a connection does to the tasks), `connectionsInUse`,
-`probeModel` and `importLegacyPicks`.
+`probeModel`, `importLegacyPicks`, and the chat models' `chatModelList`
+(what the chip and Settings list), `shownChatModels` (what a write starts
+from) and `toggledChatModel`.
 
 The client never parses a registry id. `/api/ai/models` carries `missing:
 {"<registry id>": {model, connection}}` for every id a task or a favorite
@@ -368,8 +378,10 @@ groups, in order (`menuGroups` in `ai/modelMenu.js`,
 - the current pick when it is no longer offered, marked unavailable;
 - a task's "Use chat model (X)" ("Default: Microsoft (free)" for
   translation with no model offered);
-- the chat models (the favorites), in the order they were added, under
-  "Chat models" (one no longer offered stays, so its star can come off);
+- in the chat's own menu (the chip's All models…), the chat models (the
+  favorites), in the order they were added, under "Chat models" (one no
+  longer offered stays, so its star can come off); a task's menu lists
+  no chat models of its own and has no stars;
 - one group per connection, in the registry's order, under its logo and
   named with its billing tag;
 - for translation, the services.
@@ -388,7 +400,7 @@ which the connect dialog's model checklist shows too, with one formatter
 (`fmtTokens`, `fmtPrice` in `chat/tokenUsage.js`); the dialog shows prices
 only for a pay-per-token connection, and its checklist lines each fact up
 in a column of its own (`data-fact`, a subgrid), under the model's name on
-a phone. Its star, a `ctlBtn` sized to
+a phone. In the chat's menu a row's star, a `ctlBtn` sized to
 `--ctl-icon-btn-xs`, adds the model to the chat models or takes it off. A task row whose pick is missing
 turns its trigger amber (`.aiTaskMissing .uiSelectBtn`), and so does
 Speech to text's when nothing transcribes.
@@ -399,14 +411,19 @@ starts its fetch for the next read; `price` only for billing `api`). No
 model name or price is written in the code, and an unknown fact is left
 out.
 
-The chat models, the models the chat's model chip switches between, are
-set where they are listed: a star in any model menu (a task's in Settings
-→ AI → Models, the chip's All models…) adds one or takes it off, and the
-menu stays open for the next. One no longer offered stays in the menus'
-Chat models group, marked unavailable, so its star can come off. The
-writes are `favorites_add` / `favorites_remove` ("Models for each task").
-Settings has no row of its own for them; the Chat row is the one model a
-new chat starts with.
+The chat models, the models the chat's model chip switches between, are a
+list of their own: Settings → AI → Models › Chat lists them
+(`settings/ChatModels.jsx`), the default (the model new chats start
+with, the chip's pick) tagged, each with Make default and Remove, and its
+**Choose models…** opens this menu as a checklist (`ModelMenuList`'s
+`checked` and `onToggle`): every connection's models, a tick adding one or
+taking it off with the menu left open, the default ticked and inert. In
+the chat, the chip's All models… keeps the star, which adds one or takes
+it off, the menu staying open for the next; one no longer offered stays in
+its Chat models group, marked unavailable, so its star can come off. The
+writes are `favorites_add` / `favorites_remove` ("Models for each task");
+a task's menu (Metadata & citations, Handwriting, Translate with) has no
+stars.
 
 ### The model chip
 
@@ -426,13 +443,14 @@ above it (a `MenuSelect` whose `listbox` slot is the panel, `popup`
   agent says it), and is bare where it is not (Gamma AI's, which sends no
   effort then): nothing shows a level that is not the one at work;
 - the middle of the head opens the models, "Select model": for Gamma AI
-  the one in use, then the chat models, each with its connection's logo
+  the chat models (`chatModelList`: the one in use first while they lack
+  it), each with its connection's logo
   and name (the connection's name gives way first), then **All models…**,
   which turns the panel into the model menu, for any other model and for
   the stars, and **Manage models…** (Settings → AI → Models); for a
   computer's agent its own models. A pick comes back to the first view,
   where the new model's effort can be set; Gamma AI's is the account's
-  chat model, so every device follows.
+  chat model, so every device follows, and joins the chat models.
 
 A model with neither levels nor Fast has the list alone, and a pick closes
 it. The levels' names are `effortLabel`'s (`chat/modelPrefs.js`: "Low" …
@@ -1128,7 +1146,7 @@ Update key / Sign in again / Edit connection open Settings → AI → Models
 on that entry's form (`openAiKeysEditor({entry})` in App). Connect AI and
 Add your own key open the pane, and so does Choose model
 (`model_unavailable`); Network proxy (`blocked`, an admin's) opens
-Settings → Network proxy; New chat starts over. On the latest reply,
+Settings → Server › Network proxy; New chat starts over. On the latest reply,
 Retry re-sends the question through the edit-and-resend path, and Switch
 model retries with the model picked, from the favorites, else from every
 other model. The provider's own text is folded under "Details from the
@@ -1637,6 +1655,77 @@ an agent when no AI service is connected (`pickAgent`). What needs a
 connection still asks for one: metadata, translation, handwriting and
 dictation.
 
+### A long conversation
+
+A long conversation keeps the window around it about as fast as a short
+one (issue #194, [research note](../research/chat-performance.md)). Its
+transcript draws only the rows near its view, as the PDF viewer draws its
+pages.
+
+- **Drawn near the view.** Two IntersectionObservers on the scroller
+  (`chat/nearRows.js`) watch each row. Within a view's height of what is
+  shown, a row is drawn, in a transition so scrolling stays smooth, as a
+  comment's text is. Beyond three views it is let go. Reading back and
+  forth over a few views draws nothing again.
+- **A row let go.** It keeps its box: `data-msg-idx` (Find's target),
+  `data-motion-key`, and the height it was drawn at (120 px before it ever
+  was). Its React tree and DOM go. A keystroke in a note, a scroll of the
+  PDF or a hit test anywhere in the window then walks a few rows, not the
+  whole conversation.
+- **Rows that stay drawn.** A row stays drawn while it replies, while
+  Find is on it, while the selection reaches into it, and while it holds
+  the focus (a list ticked in Save to library, an Undo under way). When
+  the selection or the focus moves on, the rows held for it are observed
+  afresh, which reports them again. A selection over rows already let go
+  (a Shift+click far below) draws them, so a copy or *Ask about this*
+  takes them whole. A transcript out of sight (a folded window keeps its
+  size under `visibility: hidden`) or with no room draws nothing and lets
+  nothing go.
+- **Opening.** A conversation opens at its end. Its last two rows are
+  drawn before the observers report, and the count doubles until they fill
+  the view twice over. Each pass runs before the browser paints, so no row
+  in view is first painted empty. Before each paint the dock keeps the end
+  in view if it follows it (`keepEnd`, ChatDock's `keepChatEnd`). A
+  conversation is its bucket's, known by its first message, and its rows
+  are keyed by it. A bucket switch, a stored copy read after the switch and
+  an entry opened from History each open their own rows. A row that comes
+  later is drawn from the start: a message sent, a reply, or a message back
+  from being edited.
+- **Memoized rows.** A render of the dock or of App draws no row again, and
+  a streaming reply draws only its own. What the transcript hands its rows
+  keeps its identity while it reads the same. Every handler, and each group
+  of them (`approvals`, `changes`, `handoffs`, `papers`), is a stable
+  wrapper (`makeStableActions`, `shared/lib/stableActions.js`) that calls
+  the latest one of the conversation shown. An Undo that ends after a
+  switch therefore reaches the conversation it was made in. `titleOf` reads
+  data, so it is passed as it is, and the dock memoizes it on the pages it
+  reads. An error card's buttons are worked out on each render for the rows
+  that have one. App hands over `paperSave` as a new object on every render,
+  so the dock keeps it (`paperOptions`). A computer agent's conversation is
+  built again on every read; each message that reads the same keeps its
+  identity (`keepEach`, `shared/lib/keepIfSame.js`).
+- **The parse is kept.** `ChatMarkdown` (`shared/ui/Widgets.jsx`) keeps what
+  react-markdown made of the last 100 texts it was drawn with
+  (`chatMarkdownTree`, which calls react-markdown's `Markdown` as a
+  function). A row drawn again with one of them parses nothing. The key
+  carries what `assetUrl` makes of an upload's address, its workspace and
+  share link. A reply streaming in has a new text with every delta, so only
+  the text a row was first drawn with is kept.
+- **Following the end.** The dock's scroll handler no longer counts a move
+  up that leaves the view at the end as the reader leaving it. The browser
+  makes such a move when a row above is drawn shorter than it stood, a
+  picture there loads, or the window grows.
+- **Without scroll anchoring** (Safari 26 and older; `ANCHORS` in
+  `nearRows.js`), a row drawn while it lies wholly above the view moves the
+  view by what it grew, as the browser's anchoring does elsewhere. At the
+  end the browser's clamp has kept the view there already. Find draws its
+  match first (`flushSync`) and then scrolls to it, gliding only where the
+  browser anchors, because the correction would stop a glide.
+
+Covered by the e2e steps "a long conversation draws the rows near its view"
+and "where the browser has no scroll anchoring", and the touch step "a fold
+keeps the window".
+
 ### The composer
 
 The composer is one rounded box: the context chips on top, the message at
@@ -1859,8 +1948,9 @@ selected in a reply is quoted into the next message".
 
 ### Mentioning library papers
 
-`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits
-and `MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
+`chat/ChatComposerInput.jsx` owns the picker. `chat/paperMentions.js` owns mention text edits,
+finding them in a sent message and the pills of what it carried, and
+`MAX_CHAT_REFERENCES`, shared with `chat/ChatDock.jsx`. The six-reference UI limit
 mirrors the API's seven-page limit (`pages`, de-duplicated server-side),
 leaving one slot for the current page.
 
@@ -1869,8 +1959,10 @@ Type `@` in the chat composer to pick a library page the way quick open
 `rankLibraryPages` (`library/librarySearch.js`) drawn by
 `library/PageOption.jsx`. With nothing typed they list the recent pages, the
 open tabs and the rest under their headings. A query matches the title or a
-folder/label chip, typos forgiven, recency breaking ties, with the matched
-characters marked. A row shows authors and year, the page's folder and label
+folder/label chip, typos forgiven, with the matched characters marked, and
+weighs where the account is (`nearBonus`): an open tab counts two thirds of
+an exact phrase, a page viewed lately up to a third, so among close matches
+the paper on screen or beside it comes first. A row shows authors and year, the page's folder and label
 chips, and a check once attached, "Current" on the open page, or else its
 time. In a narrow dock the time goes and the chip line shortens
 (`.chatMentionPicker`'s container query). Arrow keys choose a result; Enter
@@ -1881,7 +1973,14 @@ picker lists and searches through the same `rankLibraryPages`, as rows to
 tick.
 
 References persist for follow-up questions and are saved as `contextPages`
-on each user message. Loading a conversation restores its last references;
+on each user message. A sent message shows what went with it, each once,
+in the pills over its text (`paperMentions.sentChips`): the files picked
+from the computer, the open page's PDF, then each page of its context,
+which opens on a press and wears the PDF icon when its PDF went along (its
+title among the message's `pdfs`). In its text an `@“title”` is drawn as
+an accent `@title` without the quotes (`.chatMsgPage`, `pageMentions`),
+a button that opens the page when it names one of the context's pages; it
+copies as written (`data-mention`). Loading a conversation restores its last references;
 editing an earlier message reuses that message's references. Each contributes
 its title, metadata, summary, and PDF excerpt (or native PDF) or text
 file's numbered lines (head and outline), its open comment threads, with

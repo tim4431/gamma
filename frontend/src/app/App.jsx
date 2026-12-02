@@ -48,6 +48,7 @@ import {
   DockBar,
   DockWindow,
   GammaNavContext,
+  InWindowHeader,
   PopoverAnchor,
   useCopied,
   useTextScale,
@@ -193,7 +194,7 @@ import { barItemRows } from "./barItemMenu.jsx";
 import { TOPBAR_ICONS } from "./topbarIcons.js";
 import { VIEWER_TOOLS } from "./viewerToolItems.js";
 import { STANDBY_ERROR, adoptAccountLook, takeBootRead } from "./boot.js";
-import { applyTheme } from "./theme.js";
+import { applyTheme, onSystemScheme, resolveTheme, themeScheme } from "./theme.js";
 import { useNotices } from "./useNotices";
 import { useReminders } from "./useReminders";
 import { ReminderAlerts } from "./ReminderAlerts";
@@ -254,6 +255,8 @@ import { cleanLinkName, loadLinkName, saveLinkName, LINK_NAME_MAX } from "../col
 import { modelList, useProviderEditor } from "../settings/providerEditor.js";
 import { useGuide } from "../guide/useGuide";
 import { guideEvents } from "../guide/events";
+import { useHelp } from "../help/useHelp.js";
+import { useWhatsNew } from "../help/useWhatsNew.js";
 import { askConnectorHere, IS_DESKTOP, useConnectorOpen } from "../shared/lib/connector.js";
 import { Empty, StorageRing } from "../settings/SettingsKit";
 import { LazyBoundary, lazySurface, useLatch, whenIdle } from "../shared/ui/lazy";
@@ -366,6 +369,7 @@ const StandbyPage = lazySurface(() => import("../auth/StandbyPage"), (m) => m.St
 const ChatDock = lazySurface(() => import("../chat/ChatDock"));
 const SettingsDialog = lazySurface(() => import("../settings/SettingsDialog"));
 const GuideOverlay = lazySurface(() => import("../guide/GuideOverlay"));
+const HelpPanel = lazySurface(() => import("../help/HelpPanel.jsx"));
 const QuickOpen = lazySurface(() => import("../library/QuickOpen"));
 const PagePicker = lazySurface(() => import("../library/PagePicker"));
 const LinkDialog = lazySurface(() => import("../pdf/LinkDialog"));
@@ -412,10 +416,10 @@ const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
 const MarkupToolbar = lazySurface(() => import("../markup/MarkupToolbar"), (m) => m.MarkupToolbar);
 // What a header menu opens, fetched when the pointer or focus reaches its
 // button so nothing waits on the network after the click: the account menu
-// (Settings, Tours, Report a problem and, on a phone, the View rows) and the
+// (Settings, Help, Report a problem and, on a phone, the View rows) and the
 // View menu (Import/Export, the AI Chat toggle).
 const preloading = (...surfaces) => () => { for (const surface of surfaces) surface.preload(); };
-const preloadAccountMenu = preloading(SettingsDialog, GuideOverlay, ReportProblem, ImportDialog, ChatDock);
+const preloadAccountMenu = preloading(SettingsDialog, GuideOverlay, HelpPanel, ReportProblem, ImportDialog, ChatDock);
 const preloadViewMenu = preloading(ImportDialog, ChatDock, CommentsPanel, FilesWindow);
 // The dock bar's grip anchor per window (guide/anchors.js).
 const GRIP_GUIDE = { notes: "notes.grip", chat: "chat.grip", comments: "comments.grip", files: "files.grip" };
@@ -2644,7 +2648,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const next = splitGroup(tabLayoutRef.current, groupId, side, tabId);
     if (next === tabLayoutRef.current) return;
     applyLayout(next, { retab: tabId ? landIn(next, tabId) : undefined });
-    guideEvents.emit("tabs.split");
   };
   // A tab into a group of its own beside the one it is in: the tab menu's,
   // the bar menu's and the palette's Split right. The only tab of a group
@@ -3431,7 +3434,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
   });
   const {
-    theme, setTheme, pdfDarkPage, setPdfDarkPage, uiScale, setUiScale, recentThumbs, setRecentThumbs,
+    theme, setTheme, pdfDarkPage, setPdfDarkPage, pdfFollowTheme, setPdfFollowTheme, uiScale, setUiScale, recentThumbs, setRecentThumbs,
     palette, setPalette,
     language, setLanguage,
     fileLabels, setFileLabels,
@@ -3454,6 +3457,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     enterNewBlock, setEnterNewBlock, backlinksVisible, setBacklinksVisible,
     keybindings, setKeybindings,
     statusBarVisible, setStatusBarVisible, suggestTours, setSuggestTours, tourProgress, setTourProgress,
+    helpSeenVersion, setHelpSeenVersion,
     inboxSystemNotifications, setInboxSystemNotifications, commentSendTo, setCommentSendTo,
     topbar, setTopbar, viewerTools, setViewerTools, pageHeader, setPageHeader, pageExportButton, highlighterColor, highlightPresets, setHighlightPresets,
     chatEffort, setChatEffort, chatSpeed, setChatSpeed, chatFollowUpMode, setChatFollowUpMode, aiLoginCheck, setAiLoginCheck,
@@ -4597,10 +4601,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!homeLoaded) return undefined;
-    // the tasks panel too: the tasks tour opens it with a click that fires no
-    // hover, and the row it points at must not wait on the chunk
     return whenIdle(() => {
-      preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); TasksPanel.preload(); preloadSvgSanitizer();
+      preloadPdfEngine(); preloadCodeHighlight(); QuickOpen.preload(); PagePicker.preload(); MarkupToolbar.preload(); preloadSvgSanitizer();
     }, 1500);
   }, [homeLoaded]);
   // What a drag on the PDF does — text selection (default) or rectangle
@@ -4618,7 +4620,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     inkUi, inkVisible, inkPenPreset, inkPen, inkTool, textArmed, inkPenTool,
     setInkTools, pickInkTool, openInkStrip, toggleInkShape, previousTool, inkEraserLifted,
     revealInkStrip, openRulerRow, closeRulerRow, closeInkStripUi, toggleInkOptions, closeInkOptions,
-    applyPencilUi, disarmInk, restorePen,
+    applyPencilUi, disarmInk,
   } = useInkStrip({ focusedBlockId, readOnly, inkStale, inkTools, setInkToolsRaw,
     inkShapeKind, inkShapeFill, inkEraserReturn });
   // The text highlighters (pdf/useTextHighlighter.js, docs/dev/settings.md
@@ -5689,17 +5691,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // colour changes in one frame, with no transition (app/theme.js). The
   // theme-color meta follows: installed as a home-screen app, the status bar
   // is painted with it, so it matches what sits under it (docs/dev/ipad.md).
+  // PDF pages go dark always, never, or while the theme shown is dark
+  // (Appearance › Theme › Dark PDF pages). A layout effect puts the theme
+  // on before the frame that draws the pages' new class is painted, so the
+  // two change in the same frame.
   const phoneBareTopRef = useRef(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      applyTheme(theme === "system" ? (mq.matches ? "dark" : "light") : theme);
-      paintStatusBar(phoneBareTopRef.current);
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [theme]);
+  const shownTheme = useSyncExternalStore(onSystemScheme, () => resolveTheme(theme));
+  const pdfDarkShown = pdfFollowTheme ? themeScheme(shownTheme) === "dark" : pdfDarkPage;
+  useLayoutEffect(() => {
+    applyTheme(shownTheme);
+    paintStatusBar(phoneBareTopRef.current);
+  }, [shownTheme]);
 
   // Interface language (shared/i18n/i18n.js): a change reloads the page, so
   // every module evaluates its text again under the new catalog (main.jsx).
@@ -6486,8 +6488,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: "", parent_page: parentId }),
       });
-      // before the page opens: its link jump would offer the Back hint first
-      guideEvents.emit("subpage.created");
       await openNewPage(created.id);
     } catch (err) {
       setStatus(t("Create failed: {err}", { err: err.message || err }));
@@ -6515,7 +6515,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       setStatus(t("Create failed: {err}", { err: err.message || err }));
       return;
     }
-    guideEvents.emit("subpage.created");
     await openNewPage(id);
   }
 
@@ -8808,13 +8807,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const relocating = tasks.jobs.some((job) => job.kind === "relocate-highlights" && isActive(job)
     && job.params?.page_id === focusedBlockId);
   const pdfStored = !!fileHash(doc);
-  // The Document menu's "Recognize text in this PDF" (where the server recognizes text, on
-  // it or in this window) and "Forget the recognized text…", decided by pdf/ocrState.js (a
+  // The Document menu's "Run OCR on this PDF" (where the server recognizes text, on
+  // it or in this window) and "Forget the OCR text…", decided by pdf/ocrState.js (a
   // guest cannot start either); a change of the recognized words of the PDF on screen
   // re-runs a pinned search (the search panel's docNonce).
   const { recognize: ocrRow, forget: ocrDrop } = ocrState.useOcrMenu({ docId: fileHash(doc),
     offered: isPdf(doc) && !viewOnly && !shareMode && !authUser?.is_guest, capability: serverConfig?.ocr || null,
     jobs: tasks.jobs, translated: pdfTransState.translated && pdfTransState.url === pdfUrl });
+  // the Run OCR row's run, from the Document menu or the metadata popover's text cell
+  const recognizeText = () => ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus })
+    .catch((err) => setStatus(t("Could not start: {message}", { message: err.message })));
   const ocrNonce = ocrState.useOcrNonce(ocrDocId(doc, pdfUrl) || "");
   // A PDF read where it lies on this computer (gamma/linked_files.py), or a
   // work folder's file, whose PDF is its file's wherever the server keeps
@@ -9267,7 +9269,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => {
     recorderStore.configure({
       setStatus, insertBlock: insertRecordingBlock, leadIn: () => replayLeadIn * 1000,
-      // a recording saved: the guide's recording tour, then the transcript Settings may ask for
+      // a recording saved: the guide's recording tip, then the transcript Settings may ask for
       onDone: (blockId) => {
         guideEvents.emit("recording.stopped", { id: blockId });
         if (recordingTranscribe) transcribeRecording(blockId);
@@ -9664,9 +9666,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const libraryBlocks = useMemo(() => homeBlocks.filter((b) => !b._parentPage), [homeBlocks]);
   const unfiledLibrary = useMemo(() => libraryBlocks.length >= 10
     && libraryBlocks.every((b) => !b.properties?.folders?.length && !b.properties?.labels?.length), [libraryBlocks]);
-  // A library big enough that folders and labels start to pay: the
-  // "Organize your library" tour is offered once, past the folders hint.
-  const growingLibrary = useMemo(() => libraryBlocks.length >= 20, [libraryBlocks]);
   // The open page carries enough of the user's own work to be worth
   // taking out of Gamma: the export hint.
   const annotatedPage = useMemo(() => blocksToHighlights(blocks).length >= 5, [blocks]);
@@ -9682,7 +9681,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // account but has not, and whether a setting that travels with the
   // account was changed here — the moment carrying settings elsewhere
   // starts to mean something.
-  // Nothing is asked where nothing would be suggested ("Suggest tours" off),
+  // Nothing is asked where nothing would be suggested ("Show tips" off),
   // nor in a native app's web view, where no extension can run to answer.
   const [connectorHere, setConnectorHere] = useState(undefined);
   useEffect(() => {
@@ -9702,11 +9701,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // A setting of this account's own making, not the profile arriving: the
   // first push AFTER the sync has been quiet once (a profile the server
   // never held reads as every entry pending until its seeding push lands,
-  // app/prefs.js). The guide's own record of the tours is no setting.
+  // app/prefs.js). The guide's own record of the tours, and Help's of the
+  // version seen, are no setting.
   const [prefsChanged, setPrefsChanged] = useState(false);
   const syncQuiet = useRef(false);
   useEffect(() => {
-    const changing = [...profileSync.pending, ...profileSync.inflight].some((name) => name !== "tourProgress");
+    const changing = [...profileSync.pending, ...profileSync.inflight].some((name) => name !== "tourProgress" && name !== "helpSeenVersion");
     if (!changing) {
       if (!profileSync.pending.size && !profileSync.inflight.size && profileSync.state === "loaded") syncQuiet.current = true;
     } else if (syncQuiet.current) setPrefsChanged(true);
@@ -9746,51 +9746,37 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const pendingHighlights = useMemo(() => pendingInOrder(highlights), [highlights]);
   const [reviewWaiting, setReviewWaiting] = useState([]);
   const reviewHighlights = useMemo(() => reviewQueue(highlights, reviewWaiting), [highlights, reviewWaiting]);
+  // The Help panel (help/useHelp.js, its store help/helpBus.js; docs/dev/help.md).
+  const help = useHelp({ isPhone });
   const guide = useGuide({
     services: {
-      // A finished tour's `restore`: "pen" re-arms the pen last drawn with
-      // when the handwriting tour leaves the eraser, the lasso or Text armed.
-      restore: (what) => {
-        if (what !== "pen") return;
-        restorePen();
-      },
       // the first tour's finish card: "Connect an AI provider"; a setup
       // guide's step in Settings, and leaving Settings for one outside it
       openSettings: (pane) => appCmdRef.current.openSettings(pane),
       closeSettings: () => setSettingsOpen(null),
+      // the finish card's Ask the paper and Open Help
+      openHelp: (topic, part) => help.open(topic, part),
+      // a Help topic's Show me step brings up its surface first (its `open`, a command id)
+      runCommand: (id) => {
+        const cmd = commandById(id);
+        if (!cmd || (cmd.when && !cmd.when(appCmdRef.current))) return false;
+        cmd.run(appCmdRef.current);
+        return true;
+      },
       // The welcome deck's way in: the seeded Welcome page, opened as a
       // click in the library opens it.
       openWelcome: () => {
         const page = welcomePageOf(homeBlocks);
         if (page) openPage(page.id);
       },
-      show: (surface) => {
-        if (surface === "chat" || surface === "windows") showChat();
-        if (surface === "windows" && !homeMode && doc && !pdfHidden) {
-          setNotesVisible(true);
-          setCollapsedWins((prev) => ({ ...prev, notes: false }));
-        }
-      },
       // A scene's drag of a window to a dock side: where it would land.
       dockZone: (win, side) => dockPreviewRect(win, { side, index: 99 }),
-      // The held key the area demo drags with (Settings → Keyboard).
+      // The held key the area demo drags with (Settings → Keyboard), and
+      // the demo paper's attention formula it boxes (guide/previewArea.js).
       areaKey: () => commandChord("pdf.areaDrag", keybindings),
       findEquation: async () => {
         const hits = await pdfSearchRef.current?.(/Attention\s*\(/i);
         return hits?.[0] || null;
-      },
-      // The AI chat tour's figure: the first figure caption, whose figure
-      // the demo frames (guide/previewArea.js).
-      findFigure: async () => {
-        const hits = await pdfSearchRef.current?.(/\b(?:Figure|Fig\.)\s*\d+\s*[:.]/);
-        return hits?.[0] ? { ...hits[0], figure: true } : null;
-      },
-      // That demo's snapshot stays in the chat for the tour's next step;
-      // when the tour ends, the PDF snapshots added since go again (a sent
-      // one is gone already, a pasted image is never touched).
-      snapshotDemo: () => {
-        const before = new Set(chatImages.map(pictureUrl));
-        return () => setChatImages((prev) => prev.filter((p) => before.has(pictureUrl(p)) || !pdfImagesRef.current.has(pictureUrl(p))));
       },
       // The block the note demo types into: the one it typed into before,
       // else the last highlight with no note, else a new last block.
@@ -9817,28 +9803,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ready: profileSync.state !== "loading" && profileSync.state !== "signed-out" },
     facts: {
       view: homeMode ? "home" : isPdf(doc) ? "pdf" : "page", hasPdf: isPdf(doc),
-      // unknown (undefined) until /api/ai/models answers, so the AI chat
-      // tour picks neither its setup step nor its chat steps too early
+      // unknown (undefined) until /api/ai/models answers: the finish card's
+      // Ask the paper opens Help, or connecting a provider first
       aiConfigured: aiInfo ? !!aiInfo.enabled && !!aiInfo.models?.length : undefined,
-      aiEditable: !authUser?.is_guest, // a guest can't store keys
       guest: !!authUser?.is_guest, // no Zotero link, assistant or comments of their own
       desktop: IS_DESKTOP, // the desktop app: files on this computer
-      pdfChatVisible: isPdf(doc) && !pdfHidden && !collapsedWins.pdf && !isPhone,
-      guideAvailable: !settingsOpen,
+      // no tip over Settings or Help
+      guideAvailable: !settingsOpen && !help.isOpen,
       // the phone (compact) layout: Home is the bottom bar's Library tab
       phone: !!isPhone,
       // a touch screen: the viewer offers its text/rectangle toggle
       touch: touchScreen(),
       sharedWorkspace: workspaces.some((w) => !w.personal),
-      // what the topbar's Share button shares: the open page, or on the
-      // library the open folder (desktop: a phone's More sheet shares it)
-      shareTarget: focusedBlockId && !homeMode ? "page"
-        : homeMode && !isPhone && lib.organize && libTree.folders.has(folderFilter) && !labelFilter ? "folder" : "",
-      // the open page's or folder's share audience ("" unshared or not
-      // loaded): the sharing tour words its access step for an
-      // anyone-with-the-link share
-      shareAudience: shareSettings?.token && ((shareTarget?.kind === "page" && shareTarget.id === focusedBlockId)
-        || (shareTarget?.kind === "folder" && homeMode && shareTarget.id === folderFilter)) ? shareSettings.audience : "",
       onPage: !!focusedBlockId,
       editable: !readOnly,
       // which Enter starts a new note (Settings → Reading & editing › Notes): the Shift+Enter
@@ -9855,20 +9831,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       emptyLibrary: freshLibrary,
       // the seeded Welcome page is in the library (the welcome deck's way in)
       welcomePage: !!welcomePageOf(homeBlocks),
-      growingLibrary,
       annotatedPage,
       // highlights the open PDF's replacement left to check (the Document
       // menu's Review), which the reader may review
       highlightsToReview: !!reviewHighlights.length && isPdf(doc) && !readOnly,
-      // a comment here can ask an agent (its field's Send to tick)
-      commentAgents: commentAgentList.length > 0,
-      // the notebook view: the sheets fill the viewer, so the notes view's
-      // own sheet and its tool row (the notebook tour's anchors) are not up
+      // the notebook view: the sheets fill the viewer, so the notes tip
+      // (a page's notes) waits
       notebookView: !!notebook,
-      // the viewer's left edge (its tool column, outline and full screen)
-      // is on screen: a PDF or the notebook view, not closed, and on a
-      // phone not under the Notes or Chat panel
-      viewerTools: docView.shown && !(isPhone && phonePanel),
       // this workspace has an offline copy, a publication or a Zotero link, so it has a sync pill
       clonedWorkspace: !!syncKind,
       installable: HOME_SCREEN_INSTALLABLE,
@@ -9882,19 +9851,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     tidy: () => setOpenPopover(null),
   });
+  // Help's What's new, by itself on the first load of a newer version that
+  // brought a feature (help/useWhatsNew.js).
+  useWhatsNew({ guide, version: authUser?.build?.version, seen: helpSeenVersion, setSeen: setHelpSeenVersion, suggest: suggestTours,
+    ready: profileSync.state !== "loading" && profileSync.state !== "signed-out",
+    allowed: !shareMode && !!authUser?.user && !authUser.is_guest && !serverConfig?.demo });
   useEffect(() => { if (openPopover) guideEvents.emit("popover.opened", { name: openPopover }); }, [openPopover]);
   useEffect(() => { if (quickOpen) guideEvents.emit("palette.opened"); }, [quickOpen]);
-  useEffect(() => { if (settingsOpen) guideEvents.emit("settings.opened", { pane: resolveSettingsPane(settingsOpen) }); }, [settingsOpen]);
   useEffect(() => { if (inkUi.options === true) guideEvents.emit("ink.options"); }, [inkUi.options]);
-  // Someone ELSE: another account or a link visitor, not this account's own
-  // second tab or the desktop app beside the browser.
-  const othersHere = !!focusedBlockId && collab.peers.some((p) => !p.user || p.user !== authUser?.user);
-  useEffect(() => { if (othersHere) guideEvents.emit("peer.joined"); }, [othersHere]);
   // Lazy surfaces that were always mounted while their modules came with the
   // app mount when first wanted and then stay (shared/ui/lazy.jsx).
   const quickOpenMounted = useLatch(!!quickOpen);
   const guideMounted = useLatch(guide.running || !!guide.offer || !!guide.finishCard);
   const settingsMounted = useLatch(!!settingsOpen);
+  const helpMounted = useLatch(help.isOpen);
   // A file picked in the Import dialog opens its review at once, already
   // uploading: fetch the review's module while the dialog is up.
   useEffect(() => { if (importOpen) ImportReviewDialog.preload(); }, [importOpen]);
@@ -10049,6 +10019,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (libraryUtils.pageBlocksOf)
   const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
+  // where the account is in the library, which the page pickers weigh (librarySearch.js nearRank, nearBonus)
+  const pageNear = useMemo(() => ({ recentViews, openTabs }), [recentViews, openTabs]);
   // The home view's own pages: a sub-page is reached through its parent
   // (the crumbs, Pages inside, a link), so the listing, the root feed and
   // the folder and label counts leave it out, and so they do a work
@@ -10448,7 +10420,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       onUpload={uploadFiles}
       onNewPage={() => createPage()}
       onImport={() => { setOpenPopover(null); setImportOpen(true); }}
-      onTour={guide.startable().some((tour) => tour.id === "first-run") ? () => guide.start("first-run") : null}
+      onTour={guide.canStart("first-run") ? () => guide.start("first-run") : null}
     />
   ) : null;
   // What an empty listing says — the view it is empty for, not the library.
@@ -10624,7 +10596,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     people,
     labelsFor: (body) => marginFns.current.commentLabels(body),
     links: {
-      pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache,
+      pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache,
       onCacheRef: (...args) => marginFns.current.onCacheRef(...args), agents: commentAgentList, sendTo: commentSend,
       onOpenChat: (thread) => marginFns.current.openThreadChat(thread), onStopTurn: comments.stopTurn,
     },
@@ -10638,7 +10610,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onActivate: (blockId, threadId) => marginFns.current.openThread(blockId, null, { threadId, toggle: false, pdf: true }),
     onClose: () => setThreadPop(null),
   } : null), [commentsOn, isPhone, comments.threadsByBlock, threadPop, commentMe, shareMode, workspace?.role, canComment, people, // eslint-disable-line react-hooks/exhaustive-deps
-    pageBlocks, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
+    pageBlocks, pageNear, focusedBlockId, treeById, refCache, commentAgentList, commentSend, !!commentSignIn, comments.add, comments.edit, comments.remove,
     comments.resolve, comments.stopTurn]);
   // A press on a highlight or a region in the viewer: a note's ⊕ waiting
   // for its highlight picks it; else its row in the notes, and the chat is
@@ -10894,7 +10866,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What every link card reads (shared/ui/LinkCard.jsx): one object for the
   // app's life, its fields read through getters when a card shows, so no
   // link renders again when the pages or the [[ref]] labels change.
-  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, refCache, onCacheRef, nav: gammaNav });
+  const linkCardCtx = useLinkCardValue({ pages: pageBlocks, near: pageNear, refCache, onCacheRef, nav: gammaNav });
 
   // What the views of pages in the tab groups (PagePane) take from App:
   // the [[ref]] labels and their fetches, the library's labels, file chips,
@@ -10908,10 +10880,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
     refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
-    textScaleStyle: notesTextScale.style, darkPage: pdfDarkPage, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
+    textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkPage, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -11253,7 +11225,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 ) : null}
                 {ocrRow ? (
                   <MenuItem icon={ScanTextIcon} disabled={loading || ocrRow.busy} title={ocrRow.title} data-ocr="recognize"
-                    onClick={() => { setOpenPopover(null); ocrState.startRecognizing(tasks, focusedBlockId, ocrRow, { title: pageTitle || defaultPageTitle(doc), say: setStatus }).catch((err) => setStatus(t("Could not start: {message}", { message: err.message }))); }}>
+                    onClick={() => { setOpenPopover(null); recognizeText(); }}>
                     {ocrRow.label}
                   </MenuItem>
                 ) : null}
@@ -11261,7 +11233,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 {ocrDrop ? (
                   <MenuItem icon={Trash2Icon} danger disabled={loading || ocrDrop.busy} title={ocrDrop.title} data-ocr="forget"
                     onClick={() => { setOpenPopover(null); setConfirmBox(ocrState.forgetBox(tasks, focusedBlockId, pageTitle || defaultPageTitle(doc), setStatus)); }}>
-                    {t("Forget the recognized text…")}
+                    {t("Forget the OCR text…")}
                   </MenuItem>
                 ) : null}
                 {!pdfLinked ? <MenuItem icon={ScissorsIcon} onClick={detachPdfFromPage}>{t("Detach the file…")}</MenuItem> : null}
@@ -11333,7 +11305,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             <MetadataPopover anchorRef={metaBtnRef} pageId={focusedBlockId} pageMeta={pageMeta} pageBibtex={pageBibtex}
               pageCiteKey={focusedBlock?.properties?.cite_key || ""} metaError={!!focusedBlock?.properties?.meta_error}
               metaBusy={metaBusy} metaSrc={metaSrc} readOnly={readOnly} cite={cite}
-              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow}
+              docId={shareMode ? "" : docId} textRevision={ocrState.revision(ocrDocId(doc, pdfUrl))} ocrRow={ocrRow} onRecognize={recognizeText}
               sourceUrl={doc ? inputUrl : ""} copiedKey={copiedKey} copyFlash={copyFlash}
               aiTitleBusy={aiTitleBusy} aiFillTitle={aiFillTitle} onRefresh={() => focusedBlock && fetchMetadata(focusedBlock, true)}
               onSaved={metaSaved} onVerified={metaVerified} onStatus={setStatus} />
@@ -11585,9 +11557,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             </div>
             {/* The right of the header: the page's buttons, with who else is
-                here under them. */}
+                here under them; in the Notes window the buttons are in its
+                title bar, as the chat's are in the Chat window's
+                (InWindowHeader). */}
             <div className="pageHeadSide">
             {focusedBlockId ? (
+              <InWindowHeader>
               <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
                 {!shareMode ? (<>
                 {/* how this page takes edits for the account, and its
@@ -11630,6 +11605,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     rows={(close, el) => headerPlaces.more.map((id) => pageMoreRow[id](close, el))} />
                 ) : null}
               </div>
+              </InWindowHeader>
             ) : null}
             {focusedBlockId && collab.peers.length ? (
               <PresenceBar
@@ -12243,6 +12219,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   aiScan,
                   rootId: focusedBlockId,
                   pages: pageBlocks, // the [[ link picker's page list
+                  near: pageNear, // and where the account is, which it weighs
                   onJump: jumpToHighlightId,
                   onShowOnPage: showOnPage,
                   // Sheets: numbered as pages; drawn in place unless a notebook's viewer draws them.
@@ -13428,22 +13405,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             {t("Settings…")}
           </MenuItem>
           <MenuDivider />
-          {/* The tours that can start here (guide.startable); a tour
-              whose first step needs no open popover closes this menu.
-              The setup guides follow under their own heading. */}
-          <SubMenuItem id="tours" icon={HelpCircleIcon} label={t("Tours")} data-guide="account.tour">
-            {menuGroups(
-              guide.startable().filter((tour) => !tour.setup).map((tour) => (
-                <MenuItem key={tour.id} data-tour={tour.id}
-                  onClick={() => guide.start(tour.id)}>{t(tour.title)}</MenuItem>
-              )),
-              guide.startable().filter((tour) => tour.setup).map((tour, i) => [
-                i === 0 ? <MenuLabel key="setup-label">{t("Setup guides")}</MenuLabel> : null,
-                <MenuItem key={tour.id} data-tour={tour.id}
-                  onClick={() => guide.start(tour.id)}>{t(tour.title)}</MenuItem>,
-              ]).flat(),
-            )}
-          </SubMenuItem>
+          {/* Help: every topic, the first tour and the setup guides (help/HelpPanel.jsx).
+              Closing it hands the focus back to this menu's button. */}
+          <MenuItem icon={HelpCircleIcon} keys={commandKeyLabel("app.help")}
+            onClick={(e) => { const from = e.currentTarget.closest("[data-popover]")?.firstElementChild; setOpenPopover(null); help.open(null, null, from); }}>
+            {t("Help")}
+          </MenuItem>
           <MenuItem icon={BugIcon} onClick={() => { setOpenPopover(null); setReportOpen(true); }}
             title={t("Describe what went wrong; Gamma adds its build, your browser and its recent log lines and opens a GitHub issue for you to review")}>
             {t("Report a problem…")}
@@ -14326,7 +14293,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               pageFlow={pdfFlow}
               onPageInView={onPageInView}
               zoomHeight={appPrefs.inkZoomHeight} onZoomHeight={appPrefs.setInkZoomHeight} onZoomChange={changeInkZoom}
-              darkPage={pdfDarkPage}
+              darkPage={pdfDarkShown}
               translateKey={paperKey}
               translateScope={pdfTransScope}
               translateParallel={translateParallel}
@@ -14813,6 +14780,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onOpenFile={(row) => { files.remember(row); openPage(row.id); }}
       /></LazyBoundary> : null}
       {guideMounted ? <LazyBoundary><GuideOverlay guide={guide} keybindings={keybindings} /></LazyBoundary> : null}
+      {helpMounted ? <LazyBoundary><HelpPanel guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
+        showTips={suggestTours} setShowTips={setSuggestTours} version={authUser?.build?.version}
+        reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
+        openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
       {settingsMounted ? <LazyBoundary><SettingsDialog
         activePane={settingsOpen}
         profileSync={profileSync}
@@ -14894,12 +14865,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           refreshAiModels, // saving a service's key updates that list
           pdfDarkPage,
           setPdfDarkPage,
+          pdfFollowTheme,
+          setPdfFollowTheme,
+          pdfDarkShown, // what the pages show: the Dark PDF pages row's picture
           palette,
           setPalette,
           highlightPresets,
           textHighlighter, // the editor's commands: the strip's, with their pills
           suggestTours,
           setSuggestTours,
+          resetTips: guide.resetTips, // Show tips again
           recentThumbs,
           setRecentThumbs,
           fileLabels,
@@ -15589,7 +15564,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             people={people}
             labelsFor={commentLabels}
             // the fields' [[ and @ pickers, as a note row's (rowProps)
-            links={{ pages: pageBlocks, rootId: focusedBlockId, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
+            links={{ pages: pageBlocks, rootId: focusedBlockId, near: pageNear, lookupBlock: (id) => treeById.get(id), refCache, onCacheRef,
               agents: commentAgentList, sendTo: commentSend, onOpenChat: openThreadChat, onStopTurn: comments.stopTurn }}
             onBlockRefClick={openBlockLink}
             onAdd={comments.add}

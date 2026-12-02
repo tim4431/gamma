@@ -756,7 +756,7 @@ respell can run twice without harm; a failure there is logged and the
 placements stand. When the outgoing file's text was recognized and the
 new one's is not, the replacement's answer says so
 (`text_not_recognized`, [api.md](api.md) "Pages"), and the web app's
-status line asks to choose Recognize text in this PDF where the Document
+status line asks to choose Run OCR on this PDF where the Document
 menu offers it.
 
 ## The thresholds

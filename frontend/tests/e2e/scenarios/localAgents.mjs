@@ -558,17 +558,16 @@ export async function localAgentScenarios(env) {
     });
 
     // The guide (docs/dev/onboarding.md): writing where Codex can be asked
-    // offers the Send to hint at the field's tick; a comment sent to Codex
-    // offers the agent tour (a later load: one offer a load), which walks
-    // its thread to the end. Every other guide is settled, so none takes
-    // the load's one offer.
-    await step("local-agents: writing a comment that can ask Codex offers the Send to hint, and a comment sent to it the agent tour", async () => {
+    // offers the Send to hint at the field's tick. Every other guide is
+    // settled, so none takes the load's one offer. A second comment sent to
+    // Codex (a later load) is answered in its thread, with Open in chat.
+    await step("local-agents: writing a comment that can ask Codex offers the Send to hint; a later comment sent to it is answered in its thread with Open in chat", async () => {
       const up = await user.upload("/api/uploads", makePdf([TULIPS]), "guided.pdf", "application/pdf");
       const paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
         body: { default_title: "Guided paper", source_url: up.source_url, original_filename: "guided.pdf" } });
-      const settled = Object.fromEntries(Object.values(TOURS).filter((t) => !["send-to-agent", "agent-comments"].includes(t.id))
+      const settled = Object.fromEntries(Object.values(TOURS).filter((t) => t.id !== "send-to-agent")
         .map((t) => [t.id, { state: "dismissed", version: t.version }]));
-      // the account's copy holds Suggest tours off from its first load, and wins over the browser's
+      // the account's copy holds Show tips off from its first load, and wins over the browser's
       await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { tourProgress: settled, suggestTours: true } } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 }, suggestTours: true });
       const page = await openPage(ctx, at(paper.id));
@@ -600,21 +599,10 @@ export async function localAgentScenarios(env) {
         await dragSelectPdfText(page, 1, "open again by day");
         await page.locator(".plainTip").getByRole("button", { name: "Comment on this passage" }).click();
         await sendNewComment(page, margin, GUIDE_ASK_2);
-        await page.waitForSelector('[data-guide-offer="agent-comments"] .guideCard');
-        await page.getByRole("button", { name: "Show me" }).click();
-        await page.waitForSelector('[data-guide-overlay="agent-thread"] .guideCard');
-        // Codex's answer in the thread on screen, with its Open in chat, before the tour goes on to it
+        // Codex's answer in the thread on screen, with its Open in chat
         await answered(paper.id, GUIDE_ASK_2, GUIDE_REPLY_2);
         await margin.locator(".commentCard.active .commentItem", { hasText: GUIDE_REPLY_2 }).locator('[data-guide="comments.openChat"]').waitFor();
-        const primary = page.locator(".guideCard .uiBtn.primary");
-        await primary.click();
-        await page.waitForSelector('[data-guide-overlay="agent-chat"] .guideCard');
-        assertEq(await page.locator('[data-guide="comments.openChat"][data-guide-active]').count(), 1, "Open in chat on Codex's answer");
-        await primary.click();
-        await page.waitForSelector('[data-guide-overlay="agent-reply"] .guideCard');
-        await primary.click();
-        await until(async () => await page.locator(".guideCard").count() === 0, { what: "the tour ends" });
-        assertEq(await progress("agent-comments"), "done");
+        assertEq(await page.locator("[data-guide-offer]").count(), 0, "a comment sent to an agent offers no tour (the agent tour is a Help topic now)");
         assertNoProblems(page);
       } finally {
         await ctx.close();
@@ -804,8 +792,8 @@ export async function localAgentScenarios(env) {
           === "Waiting for you: Codex wants to run a command", { what: "the strip waits for the person" });
         await answer(card);
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 40000, what: "the turn ends" });
-        const replies = (await conversation()).messages.filter((m) => m.role === "agent" && m.text === CHAT_REPLY).length;
-        await until(async () => (await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).count()) === replies,
+        // the conversation's last row: its earlier replies, far up, may stand undrawn (ChatTranscript)
+        await until(async () => (await dock.locator(".chatBubbleRow").last().innerText().catch(() => "")).includes(CHAT_REPLY),
           { what: "the turn's reply in the window" });
         assertEq(await dock.locator(".chatAsk").count(), 0, "no card left");
         assertNoProblems(page);

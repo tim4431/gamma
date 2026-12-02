@@ -1397,7 +1397,7 @@ owner shares the file.
   `-gamma.servers` with `SavedServers` as a Data default, in the old
   plist notation. An unsigned build has no Keychain (see
   `LocalServerStartTests`), so it gets no silent sign-in: the test
-  continues as a guest. `-gamma.noTours` turns *Suggest tours* off before
+  continues as a guest. `-gamma.noTours` turns *Show tips* off before
   the page's scripts run (`UITestPage`, a debug simulator build only), as
   the browser suite does, so no welcome deck or tour's card covers what a
   test taps. Both tests take about two minutes. Screenshots go into the result bundle, and also as PNGs
@@ -1771,7 +1771,7 @@ Only an iPad can show these, and none has been run yet:
     in Safari (downloaded, or shown with no script run). Then an annotated
     PDF and a Notability export of that page on This iPad, whose server
     draws the SVG itself, with no time limit.
-40. Text recognition in the window on This iPad: a scan of a few pages
+40. OCR in the window on This iPad: a scan of a few pages
     recognized from the Document menu, the screen staying on past
     Auto-Lock while it runs (`keepAwake`) and locking again once it ends,
     the app sent Home and brought back mid-run (the screen kept on again
@@ -1920,8 +1920,8 @@ screen, not the device (`PHONE_MQ` / `useIsPhone` in `app/useIsPhone.js`):
   the iPad app *Server bar*, then Undo,
   Redo, Go to page and Command palette). The tasks, folder-share and View buttons are
   not rendered; their popovers open from those rows in the sheet's place.
-  A flyout (the account menu's Tours) opens inline under its row, since
-  beside it the sheet's own scroll box would clip it. While something
+  A flyout, when a row of the sheet has one, opens inline under its row,
+  since beside it the sheet's own scroll box would clip it. While something
   runs, More shows the tasks spinner.
 - **The topbar** holds only tabs and Back, so with neither (a library with
   no tab open) it is not shown (`.topbar.phoneBare`), and theme-color

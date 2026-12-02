@@ -19,6 +19,7 @@ import { stripFacts } from "../agents.js";
 import { readLocalAgents } from "../useLocalAgents.js";
 import { refreshSkills } from "../useSkills.js";
 import { fastChoice } from "../modelPrefs.js";
+import { keepEach } from "../../shared/lib/keepIfSame.js";
 import { noteDirUsed, usedDirs } from "./usedDirs.js";
 import {
   AWAY_POLL_MS, POLL_MS, SOURCES_MAX, TEXT_MAX, answerBody, askPath, awayFrom, canSend, chatPath, emptyLine, isRemote,
@@ -353,7 +354,11 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
   const info = chat.computer || stripFacts(agent);
   const label = info?.label || agent?.label || "";
   const conversation = chat.conversation;
-  const messages = useMemo(() => shownMessages(conversation, info), [conversation, info]);
+  // Built again on every read of the conversation (a poll while a turn
+  // runs): each message that reads the same keeps its identity, so the
+  // transcript's memoized rows draw only the turn that changed.
+  const shownRef = useRef(null);
+  const messages = useMemo(() => (shownRef.current = keepEach(shownRef.current, shownMessages(conversation, info))), [conversation, info]);
   const [, redraw] = useState(0); // `picks` and `places` keep the choices
   const key = pickKey(bucket, agent?.id || "", conversation);
   const models = info?.models || [];

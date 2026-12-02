@@ -23,8 +23,8 @@ const sections = (table) => Object.freeze(Object.fromEntries(
 // passes its entry here as `prefs`.
 export const SECTION_PREFS = Object.freeze({
   appearance: sections({
-    // The Dark PDF pages switch sits under the themes: Gamma Dark decides it.
-    Theme: ["theme", "pdfDarkPage"],
+    // The Dark PDF pages choice sits under the themes: Gamma Dark decides it.
+    Theme: ["theme", "pdfDarkPage", "pdfFollowTheme"],
     // The pickers' groups and the groups themselves, one card.
     Colors: ["palette"],
     Library: ["recentThumbs", "fileLabels"],
@@ -93,7 +93,7 @@ export const SECTION_PREFS = Object.freeze({
     Replies: ["delegateReads", "toolRounds", "toolRoundsUnlimited"],
   }),
   diagnostics: sections({
-    // Suggest tours is Support's last row
-    Support: ["suggestTours", "tourProgress"],
+    // Show tips and Show tips again end Support
+    Support: ["suggestTours", "tourProgress", "helpSeenVersion"],
   }),
 });

@@ -559,7 +559,7 @@ export function SharePopover({
       <div className="settingsForm">
         <Reveal ready={settings !== null} k={`share:${kind}:${target?.id || ""}`}
           fallback={<Empty icon={LinkIcon}>{t("Loading…")}</Empty>}>
-          <Section title={t("Link")} guide={shared ? "share.link" : "share.start"}>
+          <Section title={t("Link")} guide={shared ? "share.link" : undefined} help="sharing">
             {shared ? (
               <ShareLinkRow url={shareUrl} copied={copied} onCopy={onCopy} invited={users.length + pending.length}
                 onStop={onStop} />
@@ -575,7 +575,6 @@ export function SharePopover({
             <>
               <Section
                 title={t("Who has access")}
-                guide="share.people"
                 action={byEmail ? <Segmented value={via} options={INVITE_VIA} onChange={setVia} /> : null}
               >
                 {!meIsGuest ? (
@@ -659,7 +658,6 @@ export function SharePopover({
               </Section>
               <Section
                 title={t("General access")}
-                guide="share.access"
                 action={
                   <Segmented
                     value={settings.role} options={ROLE_SEGMENTS[kind]} disabled={settings.audience === "list"}

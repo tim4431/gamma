@@ -666,7 +666,7 @@ whose comments answer 404 or 403 has none, and `readable` turns false. The
 threads fold into
 `threadsByBlock` and `countByBlock` (open threads per block). Both Maps
 keep their identity while they read the same (`keepIfSame`), and a refetch
-that changed nothing keeps every thread object (`keepThreads`), so it
+that changed nothing keeps every thread object (`keepEach`), so it
 re-renders no row. The reader's own writes show at once. A new comment gets
 its id here (`makeId`, a block id's shape), so a retried request is
 answered as stored; `add` resolves that id once stored (false when
