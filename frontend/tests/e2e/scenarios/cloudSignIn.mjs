@@ -327,7 +327,7 @@ export async function cloudSignInScenarios(env) {
         `${lab.base}/api/auth/cloud/start?link=1&next=${encodeURIComponent(`/?page=${pg.id}&ws=${owner.ws}`)}`);
       await page.click("button[aria-label='Share']");
       const pop = page.locator(".sharePopover");
-      const people = pop.locator(".setSectionGroup", { hasText: "Who has access" });
+      const people = pop.locator('.setSection[data-setting="Who has access"]');
       await people.getByRole("button", { name: "E-mail", exact: true }).click();
       await pop.getByRole("textbox", { name: "E-mail address" }).fill("ann-cloud@example.org");
       await pop.getByRole("button", { name: "Invite", exact: true }).click();
@@ -545,7 +545,7 @@ export async function cloudSignInScenarios(env) {
       await page.goto(`${lab.base}/?page=${pg.id}&ws=${host.ws}`);
       await page.click("button[aria-label='Share']");
       const pop = page.locator(".sharePopover");
-      await pop.locator(".setSectionGroup", { hasText: "Who has access" }).getByRole("button", { name: "E-mail", exact: true }).click();
+      await pop.locator('.setSection[data-setting="Who has access"]').getByRole("button", { name: "E-mail", exact: true }).click();
       await pop.getByRole("textbox", { name: "E-mail address" }).fill("eve@elsewhere.org");
       await pop.getByRole("button", { name: "Invite", exact: true }).click();
       await pop.locator(".aiProvRow", { hasText: "eve@elsewhere.org" }).getByText("invited", { exact: true }).waitFor();

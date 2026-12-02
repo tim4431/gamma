@@ -40,7 +40,7 @@ export function AccountSettings({ value, workspace }) {
   const linked = !!cloud.data?.identity;
   return (
     <>
-      <PaneHead icon={UserIcon} title={t("Account & sync")} />
+      <PaneHead icon={UserIcon} title={t("Account & sync")} help="cloud-sync" />
       <ProfileHead me={me} isAdmin={isAdmin} isGuest={isGuest} guestExpiresAt={guestExpiresAt}
         cloud={isGuest ? null : cloud.data} />
       <StorageSection />

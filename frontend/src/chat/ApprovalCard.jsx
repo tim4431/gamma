@@ -110,6 +110,8 @@ export function AskCard({ ask, label, onAnswer }) {
     setSeen((s) => ({ command: s.command || scrolledToEnd(commandBox.current), diff: s.diff || scrolledToEnd(diffBox.current) }));
   }, []);
   const saw = (box) => (e) => { if (scrolledToEnd(e.currentTarget)) setSeen((s) => (s[box] ? s : { ...s, [box]: true })); };
+  // The card is up: Help's Show me and a tip may point at it.
+  useEffect(() => { guideEvents.emit("agent.asked", { kind: ask.kind }); }, [ask.id, ask.kind]);
   const read = seen.command && seen.diff;
   const unread = t("Scroll to the end first: Allow waits until you have seen all of it");
   const answers = [{ decision: "once", label: t("Allow once"), primary: true, disabled: !read, title: read ? undefined : unread }];
@@ -118,7 +120,7 @@ export function AskCard({ ask, label, onAnswer }) {
       title: read ? t("Run this exact command without asking for the rest of this conversation") : unread });
   }
   return (
-    <ApprovalShell className="chatAsk" icon={ASK_ICONS[ask.kind] || ActivityIcon} title={askTitle(ask, label)}
+    <ApprovalShell className="chatAsk" icon={ASK_ICONS[ask.kind] || ActivityIcon} title={askTitle(ask, label)} guide="chat.approval"
       answers={answers} onDecide={onAnswer} agent={label}
       footnote={read ? askRisk(ask) : <><div>{unread}</div>{askRisk(ask)}</>}>
       {command.main ? (

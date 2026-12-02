@@ -38,3 +38,11 @@ export function stepList(event, box, items) {
   next.focus();
   return true;
 }
+
+// What a dialog's Tab trap goes round (DialogKit's SubDialog, the Settings
+// dialog, Help in Settings' column), in document order: the controls under
+// `root` that are shown and not inert. A tree's or a list's one row in the
+// tab order counts (tabindex 0), and a link (Get a key at…).
+const TABBABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]';
+export const tabbables = (root) => (root ? [...root.querySelectorAll(TABBABLE)]
+  .filter((el) => el.getClientRects().length && !el.closest("[inert]")) : []);

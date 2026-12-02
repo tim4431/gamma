@@ -512,6 +512,13 @@ html:has(.prose) { scroll-behavior: auto; } /* a deep link into a long document 
 .prose kbd { font-size: 0.85em; }
 .prose input[type="checkbox"] { margin-right: 6px; }
 .prose p > img:only-child { margin: 8px 0 20px; }
+/* Help (docs/user_guide/help.md, wrapped by build.mjs): where the column has
+   room, each topic's clip floats beside its summary and steps. */
+.topics { container-type: inline-size; display: flow-root; }
+.topics h2, .topics h3 { clear: both; }
+@container (min-width: 640px) {
+  .topics h3 + img { float: right; width: 320px; margin: 6px 0 16px 32px; } /* labels need 300px */
+}
 
 /* Diagrams: a ```mermaid fence drawn at build time (build.mjs). Its colours
    are the --dg-* variables, set here from the site's tokens, so the same SVG

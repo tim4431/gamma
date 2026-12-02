@@ -188,7 +188,7 @@ the Document menu does not offer it to a guest.
   It is a state trigger whose own `requires` / `anyOf` (`demo: true`, or an
   empty library, which is how any new account is invited) gate only the
   offer, so the tour stays manually startable everywhere. Like every offer
-  it waits for Suggest tours ([onboarding.md](onboarding.md)).
+  it waits for Show tips ([onboarding.md](onboarding.md)).
 - The account card names when the workspace goes ("Temporary workspace ·
   deleted in 5 hours", from `guest_expires_at`, `auth/guestExpiry.js`),
   with the hint that it stays until then or until log-out. Every guest

@@ -3,7 +3,7 @@ import Foundation
 import WebKit
 
 /// What a UI test asks of the page, in a debug simulator build only
-/// (docs/dev/ipad.md "Tests"). `-gamma.noTours` turns *Suggest tours* off in
+/// (docs/dev/ipad.md "Tests"). `-gamma.noTours` turns *Show tips* off in
 /// the page's storage before its scripts run, as the browser suite does
 /// (frontend/tests/e2e/harness.mjs): a welcome deck or a tour's card would
 /// cover what a test taps and draws on.

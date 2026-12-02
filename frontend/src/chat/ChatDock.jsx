@@ -88,6 +88,7 @@ import PlaceChip from "./computer/PlaceChip.jsx";
 import { GAMMA, agentChoice, agentLabel, asksNewChat, gammaAgent, newChatQuestion, pickAgent } from "./agents.js";
 import { canRecord, createRecorder, gestureContext } from "../recording/recorder.js";
 import { extensionFor } from "../recording/recording.js";
+import { HelpButton } from "../help/HelpButton.jsx";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 // A conversation this tab has nothing of yet (one array, never written).
@@ -2242,7 +2243,7 @@ export default function ChatDock({
       onClick: () => exportRow({ agent: agent.id, active: true, title: side.chat.conversation?.title || "" }) },
     findAction,
     historyAction,
-    { id: "new", icon: PlusIcon, label: t("New chat"), guide: "chat.new", keep: 3,
+    { id: "new", icon: PlusIcon, label: t("New chat"), keep: 3,
       disabled: !!side.shown || side.working || side.chat.busy || !side.chat.conversation, onClick: () => side.chat.newChat(),
       title: shownWhy || (side.working ? t("Stop {agent} or wait for it to finish to start a new chat", { agent: side.label })
         : t("New chat — keeps this conversation in history and starts a fresh one")) },
@@ -2265,7 +2266,8 @@ export default function ChatDock({
       popover: { name: "chatsettings", content: settingsOpen ? (
         <Popover className="chatSettingsPop">
           <div className="chatSetHead">
-            <span className="popoverTitle">{t("Chat settings")}</span>
+            {/* the (?) right after the title: what the tools below let the chat do */}
+            <span className="popoverTitle">{t("Chat settings")} <HelpButton topic="library-agent" /></span>
             {openSettings ? (
               <button type="button" className="uiBtn sm ghost" onClick={() => openSettings("assistant")}
                 title={t("Every chat setting, in Settings → AI → Chat")}>{t("All settings…")}</button>
@@ -2315,7 +2317,7 @@ export default function ChatDock({
     findAction,
     historyAction,
     {
-      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), guide: "chat.new", keep: 3,
+      id: "new", icon: discardArmed ? TrashIcon : PlusIcon, label: discardArmed ? t("Discard chat") : t("New chat"), keep: 3,
       glyph: <IconSwap swap={discardArmed} from={<PlusIcon size={16} />} to={<TrashIcon size={16} />} />,
       danger: discardArmed, disabled: busyHere, props: newChatAltProps, onClick: (e) => newChat(e.altKey),
       title: discardArmed ? t("Discard chat — it isn't kept in history")

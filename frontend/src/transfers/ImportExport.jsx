@@ -59,7 +59,7 @@ function TransferDialog({ title, step, setStep, firstTitle, secondTitle, onCance
   const head = React.useRef(null);
   React.useEffect(() => { head.current?.focus(); }, [step]);
   const total = 1 + (needsReview ? 1 : 0) + (finalTitle ? 1 : 0);
-  return <SubDialog title={title} onClose={onCancel} className={`transferModal${wide ? " transferModalWide" : ""}`}>
+  return <SubDialog title={title} onClose={onCancel} className={`transferModal${wide ? " transferModalWide" : ""}`} help="import-export">
     <nav className="transferProgress" aria-label={t("Step {step} of {total}", { step: step + 1, total })}>
       {step > 0 ? <button type="button" className="crumbBtn" onClick={() => setStep(0)}>1. {firstTitle}</button>
         : <span aria-current="step">{total > 1 ? "1. " : ""}{firstTitle}</span>}
@@ -225,7 +225,7 @@ function ExportJobStep({ job, folder, folderName, pageId, subPages, shareView, f
   // viewer showed, from the setup, which reads the viewer afresh, while its
   // page is open (exportAgain).
   const again = exportAgain(job, pageId);
-  return <SubDialog title={folder ? t("Export “{folder}”", { folder: folderName }) : t("Export")} onClose={onClose} className="transferModal">
+  return <SubDialog title={folder ? t("Export “{folder}”", { folder: folderName }) : t("Export")} onClose={onClose} className="transferModal" help="import-export">
     <nav className="transferProgress" aria-label={t("Step {step} of {total}", { step: total, total })}>
       {/* Walking back is allowed even once the file is ready: the export is
           done (or goes on in the tray) and picking another format is a

@@ -23,6 +23,7 @@ import { BROWSER_TAG, profileSyncState, spinningTag } from "./syncState.js";
 import { t } from "../shared/i18n/i18n.js";
 import { Chevron, Collapse, IconSwap, useSlidingPill } from "../shared/ui/MotionWidgets";
 import { useScrollEdges } from "../shared/ui/scrollEdges.js";
+import { HelpFor } from "../help/HelpButton.jsx";
 
 // `scope` tags where the section's settings live: "account" (they follow
 // the signed-in account, app/prefDefs.js) or "browser" (this device only).
@@ -109,15 +110,19 @@ export const SectionLookContext = React.createContext("flat");
 // `density="media"`: a card of media rows (connections, people) that also
 // holds setting rows: those take the media lead (their words on S2m), so
 // every row of the card stands on one text line.
-export function Section({ title, tag, scope, prefs, action, guide, tone, chip, fold, plain = false, density, children }) {
+// `help`: the Help topic of the section (HelpButton.jsx helpOf), its (?) right after the
+// title, never inside the heading (it would join the heading's name, and
+// a fold's button would hold a button).
+export function Section({ title, tag, scope, prefs, action, guide, tone, chip, fold, plain = false, density, help, children }) {
   const danger = tone === "danger";
   const card = React.useContext(SectionLookContext) === "card";
   const id = React.useId();
   const bodyId = React.useId();
   const named = !!(title || tag);
   const shown = !fold || fold.open || fold.disabled;
+  const helped = named && !!help;
   const head = !title && !tag && !scope && !action ? null : (
-    <div className={`setSection${card ? " card" : ""}${danger ? " danger" : ""}`} data-setting={title}
+    <div className={`setSection${card ? " card" : ""}${danger ? " danger" : ""}${helped ? " hasHelp" : ""}`} data-setting={title}
       data-index-count={chip?.count ?? undefined} data-index-tone={chip?.tone || undefined}
       data-index-title={chip?.title || undefined} data-index-short={chip?.short || undefined}>
       {named ? (
@@ -128,6 +133,7 @@ export function Section({ title, tag, scope, prefs, action, guide, tone, chip, f
           ) : <>{title}{tag}</>}
         </h3>
       ) : <span className="setSectionLabel" />}
+      {helped ? <HelpFor help={help} /> : null}
       {card ? null : <span className="setSectionRule" />}
       {scope ? <ScopeTag scope={scope} prefs={prefs} /> : null}
       {action}

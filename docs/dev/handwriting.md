@@ -3779,8 +3779,7 @@ reach.
     - `toggleInkOptions(which)` and `closeInkOptions` (the strip's buttons
       and keys);
     - `applyPencilUi(ui)` (a Pencil gesture's `{ui}`);
-    - `disarmInk` (a recording's Play) and `restorePen` (the guide's
-      `restore("pen")`).
+    - `disarmInk` (a recording's Play).
   - Leaving a page disarms the tool, and the strip stays open.
   - `inkUi` holds:
     - `open`;
@@ -3794,8 +3793,7 @@ reach.
       (`pencilActions.js` `stylusPen`, `inkPenPreset`).
   - `"shape"` is one of the reserved tool ids (`pencilActions.js`
     `RESERVED_TOOLS`), which the strip's effect that drops a removed or
-    hidden preset, its `restorePen` (the guide's `restore`) and `backTool`
-    read. `inkTool` for it is `{tool: "shape", kind: inkShapeKind, fill:
+    hidden preset and `backTool` read. `inkTool` for it is `{tool: "shape", kind: inkShapeKind, fill:
     inkShapeFill, style}`.
   - `toggleInkShape()` arms `"shape"` with its row open, or gives back
     `inkBack()`.
@@ -3849,8 +3847,8 @@ reach.
   - They are `picked` (`pickInkTool`), `revealed`, `rulerRowOpened`,
     `rulerRowClosed`, `stripClosed`, `optionsToggled`, `optionsClosed`,
     `pencilUiApplied`, `disarmedForReplay` (`disarmInk`),
-    `disarmedForPage` (leaving a page), `penRestored` (`restorePen`) and
-    `hiddenDropped` (a removed or hidden preset armed).
+    `disarmedForPage` (leaving a page) and `hiddenDropped` (a removed or
+    hidden preset armed).
   - `armedTool({tool, readOnly, inkStale, inkTools, inkShapeKind,
     inkShapeFill, inkShapeStyle})` is `inkTool`, and `shapeStyleOf(inkPen)`
     the Shapes tool's style.

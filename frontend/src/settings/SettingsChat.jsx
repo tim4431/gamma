@@ -222,7 +222,7 @@ function PromptsSettings({ value }) {
 // (`value`), the prompts (`prompts`), the skills.
 export function ChatPane({ value, prompts, canEdit, confirm, setStatus }) {
   return <>
-    <PaneHead icon={MessageSquareIcon} title={t("Chat")} />
+    <PaneHead icon={MessageSquareIcon} title={t("Chat")} help="ai-chat" />
     <Sending value={value} />
     <WhatAMessageReads value={value} />
     <PromptsSettings value={prompts} />

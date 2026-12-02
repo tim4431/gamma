@@ -935,7 +935,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
     }
   });
 
-  await step("pdf: interface scale keeps note badges anchored and Tours consistent", async () => {
+  await step("pdf: interface scale keeps note badges anchored and the account menu's Help consistent", async () => {
     // Sizes are compared with interface size 100% (measured first), not pinned in pixels.
     let base;
     for (const scale of [1, 0.7, 1.6]) {
@@ -964,15 +964,13 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       }, { what: `badge keeps its place and size when the PDF zooms (interface scale ${scale})` });
       await page.getByRole("button", { name: "Account & settings", exact: true }).click();
       const settings = page.getByRole("menuitem", { name: "Settings…", exact: true });
-      const tours = page.locator('[data-guide="account.tour"]');
-      await arrived(tours);
+      // Help (where the tours are now) is a row like its neighbours, its key in the trailing slot
+      const help = page.getByRole("menuitem", { name: /^Help\b/ });
+      await arrived(help);
       const settingsBox = await settings.boundingBox();
-      const toursBox = await tours.boundingBox();
-      assert(Math.abs(settingsBox.height - toursBox.height) < 1, "Tours matches adjacent menu controls");
-      await tours.click();
-      const tour = page.getByRole("menuitem", { name: "Your first paper", exact: true });
-      await arrived(tour);
-      assert(Math.abs((await tour.boundingBox()).height - toursBox.height) < 1, "submenu scales once");
+      const helpBox = await help.boundingBox();
+      assert(Math.abs(settingsBox.height - helpBox.height) < 1, "Help matches adjacent menu controls");
+      assertEq(await help.locator(".ctxMenuKey").count(), 1, "Help shows its key");
       await settings.click();
       // Settings opens on Account & sync; the interface size is under Appearance
       await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Appearance", exact: true }).click();

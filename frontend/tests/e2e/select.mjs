@@ -27,7 +27,8 @@ export const GROUPS = [
   { id: "transfers", files: ["transfers.mjs"], s: 153 },
   { id: "ink-editing", files: ["inkEditing.mjs"], s: 152 },
   { id: "touch", files: ["touch.mjs"], s: 133 },
-  { id: "triggered-guide", files: ["triggeredGuide.mjs"], s: 121 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "guide", files: ["guide.mjs"], s: 122 },
   { id: "pictures", files: ["pictures.mjs"], s: 116 },
   { id: "translation", files: ["translation.mjs"], s: 111 },
   { id: "ipad", files: ["ipad.mjs"], s: 103 },
@@ -35,9 +36,9 @@ export const GROUPS = [
   { id: "remote-asks", files: ["remoteAsks.mjs"], s: 88 },
   { id: "comments", files: ["comments.mjs"], s: 87 },
   { id: "cloud-sign-in", files: ["cloudSignIn.mjs"], s: 85 },
-  { id: "guide", files: ["guide.mjs"], s: 80 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "triggered-guide", files: ["triggeredGuide.mjs"], s: 81 },
   { id: "motion", files: ["motion.mjs"], s: 77 },
-  { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 70 },
   { id: "sub-pages", files: ["subPages.mjs"], s: 68 },
   { id: "zotero-link", files: ["zotero-link.mjs"], s: 67 },
   // measured alone (one worker), not yet from CI: it grew to 25 steps and two more servers
@@ -47,6 +48,8 @@ export const GROUPS = [
   { id: "files", files: ["files.mjs"], s: 54 },
   { id: "android", files: ["android.mjs"], s: 52 },
   { id: "viewers", files: ["viewers.mjs"], s: 50 },
+  // estimated, not yet measured in CI
+  { id: "help", files: ["help.mjs"], s: 50 },
   { id: "computers", files: ["computers.mjs"], s: 46 },
   { id: "work-folders", files: ["workFolders.mjs"], s: 44 },
   { id: "vaults", files: ["vaults.mjs"], s: 42 },
@@ -77,6 +80,8 @@ export const GROUPS = [
   // measured in a run of three workers, not yet from CI
   { id: "citations", files: ["citations.mjs"], s: 20 },
   { id: "mcp", files: ["mcp.mjs"], s: 19 },
+  // measured alone (one worker) after the Help rework, not yet from CI
+  { id: "contextual-guide", files: ["contextualGuide.mjs"], s: 18 },
   { id: "note-mentions", files: ["noteMentions.mjs"], s: 17 },
   { id: "mirror", files: ["mirror.mjs"], s: 15 },
   { id: "trash", files: ["trash.mjs"], s: 14 },
@@ -151,7 +156,10 @@ export const RULES = [
   ["frontend/src/workspace/PagePane.jsx", ["tab-groups", "viewers"]],
   ["frontend/src/workspace/**", ALL], // the frames every page stands in
   ["frontend/src/main.jsx", ALL],
-  ["frontend/src/guide/**", GUIDES],
+  // the guide opens Help (its finish card) and Help starts the guide's tours
+  ["frontend/src/guide/**", [...GUIDES, "help"]],
+  // the Help panel, its store, its topics and its (?), and the clips a tour's card plays too
+  ["frontend/src/help/**", ["help", ...GUIDES]],
   // the handwriting state App composes (docs/dev/handwriting.md "Client"): a
   // file on collab's paths (the ink-live socket, the build fence, the save)
   // or on the player's (Play disarms the strip, clears the lasso, stops a
@@ -249,8 +257,8 @@ export const RULES = [
   // ink-zoom: a selection's Transcribe reaches the chat's request; text-search: a reply's line link;
   // text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/**", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat"]],
-  // the Inbox notifications row
-  ["frontend/src/settings/SettingsAppearance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "inbox", "zotero-link"]],
+  // the Inbox notifications row; help: Help's search lands on its Dark PDF pages row
+  ["frontend/src/settings/SettingsAppearance.jsx", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "inbox", "zotero-link", "help"]],
   // the Zotero link's dialog, opened from Workspaces › Zotero only (the account's row is SettingsZotero.jsx, below)
   ["frontend/src/settings/ZoteroLinkDialog.jsx", ["zotero-link"]],
   // the translation speed and Keep translations, which the translated view's scenario sets
@@ -272,7 +280,9 @@ export const RULES = [
   // the editor dialogs and their forms, which the import, export and folder dialogs, Recently deleted,
   // the share popover and the chat's budget slider use beside Settings
   ["frontend/src/settings/DialogKit.jsx", ["settings", "transfers", "explorer", "work-folders", "trash", "notes-pdf-share", "chat-navigation"]],
-  ["frontend/src/settings/**", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link"]],
+  // help: the dialog holds Help's column, its pane names are what a topic opens, Help's search reads the
+  // settings catalog (settingsSearch.js) and lands on a row (settingsNav.js), and a section's (?) is SettingsKit's
+  ["frontend/src/settings/**", ["settings", "i18n", "mirror", "cloud-sign-in", "mcp", "publish", "triggered-guide", "ipad", "android", "zotero-link", "help"]],
   // the sync pill and its popover, the conflict cards: a clone's, a publication's, a Zotero link's
   ["frontend/src/collaboration/MirrorPopover.jsx", ["mirror", "publish", "zotero-link"]],
   ["frontend/src/collaboration/MergeResolver.jsx", ["mirror", "zotero-link", "vaults"]],
@@ -657,7 +667,7 @@ export function scenarioImporters(file) {
 
 // A changed line naming a guide anchor can break a tour whatever file it is in
 // (docs/dev/onboarding.md).
-const ANCHOR = /data-guide|data-tour/;
+const ANCHOR = /data-guide/;
 
 // { groups: [id], reasons: {id: [file]}, all: file | null } for these changes;
 // `lines(file)` gives the file's changed lines (for the anchor rule).

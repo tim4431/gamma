@@ -55,11 +55,13 @@
      place, a tooltip's coming; a surface arriving, a larger move; a toast
      or a panel arriving, a reveal. A surface opens on a slower clock than
      it closes. The global prefers-reduced-motion rule in app.css shortens
-     every one of them. */
+     every one of them. A jump's landed mark fades on its own, slower clock
+     (settingsNav.js landOn, Help's keyboard topic). */
   --dur-fast: 100ms;
   --dur-base: 160ms;
   --dur-slow: 240ms;
   --dur-long: 400ms;
+  --dur-landed: 1200ms;
   /* Easings: anything that moves, scales or resizes, coming and going (a
      quick start that settles softly); a cross-fade in place; a small
      overshoot for a badge or a switch's thumb. A colour or opacity fade
@@ -95,6 +97,7 @@
   --z-modal: 1200;         /* dialogs (.reportOverlay) */
   --z-modal-pill: 1250;    /* the status pill while a dialog is open */
   --z-subdialog: 1290;     /* an editor dialog over the settings modal */
+  --z-help: 1295;          /* the Help panel over an editor dialog over Settings, under a confirm */
   --z-confirm: 1300;       /* a confirm over any dialog */
   --z-lightbox: 1500;      /* a zoomed picture */
   --z-ctxmenu: 1600;       /* context menus, above dialogs */
@@ -382,6 +385,21 @@
   --on-strip-group: #202124;
   --on-strip-group-yellow: var(--on-strip-group);
   --on-strip-group-orange: var(--on-strip-group);
+  /* The highlight washes as the app paints them, for drawings of a
+     highlight (help/clips.css .m-wash-*): on a dark page, palette.js
+     darkPageColor of each WASH_COLORS colour; on a light one (below) the
+     colour itself at WASH_ALPHA. tests/helpClips.test.mjs holds them to
+     palette.js. */
+  --wash-yellow: rgba(255, 200, 41, 0.3);
+  --wash-green: rgba(58, 245, 58, 0.3);
+  --wash-blue: rgba(53, 154, 255, 0.3);
+  --wash-purple: rgba(190, 61, 255, 0.3);
+  /* Three people (or agents) in a drawing (help/clips.css .m-avatar-*):
+     the collaborator colours of app.css --peer-0, -1 and -3, a step
+     lighter on a dark ground. */
+  --presence-1: color-mix(in oklab, #e0534f 85%, white);
+  --presence-2: color-mix(in oklab, #2f8f9d 85%, white);
+  --presence-3: color-mix(in oklab, #7a5cc7 85%, white);
 }
 
 /* The light recipe: every surface steps from the ground toward the ink. */
@@ -448,6 +466,13 @@
   --on-strip-group: #fff;
   --on-strip-group-yellow: #202124;
   --on-strip-group-orange: #202124;
+  --wash-yellow: color-mix(in srgb, #ffe28f 65%, transparent);
+  --wash-green: color-mix(in srgb, #aaebaa 65%, transparent);
+  --wash-blue: color-mix(in srgb, #9bcdff 65%, transparent);
+  --wash-purple: color-mix(in srgb, #e6b4ff 65%, transparent);
+  --presence-1: #e0534f;
+  --presence-2: #2f8f9d;
+  --presence-3: #7a5cc7;
 }
 
 /* ---- The themes (THEMES in app/prefDefs.js; DARK_THEMES take the dark

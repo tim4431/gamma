@@ -255,7 +255,7 @@ function PencilSettings({ value }) {
 
 export function HandwritingPane({ value }) {
   return <>
-    <PaneHead icon={PenIcon} title={t("Handwriting")} />
+    <PaneHead icon={PenIcon} title={t("Handwriting")} help="handwriting" />
     <HandwritingSettings value={value} />
   </>;
 }

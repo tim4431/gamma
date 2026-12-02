@@ -151,7 +151,7 @@ export function ReviewMode({ pageId, blocks, onLand, onReading, onStatus }) {
   });
   return (
     <>
-      <ModeButton mode={mode} {...trigger("mode")} />
+      <ModeButton mode={mode} data-guide="page.reviewMode" {...trigger("mode")} />
       {menu ? (
         <ContextMenu {...menu} className="reviewModeMenu">
           {MODES.map(([value, name, hint, Icon]) => (
