@@ -141,7 +141,7 @@
     };
 
     // Handwriting: the strokes drawn in turn at an even pace, a nib at the
-    // pen's point; rubbed out by running them back.
+    // pen's point; wiped off from the left, as a hand clears a board.
     const INK = '<svg class="typer__ink" viewBox="2 0 210 80">'
       // One stroke in a hand's order: n (lead-in, leg, arch, leg), up to the
       // top of the o and round it anticlockwise, out of its top into the t
@@ -149,20 +149,20 @@
       + '<path pathLength="1" d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
       + '<path pathLength="1" d="M104 33C112 32 122 30 131 29"/>'
       + '<circle class="typer__nib" r="4.5"/></svg>';
-    const pen = (ink, ms, back = false) => new Promise(resolve => {
+    const pen = (ink, ms) => new Promise(resolve => {
       const strokes = [...ink.querySelectorAll('path')], nib = ink.querySelector('circle');
       const lengths = strokes.map(p => p.getTotalLength()), total = lengths.reduce((a, b) => a + b);
       const start = performance.now();
       const frame = now => {
-        const k = Math.min(1, (now - start) / ms), eased = (1 - Math.cos(Math.PI * k)) / 2;
-        let left = (back ? 1 - eased : eased) * total, tip = null;
+        const k = Math.min(1, (now - start) / ms);
+        let left = (1 - Math.cos(Math.PI * k)) / 2 * total, tip = null;
         strokes.forEach((p, i) => {
           const drawn = Math.max(0, Math.min(lengths[i], left));
           p.style.strokeDashoffset = 1 - drawn / lengths[i];
           if (left > 0 && left < lengths[i]) tip = p.getPointAtLength(drawn);
           left -= lengths[i];
         });
-        nib.style.opacity = tip && !back ? 1 : 0;
+        nib.style.opacity = tip ? 1 : 0;
         if (tip) { nib.setAttribute('cx', tip.x); nib.setAttribute('cy', tip.y); }
         if (k < 1) requestAnimationFrame(frame); else resolve();
       };
@@ -179,8 +179,13 @@
       await pen(ink, 1300);
       return ink;
     };
-    const rubOut = async ink => {
-      await pen(ink, 450, true);
+    // The wipe's edge sweeps left to right; the clip reaches past the box
+    // above, below and to the left, where the strokes and their caps run.
+    const wipe = async ink => {
+      await ink.animate(
+        { clipPath: ['inset(-20% -5% -20% -5%)', 'inset(-20% -5% -20% 105%)'] },
+        { duration: 520, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' },
+      ).finished;
       show();
       fit(220);
       mode('pen', false);
@@ -205,7 +210,7 @@
         await cut();
         const ink = await write();
         await hold();
-        await rubOut(ink);
+        await wipe(ink);
         await type('papers');
       }
     })().catch(() => {
