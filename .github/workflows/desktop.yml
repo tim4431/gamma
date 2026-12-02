@@ -14,7 +14,7 @@
 # next ipad-test-release-NNN marker to main (the iPad's TestFlight build,
 # made by the Mac mini). The store submissions come after it, so a version
 # reaches a store only once its tag exists: `store` sends the MSIX to the
-# Microsoft Store, `play` the Android bundle to Google Play's internal track.
+# Microsoft Store, `play` the Android bundle to Google Play's testing tracks.
 #
 # Signing and the store submissions are optional, each switched on by its
 # repository secrets, so a fork without them still builds (unsigned, with a
@@ -903,16 +903,19 @@ jobs:
         run: |
           echo "::notice::Microsoft Store: not submitting (no PARTNER_CENTER_* secrets) — the MSIX is the store-windows artifact"
 
-  # Google Play: the bundle to the internal track once the release exists,
+  # Google Play: the bundle to the testing tracks once the release exists,
   # for the reason the store job gives (a versionCode Play has seen can
   # never be sent again). Never a pre-release: it shares its final's
   # versionCode. A personal developer account reaches production only after
-  # a closed test of 12 testers over 14 days, so this feeds the internal
-  # track and promotion is done in the Play Console. The app's first
-  # bundle is uploaded by hand there, where the release key is supplied as
-  # Play's app signing key (docs/dev/android.md "Publishing on Google
-  # Play"); r0adkll/upload-google-play's README also says the API finds
-  # no app before such an upload. Google's own pages do not say so.
+  # a closed test of 12 testers over 14 days, so this feeds the tracks in
+  # PLAY_TRACK (comma-separated; this repository's is internal,alpha, the
+  # closed test's track beside the internal one), each assigned the bundle
+  # in one edit, and promotion to production is done in the Play Console.
+  # The app's first bundle is uploaded by hand there, where the release key
+  # is supplied as Play's app signing key (docs/dev/android.md "Publishing
+  # on Google Play"); r0adkll/upload-google-play's README also says the
+  # API finds no app before such an upload. Google's own pages do not say
+  # so.
   play:
     needs: [meta, android, publish]
     if: ${{ !cancelled() && needs.publish.outputs.released == 'true' && github.ref == 'refs/heads/main' && inputs.prerelease != true && needs.android.outputs.signed == 'true' }}
@@ -952,7 +955,7 @@ jobs:
           OUTCOME: ${{ steps.upload.outcome }}
         run: |
           if [ "$OUTCOME" = success ]; then
-            echo "::notice::Google Play: $VERSION (versionCode $VERSION_CODE) on the $TRACK track"
+            echo "::notice::Google Play: $VERSION (versionCode $VERSION_CODE) on $TRACK"
           else
             echo "::warning::Google Play: $VERSION (versionCode $VERSION_CODE) did not go through (that versionCode sent before? the app still a draft, which takes PLAY_RELEASE_STATUS=draft? its first bundle not uploaded by hand yet?) — the bundle is the store-android artifact"
           fi
