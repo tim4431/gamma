@@ -133,7 +133,8 @@ These describe the implementation unless explicitly marked as plans.
 | LaTeX pairing, completion, caret behavior, preview, and pasted `\( \)` / `\[ \]` math | [LaTeX editing](latex_editing.md) |
 | Mermaid and SVG diagrams: rendering, sanitizing, sizing and editing | [Diagrams](diagrams.md) |
 | Interface translations and catalogs | [Internationalization](i18n.md) |
-| Tours, anchors, triggers, and seeded welcome content | [Onboarding](onboarding.md) |
+| The Help panel (F1, the account menu, a (?) or a Learn more): its topics, search, the (?) and its hover card, Show me on the real control; the clips (their grammar, the player, the parts library, the tools for drawing and checking one), their docs copies and the generated Help page | [Help](help.md) |
+| The first tour, setup guides, tips, anchors, events and seeded welcome content | [Onboarding](onboarding.md) |
 | Browser connector | [Extension](extension.md) |
 | Electron shell, local servers, packaging, and QA | [Desktop](desktop.md) |
 | The iPad app (a shell over the web app, with a native Pencil layer and a Gamma server of its own on the device), the host contract and chrome pages it shares with the Android app, the home-screen web app, and the touch editing bar | [iPad](ipad.md) |

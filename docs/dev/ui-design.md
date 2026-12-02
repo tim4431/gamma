@@ -200,7 +200,7 @@ layer from these scales instead of a number of its own:
 | Spacing | `--space-1`…`-8` = 2 · 4 · 6 · 8 · 12 · 16 · 24 · 32 | the 4 px grid ([below](#grid-and-alignment)): 4 to 32 place blocks, 2 and 6 are half steps within one line of content or one control. Every padding, margin, gap and inset is a step, a `--layout-*` line or a `calc()` of them; the `space` ratchet ([Ratchets](#ratchets)) counts any other length over 2 px and holds the Settings stylesheets at none |
 | Controls | `--ctl-btn` 35 · `-btn-sm` 31 · `-icon-btn` 29 · `-icon-btn-xs` 24 · `-close-sm` 22 · `-close` 26 · `-close-lg` 31 · `-tab` 33 | a `uiBtn` and a `uiBtn sm` (an `iconSq` is that square, a topbar icon button a button tall); the frameless icon button (`ctlBtn`, the viewer's control boxes, search toggles); a compact button inside a line of text (find arrows, metadata rows, the chat's change list); the round × in its three sizes; a tab. One set for a mouse and a finger alike: no pointer media query changes them ([below](#one-behaviour-for-mouse-and-finger)). What sits around a control derives from them with `calc()` (a control box's width, a field's room for its eye button, the gap kept clear of the viewer's control boxes), so a size changes in one place |
 | Motion | durations `--dur-fast` 100 ms · `-base` 160 ms · `-slow` 240 ms · `-long` 400 ms; easings `--ease-out` · `--ease-swap` · `--ease-pop`; travel `--move-sm` 4 · `-md` 8 · `-lg` 16; `--scale-in` 0.97 · `--scale-out` 0.99; `--blur-swap` 2 px | fast: hover, press, a tooltip going; base: a surface leaving, a swap in place, a tooltip coming; slow: a surface arriving, bars and larger moves; long: a toast or panel arriving, a reveal. `--ease-out` for whatever moves, scales or resizes, `--ease-swap` for a cross-fade in place, `--ease-pop` for a badge or a switch's thumb; a colour or opacity fade leaves its easing out. Loops and attention effects of half a second or more (spinners, pulses, the landed flash) keep their own period and easing. How each kind of thing moves is [Motion](#motion) |
-| Layers | `--z-dock` 20 · `--z-float` 30 · `--z-phone-overlay` 80 · `--z-editbar` 90 · `--z-dropdown` 100 · `--z-overlay` 1000 · `--z-popover` 1100 · `--z-modal` 1200 · `--z-modal-pill` 1250 (the status pill over an open dialog) · `--z-subdialog` 1290 · `--z-confirm` 1300 · `--z-lightbox` 1500 · `--z-ctxmenu` 1600 · `--z-refpopup` 2000 · `--z-drop` 9999 · `--z-tip` 30000 | every z-index above 9 is a layer token (one step above a layer is `calc(var(--z-dock) + 1)`); 1–9 only orders siblings inside one component |
+| Layers | `--z-dock` 20 · `--z-float` 30 · `--z-phone-overlay` 80 · `--z-editbar` 90 · `--z-dropdown` 100 · `--z-overlay` 1000 · `--z-popover` 1100 · `--z-modal` 1200 · `--z-modal-pill` 1250 (the status pill over an open dialog) · `--z-subdialog` 1290 · `--z-help` 1295 (the Help panel over an editor dialog over Settings) · `--z-confirm` 1300 · `--z-lightbox` 1500 · `--z-ctxmenu` 1600 · `--z-refpopup` 2000 · `--z-drop` 9999 · `--z-tip` 30000 | every z-index above 9 is a layer token (one step above a layer is `calc(var(--z-dock) + 1)`); 1–9 only orders siblings inside one component |
 
 **Reduced motion.** One rule in app.css's primitives layer honours the OS
 setting. Under `prefers-reduced-motion: reduce` every transition and
@@ -874,14 +874,12 @@ divider between the rest, so a menu a viewer sees half of has no doubled
 rule. A menu or flyout none of whose rows has a glyph keeps no empty icon
 column (one rule in app.css): its labels start at the rows' own padding.
 A flyout drawn inline in the phone's sheet keeps the column the sheet's
-rows have, so its rows stay indented under their row's label (the account
-menu's Tours). A `MenuSelect` longer than it can show opens
+rows have, so its rows stay indented under their row's label. A `MenuSelect` longer than it can show opens
 scrolled to its checked row, in its middle (a style far down its class). Popover menus use the same rows: the topbar's account, View and Add
 menus and the page header's Document popover. The account, View and
 Document menus render their panel as a `MenuScope` (the flyout state and
-the menu role a `ContextMenu` carries), so the account menu's **Tours** is
-a `SubMenuItem` like any other (`data-guide="account.tour"` on its trigger,
-`data-tour` on its rows); the Add popover, whose rows sit under its URL
+the menu role a `ContextMenu` carries), so a flyout among their rows is a
+`SubMenuItem` like any other; the Add popover, whose rows sit under its URL
 field, keeps a plain panel. A
 click on a flyout's trigger opens it and never toggles it shut. A row that opens a nested list is a
 `SubMenuItem` — it renders its panel *inside* the parent menu's DOM (a
@@ -1035,7 +1033,8 @@ edge for a hover card under or over its anchor. A link's card
 (`LinkHover`, shared/ui/LinkCard.jsx: a citation pill's, a page link's, a
 web link's) is such a card: leaving the link for it holds the close while
 the pointer heads into the card, so the card's buttons can be clicked.
-A move that lands inside the panel keeps it, and `active: false` stops the
+So is a (?)'s hover card (`HelpCard`, help/HelpCard.jsx, under or over its
+button, [help.md](help.md#the-hover-card-helpcardjsx)). A move that lands inside the panel keeps it, and `active: false` stops the
 hook from tracking the pointer while nothing is open.
 
 ### Menus and popups open in place
@@ -1750,8 +1749,7 @@ on the right, Files first on the left, which is empty by default).
 - **What a drag does.** A mouse draws an area note with Ctrl held. A
   finger has no Ctrl, so on any touch screen (`touchScreen()`, in either
   layout) the zoom column carries a sticky text / rectangle toggle
-  (`viewer.selectMode`; the viewer tour's step for it requires the guide
-  fact `touch`, [onboarding.md](onboarding.md)).
+  (`viewer.selectMode`).
 - **Selecting across the marks.** A highlight and a link box lie over the
   text and take the pointer, and a selection's hit test stops at them
   (`pdf/textDrag.js`; `data-text-drag` on the viewer lets only the text
@@ -2001,7 +1999,8 @@ what the motion does, not by the nearest number:
 
 - **Coming is slower than going.** A surface arrives on `--dur-slow` and
   leaves on `--dur-base`. A toast or a panel arrives on `--dur-long`. Hover,
-  press and a tooltip's going take `--dur-fast`.
+  press and a tooltip's going take `--dur-fast`. A jump's landed mark
+  fades over `--dur-landed`.
 - **What moves eases out.** A move, a scale or a resize takes `--ease-out`,
   both ways: a quick start that settles softly. A cross-fade between two
   things in one place takes `--ease-swap`. A badge or a switch's thumb may
@@ -2894,5 +2893,5 @@ whole paste back as they were" drives it.
 | `shared/ui/DiagramFigure.jsx`, `shared/ui/ResizeGrip.jsx` | the diagram figure (a Mermaid diagram inline, or a sanitized SVG drawing shown as an image) with its toolbar of `ctlBtn`s, ended by a note's object "⋯" (`tools`) ([diagrams.md](diagrams.md)); the two-sided drag grips (`ResizeGrips`) + `useDragResize` hook that size centred note images and diagrams alike, a double-click or double tap on a grip restoring the natural size |
 | `shared/ui/press.js`, `shared/lib/pointer.js`, `shared/lib/pickFiles.js` | one behaviour for mouse and finger (above): `menuPress` / `doublePress` / `pressAt` / `triggerPress` / `tipPress`, the three device questions, and the system file picker opened from code |
 | `app/CommandMenuItem.jsx` | a catalog command as a menu row (the View menu's Undo, Redo, Go to page, Command palette; [Menus and submenus](#menus-and-submenus)) |
-| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx` and `LinkHover` |
+| `shared/ui/menuAim.js` | pointer-trajectory ("safe triangle") hover intent for hierarchical menus and hover cards — UI-agnostic, consumed by `shared/ui/Menus.jsx`, `LinkHover` and the (?)'s `HelpCard` |
 | `shared/ui/LinkCard.jsx`, `shared/lib/webLinks.js`, `editor/linkEdit.js`, `editor/editorLinks.jsx`, `editor/linkCardHost.js` | the link card ([mentions.md](mentions.md#the-link-card)): `describeLink` (what a card shows for any link), `LinkCardSurface` (the card and its Text / Link form, placed by `placement.js`), `LinkHover` (a rendered link's: hover or focus previews, `menuPress` pins), `LinkCardContext` / `useLinkCardValue` (App's pages, labels and navigation, read through getters); `webLinks.js` a web address's chip label, icon and short line, and its page's title from `/api/link-preview`, asked once per address; `linkEdit.js` the pure part (the links of a note's text, the Markdown a change writes, a paste over words); `editorLinks.jsx` a note editor's links (the chip widget, a paste over words, the card under the caret's link and its form: `useEditorLinkCard`); `linkCardHost.js` how Ctrl+K reaches a note editor's card |

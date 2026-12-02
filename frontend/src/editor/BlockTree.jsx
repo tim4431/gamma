@@ -1247,8 +1247,8 @@ const BlockRow = React.memo(function BlockRow({
   const lines = placeKey === POSITION_KEY.text ? textSpan(pos) : null;
   // How alike its text and the replaced file's were, for one matched roughly.
   const roughPercent = isHighlight ? roughMatchPercent(pos) : null;
-  // The highlight made last: its card is the one the guide's highlight tour
-  // points at (guide/recent.js).
+  // The highlight made last: its card is the one the highlights topic's
+  // Show me points at (guide/recent.js).
   const recentHighlight = useIsRecent("highlight", block.id);
   // A handwriting group (docs/dev/handwriting.md): pen marker + the strokes
   // as a card; its content is the caption. A text box
@@ -1414,7 +1414,7 @@ const BlockRow = React.memo(function BlockRow({
         if (pm.start > 0 && val[pm.start - 1] !== "\n") text = "\n" + text;
         if (pm.end < val.length && val[pm.end] !== "\n") text += "\n";
       }
-      // Only a table that landed counts toward the tables tour's offer.
+      // Only a table that landed counts toward the tables tip.
       if (doReplace(text) && item.name === "table") noteTableMade(block.id, val, pm.start);
     } else if (item.name === "blocks") {
       // Notes this tab copied go back as they were (the clip was theirs:

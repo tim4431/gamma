@@ -18,6 +18,7 @@ import { DiagramFigure, diagramCodeProps } from "./DiagramFigure";
 import { highlightCode, useCodeHighlightReady } from "../../editor/codeHighlight.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { IconSwap, MorphText } from "./MotionWidgets";
+import { HelpFor } from "../../help/HelpButton.jsx";
 
 // Shared chrome for every dockable window: one grip (drag to move or
 // reorder, double press to fold), the close button right beside it, then
@@ -113,7 +114,9 @@ function itemRows(items, done) {
   ));
 }
 
-function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed }) {
+// `help`: the window's Help topic (HelpButton.jsx helpOf), its (?) before
+// the header's buttons (the Files window's: synced folders).
+function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, actions = [], collapsed, help }) {
   const shown = collapsed ? [] : actions;
   const [folded, headerRef, rowRef] = useHeaderFold(shown.length);
   const { kind, trigger, menu, close } = useMenuTrigger();
@@ -184,6 +187,7 @@ function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, acti
       ) : null}
       <span className="dockHeaderSpacer" />
       {collapsed ? null : headerContent}
+      {collapsed ? null : <HelpFor help={help} />}
       {shown.length ? (
         <div className="ctlBtnRow dockHeaderActions" ref={rowRef}>
           {shown.filter((a) => !away.has(a)).map(button)}
@@ -219,11 +223,12 @@ function DockHeader({ title, guide, onGrip, onFold, onClose, headerContent, acti
 const DockFolded = createContext(false);
 const useDockFolded = () => useContext(DockFolded);
 
-function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, children }) {
+function DockWindow({ title, guide, onGrip, onFold, onClose, headerContent, actions, collapsed, help, children }) {
   return (
     <div className={`dockWindow${collapsed ? " dockWindowFolded" : ""}`} inert={!!collapsed}>
       {collapsed ? null : (
-        <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} headerContent={headerContent} actions={actions} />
+        <DockHeader title={title} guide={guide} onGrip={onGrip} onFold={onFold} onClose={onClose} headerContent={headerContent} actions={actions}
+          help={help} />
       )}
       <div className="dockWindowBody"><DockFolded.Provider value={!!collapsed}>{children}</DockFolded.Provider></div>
     </div>
@@ -528,8 +533,8 @@ function ChatMarkdownLink({ href, children, title }) {
   const link = nav ? parseGammaLink(href, window.location.origin) : null;
   // The chat writes its own citations, so a link it produced is this
   // library's by construction; a foreign host in chat text is an ordinary
-  // external link. The citation tour is the PDF's: a file's line pill is not
-  // its anchor.
+  // external link. The citations tip is the PDF's: a file's line pill is
+  // not its anchor.
   if (link && !link.foreign && isSourceLink(link)) {
     return <CitationPill link={{ ...link, href }} multi={multi} guide={link.kind === "citation" ? "chat.citation" : undefined}>{children}</CitationPill>;
   }

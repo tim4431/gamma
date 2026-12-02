@@ -906,7 +906,7 @@ export function WorkspacesSettings({ value }) {
   ];
   return (
     <>
-      <PaneHead icon={FoldersIcon} title={t("Workspaces")}>{t("Your libraries: open, share, export and sync them")}</PaneHead>
+      <PaneHead icon={FoldersIcon} title={t("Workspaces")} help="workspaces">{t("Your libraries: open, share, export and sync them")}</PaneHead>
       {/* while the list is read, its section's card holds the loading line,
           as a row, where the list will stand */}
       {!data && !error ? <Section title={t("Your workspaces")}><Empty icon={FoldersIcon} loading>{t("Loading…")}</Empty></Section> : null}

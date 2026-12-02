@@ -1196,7 +1196,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     .filter((m) => !m.parentElement.closest('[role="menu"]')).length);
   const hasItem = (items, text, what) => assert(items.some((i) => i.text === text), `${what} has ${text}: ${items.map((i) => i.text).join(" | ")}`);
 
-  await step("touch: every menu is one role=menu around its items, named by what opens it: a page's ⋯ and its flyout, the sort, the account menu and Tours, View, a note's handle", async () => {
+  await step("touch: every menu is one role=menu around its items, named by what opens it: a page's ⋯ and its flyout, the sort, the account menu and its Help row, View, a note's handle", async () => {
     const ctx = await alice.context(browser);
     try {
       const page = await openPage(ctx, libUrl);
@@ -1237,7 +1237,7 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       assertEq(await sort.getAttribute("aria-expanded"), "false", "and collapsed once it closes");
 
       // The account menu, named by its button: the open workspace the one
-      // checked radio; its Tours flyout.
+      // checked radio; its Help row, a plain item that opens Help.
       const account = page.locator('[data-guide="header.account"]');
       await account.click();
       const accountMenu = named(page, "Account & settings");
@@ -1248,11 +1248,14 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       const workspaces = accountItems.filter((i) => i.role === "menuitemradio");
       assert(workspaces.length && workspaces.filter((w) => w.checked === "true").length === 1,
         `the open workspace is the one checked radio: ${JSON.stringify(workspaces)}`);
-      await page.locator('[data-guide="account.tour"]').click();
-      await named(page, "Tours").waitFor();
-      await assertMenuRoles(named(page, "Tours"), "the Tours flyout", 1);
-      await page.keyboard.press("Escape");
+      const helpRow = accountMenu.getByRole("menuitem", { name: /^Help\b/ });
+      assertEq(await helpRow.getAttribute("aria-haspopup"), null, "Help is no flyout");
+      await helpRow.click();
       await accountMenu.waitFor({ state: "detached" });
+      const help = page.getByRole("dialog", { name: "Help", exact: true });
+      await help.waitFor();
+      await page.keyboard.press("Escape");
+      await help.waitFor({ state: "detached" });
       assertNoProblems(page);
 
       // On a page: View, named by its button, a window a checkbox row; a

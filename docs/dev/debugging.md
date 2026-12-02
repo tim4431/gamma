@@ -1450,7 +1450,7 @@ scenario goes through
 (`src/app/`, `src/shared/`, the home library, the page's live session, the
 backend core: auth, db, blocks, ops, uploads) to all of them. A changed
 scenario file also selects every scenario that imports its helpers, and a
-changed line naming a `data-guide` / `data-tour` anchor selects the tours
+changed line naming a `data-guide` anchor selects the tours
 whatever file it is in. The run prints each selected group with the files
 behind it. `tests/e2eSelect.test.mjs` fails when a file under
 `frontend/src`, `frontend/public` or `backend/gamma` reaches only the
@@ -1956,12 +1956,13 @@ The scenarios live in `tests/e2e/scenarios/`:
     as they were, one step to undo and redo; Cut is one step; a paste on
     another paper names the same upload and shows it.
 - `guide.mjs`: the first-run guide ([onboarding.md](onboarding.md)),
-  started from the account menu's Tours — every registered home-view anchor
+  started from Help (F1 or the account menu's Help, then *Start here*'s
+  Your first paper and Take the tour) — every registered home-view anchor
   is present once, the demo step adds a paper by itself (pointed at an
   uploaded PDF through `gamma-guide-vars`, so no network), the user's
-  highlight checks the next step off, finishing records "done", the menu
+  highlight checks the next step off, finishing records "done", Help
   restarts it, and Esc leaves a replay. `contextualGuide.mjs` (the AI chat
-  tour, and each step's card opening beside its own anchor) and `triggeredGuide.mjs` (offers and hints): onboarding.md "Files".
+  tour, and each step's card opening beside its own anchor) and `triggeredGuide.mjs` (offers and tips): onboarding.md "Files".
 - `ipad.mjs`: the installed web app ([ipad.md](ipad.md)): the manifest
   and its icons, `theme-color` following the theme, the standalone-mode
   block in the bundled stylesheet (`display-mode` cannot be emulated in

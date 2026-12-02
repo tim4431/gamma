@@ -18,3 +18,8 @@ android/gradlew text eol=lf
 # names: no line-ending conversion
 frontend/src/citations/styles/*.csl -text
 frontend/src/citations/locales/* -text
+# The docs copies of the clips and the Help page are generated
+# (frontend/tools/helpClips.mjs) as LF, and tests/helpClips.test.mjs
+# compares them with what it would write: LF whatever core.autocrlf says
+docs/user_guide/clips/*.svg text eol=lf
+docs/user_guide/help.md text eol=lf

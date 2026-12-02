@@ -66,7 +66,9 @@ const entries = [
     `viewer tools strip side toolbar PDF notebook picture button show hide order reorder arrange drag move position ${barItemWords("viewer-tools", item.id).keywords}`)),
   ...PAGE_HEADER_ITEMS.map((item) => e("toolbars", t(item.label), t("Page header"), t(barItemWords("page-header", item.id).hint),
     `page header title button show hide order reorder arrange drag move more menu ${barItemWords("page-header", item.id).keywords}`)),
-  e("diagnostics", t("Suggest tours"), t("Support"), t("A short tour the first time a feature comes up"), "guide onboarding hints help"),
+  e("diagnostics", t("Help"), t("Support"), t("Short animated guides to everything in Gamma"), "help guide guides tutorial tutorials how to manual documentation animation topics F1"),
+  e("diagnostics", t("Show tips"), t("Support"), t("A one-line tip the first time you do something, at most one per session"), "tips hints suggestions onboarding tours guide help"),
+  e("diagnostics", t("Show tips again"), t("Support"), t("Tips you have seen or dismissed come back"), "reset tips hints again restore dismissed seen tours onboarding"),
   e("reading", t("Page direction"), t("Viewing PDFs"), t("Pages one under another, or side by side"), "page direction horizontal vertical scroll scrolling across down side by side layout spread book flip PDF"),
   e("reading", t("Smooth wheel scrolling"), t("Viewing PDFs"), t("Glide one mouse-wheel notch at a time instead of jumping"), "smooth scroll scrolling mouse wheel animation glide PDF"),
   // no row: the search panel's own arrow sets it, and the next search opens

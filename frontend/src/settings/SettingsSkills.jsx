@@ -331,7 +331,7 @@ export function SkillsSettings({ canEdit, confirm, setStatus }) {
     <>
       {/* Plain: the list is a ScrollBox, its own card, its notices and
           filter in the box's head (settingsChat.css). */}
-      <Section title={t("Your skills")} plain action={canEdit ? (
+      <Section title={t("Your skills")} plain guide="settings.skills" help="skills" action={canEdit ? (
         <span className="setControlGroup">
           <button type="button" className="uiBtn sm" disabled={!ready || full} title={full ? fullHint : undefined}
             onClick={() => edit({ model: true })}><PlusIcon size={14} />{t("Add skill")}</button>

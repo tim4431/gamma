@@ -1,7 +1,7 @@
 # gammapdf.com
 
 The product website: the front page, the pricing page, and the
-repository's documents rendered as pages (the user guide, the privacy policy,
+repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
 hand; the front page tells three stories, shows six tiles and carries the
@@ -46,7 +46,15 @@ sites/
    demo (`docs/assets/demos/`), the hero
    still (`docs/assets/screenshots/hero-app.webp`, shot by
    `tools/readme-media/shoot-hero.mjs`), and the app's Latin subset of Inter
-   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`). The site keeps no
+   with its licence, `inter-OFL.txt` (`desktop/ui/fonts/`), and every clip's
+   docs copy, `docs/user_guide/clips/<id>.svg`, at `/media/clips/<id>.svg`.
+   A clip is a self-contained SVG that animates inside an `<img>` under the
+   site's CSP, follows the visitor's colour scheme by itself, stops after
+   three loops and stays still under `prefers-reduced-motion`; the copies are
+   generated from the app's clips (`frontend/tools/helpClips.mjs`,
+   [docs/dev/help.md](../docs/dev/help.md)), so the site still reads nothing
+   under `frontend/`. A hand-written page and a document showing a clip both
+   use that one URL. The site keeps no
    copies of these, so regenerating brand assets or re-recording that demo
    updates the site on its next deploy. The one exception is `site/media/`:
    the shorter cuts of ink-import and notes, which start at the marks and the
@@ -66,13 +74,14 @@ sites/
    | `TERMS.md` | `/terms/` |
    | `DELETE_ACCOUNT.md` | `/delete-account/` (how to delete a Gamma Cloud account; the Play listing's Data safety form links it) |
    | `docs/user_guide/user_guide.md` | `/docs/` |
+   | `docs/user_guide/help.md` | `/docs/help/` (the app's Help topics on one page, each with its clip, steps and a link to its user guide section; generated from `frontend/src/help/topics.js` by `npm run help-clips` in `frontend/`, so it is never edited by hand) |
    | `docs/design/README.md` and the other pages of `docs/design/` | `/docs/design/`, `/docs/design/<name>/` |
 
    Everything about a page comes from its Markdown: the title is the first
    heading, the description the first paragraph, heading ids follow GitHub's
    rules so an anchor written for the repository works on the site too. The
    sidebar lists the documentation's sections (the user guide, the design
-   pages), each with its pages, and the open page's headings; on a narrow screen `site/docnav.js`,
+   pages; Help is the user guide's second page), each with its pages, and the open page's headings; on a narrow screen `site/docnav.js`,
    which runs right after it in the page and is not deferred, folds it before
    the first paint. From 1280px the open page's headings move to an
    *On this page* column on the right, where `site.js` marks the section
@@ -98,6 +107,10 @@ sites/
    CSP allows no inline script) are copied as they are under `/docs/demos/`,
    where the guide's links to them land. The design pages' pictures
    (`docs/design/assets/`) reach `/media/` like any picture a document shows.
+   A document's pictures, Markdown or `<img>`, get `loading="lazy"
+   decoding="async"`, since the user guide and Help show dozens of clips;
+   they never get `data-clip`, which is `site.js`'s swap of a front-page
+   still for its animation.
    The developer guide and the research
    notes are written for contributors and are not published: they stay on
    GitHub, where a link from the user guide to one of them lands. A relative
@@ -152,7 +165,7 @@ throwaway guest workspace ([docs/dev/guests.md](../docs/dev/guests.md)).
 `_redirects` gives the short links (`/download/windows`,
 `/connector` for the Chrome Web Store listing, `/ipad` for the iPad app's
 TestFlight invitation, `/android` for the release that carries the APK,
-`/guide`, `/github`, …); its sources must be relative paths, so the
+`/guide`, `/help` for the Help page, `/github`, …); its sources must be relative paths, so the
 redirect from `www.` and plain `http://` to `https://gammapdf.com` is the
 Worker script's job. It is one 301 hop, so search engines index only the
 https apex. The pages themselves link to the targets, not to the short

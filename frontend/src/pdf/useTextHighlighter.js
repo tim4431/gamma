@@ -84,7 +84,6 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
       },
       openMenu: (id, at) => {
         setState((s) => menuOpened(s, id, at));
-        guideEvents.emit("highlighter.menu");
       },
       closeMenu: () => setState(menuClosed),
       edit: (id, patch) => write(L().list.map((p) => (p.id === id ? { ...p, ...patch } : p))),
@@ -195,8 +194,8 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
     return () => window.removeEventListener("keydown", onKey);
   }, [armedId, inkOpen, cmds]);
 
-  // what the guide's highlighters tour waits for: one turned on, whichever
-  // way (a strip button, a key, a command)
+  // the highlighters tip's doneOn: one turned on, whichever way (a strip
+  // button, a key, a command)
   useEffect(() => { if (armedId) guideEvents.emit("highlighter.armed"); }, [armedId]);
 
   const shown = useMemo(() => shownPresets(list), [list]);

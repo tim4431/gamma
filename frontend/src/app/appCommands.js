@@ -3,8 +3,8 @@
 // (shared/lib/hotkeys.js) with a ctx of handles it refreshes every render;
 // the command palette (Ctrl+Shift+P) lists the same entries, and Settings →
 // Keyboard rebinds them. Only the long-standing keys, Ctrl+Shift+P, F2,
-// Delete, Ctrl+, and Ctrl+Shift+O (the translation shown or hidden) have
-// defaults, and in the desktop app Ctrl+W and Zotero's Ctrl+Shift+A / C
+// Delete, Ctrl+, Ctrl+Shift+O (the translation shown or hidden) and Help's
+// F1 and Ctrl+Shift+/ have defaults, and in the desktop app Ctrl+W and Zotero's Ctrl+Shift+A / C
 // (the citation copies); the rest are palette entries until the account
 // gives them a chord.
 // ctx: { shareMode, homeMode, hasPage, hasPdf (the open page shows a PDF),
@@ -34,6 +34,7 @@
 import { t } from "../shared/i18n/i18n.js";
 import { isTextField } from "../shared/lib/hotkeys.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
+import { helpBus } from "../help/helpBus.js";
 
 export const GROUP_NAVIGATION = t("Navigation");
 export const GROUP_PAGE = t("Page");
@@ -106,6 +107,13 @@ export const APP_COMMANDS = [
   // alone: a browser keeps it for its own tab, so there it starts unbound.
   cmd("app.closeTab", t("Close tab"), GROUP_NAVIGATION, IS_DESKTOP ? "Mod-w" : null, (c) => { c.closeTab(); }, { when: (c) => c.hasPage && !c.shareMode }),
   cmd("app.settings", t("Open settings"), GROUP_NAVIGATION, "Mod-,", (c) => { c.openSettings(); }, { when: (c) => !c.shareMode }),
+  // Help (help/helpBus.js key): closed, it opens with its search focused;
+  // open with the focus elsewhere, the focus goes into it; with the focus in
+  // it, it closes. F1 and ⌘? as the platforms have them; over a dialog too
+  // (Help opened from Settings sits in its column), and the browser's own
+  // F1 help never opens (dispatch prevents the default).
+  cmd("app.help", t("Help"), GROUP_NAVIGATION, ["F1", "Mod-Shift-/"], () => { helpBus.key(); },
+    { when: (c) => !c.shareMode, inDialog: () => true }),
   cmd("app.keyboardSettings", t("Keyboard shortcuts…"), GROUP_NAVIGATION, null, (c) => { c.openSettings("keyboard"); }, { when: (c) => !c.shareMode }),
   cmd("app.workspaces", t("Workspaces…"), GROUP_NAVIGATION, null, (c) => { c.openSettings("workspaces"); }, { when: (c) => !c.shareMode }),
 

@@ -355,7 +355,7 @@
    edge (under reduced motion they go at once). The target keeps the
    focus without a ring, so it never reads as a field waiting for input;
    a control that was the target keeps its own focus ring. */
-.settingsPane [data-landed] { transition: background-color 1200ms, box-shadow 1200ms; }
+.settingsPane [data-landed] { transition: background-color var(--dur-landed), box-shadow var(--dur-landed); }
 .settingsPane [data-landed="on"] {
   transition: none;
   background-color: var(--accent-bg);
@@ -371,7 +371,7 @@
   inset: 0 calc(-1 * var(--space-4));
   z-index: -1;
   border-radius: var(--radius-md);
-  transition: background-color 1200ms, box-shadow 1200ms;
+  transition: background-color var(--dur-landed), box-shadow var(--dur-landed);
 }
 .settingsPane .setSection.card[data-landed="on"]::before {
   transition: none;

@@ -330,7 +330,7 @@ export async function launchBrowser({ scrollbars = false } = {}) {
 // browser's language by default (docs/dev/i18n.md), so every context is
 // English unless a scenario asks for another locale. Tours offered by
 // themselves (docs/dev/onboarding.md) would cover what other scenarios
-// click, so every context turns "Suggest tours" off unless it passes
+// click, so every context turns "Show tips" off unless it passes
 // `suggestTours: true`. A touch context in WebKit gets what Playwright's
 // WebKit leaves out of a touch screen (webkit.mjs), or with
 // `bareWebkitTap: true` Playwright's tap as it is.

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeTools, toolStyle, visibleTools } from "./ink.js";
 import { RESERVED_TOOLS, backTool, stylusPen } from "./pencilActions.js";
 import {
-  armedTool, disarmedForPage, disarmedForReplay, hiddenDropped, optionsClosed, optionsToggled, penRestored, pencilUiApplied,
+  armedTool, disarmedForPage, disarmedForReplay, hiddenDropped, optionsClosed, optionsToggled, pencilUiApplied,
   picked, revealed, rulerRowClosed, rulerRowOpened, shapeStyleOf, stripClosed,
 } from "./stripState.js";
 
@@ -115,13 +115,10 @@ export function useInkStrip({ focusedBlockId, readOnly, inkStale, inkTools, setI
   const applyPencilUi = useCallback((ui) => setInkUi((s) => pencilUiApplied(s, ui)), []);
   // A recording plays: taps seek rather than draw.
   const disarmInk = useCallback(() => setInkUi(disarmedForReplay), []);
-  // The handwriting tour's end (the guide's restore("pen")): the pen last
-  // drawn with, when the tour left the eraser, the lasso or Text armed.
-  const restorePen = useCallback(() => setInkUi(penRestored), []);
   return {
     inkUi, inkVisible, inkPenPreset, inkPen, inkTool, textArmed, inkPenTool,
     setInkTools, pickInkTool, openInkStrip, toggleInkShape, previousTool, inkEraserLifted,
     revealInkStrip, openRulerRow, closeRulerRow, closeInkStripUi, toggleInkOptions, closeInkOptions,
-    applyPencilUi, disarmInk, restorePen,
+    applyPencilUi, disarmInk,
   };
 }

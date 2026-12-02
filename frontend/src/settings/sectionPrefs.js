@@ -93,7 +93,7 @@ export const SECTION_PREFS = Object.freeze({
     Replies: ["delegateReads", "toolRounds", "toolRoundsUnlimited"],
   }),
   diagnostics: sections({
-    // Suggest tours is Support's last row
-    Support: ["suggestTours", "tourProgress"],
+    // Show tips and Show tips again end Support
+    Support: ["suggestTours", "tourProgress", "helpSeenVersion"],
   }),
 });

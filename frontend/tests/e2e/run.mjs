@@ -94,6 +94,7 @@ import { textSearchScenarios } from "./scenarios/textSearch.mjs";
 import { textAnchorScenarios } from "./scenarios/textAnchors.mjs";
 import { explorerScenarios } from "./scenarios/explorer.mjs";
 import { citationScenarios } from "./scenarios/citations.mjs";
+import { helpScenarios } from "./scenarios/help.mjs";
 import { GROUPS, changedFromGit, selectGroups, shardOf } from "./select.mjs";
 
 const RUNNERS = {
@@ -163,6 +164,7 @@ const RUNNERS = {
   "touch": touchScenarios,
   "block-properties": blockPropertiesScenarios,
   "citations": citationScenarios,
+  "help": helpScenarios,
 };
 
 const missing = GROUPS.filter((g) => !RUNNERS[g.id]).map((g) => g.id);
