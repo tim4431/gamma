@@ -143,7 +143,10 @@
     // Handwriting: the strokes drawn in turn at an even pace, a nib at the
     // pen's point; rubbed out by running them back.
     const INK = '<svg class="typer__ink" viewBox="2 0 210 80">'
-      + '<path pathLength="1" d="M6 44C9 38 13 33 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 76 66 62 70 50C73 40 80 34 88 35C98 37 101 50 99 62C97 75 88 82 80 79C71 76 68 62 72 50C76 40 86 35 96 38C106 41 112 30 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
+      // One stroke in a hand's order: n (lead-in, leg, arch, leg), up to the
+      // top of the o and round it anticlockwise, out of its top into the t
+      // (up, then down), the e's loop anticlockwise, the s; the t crossed last.
+      + '<path pathLength="1" d="M4 66C8 50 12 36 17 32C19 46 19 64 18 80C19 62 26 36 39 34C50 33 50 50 49 62C48 72 50 80 57 78C63 70 70 44 84 36C88 34 91 36 93 39C89 34 78 34 74 44C70 56 72 76 84 79C96 81 101 66 99 54C98 45 96 41 93 39C97 38 103 38 108 36C112 32 116 20 118 8C116 30 113 56 114 72C115 82 124 82 133 72C142 63 160 58 162 46C163 36 152 33 145 40C136 49 135 70 146 78C156 84 168 76 175 66C180 58 185 46 192 36C198 44 188 52 196 60C204 68 208 78 196 81C188 83 182 80 178 74"/>'
       + '<path pathLength="1" d="M104 33C112 32 122 30 131 29"/>'
       + '<circle class="typer__nib" r="4.5"/></svg>';
     const pen = (ink, ms, back = false) => new Promise(resolve => {
