@@ -25,6 +25,7 @@ launcher, and desktop release workflows use these locations.
 | `docs/assets/` | Documentation images and animations |
 | `tools/readme-media/` | README capture scripts, renderers, and recording recipes |
 | `design/brand/` | Authoritative Gamma artwork, variant guidance and output provenance |
+| `design/posters/` | A4 posters for print and the web, one HTML page each, rendered to PDF and PNG by `tools/posters/render.mjs` ([README](../../design/posters/README.md)) |
 | `tools/branding/` | Unified asset generation and consistency checks; README and Store layout recipes |
 | `tools/check_doc_links.mjs` | Every relative link and `#anchor` of the tracked Markdown, checked against the files and headings by GitHub's ids, Node's built-ins only (`node tools/check_doc_links.mjs [files]`); the website's `--strict` build checks only the pages it renders ([debugging.md](debugging.md#local-changes-test-the-affected-modules)) |
 | `tools/check_mobile_pins.sh` | Resolves every pin of `backend/requirements-mobile.txt` for the iPad's and Android's platforms, installing nothing; `check.yml`'s `mobile-pins` job runs it ([ipad.md](ipad.md#the-wheels)) |
