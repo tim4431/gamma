@@ -8,7 +8,11 @@
 // a state update from a ResizeObserver, a scroll listener or an animation
 // frame otherwise renders only after the browser has painted, and that
 // frame shows the surface where it stood — over its button, or on the side
-// it is about to leave.
+// it is about to leave. The size it is placed by must be one its place
+// leaves alone: a surface that shrinks to the room right of where it
+// stands is measured narrow by the window's edge, put further left, widens
+// there and is put again, frame after frame. A menu is as wide as its rows
+// (app.css :where(.ctxMenu)), a popover as its own width says.
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 

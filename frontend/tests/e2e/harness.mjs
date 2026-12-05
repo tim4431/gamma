@@ -477,9 +477,13 @@ export function assertNoProblems(page, allow = []) {
 // Asserts that `act` opens (or changes) the surfaces `selector` matches in
 // place: no frame shows one where it then leaves without changing its size
 // or content — a menu painted on one side of its anchor and moved to the
-// other, a card beside the last step's anchor. Every frame is read from a
-// ResizeObserver made in that frame: observers run in the order they were
-// made, so it sees the app's own same-frame corrections, as the paint does
+// other, a card beside the last step's anchor — and none is laid out again,
+// at another size or place, while what it holds stays as it was: a menu
+// squeezed against the window's edge, widening each time it is put further
+// from it. That box is its layout's (offset*), which the scale a surface
+// grows in with leaves alone. Every frame is read from a ResizeObserver
+// made in that frame: observers run in the order they were made, so it sees
+// the app's own same-frame corrections, as the paint does
 // (docs/dev/ui-design.md, "Menus and popups open in place").
 export async function assertOpensInPlace(page, selector, act, { ms = 600, what = selector } = {}) {
   await page.evaluate((selector) => {
@@ -489,7 +493,8 @@ export async function assertOpensInPlace(page, selector, act, { ms = 600, what =
       if (!ids.has(el)) ids.set(el, ++n);
       const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
       return { id: ids.get(el), seen: cs.visibility !== "hidden" && cs.display !== "none" && r.width > 0,
-        x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), text: el.textContent };
+        x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), text: el.textContent,
+        box: [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight].join(", "), markup: el.innerHTML };
     }));
     const tick = () => {
       if (stop) return;
@@ -512,6 +517,9 @@ export async function assertOpensInPlace(page, selector, act, { ms = 600, what =
       const p = last.get(s.id);
       if (p && p.w === s.w && p.h === s.h && p.text === s.text && (Math.abs(p.x - s.x) > 2 || Math.abs(p.y - s.y) > 2)) {
         throw new Error(`${what} was painted at (${p.x}, ${p.y}) and moved to (${s.x}, ${s.y}) in frame ${i}`);
+      }
+      if (p && p.markup === s.markup && p.box !== s.box) {
+        throw new Error(`${what} was laid out at (${p.box}) and again at (${s.box}) in frame ${i}, holding the same`);
       }
       last.set(s.id, s);
     }

@@ -3820,6 +3820,7 @@ mark.searchMark {
 .phoneBottomBar .popover:has(.ctxMenuIcon:not(:empty)) .ctxSubMenu.ctxMenu .ctxMenuIcon:empty { display: inline-flex; }
 .phoneBottomBar .popover .ctxSubMenu {
   position: static;
+  width: auto;
   min-width: 0;
   max-width: none;
   max-height: none;
@@ -7313,6 +7314,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   z-index: var(--z-ctxmenu);
   padding: 4px 0;
   min-width: 160px;
+}
+/* A menu is as wide as its widest row, inside the window, wherever it is
+   placed (placement.js): its width is never the room its place leaves it.
+   Shrunk to that room, a menu opening near the window's right edge was
+   measured narrow, put further left, widened there and was put again, a
+   few pixels a frame. :where() leaves a menu's own width over it. */
+:where(.ctxMenu) {
+  width: max-content;
+  max-width: calc(100vw - 16px);
 }
 .ctxMenuItem {
   display: block;
