@@ -1068,7 +1068,13 @@ to place it:
   then, while the surface stands hidden. When its size changes later (a row
   of options opens, a translation streams in), the window's does, or, with
   `follow`, the page scrolls, it is placed again in that same frame
-  (`flushSync`). A surface hidden this way (or while its anchor is out of
+  (`flushSync`). Its size never depends on where it is placed: a menu is
+  as wide as its widest row, inside the window (`:where(.ctxMenu)`,
+  app.css), a popover as wide as its own rule says. A surface that shrank
+  to the room right of where it stands would be measured narrow beside the
+  window's edge, put further left, widen there and be put again, a few
+  pixels a frame: the page header's Editing menu beside a PDF walked left
+  as it opened. A surface hidden this way (or while its anchor is out of
   sight) is hidden by `visibility`, which a child set `visibility: visible`
   overrides: nothing inside such a surface sets it, or that child shows
   alone where the surface stands. A child kept unseen for a while (a
@@ -1100,7 +1106,9 @@ are built on it; the guide card's anchor is measured the same way
 (`GuideOverlay`). A surface placed in its event handler before it renders
 (the tooltips, the citation preview) or by CSS under its button (the
 popovers) has nothing to correct. The browser suite's
-`assertOpensInPlace` (harness.mjs) checks a surface frame by frame.
+`assertOpensInPlace` (harness.mjs) checks a surface frame by frame: no
+frame shows it where it then moves from at the same size, and none lays it
+out again, at another size or place, while what it holds is unchanged.
 
 A surface grows in from where it opens ([Motion](#motion)), so for a few
 frames its rect is smaller than the box it lays out at. It is placed by

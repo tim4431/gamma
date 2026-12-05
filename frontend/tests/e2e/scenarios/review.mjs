@@ -19,7 +19,7 @@
 // backend/tests/test_change_tracking.py, test_page_reading.py,
 // test_ai_changes.py and frontend/tests/noteReview.test.mjs,
 // pageReading.test.mjs, collabSession.test.mjs.
-import { Account, live, wanted } from "../harness.mjs";
+import { Account, assertOpensInPlace, live, wanted } from "../harness.mjs";
 import { closeEditor, editRow, same, tree } from "./notes.mjs";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 
@@ -297,8 +297,11 @@ export async function reviewScenarios({ server, browser, alice, bob, makePdf, st
       assertEq(await marking(), 1, "the popup marks while editing");
       await closeTip(A);
 
-      // Reading from the header's menu: this page, for alice alone.
-      await choose(A, "Reading");
+      // Reading from the header's menu: this page, for alice alone. The menu,
+      // wider than the room the notes beside the PDF leave right of its
+      // button, opens where it rests.
+      await assertOpensInPlace(A, live(".reviewModeMenu"), () => mode(A).click(), { what: "the mode menu" });
+      await modeMenu(A).getByRole("menuitemradio", { name: /^Reading/ }).click();
       await until(readingNow, { what: "the page is Reading for alice" });
       await until(async () => (await modeIs(A)) === "Reading", { what: "the header says Reading" });
       assertEq((await bobT.api("/api/reading")).pages.length, 0, "not for bob");
