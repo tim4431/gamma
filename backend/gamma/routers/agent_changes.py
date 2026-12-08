@@ -163,7 +163,10 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     (page_reading.PageReading) on a page the caller set to Reading, and for
     an undo or a redo that would write one (a move's other page). An
     accept is the person's: 403 to an integration token, which undoes and
-    redoes only the changes made for its account (404 for another's)."""
+    redoes only the changes made for its account (404 for another's), and
+    none of a file's (``agent_changes.FILE``), whose undo and redo write the
+    computer's disk (gamma/file_changes.py ``revert``: its 409s carry a
+    conflict that cannot be forced)."""
     ws = require_ws(request, write=True)
     if payload.decision == "keep":
         _person_reviews(request)
@@ -171,6 +174,8 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     change = agent_changes.find(ws, change_id)
     if not change or (is_token(request) and change["account"] != user_id):
         raise HTTPException(404, "No such change")
+    if change["kind"] == agent_changes.FILE:
+        _person_reviews(request)
     if payload.decision != "keep":
         try:
             return agent_changes.undo(ws, change, actor=actor_of(request), force=payload.force,

@@ -32,6 +32,7 @@ import { ActivityIcon, BookIcon, BotIcon, CheckIcon, CloudDownloadIcon, ExportIc
   PencilIcon, PlusIcon, QuoteMarkIcon, RedoIcon, ScissorsIcon, SearchIcon, SlashIcon, TerminalIcon, TrashIcon, UndoIcon,
   XIcon } from "../shared/ui/Icons";
 import { PathLink } from "../editor/PathLink.jsx";
+import FileReview from "./FileReview.jsx";
 import { changeCount, changePlace, isChange } from "./agentActions.js";
 import { noteChangeText } from "./agentSteps";
 import { canRedo, canRevert, refusalCopy, revertKind, revertRefusal } from "./aiRevert.js";
@@ -148,14 +149,19 @@ export function ChangesCard({ head, tail = null, guide, className = "", children
 }
 
 // What a computer agent's turn changed (chat/computer/computerChat.js
-// turnChanges: {shown, rest, more, n, built, vault}), under its reply: a
-// row a file, each its path as the link that opens it while the agent works
-// in a synced folder (`vault`: PathLink, resolved from the folder's top),
-// else as plain monospace text, since no page holds a file of a directory
-// Gamma does not sync; the first few and then "and N more" unfolding to the
-// rest, and "The PDF was rebuilt" last.
-export function FileChanges({ files }) {
-  const { shown, rest, more, n, built, vault } = files;
+// turnChanges: {reviewed, shown, rest, more, n, built, vault}), under its
+// reply: a row a file, each its path as the link that opens it while the
+// agent works in a synced folder (`vault`: PathLink, resolved from the
+// folder's top), else as plain monospace text, since no page holds a file
+// of a directory Gamma does not sync. A file whose changes Gamma journaled
+// first, each with its hunks and their decisions (chat/FileReview.jsx),
+// and Accept all in the head for those of several files that wait; then
+// the first few others and "and N more" unfolding to the rest, and "The PDF
+// was rebuilt" last. `canAct`: the reader decides here (none for a viewer
+// or through a share link, as Gamma AI's changes, `onReverted`).
+export function FileChanges({ files, canAct }) {
+  const { reviewed = [], shown, rest, more, n, built, vault } = files;
+  const [allRefusal, setAllRefusal] = useState(null);
   const file = (path) => (vault ? <PathLink href={path}>{path}</PathLink> : <code>{path}</code>);
   const row = (key, icon, body) => (
     <div key={key} className="chatChange">{icon}<span className="chatChangeText">{body}</span></div>
@@ -163,11 +169,25 @@ export function FileChanges({ files }) {
   const edited = <PencilIcon size={14} />;
   const head = vault ? (n ? t("Changed in the synced folder · {n}", { n }) : t("Changed in the synced folder"))
     : n ? t("Changed in its directory · {n}", { n }) : t("Changed in its directory");
+  const hunks = reviewed.flatMap((f) => f.ids.map((id) => ({ change_id: id, page_id: f.page_id })));
+  const tail = canAct && reviewed.length > 1 ? (
+    <AcceptAll list={hunks} disabled={false} onStart={() => setAllRefusal(null)}
+      onFailed={(err) => setAllRefusal(revertRefusal(err))} />
+  ) : null;
   return (
-    <ChangesCard className="chatFileChanges" head={head}>
-      {shown.length ? shown.map((path) => row(path, edited, file(path)))
-        : n ? row("n", edited, tn("Changed {n} file", "Changed {n} files", n)) : null}
-      {shown.length && more > 0 ? row("more", edited, rest.length ? (
+    <ChangesCard className="chatFileChanges" head={head} tail={tail}>
+      {allRefusal ? (
+        <div className="chatRevertAsk" role="alert">
+          <div>{refusalCopy(allRefusal, false).text}</div>
+          <div className="chatApprovalActions">
+            <button type="button" className="uiBtn sm ghost" onClick={() => setAllRefusal(null)}>{t("Dismiss")}</button>
+          </div>
+        </div>
+      ) : null}
+      {reviewed.map((f) => <FileReview key={f.path} file={f} link={file(f.path)} canAct={canAct} />)}
+      {shown.map((path) => row(path, edited, file(path)))}
+      {!reviewed.length && !shown.length && n ? row("n", edited, tn("Changed {n} file", "Changed {n} files", n)) : null}
+      {(reviewed.length || shown.length) && more > 0 ? row("more", edited, rest.length ? (
         <details className="chatChangeItems">
           <summary>{t("and {n} more", { n: more })}</summary>
           {rest.map((path) => <div key={path}>{file(path)}</div>)}

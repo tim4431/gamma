@@ -14,7 +14,7 @@
 // `revert` and a batch's `items`. The rows that do it are
 // chat/AgentChanges.jsx, and the dialog that takes back several at once,
 // any of the conversation's, chat/RevertChanges.jsx.
-import { t, tn } from "../shared/i18n/i18n.js";
+import { T, t, tn } from "../shared/i18n/i18n.js";
 import { changePlace, isChange } from "./agentActions.js";
 
 const REVERTIBLE = new Set(["edit", "create", "move", "delete"]);
@@ -128,10 +128,23 @@ export function revertRefusal(err) {
   };
 }
 
+// Why a decision on a hunk of a work folder's file did not write the file
+// (gamma/file_changes.py's conflicts): none can be forced.
+const FILE_REFUSALS = {
+  file_changed: T("The file changed there since, so nothing was put back."),
+  file_unreadable: T("The file can't be changed from Gamma now: it is not here, or not UTF-8 text, or another program holds it."),
+  agent_working: T("An agent is working in this synced folder: decide this once its turn ends."),
+  vault_paused: T("The synced folder is paused or choosing its files: resume it to change the file."),
+  vault_offline: T("The synced folder's directory can't be used now: is its disk there?"),
+  vault_refused: T("The synced folder can't change its files now."),
+};
+
 // What a refusal (`revertRefusal`) says where it stopped (a reply's row,
 // the dialog, a note's review bar, a connection's list in Settings), and
 // the button that reverts (or redoes) anyway — none when it can't be forced.
 export function refusalCopy({ conflict, preview, detail, status }, redo) {
+  const file = FILE_REFUSALS[conflict];
+  if (file) return { text: t(file) };
   if (conflict === "changed") {
     return redo
       ? { text: t("The note was changed since. Redoing anyway makes this change:"), force: t("Redo anyway") }

@@ -12,9 +12,13 @@
 // one through the popup (TextTip.jsx) and reaches the chat, and their
 // comment cards stand in a column beside the text, or their badges at their
 // ends (TextOverlay.jsx); a new version of the file draws them where the
-// server placed them again, the client never placing one itself. A file
-// that is binary after all, or whose bytes are elsewhere, hands over to the
-// file pane. The CodeMirror packages the view brings are imported here and
+// server placed them again, the client never placing one itself. An
+// agent's open changes to the file (a turn's hunks, chat/noteReview.js type
+// "file") are drawn as git draws them, each with its Accept and Reject
+// (textDiff.js, editor/ReviewButtons.jsx), where the server measured them
+// on the version shown; a jump to one (`mark` of kind "hunk") waits for it.
+// A file that is binary after all, or whose bytes are elsewhere, hands over
+// to the file pane. The CodeMirror packages the view brings are imported here and
 // in its Find row alone, so they come in this chunk, which imports nothing
 // of pdf.js (DocumentPane.jsx).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +35,7 @@ import { cutLinesOf, loadText } from "./textLoad.js";
 import { placeMark } from "./textMark.js";
 import { rangeOf } from "./textAnchors.js";
 import { MARGIN_W, highlightField, highlightOfEvent, inCode, setHighlights } from "./textMarks.js";
+import { diffField, drawsOn, setDiff } from "./textDiff.js";
 import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
@@ -38,6 +43,8 @@ import { codeLanguageName } from "../codeLanguages.js";
 import { fileHash } from "../pageDocument.js";
 import { formatLabel } from "../../library/libraryUtils.js";
 import { useMarkTools } from "../../pdf/MarkTools.jsx";
+import { useFileChanges, useWatchPage } from "../../chat/noteReview.js";
+import { ReviewButtons } from "../../editor/ReviewButtons.jsx";
 import { textSpan } from "../../shared/model/blockModel.js";
 import { selectionTint } from "../../shared/model/markStyle.js";
 import { useTextScale } from "../../shared/ui/Widgets";
@@ -130,10 +137,15 @@ function markWords(got, mark, count, whole) {
 // selection for the chat ("" clears); `moveMode` a range waits to be moved
 // to the next selection (the popup offers Move here alone). `readOnly`: the
 // ranges draw, no popup; `preview` (a tab group's view): the ranges alone.
-export default function TextViewer({ doc, fileUrl, phone = false, hidden = false, place = null, onPlace = null, reportRef = null,
-  mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, regions = EMPTY, anchors = EMPTY, flashId = null,
-  commentMargin = null, marginRef = null, onMarginLost = null, scrollRef = null, onRegionJump = null, onRegionContext = null,
-  onRegionThread = null, onAnchor = null, onHighlightAction = null, onChatSelection = null, moveMode = false }) {
+// The changes of the page `pageId`'s file are drawn as `review` says (App's:
+// "decide", "draw" on a page set to Reading, none for a viewer): decided
+// here only with "decide" and not in a preview, else their buttons say who
+// made them.
+export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,
+  reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null,
+  regions = EMPTY, anchors = EMPTY, flashId = null, commentMargin = null, marginRef = null, onMarginLost = null, scrollRef = null,
+  onRegionJump = null, onRegionContext = null, onRegionThread = null, onAnchor = null, onHighlightAction = null,
+  onChatSelection = null, moveMode = false }) {
   const host = useRef(null);
   const viewRef = useRef(null);
   const [wrap, setWrap] = useState(phone);
@@ -227,6 +239,7 @@ export default function TextViewer({ doc, fileUrl, phone = false, hidden = false
           keymap.of([...FIND_KEYS, { key: "Mod-a", run: selectAll }]),
           EditorState.phrases.of(phrases),
           highlightField,
+          diffField,
           rangeEvents(rangeActs),
           EditorView.updateListener.of((u) => { for (const fn of updates) fn(u); }),
         ],
@@ -270,6 +283,33 @@ export default function TextViewer({ doc, fileUrl, phone = false, hidden = false
   useLayoutEffect(() => {
     cm?.dispatch({ effects: setHighlights.of({ highlights: regions, active: activeId, flash: flashing, fileHash: hash }) });
   }, [cm, regions, activeId, flashing, hash]);
+
+  // An agent's changes to the file (textDiff.js): those the server measured
+  // on the version shown, each hunk's head telling the viewer where it is
+  // drawn (`heads`), its buttons portaled there below. The page is watched
+  // where its changes are the reader's (`review`), as the PDF's pages are.
+  useWatchPage(pageId, !!review);
+  const fileChanges = useFileChanges(pageId);
+  const byKey = useMemo(() => new Map(fileChanges.map((c) => [c.blockId, c])), [fileChanges]);
+  const headsRef = useRef(new Map()); // a hunk's key → its head's element, while it is drawn
+  const [, setHeadsSeen] = useState(0);
+  const onHead = useCallback((key, el, was) => {
+    const heads = headsRef.current;
+    if (el) heads.set(key, el);
+    else if (heads.get(key) === was) heads.delete(key);
+    else return;
+    queueMicrotask(() => setHeadsSeen((n) => n + 1)); // the widgets are drawn inside CodeMirror's update
+  }, []);
+  const [hunkFlash, setHunkFlash] = useState(null);
+  useEffect(() => {
+    if (!hunkFlash) return undefined;
+    const timer = setTimeout(() => setHunkFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [hunkFlash]);
+  useLayoutEffect(() => {
+    cm?.dispatch({ effects: setDiff.of({ changes: fileChanges, fileHash: hash, flash: hunkFlash, onHead }) });
+  }, [cm, fileChanges, hash, hunkFlash, onHead]);
+  const decide = review === "decide" && !preview;
 
   // App's jump to a range (`scrollRef`: a thread opened, a row's dot): its
   // first line brought into view, centred, unless it is in view already,
@@ -379,7 +419,7 @@ export default function TextViewer({ doc, fileUrl, phone = false, hidden = false
   }, [compartments]);
   useEffect(() => {
     const view = viewRef.current;
-    if (!mark) { unmark(); return; }
+    if (!mark || mark.kind === "hunk") { unmark(); return; }
     if (!ready || hidden || !view) return;
     if (mark.scrollOnly) {
       unmark();
@@ -406,6 +446,20 @@ export default function TextViewer({ doc, fileUrl, phone = false, hidden = false
     view.dispatch({ effects });
     setMarked(markWords(got, mark, lines.length, !!load.whole));
   }, [mark, ready, hidden, load.text, load.whole, load.tooLarge, read, compartments, unmark]);
+  // A jump to a hunk (`mark` {kind: "hunk", change}: the header's Previous
+  // and Next, a file's row in the chat): once it is drawn, its first line
+  // centred and the hunk flashed, and the jump ends; until then it waits
+  // (the page's changes read, the version the server measured it on shown).
+  useEffect(() => {
+    if (mark?.kind !== "hunk" || !cm || !ready || hidden) return;
+    const change = byKey.get(mark.change);
+    if (!change || !drawsOn(change, hash)) return;
+    const doc = cm.state.doc;
+    cm.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(Math.max(change.line, 1), doc.lines)).from, { y: "center" }) });
+    setHunkFlash(change.blockId);
+    onMarkDoneRef.current?.(mark);
+  }, [mark, cm, ready, hidden, byKey, hash]);
+
   // Escape, or a press outside the marked lines, ends the mark (the PDF
   // citation's rule, PdfViewer.jsx).
   useEffect(() => {
@@ -478,6 +532,10 @@ export default function TextViewer({ doc, fileUrl, phone = false, hidden = false
         </>
       ) : null}
       {cm && findBox ? createPortal(<FindPanel view={cm} updates={updates} />, findBox) : null}
+      {cm ? [...headsRef.current].map(([key, el]) => {
+        const change = byKey.get(key);
+        return change ? createPortal(<ReviewButtons change={change} decide={decide} />, el, key) : null;
+      }) : null}
     </div>
   );
 }

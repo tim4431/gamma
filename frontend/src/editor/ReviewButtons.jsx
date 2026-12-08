@@ -59,7 +59,7 @@ function worded([others, yours, both], change) {
 // placed block's is "added" when one of its steps made it, else "changed").
 export function changedBy(change) {
   switch (change.type) {
-    case "edit": return worded(DID.edit, change);
+    case "edit": case "file": return worded(DID.edit, change);
     case "move": return worded(DID.move, change);
     case "delete": return worded(DID.delete, change);
     case "object": return worded(change.steps?.some((s) => changeKind(s) === "create") ? DID.add : DID.changed, change);

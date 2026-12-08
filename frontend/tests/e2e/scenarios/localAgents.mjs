@@ -52,6 +52,14 @@ const TEX_REPLY = "Shortened the title in main.tex:9.";
 const TEX_QUESTION = "Which data set does this note measure?";
 const TITLE = "Weight Decay on a Small Data Set";
 const SHORT = "Weight Decay on Small Data";
+// Reviewing a turn's changes to main.tex (gamma/file_changes.py): a turn in
+// Reviewing edits two of its lines, each a suggestion the code view draws;
+// one in Editing edits a third, kept, which its card's Undo puts back.
+const REVIEW_ASK = "Tighten the results.";
+const REVIEW_ONE = ["fifth epoch the test loss", "fifth epoch the held-out loss"];
+const REVIEW_TWO = ["every seed we tried", "every seed tried"];
+const KEPT_ASK = "Reword the penalty's sentence.";
+const KEPT_ONE = ["With the penalty of", "With the penalty in"];
 const LIB_ASK = "Is this the right time of day?";
 const LIB_REPLY = "Dawn is right; I asked about the second line.";
 const LIB_QUESTION = "Is dusk right here?";
@@ -129,6 +137,10 @@ export async function localAgentScenarios(env) {
         [TEX_ASK]: { edits: [{ path: "main.tex", old: TITLE, new: SHORT }],
           gamma: [{ tool: "comment", arguments: { page_id: "$page", line: 17, end_line: 17, body: TEX_QUESTION } }],
           delay: 0, typing: 0, chat: TEX_REPLY },
+        [REVIEW_ASK]: { edits: [{ path: "main.tex", old: REVIEW_ONE[0], new: REVIEW_ONE[1] },
+          { path: "main.tex", old: REVIEW_TWO[0], new: REVIEW_TWO[1] }], ask: [], delay: 0, typing: 0, chat: "Tightened two lines." },
+        [KEPT_ASK]: { edits: [{ path: "main.tex", old: KEPT_ONE[0], new: KEPT_ONE[1] }], ask: [], delay: 0, typing: 0,
+          chat: "Reworded it." },
         [LIB_ASK]: { edits: [], gamma: [{ tool: "comment", arguments: { page_id: "$page", quote: SUNFLOWERS[1], pdf_page: 1,
           body: LIB_QUESTION } }], delay: 0, typing: 0, chat: LIB_REPLY },
         [SESSION_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SESSION_REPLY },
@@ -242,8 +254,10 @@ export async function localAgentScenarios(env) {
     const openChat = async (page) => {
       const dock = page.locator(".dockWindow:has(.chatPanel)");
       if (!(await dock.count())) {
+        // the window may be shown already, its panel's chunk on its way: the View menu says which
         await page.getByRole("button", { name: "View", exact: true }).click();
-        await page.locator(".menuPopover .ctxMenuItem", { hasText: "AI Chat" }).click();
+        const item = page.locator(".menuPopover").getByRole("menuitemcheckbox", { name: "AI Chat", exact: true });
+        if ((await item.getAttribute("aria-checked")) !== "true") await item.click();
         await page.keyboard.press("Escape");
       }
       await dock.waitFor();
@@ -530,6 +544,86 @@ export async function localAgentScenarios(env) {
         try { const md = openMd(); return md.includes(`\`${texThread.id}\``) && md.includes(`\`${question.id}\``); } catch { return false; }
       }, { timeout: 15000, what: "open.md names both threads" });
       assert(openMd().includes(TEX_QUESTION), "with Codex's question");
+    });
+
+    await step("local-agents: in Reviewing a turn's edits of main.tex are suggestions its code view draws as a diff, one accepted and one rejected, the file on disk holding the first alone; in Editing the turn's card lists the file kept, and its Undo puts the line back", async () => {
+      const tex = (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.tex");
+      const onDisk = () => fs.readFileSync(path.join(paperDir, "main.tex"), "utf8");
+      // a chat turn on main.tex's page, ended, and the vault's round past it: a file written less than
+      // gamma_sync.SETTLE_S ago waits for a later round, so the page is opened once its document carries
+      // the turn's bytes (before, it names the ones the disk no longer holds: 404)
+      const docHash = async () => (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash;
+      const turn = async (text) => {
+        const was = await docHash();
+        const asked = await user.api("/api/local-agents/chat/turns", { method: "POST", body: { bucket: tex.id, text } });
+        const chat = async () => (await user.api(`/api/local-agents/chat?bucket=${tex.id}`)).conversation;
+        await until(async () => ((await chat())?.messages || []).find((m) => m.turn_id === asked.turn.id
+          && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
+        await until(async () => {
+          await sync();
+          return (await docHash()) !== was;
+        }, { timeout: 20000, what: "the vault's round took the turn's edits" });
+      };
+      await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+      const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
+      try {
+        await turn(REVIEW_ASK);
+        assert(onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[1]), "the agent's edits are in the file");
+        const page = await openPage(ctx, at(tex.id));
+        const hunks = page.locator(".docTextView .docDiffHunk");
+        await until(async () => (await hunks.count()) === 2, { timeout: 20000, what: "the code view draws two hunks" });
+        // the header counts them with the page's suggestions, and its Next lands on the first by its line
+        await page.locator(".reviewModeBtn").click();
+        await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
+        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
+        const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
+        await flashed.waitFor({ timeout: 10000 });
+        assert((await flashed.innerText()).includes(REVIEW_ONE[0]), "Next lands on the first hunk of the file");
+        await page.keyboard.press("Escape");
+        // on a page set to Reading the hunks say who made them, and decide nothing
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewWho").count()) === 2, { timeout: 10000,
+          what: "the hunks name who made them" });
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewAccept").count()) === 2, { timeout: 10000,
+          what: "Accept and Reject back" });
+        await hunks.nth(0).getByRole("button", { name: "Accept", exact: true }).click();
+        await until(async () => (await hunks.count()) === 1, { timeout: 10000, what: "the accepted hunk drawn plain" });
+        await hunks.nth(0).getByRole("button", { name: "Reject", exact: true }).click();
+        await until(() => onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[0]) && !onDisk().includes(REVIEW_TWO[1]),
+          { timeout: 10000, what: "the file keeps the accepted change and has the rejected one's line back" });
+        await until(async () => (await hunks.count()) === 0, { timeout: 20000, what: "no hunk left" });
+        await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: REVIEW_TWO[0] }).count()) === 1,
+          { timeout: 20000, what: "the code view shows the line put back" });
+        assertNoProblems(page);
+
+        // Editing: the turn's change is kept and nothing is drawn; its card says so and its Undo writes the file
+        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await turn(KEPT_ASK);
+        await page.reload();
+        await page.locator(`${CODE} > .cm-line`).first().waitFor();
+        const dock = await codexSide(page);
+        const row = dock.locator(".chatFileChanges .chatChange", { hasText: "main.tex" }).last();
+        await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Kept", { timeout: 20000,
+          what: "the card lists main.tex kept" });
+        assertEq(await page.locator(".docTextView .docDiffHunk").count(), 0, "a kept change draws nothing in the file");
+        // Show the changes: its one hunk as a unified diff, the line that came marked (the disclosure
+        // opens over a transition, its content skipped until it starts: motion.css ::details-content)
+        const shownHunks = dock.locator(".chatFileHunks").last();
+        await shownHunks.locator("summary").click();
+        const came = shownHunks.locator(".chatHunk .chatHunkRow.ins").first();
+        await until(async () => (await came.innerText()).includes(KEPT_ONE[1]), { timeout: 10000,
+          what: "the hunk's new line shown" });
+        await row.getByRole("button", { name: "Undo this file's changes" }).click();
+        await until(() => onDisk().includes(KEPT_ONE[0]) && !onDisk().includes(KEPT_ONE[1]), { timeout: 10000,
+          what: "Undo put the line back in the file" });
+        await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Undone", { timeout: 10000,
+          what: "the card says it is undone" });
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+      }
     });
 
     await step("local-agents: on a library PDF a passage commented with Send to Codex ticked is answered in its thread under Codex's name, and Codex asks about another passage", async () => {

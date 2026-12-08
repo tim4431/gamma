@@ -2943,6 +2943,9 @@ visitor) is Editing.
     blocks the tool: it is not armed.
   - Both are suggestions, drawn where they landed until someone who edits
     the page accepts or rejects them.
+  - So is each hunk a turn of an agent on this computer changes in a work
+    folder's text file (below, "An agent's change to a work folder's
+    file"), which Gamma learns of once it is on disk.
   - Every other agent change asks, or not, as in Editing, and is kept: a
     page tool, `create_page`, a folder or label, a comment or a resolve,
     `undo_change`.
@@ -3215,14 +3218,77 @@ are its editors'.
 - An ink merge that kept others' strokes says so (`detail`, "n strokes
   someone changed since were kept").
 
+**An agent's change to a work folder's file** (`gamma/file_changes.py`;
+the design is [research/file-review.md](../research/file-review.md)). A
+turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
+work folder of this server changes files on disk, not blocks: Gamma cannot
+hold the write, so the review is after it, as Cursor's and Copilot's are.
+The mode decides it as for any change: one mode, no switch of the files'
+own.
+
+- **The copy and the journal.** Before its agent starts, the turn copies
+  the folder's tracked text files (`checkpoint`, held in the turn's memory)
+  and at its end, however it ended, compares each with the disk
+  (`journal`). Each changed run of lines is a **hunk**, one row: `source`
+  `computer` (`agent_changes.COMPUTER`), `kind` `file` (`FILE`), `tool`
+  `edit_file`, `block_id` and `page_id` the file's page, `account` the
+  account the turn is for, `agent` the agent's stamp, `token_id` `""`. It
+  is open when that account was Reviewing as the turn started, else kept.
+  A file journals all its hunks or none (UTF-8 text, at most 1 MiB, no line
+  past the code view's 10,000 characters, at most 500 rows a turn).
+- **Its record** (`revert`): `{path, hash, line, before, after, above,
+  below, turns}`: the version it was measured on (the document's stem) and
+  the line its `after` starts at there, the lines exactly (their ends
+  kept), up to three unchanged lines either side cut where the next hunk
+  begins, and the turns that made it (`[{turn, conversation, agent}]`).
+- **A later turn folds in.** A region of a file has one open suggestion
+  of an account: a turn's change of it extends that row (from the lines
+  before the first turn to those after the last), joins two, keeps a
+  split's first part on the row's id, and drops one the agent put back
+  (`folded`). Another account's suggestion a turn changes closes kept: the
+  turn took it as it stood, and its change is a suggestion of its own.
+- **The server measures, the client draws** (`place`, `settle`). On every
+  new version of the file (`routers/pages.replace_attachment`, the text
+  ranges' hook) the page's open rows are measured again, one place or
+  none (an empty side of a record's context is no constraint: the file's
+  edge, or a neighbouring suggestion's lines); a row whose lines were put
+  back closes undone, one whose lines were edited since closes kept (an
+  agent at work there: none closes). A turn's journal measures and closes
+  the page's rows on the version it left, in the transaction that writes
+  its own, before any round takes it. The code view draws a row only on
+  the version it was measured on ([documents.md](documents.md#viewers)).
+- **Accept** is the journal's keep. **Reject** of an open row and **Undo**
+  of a kept one put its `before` back in the file, **Redo** its `after`
+  (`file_changes.revert`, never `ai_revert`): at the one place the other
+  side stands now, by the vault's atomic replace with the file's mode, the
+  bytes of the first of a burst of writes kept in the vault's history; a
+  save met between the read and the rename is written back and refuses
+  it. Refused (409, a conflict the client words, none forceable:
+  `file_changed`, `file_unreadable`, `agent_working`, `vault_paused`,
+  `vault_offline`, `vault_refused`) while an agent works in the vault (a
+  lock the turn's copy takes too), the vault is paused or choosing, its
+  maker no longer edits the workspace, its directory is not its own, or
+  the lines changed there since. An integration token decides no file row
+  (403): its undo and redo write the computer's disk.
+- **What the agent is told.** In Reviewing, that each of its changes is
+  a suggestion the owner accepts or rejects; and, at the next turn of the
+  conversation, where its changes were put back since, by place alone
+  (`undone_since`: never a line of a file).
+
 **Scope limits.**
 
 - Share-link editors, signed in or not, neither author tracked edits nor
   see suggestions.
 - A page's title, its filing and its folds are untracked.
 - The journal never crosses a mirror or a backup. A mirror's writes land
-  untracked on the other side, and a restored backup keeps every open row
-  as kept.
+  untracked on the other side, and a restored backup keeps every open
+  note suggestion as kept; a file's stays open while its page is in the
+  restored copy (`keep_open`: its lines are the disk's).
+- A file change no turn of Gamma's made (the person's editor, an agent in
+  a terminal) is not reviewed; nor a Markdown note, a picture or another
+  file of a work folder, a file a turn added, deleted or renamed, nor a
+  work folder of another server ([research/file-review.md](../research/file-review.md)
+  "In steps").
 
 **The client** keeps one store every surface reads (`chat/noteReview.js`).
 It holds:
@@ -3281,14 +3347,22 @@ The store's rules:
     counts and steps through it once, and its buttons are on the top block.
   - A change keeps its steps' authors (`authors`, in the order they first
     acted): `{person: username}` for a person's row, `{stamp}` for an
-    agent's.
+    agent's; a file's hunk names the agents of its record's `turns`.
+  - A file's hunk (kind `file`) is a change of its own, of type `file`
+    (`{pageId, line, hash, path, before, after}`), keyed `file:<change id>`
+    (`fileKey`) since no block holds it: it never chains with another, and
+    the header counts it, steps to it after the page's notes by its line,
+    and accepts and rejects it with them. `changeLanding` of one is
+    `{file: key}`, App's `pageTarget` of kind `hunk`, which the code view
+    lands on once it draws it.
 - **Rows ride the batches.** `noteReview.merge(pageId, changes)` applies a
   batch's `changes`: rows upserted in their `at` order (a fold replaces its
   row), `dropped` removed, `closed` settled with its state. A read on its
   way records each merge and replays it over its answer.
 - **Accept** (`accept`, `acceptBlock`, `acceptPage`) keeps a change's open
-  steps. **Reject** (`rejectBlock`, `rejectPage`) undoes its steps newest
-  first, and stops at the first that stops.
+  steps, in requests of at most `MAX_IDS` (500) ids. **Reject**
+  (`rejectBlock`, `rejectPage`) undoes its steps newest first, and stops at
+  the first that stops.
 - **A decision settles by the server's word.** One change goes by the
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
@@ -3298,8 +3372,9 @@ The store's rules:
 - **Each surface reads its own slice**, so a change elsewhere renders
   nothing there. A row reads `useNoteChange(blockId)`, a parent
   `useDeletedByParent`, a surface `useSurfaceChanges(surfaceKey(page,
-  surface))` and `useChangesOf(ids)`, a PDF page `useHighlightChanges`, and
-  the header `usePageChanges(pageId)`.
+  surface))` and `useChangesOf(ids)`, a PDF page `useHighlightChanges`, the
+  code view `useFileChanges(pageId)` (a page's open hunks by line), and the
+  header `usePageChanges(pageId)`.
 
 **Watching a page.** A page's suggestions are read while anything on
 screen draws the page (`noteReview.watch(pageId)`, which returns its

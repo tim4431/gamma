@@ -743,12 +743,16 @@ def replace_note(root: Path, rel: str, data: bytes, ready=None, *, hold: bool = 
     name and before anything else: a journal that names them can tell, after
     a crash and a person's edit, that the write landed, and still find what
     it replaced. ``hold``: that copy stays (``Written.kept``) for the caller
-    to drop once its history has it (``drop_temp``); else it goes now."""
+    to drop once its history has it (``drop_temp``); else it goes now. The
+    new file takes the old one's permission bits (outside Windows, which
+    has none but read-only), so a script replaced stays executable."""
     target = path(root, rel)
     tmp, st = _temp_beside(target, data)
     keep = target.with_name(f"{TEMP}{secrets.token_hex(6)}.old")
     kept = f"{rel.rpartition('/')[0]}/{keep.name}".lstrip("/")
     try:
+        if os.name != "nt":
+            shutil.copymode(target, tmp)
         if ready is not None:
             ready(Written(st.st_size, st.st_mtime_ns, str(st.st_ino), kept=kept))
         try:

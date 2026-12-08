@@ -310,17 +310,25 @@ export function turnLabel(message, label, away = "", computer = "", ahead = fals
 // How many changed files a turn's card lists before "and N more".
 export const CHANGES_SHOWN = 3;
 
-// What a turn changed, as the card under its reply lists it: {shown, rest,
-// more, n, built}, `shown` the first paths it named, `rest` the others it
-// named (folded under "and N more"), `more` how many files that line
-// counts (named or not), `n` how many changed in all, `built` whether the
-// PDF was rebuilt; null for nothing.
+// What a turn changed, as the card under its reply lists it: {reviewed,
+// shown, rest, more, n, built}, `reviewed` the files whose changes Gamma
+// journaled (the message's `files`: {path, page_id, ids, added, removed,
+// hunks, more}, gamma/file_changes.py journal), each its own row with its
+// hunks and their decisions (chat/FileReview.jsx), `shown` the first of the
+// other paths it named, `rest` the others it named (folded under "and N
+// more"), `more` how many files that line counts (named or not), `n` how
+// many changed in all, `built` whether the PDF was rebuilt; null for
+// nothing.
 export function turnChanges(message) {
-  const named = message?.changes || [];
-  const n = Math.max(message?.changed || 0, named.length);
+  const reviewed = (Array.isArray(message?.files) ? message.files : [])
+    .filter((f) => typeof f?.path === "string" && Array.isArray(f.ids) && f.ids.length);
+  const listed = new Set(reviewed.map((f) => f.path));
+  const named = (message?.changes || []).filter((path) => !listed.has(path));
+  const n = Math.max(message?.changed || 0, named.length + reviewed.length);
   if (!n && !message?.built) return null;
   const shown = named.slice(0, CHANGES_SHOWN);
-  return { shown, rest: named.slice(CHANGES_SHOWN), more: n - shown.length, n, built: !!message?.built };
+  return { reviewed, shown, rest: named.slice(CHANGES_SHOWN), more: n - reviewed.length - shown.length, n,
+    built: !!message?.built };
 }
 
 // The person's message a failed turn answered, what Retry sends again

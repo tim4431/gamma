@@ -109,14 +109,18 @@ test("a turn's pill: the agent at work, then how many steps it took", () => {
 test("what a turn changed, as its card lists it", () => {
   assert.equal(turnChanges(agent()), null);
   assert.deepEqual(turnChanges(agent({ changes: ["sections/intro.tex"], changed: 1 })),
-    { shown: ["sections/intro.tex"], rest: [], more: 0, n: 1, built: false });
+    { reviewed: [], shown: ["sections/intro.tex"], rest: [], more: 0, n: 1, built: false });
   const five = ["a.tex", "b.tex", "c.tex", "d.tex", "e.tex"];
   assert.deepEqual(turnChanges(agent({ changes: five, changed: 5, built: true })),
-    { shown: five.slice(0, CHANGES_SHOWN), rest: five.slice(CHANGES_SHOWN), more: 2, n: 5, built: true });
+    { reviewed: [], shown: five.slice(0, CHANGES_SHOWN), rest: five.slice(CHANGES_SHOWN), more: 2, n: 5, built: true });
   assert.deepEqual(turnChanges(agent({ changes: ["a.tex"], changed: 5 })),
-    { shown: ["a.tex"], rest: [], more: 4, n: 5, built: false }, "the count names what is not listed");
-  assert.deepEqual(turnChanges(agent({ changed: 3 })), { shown: [], rest: [], more: 3, n: 3, built: false });
-  assert.deepEqual(turnChanges(agent({ built: true })), { shown: [], rest: [], more: 0, n: 0, built: true });
+    { reviewed: [], shown: ["a.tex"], rest: [], more: 4, n: 5, built: false }, "the count names what is not listed");
+  assert.deepEqual(turnChanges(agent({ changed: 3 })), { reviewed: [], shown: [], rest: [], more: 3, n: 3, built: false });
+  assert.deepEqual(turnChanges(agent({ built: true })), { reviewed: [], shown: [], rest: [], more: 0, n: 0, built: true });
+  // a file whose changes Gamma journaled is a row of its own, the others listed as before
+  const main = { path: "main.tex", page_id: "p1", ids: ["h1", "h2"], added: 2, removed: 1, hunks: [], more: 0 };
+  const got = turnChanges(agent({ changes: ["main.tex", "refs.bib"], changed: 2, files: [main, { path: "x.tex", ids: [] }] }));
+  assert.deepEqual(got, { reviewed: [main], shown: ["refs.bib"], rest: [], more: 0, n: 2, built: false });
 });
 
 test("Retry sends the newest failed turn's message again", () => {
@@ -510,7 +514,7 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
     ["ai", "t1", "Codex", "Fixed.", false, "GPT Fake", "high", ""]);
   assert.deepEqual(reply.pill, { label: "4 steps · read 1 file", waiting: false, queued: false },
     "neither the edit that failed nor the command not allowed is counted");
-  assert.deepEqual(reply.files, { shown: ["main.tex"], rest: [], more: 0, n: 1, built: true, vault: true });
+  assert.deepEqual(reply.files, { reviewed: [], shown: ["main.tex"], rest: [], more: 0, n: 1, built: true, vault: true });
   assert.deepEqual(reply.asks, []);
   assert.equal("errorKind" in reply, false);
   assert.equal(shownMessages({ messages: [agent({ model: "gone-model" })] }, info)[0].model, "gone-model", "a model no longer listed by its id");

@@ -712,7 +712,9 @@ def release_account(user_id: str) -> None:
 
 
 def shutdown(timeout: float = 5.0) -> None:
-    """Stop every turn (Gamma is closing), then every agent's process."""
+    """Stop every turn (Gamma is closing), then every agent's process, then
+    wait ``timeout`` at most for the turns' ends: what each changed is
+    journaled and its message ended before the server exits."""
     with _lock:
         for run in _active.values():
             if not run["stop"].is_set():
@@ -723,6 +725,7 @@ def shutdown(timeout: float = 5.0) -> None:
         _queued.clear()
     procs.stop_all(timeout)
     _asks_changed()   # what the desktop app reads goes with the turns
+    wait_idle(timeout)
 
 
 def wait_idle(timeout: float = 30) -> bool:
@@ -1134,6 +1137,9 @@ class _ChatTurn:
         self.changes: list[str] = []
         self.changed = 0
         self.built = False
+        self.copy = None                # its work folder's text files as it found them (file_changes.checkpoint)
+        self.reviewing = False          # the account it is for was Reviewing as it started
+        self.files: list[dict] = []     # what its journal wrote, for its card (file_changes.journal)
         self.tracked: set[str] = set()  # the vault's files, by path folded: what the vault's detail may name
         self.end = {"state": "failed", "error": "", "record": ""}
         self.gone = False               # its message is gone: nothing more is written in it
@@ -1171,6 +1177,7 @@ class _ChatTurn:
                 self.turn.close()  # a turn whose events were never read still ends its process
             self._drop_tools()
             self._stopping()
+            self._journal()
             self._close()
             if self.home.remote and (self.changes or self.built):
                 self._push()
@@ -1189,12 +1196,62 @@ class _ChatTurn:
                     self.gone = not self.home.write(self, {
                         **self._progress(), "state": self.end["state"], "error": self.end["error"],
                         "changes": self.changes, "changed": self.changed, "built": self.built,
-                        **opened, "ended_at": page_now()}, last=True)
+                        **({"files": self.files} if self.files else {}), **opened, "ended_at": page_now()},
+                        last=True)
         except Exception as e:  # noqa: BLE001 — the row stays open: the next start fails the message
             log.warning(f"[agents] chat turn {self.turn_id} of workspace {self.ws} left open; the next start "
                         f"fails it: {e}")
             return
         store.end_turn(self.turn_id, state=self.end["state"], error=(self.end["record"] or "")[-MAX_ERROR:])
+
+    def _checkpoint(self, link: dict | None) -> None:
+        """The copy of the work folder's text files the turn's changes are
+        journaled against (``file_changes.checkpoint``), taken before its
+        agent starts: a turn in a work folder of this server only. A copy
+        that fails journals nothing, and never fails the turn."""
+        from .. import file_changes, folder_links  # local: folder_links imports this package's modules
+
+        if link is None or self.home.remote or not folder_links.work_folder_link(link):
+            return
+        try:
+            self.copy = file_changes.checkpoint(self.ws, link, self.root, first=self.bucket)
+        except Exception as e:  # noqa: BLE001 — the turn runs; its changes are listed, not reviewed
+            log.warning(f"[agents] the copy of {link['id']}'s files for {self.turn_id}: {e}")
+
+    def _journal(self) -> None:
+        """The turn's changes to the files of its copy journaled, once,
+        however the turn ended (``file_changes.journal``): open rows when
+        the account it is for was Reviewing as it started, else kept; what
+        it wrote goes on the turn's card (``files``). Nothing for a vault
+        that is gone meanwhile. Never raises: the turn's end is written
+        after it, and its changes are then listed as before."""
+        from .. import file_changes, folder_links
+
+        copy, self.copy = self.copy, None
+        if copy is None:
+            return
+        try:
+            if folder_links.get_link(copy.link_id) is None:
+                return
+            stamp = agents.stamp(agents.here(self.agent, self.person), self.person_name)
+            turn = file_changes.Turn(account=self.person, agent=stamp, turn=self.turn_id,
+                                     conversation=self.conversation_id, reviewing=self.reviewing)
+            self.files = file_changes.journal(self.ws, copy, turn)
+        except Exception as e:  # noqa: BLE001 — the turn ends; its changes are listed, not reviewed
+            log.warning(f"[agents] journaling what {self.turn_id} changed: {e}")
+
+    def _review(self, link: dict | None, context: dict) -> dict | None:
+        """What the prompt says of the review of the turn's changes, in a
+        work folder of this server: whether its account was Reviewing as it
+        started, and where the conversation's changes were undone since its
+        last turn (``file_changes.undone_since``: places alone)."""
+        from .. import agent_changes, file_changes, folder_links
+
+        if link is None or self.home.remote or not folder_links.work_folder_link(link):
+            return None
+        self.reviewing = agent_changes.reviewing(self.person)
+        undone = file_changes.undone_since(self.ws, self.person, self.conversation_id, context.get("since") or "")
+        return {"reviewing": self.reviewing, "undone": undone}
 
     def _tools(self) -> None:
         """Gamma's tools for the turn, once. A turn of this server mints them
@@ -1462,6 +1519,7 @@ class _ChatTurn:
             self._fail(held)
         self.fresh = bool(earlier) and not session
         self._tools()   # the prompt says whether the turn has them
+        review = self._review(link, context)
         thread, images, pictures = None, [], None
         if context.get("thread_id"):
             # a thread's turn: the thread as it is now, its pictures where a vault's files hold them
@@ -1475,14 +1533,15 @@ class _ChatTurn:
             if thread is not None:   # the thread holds what was said before: no earlier messages
                 return prompt.build_thread(agent=self.agent, owner=owner, about=about, place=place,
                                            message=context["text"], thread=thread, root=pictures, ask=self.ask,
-                                           tools=self.gamma is not None)
+                                           tools=self.gamma is not None, review=review)
             return prompt.build_chat(agent=self.agent, owner=owner, about=about, place=place,
                                      message=context["text"], selections=selections,
                                      earlier=earlier if with_earlier else None, ask=self.ask,
-                                     tools=self.gamma is not None, skills=ran)
+                                     tools=self.gamma is not None, skills=ran, review=review)
 
-        # 4. the turn
+        # 4. the turn, its work folder's text files copied first
         before = _snapshot(self.root)
+        self._checkpoint(link)
         self._check_stop()
         chosen = {"ask": self.ask, "stream": True, "model": self.model, "effort": self.effort, "speed": self.speed,
                   "title": context.get("title") or "", "images": images}

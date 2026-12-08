@@ -245,6 +245,21 @@ this section describes.
   the sources (at most 200), `built` whether an output changed. The disk
   says what changed, not the events: Codex on Windows edits through shell
   commands and reports no patch.
+- **Its changes to the work folder's files, reviewed** (`gamma/file_changes.py`,
+  [ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
+  file"). A turn in a work folder of this server copies the folder's
+  tracked text files after its snapshot and before its agent starts
+  (`_checkpoint`: the page it is about first, then the newest, each at most
+  1 MiB, 64 MiB and 3 s in all, never a cloud placeholder, held in memory
+  under the vault's file lock, which a decision that writes a file takes
+  too), and at its end, however it ended (`go`'s `finally`, `_journal`),
+  compares each with the disk: each changed run of lines a row of the
+  journal, open when the account the turn is for was Reviewing as it
+  started (read once, `_review`), else kept. What it wrote is the message's
+  `files` (below), the turn's card's rows. A turn in an offered directory,
+  in one of its own, or for another server's page copies nothing.
+  `runner.shutdown` waits for the turns' ends (5 s at most, `wait_idle`), so
+  a turn Gamma's closing stopped journals what it changed.
 - **A stop** other than the person's fails the turn with what the vault is
   now, or as the stop said it (`stop_link`'s `why`: a vault being removed,
   one its other server detached): "Stopped: the agent was turned off on
@@ -284,7 +299,12 @@ rebuild with the project's own build (latexmk, make, a script), its
 commands running in a sandbox with no network, Claude Code that it cannot
 run commands and the owner's own build picks up its changes (with asking
 on, that each command is asked of the owner first); never edit anything
-under `.gamma/`; open a comment's `pictures` when it is about how
+under `.gamma/`; in a work folder of this server (`prompt._reviewed`), in
+Reviewing, that the owner accepts or rejects each of its changes to the
+files in Gamma and a rejected one is put back, and where the
+conversation's changes were put back since its last turn (the claim's
+`since`, `file_changes.undone_since`: `file:line` alone, never a line of a
+file); open a comment's `pictures` when it is about how
 something looks. A thread's entry (`prompt._item`) is `{thread_id, file,
 place, page, quote, note, was?, source: {file, line, end?, as: "current" |
 "commented"} | null, pictures: [".gamma/annotations/img/<key>.jpg"],
@@ -778,8 +798,9 @@ card to go beyond its confinement ("Asking in the chat"); else Codex keeps
 its sandbox and Claude Code its file tools. Its model, the reply as it is
 typed, a terminal, the passages' source lines and Background tasks are
 below ("Its model, its typing, a terminal, the sources, Background
-tasks"); there is no diff or Revert yet (docs/research/agent-collab.md "In
-steps").
+tasks"); a turn's changes to a work folder's files are reviewed as
+suggestions or kept changes ("The queue and the turn"), each file's on the
+turn's card ("The client").
 
 - **The conversation is not a chat.** Gamma AI's chats are the workspace's
   (every member and a share read them, they travel in backups and exports,
@@ -815,8 +836,8 @@ steps").
   starts). The agent's: `{id, role: "agent", agent, label, turn_id, state:
   queued | running | done | failed | stopped, text, steps: [{id, kind:
   read | edit | run | search | other, status, path? | program?}], asks,
-  changes, changed, built, error, fresh, model, effort, speed, threads?, steers?,
-  at, ended_at}`: `asks` what waits for the person ("Asking in the chat"),
+  changes, changed, built, files?, error, fresh, model, effort, speed, threads?,
+  steers?, at, ended_at}`: `asks` what waits for the person ("Asking in the chat"),
   `steers` the messages the person steered into the turn that its agent
   took in (`[{id, text, selections, at, place: {text, steps}}]`, at most
   20, `place` where the reply stood then: the length of its text and how
@@ -827,6 +848,11 @@ steps").
   `path` relative to the
   directory or `"outside"`, `program` a command's program alone (as `_said`),
   `changes` the changed files (at most 200; `changed` how many),
+  `files` those of them whose changes the turn journaled (a turn of a work
+  folder of this server: `[{path, page_id, ids, added, removed, hunks,
+  more}]`, `ids` the rows of their hunks in the file's order, `hunks` their
+  records' lines as the turn left them, at most 64 KB a message, `more` how
+  many it left out; `file_changes.journal`),
   `error` an English sentence (`_redact`ed), `fresh` true when a follow-up
   could not resume the agent's session. Every write takes the workspace's
   write lock and sets `version` above every version of the bucket's
@@ -2120,9 +2146,25 @@ nobody else learns it exists), 403 for a token or the guest
   directory" outside one): a row a file, its path in a synced folder a
   `PathLink` resolved from the work folder's top (the strip's `folder_id`,
   the transcript's `PathLinkContext` while such a conversation shows), and
-  outside one plain monospace text, since no page holds it; the first
-  three then "and N more" unfolding to the rest, and "The PDF was rebuilt"
-  last.
+  outside one plain monospace text, since no page holds it. A file whose
+  changes the turn journaled (`files`, `computerChat.turnChanges`'
+  `reviewed`) comes first, a row of its own (`chat/FileReview.jsx`): its
+  `+3 −1`, what was decided about its hunks wherever that was ("2
+  suggestions", "Kept", "1 kept · 1 undone", "Undone", by the journal's
+  states), Accept and Reject of its waiting hunks while it has some, else
+  Undo of its kept ones or Redo of its undone ones, newest first, the first
+  refusal stopping it and said under the row; and *Show the changes*, its
+  hunks as a small unified diff (`documents/fileHunks.js` `hunkRows`: the
+  context muted, what went, what came, the changed words marked), each
+  with its place, a press on an open one landing on it in the code view,
+  and its own decision. A hunk the journal no longer holds shows its lines
+  and no button. With several such files the card's head has Accept all
+  for their waiting hunks (`AgentChanges.jsx` `AcceptAll`). On a page the
+  account set to Reading the buttons are disabled and say why; for a
+  reader who decides nothing (a viewer, a share link: the transcript's
+  `changes.onReverted` null) there are none. Then the other files, the
+  first three then "and N more" unfolding to the rest, and "The PDF was
+  rebuilt" last.
 - **The composer** takes the message and the PDF passages selected (App's
   `pdfSelections`, Gamma AI's too, cleared once the server accepts the
   turn), each chip noting its source line; what only Gamma AI takes (the

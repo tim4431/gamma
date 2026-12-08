@@ -181,6 +181,31 @@ of them may accept or reject any suggestion. A viewer and a share link see
 none. Typing in Editing keeps your own suggestions and your AI's, since the
 words are yours; someone else's stays a suggestion.
 
+**An agent's changes to a synced folder's files.** The same switch decides
+what an agent on your computer (Codex, Claude Code) changes in a synced
+folder's text files: a `.tex` source, a `.bib`, a script, a data file. It
+writes the file at once, as it always does, and Gamma compares each file
+with the copy it took as the agent's turn began.
+
+- In **Reviewing** each changed run of lines is a suggestion, drawn in the
+  file's view as git draws a diff: the lines that went struck through on
+  red above the lines that came, on green, their changed words marked,
+  with ✓ Accept and ✗ Reject. The header's menu steps through them with
+  the page's other suggestions. Reject puts the old lines back in the file
+  on your disk, and only those lines.
+- In **Editing** the changes are kept and nothing is drawn. The turn's
+  card in the chat lists each file it changed with its diff, and Undo puts
+  a file's lines back.
+- A second turn that changes a suggestion again makes it one suggestion,
+  from the lines before the first to those after the second. If you edit
+  a suggested line in your own editor, it counts as accepted; if you put
+  the old line back yourself, as rejected.
+- Gamma never writes a file while an agent works in its folder, nor when
+  the lines changed there since: it says so and leaves the file as it is.
+- A change no turn of Gamma's made (your own editor, an agent you run in a
+  terminal) is not a suggestion, and a Markdown note, a picture or a PDF
+  build is not reviewed this way.
+
 Off still blocks a tool in either mode. A suggestion stays one after you
 switch back to Editing, until it is decided. The agent is told its edit is
 a suggestion, so it does not make it again, and that a page set to Reading

@@ -57,7 +57,9 @@ follows; the design below is written to these.
 2. **A work folder's files stay out of the library's lists**; they are
    found by their folder, by search and by quick open.
 3. **Files other than notes are read-only in Gamma** to begin with. The
-   disk and the agents write them.
+   disk and the agents write them. (Revised on 2026-12-06 for one case: a
+   Reject, Undo or Redo of an agent's change to a text file puts that
+   change's lines back on disk, [file-review.md](file-review.md).)
 4. **Gamma is a feedback window, not a copy of the repository.** Building
    figures, running simulations and compiling LaTeX happen in the local
    environment. Usually only part of a directory is tracked.

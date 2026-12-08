@@ -263,25 +263,27 @@ class LocalChatHome:
 
     def claim(self, turning) -> dict | None:
         """The turn's context, ``{user_id, owner, text, selections,
-        earlier, title, thread_id, skills}`` (the conversation's account, the
-        account whose agent it talks to, the person's message and its
-        selections, the conversation's last messages before it, its title,
-        the comment thread it answers, "" for a chat's, and the skills the
+        earlier, title, thread_id, skills, since}`` (the conversation's
+        account, the account whose agent it talks to, the person's message
+        and its selections, the conversation's last messages before it, its
+        title, the comment thread it answers, "" for a chat's, the skills the
         message ran, ``chats.skills_of``: their instructions from that
-        account's catalog now, None for one that is gone), while its message
-        reads queued; None when it is gone or ended meanwhile (a Stop while
-        it waited for a slot ended its message and its row)."""
+        account's catalog now, None for one that is gone, and when the
+        conversation's last turn before it ended, "" for none), while its
+        message reads queued; None when it is gone or ended meanwhile (a
+        Stop while it waited for a slot ended its message and its row)."""
         conversation, reply = chats.reply_of(self.ws, turning.conversation_id, turning.turn_id)
         if reply is None or reply.get("state") != "queued":
             return None
         messages = conversation["messages"]
         at = next(i for i, m in enumerate(messages) if m.get("turn_id") == turning.turn_id)
         person = next((m for m in reversed(messages[:at]) if m.get("role") == "user"), None) or {}
+        last = next((m for m in reversed(messages[:at]) if m.get("role") == "agent"), None) or {}
         return {"user_id": conversation["user_id"], "owner": conversation["owner"] or conversation["user_id"],
                 "text": person.get("text") or "",
                 "selections": person.get("selections") or [], "earlier": chats.earlier_of(messages, at, person),
                 "title": conversation["title"], "thread_id": conversation["thread_id"],
-                "skills": chats.skills_of(conversation["user_id"], person)}
+                "skills": chats.skills_of(conversation["user_id"], person), "since": last.get("ended_at") or ""}
 
     def place(self, turning, context: dict) -> dict:
         """Where the turn works (``chats.place_of`` for the conversation's
