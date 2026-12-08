@@ -20,6 +20,7 @@ export const TITLES = {
   "library-agent": { title: T("The library agent"), summary: T("Let the chat find, rename and file pages, asking before it changes anything.") },
   skills: { title: T("Skills"), summary: T("Saved instructions you run with /name in a message.") },
   "local-agents": { title: T("Agents on your computer"), summary: T("Let Codex or Claude Code on this computer work on your files from Gamma's chat.") },
+  "agent-steps": { title: T("What your agent did"), summary: T("Open a step of its turn: the command it ran and its output, or the lines it changed.") },
   "agent-comments": { title: T("Agents in comments"), summary: T("Ask an agent in a comment, and it answers in the thread.") },
   assistants: { title: T("Assistants"), summary: T("Connect Claude Code, Codex or another assistant to your library.") },
   "ai-services": { title: T("AI services"), summary: T("Connect a service with your sign-in or key, and choose a model for each task.") },

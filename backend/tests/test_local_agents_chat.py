@@ -47,9 +47,9 @@ import pytest
 
 from conftest import account_of, fresh_client, login, make_folder, make_page, make_user, token_for
 from fake_agents import read_log, requests_in, script_agent, serve_mcp, turns_in
-from gamma import agents, folder_links, integrations, ops, workspaces
+from gamma import agents, chat_export, folder_links, integrations, ops, workspaces
 from gamma.db import connect_pages_db, connect_users_db
-from gamma.local_agents import catalog, chats, runner, store, tools
+from gamma.local_agents import catalog, chats, events, runner, store, tools
 from gamma.vault import store as vault_store
 from test_local_agents_runner import TITLE, _folder, _until, disk  # noqa: F401: the disk fixture
 
@@ -195,11 +195,16 @@ def test_a_turn_runs_and_its_reply_is_kept(lab, disk, monkeypatch):
     reply = read["conversation"]["messages"][1]
     assert (reply["state"], reply["error"], reply["fresh"]) == ("done", "", False)
     assert reply["text"] == "Shortened the title in main.tex."  # once, and no path of this computer's
-    assert reply["steps"] == [
-        {"id": "fc0:0", "kind": "edit", "status": "completed", "path": "main.tex"},
-        {"id": "fc1:0", "kind": "edit", "status": "completed", "path": "outside"},
-        {"id": "fc2:0", "kind": "edit", "status": "completed", "path": "main.aux"},
-        {"id": "ce0", "kind": "run", "status": "completed", "program": "latexmk"}]
+    steps = reply["steps"]
+    assert [(s["id"], s["kind"], s["status"], s.get("path") or s.get("program")) for s in steps] == [
+        ("fc0:0", "edit", "completed", "main.tex"), ("fc1:0", "edit", "completed", "outside"),
+        ("fc2:0", "edit", "completed", "main.aux"), ("ce0", "run", "completed", "latexmk")]
+    # what each did: an edit's hunk, counted; the command as it ran, its program's path by its last part,
+    # its exit code and output
+    assert "\n+  {\\large\\bfseries Weight Decay on Small Data}\\\\[1ex]\n" in steps[0]["diff"]
+    assert (steps[0]["added"], steps[0]["removed"]) == (1, 1)
+    assert {k: steps[3][k] for k in ("command", "exit", "output")} == {
+        "command": '"…\\latexmk.exe" -pdf main.tex', "exit": 0, "output": "ok\n"}
     assert (reply["changes"], reply["changed"], reply["built"]) == (["main.tex"], 1, True)
     assert reply["ended_at"] and "Weight Decay on Small Data" in (f.root / "main.tex").read_text(encoding="utf-8")
     raw = json.dumps(read["conversation"])  # the strip names the vault's directory to its maker alone (``dir``)
@@ -240,8 +245,33 @@ def test_a_turn_runs_and_its_reply_is_kept(lab, disk, monkeypatch):
     assert md.startswith("# Shorten the title.\n") and "Chat with Codex of “" in md and "· 2 messages ·" in md
     assert f"## You\n\n> {' '.join(passage['quote'].split())} *(p. 1)*\n\nShorten the title.\nKeep it" in md
     assert "## Codex\n\n**Steps**\n\n- Edited main.tex\n- Edited a file outside the folder\n" in md
-    assert "- Ran latexmk\n\nShortened the title in main.tex.\n\n**Changed · 1**\n\n- main.tex\n- The PDF was rebuilt" in md
+    # a command's line in code after its words
+    assert ('- Ran latexmk: `"…\\latexmk.exe" -pdf main.tex`\n\nShortened the title in main.tex.\n\n**Changed · 1**'
+            '\n\n- main.tex\n- The PDF was rebuilt') in md
     assert lab.editor.get(f"/api/local-agents/chat/history/{conversation['id']}/export").status_code == 404
+
+
+def test_a_turns_plan_is_kept_on_its_reply_as_its_steps_are(lab, disk, monkeypatch):
+    """The agent's plan (Codex's update_plan here) on its reply: the newest
+    list, an empty one keeping the one before, each step's words its first
+    line with this computer's paths and the agent's secrets out, as a
+    step's are; exported as a task list."""
+    f = _folder(lab, disk)
+    monkeypatch.setenv("FAKE_SERVICE_TOKEN", "tok-1234567")
+    script_agent(monkeypatch, disk.log, edits=[{"path": "main.tex", "old": TITLE, "new": "Weight Decay"}], plans=[
+        [{"step": f"Shorten the title in {f.root / 'main.tex'}", "status": "inProgress"},
+         {"step": "Build it", "status": "pending"}],
+        [{"step": f"Shorten the title in {f.root / 'main.tex'}", "status": "completed"},
+         {"step": "\n  Build it with tok-1234567\nthen check", "status": "inProgress"}],
+        []])
+    made = _say(lab.owner, f.page, "Shorten the title.")
+    assert runner.wait_idle(60)
+    reply = _chat(lab.owner, f.page)["conversation"]["messages"][1]
+    assert reply["state"] == "done" and [s["kind"] for s in reply["steps"]] == ["edit"]
+    assert reply["plan"] == [{"text": "Shorten the title in main.tex", "status": "completed"},
+                             {"text": "Build it with ••••", "status": "in_progress"}]
+    md = lab.owner.get(f"/api/local-agents/chat/history/{made['conversation']['id']}/export").text
+    assert "**Plan**\n\n- [x] Shorten the title in main.tex\n- [ ] Build it with ••••\n" in md
 
 
 def test_a_reply_loads_nothing_by_itself(lab, disk, monkeypatch):
@@ -965,6 +995,41 @@ def test_what_a_message_keeps():
     assert runner.step_of({"id": "x", "kind": "edit", "path": "/etc/passwd", "status": "started"}) == {
         "id": "x", "kind": "edit", "status": "started", "path": "outside"}
     assert runner.step_of({"id": "y", "kind": "run", "command": "bash -lc 'make all'", "status": "failed"}) == {
-        "id": "y", "kind": "run", "status": "failed", "program": "make"}
+        "id": "y", "kind": "run", "status": "failed", "program": "make", "shell": "bash", "command": "make all"}
     assert runner.step_of({"id": "z", "kind": "fly", "status": "completed"}) == {
         "id": "z", "kind": "other", "status": "completed"}
+    # what a step keeps of what it did: no directory of this computer's but the folder's and the home's, no
+    # secret of the agent's environment nor a credential of a shape of its own, nothing that would not show
+    root = Path.home() / "papers" / "p"
+    secrets = events.secrets_of({"OPENAI_API_KEY": "sk-live-1234567890", events.TOKEN_ENV: "gamma_tok123456"})
+    ran = runner.step_of({
+        "id": "r", "kind": "run", "status": "completed", "cwd": "sections", "exit": 1, "ms": 2300,
+        "command": f'"C:\\Program Files\\TeX\\latexmk.exe" -outdir={root / "build"} main.tex',
+        "output": f"read {root / 'main.tex'}, {Path.home() / 'x.bib'} and /etc/hosts\n"
+                  "key sk-live-1234567890 token gamma_tok123456 Bearer abcdefghijk\u202e\n"}, root, secrets)
+    assert ran == {"id": "r", "kind": "run", "status": "completed", "program": "latexmk",
+                   "command": '"…\\latexmk.exe" -outdir=build main.tex', "cwd": "sections", "exit": 1, "ms": 2300,
+                   "output": "read main.tex, ~/x.bib and …/hosts\nkey •••• token •••• Bearer ***⟨U+202E⟩\n"}
+    # its texts cut once masked: a command's start, an output's end at a line
+    long = runner.step_of({"id": "l", "kind": "run", "status": "completed", "command": "x" * 3000,
+                           "output": "line\n" * 2000})
+    assert len(long["command"]) == runner.MAX_COMMAND and long["command"].endswith("…")
+    assert long["cut"] and long["output"].startswith("line\n") and len(long["output"]) <= events.MAX_OUTPUT
+    wrote = runner.step_of({"id": "w", "kind": "edit", "path": "a.tex", "status": "completed", "diff": "+a\n",
+                            "whole": True})
+    assert wrote == {"id": "w", "kind": "edit", "status": "completed", "path": "a.tex", "diff": "+a\n", "whole": True}
+    # a session read from a CLI's store keeps the words alone
+    assert runner.step_of({"id": "s", "kind": "search", "query": "TODO", "status": "completed"}, details=False) == {
+        "id": "s", "kind": "search", "status": "completed"}
+    # a long turn's message keeps the details of its newest steps, as many as MAX_DETAILS holds
+    many = [{"id": str(i), "kind": "run", "status": "completed", "program": "rg", "command": "rg x",
+             "output": "o" * 3000, "ms": 5} for i in range(30)]
+    kept = runner.kept(many)
+    detailed = [s for s in kept if "output" in s]
+    assert detailed == many[-len(detailed):] and len(detailed) == runner.MAX_DETAILS // 3004
+    assert kept[0] == {"id": "0", "kind": "run", "status": "completed", "program": "rg", "ms": 5}
+    # the export's line of a step: a command's first line and a search's pattern as code, nothing of them Markdown
+    assert chat_export.step_line({"kind": "run", "program": "make", "status": "failed", "exit": 2,
+                                  "command": "make `x`\nmore"}) == "- Ran make: `` make `x` `` *(failed, exit 2)*"
+    assert chat_export.step_line({"kind": "search", "query": "![x](https://e.test/p)", "status": "completed"}) == (
+        "- Searched for `![x](https://e.test/p)`")

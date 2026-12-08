@@ -705,8 +705,12 @@ def test_the_makers_message_there_runs_here_and_its_reply_is_written_there(lab, 
     reply = _reply(lab, f.page)
     assert (reply["state"], reply["error"], reply["fresh"]) == ("done", "", False), reply
     assert reply["text"] == "Lowered the title's case in main.tex."
-    assert reply["steps"] == [{"id": "fc0:0", "kind": "edit", "status": "completed", "path": "main.tex"},
-                              {"id": "ce0", "kind": "run", "status": "completed", "program": "latexmk"}]
+    edit, ran = reply["steps"]
+    assert {k: edit[k] for k in ("id", "kind", "status", "path", "added", "removed")} == {
+        "id": "fc0:0", "kind": "edit", "status": "completed", "path": "main.tex", "added": 1, "removed": 1}
+    assert "+  {\\large\\bfseries Weight decay on a Small Data Set}" in edit["diff"]   # what it did, written there too
+    assert ran == {"id": "ce0", "kind": "run", "status": "completed", "program": "latexmk",
+                   "command": "latexmk -pdf main.tex", "exit": 0, "output": "ok\n"}
     assert (reply["changes"], reply["changed"], reply["built"], reply["ended_at"] is not None) == (
         ["main.tex"], 1, False, True)
     assert "Weight decay" in (f.root / "main.tex").read_text(encoding="utf-8")

@@ -186,6 +186,7 @@ def test_a_turn_there_asks_and_only_this_computer_sees_and_answers_it(lab, nas, 
     reply = _reply(lab, f.page)
     assert (reply["state"], reply["text"], reply["waiting"]) == ("done", "Ran it.", False)
     assert [s["status"] for s in reply["steps"] if s["id"] == step["id"]] == ["completed"]
+    assert "example.org" not in json.dumps(reply)   # the step an ask held keeps its words alone there, run or not
     assert [a["result"] for a in _answers(nas.log)] == [{"decision": "accept"}]
     assert _sent(nas.log, "thread/start")[-1]["approvalPolicy"] == "on-request"
     assert _post(shell.client, card["id"], "once", 404)["detail"] == "No question on this computer has that id."

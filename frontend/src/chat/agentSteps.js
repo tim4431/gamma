@@ -71,7 +71,8 @@ export function stepsSummary(actions = []) {
 // cache read very differently, and the version says which copy was read.
 // A helper's chip counts the calls it made, and a fetch names the PDF pages
 // its window read — all that tells two reads of one document apart, so it
-// stands here, where a narrow chat never cuts it off.
+// stands here, where a narrow chat never cuts it off. A computer agent's
+// edit counts the lines it put in and took out ("+3 −1", as git does).
 const VERSIONS = {
   publisher: t("publisher PDF"),
   preprint: t("arXiv preprint"),
@@ -90,6 +91,7 @@ export function chipNote(a) {
   }
   if (a?.probe) parts.push(t("front matter only"));
   if (a?.delivered) parts.push(t("from your browser"));
+  if (a?.added || a?.removed) parts.push(`+${a.added || 0} −${a.removed || 0}`);
   if (a?.ms >= 1000) parts.push(t("{n}s", { n: (a.ms / 1000).toFixed(1) }));
   return parts.join(" · ");
 }

@@ -818,6 +818,79 @@ def test_a_steps_label_counts_a_batch_and_names_a_lone_page():
     assert event == {"id": "c6", "tool": "label_page", "args": {"page_id": "p1"}}
 
 
+def test_a_reply_keeps_its_plan_which_no_step_chip_or_round_counts(org, monkeypatch):
+    """update_plan, the chat's own tool (docs/dev/ai.md "The plan"): offered to a
+    streamed reply whose app draws plans alone, named among its available tools;
+    the loop answers it itself with no step and no chip, its plan a {"plan"}
+    line, a malformed call answered with why; it runs on its own, never in a
+    batch of reads; a round that only kept the plan is no round of the budget."""
+    c, ids = org
+    import gamma.routers.ai as ai_mod
+    from gamma import ai_plan
+
+    opened, systems, tools = [], [], []
+
+    def fake_open(messages, system, entry, rt, pdf_b64s=None, **kw):
+        opened.append([dict(m) for m in messages])
+        systems.append(system)
+        tools.append([t["name"] for t in kw.get("tools") or []])
+        if len(opened) == 1:   # the plan alone
+            return FakeResp(_calls(("p1", "update_plan", {"plan": [
+                {"step": "Read the paper", "status": "in_progress"}, {"step": "Answer\nit", "status": "pending"},
+                {"step": "", "status": "pending"}, {"step": "Check it", "status": ["odd"]}]})))
+        if len(opened) == 2:   # the work, the plan beside it, a malformed one after
+            return FakeResp(_calls(("r1", "read_page", {"page_id": ids["a"]}),
+                                   ("p2", "update_plan", {"plan": [{"step": "Read the paper", "status": "completed"},
+                                                                    {"step": "Answer it", "status": "in_progress"}]}),
+                                   ("p3", "update_plan", {"plan": "all of it"})))
+        return FakeResp([{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Answered."}}])
+
+    monkeypatch.setattr(ai_mod, "_open_ai", fake_open)
+    body = {"prompt": "read it and answer", "agent_scope": "folder", "folder": "", "stream": True,
+            "permissions": ALLOW_ALL, "shows_pages": True, "shows_plan": True, "tool_rounds": 2}
+    r = c.post("/api/ai/chat", json=body)
+    assert r.status_code == 200, r.text
+    lines = [json.loads(line) for line in r.text.splitlines() if line.strip()]
+    # two rounds of the budget, and the round that only kept the plan on top of them
+    assert len(opened) == 3 and not [line for line in lines if "limit" in line]
+    assert "update_plan" in tools[0] and "update_plan" in systems[0].split("Available tools: ", 1)[1].split(".")[0]
+    assert "set them out with update_plan" in systems[0]
+    # the plan whole each time, bounded and read as the chat keeps it; no step or chip of it
+    assert [line["plan"] for line in lines if "plan" in line] == [
+        [{"text": "Read the paper", "status": "in_progress"}, {"text": "Answer", "status": "pending"},
+         {"text": "Check it", "status": "pending"}],
+        [{"text": "Read the paper", "status": "completed"}, {"text": "Answer it", "status": "in_progress"}]]
+    assert [line["step"]["tool"] for line in lines if "step" in line] == ["read_page"]   # on its own, never a batch
+    assert [line["action"]["tool"] for line in lines if "action" in line] == ["read_page"]
+    answers = {m["call_id"]: m["content"] for m in opened[2] if m["role"] == "tool"}
+    assert (answers["p1"], answers["p2"], answers["p3"]) == (ai_plan.ANSWER, ai_plan.ANSWER, ai_plan.NO_PLAN)
+
+    # an app that draws no plan (a tab from before plans) is given none, nor told of one
+    opened.clear(), systems.clear(), tools.clear()
+    r = c.post("/api/ai/chat", json={**body, "shows_plan": False})
+    assert r.status_code == 200, r.text
+    assert "update_plan" not in tools[0] and "update_plan" not in systems[0]
+
+
+def test_a_plan_is_kept_bounded_whatever_it_was_given():
+    from gamma import ai_plan
+
+    assert ai_plan.plan_of("all") is None and ai_plan.plan_of([]) is None and ai_plan.plan_of([{"text": " "}]) is None
+    odd = [None, 3, {"text": ["x"]}, {"text": "a", "status": {"x": 1}}, {"text": "b", "status": "inProgress"},
+           {"text": "c", "status": "done"}, {"text": "d" * 300, "status": "completed"}]
+    plan = ai_plan.plan_of(odd)
+    assert plan[:3] == [{"text": "a", "status": "pending"}, {"text": "b", "status": "in_progress"},
+                        {"text": "c", "status": "pending"}]
+    assert len(plan[3]["text"]) == ai_plan.MAX_TEXT and plan[3]["text"].endswith("…")
+    assert len(ai_plan.plan_of([{"step": f"s{i}", "status": "pending"} for i in range(50)], key="step")) == \
+        ai_plan.MAX_STEPS
+    # offered only where it has tools, streams to the person's app and that app draws plans
+    assert ai_plan.armed({"app": True, "plan": True}, ["read_page"])
+    assert not ai_plan.armed({"app": True, "plan": True}, [])
+    assert not ai_plan.armed({"app": False, "plan": True}, ["read_page"])
+    assert not ai_plan.armed({"app": True}, ["read_page"])
+
+
 def test_a_round_of_reads_runs_as_one_batch(org, monkeypatch):
     """Reads of one round go together and are announced as one step; their
     results still reach the model in the order the model asked."""

@@ -16,8 +16,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer, ai_usage,
-                chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
+from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_plan, ai_protocols, ai_steer,
+                ai_usage, chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
 from ..ai_client import (
     Alarm,
     CallRefused,
@@ -234,6 +234,8 @@ class AIChatRequest(BaseModel):
     # page show_page names and downloads a file export starts (App.jsx
     # handleAgentEvent). An older client, a script or a token sends none.
     shows_pages: bool = False
+    # The client draws a reply's plan (ai_plan.armed): an app from before plans sends none.
+    shows_plan: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
     # the same connection, and the chat carries its answer instead of the
     # document (Settings → AI → Tools & permissions → "Read long papers with a helper").
@@ -1796,6 +1798,8 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # ``needs: "app"``): a live reply to the person's own app, which
             # acts on them while it streams.
             "app": bool(payload.shows_pages and can_ask and user_id and not is_token(request)),
+            # Whether that app draws the reply's plan, so update_plan is offered (ai_plan.armed).
+            "plan": payload.shows_plan,
             "paper_save": {key: payload.paper_save.get(key, True) is not False
                            for key in ("allow_oa", "save_copy", "fetch_metadata")},
             # This turn's reads, {block_id: full text}: what an edit_block
@@ -1808,7 +1812,9 @@ def _chat_tools(payload, scope: dict) -> list | None:
     permission toggles pick the subset — None (or no scope) is a plain chat.
     Where the scope cannot write (a viewer, a read-scope token) no mutating
     tool is armed, and no writing tool where it cannot comment (a read-scope
-    token); search_web only with a web engine."""
+    token); search_web only with a web engine. A reply streaming to the
+    person's app also gets the chat's own update_plan (``ai_plan.armed``),
+    which no permission arms: it changes nothing, and the loop answers it."""
     valid_scope = payload.agent_scope in ("folder", "page") and (
         payload.agent_scope != "page" or payload.page_id)
     if not valid_scope:
@@ -1818,6 +1824,8 @@ def _chat_tools(payload, scope: dict) -> list | None:
     if scope.get("pictures") is False:
         # A model that reads text only can't look at what these answer with.
         specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
+    if ai_plan.armed(scope, specs):
+        specs = [*specs, ai_plan.SPEC]
     return specs or None
 
 

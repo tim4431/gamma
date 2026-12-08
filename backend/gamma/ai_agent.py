@@ -11,6 +11,7 @@ show or save::
     ("approval", dict)    a card asking the user to allow a call
     ("handoff", dict)     a card asking the user's browser for a blocked PDF
     ("action", dict)      a call that ran (reads and failures included)
+    ("plan", list)        the reply's plan, whole, as update_plan gave it (``ai_plan``)
     ("progress", dict)    a note edit the model is still writing
     ("reasoning", dict)   one provider turn's thinking, as text ({wire field: text})
     ("usage", dict)       one provider turn's token counts
@@ -52,6 +53,10 @@ Reads of one round run at the same time (:data:`MAX_PARALLEL_CALLS`), since
 four papers fetched one after another cost four round trips of waiting.
 Anything that changes the library, and anything that may stop on a card,
 runs on its own in call order.
+
+A call of ``update_plan`` (``ai_plan``: the chat's own tool, armed for a
+reply streaming to the person's app) is answered here, on its own in call
+order: no step, no chip, its plan yielded whole for the chat to draw.
 """
 
 import itertools
@@ -59,7 +64,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import ai_permissions, ai_steer
+from . import ai_permissions, ai_plan, ai_steer
 from .ai_client import UpstreamError, failure_kind, meter_usage, partial_json_object
 from .ai_context import canonical_tool, elide_live_results
 from .ai_protocols.base import reasoning_text, truncated_stop
@@ -228,6 +233,7 @@ class AgentLoop:
         self.pictures = pictures
         self.armed = {t["name"] for t in tools}
         self.mutations = 0
+        self.plan_rounds = 0         # rounds that only kept the plan (``_kept_plan``)
         self.change_limited = False  # a change was refused at the change limit
         # Made before anything can run in parallel, so a batch never races
         # to create the message's counters.
@@ -245,13 +251,18 @@ class AgentLoop:
         text saying so. A message the user steered in (``steering``) is the
         next turn's, after the round it cut short or after the answer, which
         then does not end the reply. The last round a limit allows is never
-        cut: a message steered into it waits for the next message."""
-        resp = first_resp
-        for rounds in itertools.count(1):
+        cut: a message steered into it waits for the next message. A round
+        that only kept the plan counts for no round (``_kept_plan``)."""
+        resp, rounds = first_resp, 0
+        while True:
+            rounds += 1
             out_of_rounds = self.max_rounds is not None and rounds >= self.max_rounds
             calls = yield from self._round(resp, can_cut=not out_of_rounds)
             if calls is None:
                 return                                  # truncated, or the client left
+            if self._kept_plan(calls):
+                rounds -= 1
+                out_of_rounds = False
             if not calls:
                 steered = None if out_of_rounds or self._left() else self._steered()
                 if not steered:
@@ -287,6 +298,19 @@ class AgentLoop:
                 return
             if resp is None:
                 return                                  # the client left before the retry
+
+    def _kept_plan(self, calls: list) -> bool:
+        """Whether a round's calls only kept the reply's plan (an armed
+        update_plan, ``ai_plan``), which the round budget does not count, at
+        most ``ai_plan.FREE_ROUNDS`` such rounds a reply: a budget of one
+        round still does the work after the plan is set out, and a model that
+        keeps rewriting its plan still meets the limit."""
+        if not calls or ai_plan.TOOL not in self.armed or self.plan_rounds >= ai_plan.FREE_ROUNDS:
+            return False
+        if any(canonical_tool(call["name"]) != ai_plan.TOOL for call in calls):
+            return False
+        self.plan_rounds += 1
+        return True
 
     def _left(self) -> bool:
         """Whether the client is gone (Stop, a dropped connection)."""
@@ -419,13 +443,13 @@ class AgentLoop:
         groups, batch = [], []
         for call in calls:
             item = ToolCall(canonical_tool(call["name"]), call)
-            if self._concurrent(item.name) and len(batch) < MAX_PARALLEL_CALLS:
+            if self._concurrent(item.name) and item.name != ai_plan.TOOL and len(batch) < MAX_PARALLEL_CALLS:
                 batch.append(item)
                 continue
             if batch:
                 groups.append(batch)
                 batch = []
-            if self._concurrent(item.name):
+            if self._concurrent(item.name) and item.name != ai_plan.TOOL:
                 batch = [item]
             else:
                 groups.append([item])
@@ -444,7 +468,11 @@ class AgentLoop:
     def _run_group(self, group: list):
         """Run one batch and hand its results to ``settle``, then stream the
         actions and append the tool results in call order. Returns None once
-        the client is gone: nothing more may run for this reply."""
+        the client is gone: nothing more may run for this reply. The
+        reply's plan (an armed update_plan, a group of its own) is no step:
+        ``_plan``."""
+        if group[0].name == ai_plan.TOOL and ai_plan.TOOL in self.armed:
+            return (yield from self._plan(group[0]))
         if len(group) == 1:
             yield ("step", step_event(group[0].name, group[0].call))
             if (yield from self._run_one(group[0])) is None:
@@ -475,6 +503,17 @@ class AgentLoop:
                 {"role": "tool", "call_id": item.id, "content": item.result,
                  **({"images": images} if images else {})})
         return group
+
+    def _plan(self, item: ToolCall):
+        """The reply's plan as the model gave it (``ai_plan.plan_of``), yielded
+        whole for the chat to draw in place of the one before, and the
+        model told it was kept, or why not; no step line, no chip."""
+        plan = ai_plan.plan_of(item.args.get("plan"), key="step")
+        if plan is not None:
+            yield ("plan", plan)
+        self.conversation.messages.append(
+            {"role": "tool", "call_id": item.id, "content": ai_plan.ANSWER if plan is not None else ai_plan.NO_PLAN})
+        return [item]
 
     def _run_one(self, item: ToolCall):
         """One call on its own: the change budget, then the gate (which may

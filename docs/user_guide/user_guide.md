@@ -295,6 +295,10 @@ Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its o
 - Select part of a note and ask for a change: the assistant rewrites only that selection.
 - **Select text in the chat itself** to talk about it: the bar under the selection has a button for each action, and a right-click on the selection offers the same as a menu. **Ask about this** quotes it into your next message, ahead of your question; **Copy** copies it as Markdown, formulas included; **Create note** (the menu's **As it is**) puts the passage at the end of the open page's notes (in a folder's or the library's chat it becomes a page of its own), and **Structured note** (the menu's **Structured by AI**) has the chat's model rewrite it into headings and bullet points first, adding nothing, without a turn in the conversation.
 - **While a reply runs**, Enter (or the send button) steers: your message goes into the reply at once, which takes it in at its next step. **Ctrl+Enter** (⌘↩ on a Mac) queues it instead: it waits above the box and goes when the reply ends, and its **Steer** hands it to the reply later. Settings → AI → Chat → **Follow-up while a reply runs** swaps them: on **Queue**, Enter queues and Ctrl+Enter steers.
+
+<img alt="The chat lists its plan under its steps and ticks each step off as it works" src="clips/chat-plan.svg" width="640">
+
+- **Its plan.** For a request of several steps the chat sets out its plan under the reply's steps and ticks each step off as it is done; the one under way spins. When the reply ends the plan folds to one row, *Plan · 4 of 4 done*, that opens it again. A quick question gets no plan. It is the chat's own bookkeeping, so it needs no permission and changes nothing; it shows in the app's chat, which the chat's tools are on for.
 - **Type / to run a skill**: a set of instructions you keep for one kind of request, such as summarizing a paper ([Skills](#skills)).
 - Each paper and folder keeps its own conversation. **New chat** starts over and keeps the old one in History; Alt+click it to throw the old one away.
 
@@ -428,6 +432,20 @@ In the desktop app, Codex or Claude Code installed and signed in on this compute
 - **More on the agent's side**: the reply appears as it is written; a passage you select shows the source line it maps to (`sections/method.tex:3`) before you send; while a turn runs it is also in **Background tasks**, where Stop ends it and a click opens its conversation in the chat (a comment's turn its thread's); and the strip's **⋯** has **Continue in a terminal**, which opens the same conversation in a terminal on this computer, with your own Codex or Claude Code settings, and on a file of a synced folder **Show in Explorer** (**Show in Finder** on a Mac).
 - **A session you started in a terminal**: a conversation you began with Codex or Claude Code in a terminal or in your editor, in a synced folder's directory or one this computer offers its agent, can go on in Gamma. With that agent picked, the chat's **Chat history** lists them under *Codex sessions in paper* (the agent and its directory), below the chat's own conversations: each with its title, when it was last used and where it was started (*Terminal*, *VS Code*, *Script*), and *Continued here* for one a Gamma chat continues already. Click one and it becomes the chat's conversation: what you asked and what the agent answered, with its steps (its thinking is left out); your next message continues the same session, which keeps its own history, so it remembers what you said there. One that is still open in a terminal or an editor is greyed out and says why under its title: *Codex has this session open in another window: close it there first.* Close it there, then press the refresh button beside the caption to read the sessions again. The same works from another device: with Codex on TIM-PC picked in a chat on your NAS, History lists TIM-PC's sessions of that synced folder or offered directory (*Codex sessions in paper on TIM-PC*), asked of TIM-PC while you open History, and your next message continues the session there. If TIM-PC is offline, its Gamma is older, or it has not answered yet, the list says so; open History again, or press the refresh button, once it can answer. The other way round, a Gamma chat with Codex is listed by its title when you run `codex resume` in that directory, and `claude --resume` there lists Claude Code's (or use **Continue in a terminal**).
 
+### What it did
+
+<img alt="A turn's steps open to the command Codex ran, its exit code and its output" src="clips/agent-steps.svg" width="640">
+
+Every reply of your agent starts with its steps pill: while the turn runs it says what the agent is at (*Codex is working: Running latexmk*), and once it ends it sums the steps up (*4 steps · read 2 files, edited 1 file, ran latexmk*). Press it to list every step, then open one:
+
+- **A command** (*Ran latexmk*, how long it ran beside it) opens to the command line as it ran, in a code block with **Copy**, and under it the folder it ran in when that is not the agent's directory, the shell it went through (*Through PowerShell*: Codex runs every command through one on Windows), its exit code (Codex says it; a command of Claude Code's that failed is red), then its output as a terminal leaves it, scrolled to its end. A long output keeps its last 4,000 characters, and says so.
+- **An edit** (*Edited main.tex*, *+3 −1* beside it) opens to the lines it took out and the lines it put in. A file Claude Code writes whole shows the text it wrote, since what it replaced is not known; Codex on Windows edits through its commands, so there the command shows the change.
+- **A search** names its pattern: *Searched for “\cite{”*.
+- **Its plan**: Codex's plan and Claude Code's to-do list show under the steps as a checklist that ticks off while the turn runs, as the chat's own plan does ([AI chat](#ai-chat)), and fold to *Plan · 3 of 3 done* once it ends.
+- **What it keeps.** A step names no folder of this computer beyond the agent's directory and your home: a program run by its path reads *…\latexmk.exe*. A secret of the agent's environment never shows: an API key, a token or a password it inherits, a proxy's sign-in and the turn's own Gamma token read `••••`. A long turn keeps what its newest steps did (some 48,000 characters in all), and older steps their words alone, as does a conversation from before, or one you opened from a terminal session.
+- What it changed in a synced folder's files is also on the turn's card, to accept, reject or undo ([Editing, Reviewing and Reading](#editing-reviewing-and-reading)), and **Export** writes each command's line beside its step.
+- From another device the steps open the same way, but for a command the agent asked to run on a computer whose answers stay on that computer: its step keeps its words alone there.
+
 ### When it asks
 
 <img alt="An agent asks on a card to run a command; Allow lights once the whole command is read" src="clips/agent-ask.svg" width="640">
@@ -447,6 +465,25 @@ Once the agent is on, any comment you write, on any page, can go to it. Under th
 Once this computer answers your server (a synced folder of it, or **Add a server…** below), a comment or a chat you write on that server from any device, a tablet or a browser elsewhere, can go to *Codex on TIM-PC*: the server keeps it and wakes the computer, Codex works there, and its answer comes back. While the computer is off the comment is not sent; send it again once the computer is online. The server sees your directories' names, never their paths. How it works on your NAS is under [Synced folders and files](#synced-folders-and-files).
 
 **Other servers using these agents**: in the desktop app, Local agents also lists the other servers whose chats use this computer's agents, such as your NAS: each with its address and workspace, the account you use there and whether it is **Connected** (or *Not reachable since 2:02 PM*). **Add a server…** asks which of the servers in the launcher, with the account the window is signed in as there (signed out, it offers to open that server so you sign in first) and, if you have several workspaces there, which one; no synced folder is needed. That server then sees this computer, whether it is online, the agents you turned on and the names of the directories you offer them, for your account alone, and its chats can send work to those agents. **Reconnect…** gives a server that refused this computer a new key; the trash button stops answering it and revokes the key there. Under each server, **May answer what the agents ask** is off to begin with: what an agent here asks to run is then answered on this computer only. Turning it on asks you first, since whoever can sign in there as you could then allow a command that runs here; once it is on, the question also shows in the NAS's chat, on any device, with its command, the paths it names (outside the folder too) and its changes (see *Ask on this computer*). A person you let use the agent can allow what their own turn asks, once.
+
+### If it does not start
+
+When a turn cannot run, its reply says why in place of an answer, with **Retry**; the strip under the chat's header says it too while the agent cannot run at all. What each means:
+
+| It says | What to do |
+|---|---|
+| *Codex is not on this computer.* | Install Codex or Claude Code, then open **Settings → AI → Local agents** again. On macOS and Linux an app opened from the Dock does not see your shell's PATH: an agent installed elsewhere than the usual places (an nvm folder) is found through the `GAMMA_AGENT_CODEX` or `GAMMA_AGENT_CLAUDE` variable, its path. |
+| *Codex is not signed in on this computer: run `codex login` in a terminal.* | Run it and sign in; for Claude Code, run `claude` and sign in. Then **Retry**. |
+| *Codex's Windows sandbox is not set up on this computer* | Open Codex once in a terminal and finish its setup. |
+| *Codex is installed through npm in a way Gamma cannot start* | Install the standalone Codex. |
+| *Codex has this session open in another window: close it there first.* | Close the terminal or the editor that has the conversation's session open, then **Retry**. |
+| *The synced folder is paused on this computer* | Resume the folder in the sync panel; the message runs once it syncs. |
+| *TIM-PC is offline* | Start Gamma on that computer: a message goes once it connects. |
+| *Codex took longer than 30 minutes and was stopped.* | Ask for less in one message, and go on in the next: the conversation keeps its session. |
+| *Stopped: …* | Something on this computer ended the turn (the agent turned off, the folder paused or removed, Gamma closing): send it again once that is settled. |
+| Claude Code edits but never builds | Claude Code runs no commands unless it may ask (**Ask first** under its switch in Local agents); otherwise your own build picks up its changes. |
+| A step is red | Open it ([What it did](#what-it-did)): a command's output usually says what went wrong. |
+| The reply is not what you asked | **Continue in a terminal**, in the strip's **⋯**, opens the same session with your own settings, to look closer. |
 
 ## Library
 

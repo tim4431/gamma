@@ -35,6 +35,7 @@ export const CLIP_SHOWS = {
   highlighters: { anchors: ["viewer.highlighter", "pdf.viewer"], events: ["highlighter.armed", "highlight.created"] },
   "notes-markdown": { anchors: ["dock.notes", "notes.editor"], events: [] },
   "agent-chat": { anchors: ["chat.agent", "chat.strip", "chat.composer"], events: ["chat.sent"] },
+  "agent-steps": { anchors: ["chat.agent", "chat.steps"], events: [] },
   "agent-ask": { anchors: ["chat.approval"], events: ["agent.asked"] },
   "agent-setup": { anchors: ["settings.localAgents"], events: [] },
   "agent-approve": { anchors: ["chat.approval", "chat.changes"], events: ["approval.shown"] },

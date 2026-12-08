@@ -85,9 +85,35 @@ def test_the_event_helpers(tmp_path):
         "Error: the model is overloaded"
     assert events.one_line("\n  first\nsecond") == "first"
     run = events.tool("x", "run", "Run latexmk -pdf main.tex\nmore", "completed", command="latexmk",
-                      output="o" * 3000)
-    assert run["title"] == "Run latexmk -pdf main.tex" and len(run["output"]) == events.MAX_OUTPUT
+                      output="\x1b[1mBuilding\x1b[0m\r\n10%\r55%\r100%\ndone\n", exit=0, ms=2300)
+    # as a terminal leaves it: no colour, a line its \r rewrote as it read last
+    assert run["title"] == "Run latexmk -pdf main.tex" and run["output"] == "Building\n100%\ndone\n"
+    assert (run["exit"], run["ms"]) == (0, 2300)
     assert "path" not in run and events.tool("y", "read", "Read a", "started", path="a")["path"] == "a"
+    # an output's end and a diff's start, cut at a line
+    lines = "".join(f"line {i}\n" for i in range(1000))
+    end, cut = events.tail(lines, 100)
+    assert cut and len(end) <= 100 and end.startswith("line ") and lines.endswith(end)
+    start, cut = events.head(lines, 100)
+    assert cut and len(start) <= 100 and start.endswith("\n") and lines.startswith(start)
+    assert events.tail("short", 100) == ("short", False) and events.tail("x" * 300, 100) == ("x" * 100, True)
+    # an edit's region: three lines kept around each change, a hunk a change
+    old = "".join(f"{i}\n" for i in range(20))
+    new = "".join(f"{ {2: 'two', 17: 'seventeen'}.get(i, i)}\n" for i in range(20))
+    assert events.region_diff(old, new) == (" 0\n 1\n-2\n+two\n 3\n 4\n 5\n@@\n 14\n 15\n 16\n-17\n+seventeen\n 18\n 19\n")
+    assert events.region_diff("same", "same\n") == "" and events.region_diff("", "a\nb") == "+a\n+b\n"
+    edit = events.tool("z", "edit", "Edit a", "started", path="a", diff=events.region_diff(old, new))
+    assert (edit["added"], edit["removed"]) == (2, 2)
+    wrote = events.tool("w", "edit", "Edit a", "started", path="a", diff="+a\n", whole=True)
+    assert wrote["whole"] and "added" not in wrote
+    # what a step never shows of the environment: a secret by its name, a
+    # proxy's sign-in, each line of a key in several, nothing short or plain
+    secrets = events.secrets_of({"OPENAI_API_KEY": "sk-abcdefgh", "PGPASSWORD": "abc123", "GH_TOKEN": "ghp_x",
+                                 "HTTPS_PROXY": "http://me:pw@proxy:8080", "NO_PROXY": "localhost,127.0.0.1",
+                                 "GIT_AUTHOR_NAME": "Tim Example", "PRIVATE_KEY": "-----BEGIN-----\nMIIEabcdef\n"})
+    assert set(secrets) == {"sk-abcdefgh", "abc123", "http://me:pw@proxy:8080", "-----BEGIN-----\nMIIEabcdef\n",
+                            "-----BEGIN-----", "MIIEabcdef"}
+    assert events.masked("key=sk-abcdefgh pw abc123\n+MIIEabcdef", secrets) == "key=•••• pw ••••\n+••••"
     with pytest.raises(ValueError):
         events.start("gemini", argv=["x"], cwd=".", prompt="")
 
@@ -103,19 +129,46 @@ def test_a_cli_that_cannot_start_ends_in_a_done(work):
 
 # --- Codex -----------------------------------------------------------------------------
 
+def test_a_codex_plan_is_the_turns_plan_whole_each_time(monkeypatch, work, log):
+    """turn/plan/updated, its update_plan: the whole list each time, the
+    agent's words as written (the runner masks and cuts them), never a
+    step; another thread's is not this turn's."""
+    script_agent(monkeypatch, log, edits=[{"path": "main.tex", "old": "the the", "new": "the"}],
+                 plans=[[{"step": "Fix the intro", "status": "inProgress"}, {"step": "Build it", "status": "pending"}],
+                        [{"step": "Fix the intro", "status": "completed"}, {"step": "Build it", "status": "completed"}]])
+    out = _all(_turn("codex", work))
+    assert [e["plan"] for e in out if e["type"] == "plan"] == [
+        [{"text": "Fix the intro", "status": "inProgress"}, {"text": "Build it", "status": "pending"}],
+        [{"text": "Fix the intro", "status": "completed"}, {"text": "Build it", "status": "completed"}]]
+    kinds = [e["type"] for e in out]
+    planned = [i for i, kind in enumerate(kinds) if kind == "plan"]
+    tools = [i for i, kind in enumerate(kinds) if kind == "tool"]
+    assert planned[0] < tools[0] and tools[-1] < planned[1]   # as the turn started its work, and once it was done
+    assert out[-1]["ok"] and _tools(out) == [("edit", "Edit main.tex", "started"), ("edit", "Edit main.tex", "completed")]
+    assert events.plan("all of it", key="step") == {"type": "plan", "plan": []}
+
+
 def test_codex_answers_a_turn(monkeypatch, work, log):
     script_agent(monkeypatch, log, edits=[{"path": "main.tex", "old": "the the", "new": "the"}],
-                 commands=["latexmk -pdf main.tex"])
+                 commands=["latexmk -pdf main.tex",
+                           {"command": "make figures", "output": "make: *** No rule\n", "exit": 2, "ms": 1500}])
+    monkeypatch.setenv("FAKE_SERVICE_TOKEN", "tok-1234567")
     turn = _turn("codex", work, images=[str(work / "fig.png")])
+    assert "tok-1234567" in turn.secrets   # what it runs with, which its steps never show
     out = _all(turn)
     assert out[0] == {"type": "session", "id": "019a0000-fake-thread"} and turn.session == out[0]["id"]
     assert _tools(out) == [("edit", "Edit main.tex", "started"), ("edit", "Edit main.tex", "completed"),
                            ("run", "Run latexmk -pdf main.tex", "started"),
-                           ("run", "Run latexmk -pdf main.tex", "completed")]
+                           ("run", "Run latexmk -pdf main.tex", "completed"),
+                           ("run", "Run make figures", "started"), ("run", "Run make figures", "failed")]
     edit = next(e for e in out if e["type"] == "tool" and e["kind"] == "edit")
-    assert edit["path"] == "main.tex"
+    # the file change's own diff, its hunk as Codex gives it, counted
+    assert edit["path"] == "main.tex" and (edit["added"], edit["removed"]) == (1, 1)
+    assert edit["diff"].startswith("@@ ") and "\n-the the cavity\n+the cavity\n" in edit["diff"]
     ran = [e for e in out if e["type"] == "tool" and e["kind"] == "run"]
     assert ran[0]["command"] == "latexmk -pdf main.tex" and "output" not in ran[0] and ran[1]["output"] == "ok\n"
+    assert ran[1]["exit"] == 0 and "ms" not in ran[1]   # none said
+    assert (ran[3]["output"], ran[3]["exit"], ran[3]["ms"]) == ("make: *** No rule\n", 2, 1500)
     done = out[-1]
     assert done["ok"] and not done["stopped"] and done["error"] == "" and done["text"] == "Done: Fix the intro."
     assert [e for e in out if e["type"] == "text"] == [{"type": "text", "text": done["text"]}]
@@ -299,6 +352,15 @@ def test_claude_answers_a_turn(monkeypatch, work, log):
                            ("edit", "Edit main.tex", "started"), ("edit", "Edit main.tex", "completed"),
                            ("search", "Search TODO", "started"), ("search", "Search TODO", "failed")]
     assert all(e["path"] == "main.tex" for e in out if e["type"] == "tool" and e["kind"] in ("read", "edit"))
+    # an Edit's old text becoming its new one, from its input; a search's pattern
+    edits = [e for e in out if e["type"] == "tool" and e["kind"] == "edit"]
+    assert [(e["diff"], e["added"], e["removed"]) for e in edits] == [("-the the\n+the\n", 1, 1)] * 2
+    assert {e["query"] for e in out if e["type"] == "tool" and e["kind"] == "search"} == {"TODO"}
+    assert claude.edit_diff("Write", {"content": "a\nb\n"}) == ("+a\n+b\n", True)
+    assert claude.edit_diff("MultiEdit", {"edits": [{"old_string": "a", "new_string": "b"},
+                                                    {"old_string": "c", "new_string": "c"},
+                                                    {"old_string": "x", "new_string": "y"}]}) == (
+        "-a\n+b\n@@\n-x\n+y\n", False)
     done = out[-1]
     assert done["ok"] and done["text"] == "Done: Fix the intro."
     assert done["usage"] == {"input_tokens": 10, "output_tokens": 5}
@@ -309,9 +371,30 @@ def test_claude_answers_a_turn(monkeypatch, work, log):
     assert argv[:17] == ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--replay-user-messages", "--restricted", "--permission-mode", "acceptEdits",
                          "--permission-prompts", "none", "--strict-mcp-config", "--tools",
-                         "Read,Edit,Write,Glob,Grep", "--disallowedTools", "Bash,WebFetch,WebSearch"]
+                         "Read,Edit,Write,Glob,Grep,TodoWrite", "--disallowedTools", "Bash,WebFetch,WebSearch"]
     assert not [n for n in entries[0]["env"] if n.startswith("GAMMA_") or n == "CLAUDECODE"]
     assert next(e["stdin"] for e in entries if "stdin" in e) == PROMPT
+
+
+def test_a_claude_to_do_list_is_the_turns_plan_once_it_took_it(monkeypatch, work, log):
+    """TodoWrite, which --tools names, its Tasks tools off: each list it
+    took is the turn's plan, the whole list with the agent's words as
+    written (the runner masks and cuts them), never a step; a list its
+    result refused is no plan."""
+    monkeypatch.setenv("CLAUDE_CODE_ENABLE_TASKS", "1")   # a parent session's own, which the child never sees
+    first = [{"content": "Fix the intro", "status": "in_progress", "activeForm": "Fixing the intro"},
+             {"content": "Build it", "status": "pending", "activeForm": "Building it"}]
+    later = [{"content": "Fix the intro", "status": "completed", "activeForm": "Fixing the intro"},
+             {"content": "Build it\nand check", "status": "completed", "activeForm": "Building it"}]
+    script_agent(monkeypatch, log, todos=[first, {"refused": [{"content": "x", "status": "in_progress"}] * 2},
+                                          later])
+    out = _all(_turn("claude", work))
+    plans = [e["plan"] for e in out if e["type"] == "plan"]
+    assert plans == [[{"text": "Fix the intro", "status": "in_progress"}, {"text": "Build it", "status": "pending"}],
+                     [{"text": "Fix the intro", "status": "completed"},
+                      {"text": "Build it\nand check", "status": "completed"}]]
+    assert {title for _, title, _ in _tools(out)} == {"Search TODO"}   # its own steps, and no TodoWrite among them
+    assert out[-1]["ok"]   # (the stand-in, as Claude Code, has no TodoWrite while its Tasks tools are on)
 
 
 def test_claude_reads_a_steer_after_its_tool_calls_and_answers_it_in_the_same_response(monkeypatch, work, log):

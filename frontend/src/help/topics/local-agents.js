@@ -23,7 +23,7 @@ export default {
         { beat: 0, text: T("Pick **Codex** or **Claude Code** in the chat's header") },
         { beat: 2, text: T("Ask in your own words, and send") },
         { beat: 3, text: T("It edits the files of your synced folder, on this computer") },
-        { beat: 4, text: T("It sums up its steps, and lists the files it changed") },
+        { beat: 4, text: T("It sums up its steps, and lists the files it changed: open a step to see what it ran") },
       ] },
     { clip: "agent-ask", title: T("When it asks to run more"),
       steps: [
@@ -49,5 +49,5 @@ export default {
   },
   settings: "local-agents",
   guide: "agents-on-your-computer",
-  related: ["synced-folders", "agent-comments", "ai-chat", "skills", "assistants"],
+  related: ["agent-steps", "synced-folders", "agent-comments", "ai-chat", "skills", "assistants"],
 };

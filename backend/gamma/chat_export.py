@@ -18,11 +18,12 @@ import io
 import re
 import zipfile
 
-from . import ai_pictures, skills
+from . import ai_pictures, ai_plan, skills
 from .blocks_store import PATH_SEP, folder_path
 from .db import page_now
 from .documents.formats import IMAGE_EXTENSIONS
 from .logbuf import log
+from .text_box import escape_markdown
 
 ASSETS = "assets/"
 # A Markdown image of the reply whose target is one of the chat's own
@@ -209,6 +210,7 @@ def _message(message: dict, assets: _Assets) -> list[str]:
             if url:
                 out += ["", f"  {assets.image(url, action['summary'])}", ""]
         out.append("")
+    out += plan_lines(message.get("plan"))
     if message.get("error"):
         detail = " ".join(text.split())[:300]
         return out + [f"*This reply failed{': ' + detail if detail else '.'}*", ""]
@@ -228,8 +230,8 @@ def _place(step: dict) -> str:
 def step_text(step: dict) -> str:
     """A step in words, as the chat words it (chat/computer/computerChat.js
     ``stepText``): "Read sections/intro.tex", "Ran latexmk", "Read Gamma:
-    read_page"; one asked about "Asked to run latexmk", then "Allowed …" or
-    "Not allowed …"."""
+    read_page", a search's pattern in code; one asked about "Asked to run
+    latexmk", then "Allowed …" or "Not allowed …"."""
     kind, path, program = step.get("kind"), _place(step), str(step.get("program") or "")
     status = step.get("status")
     if status in ("asked", "allowed", "declined"):
@@ -249,7 +251,45 @@ def step_text(step: dict) -> str:
         from .local_agents.events import gamma_words  # local: the agents' package loads where its steps are read
 
         return gamma_words(str(step.get("tool") or ""))
-    return "Searched the sources" if kind == "search" else "Worked"
+    if kind == "search":
+        query = " ".join(str(step.get("query") or "").split())
+        return f"Searched for {_code(query)}" if query else "Searched the sources"
+    return "Worked"
+
+
+def plan_lines(plan) -> list[str]:
+    """A reply's plan as the export writes it (docs/dev/ai.md "The plan"),
+    read as the chat reads one (``ai_plan.plan_of``, whatever was saved): a
+    task list under **Plan**, the steps done ticked, each step's words as
+    plain text (``text_box.escape_markdown``: nothing in them is read as
+    Markdown); none for no plan."""
+    steps = ai_plan.plan_of(plan)
+    if not steps:
+        return []
+    return ["**Plan**", "", *(f"- [{'x' if s['status'] == 'completed' else ' '}] {escape_markdown(s['text'])}"
+                              for s in steps), ""]
+
+
+def _code(text: str) -> str:
+    """``text`` as inline code no backtick of its own can close, so nothing
+    in it (a picture, a tag) is read as Markdown."""
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def step_line(step: dict) -> str:
+    """A step's line of the export: its words, a command's first line after
+    them in code, and how it went when it failed (with the exit code the
+    agent said)."""
+    line = f"- {step_text(step)}"
+    command = next((part.strip() for part in str(step.get("command") or "").splitlines() if part.strip()), "")
+    if command and step.get("status") not in ("asked", "allowed", "declined"):
+        line += f": {_code(command[:300])}"
+    if step.get("status") == "failed":
+        code = step.get("exit")
+        line += f" *(failed, exit {code})*" if isinstance(code, int) and not isinstance(code, bool) else " *(failed)*"
+    return line
 
 
 def _turn(message: dict, agent: str) -> list[str]:
@@ -264,8 +304,10 @@ def _turn(message: dict, agent: str) -> list[str]:
     for steps, text, steer in _parts(message):
         if steps:
             out += ["**Steps**", ""]
-            out += [f"- {step_text(s)}" + (" *(failed)*" if s.get("status") == "failed" else "") for s in steps]
+            out += [step_line(s) for s in steps]
             out.append("")
+        if steer is None:   # the plan goes with the turn's newest part, as the chat draws it
+            out += plan_lines(message.get("plan"))
         if text:
             out += [text, ""]
         if steer is not None:

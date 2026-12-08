@@ -27,6 +27,7 @@ import aiChat from "./topics/ai-chat.js";
 import libraryAgent from "./topics/library-agent.js";
 import skills from "./topics/skills.js";
 import localAgents from "./topics/local-agents.js";
+import agentSteps from "./topics/agent-steps.js";
 import agentComments from "./topics/agent-comments.js";
 import assistants from "./topics/assistants.js";
 import aiServices from "./topics/ai-services.js";
@@ -63,7 +64,7 @@ export const TOPICS = [
   gettingStarted,
   addPapers, highlights, handwriting, notebooks, recording, reading,
   notes, pageLinks, editingModes,
-  aiChat, libraryAgent, skills, localAgents, agentComments, assistants, aiServices,
+  aiChat, libraryAgent, skills, localAgents, agentSteps, agentComments, assistants, aiServices,
   syncedFolders, zotero, importExport,
   foldersLabels, organize, windowsTabs, tasks,
   sharing, comments, workspaces,

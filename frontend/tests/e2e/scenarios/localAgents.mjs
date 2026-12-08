@@ -76,6 +76,12 @@ const STEER = "keep the equation numbers";
 const SKILL_ASK = "for a journal club";
 const SKILL_MESSAGE = `/summarize ${SKILL_ASK}`;
 const SKILL_REPLY = "Summarized for the journal club.";
+// What a step did: a turn that edits a line of the method and runs the build,
+// whose chips open to the lines it changed and to the command and its output.
+const STEPS_ASK = "say L2 norm, then rebuild";
+const STEPS_REPLY = "Said L2 and rebuilt the PDF.";
+const STEPS_OUTPUT = "Latexmk: All targets (main.pdf) are up-to-date";
+const STEPS_PLAN = ["Say L2 norm in the method", "Rebuild the PDF"];
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
 const GUIDE_REPLY_2 = "Day is right.";
@@ -146,6 +152,11 @@ export async function localAgentScenarios(env) {
         [SESSION_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SESSION_REPLY },
         [STEER_ASK]: { edits: [], ask: [], delay: 4, typing: 0, chat: STEER_REPLY },
         [SKILL_MESSAGE]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
+        [STEPS_ASK]: { edits: [{ path: "sections/method.tex", old: "the squared norm of the", new: "the squared L2 norm of the" }],
+          commands: [{ command: BUILD, output: `${STEPS_OUTPUT}\n`, exit: 0, ms: 2100 }], ask: [], delay: 0, typing: 0,
+          plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
+            [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
+          chat: STEPS_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -838,6 +849,50 @@ export async function localAgentScenarios(env) {
       assertEq(JSON.stringify([asked.text, asked.skills]),
         JSON.stringify([SKILL_MESSAGE, [{ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }]]),
         "the message posted and stored the skill it ran, its text whole");
+    });
+
+    // What a step did (docs/dev/local_agents.md "What a step keeps"): the pill unfolds to the turn's
+    // steps, a command's chip to its line, exit code and output, an edit's to the lines it changed.
+    await step("local-agents: a turn's steps open to what each did: the command Codex ran with its exit code and output, the lines its edit changed; its plan folds under them", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await waitForPdf(page, 1);
+        const dock = await codexSide(page);
+        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(STEPS_ASK);
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        await dock.locator(".chatBubble.ai", { hasText: STEPS_REPLY }).waitFor({ timeout: 40000 });
+        await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
+        const row = dock.locator(".chatBubbleRow").last();
+        const pill = row.locator(".chatSteps");
+        await until(async () => (await pill.innerText()).trim() === "2 steps · edited 1 file, ran latexmk", { what: "the steps pill, done" });
+        await pill.click();
+        const ran = row.locator(".chatToolAction", { hasText: "Ran latexmk" });
+        assertEq((await ran.locator(".chatToolActionNote").innerText()).trim(), "2.1s", "how long it ran, beside it");
+        await ran.locator(".chatToolActionHead").click();
+        const detail = ran.locator(".chatStepDetail");
+        await detail.waitFor();
+        assertEq((await detail.locator("pre code").first().innerText()).trim(), BUILD, "the command as it ran, in a code block");
+        await detail.getByRole("button", { name: "Copy code", exact: true }).waitFor();
+        assertEq((await detail.locator(".chatStepNote").first().innerText()).trim(), "Exit code 0", "its exit code");
+        assert((await detail.locator(".chatStepOutput").innerText()).includes(STEPS_OUTPUT), "its output");
+        const edited = row.locator(".chatToolAction", { hasText: "Edited sections/method.tex" });
+        assertEq((await edited.locator(".chatToolActionNote").innerText()).trim(), "+1 −1", "the lines it put in and took out");
+        await edited.locator(".chatToolActionHead").click();
+        await edited.locator(".chatAskDiff ins", { hasText: "squared L2 norm" }).waitFor();
+        await edited.locator(".chatAskDiff del", { hasText: "the squared norm of the" }).waitFor();
+        // Codex's plan (its update_plan) under the steps, folded once the turn ended; its head opens it.
+        const plan = row.locator(".chatPlan");
+        await plan.getByRole("button", { name: "Plan · 2 of 2 done" }).click();
+        assertEq(JSON.stringify(await plan.locator(".chatPlanStep.done .chatPlanText").allInnerTexts()), JSON.stringify(STEPS_PLAN),
+          "each step ticked off, in its order");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      assertEq(JSON.stringify((await conversation()).messages.at(-1).plan),
+        JSON.stringify(STEPS_PLAN.map((text) => ({ text, status: "completed" }))), "what the plan keeps");
+      const [, ran] = (await conversation()).messages.at(-1).steps;
+      assertEq(JSON.stringify([ran.command, ran.exit, ran.ms, ran.output]), JSON.stringify([BUILD, 0, 2100, `${STEPS_OUTPUT}\n`]),
+        "what the step keeps");
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {

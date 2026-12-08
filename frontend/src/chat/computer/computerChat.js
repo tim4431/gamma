@@ -4,9 +4,13 @@
 // conversation in the shape the chat's transcript draws Gamma AI's in
 // (`shownMessages`, chat/ChatTranscript.jsx). The server keeps the
 // conversation and writes the agent's message as the turn goes; it stores
-// the steps as data ({kind, path, program, tool, status}, `tool` the name
-// of the Gamma tool a step of kind "gamma" called), so they are worded
-// here, in the reader's language. Node tests it (tests/computerChat.test.mjs).
+// the steps as data ({kind, path, program, tool, query, status}, `tool` the
+// name of the Gamma tool a step of kind "gamma" called, `query` a search's
+// pattern), so they are worded here, in the reader's language, with what
+// each did where the server kept it (a command's `command`, `shell`,
+// `exit`, `ms`, `output`, an edit's `diff`, `added`, `removed`, `cut` when
+// the output or the diff was cut: gamma/local_agents/runner.py step_of).
+// Node tests it (tests/computerChat.test.mjs).
 //
 // A person's message is {id, role: "user", text, selections: [{text,
 // page}], at}; the agent's {id, role: "agent", agent, label, turn_id,
@@ -245,7 +249,7 @@ export function stepText(step) {
     case "read": return path ? t("Read {path}", { path }) : t("Read a file");
     case "edit": return path ? t("Edited {path}", { path }) : t("Edited a file");
     case "run": return step.program ? t("Ran {program}", { program: step.program }) : t("Ran a command");
-    case "search": return t("Searched the sources");
+    case "search": return step.query ? t("Searched for “{query}”", { query: step.query }) : t("Searched the sources");
     case "gamma":
       if (!step.tool) return t("Read Gamma");
       return toolWords(step.tool) || (GAMMA_WRITES.has(step.tool) ? t("Wrote in Gamma: {tool}", { tool: step.tool })
@@ -264,7 +268,7 @@ export function stepNow(step) {
     case "read": return path ? t("Reading {path}", { path }) : t("Reading a file");
     case "edit": return path ? t("Editing {path}", { path }) : t("Editing a file");
     case "run": return step.program ? t("Running {program}", { program: step.program }) : t("Running a command");
-    case "search": return t("Searching the sources");
+    case "search": return step.query ? t("Searching for “{query}”", { query: step.query }) : t("Searching the sources");
     case "gamma":
       if (!step.tool) return t("Reading Gamma");
       return toolWords(step.tool, true) || (GAMMA_WRITES.has(step.tool) ? t("Writing in Gamma: {tool}", { tool: step.tool })
@@ -304,7 +308,7 @@ export function turnLabel(message, label, away = "", computer = "", ahead = fals
     return ahead ? t("Waiting for {agent} to finish its other work…", { agent }) : t("Starting {agent}…", { agent });
   }
   if (isLive(message)) return agentWorking(agent, stepNow(currentStep(message)));
-  return stepsSummary((message?.steps || []).map(stepChip));
+  return stepsSummary((message?.steps || []).map((step) => stepChip(step)));
 }
 
 // How many changed files a turn's card lists before "and N more".
@@ -411,11 +415,13 @@ export function askRisk(ask) {
 
 // A unified diff as rows to draw: [{kind, text}], `kind` "del" or "ins" for
 // a line taken out or put in, "head" for the file and hunk lines, "same"
-// for the context.
-export function diffRows(diff) {
+// for the context. `files` false for the rows of one file's change (a
+// step's diff), which name no file: there only a hunk's line is a head, so
+// a line put in that starts with "++" is no header.
+export function diffRows(diff, files = true) {
   if (!diff) return [];
   return String(diff).replace(/\n$/, "").split("\n").map((text) => {
-    if (/^(---|\+\+\+|@@|diff |index )/.test(text)) return { kind: "head", text };
+    if (files ? /^(---|\+\+\+|@@|diff |index )/.test(text) : text.startsWith("@@")) return { kind: "head", text };
     if (text.startsWith("-")) return { kind: "del", text };
     if (text.startsWith("+")) return { kind: "ins", text };
     return { kind: "same", text };
@@ -642,13 +648,47 @@ const GAMMA_KINDS = {
   search_library: "search", view_pdf_page: "view", view_ink: "ink", view_image: "image", cite: "cite",
   comment: "write", resolve: "write", highlight: "write",
 };
+// Beside them what the step did, where the server kept it: how long a
+// command ran (`ms`, which the chip notes as Gamma AI's slow calls,
+// agentSteps.js chipNote), an edit's lines put in and taken out (`added`,
+// `removed`), and `detail`, what the chip unfolds to (stepDetail).
 const chipKind = (step) => (step?.kind === "gamma" ? GAMMA_KINDS[step.tool] || "read" : STEP_KINDS[step?.kind] || "work");
-export function stepChip(step) {
+export function stepChip(step, { live = false } = {}) {
+  const detail = stepDetail(step, live);
+  const counted = step?.kind === "edit" && (step.added > 0 || step.removed > 0);
   return {
     kind: chipKind(step), summary: stepText(step),
     ...(step?.path ? { path: step.path } : {}), ...(step?.program ? { program: step.program } : {}),
+    ...(Number.isInteger(step?.ms) ? { ms: step.ms } : {}),
+    ...(counted ? { added: step.added || 0, removed: step.removed || 0 } : {}),
+    ...(detail ? { detail } : {}),
     ...(step?.status === "failed" ? { error: true } : {}), ...(step?.status === "declined" ? { declined: true } : {}),
   };
+}
+
+// What a step's chip unfolds to (chat/computer/StepDetail.jsx): a command's
+// {run: {command, shell, cwd, exit, output, cut, running}} (`cwd` the folder
+// it ran in, "" for the directory the agent works in; `exit` null where the
+// agent said none, `output` null where it is not known, "" for a command
+// that printed nothing, `running` while the live turn still runs it: a
+// step of a turn that ended still "started" was cut off), an edit's {diff,
+// whole, cut} (`whole` for the text a Write wrote, its earlier text not
+// known); null for a step that kept none (an older message's, a read, a
+// call of Gamma's tools, a session from a terminal, the oldest steps of a
+// long turn).
+export function stepDetail(step, live = false) {
+  if (step?.kind === "run" && (step.command || typeof step.output === "string")) {
+    return {
+      run: {
+        command: String(step.command || ""), shell: String(step.shell || ""), cwd: String(step.cwd || ""),
+        exit: Number.isInteger(step.exit) ? step.exit : null,
+        output: typeof step.output === "string" ? step.output : null,
+        cut: step.cut === true, running: !!live && step.status === "started",
+      },
+    };
+  }
+  if (step?.kind === "edit" && step.diff) return { diff: String(step.diff), whole: step.whole === true, cut: step.cut === true };
+  return null;
 }
 
 // The conversation in the shape the chat's transcript draws Gamma AI's in
@@ -666,7 +706,9 @@ export function stepChip(step) {
 // works in a work folder's directory, whose paths a link opens), `notice`
 // the line of a session not resumed, `threads` the comment threads it
 // opened (its card lists them, chat/AgentChanges.jsx ThreadsOpened), `model`
-// the model's name as the agent lists it. A stopped turn ends its text
+// the model's name as the agent lists it, `plan` the agent's plan (Codex's
+// update_plan, Claude Code's TodoWrite; chat/plan.js), on the turn's newest
+// part alone. A stopped turn ends its text
 // "(stopped)", as a Gamma AI reply stopped does; a failed one carries the
 // error card's fields (chat/chatErrors.js, kind "agent": the computer's own
 // sentence its headline),
@@ -695,7 +737,7 @@ export function shownMessages(conversation, info) {
       ...(part.text || part.steps.length ? [{
         id: `${m.id}:${k}`, role: "ai", turnId: m.turn_id, label: by, text: part.text, partial: false,
         pill: { label: turnLabel({ ...m, state: "done", steps: part.steps }, label), waiting: false, queued: false },
-        actions: part.steps.map(stepChip), asks: [], files: null, notice: "", threads: [], model, effort: m.effort || "",
+        actions: part.steps.map((step) => stepChip(step, { live })), asks: [], files: null, notice: "", threads: [], model, effort: m.effort || "",
         speed: m.speed || "",
       }] : []),
       { id: `${m.id}:steer:${part.steer.id}`, role: "user", text: part.steer.text, steered: true,
@@ -710,11 +752,12 @@ export function shownMessages(conversation, info) {
       text: m.state === "stopped" ? [text, `*(${t("stopped")})*`].filter(Boolean).join("\n\n") : text,
       partial: live,
       pill: { label: turnLabel({ ...m, steps }, label, away, computer, ahead), waiting, queued: live && !waiting && m.state === "queued" },
-      actions: steps.map(stepChip),
+      actions: steps.map((step) => stepChip(step, { live })),
       asks: live ? m.asks || [] : [],
       files: files ? { ...files, vault } : null,
       notice: m.fresh ? freshLine(by) : "", threads: m.threads || [],
       model, effort: m.effort || "", speed: m.speed || "",
+      ...(m.plan ? { plan: m.plan } : {}),
       ...(m.state === "failed" ? { ...(text ? {} : { error: true }), errorKind: "agent", errorProvider: by, errorSaid: endText(m) } : {}),
     }];
   });

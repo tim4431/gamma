@@ -428,6 +428,11 @@ function ChatPre({ children, copy = false }) {
   return copy ? <ChatCopyBlock as="pre">{code}</ChatCopyBlock> : <pre>{code}</pre>;
 }
 const ChatCopyPre = ({ children }) => <ChatPre copy>{children}</ChatPre>;
+// `code` drawn as a reply's fenced block of `lang` is, Copy and colours and
+// all: a command a computer agent ran (chat/computer/StepDetail.jsx).
+function CodeBlock({ code, lang = "" }) {
+  return <ChatPre copy><code className={lang ? `language-${lang}` : undefined}>{code}</code></ChatPre>;
+}
 const CHAT_COPY_COMPONENTS = {
   pre: ChatCopyPre,
   blockquote: ({ children }) => <ChatCopyBlock as="blockquote">{children}</ChatCopyBlock>,
@@ -760,6 +765,7 @@ function useTextScale({ enabled } = {}) {
 export {
   AutoGrowTextarea,
   CitationPill,
+  CodeBlock,
   CopyBox,
   GammaLinkCard,
   GammaNavContext,
