@@ -132,7 +132,7 @@ def test_a_cli_that_cannot_start_ends_in_a_done(work):
 def test_a_codex_plan_is_the_turns_plan_whole_each_time(monkeypatch, work, log):
     """turn/plan/updated, its update_plan: the whole list each time, the
     agent's words as written (the runner masks and cuts them), never a
-    step; another thread's is not this turn's."""
+    step."""
     script_agent(monkeypatch, log, edits=[{"path": "main.tex", "old": "the the", "new": "the"}],
                  plans=[[{"step": "Fix the intro", "status": "inProgress"}, {"step": "Build it", "status": "pending"}],
                         [{"step": "Fix the intro", "status": "completed"}, {"step": "Build it", "status": "completed"}]])

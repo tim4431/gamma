@@ -402,8 +402,9 @@ export function markParts(text, marked) {
   return s.split(MARK).filter(Boolean).map((piece) => ({ text: piece, mark: MARK.test(piece) }));
 }
 
-// Whether a box of an ask was read to its end: scrolled there, or nothing
-// to scroll. Allow waits for it.
+// Whether a box was read to its end: scrolled there, or nothing to scroll.
+// An ask's Allow waits for it, and a step's output follows its end while it
+// is (StepDetail).
 export const scrolledToEnd = (el) => !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
 
 // The line under an ask's buttons: what allowing it means.

@@ -970,8 +970,8 @@ turn's card ("The client").
   (a quoted one whole, `"C:\Program Files\…"`) by its last part,
   `…\latexmk.exe` (`_last_part`), and what would not show marked as an
   ask's is (`events.shown_text`); a command's first `MAX_COMMAND` (2,000)
-  characters, an output's last `events.MAX_OUTPUT` (4,000) from a line's
-  start, a diff's first `events.MAX_EDIT` (4,000) to a line's end, a
+  characters, an output's last `MAX_OUTPUT` (4,000) from a line's
+  start, a diff's first `MAX_EDIT` (4,000) to a line's end, a
   pattern's first line. The runner keeps every step's whole in memory and
   writes the message with the texts of its newest steps within
   `MAX_DETAILS` (48,000 characters: `runner.kept`, the first going back

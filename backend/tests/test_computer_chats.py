@@ -33,7 +33,7 @@ from gamma.auth import DISK_CLIENT
 from gamma.blocks_store import create_page
 from gamma.computers import registry
 from gamma.db import connect_pages_db, connect_users_db
-from gamma.local_agents import chats, events, far_turns
+from gamma.local_agents import chats, far_turns, runner
 from gamma.ops import STALE, OpError
 from gamma.routers.local_agents import OLDER_SEVERAL, OLDER_SKILLS
 from gamma.work_folders import takeover
@@ -299,7 +299,7 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
                              {"text": "x" * 199 + "…", "status": "pending"}, {"text": "Build", "status": "in_progress"}]
     # what each step did, as the computer kept it: a read's output is no field of a read; a long output cut here too
     ran = reply["steps"][5]
-    assert ran["cut"] and ran["output"].startswith("line\n") and len(ran["output"]) <= events.MAX_OUTPUT
+    assert ran["cut"] and ran["output"].startswith("line\n") and len(ran["output"]) <= runner.MAX_OUTPUT
     assert reply["steps"] == [{"id": "s1", "kind": "read", "status": "done", "path": "main.tex"},
                               {"id": "s2", "kind": "edit", "status": "done", "path": "outside"},
                               {"id": "s3", "kind": "run", "status": "started", "program": "latexmk",

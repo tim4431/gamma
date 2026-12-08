@@ -16,8 +16,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_plan, ai_protocols, ai_steer,
-                ai_usage, chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
+from .. import (agent_changes, agents, ai_catalog, ai_permissions, ai_pictures, ai_protocols, ai_steer, ai_usage,
+                chatgpt_oauth, fetch_handoff, net_proxy, pdf_ocr, search_services, skills, translate_engines)
 from ..ai_client import (
     Alarm,
     CallRefused,
@@ -38,9 +38,7 @@ from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
 from ..ai_tools.registry import (
     DATED_TOOLS,
-    PICTURE_TOOLS,
-    agent_tools,
-    available,
+    chat_tools,
     replayed,
     tool_states,
 )
@@ -1808,25 +1806,18 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
 
 
 def _chat_tools(payload, scope: dict) -> list | None:
-    """The armed tool specs: the scope decides which tools exist, the
-    permission toggles pick the subset — None (or no scope) is a plain chat.
-    Where the scope cannot write (a viewer, a read-scope token) no mutating
-    tool is armed, and no writing tool where it cannot comment (a read-scope
-    token); search_web only with a web engine. A reply streaming to the
-    person's app also gets the chat's own update_plan (``ai_plan.armed``),
-    which no permission arms: it changes nothing, and the loop answers it."""
+    """The armed tool specs (``ai_tools.chat_tools``, which the prompt names
+    too): the scope decides which tools exist, the permission toggles pick
+    the subset — None (or no scope) is a plain chat. Where the scope cannot
+    write (a viewer, a read-scope token) no mutating tool is armed, and no
+    writing tool where it cannot comment (a read-scope token); search_web
+    only with a web engine, no picture tool for a model that reads text
+    only. A reply streaming to the person's app also gets the chat's own
+    update_plan (``ai_plan.armed``), which no permission arms: it changes
+    nothing, and the loop answers it."""
     valid_scope = payload.agent_scope in ("folder", "page") and (
         payload.agent_scope != "page" or payload.page_id)
-    if not valid_scope:
-        return None
-    specs = agent_tools(payload.agent_scope, scope["permissions"], payload.read_char_limit,
-                        can_write=scope["can_write"], can_comment=scope["can_comment"], has=available(scope))
-    if scope.get("pictures") is False:
-        # A model that reads text only can't look at what these answer with.
-        specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
-    if ai_plan.armed(scope, specs):
-        specs = [*specs, ai_plan.SPEC]
-    return specs or None
+    return (chat_tools(scope, scope["permissions"]) or None) if valid_scope else None
 
 
 def _request_pictures(ws: str, payload, scope: dict, pictures_ok: bool, budget: int) -> tuple[list, int]:

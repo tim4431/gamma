@@ -10,7 +10,7 @@ import json
 from .. import ai_plan, skills
 from ..trash import KEEP_DAYS
 from .base import _scope_folder
-from .registry import MUTATING_TOOLS, PICTURE_TOOLS, TOOLS, WRITING_TOOLS, _state_of, agent_tools, available
+from .registry import MUTATING_TOOLS, TOOLS, WRITING_TOOLS, _state_of, chat_tools
 
 
 def citation_prompt(link: str, line_link: str) -> str:
@@ -125,12 +125,7 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
     prefix. What a message points at (the cursor block, attached chips, note
     selections) goes with the message instead (``ai_context.notes_focus_section``,
     ``final_prompt``)."""
-    armed = agent_tools(scope.get("type") or "", perms, can_write=scope.get("can_write", True),
-                        can_comment=scope.get("can_comment", True), has=available(scope))
-    names = [t["name"] for t in armed]
-    # the chat's own, armed on the specs routers/ai.py _chat_tools sends (a text-only model's want the pictures')
-    if ai_plan.armed(scope, [n for n in names if scope.get("pictures") is not False or n not in PICTURE_TOOLS]):
-        names.append(ai_plan.TOOL)
+    names = [t["name"] for t in chat_tools(scope, perms)]   # what the reply is sent
     text = (base.strip() or AGENT_PROMPT) + "\n"
     if scope.get("type") == "page":
         text += (f'This chat is about one page (page_id "{scope.get("page_id")}") — '

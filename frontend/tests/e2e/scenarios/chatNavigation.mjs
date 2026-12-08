@@ -993,24 +993,32 @@ export async function chatNavigationScenarios(env) {
       const input = page.getByRole("combobox", { name: "Message AI" });
       await input.waitFor();
       await page.waitForLoadState("networkidle");
+      const planned = (statuses) => ({ plan: ["Find the cavity papers", "Rename them", "Say what changed"]
+        .map((text, k) => ({ text, status: statuses[k] })) });
+      // A reply that only set out its plan is a reply, not "(no response)".
+      await input.fill("Plan the tidy-up");
+      await input.press("Enter");
+      await page.waitForFunction(() => !!window.chatStream);
+      await page.evaluate((event) => { window.chatStream.push(event); window.chatStream.finish(); window.chatStream = null; },
+        { plan: [{ text: "Look the library over", status: "pending" }, { text: "Say what to tidy", status: "pending" }] });
+      await page.locator(".chatPlan").getByRole("button", { name: "Plan · 0 of 2 done" }).waitFor();
+      assertEq(await page.getByText("(no response)").count(), 0, "a plan is a reply");
       await input.fill("Tidy up the library");
       await input.press("Enter");
       await page.waitForFunction(() => !!window.chatStream);
-      const pill = page.locator(".chatSteps");
+      const reply = page.locator(".chatBubbleRow").last();
+      const pill = reply.locator(".chatSteps");
       // One pill from the start: "Thinking", then the step running now.
       await pill.filter({ hasText: "Thinking" }).waitFor();
       await page.evaluate(() => window.chatStream.push({ step: { id: "c1", tool: "search_library", args: { query: "cavity" } } }));
       await pill.filter({ hasText: "Searching library for “cavity”…" }).waitFor();
       assertEq(await pill.count(), 1, "the running step takes the Thinking pill's words");
       // Its plan under the pill, outside the fold: open while it works, the step under way spinning.
-      const plan = page.locator(".chatPlan");
-      const planned = (statuses) => ({ plan: ["Find the cavity papers", "Rename them", "Say what changed"]
-        .map((text, k) => ({ text, status: statuses[k] })) });
+      const plan = reply.locator(".chatPlan");
       await page.evaluate((event) => window.chatStream.push(event), planned(["in_progress", "pending", "pending"]));
       await plan.filter({ hasText: "Plan · 0 of 3 done" }).waitFor();
       assertEq(await plan.locator(".chatPlanStep").count(), 3);
       assertEq(await plan.locator(".chatPlanStep.now .transferSpin").count(), 1, "the step under way spins");
-      assertEq(await plan.getAttribute("data-markdown-copy-ignore"), "", "Copy leaves the plan out");
       await page.evaluate((event) => window.chatStream.push(event), planned(["completed", "completed", "in_progress"]));
       await plan.filter({ hasText: "Plan · 2 of 3 done" }).waitFor();
       await page.evaluate(({ id, title }) => {

@@ -1014,7 +1014,7 @@ def test_what_a_message_keeps():
     long = runner.step_of({"id": "l", "kind": "run", "status": "completed", "command": "x" * 3000,
                            "output": "line\n" * 2000})
     assert len(long["command"]) == runner.MAX_COMMAND and long["command"].endswith("…")
-    assert long["cut"] and long["output"].startswith("line\n") and len(long["output"]) <= events.MAX_OUTPUT
+    assert long["cut"] and long["output"].startswith("line\n") and len(long["output"]) <= runner.MAX_OUTPUT
     wrote = runner.step_of({"id": "w", "kind": "edit", "path": "a.tex", "status": "completed", "diff": "+a\n",
                             "whole": True})
     assert wrote == {"id": "w", "kind": "edit", "status": "completed", "path": "a.tex", "diff": "+a\n", "whole": True}

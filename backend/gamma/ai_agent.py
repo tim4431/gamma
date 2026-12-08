@@ -443,13 +443,13 @@ class AgentLoop:
         groups, batch = [], []
         for call in calls:
             item = ToolCall(canonical_tool(call["name"]), call)
-            if self._concurrent(item.name) and item.name != ai_plan.TOOL and len(batch) < MAX_PARALLEL_CALLS:
+            if self._concurrent(item.name) and len(batch) < MAX_PARALLEL_CALLS:
                 batch.append(item)
                 continue
             if batch:
                 groups.append(batch)
                 batch = []
-            if self._concurrent(item.name) and item.name != ai_plan.TOOL:
+            if self._concurrent(item.name):
                 batch = [item]
             else:
                 groups.append([item])
@@ -460,8 +460,9 @@ class AgentLoop:
     def _concurrent(self, name: str) -> bool:
         """Whether a call of this tool may run beside others: an armed read
         that cannot stop on a card. Changes stay in call order, so the user
-        sees them happen one by one and the change budget is exact."""
-        if name not in self.armed or name in MUTATING_TOOLS:
+        sees them happen one by one and the change budget is exact, and so
+        does the reply's plan (``ai_plan``), which the loop answers itself."""
+        if name == ai_plan.TOOL or name not in self.armed or name in MUTATING_TOOLS:
             return False
         return not (self.gate and self.gate.asks(name))
 

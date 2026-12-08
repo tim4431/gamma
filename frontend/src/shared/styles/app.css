@@ -6079,15 +6079,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* The helpers a running call handed documents to, a row each under the steps
    pill, laid out as the chips are: the document, then what its helper is
    doing now (chat/agentSteps.js helperStatus). That can be a long address,
-   so it is cut where a chip's note never needs to be. */
-/* A reply's plan under its steps pill (chat/PlanList.jsx) is set in as the
-   helpers' rows are, and as far from the text under it as the steps are. */
+   so it is cut where a chip's note never needs to be. A reply's plan under
+   the pill (chat/PlanList.jsx) is set in as their rows are. */
 .chatHelpers, .chatPlan { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 10px; }
 .chatHelpers .chatToolActionNote { max-width: 65%; }
-/* The plan: its head, then a row a step whose words wrap whole, its glyph at
-   the first line and under the head's words (the head's 14px icon and the
-   rows' 6px gap: 12px + 8px); a step done muted (the rows' own colour), the
-   one under way in the text's colour, the rest between. */
+/* The plan: as far from the text under it as the steps are; its head, then
+   a row a step whose words wrap whole, its glyph at the first line and under
+   the head's words (the head's 14px icon and the rows' 6px gap: 12px + 8px);
+   a step done muted (the rows' own colour), the one under way in the text's
+   colour, the rest between. */
 .chatPlan { margin-bottom: var(--space-4); }
 .chatPlanHead { align-self: flex-start; }
 .chatPlanSteps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);

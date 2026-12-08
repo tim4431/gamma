@@ -8,24 +8,38 @@
 // (tests/plan.test.mjs).
 import { t } from "../shared/i18n/i18n.js";
 
-export const PLAN_STATUSES = ["pending", "in_progress", "completed"];
+const PLAN_STATUSES = ["pending", "in_progress", "completed"];
 // The bounds the server keeps a plan within (gamma/ai_plan.py MAX_STEPS,
 // MAX_TEXT), held again here: a message a script saved draws bounded too.
-export const PLAN_STEPS = 20;
-export const PLAN_TEXT = 200;
+const PLAN_STEPS = 20;
+const PLAN_TEXT = 200;
 
-// A saved message's plan as the chat draws it (gamma/ai_plan.py plan_of's
-// rule): at most PLAN_STEPS steps, each its first line within PLAN_TEXT
-// characters, a step with no words left out, a status the chat does not
-// know read as pending; null for none.
+// Codex's spelling of a status Gamma keeps another way (ai_plan._SPELLED).
+const SPELLED = new Map([["inProgress", "in_progress"]]);
+// Where Python's str.splitlines breaks a line and what its str.strip()
+// takes, as the server reads a step's words (gamma/local_agents/events.py
+// one_line).
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the separators Python's str.splitlines breaks at
+const LINE_BREAK = /\r\n|[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the characters Python's str.strip() takes
+const EDGE_SPACE = /^[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+
+// A saved message's plan as the chat draws it, by the server's rule
+// (gamma/ai_plan.py plan_of, held together by tests/shared/plan.json): at
+// most PLAN_STEPS steps, each its first line with text within PLAN_TEXT
+// characters (not UTF-16 units: an emoji is one), a step with no words left
+// out, a status the chat does not know read as pending; null for none.
 export function planOf(raw) {
   if (!Array.isArray(raw)) return null;
   const plan = [];
   for (const s of raw) {
-    const text = typeof s?.text === "string" ? s.text.split(/\r\n|\r|\n/).map((l) => l.trim()).find(Boolean) : "";
-    if (!text) continue;
-    plan.push({ text: text.length <= PLAN_TEXT ? text : `${text.slice(0, PLAN_TEXT - 1)}…`,
-      status: PLAN_STATUSES.includes(s.status) ? s.status : "pending" });
+    const line = typeof s?.text === "string"
+      ? s.text.split(LINE_BREAK).map((l) => l.replace(EDGE_SPACE, "")).find(Boolean) : "";
+    if (!line) continue;
+    const chars = [...line];
+    const status = SPELLED.get(s.status) ?? s.status;
+    plan.push({ text: chars.length <= PLAN_TEXT ? line : `${chars.slice(0, PLAN_TEXT - 1).join("")}…`,
+      status: PLAN_STATUSES.includes(status) ? status : "pending" });
     if (plan.length === PLAN_STEPS) break;
   }
   return plan.length ? plan : null;

@@ -619,7 +619,8 @@ window (`ai_catalog.image_input`): OpenRouter's listing names
 For a model that reads text only, the chat leaves out the message's
 pictures and the context's crops and says how many in a line of the
 question. It arms no `PICTURE_TOOLS` (`view_pdf_page`, `view_ink`,
-`view_image`) and drops the pictures tool results carry, and the composer's
+`view_image`; `ai_tools.chat_tools`, so the prompt names none either) and
+drops the pictures tool results carry, and the composer's
 file picker takes PDFs only. A model no source knows gets pictures. What a
 picture is, how it is sized and budgeted: "Pictures" under "Chat endpoint".
 
@@ -2917,22 +2918,23 @@ before; a list with no step keeps the plan before, since an agent may clear
 its list as it finishes and the person still wants what was planned. A plan
 keeps at most `MAX_STEPS` (20) steps, each its first line within `MAX_TEXT`
 (200) characters, a status Gamma does not know read as `pending`
-(`ai_plan.plan_of`, total over any JSON: the request, the stored message,
-the export and the client's `chat/plan.js` `planOf` read a plan with the
-same rule).
+(`ai_plan.plan_of`, total over any JSON, which reads a step's line as an
+agent's line is read anywhere, `events.one_line`). The request, the stored
+message, the export and the client's `chat/plan.js` `planOf` read a plan
+by that rule, and `tests/shared/plan.json` holds the two sides to it.
 
 Who keeps it:
 
 - **Gamma AI**: `update_plan` (`ai_plan.SPEC`), a tool of the chat's own
   rather than the registry's. No permission arms it and it has no catalog
-  row: it changes nothing. `routers/ai.py` `_chat_tools` adds it to a
-  reply that has tools, streams to the person's app (the scope's `app`,
-  as `show_page`) and comes from a client that draws plans (the request's
-  `shows_plan`, which `ChatDock` sends and a tab from before plans does
-  not: `ai_plan.armed`). `agent_system` names it among "Available tools"
-  on the same condition, with one sentence on when to keep a plan, so the
-  prompt stays the same through a conversation and its cached prefix
-  holds. The loop answers the call itself (`AgentLoop._plan`): a
+  row: it changes nothing. `ai_tools.chat_tools`, the specs a reply is
+  sent and its prompt names, adds it to a reply that has tools, streams to
+  the person's app (the scope's `app`, as `show_page`) and comes from a
+  client that draws plans (the request's `shows_plan`, which `ChatDock`
+  sends and a tab from before plans does not: `ai_plan.armed`). So
+  `agent_system` names it among "Available tools" on the same condition,
+  with one sentence on when to keep a plan, and the prompt stays the same
+  through a conversation, its cached prefix holding. The loop answers the call itself (`AgentLoop._plan`): a
   `{"plan": [{text, status}]}` line, the tool result `ai_plan.ANSWER` (or
   `NO_PLAN` for a list with no step, which says what was wrong), no
   `{"step"}` line and no chip. It runs on its own, never in a batch of

@@ -66,8 +66,6 @@ TURN_IDLE_S = 600     # no line for this long: the turn is stopped
 POLL_S = 0.2          # how soon the reading thread sees a stop
 STOP_GRACE_S = 5.0    # after an interrupt, how long the agent has to end its turn
 EXIT_GRACE_S = 5.0    # at a turn's end, how long the CLI has to exit after its stdin closes
-MAX_OUTPUT = 4000     # characters of a command's output a step keeps: its end (runner.capped)
-MAX_EDIT = 4000       # characters of an edit's diff a step keeps: its start
 MAX_TITLE = 200
 MAX_DIFF = 20_000     # characters of a file change's diff an ask carries
 MAX_REASON = 2000
@@ -453,11 +451,13 @@ def protected(path: str, cwd: str) -> bool:
 
 def plan(steps, key: str) -> dict:
     """The agent's plan as it stands now, whole: its steps as ``[{text,
-    status}]``, each one's words those under ``key`` as the agent wrote them
-    (the runner masks them, then ``ai_plan.plan_of`` cuts them): what the chat
-    draws under the turn's steps."""
-    return {"type": "plan", "plan": [{"text": s.get(key), "status": s.get("status")}
-                                     for s in steps if isinstance(s, dict)] if isinstance(steps, list) else []}
+    status}]``, each one's words those under ``key`` as the agent wrote them,
+    None for words that are no text (the runner masks them, then
+    ``ai_plan.plan_of`` cuts them): what the chat draws under the turn's
+    steps."""
+    listed = [s for s in steps if isinstance(s, dict)] if isinstance(steps, list) else []
+    return {"type": "plan", "plan": [{"text": s[key] if isinstance(s.get(key), str) else None,
+                                      "status": s.get("status")} for s in listed]}
 
 
 def steered(steer_id: str) -> dict:

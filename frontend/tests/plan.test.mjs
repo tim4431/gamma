@@ -1,27 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PLAN_STEPS, PLAN_TEXT, planHead, planOf, stepState } from "../src/chat/plan.js";
+import { planHead, planOf, stepState } from "../src/chat/plan.js";
 
-test("a saved plan draws within the server's bounds, whatever was saved", () => {
-  assert.equal(planOf("all of it"), null);
-  assert.equal(planOf([]), null);
-  assert.equal(planOf([{ text: "  " }, null, 3, { text: ["x"] }]), null);
-  assert.deepEqual(planOf([
-    { text: "  Read the paper ", status: "completed" },
-    { text: "\n\nAnswer it\nthen more", status: "in_progress" },
-    { text: "Check", status: "done" },
-    { text: "Tidy", status: { odd: 1 } },
-  ]), [
-    { text: "Read the paper", status: "completed" },
-    { text: "Answer it", status: "in_progress" },
-    { text: "Check", status: "pending" },
-    { text: "Tidy", status: "pending" },
-  ]);
-  const long = planOf([{ text: "x".repeat(PLAN_TEXT + 50), status: "pending" }])[0].text;
-  assert.equal(long.length, PLAN_TEXT);
-  assert.ok(long.endsWith("…"));
-  assert.equal(planOf(Array.from({ length: 50 }, (_, i) => ({ text: `s${i}`, status: "pending" }))).length, PLAN_STEPS);
-});
+// A plan, whatever was saved, drawn by the rule the server reads it by
+// (gamma/ai_plan.py plan_of; the export writes what the chat draws).
+const CASES = JSON.parse(readFileSync(new URL("../../tests/shared/plan.json", import.meta.url), "utf8"));
+for (const { why, in: raw, out } of CASES) {
+  test(`a saved plan: ${why}`, () => assert.deepEqual(planOf(raw), out));
+}
 
 test("a step stands done, under way while the turn runs, else to do", () => {
   assert.equal(stepState({ status: "completed" }, false), "done");

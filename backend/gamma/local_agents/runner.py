@@ -145,6 +145,9 @@ FAR_MAX_COMMAND = 8000            # characters of a command a remote ask may hol
 FAR_MAX_LINES = 200               # lines of it
 FAR_MAX_PATHS = 20                # paths of a remote files ask
 MAX_COMMAND = 2000                # characters of a step's command line its message keeps
+MAX_CWD = 200                     # of the folder a command ran in
+MAX_OUTPUT = 4000                 # of a command's output: its end (``capped``)
+MAX_EDIT = 4000                   # of an edit's diff: its start
 MAX_QUERY = 200                   # of a search's pattern
 MAX_DETAILS = 48_000              # of the commands, outputs and diffs of a message's steps, its newest first
 # What a step keeps of what it did (``step_of``), beside its words; ``STEP_TEXTS`` the
@@ -1716,7 +1719,7 @@ class _ChatTurn:
                     self._show(force=True)
                 return None
         elif kind == "plan":
-            plan = self._planned(event.get("plan"))
+            plan = self._planned(event["plan"])
             with self._asking:
                 self.plan = plan or self.plan   # an empty list keeps the plan before (ai_plan)
         elif kind == "steered":
@@ -1743,17 +1746,16 @@ class _ChatTurn:
         self._show()
         return None
 
-    def _planned(self, plan) -> list[dict] | None:
-        """The agent's plan as its message keeps it (``ai_plan.plan_of``),
-        each step's line first through ``_shown`` as a step's texts are, cut
-        at ``MARGIN`` times its cap before (this computer's paths, the
-        agent's secrets, what would not show); None for no step."""
+    def _planned(self, plan: list[dict]) -> list[dict] | None:
+        """The agent's plan (``events.plan``'s) as its message keeps it
+        (``ai_plan.plan_of``), each step's line first through ``_shown`` as a
+        step's texts are, cut at ``MARGIN`` times its cap before (this
+        computer's paths, the agent's secrets, what would not show); None for
+        no step."""
         secrets = self.turn.secrets if self.turn is not None else ()
         room = MARGIN * ai_plan.MAX_TEXT
-        return ai_plan.plan_of([
-            {"text": _shown(ai_plan.line_of(step.get("text"))[:room], self.root, secrets),
-             "status": step.get("status")} for step in plan if isinstance(step, dict)]
-            if isinstance(plan, list) else None)
+        return ai_plan.plan_of([{"text": _shown(events.one_line(step["text"], room), self.root, secrets),
+                                 "status": step["status"]} for step in plan])
 
     # --- the asks ----------------------------------------------------------------------------
 
@@ -2227,12 +2229,12 @@ def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details:
         if command.strip():
             step["command"] = shown(command.strip(), MAX_COMMAND)
         if (event.get("cwd") or ".") != ".":
-            step["cwd"] = events.one_line(shown(event["cwd"], MAX_QUERY), MAX_QUERY)
+            step["cwd"] = events.one_line(shown(event["cwd"], MAX_CWD), MAX_CWD)
         step.update({key: event[key] for key in ("exit", "ms") if key in event})
         if "output" in event:
-            step["output"] = shown(event["output"], events.MAX_OUTPUT, end=True)
+            step["output"] = shown(event["output"], MAX_OUTPUT, end=True)
     if kind == "edit" and event.get("diff"):
-        step["diff"] = shown(event["diff"], events.MAX_EDIT)
+        step["diff"] = shown(event["diff"], MAX_EDIT)
         step.update({"whole": True} if event.get("whole") else
                     {"added": event.get("added") or 0, "removed": event.get("removed") or 0})
     if kind == "search" and event.get("query"):
@@ -2243,17 +2245,17 @@ def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details:
 def capped(step: dict, *, cut: bool = False) -> dict:
     """``step`` with its texts within their caps, cut once they are masked
     (``_shown``): a command's first ``MAX_COMMAND`` characters with an
-    ellipsis, an output's last ``events.MAX_OUTPUT`` from a line's start
-    and a diff's first ``events.MAX_EDIT`` to a line's end (``events.tail``,
+    ellipsis, an output's last ``MAX_OUTPUT`` from a line's start
+    and a diff's first ``MAX_EDIT`` to a line's end (``events.tail``,
     ``head``), a pattern's first line; ``cut`` (or one cut here) said on a
     step with an output or a diff."""
     if len(step.get("command") or "") > MAX_COMMAND:
         step["command"] = step["command"][:MAX_COMMAND - 1] + "…"
     if "output" in step:
-        step["output"], more = events.tail(step["output"], events.MAX_OUTPUT)
+        step["output"], more = events.tail(step["output"], MAX_OUTPUT)
         cut = cut or more
     if "diff" in step:
-        step["diff"], more = events.head(step["diff"], events.MAX_EDIT)
+        step["diff"], more = events.head(step["diff"], MAX_EDIT)
         cut = cut or more
     if "query" in step:
         step["query"] = events.one_line(step["query"], MAX_QUERY)

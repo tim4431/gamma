@@ -10,8 +10,12 @@ that the loop answers itself (ai_agent.AgentLoop) and that only a reply
 streaming to an app that draws plans is given (``armed``); a computer's
 agent with its own (Codex's update_plan, Claude Code's TodoWrite:
 gamma/local_agents/codex.py, claude.py), which its driver gives as a plan
-event. Pure: no imports of Gamma's.
+event. A step's words are read as an agent's line is anywhere
+(``events.one_line``); chat/plan.js reads a stored plan by the same rule,
+which tests/shared/plan.json holds the two to.
 """
+
+from .local_agents.events import one_line
 
 TOOL = "update_plan"
 STATUSES = ("pending", "in_progress", "completed")
@@ -64,24 +68,16 @@ def plan_of(raw, key: str = "text") -> list[dict] | None:
         return None
     plan = []
     for item in raw:
-        text = line_of(item.get(key)) if isinstance(item, dict) else ""
+        words = item.get(key) if isinstance(item, dict) else None
+        text = one_line(words, MAX_TEXT) if isinstance(words, str) else ""
         if not text:
             continue
         status = item.get("status")
         status = _SPELLED.get(status, status) if isinstance(status, str) else ""
-        plan.append({"text": text if len(text) <= MAX_TEXT else text[:MAX_TEXT - 1] + "…",
-                     "status": status if status in STATUSES else "pending"})
+        plan.append({"text": text, "status": status if status in STATUSES else "pending"})
         if len(plan) == MAX_STEPS:
             break
     return plan or None
-
-
-def line_of(words) -> str:
-    """A step's words as its plan keeps them before their cut: the first
-    line with text, stripped; "" for none (or not text)."""
-    if not isinstance(words, str):
-        return ""
-    return next((line.strip() for line in words.splitlines() if line.strip()), "")
 
 
 def armed(scope: dict, names) -> bool:

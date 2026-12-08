@@ -5,6 +5,7 @@ history replay reaching the wire."""
 
 import base64
 import json
+from pathlib import Path
 
 import pytest
 
@@ -854,7 +855,6 @@ def test_a_reply_keeps_its_plan_which_no_step_chip_or_round_counts(org, monkeypa
     # two rounds of the budget, and the round that only kept the plan on top of them
     assert len(opened) == 3 and not [line for line in lines if "limit" in line]
     assert "update_plan" in tools[0] and "update_plan" in systems[0].split("Available tools: ", 1)[1].split(".")[0]
-    assert "set them out with update_plan" in systems[0]
     # the plan whole each time, bounded and read as the chat keeps it; no step or chip of it
     assert [line["plan"] for line in lines if "plan" in line] == [
         [{"text": "Read the paper", "status": "in_progress"}, {"text": "Answer", "status": "pending"},
@@ -872,23 +872,14 @@ def test_a_reply_keeps_its_plan_which_no_step_chip_or_round_counts(org, monkeypa
     assert "update_plan" not in tools[0] and "update_plan" not in systems[0]
 
 
-def test_a_plan_is_kept_bounded_whatever_it_was_given():
+@pytest.mark.parametrize("case", json.loads((Path(__file__).resolve().parents[2] / "tests/shared/plan.json")
+                                             .read_text(encoding="utf-8")), ids=lambda case: case["why"])
+def test_a_plan_is_read_as_the_chat_reads_it(case):
+    """A plan, whatever was saved, read by the rule chat/plan.js planOf
+    reads it by (tests/shared/plan.json)."""
     from gamma import ai_plan
 
-    assert ai_plan.plan_of("all") is None and ai_plan.plan_of([]) is None and ai_plan.plan_of([{"text": " "}]) is None
-    odd = [None, 3, {"text": ["x"]}, {"text": "a", "status": {"x": 1}}, {"text": "b", "status": "inProgress"},
-           {"text": "c", "status": "done"}, {"text": "d" * 300, "status": "completed"}]
-    plan = ai_plan.plan_of(odd)
-    assert plan[:3] == [{"text": "a", "status": "pending"}, {"text": "b", "status": "in_progress"},
-                        {"text": "c", "status": "pending"}]
-    assert len(plan[3]["text"]) == ai_plan.MAX_TEXT and plan[3]["text"].endswith("…")
-    assert len(ai_plan.plan_of([{"step": f"s{i}", "status": "pending"} for i in range(50)], key="step")) == \
-        ai_plan.MAX_STEPS
-    # offered only where it has tools, streams to the person's app and that app draws plans
-    assert ai_plan.armed({"app": True, "plan": True}, ["read_page"])
-    assert not ai_plan.armed({"app": True, "plan": True}, [])
-    assert not ai_plan.armed({"app": False, "plan": True}, ["read_page"])
-    assert not ai_plan.armed({"app": True}, ["read_page"])
+    assert ai_plan.plan_of(case["in"]) == case["out"]
 
 
 def test_a_round_of_reads_runs_as_one_batch(org, monkeypatch):

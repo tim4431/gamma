@@ -28,7 +28,7 @@ export default {
         { beat: 1, text: T("Click it, and the PDF opens at that page") },
         { beat: 2, text: T("The quoted lines are marked on the page") },
       ] },
-    { clip: "chat-plan", title: T("Follow its plan"),
+    { clip: "chat-plan", title: T("Follow its plan"), since: "0.4.17",
       steps: [
         { beat: 0, text: T("For a task of several steps, the chat lists its plan under its steps") },
         { beat: 1, text: T("Each step ticks off as it is done; the one under way spins") },

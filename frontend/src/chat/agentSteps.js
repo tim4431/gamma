@@ -91,7 +91,9 @@ export function chipNote(a) {
   }
   if (a?.probe) parts.push(t("front matter only"));
   if (a?.delivered) parts.push(t("from your browser"));
-  if (a?.added || a?.removed) parts.push(`+${a.added || 0} −${a.removed || 0}`);
+  // An edit's lines put in and taken out (a computer agent's step,
+  // computerChat.js stepChip); a label change's added and removed are names.
+  if (Number.isInteger(a?.added) || Number.isInteger(a?.removed)) parts.push(`+${a.added || 0} −${a.removed || 0}`);
   if (a?.ms >= 1000) parts.push(t("{n}s", { n: (a.ms / 1000).toFixed(1) }));
   return parts.join(" · ");
 }

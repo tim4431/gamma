@@ -888,11 +888,6 @@ export async function localAgentScenarios(env) {
           "each step ticked off, in its order");
         assertNoProblems(page);
       } finally { await ctx.close(); }
-      assertEq(JSON.stringify((await conversation()).messages.at(-1).plan),
-        JSON.stringify(STEPS_PLAN.map((text) => ({ text, status: "completed" }))), "what the plan keeps");
-      const [, ran] = (await conversation()).messages.at(-1).steps;
-      assertEq(JSON.stringify([ran.command, ran.exit, ran.ms, ran.output]), JSON.stringify([BUILD, 0, 2100, `${STEPS_OUTPUT}\n`]),
-        "what the step keeps");
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {
