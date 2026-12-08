@@ -1,20 +1,24 @@
 """An agent's changes to a work folder's text files on a work folder of
 this computer (gamma/file_changes.py; docs/dev/ai.md "Reviewing changes"):
 a turn's copy and its journal, open rows in Reviewing and kept ones in
-Editing, each a hunk measured on the version it left; a page's rows settled
-by the vault's round when the file changes, and by a turn's end on the
-version it left, before any round; and every decision through the
-API, which writes the lines back: Reject and Reject all, Undo and Redo, a
-save met in the moment between kept, an executable kept executable, and the
-refusals (an agent at work, a paused vault, a maker who cannot write, the
-lines changed since, a token, a page set to Reading). Then a real turn of
-the stand-in Codex in Reviewing, its card's files, and what its next turn
-is told. The pure parts are test_file_changes.py's."""
+Editing, each a hunk measured on the version it left, and what it leaves
+out; a page's rows settled by the vault's round when the file changes, not
+before it takes the version, and by a turn's end on the version it left;
+and every decision through the API, which writes the lines back: Reject
+and Reject all, Undo and Redo, a byte-order mark and CRLF kept, two Rejects
+at once one write, a save met in the moment between kept, an executable
+kept executable, and the refusals (an agent at work, a paused vault, a
+maker who cannot write, the lines changed since, a token, a page set to
+Reading). Then real turns of the stand-in Codex: one in Reviewing, its
+card's files and what its next turn is told; one Gamma's closing stops,
+whose change is journaled. Last, a backup restored over the workspace. The
+pure parts are test_file_changes.py's."""
 
 import json
 import os
 import stat
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -26,7 +30,7 @@ from gamma.db import connect_pages_db
 from gamma.local_agents import runner, store
 from gamma.storage import content_digest
 from gamma.vault import disk as vault_disk, store as vault_store
-from test_local_agents_runner import disk  # noqa: F401: the disk fixture
+from test_local_agents_runner import _until, disk  # noqa: F401: the disk fixture
 from test_vault_routes import _page_of, _put, _sync, _vault
 
 OWNER, EDITOR, VIEWER = "fcd_owner", "fcd_editor", "fcd_viewer"
@@ -50,21 +54,26 @@ def lab(client):
     return SimpleNamespace(ws=ws, owner=owner, editor=editor, viewer=viewer, user=account_of(OWNER))
 
 
-def _work(lab, disk, **files):
+def _work(lab, disk, main=MAIN, **files):
     """A work folder of fcd_owner's tracking its .tex and .sh files, after
     its first round."""
     root = disk.root / "paper"
-    link = _vault(lab.owner, root, {".gammaignore": TRACK, "main.tex": MAIN, **files})
+    link = _vault(lab.owner, root, {".gammaignore": TRACK, "main.tex": main, **files})
     return SimpleNamespace(root=root, id=link["id"], page=_page_of(link, "main.tex"))
 
 
-def _agent(lab, w, text, *, reviewing=True, turn="t1", path="main.tex"):
-    """A turn's copy of the folder, ``path`` written as its agent would, and
-    the turn's journal: what its card keeps."""
+def _turn(lab, w, writes, *, reviewing=True, turn="t1"):
+    """A turn's copy of the folder, ``writes`` ({path: text or bytes})
+    written as its agent would, and the turn's journal: what its card keeps."""
     copy = file_changes.checkpoint(lab.ws, folder_links.get_link(w.id), w.root, first=w.page)
-    _put(w.root / path, text, age=1)
-    turn = file_changes.Turn(account=lab.user, agent=STAMP, turn=turn, conversation="c1", reviewing=reviewing)
-    return file_changes.journal(lab.ws, copy, turn)
+    for path, text in writes.items():
+        _put(w.root / path, text, age=1)
+    named = file_changes.Turn(account=lab.user, agent=STAMP, turn=turn, conversation="c1", reviewing=reviewing)
+    return file_changes.journal(lab.ws, copy, named)
+
+
+def _agent(lab, w, text, *, path="main.tex", **kw):
+    return _turn(lab, w, {path: text}, **kw)
 
 
 def _open(who, page) -> list[dict]:
@@ -189,13 +198,13 @@ def test_a_decision_is_refused_while_it_cannot_write(lab, disk, monkeypatch):
         assert _decide(lab.owner, change_id, "undo", status=status).get("conflict") == conflict
         assert _text(w) == edited
 
-    monkeypatch.setattr(runner, "at_work", lambda link_ids: {w.id: {}})
-    refused(one["id"], "agent_working")
-    assert _decide(lab.owner, six["id"], "keep")["state"] == "kept", "Accept writes no file"
-    monkeypatch.undo()
-    monkeypatch.setattr(folder_links, "may_edit", lambda ws, user: False)
-    refused(one["id"], "vault_refused")
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(runner, "at_work", lambda link_ids: {w.id: {}})
+        refused(one["id"], "agent_working")
+        assert _decide(lab.owner, six["id"], "keep")["state"] == "kept", "Accept writes no file"
+    with monkeypatch.context() as m:
+        m.setattr(folder_links, "may_edit", lambda ws, user: False)
+        refused(one["id"], "vault_refused")
     folder_links.set_paused(w.id, True)
     refused(one["id"], "vault_paused")
     folder_links.set_paused(w.id, False)
@@ -227,11 +236,55 @@ def test_a_save_met_between_the_read_and_the_write_stands(lab, disk, monkeypatch
         _put(w.root / "main.tex", saved, age=1)
         return data
 
-    monkeypatch.setattr(vault_disk, "read", stale)
-    assert _decide(lab.owner, row["id"], "undo", status=409)["conflict"] == "file_changed"
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(vault_disk, "read", stale)
+        assert _decide(lab.owner, row["id"], "undo", status=409)["conflict"] == "file_changed"
     assert _text(w) == saved
     assert any(entry["data"].decode() == saved for entry in vault_store.history(w.id, "main.tex"))
+
+
+def test_a_reject_keeps_the_files_byte_order_mark_and_line_ends(lab, disk):
+    windows = "\ufeff" + MAIN.replace("\n", "\r\n")
+    w = _work(lab, disk, main=windows)
+    _agent(lab, w, windows.replace("Text of part 2.", "Text of part two."))
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    _decide(lab.owner, row["id"], "undo")
+    assert (w.root / "main.tex").read_bytes() == windows.encode("utf-8"), "every byte as it was"
+
+
+def test_two_rejects_of_one_suggestion_at_once_write_once(lab, disk):
+    w = _work(lab, disk)
+    _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    change = agent_changes.find(lab.ws, row["id"])
+    with ThreadPoolExecutor(2) as pool:
+        got = list(pool.map(lambda _: file_changes.revert(lab.ws, change), range(2)))
+    assert sorted(g["noop"] for g in got) == [False, True], "the second finds it undone"
+    assert _text(w) == MAIN
+
+
+def test_what_a_turn_changed_that_is_not_journaled(lab, disk, monkeypatch):
+    w = _work(lab, disk, **{"notes.txt": "untracked\n", "big.tex": "x" * (file_changes.FILE_MAX + 1) + "\n",
+                            "wide.tex": "short\n", "latin.tex": b"caf\xe9\n"})
+    monkeypatch.setattr(file_changes, "LINE_MAX", 40)
+    pages = {path: _page_of(folder_links.get_link(w.id), path) for path in ("big.tex", "wide.tex", "latin.tex")}
+    card = _turn(lab, w, {"notes.txt": "changed\n", "big.tex": "y" * (file_changes.FILE_MAX + 1) + "\n",
+                          "wide.tex": "a line longer than the code view shows, cut: " * 2 + "\n",
+                          "latin.tex": b"cafe\xe9\n"})
+    assert card == [], "untracked, over 1 MiB, a line too long, not UTF-8: none journaled"
+    assert all(_open(lab.owner, page) == [] for page in pages.values())
+
+
+def test_a_settle_waits_while_the_disk_is_ahead_of_the_page(lab, disk):
+    w = _work(lab, disk)
+    _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    _put(w.root / "main.tex", MAIN, age=1)   # the person puts it back; no round has taken the version yet
+    file_changes.settle(lab.ws, w.page)
+    assert _open(lab.owner, w.page) == [row], "nothing measured on a version the page does not show"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no executable bit")
@@ -246,21 +299,9 @@ def test_a_rejected_script_stays_executable(lab, disk):
     assert stat.S_IMODE(os.stat(w.root / "build.sh").st_mode) == 0o755
 
 
-def test_a_restore_leaves_open_the_suggestions_of_the_file_pages_it_holds(lab, disk):
-    w = _work(lab, disk)
-    _agent(lab, w, MAIN.replace("Text of part 4.", "Text of part four."))
-    (row,) = _open(lab.owner, w.page)
-    with connect_pages_db(lab.ws) as conn:
-        conn.execute("INSERT INTO agent_changes (id, account, source, token_id, agent, at, tool, kind, block_id, "
-                     "page_id, summary, revert) VALUES ('noteRow1', ?, 'chat', '', '{}', ?, 'edit_block', 'edit', "
-                     "'b1', ?, 'Edited', '{}')", (lab.user, row["at"], w.page))
-        conn.execute("UPDATE agent_changes SET page_id = 'goneFile1' WHERE id = ?", (row["id"],))
-        agent_changes.keep_open(conn)
-        conn.execute("UPDATE agent_changes SET page_id = ?, kept_at = '' WHERE id = ?", (w.page, row["id"]))
-        agent_changes.keep_open(conn)
-        conn.commit()
-    states = agent_changes.states(lab.ws, ["noteRow1", row["id"]])
-    assert states == {"noteRow1": "kept", row["id"]: "open"}, "a note's kept, a live file page's open"
+def _told(disk) -> str:
+    """What the stand-in Codex was told at its last turn/start."""
+    return json.dumps([m["params"] for m in requests_in(disk.log) if m.get("method") == "turn/start"][-1])
 
 
 def test_a_turn_of_the_agent_journals_its_changes_and_its_next_turn_hears_of_one_undone(lab, disk, monkeypatch):
@@ -272,8 +313,7 @@ def test_a_turn_of_the_agent_journals_its_changes_and_its_next_turn_hears_of_one
         r = lab.owner.post("/api/local-agents/chat/turns", json={"bucket": w.page, "text": "Tighten part two."})
         assert r.status_code == 202, r.text
         assert runner.wait_idle(60)
-        told = [m["params"] for m in requests_in(disk.log) if m.get("method") == "turn/start"][-1]
-        assert "reviews your changes to the files in Gamma" in json.dumps(told)
+        assert "main.tex:4" not in _told(disk), "nothing put back yet"
         chat = lab.owner.get("/api/local-agents/chat", params={"bucket": w.page}).json()
         reply = [m for m in chat["conversation"]["messages"] if m["role"] == "agent"][-1]
         (card,) = reply["files"]
@@ -284,7 +324,45 @@ def test_a_turn_of_the_agent_journals_its_changes_and_its_next_turn_hears_of_one
         script_agent(monkeypatch, disk.log, chat="Noted.")
         lab.owner.post("/api/local-agents/chat/turns", json={"bucket": w.page, "text": "And part three?"})
         assert runner.wait_idle(60)
-        told = [m["params"] for m in requests_in(disk.log) if m.get("method") == "turn/start"][-1]
-        assert "put back these of your earlier changes" in json.dumps(told) and "main.tex:4" in json.dumps(told)
+        assert "main.tex:4" in _told(disk), "the next turn hears where its change was put back"
     finally:
         lab.owner.put("/api/prefs/ai-review", json={"value": False})
+
+
+def test_gamma_closing_journals_what_a_stopped_turn_changed(lab, disk, monkeypatch):
+    w = _work(lab, disk)
+    store.set_agent("codex", True, by=lab.user)
+    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
+    try:
+        script_agent(monkeypatch, disk.log, delay=30, edits=[{"path": "main.tex", "old": "Text of part 5.", "new": "Part five."}])
+        r = lab.owner.post("/api/local-agents/chat/turns", json={"bucket": w.page, "text": "Tighten part five."})
+        assert r.status_code == 202, r.text
+        _until(lambda: "Part five." in _text(w))
+        runner.shutdown(timeout=5)   # its ends waited for: the turn is stopped, then journaled, then ended
+        (row,) = _open(lab.owner, w.page)
+        assert (row["revert"]["after"], row["state"]) == ("Part five.\n", "open")
+        chat = lab.owner.get("/api/local-agents/chat", params={"bucket": w.page}).json()
+        reply = [m for m in chat["conversation"]["messages"] if m["role"] == "agent"][-1]
+        assert reply["state"] == "failed" and reply["files"][0]["ids"] == [row["id"]]
+    finally:
+        lab.owner.put("/api/prefs/ai-review", json={"value": False})
+
+
+def test_a_restore_keeps_a_notes_suggestion_and_leaves_open_a_files_on_a_page_it_holds(lab, disk):
+    """Last of the module: it restores the module's workspace over itself."""
+    w = _work(lab, disk)
+    snap = lab.owner.post(f"/api/workspaces/{lab.ws}/backups", json={"label": "file-review"})
+    assert snap.status_code == 200, snap.text
+    _put(w.root / "extra.tex", "An extra file.\n")
+    _sync(lab.owner, w.id)
+    extra = _page_of(folder_links.get_link(w.id), "extra.tex")   # made after the backup
+    _agent(lab, w, MAIN.replace("Text of part 4.", "Text of part four."))
+    _agent(lab, w, "An extra file, changed.\n", path="extra.tex", turn="t2")
+    (held,), (gone,) = _open(lab.owner, w.page), _open(lab.owner, extra)
+    note = agent_changes.record(lab.ws, account=lab.user, source="chat", token_id="", agent={}, tool="edit_block",
+                                action={"kind": "edit", "block_id": "aNote12345", "page_id": w.page,
+                                        "revert": {"before": "a", "after": "b"}}, kept=False)
+    r = lab.owner.post(f"/api/workspaces/{lab.ws}/backups/{snap.json()['name']}/restore")
+    assert r.status_code == 200, r.text
+    assert agent_changes.states(lab.ws, [note, held["id"], gone["id"]]) == {
+        note: "kept", held["id"]: "open", gone["id"]: "kept"}, "the note's and the gone page's kept, the file's open"

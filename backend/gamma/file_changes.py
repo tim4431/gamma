@@ -35,6 +35,7 @@ copy, the journal, settle and the revert, which import the vault and the
 runner inside their functions.
 """
 
+import codecs
 import json
 import re
 import threading
@@ -51,7 +52,8 @@ from . import agent_changes
 from .agent_changes import KEPT, OPEN, UNDONE
 from .ai_revert import RevertError
 from .blocks_store import load_json, write_lock
-from .db import connect_pages_db, format_stamp, page_now, safe_doc_id
+from .db import connect_pages_db, format_stamp, page_now
+from .documents import text as doctext
 from .logbuf import log
 from .storage import content_digest
 
@@ -65,8 +67,7 @@ MAX_HUNKS = 200             # past this many hunks a file's change is one
 MAX_LINES = 5_000           # past this many lines between the common head and tail, one hunk
 CONTEXT = 3                 # unchanged lines a record keeps on either side of its hunk
 NEAR = 50                   # how far from its old line a hunk's lines alone are looked for
-LINE_MAX = 10_000           # a hunk with a longer line is not journaled: the code view cuts it here
-                            # (documents/text.VIEW_LINE_CHARS, the viewer's LINE_CAP)
+LINE_MAX = doctext.VIEW_LINE_CHARS  # a hunk with a longer line is not journaled: the code view cuts it here
 RECORD_MAX = 1_000_000      # the most characters a record holds
 TURN_MAX = agent_changes.KEEP_PER_CONNECTION  # the most rows one turn journals: its prune never takes its own
 CARD_CHARS = 64_000         # the most characters of hunks a turn's message keeps for its card
@@ -168,11 +169,17 @@ def records(old: list[str], new: list[str], found: list[Hunk], *, path: str, has
     for k, h in enumerate(found):
         lo = found[k - 1].d if k else 0
         hi = found[k + 1].c if k + 1 < len(found) else len(new)
-        out.append({"path": path, "hash": hash, "line": h.c + 1,
-                    "before": "".join(old[h.a:h.b]), "after": "".join(new[h.c:h.d]),
-                    "above": "".join(new[max(lo, h.c - CONTEXT):h.c]),
-                    "below": "".join(new[h.d:min(hi, h.d + CONTEXT)])})
+        above, below = _context(new, h.c, h.d, lo, hi)
+        out.append({"path": path, "hash": hash, "line": h.c + 1, "before": "".join(old[h.a:h.b]),
+                    "after": "".join(new[h.c:h.d]), "above": above, "below": below})
     return out
+
+
+def _context(lines: list[str], i: int, j: int, lo: int, hi: int) -> tuple[str, str]:
+    """``(above, below)``: the unchanged lines a record keeps beside its
+    lines ``[i, j)`` of ``lines``, up to ``CONTEXT`` on either side, never
+    past ``lo`` above nor ``hi`` below (where its neighbours end and begin)."""
+    return "".join(lines[max(lo, i - CONTEXT):i]), "".join(lines[j:min(hi, j + CONTEXT)])
 
 
 def fits(rec: dict) -> bool:
@@ -263,10 +270,9 @@ def _span(text: Text, rec: dict, side: str = "after") -> tuple[int, int] | None:
 
 def _measured(text: Text, rec: dict, i: int, j: int, lo: int, hi: int) -> dict:
     """``rec`` measured anew on ``text``: its lines at ``[i, j)``, its
-    context cut at ``lo`` and ``hi`` (where its neighbours end and begin)."""
-    return {**rec, "hash": text.hash, "line": i + 1,
-            "above": "".join(text.lines[max(lo, i - CONTEXT):i]),
-            "below": "".join(text.lines[j:min(hi, j + CONTEXT)])}
+    context cut at ``lo`` and ``hi`` (``_context``)."""
+    above, below = _context(text.lines, i, j, lo, hi)
+    return {**rec, "hash": text.hash, "line": i + 1, "above": above, "below": below}
 
 
 def settled(text: Text, rows: list[dict], *, closing: bool = True) -> tuple[dict, dict]:
@@ -393,7 +399,7 @@ def folded(old: Text, new: list[str], rows: list[dict], *, account: str, path: s
 
 # --- the journal's rows ------------------------------------------------------------------
 
-_OPEN_FILES = ("SELECT id, account, at, agent, revert FROM agent_changes WHERE page_id = ? AND kind = ? "
+_OPEN_FILES = ("SELECT id, account, at, revert FROM agent_changes WHERE page_id = ? AND kind = ? "
                "AND kept_at = '' AND undone_at = '' ORDER BY at, id")
 
 
@@ -401,14 +407,25 @@ def _open_rows(conn, page_id: str) -> list[dict]:
     """The page's open file rows, oldest first, each with ``raw``, its
     record as stored (what a compare-and-update compares)."""
     out = []
-    for row_id, account, at, agent, raw in conn.execute(_OPEN_FILES, (page_id, KIND)).fetchall():
+    for row_id, account, at, raw in conn.execute(_OPEN_FILES, (page_id, KIND)).fetchall():
         try:
             rec = json.loads(raw)
         except ValueError:
             continue
         if isinstance(rec, dict) and isinstance(rec.get("before"), str) and isinstance(rec.get("after"), str):
-            out.append({"id": row_id, "account": account, "at": at, "agent": agent, "revert": rec, "raw": raw})
+            out.append({"id": row_id, "account": account, "at": at, "revert": rec, "raw": raw})
     return out
+
+
+def _write_rows(conn, measured: dict, closed: dict, stamp: str) -> None:
+    """Inside the caller's transaction: each row of ``measured`` given its
+    record measured anew, each of ``closed`` closed kept or undone at
+    ``stamp``."""
+    for row_id, rec in measured.items():
+        conn.execute("UPDATE agent_changes SET revert = ? WHERE id = ?", (json.dumps(rec), row_id))
+    for row_id, state in closed.items():
+        column = "undone_at" if state == UNDONE else "kept_at"
+        conn.execute(f"UPDATE agent_changes SET {column} = ? WHERE id = ?", (stamp, row_id))
 
 
 def _summary(rec: dict) -> str:
@@ -523,15 +540,14 @@ def checkpoint(ws: str, link: dict, root, first: str = "") -> Copy:
 
 
 def _strict(data: bytes) -> tuple[str, bytes] | None:
-    """``(text, mark)`` of bytes that are UTF-8 text, ``mark`` the byte-order
-    mark they start with (b"" for none); None for any other bytes (UTF-16,
-    bytes that are not UTF-8, a NUL)."""
-    mark = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
-    try:
-        text = data[len(mark):].decode("utf-8")
-    except UnicodeDecodeError:
+    """``(text, mark)`` of bytes that are UTF-8 text by
+    ``documents/text.decode``'s rule, none of them bad, ``mark`` the
+    byte-order mark they start with (b"" for none); None for any other
+    bytes, UTF-16 among them."""
+    decoded = doctext.decode(data)
+    if decoded.binary or decoded.bad or decoded.encoding not in ("utf-8", "utf-8-sig"):
         return None
-    return None if "\x00" in text else (text, mark)
+    return decoded.text, codecs.BOM_UTF8 if decoded.encoding == "utf-8-sig" else b""
 
 
 def _after(root, path: str, was: Copied) -> bytes | None:
@@ -640,7 +656,6 @@ def _journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: 
         planned = [(row_id, made, measured.get(row_id, rec)) for row_id, made, rec in planned]
         now = datetime.now(timezone.utc)
         at = iter(_stamps(now, len(planned)))
-        kept_at = page_now() if not turn.reviewing else ""
         with connect_pages_db(ws) as conn:
             write_lock(conn)
             if [(r["id"], r["raw"]) for r in _open_rows(conn, page_id)] != [(r["id"], r["raw"]) for r in rows]:
@@ -655,17 +670,14 @@ def _journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: 
                 conn.execute("INSERT INTO agent_changes (id, account, source, token_id, agent, at, tool, kind, "
                              "block_id, page_id, summary, revert, kept_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, "
                              "?, ?)", (row_id, turn.account, COMPUTER, json.dumps(turn.agent), stamp, TOOL, KIND,
-                                       page_id, page_id, _summary(rec), json.dumps(rec), kept_at and stamp))
+                                       page_id, page_id, _summary(rec), json.dumps(rec),
+                                       "" if turn.reviewing else stamp))
             if fold.dropped:
                 conn.execute(f"DELETE FROM agent_changes WHERE id IN ({', '.join('?' * len(fold.dropped))})",
                              fold.dropped)
-            stamp = page_now()
-            for r in others:
-                if r["id"] in measured:
-                    conn.execute("UPDATE agent_changes SET revert = ? WHERE id = ?", (json.dumps(measured[r["id"]]), r["id"]))
-            for row_id, state in [*((i, KEPT) for i in fold.kept), *((i, s) for i, s in closed.items() if i not in ours)]:
-                column = "undone_at" if state == UNDONE else "kept_at"
-                conn.execute(f"UPDATE agent_changes SET {column} = ? WHERE id = ?", (stamp, row_id))
+            _write_rows(conn, {r["id"]: measured[r["id"]] for r in others if r["id"] in measured},
+                        {**{i: s for i, s in closed.items() if i not in ours}, **{i: KEPT for i in fold.kept}},
+                        page_now())
             agent_changes.prune(conn, turn.account, COMPUTER, "", now)
             conn.commit()
         agent_changes.nudge(turn.account, ws, page_id)
@@ -681,22 +693,19 @@ def _page_text(ws: str, page_id: str) -> tuple[Text, str] | None:
     names (stored, or read where it is: ``find_upload_file``), when they
     hash to it and are UTF-8 text of at most ``FILE_MAX``; None otherwise
     (no text file, a round on its way, bytes that are not text)."""
-    from .documents.model import file_hash, page_document, stored_name
-    from .storage import find_upload_file
+    from .documents.model import file_hash, page_document
+    from .documents.text_anchors import version_bytes  # local: it imports the PDF run, which imports much
 
     with connect_pages_db(ws) as conn:
         row = conn.execute("SELECT parent_id, properties FROM unified_blocks WHERE id = ?", (page_id,)).fetchone()
     view = page_document(load_json(row[1] or "{}") or {}) if row and row[0] == "root" else None
     hash = file_hash(view) if view is not None and view["format"] == "text" else ""
-    target = find_upload_file(stored_name(safe_doc_id(hash), view["ext"]), ws) if hash else None
-    if target is None:
+    if not hash:
         return None
     try:
-        with open(target, "rb") as f:
-            data = f.read(FILE_MAX + 1)
-    except OSError:
+        decoded = _strict(version_bytes(ws, view, hash, FILE_MAX))
+    except (ValueError, OSError):
         return None
-    decoded = _strict(data) if len(data) <= FILE_MAX and content_digest(data) == hash else None
     return (Text.of(decoded[0], hash), hash) if decoded else None
 
 
@@ -751,12 +760,7 @@ def _write_settled(ws: str, page_id: str, hash: str, rows: list[dict], measured:
                 now.get(r["id"]) != r["raw"] for r in rows):
             conn.rollback()
             return False
-        for row_id, rec in measured.items():
-            conn.execute("UPDATE agent_changes SET revert = ? WHERE id = ?", (json.dumps(rec), row_id))
-        stamp = page_now()
-        for row_id, state in closed.items():
-            column = "undone_at" if state == UNDONE else "kept_at"
-            conn.execute(f"UPDATE agent_changes SET {column} = ? WHERE id = ?", (stamp, row_id))
+        _write_rows(conn, measured, closed, page_now())
         conn.commit()
     return True
 
@@ -775,17 +779,20 @@ class Refused(RevertError):
 
 def _vault(ws: str, page_id: str) -> tuple[dict, str]:
     """The work folder of this server that keeps the page, and the page's
-    file's path in it; Refused where Gamma writes none now: not a work
-    folder's file here, the vault paused or choosing its files, refused as
-    things stand (``check_vault``), its maker no longer an editor of the
-    workspace (``may_edit``, which its rounds ask too), its directory not
-    its own (``check_marker``), the file a cloud placeholder."""
+    file's path in it (``folder_links.page_file``, its directory checked to
+    be the vault's own); Refused where Gamma writes none now: its directory
+    not its own, not a work folder's file here, the vault paused or choosing
+    its files, its maker no longer an editor of the workspace (``may_edit``,
+    which its rounds ask too), refused as things stand (``check_vault``)."""
     from . import folder_links
-    from .vault import disk as vault_disk
 
-    link = folder_links.vault_of_page(ws, page_id)
-    if link is None or not folder_links.work_folder_link(link) or not link["state"].get("vault"):
+    try:
+        found = folder_links.page_file(ws, page_id, "file")
+    except folder_links.LinkError as e:
+        raise Refused(VAULT_OFFLINE, str(e)) from e
+    if found is None or not folder_links.work_folder_link(found[0]):
         raise Refused(VAULT_REFUSED, "This file is not kept by a synced folder on this computer.")
+    link, rel = found
     if link["status"].get(folder_links.PAUSED) or folder_links.choosing(link):
         raise Refused(VAULT_PAUSED, "The synced folder is paused or choosing its files.")
     if not folder_links.may_edit(ws, link["created_by"]):
@@ -794,14 +801,6 @@ def _vault(ws: str, page_id: str) -> tuple[dict, str]:
         folder_links.check_vault(link, earlier=True)
     except folder_links.LinkError as e:
         raise Refused(VAULT_REFUSED, str(e)) from e
-    root = folder_links.dest_of(link)
-    try:
-        vault_disk.check_marker(root, link["state"]["vault"])
-    except (vault_disk.Stopped, vault_disk.Offline) as e:
-        raise Refused(VAULT_OFFLINE, f"The synced folder's directory cannot be used now: {e}.") from e
-    rel = (folder_links._page_files(link, page_id).get("file") or ("", ""))[0]
-    if not rel:
-        raise Refused(FILE_UNREADABLE, "The file is no longer in the synced folder.")
     return link, rel
 
 
@@ -838,14 +837,14 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
         if row is None:  # joined into another, or dropped, by a turn meanwhile
             raise Refused(FILE_CHANGED, agent_changes.GONE)
         state = UNDONE if row[2] else KEPT if row[1] else OPEN
-        if (state != UNDONE) if redo else (state == UNDONE):
+        if agent_changes.noop(state, redo):
             return {"page_id": page_id, "noop": True, "state": state}
         rec = json.loads(row[0])
         try:
-            st = vault_disk.lstat(root, rel)
-            if st is None or vault_disk._placeholder(st):
-                raise Refused(FILE_UNREADABLE, "The file is not on this computer now.")
+            folder_links.not_in_the_cloud(root, rel)
             data = vault_disk.read(root, rel)
+        except folder_links.LinkError as e:
+            raise Refused(FILE_UNREADABLE, str(e)) from e
         except OSError as e:  # vault_disk.Outside among them
             raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
         decoded = _strict(data)
@@ -866,10 +865,12 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
         except OSError as e:
             raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
         if replaced is not None and replaced != data:   # a save between the read and the rename: it stands
+            vault_store.keep(link["id"], rel, replaced, always=True)   # first: kept whatever comes next
             try:
                 vault_disk.replace_note(root, rel, replaced)
-            finally:
-                vault_store.keep(link["id"], rel, replaced, always=True)
+            except OSError as e:
+                log.warning(f"[file-changes] {rel}: a save met by a Reject is in the vault's history, not "
+                            f"written back: {e}")
             raise Refused(FILE_CHANGED, "The file changed as it was written; nothing was put back.")
         vault_store.keep(link["id"], rel, data)
         stamp = page_now()

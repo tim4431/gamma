@@ -490,7 +490,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
                 onClick={() => handoffs.onContinue(continueAfterLimitPrompt())}>{t("Continue")}</button>
             </div>
           ) : null}
-          {!isUser && m.files ? <FileChanges files={m.files} /> : null}
+          {!isUser && m.files ? <FileChanges files={m.files} canAct={!!changes.onReverted} /> : null}
           {!isUser && m.threads?.length ? <ThreadsOpened threads={m.threads} /> : null}
           {!isUser && !responding && papers && !m.error ? (
             <ReplyPapers actions={m.actions} text={m.text} {...papers} />

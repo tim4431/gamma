@@ -2369,29 +2369,32 @@ def _halted(link: dict) -> str:
     return ""
 
 
-def _note_of(ws: str, page_id: str) -> tuple[dict, str] | None:
-    """The engine vault of the page and its notes file's path in it; None
-    for a page with no notes file in one. LinkError when the directory is
-    not the vault's now (its marker gone or another's, its disk not there),
-    as each round would find it: nothing there is read or written."""
+def page_file(ws: str, page_id: str, kind: str = "notes") -> tuple[dict, str] | None:
+    """The engine vault of the page and its file's path in it, of the class
+    ``kind`` (gamma/vault/kinds.py: a note's for the file editor, a work
+    folder's ``file`` for a decision on an agent's change to it,
+    gamma/file_changes.py); None for a page with no such file in one.
+    LinkError when the directory is not the vault's now (its marker gone or
+    another's, its disk not there), as each round would find it: nothing
+    there is read or written."""
     link = vault_of_page(ws, page_id)
     if link is None or not engine(link) or older(link):
         return None
     files = _page_files(link, page_id)
-    if "notes" not in files:
+    if kind not in files:
         return None
     try:
         vault_disk.check_marker(dest_of(link), link["state"]["vault"])
     except (vault_disk.Stopped, vault_disk.Offline) as e:
         raise LinkError(f"The vault's directory cannot be used now: {e}.") from e
-    return link, files["notes"][0]
+    return link, files[kind][0]
 
 
-def _not_in_the_cloud(root: Path, rel: str) -> None:
-    """LinkError for a notes file that is a cloud placeholder, as the scan
+def not_in_the_cloud(root: Path, rel: str) -> None:
+    """LinkError for a vault's file that is a cloud placeholder, as the scan
     finds one (``vault_disk._placeholder``): a round never reads one, which
     would bring its bytes down, or writes over it, and neither does the file
-    editor."""
+    editor nor a decision on an agent's change."""
     try:
         st = vault_disk.lstat(root, rel)
     except OSError as e:
@@ -2405,13 +2408,13 @@ def read_note(ws: str, page_id: str) -> dict | None:
     """The page's notes file as it is on disk: ``{text, hash, path}``, the
     hash of its bytes for a write to name (``write_note``). None for a page
     with no notes file; LinkError for one that cannot be read as text, or a
-    cloud placeholder (``_not_in_the_cloud``)."""
-    found = _note_of(ws, page_id)
+    cloud placeholder (``not_in_the_cloud``)."""
+    found = page_file(ws, page_id)
     if found is None:
         return None
     link, rel = found
     target = dest_of(link) / rel
-    _not_in_the_cloud(dest_of(link), rel)
+    not_in_the_cloud(dest_of(link), rel)
     try:
         data = vault_disk.read(dest_of(link), rel)
     except FileNotFoundError:
@@ -2431,14 +2434,14 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     marked: the file must still be the bytes ``hash`` names (NoteMoved with
     what it holds now), the text must read back as a note Gamma holds
     (``md_lens.parse``, no block past ``ops.MAX_CONTENT``), the file must not
-    be a cloud placeholder (``_not_in_the_cloud``), and the write is
+    be a cloud placeholder (``not_in_the_cloud``), and the write is
     ``vault_disk.replace_note``, the bytes it replaced kept in the vault's
     history. Only a vault that pushes everything takes it: the file is then
     what the page becomes. → ``{hash, path}``; None for a page with no notes
     file."""
     from .vault.pages import fits  # local: it imports this module
 
-    found = _note_of(ws, page_id)
+    found = page_file(ws, page_id)
     if found is None:
         return None
     link, rel = found
@@ -2456,7 +2459,7 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     if not lock.acquire(timeout=ROUND_WAIT_S):
         raise LinkError("The vault is syncing: try again in a moment.")
     try:
-        _not_in_the_cloud(root, rel)
+        not_in_the_cloud(root, rel)
         try:
             current = vault_disk.read(root, rel)
         except FileNotFoundError:

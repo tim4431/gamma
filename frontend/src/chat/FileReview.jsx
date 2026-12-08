@@ -10,7 +10,11 @@
 // names: Accept and Reject while some wait, else Undo of the kept ones, else
 // Redo of the undone ones; why one stopped stands under it. Show the
 // changes unfolds its hunks as a small unified diff, each with its place
-// (a press lands on a suggestion in the file) and its own decision.
+// (a press lands on a suggestion in the file) and its own decision. On a
+// page the account set to Reading (editor/pageReading.js) the buttons are
+// disabled and say why, as a note change's are (AgentChanges.jsx
+// ChangeRow); where the reader decides nothing (a viewer, a share link)
+// there are none.
 import React, { useContext, useState, useSyncExternalStore } from "react";
 import { GammaNavContext } from "../shared/ui/Widgets";
 import { CheckIcon, PencilIcon, RedoIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
@@ -18,6 +22,7 @@ import { t, tn } from "../shared/i18n/i18n.js";
 import { hunkRows, linesOf } from "../documents/fileHunks.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
 import { CHANGE_STATES, fileKey, noteReview } from "./noteReview.js";
+import { useReading } from "../editor/pageReading.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
 
@@ -56,8 +61,9 @@ async function decided(action, ids) {
   }
 }
 
-// One hunk in the unfolded diff: its place, its rows, its own decision.
-function Hunk({ hunk, pageId, state, busy, onDecide }) {
+// One hunk in the unfolded diff: its place, its rows, its own decision
+// (`onDecide`; none where the reader decides nothing here).
+function Hunk({ hunk, pageId, state, busy, why, onDecide }) {
   const nav = useContext(GammaNavContext);
   const key = fileKey(hunk.id);
   const count = linesOf(hunk.after).length;
@@ -72,7 +78,7 @@ function Hunk({ hunk, pageId, state, busy, onDecide }) {
           </button>
         ) : <span>{place}</span>}
         <span className="chatChangeTag">{state === OPEN ? t("Suggestion") : state === UNDONE ? t("Undone") : state === KEPT ? t("Kept") : ""}</span>
-        <HunkButtons state={state} busy={busy} onDecide={onDecide} />
+        {onDecide ? <HunkButtons state={state} busy={busy} why={why} onDecide={onDecide} /> : null}
       </div>
       <div className="chatHunkRows">
         {hunkRows(hunk).map((row, i) => (
@@ -89,17 +95,19 @@ function Hunk({ hunk, pageId, state, busy, onDecide }) {
 
 // The buttons for hunks in `state`: Accept and Reject of a suggestion,
 // Undo of a kept change, Redo of an undone one; none while it is unknown.
-function HunkButtons({ state, busy, onDecide, file = false }) {
+// `why`: the words a held button says instead (a page set to Reading).
+function HunkButtons({ state, busy, why = null, onDecide, file = false }) {
+  const held = busy || !!why;
   if (state === OPEN) {
+    const accept = file ? t("Accept this file's suggestions") : t("Accept this suggestion");
+    const reject = file ? t("Reject this file's suggestions") : t("Reject this suggestion");
     return <>
-      <button type="button" className="ctlBtn chatChangeRevert reviewAccept" disabled={busy} onClick={() => onDecide("keep")}
-        title={file ? t("Accept this file's suggestions") : t("Accept this suggestion")}
-        aria-label={file ? t("Accept this file's suggestions") : t("Accept this suggestion")}>
+      <button type="button" className="ctlBtn chatChangeRevert reviewAccept" disabled={held} onClick={() => onDecide("keep")}
+        title={why || accept} aria-label={accept}>
         <CheckIcon size={14} />
       </button>
-      <button type="button" className="ctlBtn chatChangeRevert danger" disabled={busy} onClick={() => onDecide("undo")}
-        title={file ? t("Reject this file's suggestions") : t("Reject this suggestion")}
-        aria-label={file ? t("Reject this file's suggestions") : t("Reject this suggestion")}>
+      <button type="button" className="ctlBtn chatChangeRevert danger" disabled={held} onClick={() => onDecide("undo")}
+        title={why || reject} aria-label={reject}>
         <XIcon size={14} />
       </button>
     </>;
@@ -109,7 +117,7 @@ function HunkButtons({ state, busy, onDecide, file = false }) {
     const label = file ? (redo ? t("Redo this file's changes") : t("Undo this file's changes"))
       : redo ? t("Redo this change") : t("Undo this change");
     return (
-      <button type="button" className="ctlBtn chatChangeRevert" disabled={busy} title={label} aria-label={label}
+      <button type="button" className="ctlBtn chatChangeRevert" disabled={held} title={why || label} aria-label={label}
         onClick={() => onDecide(redo ? "redo" : "undo")}>
         {redo ? <RedoIcon size={14} /> : <UndoIcon size={14} />}
       </button>
@@ -119,10 +127,11 @@ function HunkButtons({ state, busy, onDecide, file = false }) {
 }
 
 // `file`: one entry of the message's `files`; `link`: its path as the card
-// links it (a work folder's file, PathLink); `canAct`: the account decides
-// here (a reply of its own chat).
-export default function FileReview({ file, link, canAct = true }) {
+// links it (a work folder's file, PathLink); `canAct`: the reader decides
+// here (none for a viewer or through a share link: no buttons at all).
+export default function FileReview({ file, link, canAct }) {
   const states = useStates(file.ids);
+  const reading = useReading(file.page_id) ? t("This page is set to Reading") : null;
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   const of = (state) => file.ids.filter((id) => states.get(id) === state);
@@ -142,7 +151,7 @@ export default function FileReview({ file, link, canAct = true }) {
         <PencilIcon size={14} />
         <span className="chatChangeText">{link}{lines ? <span className="chatFileLines"> {lines}</span> : null}</span>
         <span className="chatChangeTag">{stateWords(counts)}</span>
-        {canAct ? <HunkButtons file state={target} busy={busy} onDecide={(action) => decide(action, of(target))} /> : null}
+        {canAct ? <HunkButtons file state={target} busy={busy} why={reading} onDecide={(action) => decide(action, of(target))} /> : null}
       </div>
       {why ? (
         <div className="chatRevertAsk" role="alert">
@@ -156,8 +165,8 @@ export default function FileReview({ file, link, canAct = true }) {
         <details className="chatChangeItems chatFileHunks">
           <summary>{t("Show the changes")}</summary>
           {file.hunks.map((hunk) => (
-            <Hunk key={hunk.id} hunk={hunk} pageId={file.page_id} state={states.get(hunk.id) || ""} busy={busy || !canAct}
-              onDecide={(action) => decide(action, [hunk.id])} />
+            <Hunk key={hunk.id} hunk={hunk} pageId={file.page_id} state={states.get(hunk.id) || ""} busy={busy} why={reading}
+              onDecide={canAct ? (action) => decide(action, [hunk.id]) : null} />
           ))}
           {file.more ? <div className="chatHunkMore">{tn("and {n} more change in the file", "and {n} more changes in the file", file.more)}</div> : null}
         </details>

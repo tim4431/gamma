@@ -14,14 +14,19 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { changedWords, linesOf, markedLines } from "../fileHunks.js";
 
-// {changes, flash, onHead}: the page's file changes measured on the version
-// shown (chat/noteReview.js's, type "file": {blockId, line, before, after}),
-// the key of the one a jump landed on, and `onHead(key, el, was)`, told of
-// each hunk's head as its widget is drawn (`el`) and goes (null, `was` the
-// element that goes).
+// {changes, fileHash, flash, onHead}: the page's open file changes
+// (chat/noteReview.js's, type "file": {blockId, line, hash, before, after}),
+// the stem of the file the view shows, the key of the one a jump landed on,
+// and `onHead(key, el, was)`, told of each hunk's head as its widget is
+// drawn (`el`) and goes (null, `was` the element that goes).
 export const setDiff = StateEffect.define();
 
-const NOTHING = Object.freeze({ changes: [], flash: null, onHead: null });
+const NOTHING = Object.freeze({ changes: [], fileHash: "", flash: null, onHead: null });
+
+// Whether a change is drawn on the version `fileHash` of the file: the one
+// the server measured it on (its `line` is that version's). The field draws
+// by it, and the viewer's jump lands by it.
+export const drawsOn = (change, fileHash) => !!fileHash && change.hash === fileHash;
 
 // A hunk's head and the lines it removed, above the lines it added (or at
 // its seam). `eq` holds while it draws the same (the same hunk's lines, the
@@ -85,18 +90,17 @@ const ADDED = Decoration.line({ class: "docDiffAdd" });
 const ADDED_FLASH = Decoration.line({ class: "docDiffAdd docDiffFlash" });
 const WORD = Decoration.mark({ class: "docDiffWord" });
 
-// The decorations of `changes` on `doc` (a CodeMirror Text): for each whose
-// lines stand at its line in the text shown, its widget and its added
-// lines' tint and words; one whose lines are not there now (a text shown
-// in part, a version the server has not measured it on) draws nothing.
-// Sorted, as a DecorationSet.
-export function diffDecorations(doc, { changes = [], flash = null, onHead = null } = {}) {
+// The decorations of `changes` on `doc` (a CodeMirror Text), the version
+// `fileHash`: for each measured on it (`drawsOn`), its widget and its added
+// lines' tint and words; one measured on another version draws nothing
+// until the server measures it again. Sorted, as a DecorationSet.
+export function diffDecorations(doc, { changes = [], fileHash = "", flash = null, onHead = null } = {}) {
   const ranges = [];
   for (const change of changes) {
+    if (!drawsOn(change, fileHash)) continue;
     const added = linesOf(change.after);
     const first = Number(change.line) || 0;
-    if (first < 1 || first - 1 + added.length > doc.lines || (!added.length && first > doc.lines + 1)) continue;
-    if (added.some((line, k) => doc.line(first + k).text !== line)) continue;
+    if (first < 1 || first - 1 + added.length > doc.lines || (!added.length && first > doc.lines + 1)) continue; // never doc.line() past the text
     const { gone, came } = changedWords(linesOf(change.before).join("\n"), added.join("\n"));
     const lit = change.blockId === flash;
     const atEnd = first > doc.lines;

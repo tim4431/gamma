@@ -307,6 +307,12 @@ def keep_open(conn) -> list[str]:
 GONE = "That change is gone."
 
 
+def noop(state: str, redo: bool) -> bool:
+    """Whether an undo (with ``redo``, a redo) of a change in ``state`` has
+    nothing to do: an undo of one undone, a redo of one that is not."""
+    return state != UNDONE if redo else state == UNDONE
+
+
 class _Decided(Exception):
     """A decision whose change, read under the write lock, is as the
     decision would leave it already (``state``)."""
@@ -348,7 +354,7 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
         if locked:
             raise page_reading.PageReading(locked, status=403)
         state = _state(row[5], row[4])
-        if (state != UNDONE) if redo else (state == UNDONE):
+        if noop(state, redo):
             raise _Decided(state)
         if redo:
             conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?",

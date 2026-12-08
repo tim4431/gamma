@@ -2161,7 +2161,7 @@ holds now), the text one Gamma can hold (`md_lens.parse`, no block past
 vault's lock, then the page's round is marked to run at once. The page
 takes the file at that round, as it takes any edit made on disk. A notes
 file that is a cloud placeholder is neither read nor written: both answer
-400 (`_not_in_the_cloud`), as a round leaves one alone.
+400 (`not_in_the_cloud`), as a round leaves one alone.
 
 **A page's standing** (`GET /page/{id}`): `vault` is `{id, name, scope,
 path, pull, push, problem, conflicts, paused}` for a page a vault keeps

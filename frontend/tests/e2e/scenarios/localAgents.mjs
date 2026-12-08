@@ -254,8 +254,10 @@ export async function localAgentScenarios(env) {
     const openChat = async (page) => {
       const dock = page.locator(".dockWindow:has(.chatPanel)");
       if (!(await dock.count())) {
+        // the window may be shown already, its panel's chunk on its way: the View menu says which
         await page.getByRole("button", { name: "View", exact: true }).click();
-        await page.locator(".menuPopover .ctxMenuItem", { hasText: "AI Chat" }).click();
+        const item = page.locator(".menuPopover").getByRole("menuitemcheckbox", { name: "AI Chat", exact: true });
+        if ((await item.getAttribute("aria-checked")) !== "true") await item.click();
         await page.keyboard.press("Escape");
       }
       await dock.waitFor();
@@ -570,12 +572,21 @@ export async function localAgentScenarios(env) {
         const page = await openPage(ctx, at(tex.id));
         const hunks = page.locator(".docTextView .docDiffHunk");
         await until(async () => (await hunks.count()) === 2, { timeout: 20000, what: "the code view draws two hunks" });
-        assertEq(await page.locator(`${CODE} > .cm-line.docDiffAdd`, { hasText: REVIEW_ONE[1] }).count(), 1,
-          "the line the agent wrote is tinted");
-        assert((await hunks.nth(0).locator(".docDiffDel").innerText()).includes(REVIEW_ONE[0]), "the line it replaced, above");
+        // the header counts them with the page's suggestions, and its Next lands on the first by its line
         await page.locator(".reviewModeBtn").click();
         await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
+        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
+        const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
+        await flashed.waitFor({ timeout: 10000 });
+        assert((await flashed.innerText()).includes(REVIEW_ONE[0]), "Next lands on the first hunk of the file");
         await page.keyboard.press("Escape");
+        // on a page set to Reading the hunks say who made them, and decide nothing
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewWho").count()) === 2, { timeout: 10000,
+          what: "the hunks name who made them" });
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewAccept").count()) === 2, { timeout: 10000,
+          what: "Accept and Reject back" });
         await hunks.nth(0).getByRole("button", { name: "Accept", exact: true }).click();
         await until(async () => (await hunks.count()) === 1, { timeout: 10000, what: "the accepted hunk drawn plain" });
         await hunks.nth(0).getByRole("button", { name: "Reject", exact: true }).click();
@@ -591,13 +602,18 @@ export async function localAgentScenarios(env) {
         await turn(KEPT_ASK);
         await page.reload();
         await page.locator(`${CODE} > .cm-line`).first().waitFor();
-        // the page opens with its chat shown, whose panel comes with its lazy chunk: openChat would toggle it closed
-        await page.locator(".dockWindow:has(.chatPanel)").waitFor({ timeout: 5000 }).catch(() => {});
         const dock = await codexSide(page);
         const row = dock.locator(".chatFileChanges .chatChange", { hasText: "main.tex" }).last();
         await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Kept", { timeout: 20000,
           what: "the card lists main.tex kept" });
         assertEq(await page.locator(".docTextView .docDiffHunk").count(), 0, "a kept change draws nothing in the file");
+        // Show the changes: its one hunk as a unified diff, the line that came marked (the disclosure
+        // opens over a transition, its content skipped until it starts: motion.css ::details-content)
+        const shownHunks = dock.locator(".chatFileHunks").last();
+        await shownHunks.locator("summary").click();
+        const came = shownHunks.locator(".chatHunk .chatHunkRow.ins").first();
+        await until(async () => (await came.innerText()).includes(KEPT_ONE[1]), { timeout: 10000,
+          what: "the hunk's new line shown" });
         await row.getByRole("button", { name: "Undo this file's changes" }).click();
         await until(() => onDisk().includes(KEPT_ONE[0]) && !onDisk().includes(KEPT_ONE[1]), { timeout: 10000,
           what: "Undo put the line back in the file" });

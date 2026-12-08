@@ -35,7 +35,7 @@ import { cutLinesOf, loadText } from "./textLoad.js";
 import { placeMark } from "./textMark.js";
 import { rangeOf } from "./textAnchors.js";
 import { MARGIN_W, highlightField, highlightOfEvent, inCode, setHighlights } from "./textMarks.js";
-import { diffField, setDiff } from "./textDiff.js";
+import { diffField, drawsOn, setDiff } from "./textDiff.js";
 import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
@@ -290,7 +290,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   // where its changes are the reader's (`review`), as the PDF's pages are.
   useWatchPage(pageId, !!review);
   const fileChanges = useFileChanges(pageId);
-  const drawn = useMemo(() => (hash ? fileChanges.filter((c) => c.hash === hash) : EMPTY), [fileChanges, hash]);
+  const byKey = useMemo(() => new Map(fileChanges.map((c) => [c.blockId, c])), [fileChanges]);
   const headsRef = useRef(new Map()); // a hunk's key → its head's element, while it is drawn
   const [, setHeadsSeen] = useState(0);
   const onHead = useCallback((key, el, was) => {
@@ -307,9 +307,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     return () => clearTimeout(timer);
   }, [hunkFlash]);
   useLayoutEffect(() => {
-    cm?.dispatch({ effects: setDiff.of({ changes: drawn, flash: hunkFlash, onHead }) });
-  }, [cm, drawn, hunkFlash, onHead]);
-  const drawnByKey = useMemo(() => new Map(drawn.map((c) => [c.blockId, c])), [drawn]);
+    cm?.dispatch({ effects: setDiff.of({ changes: fileChanges, fileHash: hash, flash: hunkFlash, onHead }) });
+  }, [cm, fileChanges, hash, hunkFlash, onHead]);
   const decide = review === "decide" && !preview;
 
   // App's jump to a range (`scrollRef`: a thread opened, a row's dot): its
@@ -453,13 +452,13 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   // (the page's changes read, the version the server measured it on shown).
   useEffect(() => {
     if (mark?.kind !== "hunk" || !cm || !ready || hidden) return;
-    const change = drawnByKey.get(mark.change);
-    if (!change) return;
+    const change = byKey.get(mark.change);
+    if (!change || !drawsOn(change, hash)) return;
     const doc = cm.state.doc;
     cm.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(Math.max(change.line, 1), doc.lines)).from, { y: "center" }) });
     setHunkFlash(change.blockId);
     onMarkDoneRef.current?.(mark);
-  }, [mark, cm, ready, hidden, drawnByKey]);
+  }, [mark, cm, ready, hidden, byKey, hash]);
 
   // Escape, or a press outside the marked lines, ends the mark (the PDF
   // citation's rule, PdfViewer.jsx).
@@ -534,7 +533,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       ) : null}
       {cm && findBox ? createPortal(<FindPanel view={cm} updates={updates} />, findBox) : null}
       {cm ? [...headsRef.current].map(([key, el]) => {
-        const change = drawnByKey.get(key);
+        const change = byKey.get(key);
         return change ? createPortal(<ReviewButtons change={change} decide={decide} />, el, key) : null;
       }) : null}
     </div>

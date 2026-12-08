@@ -684,6 +684,17 @@ Where the build differs from the design above:
   CodeMirror for a diff.
 - **The card's hunk places link only while open**: a kept or undone hunk
   is not drawn in the file, so a press would land nowhere.
+- **The card's head has Accept all only for several files**: with one,
+  the file's own row accepts the same hunks.
+- **What it shares** (after the branch review): a file's lookup and its
+  placeholder check are the file editor's (`folder_links.page_file`,
+  `not_in_the_cloud`), the read of a page's checked version is the text
+  ranges' run's (`text_anchors.version_bytes`), the strict UTF-8 rule is
+  `documents/text.decode`'s, the noop rule of an undo is the journal's
+  (`agent_changes.noop`), the card's Accept all is a reply's
+  (`AcceptAll`), and the tints are tokens (`tokens.css` `--diff-*`). A
+  replacement with open file rows still reads its version twice, once for
+  the ranges and once for the hunks.
 - **The browser step learned two things of the app as it is**: the vault
   takes a file written less than `gamma_sync.SETTLE_S` ago at a later
   round, so the page is opened once its document names the turn's bytes
@@ -695,14 +706,19 @@ Where the build differs from the design above:
   is unchanged (still true; its clip is the notes').
 
 Tests: `backend/tests/test_file_changes.py` (the pure parts) and
-`test_file_changes_disk.py` (a work folder on disk: the journal, settle
-through the vault's round, every decision through the API, a turn of the
-stand-in Codex and what its next turn is told);
-`frontend/tests/textDiff.test.mjs`, `noteReview.test.mjs` (a hunk a
-change of its own, Accept of 600 ids in two requests) and
-`computerChat.test.mjs` (`turnChanges`' `reviewed`); the browser suite's
-`local-agents` group, its step "in Reviewing a turn's edits of main.tex
-are suggestions its code view draws as a diff".
+`test_file_changes_disk.py` (a work folder on disk: the journal and what
+it leaves out, settle through the vault's round and not before it, every
+decision through the API, a byte-order mark and CRLF kept, two Rejects at
+once, a turn of the stand-in Codex and what its next turn is told, one
+Gamma's closing stops, a backup restored over the workspace);
+`frontend/tests/textDiff.test.mjs`, `textMarks.test.mjs` (a selection's
+end in a hunk's removed lines), `noteReview.test.mjs` (a hunk a change of
+its own, Accept of 600 ids in two requests, one whose second part fails)
+and `computerChat.test.mjs` (`turnChanges`' `reviewed`); the browser
+suite's `local-agents` group, its step "in Reviewing a turn's edits of
+main.tex are suggestions its code view draws as a diff" (the header's
+count and Next, Reading, Accept and Reject, the card's Show the changes
+and Undo).
 
 ## Review
 

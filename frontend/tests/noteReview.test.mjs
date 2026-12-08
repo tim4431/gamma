@@ -242,7 +242,8 @@ test("a hunk of a file is a change of its own: counted with the page's, landed o
   assert.deepEqual([one.type, one.line, one.hash, one.before, one.after, one.state], ["file", 3, "v2", "a\n", "A\n", "open"]);
   assert.deepEqual(one.authors.map((a) => a.stamp.name), ["Codex", "Claude Code"], "every agent its turns name");
   assert.equal(changeKind(hunk(1, "", "x\n")), "file");
-  assert.deepEqual(changeLanding(one), { pageId: "f", blockId: fileKey("h1"), struck: "", pdfPage: 0, file: fileKey("h1") });
+  const landing = changeLanding(one);
+  assert.deepEqual([landing.pageId, landing.file], ["f", fileKey("h1")], "the code view's jump to it");
   assert.equal(await noteReview.rejectBlock(fileKey("h2")), null);
   assert.deepEqual(asked.at(-1), ["/ai/changes/h2", { decision: "undo", force: false }]);
   assert.equal(await noteReview.acceptBlock(fileKey("h1")), null);
@@ -257,6 +258,20 @@ test("an Accept of more ids than one request takes goes in parts", async () => {
   await noteReview.accept(ids);
   assert.deepEqual(asked.map(([path, body]) => [path, body.ids.length]), [["/ai/changes/keep", 500], ["/ai/changes/keep", 100]]);
   assert.equal(snap().states.get("k599"), "kept");
+});
+
+test("an Accept in parts that fails midway settles what was kept, then throws", async () => {
+  const ids = Array.from({ length: 600 }, (_, i) => `m${i}`);
+  let parts = 0;
+  server((path, body) => {
+    if (path !== "/ai/changes/keep") return {};
+    parts += 1;
+    if (parts === 2) throw Object.assign(new Error("The server is away."), { status: 503 });
+    return { kept: body.ids };
+  });
+  await assert.rejects(noteReview.accept(ids), /The server is away/);
+  assert.deepEqual([snap().states.get("m0"), snap().states.get("m499"), snap().states.has("m500")], ["kept", "kept", false],
+    "the first part kept, the second's left as they were");
 });
 
 test("the states a reply's rows ask for are read together", async () => {

@@ -6016,9 +6016,9 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* A file a computer agent's turn changed and Gamma journaled
    (chat/FileReview.jsx): its lines counted after its path, then its hunks
    unfolded as a unified diff, each under its place, its state and its
-   button, in the code view's monospace on the tints the notes' tracked
-   changes use: its context muted, what went on red, what came on green,
-   their changed words a step stronger. */
+   button, in the code view's monospace and its diff tints (tokens.css
+   --diff-*): its context muted, what went on --danger-bg, what came on
+   the green line tint, their changed words a step stronger. */
 .chatFileLines { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .chatChangeItems.chatFileHunks { margin: var(--space-1) 0 var(--space-2) 21px; /* ds-allow: the row's icon and gap, as .chatRevertAsk */ }
 .chatChangeItems.chatFileHunks[open] { max-height: 24em; }
@@ -6043,10 +6043,10 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .chatHunkRow.ctx { color: var(--text-muted); }
 .chatHunkRow.del { background: var(--danger-bg); }
 .chatHunkRow.del::before { content: "−"; }
-.chatHunkRow.ins { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.chatHunkRow.ins { background: var(--diff-ins-bg); }
 .chatHunkRow.ins::before { content: "+"; }
-.chatHunkRow del { background: color-mix(in srgb, var(--danger) 18%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
-.chatHunkRow ins { background: color-mix(in srgb, var(--ok) 26%, transparent); text-decoration: none; }
+.chatHunkRow del { background: var(--diff-del-word); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.chatHunkRow ins { background: var(--diff-ins-word); text-decoration: none; }
 .chatHunkMore { margin-top: var(--space-3); color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); }
 /* Agent tool calls (folder/paper chat): one row per call, click to expand the
    arguments and the output the model got back. */

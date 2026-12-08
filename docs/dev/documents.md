@@ -1350,15 +1350,18 @@ on another version draws nothing until the server measures it again, as
 a range measured on another version reads pending.
 
 - *The drawing* (`viewers/textDiff.js`, no React): one state field fed
-  `setDiff({changes, flash, onHead})`, rebuilt as the text changes. A
-  hunk's added lines are tinted, a bar at the gutter's edge
-  (`docDiffAdd`), their changed words marked; above them a block widget
-  holds the hunk's head and the lines it removed, struck where its words
-  went (`docDiffDel`); a deletion's widget stands at its seam, the end of
-  the file's after its last line. The words come from
-  `documents/fileHunks.js`, the hunk's text model the chat's card shares
-  (`linesOf`, `changedWords` over `wordDiff.diffIndices`, `markedLines`). A
-  hunk whose lines are not at its line in the text shown draws nothing.
+  `setDiff({changes, fileHash, flash, onHead})`, rebuilt as the text
+  changes, which draws the hunks measured on the version shown (`drawsOn`,
+  the rule the viewer's jump lands by too). A hunk's added lines are
+  tinted, a bar at the gutter's edge (`docDiffAdd`), their changed words
+  marked; above them a block widget holds the hunk's head and the lines it
+  removed, struck where its words went (`docDiffDel`); a deletion's widget
+  stands at its seam, the end of the file's after its last line. The words
+  come from `documents/fileHunks.js`, the hunk's text model the chat's card
+  shares (`linesOf`, `changedWords` over `wordDiff.diffIndices`,
+  `markedLines`), and the tints are the diff tokens (`tokens.css`
+  `--diff-*`). The widget compares by what it draws, so the store's new
+  objects after an update keep its DOM and the buttons in it.
 - *Its buttons*: each head's element is told to the viewer as its widget
   is drawn and goes (`onHead`), and `editor/ReviewButtons.jsx` is
   portaled into it: ✓ and ✗, who made it, why one stopped, as on a note;

@@ -2158,8 +2158,13 @@ nobody else learns it exists), 403 for a token or the guest
   context muted, what went, what came, the changed words marked), each
   with its place, a press on an open one landing on it in the code view,
   and its own decision. A hunk the journal no longer holds shows its lines
-  and no button. Then the other files, the first three then "and N more"
-  unfolding to the rest, and "The PDF was rebuilt" last.
+  and no button. With several such files the card's head has Accept all
+  for their waiting hunks (`AgentChanges.jsx` `AcceptAll`). On a page the
+  account set to Reading the buttons are disabled and say why; for a
+  reader who decides nothing (a viewer, a share link: the transcript's
+  `changes.onReverted` null) there are none. Then the other files, the
+  first three then "and N more" unfolding to the rest, and "The PDF was
+  rebuilt" last.
 - **The composer** takes the message and the PDF passages selected (App's
   `pdfSelections`, Gamma AI's too, cleared once the server accepts the
   turn), each chip noting its source line; what only Gamma AI takes (the
