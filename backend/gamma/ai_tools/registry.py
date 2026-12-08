@@ -14,7 +14,7 @@ so saved chats replay; every successful call is streamed to the UI as an
 import json
 import time
 
-from .. import agent_changes, change_tracking
+from .. import agent_changes, ai_plan, change_tracking
 from ..ai_permissions import permission_state
 from ..page_reading import READING_PREFIX
 from ..ai_context import DEPRECATED_TOOLS, canonical_tool
@@ -169,6 +169,21 @@ def agent_tools(scope_type: str, perms: dict | None = None, read_chars: int = 0,
                 read_cap=cap, read_default=min(read_default or READ_CHARS_DEFAULT, cap))}
         specs.append(spec)
     return specs
+
+
+def chat_tools(scope: dict, perms: dict | None = None) -> list:
+    """The tool specs a chat's reply is given, which routers/ai.py sends
+    and the system prompt names (``agent_system``): the scope's tools that
+    ``perms`` arm (``agent_tools``), less those that answer with a picture
+    for a model that reads text only (``PICTURE_TOOLS``), and the chat's own
+    update_plan where ``ai_plan.armed`` gives the reply one. [] = plain
+    chat."""
+    specs = agent_tools(scope.get("type") or "", perms, scope.get("read_chars") or 0,
+                        can_write=scope.get("can_write", True), can_comment=scope.get("can_comment", True),
+                        has=available(scope))
+    if scope.get("pictures") is False:
+        specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
+    return [*specs, ai_plan.SPEC] if ai_plan.armed(scope, specs) else specs
 
 
 def tool_action(kind: str, summary: str, name: str, args: dict, result: str,

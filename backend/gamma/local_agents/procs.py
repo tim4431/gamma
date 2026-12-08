@@ -255,12 +255,15 @@ class Child:
             return None
 
 
-def spawn(argv: list[str], *, cwd: str, env: dict | None = None) -> Child:
+def spawn(argv: list[str], *, cwd: str, env: dict | None = None, whole: bool = False) -> Child:
     """Start ``argv`` in ``cwd`` with pipes for all three streams (UTF-8
     text, line buffered), in a Job object on Windows, and register it for
     ``stop_all``; ``env``, variables of a driver's own added to
-    ``child_env``. OSError when it cannot start."""
-    proc = subprocess.Popen(argv, cwd=cwd, env={**child_env(), **(env or {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    ``child_env``, or with ``whole`` the environment itself, built on
+    ``child_env`` by the caller (events.Turn, which knows its secrets from
+    it). OSError when it cannot start."""
+    env = dict(env or {}) if whole else {**child_env(), **(env or {})}
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1,
                             **_popen_flags())
     job = None

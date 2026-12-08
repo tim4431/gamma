@@ -20,6 +20,9 @@ import ListMotion from "../shared/ui/ListMotion";
 import FetchHandoffCards, { LiveHandoffCards } from "./FetchHandoffCards";
 import ReplyPapers from "./ReplyPapers";
 import StepsPill from "./StepsPill";
+import PlanList from "./PlanList";
+import { planOf } from "./plan.js";
+import StepDetail from "./computer/StepDetail";
 import ApprovalCard, { AskCard } from "./ApprovalCard";
 import ChatErrorCard from "./ChatErrorCard";
 import AgentChanges, { ACTION_ICONS, FileChanges, ThreadsOpened } from "./AgentChanges";
@@ -217,9 +220,11 @@ const toolCallText = (a) => {
 };
 
 // What a tool chip unfolds to: the calls a helper made for it, the picture
-// it looked at, and the raw call with its output. A component of its own,
-// so none of it is built while the chip is shut.
+// it looked at, and the raw call with its output; a computer agent's step
+// what it did (`detail`: its command and output, its diff). A component of
+// its own, so none of it is built while the chip is shut.
 function ToolCallDetail({ action: a }) {
+  if (a.detail) return <StepDetail detail={a.detail} />;
   const picture = chipPicture(a);
   return (
     <>
@@ -370,6 +375,12 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
     );
   }
   const chips = sentChips(m);
+  // What the running call waits for: the user's answer on its card, or a
+  // paper from their browser; a computer's turn says it in its pill.
+  const waiting = !responding ? ""
+    : m.approval && !approvals.answered.has(m.approval.id) ? "approval"
+      : m.handoffs?.length ? "paper" : "";
+  const plan = isUser ? null : planOf(m.plan);
   return (
     <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
@@ -415,26 +426,26 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
           {!isUser ? (
             <AgentSteps actions={m.actions || []} live={responding} still={still || settled} running={responding ? m.step : null}
               helpers={m.helpers} usage={responding ? liveUsage(m.usage, m.live) : null} text={m.text} pill={m.pill}
-              waiting={!responding ? ""
-                : m.approval && !approvals.answered.has(m.approval.id) ? "approval"
-                  : m.handoffs?.length ? "paper" : ""}
+              waiting={waiting}
               open={openActions.has(`${i}:steps`)} onToggle={() => toggleAction(`${i}:steps`)}
               titleOf={titleOf}>
               <div className="chatToolActions">
                 {(m.actions || []).map((a, j) => {
                   const Icon = ACTION_ICONS[a.kind] || FolderIcon;
                   // Chats saved before tool output was recorded, and a
-                  // computer agent's steps, have no raw call: their chips
-                  // stay plain text.
-                  const hasDetail = !!(a.tool || a.result);
+                  // computer agent's steps that kept nothing of what they
+                  // did (computerChat.js stepDetail), have no raw call: their
+                  // chips stay plain text.
+                  const hasDetail = !!(a.tool || a.result || a.detail);
                   const key = `${i}:${j}`;
                   const open = openActions.has(key);
                   return (
                     <div key={j} className={`chatToolAction${a.error ? " err" : ""}`}>
                       {hasDetail ? (
-                        <button type="button" className="chatToolActionHead"
+                        <button type="button" className="chatToolActionHead" aria-expanded={open}
                           onClick={() => toggleAction(key)}
-                          title={open ? t("Hide tool output") : t("Show tool output")}>
+                          title={a.detail ? (open ? t("Hide details") : t("Show details"))
+                            : open ? t("Hide tool output") : t("Show tool output")}>
                           <Icon size={14} />
                           <span>{a.declined ? declinedSummary(a, titleOf) : actionSummary(a)}</span>
                           {chipNote(a) ? <span className="chatToolActionNote">{chipNote(a)}</span> : null}
@@ -444,6 +455,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
                         <div className="chatToolActionHead plain" title={actionSummary(a)}>
                           <Icon size={14} />
                           <span>{actionSummary(a)}</span>
+                          {chipNote(a) ? <span className="chatToolActionNote">{chipNote(a)}</span> : null}
                         </div>
                       )}
                       {hasDetail ? <Collapse open={open} className="chatToolMore"><ToolCallDetail action={a} /></Collapse> : null}
@@ -452,6 +464,12 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
                 })}
               </div>
             </AgentSteps>
+          ) : null}
+          {/* The reply's plan, under its steps but outside their fold: a
+              plan with no step still shows (chat/PlanList.jsx). */}
+          {plan ? (
+            <PlanList plan={plan} live={responding} spin={responding && !(m.pill ? m.pill.waiting : waiting)}
+              open={openActions.has(`${i}:plan`)} onToggle={() => toggleAction(`${i}:plan`)} />
           ) : null}
           {!isUser && m.actions?.length ? (
             <AgentChanges actions={m.actions} onOpenPage={onOpenPage} busy={replying}

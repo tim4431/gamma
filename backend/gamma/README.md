@@ -142,6 +142,7 @@ ai_pictures.py     the chat's pictures: one size, the store, the budget, the lab
 chat_export.py     a chat conversation as Markdown with its pictures (docs/dev/chat_history.md)
 ai_tools/          the agent's tools: one scope-agnostic registry, a module per tool family
 ai_agent.py        the agent tool loop, its two user-facing pauses, and the helper a tool delegates to
+ai_plan.py         a reply's plan, the checklist under its steps: one shape for every agent, and Gamma AI's update_plan
 ai_permissions.py  the chat tools' Allow / Ask / Off states and the approvals a reply waits on
 ai_steer.py        the messages a user steers into their chat reply while it runs
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back

@@ -26,6 +26,10 @@ function Icon({ size = 16, weight = ICON_WEIGHT, strokeWidth, children, ...rest 
 export const CheckIcon = ({ weight = 2, ...p }) => (
   <Icon weight={weight} {...p}><path d="M20 6 9 17l-5-5" /></Icon>
 );
+// An empty circle: a step of a plan still to do (chat/PlanList.jsx).
+export const CircleIcon = (p) => (
+  <Icon {...p}><circle cx="12" cy="12" r="8" /></Icon>
+);
 export const CopyIcon = (p) => (
   <Icon {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></Icon>
 );

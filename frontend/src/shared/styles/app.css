@@ -6079,9 +6079,24 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* The helpers a running call handed documents to, a row each under the steps
    pill, laid out as the chips are: the document, then what its helper is
    doing now (chat/agentSteps.js helperStatus). That can be a long address,
-   so it is cut where a chip's note never needs to be. */
-.chatHelpers { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 10px; }
+   so it is cut where a chip's note never needs to be. A reply's plan under
+   the pill (chat/PlanList.jsx) is set in as their rows are. */
+.chatHelpers, .chatPlan { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 10px; }
 .chatHelpers .chatToolActionNote { max-width: 65%; }
+/* The plan: as far from the text under it as the steps are; its head, then
+   a row a step whose words wrap whole, its glyph at the first line and under
+   the head's words (the head's 14px icon and the rows' 6px gap: 12px + 8px);
+   a step done muted (the rows' own colour), the one under way in the text's
+   colour, the rest between. */
+.chatPlan { margin-bottom: var(--space-4); }
+.chatPlanHead { align-self: flex-start; }
+.chatPlanSteps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);
+  padding-left: calc(var(--space-5) + var(--space-4)); }
+.chatPlanStep { align-items: flex-start; }
+.chatPlanStep .transferSpin.inline { flex: none; }
+.chatToolActionHead.chatPlanStep .chatPlanText { white-space: normal; overflow-wrap: anywhere; }
+.chatPlanStep.todo { color: var(--text-tertiary); }
+.chatPlanStep.now { color: var(--text-primary); }
 /* Gamma link cards: a page or block link into this library (a chat source,
    the same link pasted into a note) and the chat's external links. Inline
    with the surrounding text. A citation is a .citePill instead. */
@@ -6234,6 +6249,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What a computer agent's step unfolds to (chat/computer/StepDetail.jsx):
+   its command as a reply's code block, a muted line of how it ran, its
+   output in the raw call's box above, or an edit's diff in the ask card's. */
+.chatStepDetail { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: var(--space-1) 0 var(--space-3); }
+.chatStepDetail .chatCopyBlock { margin: 0; }
+.chatStepDetail .chatApprovalDiff { margin-top: 0; }
+.chatStepNote { color: var(--text-muted); font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); }
+.chatStepNote.err { color: var(--danger); }
+.chatStepOutput { margin: 0; }
 .chatPdfToggle {
   gap: 3px;
   font-size: var(--fs-2xs);

@@ -1537,7 +1537,8 @@ The scenarios live in `tests/e2e/scenarios/`:
   Inbox"). Run with `--group inbox`.
 - `chatNavigation.mjs`: a library or PDF chat reply keeps streaming and is
   saved while the user navigates away and back, before or after it finishes;
-  the model menu lists one connection's models.
+  the model menu lists one connection's models; a reply's steps pill and the
+  plan under it, open and ticking off while it runs, folded once it ended.
   `--only "chat navigation"`.
 - `publish.mjs`: publishing a page to Gamma Cloud end to end. A second
   Gamma is started as the share host (`new Server({env})` in `harness.mjs`

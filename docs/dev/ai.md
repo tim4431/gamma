@@ -619,7 +619,8 @@ window (`ai_catalog.image_input`): OpenRouter's listing names
 For a model that reads text only, the chat leaves out the message's
 pictures and the context's crops and says how many in a line of the
 question. It arms no `PICTURE_TOOLS` (`view_pdf_page`, `view_ink`,
-`view_image`) and drops the pictures tool results carry, and the composer's
+`view_image`; `ai_tools.chat_tools`, so the prompt names none either) and
+drops the pictures tool results carry, and the composer's
 file picker takes PDFs only. A model no source knows gets pictures. What a
 picture is, how it is sized and budgeted: "Pictures" under "Chat endpoint".
 
@@ -1088,9 +1089,10 @@ still accepted as a compatibility input: it resolves to the page carrying that P
 (`blocks_store.page_for_doc`) and does nothing when no page does; send
 `page_id`, nothing new may depend on `doc_id`. `stream: true` (the chat UI's
 mode) returns NDJSON lines of
-`{"delta"}`/`{"error"}` parsed from the provider's SSE, and a
+`{"delta"}`/`{"error"}` parsed from the provider's SSE, a
 `{"reasoning": {field: text}}` line per provider turn whose thinking the
-wire reported (see "Other services"); upstream failures
+wire reported (see "Other services"), and with tools a `{"plan"}` line
+each time the reply's plan changes ([The plan](#the-plan)); upstream failures
 before the first byte still return normal HTTP errors. Every AI NDJSON
 stream (chat, the tool loop, translation) runs through `keepalive_lines`
 (`routers/ai.py`), which pumps the source generator from a worker thread.
@@ -2715,7 +2717,9 @@ listed — lives in one `ai_tools.Tally` behind a lock, so two parallel calls
 cannot take the same last unit of a budget.
 
 **Limits and Continue.** A reply has `tool_rounds` provider turns (0 =
-`MAX_TOOL_ROUNDS`, 32) and may make `MAX_TOOL_ACTIONS` (200) changes. A
+`MAX_TOOL_ROUNDS`, 32; a round whose calls only kept the reply's plan is
+none of them, up to `ai_plan.FREE_ROUNDS` a reply: [The plan](#the-plan))
+and may make `MAX_TOOL_ACTIONS` (200) changes. A
 change past that is refused (`ai_tools.CHANGE_LIMIT`: the model is told
 to stop and say what is left), and so is a call that would change more
 pages than are left, whole and before any card. Three stops end the reply with a
@@ -2902,6 +2906,78 @@ The marks, previews and the scan are display-only: they live in App state
 (`aiMarks`, `aiLive`, `aiScan` → `rowProps` → `BlockRow`/`BlockTree`),
 clear on page switch and when the reply ends, and never enter the block
 tree, the undo history or the op queue.
+
+### The plan
+
+A reply that takes several steps shows its plan as a checklist under its
+steps pill, a row a step that ticks off as the work goes. One shape serves
+every agent, `[{text, status}]`, `status` one of `pending`, `in_progress`
+and `completed` (`gamma/ai_plan.py` `STATUSES`, the vocabulary of the
+agents' own plan tools). Each update is the whole list and replaces the one
+before; a list with no step keeps the plan before, since an agent may clear
+its list as it finishes and the person still wants what was planned. A plan
+keeps at most `MAX_STEPS` (20) steps, each its first line within `MAX_TEXT`
+(200) characters, a status Gamma does not know read as `pending`
+(`ai_plan.plan_of`, total over any JSON, which reads a step's line as an
+agent's line is read anywhere, `events.one_line`). The request, the stored
+message, the export and the client's `chat/plan.js` `planOf` read a plan
+by that rule, and `tests/shared/plan.json` holds the two sides to it.
+
+Who keeps it:
+
+- **Gamma AI**: `update_plan` (`ai_plan.SPEC`), a tool of the chat's own
+  rather than the registry's. No permission arms it and it has no catalog
+  row: it changes nothing. `ai_tools.chat_tools`, the specs a reply is
+  sent and its prompt names, adds it to a reply that has tools, streams to
+  the person's app (the scope's `app`, as `show_page`) and comes from a
+  client that draws plans (the request's `shows_plan`, which `ChatDock`
+  sends and a tab from before plans does not: `ai_plan.armed`). So
+  `agent_system` names it among "Available tools" on the same condition,
+  with one sentence on when to keep a plan, and the prompt stays the same
+  through a conversation, its cached prefix holding. The loop answers the call itself (`AgentLoop._plan`): a
+  `{"plan": [{text, status}]}` line, the tool result `ai_plan.ANSWER` (or
+  `NO_PLAN` for a list with no step, which says what was wrong), no
+  `{"step"}` line and no chip. It runs on its own, never in a batch of
+  reads. A round whose calls only kept the plan is no round of the
+  budget, at most `FREE_ROUNDS` (8) a reply (`AgentLoop._kept_plan`): a
+  budget of one round still does the work after the plan is set out, and
+  a model that keeps rewriting its plan still meets the limit.
+- **Codex**: its own update_plan, which reaches the app server as
+  `turn/plan/updated` (`{threadId, turnId, explanation, plan: [{step,
+  status}]}`, `inProgress` spelled so). It is on by default and is a
+  notification only: no item, nothing in the session's history.
+- **Claude Code**: TodoWrite, which `--tools` names. Its Tasks tools
+  (TaskCreate and the rest), which would stand in its place, are turned off
+  with `CLAUDE_CODE_ENABLE_TASKS=0`. A call is the plan once its
+  `tool_result` says it took the list (held by its `tool_use` id: a
+  refused list keeps the plan before), and never a step. A session opened
+  from a terminal carries no plan.
+
+A computer's driver gives the plan as a `{"type": "plan"}` event with each
+step's words as the agent wrote them. The runner puts each step's line
+through `_shown` as a step's texts are, cut to `MARGIN` times `MAX_TEXT`
+before (this computer's paths, the agent's secrets, what would not show),
+then `plan_of` cuts it, and the turn's message keeps the result as `plan`
+([local_agents.md](local_agents.md#the-chats-computer-side) "The agent's
+plan"). Gamma AI's plan is
+kept on the reply's saved message as `plan`. Neither goes back to the
+model in a later turn's history.
+
+The list (`chat/PlanList.jsx`) sits under the steps pill and outside its
+fold, for both agents' replies. While the reply runs it is open: a check on
+each step done, the spinner on the one under way and an empty circle on the
+rest, with its head, *Plan · 1 of 4 done*. The step under way stands still
+while the turn waits on the person (an approval, a paper, an ask), as the
+pill's shield does. Once the reply ends the list folds to its head, which
+opens it again (the transcript's `openActions`, keyed `${i}:plan` as the
+pill's `${i}:steps`). A step still under way when the reply ended shows as
+to do. Each row says its state in words to a screen reader, and the list is
+no live region, since the pill's label is what a screen reader hears change.
+Copy and the selection's tools leave it out (`data-markdown-copy-ignore`),
+as they leave the steps. After a steer, only the newest part of the reply
+shows the plan. A reply with a plan and no text is no "(no response)". The
+export writes the plan after the steps as a Markdown task list under
+**Plan** (`chat_export.plan_lines`).
 
 ### Reviewing changes
 

@@ -7,10 +7,10 @@ PDF."""
 
 import json
 
-from .. import skills
+from .. import ai_plan, skills
 from ..trash import KEEP_DAYS
 from .base import _scope_folder
-from .registry import MUTATING_TOOLS, TOOLS, WRITING_TOOLS, _state_of, agent_tools, available
+from .registry import MUTATING_TOOLS, TOOLS, WRITING_TOOLS, _state_of, chat_tools
 
 
 def citation_prompt(link: str, line_link: str) -> str:
@@ -125,9 +125,7 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
     prefix. What a message points at (the cursor block, attached chips, note
     selections) goes with the message instead (``ai_context.notes_focus_section``,
     ``final_prompt``)."""
-    armed = agent_tools(scope.get("type") or "", perms, can_write=scope.get("can_write", True),
-                        can_comment=scope.get("can_comment", True), has=available(scope))
-    names = [t["name"] for t in armed]
+    names = [t["name"] for t in chat_tools(scope, perms)]   # what the reply is sent
     text = (base.strip() or AGENT_PROMPT) + "\n"
     if scope.get("type") == "page":
         text += (f'This chat is about one page (page_id "{scope.get("page_id")}") — '
@@ -381,6 +379,11 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
         text += " Change only the notes the user asked you to change."
     if not any(n in MUTATING_TOOLS for n in names):
         text += " Making changes is not available here — suggest them instead of attempting them."
+    if ai_plan.TOOL in names:
+        # When to keep a plan is the prompt's, how is its spec's.
+        text += ("\n\nFor a request that takes several steps, set them out with update_plan before "
+                 "you start and tick each off as it is done; skip it for a single lookup or a "
+                 "question you answer at once.")
     if "load_skill" in names:
         # The skills the model may load, sorted by name: it reads the same
         # while the account's skills stand, and an edit of one costs the

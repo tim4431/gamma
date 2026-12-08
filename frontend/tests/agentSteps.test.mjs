@@ -264,6 +264,9 @@ test("a chip says which copy was read, how it came and how long it took", () => 
   assert.equal(chipNote({ kind: "read", pdf_pages: [1, 5] }), "");
   // A helper's chip counts its calls.
   assert.equal(chipNote({ kind: "helper", steps: 4, version: "preprint", ms: 50600 }), "4 steps · arXiv preprint · 50.6s");
+  // An edit's lines are counted; a label change's added and removed are its names, no count.
+  assert.equal(chipNote({ kind: "edit", added: 3, removed: 0, ms: 2300 }), "+3 −0 · 2.3s");
+  assert.equal(chipNote({ kind: "label", added: ["Reading"], removed: [] }), "");
   // Nothing worth saying: a fast call of unknown version.
   assert.equal(chipNote({ ms: 120 }), "");
   assert.equal(chipNote(null), "");

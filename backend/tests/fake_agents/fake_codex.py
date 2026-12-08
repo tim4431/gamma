@@ -11,9 +11,15 @@ Scripted by the environment variable ``FAKE_AGENT``, a JSON object (every
 key optional):
 
 - ``edits`` (or ``files``): ``[{"path", "old", "new"}]``, a path relative to
-  the working directory; each is one fileChange item, the text replaced;
+  the working directory; each is one fileChange item, the text replaced,
+  its diff the hunks of the change;
 - ``commands``: command lines reported as commandExecution items (exit 0,
-  output ``ok``), none of them run;
+  output ``ok``), none of them run; one may be ``{"command", "output"?,
+  "exit"?, "ms"?}``, its item's output, exit code and duration;
+- ``plans``: the lists its update_plan gives (``[{"step", "status"}]``, the
+  status ``pending``, ``inProgress`` or ``completed``), each a
+  ``turn/plan/updated``: the first as the turn starts its work, the rest
+  after its edits and commands;
 - ``chat``: the final message of a turn, plain text; by default ``Done:
   <the message>``, the ``"message"`` the prompt's JSON block carries
   (gamma/local_agents/prompt.py ``build_chat``, ``build_thread``);
@@ -92,6 +98,7 @@ key optional):
   ``{"withdrew": id}``, ``{"grandchild": pid}``.
 """
 
+import difflib
 import json
 import os
 import queue
@@ -466,6 +473,10 @@ def run_turn() -> None:
         return
     cwd = os.getcwd()
     script = script_of(prompt_of(params))
+    # its update_plan: the first list as the turn starts its work, the rest once it is done
+    plans = list(script.get("plans") or [])
+    if plans:
+        notify("turn/plan/updated", {"threadId": thread, "turnId": TURN, "explanation": None, "plan": plans.pop(0)})
     gamma = (state["config"].get("mcp_servers") or {}).get(GAMMA) or {}
     named = {"$page": chat_about(prompt_of(params)), "$thread": chat_thread(prompt_of(params))}
     said = ""
@@ -482,20 +493,30 @@ def run_turn() -> None:
                                         "result": {"content": [{"type": "text", "text": got["text"]}]}})
     for n, edit in enumerate(script.get("edits") or script.get("files") or []):
         path = os.path.join(cwd, edit["path"])
-        change = {"path": path, "kind": {"type": "update", "move_path": None}, "diff": ""}
-        item("item/started", thread, {"type": "fileChange", "id": f"fc{n}", "changes": [change],
-                                      "status": "inProgress"})
         with open(path, encoding="utf-8") as f:
             text = f.read()
+        new = text.replace(edit.get("old", ""), edit.get("new", ""), 1)
+        # an update's diff as Codex gives it: its hunks, no header
+        hunks = "".join(list(difflib.unified_diff(text.splitlines(True), new.splitlines(True), n=1))[2:])
+        change = {"path": path, "kind": {"type": "update", "move_path": None}, "diff": hunks}
+        item("item/started", thread, {"type": "fileChange", "id": f"fc{n}", "changes": [change],
+                                      "status": "inProgress"})
         with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(text.replace(edit.get("old", ""), edit.get("new", ""), 1))
+            f.write(new)
         item("item/completed", thread, {"type": "fileChange", "id": f"fc{n}", "changes": [change],
                                         "status": "completed"})
     for n, command in enumerate(script.get("commands") or []):
-        body = {"type": "commandExecution", "id": f"ce{n}", "command": command, "cwd": cwd, "commandActions": [],
-                "status": "inProgress", "aggregatedOutput": None, "exitCode": None}
+        ran = command if isinstance(command, dict) else {"command": command}
+        body = {"type": "commandExecution", "id": f"ce{n}", "command": ran["command"], "cwd": cwd,
+                "commandActions": [], "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
+                "durationMs": None}
         item("item/started", thread, body)
-        item("item/completed", thread, {**body, "status": "completed", "aggregatedOutput": "ok\n", "exitCode": 0})
+        code = ran.get("exit", 0)
+        item("item/completed", thread, {**body, "status": "completed" if code == 0 else "failed",
+                                        "aggregatedOutput": ran.get("output", "ok\n"), "exitCode": code,
+                                        "durationMs": ran.get("ms")})
+    for plan in plans:
+        notify("turn/plan/updated", {"threadId": thread, "turnId": TURN, "explanation": None, "plan": plan})
     decisions = []
     for n, asked in enumerate((script.get("ask") or []) if state["policy"] == "on-request" else []):
         decision = ask_one(thread, n, asked, cwd)

@@ -354,25 +354,34 @@ def _ask(child: procs.Child, request_id: int, method: str, params, deadline: flo
     return None
 
 
+def change_diff(change: dict) -> str:
+    """One change of a file change as a diff's rows, with no header: an
+    update's hunks as Codex gives them (a header of its own left out), an
+    added or a deleted file's text (which Codex gives whole, not as a diff)
+    a line each after ``+`` or ``-``."""
+    kind = change.get("kind") if isinstance(change.get("kind"), dict) else {}
+    text = str(change.get("diff") or "")
+    if kind.get("type") in ("add", "delete"):
+        sign = "+" if kind["type"] == "add" else "-"
+        return "".join(f"{sign}{line}\n" for line in text.splitlines())
+    if text.startswith("--- "):
+        rows = text.split("\n")
+        text = "\n".join(rows[2:] if len(rows) > 1 and rows[1].startswith("+++ ") else rows[1:])
+    return text if not text or text.endswith("\n") else text + "\n"
+
+
 def _diff(changes: list[dict], cwd: str) -> str:
     """A file change's changes as one unified diff, each under a header
     naming it (``--- a/<path>`` / ``+++ b/<path>``, ``/dev/null`` for an
-    added or a deleted file): an update's diff as Codex gives it, an added
-    or a deleted file's text (which Codex gives whole, not as a diff) a line
-    each after ``+`` or ``-``."""
+    added or a deleted file) over its rows (``change_diff``)."""
     out = []
     for change in changes:
         path = events.rel_path(str(change.get("path") or ""), cwd)
         kind = change.get("kind") if isinstance(change.get("kind"), dict) else {}
-        text = str(change.get("diff") or "")
-        if kind.get("type") == "add":
-            out.append(f"--- /dev/null\n+++ b/{path}\n" + "".join(f"+{line}\n" for line in text.splitlines()))
-        elif kind.get("type") == "delete":
-            out.append(f"--- a/{path}\n+++ /dev/null\n" + "".join(f"-{line}\n" for line in text.splitlines()))
-        else:
-            moved = events.rel_path(str(kind.get("move_path") or ""), cwd) or path
-            body = text if not text or text.endswith("\n") else text + "\n"
-            out.append(body if text.startswith("--- ") else f"--- a/{path}\n+++ b/{moved}\n{body}")
+        moved = events.rel_path(str(kind.get("move_path") or ""), cwd) or path
+        old = "/dev/null" if kind.get("type") == "add" else f"a/{path}"
+        new = "/dev/null" if kind.get("type") == "delete" else f"b/{moved}"
+        out.append(f"--- {old}\n+++ {new}\n{change_diff(change)}")
     return "".join(out)
 
 
@@ -381,24 +390,31 @@ STEP_ITEMS = ("commandExecution", "fileChange", "mcpToolCall", "webSearch")
 
 def item_steps(item: dict, cwd: str, *, started: bool, gamma: bool) -> list[dict]:
     """The steps of an item of a kind ``STEP_ITEMS`` names, as tool events:
-    a command's run (failed when it exits otherwise than 0), a file change's
-    edits (one a path, relative to ``cwd``), a tool call (with ``gamma``, a
-    call of Gamma's own server a ``gamma`` step), a web search; [] for any
-    other item."""
+    a command's run (failed when it exits otherwise than 0; once it ends,
+    its output, exit code and how long it ran), a file change's edits (one
+    a path, relative to ``cwd``, with its own diff), a tool call (with
+    ``gamma``, a call of Gamma's own server a ``gamma`` step), a web search;
+    [] for any other item."""
     kind, item_id = item.get("type"), str(item.get("id") or "")
     status = "started" if started else ("completed" if item.get("status") == "completed" else "failed")
     if kind == "commandExecution":
         command = str(item.get("command") or "")
         if not started and item.get("exitCode") != 0:
             status = "failed"
-        return [events.tool(item_id, "run", f"Run {command}", status, command=command,
-                            output=None if started else str(item.get("aggregatedOutput") or ""))]
+        where = events.rel_path(str(item.get("cwd") or ""), cwd) if item.get("cwd") else ""
+        if started:
+            return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where)]
+        output = item.get("aggregatedOutput")   # null: none said (a declined command's), not an empty one
+        return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where,
+                            output=str(output) if output is not None else None, exit=item.get("exitCode"),
+                            ms=item.get("durationMs"))]
     if kind == "fileChange":
         out = []
         for i, change in enumerate(item.get("changes") or []):
             path = events.rel_path(str((change or {}).get("path") or ""), cwd)
             if path:
-                out.append(events.tool(f"{item_id}:{i}", "edit", f"Edit {path}", status, path=path))
+                out.append(events.tool(f"{item_id}:{i}", "edit", f"Edit {path}", status, path=path,
+                                       diff=change_diff(change) if isinstance(change, dict) else None))
         return out
     if kind == "mcpToolCall":
         if gamma and item.get("server") == events.MCP_NAME:
@@ -510,6 +526,10 @@ class CodexTurn(events.Turn):
             ask_id = str(params.get("requestId"))
             if params.get("threadId") in (None, self._thread) and self._unasked(ask_id) is not None:
                 self._pending.append({"type": "ask_gone", "id": ask_id})
+        elif method == "turn/plan/updated":
+            # Codex's update_plan: the whole list each time, inProgress spelled so (ai_plan.plan_of)
+            if self._ours(params):
+                self._pending.append(events.plan(params.get("plan"), key="step"))
         elif method == "turn/started":
             turn = params.get("turn") or {}
             if not self._turn_id and params.get("threadId") == self._thread and turn.get("id"):

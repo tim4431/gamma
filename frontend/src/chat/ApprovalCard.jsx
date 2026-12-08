@@ -18,7 +18,8 @@ import ApprovalShell, { WordDiff } from "./ApprovalShell";
 import { pictureSrc } from "./pictureSrc.js";
 import { permissionIcon, permissionLabel } from "../settings/AssistantTools";
 import { guideEvents } from "../guide/events.js";
-import { askCommand, askPlace, askRisk, askTitle, diffRows, markParts, scrolledToEnd } from "./computer/computerChat.js";
+import { askCommand, askPlace, askRisk, askTitle, markParts, scrolledToEnd } from "./computer/computerChat.js";
+import DiffBox from "./computer/DiffBox";
 
 const DRAWING_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet"]);
 
@@ -99,7 +100,6 @@ export default function ApprovalCard({ approval, kindLabel, titleOf, onDecide, a
 const ASK_ICONS = { command: TerminalIcon, files: PencilIcon };
 
 export function AskCard({ ask, label, onAnswer }) {
-  const rows = diffRows(ask.diff);
   const command = askCommand(ask);
   // Whether the command's box and the diff's were each read to their end
   // (a box not drawn, or with nothing to scroll, from the first paint).
@@ -143,13 +143,7 @@ export function AskCard({ ask, label, onAnswer }) {
           {ask.paths.map((path) => <code key={path}>{path === "outside" ? t("a file outside the folder") : path}</code>)}
         </div>
       ) : null}
-      {rows.length ? (
-        <div ref={diffBox} className="chatApprovalDiff chatAskDiff" onScroll={saw("diff")}>
-          {rows.map((row, i) => (row.kind === "del" ? <del key={i}>{row.text}</del>
-            : row.kind === "ins" ? <ins key={i}>{row.text}</ins>
-            : <span key={i} className={row.kind === "head" ? "chatAskDiffHead" : undefined}>{row.text}</span>))}
-        </div>
-      ) : null}
+      <DiffBox ref={diffBox} diff={ask.diff} onScroll={saw("diff")} />
     </ApprovalShell>
   );
 }

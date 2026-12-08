@@ -33,7 +33,7 @@ from gamma.auth import DISK_CLIENT
 from gamma.blocks_store import create_page
 from gamma.computers import registry
 from gamma.db import connect_pages_db, connect_users_db
-from gamma.local_agents import chats, far_turns
+from gamma.local_agents import chats, far_turns, runner
 from gamma.ops import STALE, OpError
 from gamma.routers.local_agents import OLDER_SEVERAL, OLDER_SKILLS
 from gamma.work_folders import takeover
@@ -278,20 +278,38 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
     assert _chat(lab)["computer"]["turn"]["state"] == "running"
 
     assert _write(pc, turn, 1, state="running", text="Working ![x](http://evil.example/a.png)",
-                  steps=[{"id": "s1", "kind": "read", "status": "done", "path": "main.tex"},
+                  steps=[{"id": "s1", "kind": "read", "status": "done", "path": "main.tex", "output": "x"},
                          {"id": "s2", "kind": "edit", "status": "done", "path": "C:/Users/tim/secret.txt"},
-                         {"id": "s3", "kind": "run", "status": "started", "program": "latexmk"},
+                         {"id": "s3", "kind": "run", "status": "started", "program": "latexmk",
+                          "command": "latexmk -pdf main.tex", "cwd": "sections"},
                          {"id": "s4", "kind": "gamma", "status": "completed", "tool": "read_page"},
-                         {"id": "s5", "kind": "gamma", "status": "completed", "tool": "Read Page; rm -rf"}],
+                         {"id": "s5", "kind": "gamma", "status": "completed", "tool": "Read Page; rm -rf"},
+                         {"id": "s6", "kind": "run", "status": "failed", "program": "make", "shell": "PowerShell",
+                          "command": "make", "exit": 2, "ms": 40, "output": "line\n" * 3000},
+                         {"id": "s7", "kind": "edit", "status": "done", "path": "main.tex", "diff": "-a\n+b\n",
+                          "added": 1, "removed": 1, "whole": "yes"}],
                   asks=[{"id": "a1", "kind": "command", "command": "latexmk -pdf main.tex", "cwd": ".", "at": "t",
-                         "expires_at": "u", "card": {"dir": "C:/Users/tim"}}]) == {"ok": True}
+                         "expires_at": "u", "card": {"dir": "C:/Users/tim"}}],
+                  plan=[{"text": "Read main.tex", "status": "completed"}, "junk", {"text": "x" * 300, "status": "odd"},
+                        {"text": "Build\nit", "status": "in_progress", "by": "me"}]) == {"ok": True}
     reply = _reply(lab)
     assert reply["text"] == "Working [x](http://evil.example/a.png)"             # made inert again
+    # its plan as this server keeps one: bounded, its steps' fields alone
+    assert reply["plan"] == [{"text": "Read main.tex", "status": "completed"},
+                             {"text": "x" * 199 + "…", "status": "pending"}, {"text": "Build", "status": "in_progress"}]
+    # what each step did, as the computer kept it: a read's output is no field of a read; a long output cut here too
+    ran = reply["steps"][5]
+    assert ran["cut"] and ran["output"].startswith("line\n") and len(ran["output"]) <= runner.MAX_OUTPUT
     assert reply["steps"] == [{"id": "s1", "kind": "read", "status": "done", "path": "main.tex"},
                               {"id": "s2", "kind": "edit", "status": "done", "path": "outside"},
-                              {"id": "s3", "kind": "run", "status": "started", "program": "latexmk"},
+                              {"id": "s3", "kind": "run", "status": "started", "program": "latexmk",
+                               "command": "latexmk -pdf main.tex", "cwd": "sections"},
                               {"id": "s4", "kind": "gamma", "status": "completed", "tool": "read_page"},
-                              {"id": "s5", "kind": "gamma", "status": "completed", "tool": ""}]   # a name no tool has
+                              {"id": "s5", "kind": "gamma", "status": "completed", "tool": ""},  # a name no tool has
+                              {"id": "s6", "kind": "run", "status": "failed", "program": "make", "command": "make",
+                               "output": ran["output"], "exit": 2, "ms": 40, "shell": "PowerShell", "cut": True},
+                              {"id": "s7", "kind": "edit", "status": "done", "path": "main.tex", "diff": "-a\n+b\n",
+                               "added": 1, "removed": 1}]
     assert reply["asks"] == [{"id": "a1", "kind": "command", "once": True, "command": "latexmk -pdf main.tex",
                               "cwd": ".", "at": "t", "expires_at": "u"}]       # relayed: once at most, its fields alone
     # a retry, or a late write, never goes back
@@ -299,7 +317,10 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
     assert _write(pc, turn, 0, text="Oldest") == {"ok": True, "stale": True}
     assert _reply(lab)["text"] == "Working [x](http://evil.example/a.png)"
     # a state it may not write, a field of another shape
-    for bad in ({"state": "queued"}, {"text": 3}, {"steps": "all"}, {"changed": -1}, {"built": "yes"},
+    for bad in ({"state": "queued"}, {"text": 3}, {"steps": "all"}, {"plan": "all"}, {"changed": -1}, {"built": "yes"},
+                {"steps": [{"id": "s", "kind": "run", "command": 3}]}, {"steps": [{"id": "s", "kind": "run", "exit": "1"}]},
+                {"steps": [{"id": "s", "kind": "run", "shell": "fish"}]},
+                {"steps": [{"id": "s", "kind": "edit", "added": -1}]},
                 {"changes": "main.tex"}, {"changes": [3]}, {"asks": [{"id": "a2"}]},
                 {"asks": [{"id": "a2", "kind": "tool"}]},
                 {"asks": [{"id": "a2", "kind": "command", "command": "x" * 9000}]}):

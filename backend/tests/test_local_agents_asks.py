@@ -52,6 +52,11 @@ OWNER, EDITOR = "laas_owner", "laas_editor"
 BUILD = "latexmk -pdf main.tex"
 
 
+def _words(steps: list[dict]) -> list[dict]:
+    """A reply's steps by their words, what each did aside (``runner.DETAILS``)."""
+    return [{k: v for k, v in step.items() if k not in runner.DETAILS} for step in steps]
+
+
 @pytest.fixture(scope="module")
 def lab(client):
     """A shared workspace of laas_owner's that laas_editor edits."""
@@ -160,7 +165,7 @@ def test_the_drivers_start_differently_with_ask(work, monkeypatch):
     assert claude.command(["claude"], ask=True, session="5e55-s") == ["claude", "-p", "--input-format", "stream-json",
         "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--restricted", "--permission-mode",
         "acceptEdits",
-        "--permission-prompt-tool", "stdio", "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep,Bash",
+        "--permission-prompt-tool", "stdio", "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep,Bash,TodoWrite",
         "--disallowedTools", "WebFetch,WebSearch", "--settings", '{"permissions":{"ask":["Bash"]}}',
         "--resume", "5e55-s"]
 
@@ -294,7 +299,8 @@ def test_a_command_asked_allowed_once_and_its_wait_is_not_the_turns(lab, disk, m
     assert card == {"id": card["id"], "kind": "command", "command": BUILD, "cwd": ".", "reason": "To see the change.",
                     "at": card["at"], "expires_at": card["expires_at"]} and card["at"] < card["expires_at"]
     assert reply["state"] == "running"
-    assert reply["steps"] == [{"id": "ap0", "kind": "run", "status": "asked", "program": "latexmk"}]
+    assert _words(reply["steps"]) == [{"id": "ap0", "kind": "run", "status": "asked", "program": "latexmk"}]
+    assert reply["steps"][0]["command"] == BUILD   # what it asks to run, before it runs
     told = next(m["params"] for m in requests_in(disk.log) if m.get("method") == "turn/start")["input"][0]["text"]
     assert "a command that needs more (the network, a file outside this directory) asks" in told
     time.sleep(3)  # longer than the turn may run: the wait is the person's
@@ -302,7 +308,9 @@ def test_a_command_asked_allowed_once_and_its_wait_is_not_the_turns(lab, disk, m
     assert runner.wait_idle(60)
     reply = _reply(lab, f.page)
     assert (reply["state"], reply["text"], reply["asks"]) == ("done", "Ran it.", [])
-    assert reply["steps"] == [{"id": "ap0", "kind": "run", "status": "completed", "program": "latexmk"}]
+    assert _words(reply["steps"]) == [{"id": "ap0", "kind": "run", "status": "completed", "program": "latexmk"}]
+    assert {k: reply["steps"][0][k] for k in ("command", "exit", "output")} == {"command": BUILD, "exit": 0,
+                                                                                "output": "ok\n"}
     assert [a["result"] for a in _answers(disk.log)] == [{"decision": "accept"}]
     assert not store.granted(made["conversation"]["id"], BUILD, dir=str(f.root))
     assert _answer(lab.owner, turn_id, card["id"], 409, decision="once")["detail"] == "This turn has ended."
@@ -335,7 +343,7 @@ def test_allowed_in_this_chat_answers_the_same_command_alone(lab, disk, monkeypa
     _answer(lab.owner, made["turn"]["id"], card["id"], decision="deny", note="  Not with shell escape.  ")
     assert runner.wait_idle(60)
     reply = _reply(lab, f.page)
-    assert (reply["text"], reply["steps"]) == (
+    assert (reply["text"], _words(reply["steps"])) == (
         "Did not run it.", [{"id": "ap0", "kind": "run", "status": "declined", "program": "latexmk"}])
     assert _steers(disk.log) == ["The owner declined that: Not with shell escape."]
 
@@ -359,13 +367,15 @@ def test_a_file_change_asked_with_its_diff(lab, disk, monkeypatch):
         "kind": "files", "paths": ["main.tex"], "diff": f"--- a/main.tex\n+++ b/main.tex\n{diff}",
         "reason": "Outside its sandbox."}
     assert "command" not in card and "cwd" not in card
-    assert reply["steps"] == [{"id": "ap0:0", "kind": "edit", "status": "asked", "path": "main.tex"}]
+    assert reply["steps"] == [{"id": "ap0:0", "kind": "edit", "status": "asked", "path": "main.tex", "diff": diff,
+                               "added": 1, "removed": 1}]
     turn_id = made["turn"]["id"]
     assert _answer(lab.owner, turn_id, card["id"], 400, decision="chat")["detail"] == (
         "Only a command can be allowed in this chat.")
     _answer(lab.owner, turn_id, card["id"], decision="once")
     assert runner.wait_idle(60)
-    assert _reply(lab, f.page)["steps"] == [{"id": "ap0:0", "kind": "edit", "status": "completed", "path": "main.tex"}]
+    assert _words(_reply(lab, f.page)["steps"]) == [{"id": "ap0:0", "kind": "edit", "status": "completed",
+                                                     "path": "main.tex"}]
 
 
 def test_an_ask_nobody_answers_is_declined(lab, disk, monkeypatch):
@@ -406,7 +416,8 @@ def test_a_declined_step_reads_declined_though_the_agent_says_so_first(lab, disk
     [card] = _waiting(lab, f.page)["asks"]
     _answer(lab.owner, made["turn"]["id"], card["id"], decision="deny", note="No.")
     assert runner.wait_idle(60)
-    assert _reply(lab, f.page)["steps"] == [{"id": "ap0", "kind": "run", "status": "declined", "program": "latexmk"}]
+    assert _words(_reply(lab, f.page)["steps"]) == [{"id": "ap0", "kind": "run", "status": "declined",
+                                                     "program": "latexmk"}]
 
 
 def test_a_decline_and_its_words_reach_codex_though_the_turn_ends_on_it(lab, disk, monkeypatch):
@@ -427,7 +438,8 @@ def test_a_decline_and_its_words_reach_codex_though_the_turn_ends_on_it(lab, dis
     [card] = _waiting(lab, f.page)["asks"]
     assert _answer(lab.owner, made["turn"]["id"], card["id"], decision="deny", note="No.") == {"answered": True}
     assert runner.wait_idle(60)
-    assert _reply(lab, f.page)["steps"] == [{"id": "ap0", "kind": "run", "status": "declined", "program": "latexmk"}]
+    assert _words(_reply(lab, f.page)["steps"]) == [{"id": "ap0", "kind": "run", "status": "declined",
+                                                     "program": "latexmk"}]
     assert _steers(disk.log) == ["The owner declined that: No."]
 
 
@@ -486,9 +498,11 @@ def test_claude_code_asks_to_run_a_command_and_nothing_else(lab, disk, monkeypat
     reply = _reply(lab, f.page)
     assert (reply["state"], reply["text"]) == ("done", "Ran it.")
     asked = [s for s in reply["steps"] if s["id"].startswith("toolu_ask")]
-    assert asked == [{"id": "toolu_ask0", "kind": "edit", "status": "failed", "path": ".git/hooks/pre-commit"},
-                     {"id": "toolu_ask1", "kind": "other", "status": "failed"},
-                     {"id": "toolu_ask2", "kind": "run", "status": "completed", "program": "latexmk"}]
+    assert _words(asked) == [{"id": "toolu_ask0", "kind": "edit", "status": "failed", "path": ".git/hooks/pre-commit"},
+                             {"id": "toolu_ask1", "kind": "other", "status": "failed"},
+                             {"id": "toolu_ask2", "kind": "run", "status": "completed", "program": "latexmk"}]
+    # the command allowed, as it ran: its output, and the time it ran once allowed (the wait not counted)
+    assert (asked[2]["command"], asked[2]["output"]) == (BUILD, "ok") and asked[2]["ms"] < 5000
     assert [a["response"]["response"]["behavior"] for a in _answers(disk.log)] == ["deny", "deny", "allow"]
     entries = read_log(disk.log)
     assert [e["argv"] for e in entries if "-p" in (e.get("argv") or [])][-1] == claude.ASK_FLAGS + claude.settings_flags(ask=True) + [
@@ -601,8 +615,8 @@ def test_what_may_run_set_back_to_never_declines_what_waits_and_what_comes(lab, 
     reply = _reply(lab, f.page)
     # the card went, the agent heard a decline, and the next ask was declined unseen; the turn went on
     assert (reply["state"], reply["text"], reply["asks"]) == ("done", "Did not run it.", [])
-    assert reply["steps"] == [{"id": "ap0", "kind": "run", "status": "declined", "program": "latexmk"},
-                              {"id": "ap1", "kind": "run", "status": "failed", "program": "make"}]
+    assert _words(reply["steps"]) == [{"id": "ap0", "kind": "run", "status": "declined", "program": "latexmk"},
+                                      {"id": "ap1", "kind": "run", "status": "failed", "program": "make"}]
     assert [a["result"] for a in _answers(disk.log)] == [{"decision": "decline"}, {"decision": "decline"}]
     assert _steers(disk.log) == [f"Gamma declined that: {runner.RUNS_NEVER}"] * 2
 
@@ -639,6 +653,8 @@ def test_codex_input_to_a_terminal_and_a_protected_change_are_declined_unasked(w
     failed = {(e["id"], e.get("path") or e.get("command")) for e in got
               if e["type"] == "tool" and e["status"] == "failed"}
     assert {("ap0", "python -i"), ("ap2:0", ".git/hooks/pre-commit"), ("ap3:0", ".gitconfig")} <= failed
+    # Gamma's refusal is the step's output; Codex's own declined completion after it says none (null)
+    assert [e["output"] for e in got if e["type"] == "tool" and e["id"] == "ap0" and "output" in e] == [codex.REFUSED]
     # the rule both drivers share
     root = str(work.root)
     for path in (".git/hooks/pre-commit", "sub/.git/config", ".VSCode/settings.json", ".claude/settings.json",

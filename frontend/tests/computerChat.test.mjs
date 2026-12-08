@@ -7,10 +7,10 @@ import {
   currentStep, diffRows, emptyLine, endText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
   offersMenu, retryOf, revealsFile, scrolledToEnd, sourceNote, sourcesBody, stepNow, stepText, stripLine, turnBody, turnChanges, workPlace,
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
-  steerTaken, steeringTurn,
+  stepDetail, steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
 import { isChange } from "../src/chat/agentActions.js";
-import { splitActions } from "../src/chat/agentSteps.js";
+import { chipNote, splitActions } from "../src/chat/agentSteps.js";
 import { failureCopy } from "../src/chat/chatErrors.js";
 import { farAgents, stripFacts } from "../src/chat/agents.js";
 
@@ -541,6 +541,41 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
   assert.equal(writes.filter(isChange).length, 0);
 });
 
+test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {
+  const ran = { kind: "run", program: "latexmk", status: "failed", command: "latexmk -pdf main.tex", shell: "PowerShell",
+    cwd: "sections", exit: 12, ms: 2300, output: "! Undefined control sequence.\n", cut: true };
+  assert.deepEqual(stepChip(ran), {
+    kind: "run", summary: "Ran latexmk", program: "latexmk", ms: 2300, error: true,
+    detail: { run: { command: "latexmk -pdf main.tex", shell: "PowerShell", cwd: "sections", exit: 12,
+      output: "! Undefined control sequence.\n", cut: true, running: false } },
+  });
+  assert.equal(chipNote(stepChip(ran)), "2.3s", "its time beside the chip, as Gamma AI's slow calls");
+  // still running only while its turn is live: one a turn left started was cut off
+  const started = { kind: "run", program: "make", status: "started", command: "make" };
+  assert.equal(stepChip(started, { live: true }).detail.run.running, true);
+  assert.equal(stepChip(started).detail.run.running, false);
+  assert.deepEqual(stepChip(started).detail.run.output, null, "no output known, not an empty one");
+  assert.equal(stepDetail({ kind: "run", status: "completed", output: "" }).run.output, "");
+  // an edit: its lines, counted beside the chip; a Write's text whole and uncounted
+  const edited = stepChip({ kind: "edit", path: "a.tex", status: "completed", diff: "-a\n+b\n+c\n", added: 2, removed: 1 });
+  assert.deepEqual([edited.detail, chipNote(edited)], [{ diff: "-a\n+b\n+c\n", whole: false, cut: false }, "+2 −1"]);
+  const wrote = stepChip({ kind: "edit", path: "a.tex", status: "completed", diff: "+a\n", whole: true });
+  assert.deepEqual([wrote.detail, "added" in wrote, chipNote(wrote)], [{ diff: "+a\n", whole: true, cut: false }, false, ""]);
+  // what kept nothing of what it did stays a plain chip
+  assert.equal("detail" in stepChip({ kind: "run", program: "rg", status: "completed", ms: 4 }), false);
+  assert.equal("detail" in stepChip({ kind: "gamma", tool: "read_page", status: "completed" }), false);
+  // a search by its pattern, done and under way
+  assert.equal(stepText({ kind: "search", query: "\\cite{" }), "Searched for “\\cite{”");
+  assert.equal(stepNow({ kind: "search", query: "TODO" }), "Searching for “TODO”");
+  // a turn's steps keep their details in the transcript, running while the turn is
+  const [live] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, ready);
+  assert.equal(live.actions[0].detail.run.running, true);
+  // one file's rows name no file: a line put in that starts with "++" is no header there
+  assert.deepEqual(diffRows("@@\n++i;\n---x\n", false), [{ kind: "head", text: "@@" }, { kind: "ins", text: "++i;" },
+    { kind: "del", text: "---x" }]);
+  assert.equal(diffRows("+++ b/a.tex\n")[0].kind, "head", "an ask's diff names its files");
+});
+
 test("the transcript's shape: a turn under way is partial, its pill the agent at work, its asks drawn while they wait here", () => {
   const ask = { id: "a1", kind: "command", command: "latexmk -pdf main.tex", cwd: "." };
   const running = agent({ state: "running", text: "Look", steps: [{ id: "s1", kind: "edit", path: "a.tex", status: "started" }] });
@@ -697,6 +732,11 @@ test("a turn steered into reads as its part before each message, the message, an
   // taken before the agent wrote or did anything: no empty part before it
   const early = shownMessages({ messages: [person, agent({ steers: [{ ...turn.steers[0], place: { text: 0, steps: 0 } }] })] }, ready);
   assert.deepEqual(early.map((r) => r.role), ["user", "user", "ai"]);
+  // the agent's plan goes on with the turn's newest part alone
+  const plan = [{ text: "Fix the intro", status: "in_progress" }];
+  const planned = shownMessages({ messages: [person, { ...turn, plan }] }, ready);
+  assert.deepEqual(planned.map((r) => r.plan || null), [null, null, null, plan]);
+  assert.equal(shownMessages({ messages: [person, agent()] }, ready)[1].plan, undefined);
 });
 
 test("Steer goes to the conversation's turn while its agent works, not one waiting for its directory", () => {

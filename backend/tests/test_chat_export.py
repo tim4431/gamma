@@ -83,6 +83,23 @@ def test_a_conversation_without_pictures_is_a_bare_markdown_file(chatted):
     assert "AI chat of the library · 0 messages" in _export(c, [], "x", "home").text
 
 
+def test_a_replys_plan_is_a_task_list_after_its_steps(chatted):
+    """A reply's plan, read as the chat reads one whatever was saved: a
+    task list under **Plan**, after the steps and before the text, its
+    words plain text."""
+    c, _ = chatted
+    md = _export(c, [{"role": "user", "text": "Tidy the folder."},
+                     {"role": "ai", "model": "m", "text": "Tidied.",
+                      "actions": [{"kind": "read", "summary": "Read notes of “export paper”"}],
+                      "plan": [{"text": "Read the *notes*", "status": "completed"}, {"text": ""}, 7,
+                               {"text": "Move [them](x)\nlater", "status": "in_progress"}]},
+                     {"role": "ai", "model": "m", "text": "No plan.", "plan": "all"}]).text
+    reply = md.split("## AI · m", 1)[1]
+    assert reply.index("**Steps**") < reply.index("**Plan**") < reply.index("Tidied.")
+    assert "**Plan**\n\n- [x] Read the \\*notes\\*\n- [ ] Move \\[them](x)\n" in reply   # no link, no emphasis
+    assert md.count("**Plan**") == 1
+
+
 def test_every_picture_the_chat_shows_is_packed(with_pdf):
     c, ids = with_pdf
     paper, picture = ids["paper"], ids["picture"]

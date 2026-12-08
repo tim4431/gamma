@@ -69,7 +69,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import agents, workspaces
+from .. import agents, ai_plan, workspaces
 from ..auth import _api_bearer, _off_loop, is_token, read_body, require_personal_user_id, require_ws
 from ..computers import registry
 from ..db import connect_pages_db, page_now
@@ -389,9 +389,12 @@ def _step(raw) -> dict:
     """A step of the agent's message as a run writes it, kept as the
     chat's messages keep one (runner.step_of): ``{id, kind, status}``, with
     ``path`` (its path in the folder, else "outside") for a read or an
-    edit, ``program`` for a command, ``tool`` for a call of Gamma's tools.
-    400 for another shape."""
-    from ..local_agents import events
+    edit, ``program`` for a command, ``tool`` for a call of Gamma's tools,
+    and what it did as the computer kept it (``runner.DETAILS``: a
+    command's line, shell, output, exit code and time, an edit's diff and
+    counts, a search's pattern), its texts cut to the caps a computer keeps
+    them within (``runner.capped``). 400 for another shape."""
+    from ..local_agents import events, runner
 
     if not isinstance(raw, dict):
         raise HTTPException(status_code=400, detail="A step is an object.")
@@ -408,7 +411,39 @@ def _step(raw) -> dict:
         step["program"] = events.one_line(str(raw.get("program") or ""), MAX_STEP_TEXT)
     elif kind == "gamma":
         step["tool"] = raw["tool"] if events.GAMMA_TOOL.match(str(raw.get("tool") or "")) else ""
-    return step
+    texts = {"run": ("command", "cwd", "output"), "edit": ("diff",), "search": ("query",)}.get(kind, ())
+    counts = {"run": ("exit", "ms"), "edit": ("added", "removed")}.get(kind, ())
+    for key in texts:
+        if key in raw:
+            if not isinstance(raw[key], str):
+                raise HTTPException(status_code=400, detail=f"A step's {key} is text.")
+            step[key] = raw[key]
+    for key in counts:
+        if key in raw:
+            if not isinstance(raw[key], int) or isinstance(raw[key], bool) or (key != "exit" and raw[key] < 0):
+                raise HTTPException(status_code=400, detail=f"A step's {key} is a count.")
+            step[key] = raw[key]
+    if kind == "run" and "shell" in raw:
+        if raw["shell"] not in events.SHELLS:
+            raise HTTPException(status_code=400, detail="A step's shell is one Gamma reads commands out of.")
+        step["shell"] = raw["shell"]
+    if "cwd" in step:
+        step["cwd"] = events.one_line(step["cwd"], MAX_STEP_TEXT)
+    if kind == "edit" and "diff" in step and raw.get("whole") is True:
+        step["whole"] = True
+    return runner.capped(step, cut=raw.get("cut") is True)
+
+
+def _steps(raw) -> list[dict]:
+    """A message's steps as a run or a session's answer writes them
+    (``_step`` each, at most ``store.MAX_STEPS``), with the texts of the
+    newest of them within the message's budget (``runner.kept``). 400 for
+    another shape."""
+    from ..local_agents import runner, store
+
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=400, detail="steps is a list.")
+    return runner.kept([_step(step) for step in raw[:store.MAX_STEPS]])
 
 
 def _ask(raw) -> dict:
@@ -459,7 +494,8 @@ def _turn_fields(raw: dict) -> dict:
     ``fresh``, ``asks`` (what the agent asks that this server may answer:
     ``_ask``, at most ``runner.MAX_ASKS``), ``waiting`` (an ask of the turn
     waits for an answer on the computer alone), ``steers`` (the messages
-    steered in that the agent took, ``chats.steered_of``), ``state``
+    steered in that the agent took, ``chats.steered_of``), ``plan`` (the
+    agent's plan, ``ai_plan.plan_of``; a step of another shape left out), ``state``
     (running or an end), ``model``, ``effort``, ``speed``; ``ended_at`` is this server's clock
     (``far_turns.write_run``), any other field left out. 400 for one of another
     shape."""
@@ -494,9 +530,7 @@ def _turn_fields(raw: dict) -> dict:
     choice("effort", 40)
     choice("speed", 40)
     if "steps" in raw:
-        if not isinstance(raw["steps"], list):
-            raise HTTPException(status_code=400, detail="steps is a list.")
-        out["steps"] = [_step(step) for step in raw["steps"][:store.MAX_STEPS]]
+        out["steps"] = _steps(raw["steps"])
     if "asks" in raw:
         if not isinstance(raw["asks"], list):
             raise HTTPException(status_code=400, detail="asks is a list.")
@@ -505,6 +539,12 @@ def _turn_fields(raw: dict) -> dict:
         if not isinstance(raw["steers"], list):
             raise HTTPException(status_code=400, detail="steers is a list.")
         out["steers"] = chats.steered_of(raw["steers"])
+    if "plan" in raw:
+        if not isinstance(raw["plan"], list):
+            raise HTTPException(status_code=400, detail="plan is a list of steps.")
+        plan = ai_plan.plan_of(raw["plan"])
+        if plan:
+            out["plan"] = plan
     if "changes" in raw:
         if not isinstance(raw["changes"], list) or not all(isinstance(p, str) for p in raw["changes"]):
             raise HTTPException(status_code=400, detail="changes is a list of paths.")
@@ -629,8 +669,8 @@ def _session_message(raw, agent: str) -> dict:
     """A message of a session's turn as a computer sent it, kept as the
     chat's messages keep one (``sessions.user_message``, ``agent_message``):
     its text made inert (``prompt.inert``), its steps as a turn's writes
-    keep them (``_step``), its state an end. 400 for another shape."""
-    from ..local_agents import chats, events, prompt, sessions, store
+    keep them (``_steps``), its state an end. 400 for another shape."""
+    from ..local_agents import chats, events, prompt, sessions
 
     if not isinstance(raw, dict) or raw.get("role") not in ("user", "agent") or not isinstance(raw.get("text"), str):
         raise HTTPException(status_code=400, detail="A message is the person's or the agent's, with its text.")
@@ -639,7 +679,7 @@ def _session_message(raw, agent: str) -> dict:
         return sessions.user_message(text, at)
     steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
     error = raw.get("error") if isinstance(raw.get("error"), str) else ""
-    return sessions.agent_message(agent, text=text, steps=[_step(step) for step in steps[:store.MAX_STEPS]],
+    return sessions.agent_message(agent, text=text, steps=_steps(steps),
                                   state=raw.get("state") if raw.get("state") in chats.ENDED else "done",
                                   error=events.one_line(prompt.inert(error), sessions.MAX_ERROR), at=at,
                                   ended_at=_stamp(raw.get("ended_at")) or at)

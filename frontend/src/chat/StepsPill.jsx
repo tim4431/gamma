@@ -30,7 +30,7 @@ export default function StepsPill({
         {/* Only the label is a live region, and only on this tab's own
             turns: neither the meter ticking beside it nor a label a load
             changes is read out. */}
-        <button type="button" className={`chatPill chatSteps${live ? " live" : ""}`} disabled={!steps}
+        <button type="button" className={`chatPill chatSteps${live ? " live" : ""}`} disabled={!steps} data-guide="chat.steps"
           onClick={steps ? onToggle : undefined} aria-expanded={steps ? open : undefined}
           title={!steps ? undefined : open ? t("Hide the steps") : title || undefined}>
           {waiting ? <ShieldIcon size={14} /> : queued ? <ClockIcon size={14} /> : done ? <CheckIcon size={14} />
