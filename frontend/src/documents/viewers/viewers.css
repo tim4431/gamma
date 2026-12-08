@@ -99,6 +99,53 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* An agent's change to the file (textDiff.js), as git draws a hunk: the
+   lines it added on the green tint the notes' tracked changes use, a bar at
+   the gutter's edge, its changed words a stronger tint; above them the
+   hunk's head, the suggestion's buttons at its right
+   (editor/ReviewButtons.jsx, .reviewBtns), and the lines it removed on the
+   red tint, the words that went struck through. The removed lines and the
+   head are no text of the file: never selected or copied with it
+   (textMarks.js inCode leaves them out of the popup's and the chat's
+   selection). A jump's flash rings it once. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line .docDiffWord {
+  background: color-mix(in srgb, var(--ok) 26%, transparent);
+  border-radius: 2px;
+}
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
+.docDiffHunk > .docDiffHead { display: flex; justify-content: flex-end; padding: var(--space-1) var(--space-4) 0; }
+.docDiffHunk > .docDiffDel {
+  color: var(--text-secondary);
+  background: var(--danger-bg);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-4); }
+.docDiffHunk > .docDiffDel del.docDiffWord {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  border-radius: 2px;
+}
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
+  animation: docDiffFlash 1.2s ease-out;
+}
+@keyframes docDiffFlash {
+  0%, 40% { outline: 2px solid var(--accent); outline-offset: -2px; }
+  100% { outline: 2px solid transparent; outline-offset: -2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
+    animation: none;
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+}
+
 /* The highlights of the file (textMarks.js, textAnchors.js markSpec): the
    PDF's looks on a themed page. The colour vars come on each mark (--hl,
    --hl-dark and --hl-dark-line for a dark theme, --hl-mark its line tone);

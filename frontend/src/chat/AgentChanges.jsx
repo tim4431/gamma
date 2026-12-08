@@ -32,6 +32,7 @@ import { ActivityIcon, BookIcon, BotIcon, CheckIcon, CloudDownloadIcon, ExportIc
   PencilIcon, PlusIcon, QuoteMarkIcon, RedoIcon, ScissorsIcon, SearchIcon, SlashIcon, TerminalIcon, TrashIcon, UndoIcon,
   XIcon } from "../shared/ui/Icons";
 import { PathLink } from "../editor/PathLink.jsx";
+import FileReview from "./FileReview.jsx";
 import { changeCount, changePlace, isChange } from "./agentActions.js";
 import { noteChangeText } from "./agentSteps";
 import { canRedo, canRevert, refusalCopy, revertKind, revertRefusal } from "./aiRevert.js";
@@ -148,14 +149,16 @@ export function ChangesCard({ head, tail = null, guide, className = "", children
 }
 
 // What a computer agent's turn changed (chat/computer/computerChat.js
-// turnChanges: {shown, rest, more, n, built, vault}), under its reply: a
-// row a file, each its path as the link that opens it while the agent works
-// in a synced folder (`vault`: PathLink, resolved from the folder's top),
-// else as plain monospace text, since no page holds a file of a directory
-// Gamma does not sync; the first few and then "and N more" unfolding to the
-// rest, and "The PDF was rebuilt" last.
+// turnChanges: {reviewed, shown, rest, more, n, built, vault}), under its
+// reply: a row a file, each its path as the link that opens it while the
+// agent works in a synced folder (`vault`: PathLink, resolved from the
+// folder's top), else as plain monospace text, since no page holds a file
+// of a directory Gamma does not sync. A file whose changes Gamma journaled
+// first, each with its hunks and their decisions (chat/FileReview.jsx);
+// then the first few others and "and N more" unfolding to the rest, and
+// "The PDF was rebuilt" last.
 export function FileChanges({ files }) {
-  const { shown, rest, more, n, built, vault } = files;
+  const { reviewed = [], shown, rest, more, n, built, vault } = files;
   const file = (path) => (vault ? <PathLink href={path}>{path}</PathLink> : <code>{path}</code>);
   const row = (key, icon, body) => (
     <div key={key} className="chatChange">{icon}<span className="chatChangeText">{body}</span></div>
@@ -165,9 +168,10 @@ export function FileChanges({ files }) {
     : n ? t("Changed in its directory · {n}", { n }) : t("Changed in its directory");
   return (
     <ChangesCard className="chatFileChanges" head={head}>
-      {shown.length ? shown.map((path) => row(path, edited, file(path)))
-        : n ? row("n", edited, tn("Changed {n} file", "Changed {n} files", n)) : null}
-      {shown.length && more > 0 ? row("more", edited, rest.length ? (
+      {reviewed.map((f) => <FileReview key={f.path} file={f} link={file(f.path)} />)}
+      {shown.map((path) => row(path, edited, file(path)))}
+      {!reviewed.length && !shown.length && n ? row("n", edited, tn("Changed {n} file", "Changed {n} files", n)) : null}
+      {(reviewed.length || shown.length) && more > 0 ? row("more", edited, rest.length ? (
         <details className="chatChangeItems">
           <summary>{t("and {n} more", { n: more })}</summary>
           {rest.map((path) => <div key={path}>{file(path)}</div>)}

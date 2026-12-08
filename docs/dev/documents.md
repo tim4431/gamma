@@ -1168,7 +1168,7 @@ image view"); what they are:
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
-| `text` | the file's text read-only in CodeMirror, coloured by `codeLanguageName`, with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below) | `doc`, `fileUrl`, `phone`, `hidden`, `readOnly`, `preview`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction` |
+| `text` | the file's text read-only in CodeMirror, coloured by `codeLanguageName`, with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn as git draws them, with their Accept and Reject ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction` |
 | `image` | the picture at fit or at App's zoom, its regions drawn as the PDF draws areas (dashed with "Drawn on an earlier version of this picture" when `image_position.hash` is not the file's), the comment margin beside it or a badge per commented region, the region drag and its tip (Comment, Note, Ask AI); "Loading…" (`.loadingHint`) in its box until the picture loads; a picture that will not load (the file pane's Try again mounts it again), or no `fileUrl`, hands over to `FilePane`, and the next version of the file mounts a picture again | `doc`, `fileUrl`, `readOnly`, `hidden`, `scale`, `place {top, left, scale}`, `onPlace`, `reportRef`, `regions`, `anchors`, `flashId`, `regionMode`, `onRegion`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `captureRef`, `onAskRegion`, `onReveal` |
 | `media` | `<audio>` or `<video>` with the browser's controls (a `.webm` a video until its metadata says it has no picture), paused when the pane closes | `doc`, `fileUrl`, `hidden`, `onReveal` |
 | `file` | the format's glyph, the name, the format and size (`doc.size`, else one HEAD's `Content-Length`), one sentence (a binary, a listed file, a document at an address, whose `fileUrl` is `""`, a file whose bytes are on another computer, a file that would not play or was binary after all), or, for a viewer's read that failed (`onRetry`), "Could not read this file." with Try again (a 404 still says the bytes are on another computer), Download (not for a listed file, nor one with no `fileUrl`, nor one the HEAD answered 404; no HEAD is sent for those) and Show in Explorer (Finder, the file manager: `vaultState.js` `revealLabel`, with `HardDriveIcon`) where `onReveal` is given | `doc`, `fileUrl`, `onReveal`, `sentence` and `onRetry` (the other panes' hand-over) |
@@ -1184,6 +1184,7 @@ place, onPlace, reportRef, regions, scale}`):
 |---|---|
 | `doc`, `fileUrl`, `pageId` | the page's document, `documentFileUrl(doc, {asset: assetUrl})`, the page |
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
+| `review` | how the page's suggestions show (App's `review`: `decide`, `draw` on a page set to Reading, null for a viewer or a share link), which `readOnly` cannot say: the code view decides an agent's changes to its file only with `decide` |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
 | `regions`, `anchors`, `flashId`, `regionMode` | `highlights` and `anchors`, which are the document's (`pageHighlights` / `commentAnchors` with `positionKeyOf(doc)` and `fileHash(doc)`: a PDF's highlights, a picture's regions or a text file's ranges, so the jumps, the margin, the chat and the comment cleanup take a region or a range with no branch); `flashingId`; `areaSelectMode` off a share |
@@ -1195,7 +1196,7 @@ place, onPlace, reportRef, regions, scale}`):
 | `onHighlightAction(id, action, value)` | `madeHighlightAction`, the PDF's bar over a highlight just made, for the bar over a range the highlighter made; null when read-only |
 | `onChatSelection(text, additive, {line, end, file})` | `addPdfSelection`: a selection of the code view for the chat, its lines labelled; `""` clears the set as a plain click in the PDF does |
 | `onReveal` | the desktop shell's `reveal-on-disk` for a work folder's file; null elsewhere |
-| `mark`, `onMarkDone` | `pageTarget` when it is a line link's (`{kind: "line", pageId, line, to, quote}`) on the open page, else null; `onMarkDone()` clears `pageTarget`, `onMarkDone(mark)` only while it is `mark` |
+| `mark`, `onMarkDone` | `pageTarget` when it is a line link's (`{kind: "line", pageId, line, to, quote}`) or a jump to a hunk of its file (`{kind: "hunk", pageId, change}`) on the open page, else null; `onMarkDone()` clears `pageTarget`, `onMarkDone(mark)` only while it is `mark` |
 
 **The text reader** (`viewers/textLoad.js`): one Range request for the
 first 2 MiB (a 206's `Content-Range` gives the size; a server that ignores
@@ -1337,6 +1338,40 @@ on). In the code view:
   not found or matched roughly) and the Move button ("Move to a selection
   in the file").
 
+**An agent's changes to the file.** A turn of an agent on this computer
+that changed a work folder's text file journals each changed run of its
+lines, a hunk, as a row of the review journal, a suggestion in Reviewing
+([ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
+file"). The code view reads the page's open hunks
+(`chat/noteReview.js` `useFileChanges`, by the surface's `pageId`, the
+page watched while `review` is set) and draws those the server measured
+on the version it shows (their record's `hash` the text's); one measured
+on another version draws nothing until the server measures it again, as
+a range measured on another version reads pending.
+
+- *The drawing* (`viewers/textDiff.js`, no React): one state field fed
+  `setDiff({changes, flash, onHead})`, rebuilt as the text changes. A
+  hunk's added lines are tinted, a bar at the gutter's edge
+  (`docDiffAdd`), their changed words marked; above them a block widget
+  holds the hunk's head and the lines it removed, struck where its words
+  went (`docDiffDel`); a deletion's widget stands at its seam, the end of
+  the file's after its last line. The words come from
+  `documents/fileHunks.js`, the hunk's text model the chat's card shares
+  (`linesOf`, `changedWords` over `wordDiff.diffIndices`, `markedLines`). A
+  hunk whose lines are not at its line in the text shown draws nothing.
+- *Its buttons*: each head's element is told to the viewer as its widget
+  is drawn and goes (`onHead`), and `editor/ReviewButtons.jsx` is
+  portaled into it: ✓ and ✗, who made it, why one stopped, as on a note;
+  with `review` other than `decide`, or in a tab group's view, the pill
+  says who made it. A widget's presses are its own (`ignoreEvent`), and
+  its removed lines are no text of the file: `user-select: none`, and
+  the popup's and the chat's selection leave them out (`textMarks.js`
+  `inCode`).
+- *A jump to a hunk* (the header's Previous and Next, a hunk's place on
+  the turn's card) is App's `pageTarget` of kind `hunk`: once the hunk is
+  drawn its first line is centred and it flashes, and the target ends;
+  until then it waits, through the page opening and the viewer mounting.
+
 **Back's place.** `navEntry` asks the pane's `reportRef` and keeps the
 page's place (`place`, the code view's `{line}`) beside the PDF's scroll.
 `goBackNav` to another page writes it to `tabScrollRef` before opening the
@@ -1473,7 +1508,9 @@ rest:
   PDF's rows (a region has no rows of its own yet); the AI title is offered
   for a PDF alone (`docId` is a PDF's); the chat's context and `read_block`
   draw a PDF's area pictures, not a region's; a region exports as a note in
-  the readable exports; a text file is read, never edited; carrying an
+  the readable exports; a text file is read, never edited in Gamma (a
+  Reject of an agent's change puts that change's own lines back, no more:
+  [ai.md](ai.md#reviewing-changes)); carrying an
   *Opened files* page to another server is for a PDF alone (the page
   itself takes every format with a viewer); a listed file's head is not shown as text; the keep limit is
   an environment setting ([work_folders.md](work_folders.md) "Known gaps").

@@ -147,6 +147,7 @@ ai_steer.py        the messages a user steers into their chat reply while it run
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
 agent_changes.py   the journal of every agent's changes, the chat's and MCP's, and a person's, and the account's Editing or Reviewing mode: kept, undone, or a suggestion a page's editors accept or reject
 change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
+file_changes.py    an agent on this computer's changes to a work folder's text files: a turn's copy, each changed run of lines journaled (a suggestion in Reviewing), measured on every new version, and put back on disk by Reject, Undo or Redo
 page_reading.py    Reading: a page one account set to read only, for itself, and the refusals of its writes and its agents'
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache
 openalex.py        OpenAlex: a registry search_papers asks, the citation graph behind related_papers

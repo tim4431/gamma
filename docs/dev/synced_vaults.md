@@ -1070,7 +1070,13 @@ a tombstone and its page goes to Recently deleted as any file's; left out or
 left by a mirror's trash, it stays where it is (an in-place tombstone), and
 the sweep spares it under its extension. Pull writes nothing for it, never
 a note beside it (its notes are Gamma's own), and `place` records the title
-and filing without moving the file. A note's link to a file names its
+and filing without moving the file. The one write of such a file is a
+decision on an agent's change to it: Reject, Undo or Redo of a hunk a turn
+of an agent on this computer made puts that hunk's own lines back
+(`file_changes.revert`, [ai.md](ai.md#reviewing-changes) "An agent's
+change to a work folder's file"), by the same atomic replace as a note's,
+the file's mode kept, the bytes it replaced in the vault's history; the
+round reads the new bytes as any change on disk. A note's link to a file names its
 stored address, as to a picture before (`![](/api/uploads/<hash>.png)`): the
 file's row serves it (`FILE.link_name`), a file new this round that a note
 links before its page is made is read in place by `Round._picture`, its row

@@ -4702,10 +4702,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // paper (showOnPage, which moves the PDF with no step of Back and flashes
   // it there). A deleted note's struck row is scrolled to once it renders,
   // its parent and the parent's folded ones unfolded for it, and flashes
-  // (the scroll effect below). The navigation (gammaNav) holds it, so what
-  // it reads besides refs is among the navigation's deps.
+  // (the scroll effect below). A hunk of the page's file (an agent's change,
+  // `where.file`) is the code view's to land on once it draws it: a
+  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx). The
+  // navigation (gammaNav) holds it, so what it reads besides refs is among
+  // the navigation's deps.
   const landOnChange = (where) => {
     if (!where?.blockId) return;
+    if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
+      setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
+      return;
+    }
     if (where.struck) {
       scrollToBlock({ struck: where.struck, parent: where.blockId });
       return;
@@ -5539,6 +5546,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
+    if (where.file) { // a hunk of its file: the code view lands on it once it draws it
+      setPageTarget({ kind: "hunk", pageId, change: where.file });
+      await openBlock(pageId, { pushNav: true, link: true });
+      return;
+    }
     if (where.struck) {
       // once opened (its answer is the PDF's address, "" for none; nothing
       // for an open that failed or was taken over), the struck row's jump
@@ -10638,7 +10650,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the desktop alone).
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    scale: pdfScale, mark: pageTarget?.kind === "line" && pageTarget.pageId === focusedBlockId ? pageTarget : null,
+    review, scale: pdfScale,
+    mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
   }, {

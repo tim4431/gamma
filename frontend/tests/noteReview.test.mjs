@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  changeKind, changeLanding, deletedAt, drawsText, noteChanges, noteReview, objectFrame, surfaceKey, withChange,
+  changeKind, changeLanding, deletedAt, drawsText, fileKey, noteChanges, noteReview, objectFrame, surfaceKey, withChange,
 } from "../src/chat/noteReview.js";
 
 const edit = (id, before, after, extra = {}) => ({ kind: "edit", tool: "edit_block", block_id: id, page_id: "p",
@@ -219,6 +219,44 @@ test("Reject all goes newest first and stops at the first that stops", async () 
   assert.deepEqual([...snap().changes.keys()], ["old"], "the newer ones went, the deletion first");
   assert.equal(snap().refusals.get("old").text, "Moved since.");
   noteReview.drop("p");
+});
+
+// A hunk of a work folder's file a computer agent's turn changed
+// (gamma/file_changes.py's row): on the file's page, its record the lines
+// with the version it was measured on, its turns the agents that wrote it.
+const hunk = (line, before, after, turns = [{ turn: "t1", agent: { id: "computer:x:codex", name: "Codex" } }]) => ({
+  kind: "file", tool: "edit_file", block_id: "f", page_id: "f", summary: "Edited a line of main.tex",
+  revert: { path: "main.tex", hash: "v2", line, before, after, above: "", below: "", turns } });
+
+test("a hunk of a file is a change of its own: counted with the page's, landed on, accepted and rejected", async () => {
+  const asked = server((path) => {
+    if (path.startsWith("/ai/changes?page_id=")) {
+      return { changes: [row("h2", hunk(9, "b\n", "B\n"), { at: "2026-11-25T10:00:00.000002Z" }),
+        row("h1", hunk(3, "a\n", "A\n", [{ turn: "t1", agent: { name: "Codex" } }, { turn: "t2", agent: { name: "Claude Code" } }]),
+          { at: "2026-11-25T10:00:00.000001Z" })] };
+    }
+    return { state: "undone" };
+  });
+  await noteReview.load("f");
+  const one = snap().changes.get(fileKey("h1"));
+  assert.deepEqual([one.type, one.line, one.hash, one.before, one.after, one.state], ["file", 3, "v2", "a\n", "A\n", "open"]);
+  assert.deepEqual(one.authors.map((a) => a.stamp.name), ["Codex", "Claude Code"], "every agent its turns name");
+  assert.equal(changeKind(hunk(1, "", "x\n")), "file");
+  assert.deepEqual(changeLanding(one), { pageId: "f", blockId: fileKey("h1"), struck: "", pdfPage: 0, file: fileKey("h1") });
+  assert.equal(await noteReview.rejectBlock(fileKey("h2")), null);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/h2", { decision: "undo", force: false }]);
+  assert.equal(await noteReview.acceptBlock(fileKey("h1")), null);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/h1", { decision: "keep", force: false }]);
+  assert.equal(snap().changes.size, 0);
+  noteReview.drop("f");
+});
+
+test("an Accept of more ids than one request takes goes in parts", async () => {
+  const ids = Array.from({ length: 600 }, (_, i) => `k${i}`);
+  const asked = server((path, body) => (path === "/ai/changes/keep" ? { kept: body.ids } : {}));
+  await noteReview.accept(ids);
+  assert.deepEqual(asked.map(([path, body]) => [path, body.ids.length]), [["/ai/changes/keep", 500], ["/ai/changes/keep", 100]]);
+  assert.equal(snap().states.get("k599"), "kept");
 });
 
 test("the states a reply's rows ask for are read together", async () => {

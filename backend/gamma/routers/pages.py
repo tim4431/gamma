@@ -27,8 +27,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import (comments, config, folder_links, highlight_relocate, jobs, linked_files, ocr_auto, pdf_meta, pdf_ocr,
-               publish, storage, upload_gc)
+from .. import (comments, config, file_changes, folder_links, highlight_relocate, jobs, linked_files, ocr_auto,
+               pdf_meta, pdf_ocr, publish, storage, upload_gc)
 from ..auth import (DISK_CLIENT, actor_of, link_ratelimit, require_user_id, require_ws, require_ws_writer, resolve_ws,
                     share_scope, writer_client)
 from ..blocks_store import (
@@ -770,7 +770,10 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
     once, before this returns, when the new file is at most
     ``TEXT_INLINE_BYTES`` (``_relocate_text``), else by the same job; a
     file that turned listed (no bytes to read) starts nothing, and its
-    ranges read as pending until the next replacement.
+    ranges read as pending until the next replacement. Either way the
+    suggestions an agent's turn made in the text file are measured on the
+    new version, and those whose lines no longer stand closed
+    (gamma/file_changes.py ``settle``).
 
     → ``{page (as read), content, props (the page's title and properties
     after), results (the batches' results), placed ([(block id, props)] of
@@ -868,6 +871,8 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                                             format="text")
         else:
             relocation, reason = _relocate_text(owner, ws, page["id"], incoming)
+    if swapped and texts:
+        file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
     return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
             "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,
             "relocation_error": "" if job or relocation else reason,

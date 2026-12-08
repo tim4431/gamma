@@ -45,14 +45,19 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
+# ``file``: a hunk of a work folder's text file a turn of an agent on this
+# computer changed (gamma/file_changes.py), taken back on the disk, never
+# by ai_revert.
+FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a
 # person's change of a block's properties (a frame, strokes, a colour).
-KINDS = ("edit", "create", "move", "delete", "made", "props")
+KINDS = ("edit", "create", "move", "delete", "made", "props", FILE)
 OPEN, KEPT, UNDONE = "open", "kept", "undone"
 # The ``source`` of a person's own change, beside the agents' ``chat`` and
-# ``mcp``.
+# ``mcp``; ``computer`` an agent on this computer's change of a file.
 PERSON = "person"
+COMPUTER = "computer"
 # What the model reads after a change made as a suggestion (Reviewing), in
 # the chat and over MCP alike (ai_tools/registry.py run_agent_tool).
 SUGGESTED = ("It is made, as a suggestion: the user or a collaborator reviews it in Gamma and accepts or "
@@ -122,6 +127,24 @@ def nudge(account: str, ws: str, page_id: str) -> None:
 _UNDECIDED = "kept_at = '' AND undone_at = ''"
 
 
+def new_id() -> str:
+    """A fresh change id."""
+    return secrets.token_urlsafe(9)
+
+
+def prune(conn, account: str, source: str, token_id: str, now: datetime) -> None:
+    """Of the decided changes, those older than ``KEEP_DAYS`` dropped, and of
+    ``account``'s from ``source`` through ``token_id`` all but the newest
+    ``KEEP_PER_CONNECTION``; inside the caller's transaction. A suggestion
+    stays until it is decided."""
+    conn.execute(f"DELETE FROM agent_changes WHERE at < ? AND NOT ({_UNDECIDED})",
+                 (format_stamp(now - timedelta(days=KEEP_DAYS)),))
+    conn.execute(f"DELETE FROM agent_changes WHERE account = ? AND source = ? AND token_id = ? AND NOT "
+                 f"({_UNDECIDED}) AND id NOT IN (SELECT id FROM agent_changes WHERE account = ? AND source = ? "
+                 "AND token_id = ? ORDER BY at DESC LIMIT ?)",
+                 (account, source, token_id, account, source, token_id, KEEP_PER_CONNECTION))
+
+
 def record(ws: str, *, account: str, source: str, token_id: str, agent: dict, tool: str, action: dict,
            kept: bool) -> str:
     """Journal one change ``account``'s agent made (``source`` ``chat`` or
@@ -132,9 +155,9 @@ def record(ws: str, *, account: str, source: str, token_id: str, agent: dict, to
     page's editors. A change made for no account (a share link's visitor)
     is not journaled: no one names who it was made for."""
     revert, kind = action.get("revert"), revert_kind(tool, action)
-    if not account or not isinstance(revert, dict) or kind not in KINDS or not action.get("block_id"):
+    if not account or not isinstance(revert, dict) or kind not in KINDS or kind == FILE or not action.get("block_id"):
         return ""
-    change_id = secrets.token_urlsafe(9)
+    change_id = new_id()
     now = datetime.now(timezone.utc)
     at = format_stamp(now)
     page_id = action.get("page_id") or ""
@@ -144,12 +167,7 @@ def record(ws: str, *, account: str, source: str, token_id: str, agent: dict, to
                      (change_id, account, source, token_id, json.dumps(agent or {}), at, tool, kind,
                       action["block_id"], page_id, action.get("summary") or tool, json.dumps(revert),
                       at if kept else ""))
-        conn.execute(f"DELETE FROM agent_changes WHERE at < ? AND NOT ({_UNDECIDED})",
-                     (format_stamp(now - timedelta(days=KEEP_DAYS)),))
-        conn.execute(f"DELETE FROM agent_changes WHERE account = ? AND source = ? AND token_id = ? AND NOT "
-                     f"({_UNDECIDED}) AND id NOT IN (SELECT id FROM agent_changes WHERE account = ? AND source = ? "
-                     "AND token_id = ? ORDER BY at DESC LIMIT ?)",
-                     (account, source, token_id, account, source, token_id, KEEP_PER_CONNECTION))
+        prune(conn, account, source, token_id, now)
         conn.commit()
     nudge(account, ws, page_id)
     return change_id
@@ -269,13 +287,18 @@ def keep(ws: str, ids, *, by: str) -> list[str]:
 
 
 def keep_open(conn) -> list[str]:
-    """Keep every suggestion of the workspace whose pages.db ``conn`` is,
-    inside the caller's transaction: the notes they were made on are no
-    longer what they recorded (a backup restored over them). The pages they
-    were on, for the caller to ``nudge`` once it committed."""
-    pages = [r[0] for r in conn.execute(f"SELECT DISTINCT page_id FROM agent_changes WHERE {_UNDECIDED}")]
+    """Keep the suggestions of the workspace whose pages.db ``conn`` is,
+    inside the caller's transaction, a backup having been restored over its
+    notes: a note's no longer reads as it recorded. A file's (``FILE``)
+    stays open while its page is one of the restored copy's: its lines are
+    the disk's, which a restore leaves alone, and the page's next version
+    settles it (gamma/file_changes.py ``settle``). The pages of those kept,
+    for the caller to ``nudge`` once it committed."""
+    which = (f"{_UNDECIDED} AND NOT (kind = ? AND page_id IN "
+             "(SELECT id FROM unified_blocks WHERE parent_id = 'root'))")
+    pages = [r[0] for r in conn.execute(f"SELECT DISTINCT page_id FROM agent_changes WHERE {which}", (FILE,))]
     if pages:
-        conn.execute(f"UPDATE agent_changes SET kept_at = ? WHERE {_UNDECIDED}", (page_now(),))
+        conn.execute(f"UPDATE agent_changes SET kept_at = ? WHERE {which}", (page_now(), FILE))
     return pages
 
 
@@ -306,7 +329,13 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     the account deciding, refused (``page_reading.PageReading``, 403) when
     the revert would write a page it set to Reading (``record_lock``).
     Raises ``ai_revert.RevertError`` when it cannot (409 with what forcing
-    would do, 404 when what it changed, or the change, is gone)."""
+    would do, 404 when what it changed, or the change, is gone). A file's
+    change (``FILE``) is put back on the disk (gamma/file_changes.py
+    ``revert``), never forced."""
+    if change["kind"] == FILE:
+        from . import file_changes  # local: it builds on this module
+
+        return file_changes.revert(ws, change, redo=redo, reader=reader)
     fresh = {}
 
     def prepare(conn):

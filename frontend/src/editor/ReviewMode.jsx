@@ -19,7 +19,8 @@
 // where it shows, as a jump to a change is (`onLand`, App's landOnChange:
 // its note's row flashed, a highlight's passage, a placed block's place on
 // its page, a deleted note's struck row, whatever is folded over them
-// unfolded), and Accept all and Reject all, which decide everyone's
+// unfolded, a hunk of the page's file in the code view, which a turn of an
+// agent on this computer made), and Accept all and Reject all, which decide everyone's
 // suggestions on the page; on a Reading page, whose suggestions are drawn
 // and not decided, Previous and Next alone. Reject all stops at the first
 // suggestion whose Reject stops: the menu lands on it, and its buttons say
@@ -45,7 +46,8 @@ const MODES = [
 
 // The page's suggestions (their blocks, `ids`) in the order its tree holds
 // them, depth first, a deleted note's among its parent's notes at its
-// place; one the tree does not hold (its parent went too) last.
+// place; one the tree does not hold (its parent went too) after them, then
+// the hunks of the page's file (chat/noteReview.js type "file") by line.
 function inTreeOrder(blocks, rootId, ids) {
   if (!ids.length) return ids;
   const wanted = new Set(ids);
@@ -71,7 +73,9 @@ function inTreeOrder(blocks, rootId, ids) {
   };
   walk(blocks || [], rootId);
   const placed = new Set(out);
-  return [...out, ...ids.filter((id) => !placed.has(id))];
+  const rest = ids.filter((id) => !placed.has(id));
+  const hunks = rest.filter((id) => changes.get(id)?.type === "file").sort((a, b) => changes.get(a).line - changes.get(b).line);
+  return [...out, ...rest.filter((id) => changes.get(id)?.type !== "file"), ...hunks];
 }
 
 // The header's button for `mode`: its glyph, its name (left out where the
