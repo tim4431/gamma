@@ -392,9 +392,10 @@ def _step(raw) -> dict:
     ``path`` (its path in the folder, else "outside") for a read or an
     edit, ``program`` for a command, ``tool`` for a call of Gamma's tools,
     and what it did as the computer kept it (``runner.DETAILS``: a
-    command's line, shell, output, exit code and time, an edit's diff and
-    counts, a search's pattern), its texts cut to the caps a computer keeps
-    them within (``runner.capped``). 400 for another shape."""
+    command's line, shell, output, exit code and time and what it explored,
+    ``_explored``, an edit's diff and counts, a search's pattern), its texts
+    cut to the caps a computer keeps them within (``runner.capped``). 400
+    for another shape (an exploration of another shape left out)."""
     from ..local_agents import events, runner
 
     if not isinstance(raw, dict):
@@ -403,11 +404,7 @@ def _step(raw) -> dict:
     step = {"id": events.one_line(str(raw.get("id") or ""), 64), "kind": kind,
             "status": events.one_line(str(raw.get("status") or ""), MAX_STEP_TEXT)}
     if kind in ("read", "edit"):
-        path = str(raw.get("path") or "")
-        try:
-            step["path"] = events.one_line(_relative(path), MAX_STEP_TEXT) if path != "outside" else "outside"
-        except HTTPException:
-            step["path"] = "outside"
+        step["path"] = _step_path(str(raw.get("path") or ""))
     elif kind == "run":
         step["program"] = events.one_line(str(raw.get("program") or ""), MAX_STEP_TEXT)
     elif kind == "gamma":
@@ -439,6 +436,17 @@ def _step(raw) -> dict:
     return runner.capped(step, cut=raw.get("cut") is True)
 
 
+def _step_path(path: str) -> str:
+    """A path a step names, as kept: its path in the folder, one line, else
+    "outside"."""
+    from ..local_agents import events
+
+    try:
+        return events.one_line(_relative(path), MAX_STEP_TEXT) if path != "outside" else "outside"
+    except HTTPException:
+        return "outside"
+
+
 def _explored(raw) -> list[dict] | None:
     """What a command explored as a run writes it (runner.step_of's
     ``explored``): at most ``events.MAX_EXPLORED`` ``{kind, path?, query?}``
@@ -459,10 +467,7 @@ def _explored(raw) -> list[dict] | None:
             return None
         kept = {"kind": action["kind"]}
         if path:
-            try:
-                kept["path"] = events.one_line(_relative(path), MAX_STEP_TEXT) if path != "outside" else "outside"
-            except HTTPException:
-                kept["path"] = "outside"
+            kept["path"] = _step_path(path)
         if query:
             kept["query"] = events.one_line(query, runner.MAX_QUERY)
         out.append(kept)

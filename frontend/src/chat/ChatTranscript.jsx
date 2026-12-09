@@ -521,7 +521,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
               so a narrow foot cuts it before the model's name. */}
           {!isUser && (m.model || worked) ? (
             <span className="chatMsgModel"
-              title={[knobsLabel(m.speed), worked ? t("Worked for {time}", { time: worked }) : ""].filter(Boolean).join(" · ") || undefined}>
+              title={[m.model ? knobsLabel(m.speed) : "", worked ? t("Worked for {time}", { time: worked }) : ""].filter(Boolean).join(" · ")}>
               {[m.model, effortLabel(m.effort), worked].filter(Boolean).join(" · ")}
               <SpeedGlyph speed={m.speed} size={12} />
             </span>

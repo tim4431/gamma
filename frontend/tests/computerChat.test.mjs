@@ -11,7 +11,7 @@ import {
   stepDetail, stepRuns, steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
 import { isChange } from "../src/chat/agentActions.js";
-import { chipNote, splitActions, stepsSummary } from "../src/chat/agentSteps.js";
+import { chipNote, splitActions } from "../src/chat/agentSteps.js";
 import { failureCopy } from "../src/chat/chatErrors.js";
 import { farAgents, stripFacts } from "../src/chat/agents.js";
 
@@ -562,8 +562,6 @@ test("a command that only explored reads and counts as what it did, and still op
   assert.deepEqual([chip.kind, chip.summary, chip.path, chip.paths],
     ["file", "Read main.tex, refs.bib", "main.tex", ["main.tex", "refs.bib"]]);
   assert.equal(chip.detail.run.command, "cat main.tex refs.bib", "its command still under it");
-  assert.equal(stepsSummary([chip, stepChip({ kind: "run", program: "make", status: "completed" })]),
-    "2 steps · read 2 files, ran make");
   assert.equal(stepNow({ ...step, status: "started" }), "Reading main.tex, refs.bib");
   // as its first action: a listing, a search before a read
   assert.deepEqual(["list", "Listed sections"], ((c) => [c.kind, c.summary])(stepChip({ ...step, explored: [{ kind: "list", path: "sections" }] })));
@@ -573,9 +571,8 @@ test("a command that only explored reads and counts as what it did, and still op
   assert.equal(stepText({ ...step, status: "asked" }), "Asked to run cat");
 });
 
-test("a turn's time goes on its newest part once it ended", () => {
+test("a turn's time goes on its newest part", () => {
   assert.equal(shownMessages({ messages: [person, agent({ ms: 72000 })] }, ready).at(-1).ms, 72000);
-  assert.equal("ms" in shownMessages({ messages: [person, agent({ state: "running", ms: 5 })] }, ready).at(-1), false);
 });
 
 test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {

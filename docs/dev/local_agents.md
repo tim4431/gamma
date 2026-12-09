@@ -989,8 +989,9 @@ turn's card ("The client").
   "Sessions started elsewhere"). The vault's links and chip still name the
   program alone (`_said`). A command's newest event says its exploration
   whole: one that ended parsed otherwise clears what its start said.
-- **How long it worked** (the message's `ms`): from `go`, the turn's slot
-  taken (not while it waited behind another turn in its directory), to
+- **How long it worked** (the message's `ms`): from the turn's making in
+  its slot, just before `go` (not while it waited behind another turn in
+  its directory), to
   `_close`, on `time.monotonic()`, written with the turn's last write,
   whatever the end. A turn ended elsewhere (a Stop another server answered
   first, a turn recovered after a crash) keeps none. Another server's chat
@@ -2225,8 +2226,9 @@ nobody else learns it exists), 403 for a token or the guest
   “\cite{”* (`stepText`, `stepNow`). A command that only explored
   (`explored`) reads as what it did, *Read main.tex, refs.bib · Searched
   for “TODO”* (`exploredText`: its actions in order, consecutive reads or
-  listings of paths one group, `exploredGroups`; *Reading …* while it
-  runs), and counts in the pill as its first action, a read with every path
+  listings of paths one group, a place outside the folder named once in
+  it, a read and a search worded as a step of theirs is; *Reading …* while
+  it runs), and counts in the pill as its first action, a read with every path
   it read (`paths`, which `agentSteps.filesOf` counts); its detail is still
   the command's. The export words it the same
   (`chat_export.explored_text`, its paths and queries plain text there),

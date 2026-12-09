@@ -84,15 +84,17 @@ const VERSIONS = {
 
 // How long a reply worked, in its foot after its model (its message's `ms`:
 // Gamma AI's timed by the chat, a computer agent's turn by the runner;
-// docs/dev/ai.md "Reasoning effort", on the reply's foot): "12s", "1m 12s",
-// "1h 3m", from WORKED_SHOWN_MS up; "" for a quicker one or none (whatever
-// was saved).
+// docs/dev/ai.md "Reasoning effort", on the reply's foot), its units spelt
+// as Settings spells a server's uptime (settings/SettingsServer.jsx
+// fmtUptime: "1 min", never "1m", a month): "41 s", "1 min 12 s", "3 h 4
+// min", from WORKED_SHOWN_MS up; "" for a quicker one or none (whatever was
+// saved).
 export const WORKED_SHOWN_MS = 10_000;
 export function workedTime(ms) {
   if (!Number.isFinite(ms) || ms < WORKED_SHOWN_MS) return "";
   const all = Math.round(ms / 1000);
   const h = Math.floor(all / 3600), m = Math.floor((all % 3600) / 60), s = all % 60;
-  return h ? t("{h}h {m}m", { h, m }) : m ? t("{m}m {s}s", { m, s }) : t("{n}s", { n: s });
+  return h ? t("{h} h {m} min", { h, m }) : m ? t("{m} min {s} s", { m, s }) : t("{s} s", { s });
 }
 
 export function chipNote(a) {

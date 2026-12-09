@@ -155,10 +155,11 @@ MAX_DETAILS = 48_000              # of the commands, outputs and diffs of a mess
 # until the agent says it ended.
 RUNNING = frozenset({"started", "allowed"})
 # What a step keeps of what it did (``step_of``), beside its words; ``STEP_TEXTS`` the
-# long ones, which a message keeps for its newest steps alone (``kept``).
+# long ones (an exploration's paths and queries counted, ``_size``), which a message
+# keeps for its newest steps alone (``kept``).
 DETAILS = ("command", "shell", "cwd", "exit", "ms", "output", "diff", "whole", "added", "removed", "query", "cut",
            "explored")
-STEP_TEXTS = ("command", "output", "diff")
+STEP_TEXTS = ("command", "output", "diff", "explored")
 MARGIN = 4                        # a step's text is cut at a line to this many times its cap before it is masked
 LIVE_KEPT = MARGIN * MAX_OUTPUT   # of what a running command printed, in memory (``LiveOutput``)
 COMPUTER_DECISIONS = ("once", "deny")   # what the desktop app answers an ask on this computer
@@ -1200,6 +1201,7 @@ class _ChatTurn:
         self.steering: dict[str, dict] = {}   # the messages steered in, handed to the agent, not taken yet
         self.steers: list[dict] = []    # those it took: {id, text, selections, at, paragraphs, steps}
         self.plan: list[dict] | None = None   # the agent's plan as it last gave it (``_planned``)
+        self.began = time.monotonic()   # made in its slot, as it starts: the time it works from (``ms``)
         self.outputs: dict[str, LiveOutput] = {}   # a running command's step id -> what it printed so far
         self.changes: list[str] = []
         self.changed = 0
@@ -1229,7 +1231,6 @@ class _ChatTurn:
         self._flushing = threading.Lock()  # held while ``_flush`` writes another server's message
 
     def go(self) -> None:
-        self.began = time.monotonic()   # its slot taken: the time it works from (the message's ``ms``)
         with _lock:
             self.run["chat"] = self  # what answer_chat answers through
         try:
@@ -1253,7 +1254,7 @@ class _ChatTurn:
     def _close(self) -> None:
         """The turn's end written: its message (with the threads its agent
         opened meanwhile, ``threads.opened``: a turn of this server's, and
-        how long it worked, ``ms``, from ``go``), then its row."""
+        how long it worked, ``ms``, from its making in its slot), then its row."""
         if self.left_open:
             return
         self._keep_outputs()
@@ -2381,6 +2382,14 @@ def capped(step: dict, *, cut: bool = False) -> dict:
     return step
 
 
+def _size(text) -> int:
+    """The characters a step's text holds: a string's, or an exploration's
+    paths and queries."""
+    if isinstance(text, str):
+        return len(text)
+    return sum(len(action.get("path") or "") + len(action.get("query") or "") for action in text or ())
+
+
 def kept(steps: list[dict]) -> list[dict]:
     """A message's ``steps`` with their texts (``STEP_TEXTS``: commands,
     outputs, diffs, what a command explored) for the newest of them within
@@ -2391,12 +2400,11 @@ def kept(steps: list[dict]) -> list[dict]:
     whole at every poll."""
     room, out = MAX_DETAILS, []
     for step in reversed(steps):
-        size = sum(len(step[key]) for key in STEP_TEXTS if isinstance(step.get(key), str)) + sum(
-            len(action.get("path") or "") + len(action.get("query") or "") for action in step.get("explored") or ())
+        size = sum(_size(step[key]) for key in STEP_TEXTS if key in step)
         if size > room:
             room = -1
         if room < 0:
-            step = {k: v for k, v in step.items() if k not in STEP_TEXTS and k not in ("cut", "whole", "explored")}
+            step = {k: v for k, v in step.items() if k not in STEP_TEXTS and k not in ("cut", "whole")}
         else:
             room -= size
         out.append(step)

@@ -299,7 +299,7 @@ Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its o
 <img alt="The chat lists its plan under its steps and ticks each step off as it works" src="clips/chat-plan.svg" width="640">
 
 - **Its plan.** For a request of several steps the chat sets out its plan under the reply's steps and ticks each step off as it is done; the one under way spins. When the reply ends the plan folds to one row, *Plan · 4 of 4 done*, that opens it again. A quick question gets no plan. It is the chat's own bookkeeping, so it needs no permission and changes nothing; it shows in the app's chat, which the chat's tools are on for.
-- **How long it worked.** A reply that took ten seconds or more says so after its model once it ends, *claude-opus-5-5 · High · 1m 12s* (hover it: *Worked for 1m 12s*), as a turn of Codex or Claude Code does (from when it started working, not while it waited behind another).
+- **How long it worked.** A reply that took ten seconds or more says so after its model once it ends, *claude-opus-5-5 · High · 1 min 12 s* (hover it: *Worked for 1 min 12 s*), as a turn of Codex or Claude Code does (from when it started working, not while it waited behind another).
 - **Type / to run a skill**: a set of instructions you keep for one kind of request, such as summarizing a paper ([Skills](#skills)).
 - Each paper and folder keeps its own conversation. **New chat** starts over and keeps the old one in History; Alt+click it to throw the old one away.
 

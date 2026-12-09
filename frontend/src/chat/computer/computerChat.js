@@ -223,37 +223,33 @@ function placeOf(step) {
 // What a command that only explored did (its step's `explored`: Codex's
 // parse of it, docs/dev/local_agents.md "What a step keeps"), in groups:
 // its actions in order, consecutive reads (or listings) of paths one group
-// {kind, paths, query}, each search its own (gamma/chat_export.py
-// explored_groups, tests/shared/explored.json).
-export function exploredGroups(explored) {
+// {kind, paths, query}, a place outside the folder named once in it, each
+// search its own (gamma/chat_export.py _explored_groups,
+// tests/shared/explored.json).
+function exploredGroups(explored) {
   const groups = [];
   for (const action of explored || []) {
     const path = String(action?.path || "");
     const last = groups.at(-1);
-    if (action?.kind !== "search" && path && last?.kind === action?.kind && last.paths.length) last.paths.push(path);
-    else groups.push({ kind: action?.kind, paths: path ? [path] : [], query: String(action?.query || "") });
+    if (action?.kind !== "search" && path && last?.kind === action?.kind && last.paths.length) {
+      if (path !== "outside" || !last.paths.includes("outside")) last.paths.push(path);
+    } else groups.push({ kind: action?.kind, paths: path ? [path] : [], query: String(action?.query || "") });
   }
   return groups;
 }
 
 // Its groups in words, done ("Read main.tex, refs.bib · Searched for
-// “TODO”") or while it runs (`now`: "Reading main.tex").
+// “TODO”") or while it runs (`now`: "Reading main.tex"): a read and a
+// search as a step of theirs reads (stepText, stepNow), a listing's place
+// outside the folder the files there.
 export function exploredText(explored, now = false) {
+  const say = now ? stepNow : stepText;
   return exploredGroups(explored).map(({ kind, paths, query }) => {
-    const path = paths.map((p) => placeOf({ path: p })).join(", ");
-    if (kind === "read") {
-      if (!path) return now ? t("Reading a file") : t("Read a file");
-      return now ? t("Reading {path}", { path }) : t("Read {path}", { path });
-    }
-    if (kind === "list") {
-      if (paths.length === 1 && paths[0] === "outside") {
-        return now ? t("Listing files outside the folder") : t("Listed files outside the folder");
-      }
-      if (!path) return now ? t("Listing the files") : t("Listed the files");
-      return now ? t("Listing {path}", { path }) : t("Listed {path}", { path });
-    }
-    if (!query) return now ? t("Searching the sources") : t("Searched the sources");
-    return now ? t("Searching for “{query}”", { query }) : t("Searched for “{query}”", { query });
+    if (kind === "search") return say({ kind, query });
+    if (kind === "read") return say({ kind, path: paths.map((p) => placeOf({ path: p })).join(", ") });
+    const path = paths.map((p) => (p === "outside" ? t("files outside the folder") : p)).join(", ");
+    if (!path) return now ? t("Listing the files") : t("Listed the files");
+    return now ? t("Listing {path}", { path }) : t("Listed {path}", { path });
   }).join(" · ");
 }
 
@@ -710,10 +706,9 @@ const GAMMA_KINDS = {
 // `removed`), and `detail`, what the chip unfolds to (stepDetail).
 // A command that only explored counts as its first action does (a read with
 // every path it read, a listing, a search), its detail still the command's.
-const EXPLORED_KINDS = { read: "file", list: "list", search: "search" };
 function chipKind(step) {
   if (step?.kind === "gamma") return GAMMA_KINDS[step.tool] || "read";
-  if (step?.kind === "run" && step.explored?.length) return EXPLORED_KINDS[step.explored[0].kind] || "run";
+  if (step?.kind === "run" && step.explored?.length) return { ...STEP_KINDS, list: "list" }[step.explored[0].kind];
   return STEP_KINDS[step?.kind] || "work";
 }
 export function stepChip(step, { live = false, turn = "" } = {}) {
@@ -830,7 +825,7 @@ export function shownMessages(conversation, info) {
       notice: m.fresh ? freshLine(by) : "", threads: m.threads || [],
       model, effort: m.effort || "", speed: m.speed || "",
       ...(m.plan ? { plan: m.plan } : {}),
-      ...(!live && Number.isInteger(m.ms) ? { ms: m.ms } : {}),
+      ...(Number.isInteger(m.ms) ? { ms: m.ms } : {}),
       ...(m.state === "failed" ? { ...(text ? {} : { error: true }), errorKind: "agent", errorProvider: by, errorSaid: endText(m) } : {}),
     }];
   });

@@ -229,37 +229,50 @@ def _place(step: dict) -> str:
     return "a file outside the folder" if step.get("path") == "outside" else escape_markdown(str(step.get("path") or ""))
 
 
-def explored_groups(explored: list[dict]) -> list[dict]:
+def _explored_groups(explored: list[dict]) -> list[dict]:
     """What a command explored (its step's ``explored``) in the groups the
     chat words it by (chat/computer/computerChat.js ``exploredGroups``): its
     actions in order, consecutive reads (or listings) of paths one group
-    ``{kind, paths, query}``, each search its own."""
+    ``{kind, paths, query}``, a place outside the folder named once in it,
+    each search its own."""
     groups: list[dict] = []
     for action in explored:
         kind, path = action.get("kind"), str(action.get("path") or "")
         last = groups[-1] if groups else None
         if kind != "search" and path and last and last["kind"] == kind and last["paths"]:
-            last["paths"].append(path)
+            if path != "outside" or "outside" not in last["paths"]:
+                last["paths"].append(path)
         else:
             groups.append({"kind": kind, "paths": [path] if path else [], "query": str(action.get("query") or "")})
     return groups
 
 
+def _read(place: str) -> str:
+    return f"Read {place}" if place else "Read a file"
+
+
+def _searched(query) -> str:
+    """A search in words, its pattern in code: nothing of it is Markdown."""
+    query = " ".join(str(query or "").split())
+    return f"Searched for {_code(query)}" if query else "Searched the sources"
+
+
 def explored_text(explored: list[dict]) -> str:
     """What a command that only explored did, in words, as the chat words
-    it (``explored_groups``, tests/shared/explored.json): "Read main.tex,
-    refs.bib · Searched for `TODO`", its paths and queries as plain text."""
+    it (``_explored_groups``, tests/shared/explored.json): "Read main.tex,
+    refs.bib · Searched for `TODO`", a read and a search as a step of
+    theirs reads, a listing's place outside the folder the files there, its
+    paths and queries plain text."""
     words = []
-    for group in explored_groups(explored):
-        places = ", ".join(_place({"path": path}) for path in group["paths"])
+    for group in _explored_groups(explored):
         if group["kind"] == "read":
-            words.append(f"Read {places}" if places else "Read a file")
+            words.append(_read(", ".join(_place({"path": path}) for path in group["paths"])))
         elif group["kind"] == "list":
-            words.append("Listed files outside the folder" if group["paths"] == ["outside"]
-                         else f"Listed {places}" if places else "Listed the files")
+            places = ", ".join("files outside the folder" if path == "outside" else escape_markdown(path)
+                               for path in group["paths"])
+            words.append(f"Listed {places}" if places else "Listed the files")
         else:
-            query = " ".join(group["query"].split())
-            words.append(f"Searched for {_code(query)}" if query else "Searched the sources")
+            words.append(_searched(group["query"]))
     return " · ".join(words)
 
 
@@ -278,7 +291,7 @@ def step_text(step: dict) -> str:
             return f"{lead} edit {path}" if path else f"{lead} edit a file"
         return {"asked": "Asked to go further", "allowed": "Allowed", "declined": "Not allowed"}[status]
     if kind == "read":
-        return f"Read {path}" if path else "Read a file"
+        return _read(path)
     if kind == "edit":
         return f"Edited {path}" if path else "Edited a file"
     if kind == "run" and step.get("explored"):
@@ -290,8 +303,7 @@ def step_text(step: dict) -> str:
 
         return gamma_words(str(step.get("tool") or ""))
     if kind == "search":
-        query = " ".join(str(step.get("query") or "").split())
-        return f"Searched for {_code(query)}" if query else "Searched the sources"
+        return _searched(step.get("query"))
     return "Worked"
 
 

@@ -179,8 +179,8 @@ parsed as a read (its absolute path), while `Get-ChildItem`,
 `unknown`; on macOS and Linux Codex parses the shell's own commands. So on
 Windows most commands read as *Ran …* still, and what Codex learns to parse
 reaches the chat by itself. Every reply, Gamma AI's and a computer agent's,
-says in its foot how long it worked from 10 s up, after its model, *· 1m 12s*
-(*Worked for 1m 12s* on hover), the
+says in its foot how long it worked from 10 s up, after its model, *· 1 min 12 s*
+(*Worked for 1 min 12 s* on hover), the
 time measured where the turn runs. Their review (GPT-6 Astra) had the
 explored paths masked as the command is and read against the command's own
 folder, the export keep its Markdown safety, a command's newest parse

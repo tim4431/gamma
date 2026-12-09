@@ -255,9 +255,9 @@ test("a helper's newest state replaces its last; a second run on a document take
 
 test("a reply that took a while says how long it worked; a quick one, or one that kept no time, nothing", () => {
   assert.equal(workedTime(9999), "");
-  assert.equal(workedTime(12_400), "12s");
-  assert.equal(workedTime(72_000), "1m 12s");
-  assert.equal(workedTime(3 * 3600_000 + 4 * 60_000 + 59_000), "3h 4m");
+  assert.equal(workedTime(12_400), "12 s");
+  assert.equal(workedTime(72_000), "1 min 12 s");
+  assert.equal(workedTime(3 * 3600_000 + 4 * 60_000 + 59_000), "3 h 4 min");
   for (const odd of [undefined, null, "72000", Number.NaN, -1]) assert.equal(workedTime(odd), "");
 });
 

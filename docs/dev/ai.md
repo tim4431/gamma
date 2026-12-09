@@ -1426,9 +1426,10 @@ tooltip names the tier, since the glyph carries no text). The line comes a
 second time, corrected, when the provider's report says the turn ran at
 another speed than the one asked for (see "Speed" below); the chat keeps
 the latest. Last in that line the foot says how long the reply worked,
-*claude-opus-5-5 · High · 1m 12s*, its title *Worked for 1m 12s*
+*claude-opus-5-5 · High · 1 min 12 s*, its title *Worked for 1 min 12 s*
 (`chat/agentSteps.js` `workedTime`; last, so a narrow foot cuts the time
-before the model's name), from `WORKED_SHOWN_MS` (10 s) up, so a quick
+before the model's name; its units spelt as Settings spells a server's
+uptime, `fmtUptime`), from `WORKED_SHOWN_MS` (10 s) up, so a quick
 answer's foot stays as it was: the
 chat times the reply from its request to its end (`performance.now()`, in
 `ChatDock`'s `showReply`, whose final versions, an answer, a stop, a

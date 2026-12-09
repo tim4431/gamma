@@ -942,7 +942,7 @@ export async function localAgentScenarios(env) {
         await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
         // once its turn ended, how long it worked, last in its foot's line
         const foot = row.locator(".chatMsgModel");
-        await until(async () => /\d+s$/.test((await foot.innerText()).trim())
+        await until(async () => /\d+ s$/.test((await foot.innerText()).trim())
           && (await foot.getAttribute("title") || "").includes("Worked for"), { timeout: 20000, what: "the turn's time in its foot" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
