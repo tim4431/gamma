@@ -925,7 +925,10 @@ export async function motionScenarios(env) {
       await page.locator(".loadMoreBtn").waitFor();
       const shown = await page.locator(".fileList .fileRow").count();
       await glides(page);
-      await page.locator(".loadMoreBtn").click();
+      // The button is the feed's sentinel too (App's IntersectionObserver):
+      // in view it brings the next rows by itself, and a click after the
+      // scroll that brings it into view may find it gone (all 45 shown).
+      await page.locator(".loadMoreBtn").scrollIntoViewIfNeeded();
       await until(async () => (await page.locator(".fileList .fileRow").count()) > shown, { what: "more rows" });
       await page.waitForTimeout(100);
       assertEq((await glides(page)).length, 0, "no row fades in, none glides");
