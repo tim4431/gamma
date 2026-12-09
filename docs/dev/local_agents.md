@@ -954,7 +954,11 @@ turn's card ("The client").
   and new text, three lines of context around each change), `added` and
   `removed` counted on the whole diff, or `whole` for a Write's or a
   notebook cell's text, uncounted (what it replaced is not in the input);
-  a search's `query` (Claude Code's Grep and Glob pattern); `cut` when the
+  a search's `query` (Claude Code's Grep and Glob pattern); what a command
+  that only explored did (`explored`, its agent's parse, "The drivers"),
+  each path as a read step's (relative inside the directory, else
+  `"outside"`) and put through `_shown` as the command is, each query as a
+  search's pattern; `cut` when the
   output or the diff was cut. Every text is cut at a line to `MARGIN`
   (4) times its cap, goes through `_shown`, then is cut to its cap
   (`capped`), so a secret the first cut splits lies past what the second
@@ -976,13 +980,27 @@ turn's card ("The client").
   writes the message with the texts of its newest steps within
   `MAX_DETAILS` (48,000 characters: `runner.kept`, the first going back
   that does not fit and every one before it keep none of `command`,
-  `output` and `diff`), since a message is written whole as its turn goes
+  `output`, `diff` and `explored`, a command that explored reading as a
+  run again), since a message is written whole as its turn goes
   and read whole at every poll, as `files` is bounded. A step an ask held
   keeps its words alone in the message of another server that answers no
   asks (`_held_steps`, "Asking on this computer"). A session read from a
   CLI's store keeps its steps' words alone (`step_of(details=False)`,
   "Sessions started elsewhere"). The vault's links and chip still name the
-  program alone (`_said`).
+  program alone (`_said`). A command's newest event says its exploration
+  whole: one that ended parsed otherwise clears what its start said.
+- **How long it worked** (the message's `ms`): from the turn's making in
+  its slot, just before `go` (not while it waited behind another turn in
+  its directory), to
+  `_close`, on `time.monotonic()`, written with the turn's last write,
+  whatever the end. A turn ended elsewhere (a Stop another server answered
+  first, a turn recovered after a crash) keeps none. Another server's chat
+  gets it with the message's other fields (`home.CHAT_FIELDS`), measured
+  where the turn ran, so no two clocks are compared; its
+  `routers/computers._turn_fields` leaves out an `ms` that is no count
+  within `MAX_WORKED_MS` (7 days), never refusing the write, as
+  `_explored` leaves out an exploration of another shape. The foot says it
+  ([ai.md](ai.md#reasoning-effort), on the reply's foot).
 - **A running command's output** (`_ChatTurn.output_of`, `runner.LiveOutput`):
   what a command prints while it runs (its `output` events: Codex's) stays
   in memory, never in the message, which is written whole under the pages
@@ -1636,7 +1654,7 @@ title; Claude Code takes none). `events()` gives plain dicts:
 |---|---|
 | `session` | `id` |
 | `text` | `text`, a whole message the agent wrote |
-| `tool` | `id`, `kind` (`read`, `edit`, `run`, `search`, `gamma`, `other`), `title` (one line: `Read sections/intro.tex`, `Run latexmk -pdf main.tex`, `Read Gamma: read_page`), `status` (`started`, `completed`, `failed`), `path` (read, edit: relative to the directory with `/` when inside it, else absolute), `command` and `cwd` (run: the folder it runs in, relative, where the agent says it), `output` (a run's, whole, `events.plain`, at its end; absent for none said), `exit` and `ms` (a run's exit code and time, where known), `diff` with `added` and `removed`, or with `whole` (edit: the rows it changes, "What a step keeps"), `query` (search: its pattern), `tool` (gamma: the tool's name); texts whole, which the runner masks before it cuts them |
+| `tool` | `id`, `kind` (`read`, `edit`, `run`, `search`, `gamma`, `other`), `title` (one line: `Read sections/intro.tex`, `Run latexmk -pdf main.tex`, `Read Gamma: read_page`), `status` (`started`, `completed`, `failed`), `path` (read, edit: relative to the directory with `/` when inside it, else absolute), `command` and `cwd` (run: the folder it runs in, relative, where the agent says it), `output` (a run's, whole, `events.plain`, at its end; absent for none said), `exit` and `ms` (a run's exit code and time, where known), `explored` (a run that only reads, lists and searches as its agent parsed it: `[{kind, path?, query?}]`, kinds of `events.EXPLORED`, at most `MAX_EXPLORED`, "What a step keeps"), `diff` with `added` and `removed`, or with `whole` (edit: the rows it changes, "What a step keeps"), `query` (search: its pattern), `tool` (gamma: the tool's name); texts whole, which the runner masks before it cuts them |
 | `steered` | `id`: the agent took in the message steered under that id (`steer`) and works with it from here |
 | `plan` | `plan`: the agent's plan as it stands now, whole, `[{text, status}]` (Codex's update_plan, Claude Code's TodoWrite; [ai.md](ai.md#the-plan)); each step's words as the agent wrote them, which the runner masks before it cuts them |
 | `output` | `id`, `text`: the next piece of what the command of the step `id` prints while it runs, as it came (escapes and all), in a turn with `stream` of an agent in `events.LIVE_OUTPUT` (Codex's outputDelta; Claude Code's stream gives a command's output at its end alone); the step's end still carries its output whole |
@@ -1745,7 +1763,13 @@ sandbox check) or 120 s (`thread/start`, `thread/resume`, `turn/start`).
 6. Items (`item/started`, `item/completed`): `commandExecution` → `run`
    (failed unless it completed with exit 0; its `cwd`, and on completion
    its `aggregatedOutput`, null read as none, `exitCode` and
-   `durationMs`); `fileChange` → one `edit` per changed path, each with
+   `durationMs`; its `commandActions`, Codex's parse of it, as `explored`
+   when every action is a `read`, a `listFiles` or a `search`, each path
+   read against the command's own folder and made relative to the turn's,
+   `codex.explored_of`: an `unknown` among them, none, or more than
+   `MAX_EXPLORED`, no `explored`. Checked on Windows, codex-cli 0.172.0:
+   under PowerShell it parses `Get-Content` as a read and the rest,
+   `ls`, `cat` and `rg` too, as `unknown`); `fileChange` → one `edit` per changed path, each with
    its change's own rows (`codex.change_diff`: an update's hunks, an added
    or deleted file's text as `+` or `-` lines); `mcpToolCall`
    of Gamma's server → `gamma` with its `tool` ("Read Gamma: <tool>",
@@ -2199,7 +2223,18 @@ nobody else learns it exists), 403 for a token or the guest
   box (`chat/computer/DiffBox.jsx`, `computerChat.diffRows(diff, false)`:
   one file's rows, where only `@@` is a head), *What it wrote: the text
   it replaced is not shown.* for `whole`. A search reads *Searched for
-  “\cite{”* (`stepText`, `stepNow`). A call of Gamma's tools reads as Gamma AI's own call of that
+  “\cite{”* (`stepText`, `stepNow`). A command that only explored
+  (`explored`) reads as what it did, *Read main.tex, refs.bib · Searched
+  for “TODO”* (`exploredText`: its actions in order, consecutive reads or
+  listings of paths one group, a place outside the folder named once in
+  it, a read and a search worded as a step of theirs is; *Reading …* while
+  it runs), and counts in the pill as its first action, a read with every path
+  it read (`paths`, which `agentSteps.filesOf` counts); its detail is still
+  the command's. The export words it the same
+  (`chat_export.explored_text`, its paths and queries plain text there),
+  `tests/shared/explored.json` holding the two to it. `ms` how long the turn
+  worked, on its newest part once it ended, which the foot says
+  (`agentSteps.workedTime`). A call of Gamma's tools reads as Gamma AI's own call of that
   tool (`agentSteps.toolWords`): runningLabel's words while it runs
   ("Codex is working: Listing the highlights and comments…"), their done
   twin after ("Listed the highlights and comments"), and a tool neither
@@ -2708,7 +2743,10 @@ are drawn in the bar over the whole window and answered with `POST
   whole list each time, Claude Code's TodoWrite once its result took it,
   a refused list no plan, neither a step, `CLAUDE_CODE_ENABLE_TASKS` the
   child's own); what a Codex command prints as it runs, a piece at a time,
-  between its start and its end, and none in a turn without `stream`.
+  between its start and its end, and none in a turn without `stream`;
+  what a command explored (its parse's paths read against its own folder,
+  an `unknown` among them or too many none, its end's parse the one it
+  keeps).
 - `tests/test_local_agents_runner.py`: the store (the computer's agents,
   their owners, what they may run, the grants by directory, the offered
   directories), the carry-over once, the words of a step (tracked names,
@@ -2758,7 +2796,9 @@ are drawn in the bar over the whole window and answered with `POST
   for alone, the claim's `about` and `dir`, the queued turns failed by an
   announce that no longer takes them, a run's steps with what each did
   (kept within the caps, a read's output no field of a read, another shape
-  refused) and its plan (bounded, another shape refused).
+  refused) and its plan (bounded, another shape refused), what a command
+  explored (a path past the folder outside, another shape left out) and how
+  long the turn worked (one it could not have left out, never refused).
 - `tests/test_local_agents_extras.py`: the probe listing the models, a
   choice one the agent listed, a turn running the model, effort and
   speed asked for (Codex's thread and turn, the speed the turn's alone;
@@ -2849,6 +2889,8 @@ are drawn in the bar over the whole window and answered with `POST
   (its ended lines as a terminal leaves them, masked and cut, the line still coming left out;
   another account reading that nothing runs, a token 403; never written into the message) and its
   lines that ended kept when a Stop ends its turn first, how `LiveOutput` keeps it (a CRLF split between pieces, a progress bar),
+  what a step keeps of what a command explored (paths masked, inside or outside, the budget), the
+  reply's `ms`,
   a follow-up resuming the session, Codex not
   resuming and saying so, Claude Code started afresh, a reply that loads
   nothing by itself, Stop of a running, a queued and a slot-waiting turn
@@ -2937,7 +2979,8 @@ are drawn in the bar over the whole window and answered with `POST
   lines, *+1 −1* beside it; Codex's plan folded under them, opened to
   each step ticked off), a running build's
   step opened to what it printed so far, growing as it prints and still
-  while read up in, then its exit code, Stop,
+  while read up in, then its exit code and how long its turn worked, a
+  command Codex parsed as a read worded as what it read, Stop,
   New chat and History; asking turned on for the folder, a command Codex
   asks to run waiting on a card (the strip, the command whole, its reason)
   until allowed once, declined with a note (Codex's steer), allowed in this

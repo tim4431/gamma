@@ -30,7 +30,8 @@ export function splitActions(actions = []) {
 // agent's steps (chat/computer/computerChat.js stepChip) add the files it
 // read and edited, each file counted once, and the commands it ran, named
 // while they were all one program's ("ran latexmk").
-const filesOf = (acts) => new Set(acts.map((a) => a.path || a.summary)).size;
+// Each file once; a command that read several (computerChat.js stepChip) counts each.
+const filesOf = (acts) => new Set(acts.flatMap((a) => a.paths || [a.path || a.summary])).size;
 function ranText(n, acts) {
   const programs = new Set(acts.map((a) => a.program || ""));
   const [program] = programs;
@@ -80,6 +81,21 @@ const VERSIONS = {
   accepted: t("open-access, accepted manuscript"),
   submitted: t("open-access, preprint"),
 };
+
+// How long a reply worked, in its foot after its model (its message's `ms`:
+// Gamma AI's timed by the chat, a computer agent's turn by the runner;
+// docs/dev/ai.md "Reasoning effort", on the reply's foot), its units spelt
+// as Settings spells a server's uptime (settings/SettingsServer.jsx
+// fmtUptime: "1 min", never "1m", a month): "41 s", "1 min 12 s", "3 h 4
+// min", from WORKED_SHOWN_MS up; "" for a quicker one or none (whatever was
+// saved).
+export const WORKED_SHOWN_MS = 10_000;
+export function workedTime(ms) {
+  if (!Number.isFinite(ms) || ms < WORKED_SHOWN_MS) return "";
+  const all = Math.round(ms / 1000);
+  const h = Math.floor(all / 3600), m = Math.floor((all % 3600) / 60), s = all % 60;
+  return h ? t("{h} h {m} min", { h, m }) : m ? t("{m} min {s} s", { m, s }) : t("{s} s", { s });
+}
 
 export function chipNote(a) {
   const parts = [];

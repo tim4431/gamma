@@ -82,6 +82,8 @@ const STEPS_ASK = "say L2 norm, then rebuild";
 const STEPS_REPLY = "Said L2 and rebuilt the PDF.";
 const STEPS_OUTPUT = "Latexmk: All targets (main.pdf) are up-to-date";
 const STEPS_PLAN = ["Say L2 norm in the method", "Rebuild the PDF"];
+// A command Codex parsed as a read alone (its commandActions): its step reads as what it read.
+const STEPS_READ = "Get-Content sections/method.tex";
 // A build still running: what it printed so far shows in its step as it comes.
 const LIVE_ASK = "rebuild and watch it";
 const LIVE_REPLY = "Rebuilt it.";
@@ -157,7 +159,9 @@ export async function localAgentScenarios(env) {
         [STEER_ASK]: { edits: [], ask: [], delay: 4, typing: 0, chat: STEER_REPLY },
         [SKILL_MESSAGE]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
         [STEPS_ASK]: { edits: [{ path: "sections/method.tex", old: "the squared norm of the", new: "the squared L2 norm of the" }],
-          commands: [{ command: BUILD, output: `${STEPS_OUTPUT}\n`, exit: 0, ms: 2100 }], ask: [], delay: 0, typing: 0,
+          commands: [{ command: STEPS_READ, output: "\\section{Method}\n", exit: 0, ms: 30,
+            actions: [{ type: "read", command: STEPS_READ, name: "method.tex", path: "sections/method.tex" }] },
+          { command: BUILD, output: `${STEPS_OUTPUT}\n`, exit: 0, ms: 2100 }], ask: [], delay: 0, typing: 0,
           plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
             [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
           chat: STEPS_REPLY },
@@ -872,7 +876,8 @@ export async function localAgentScenarios(env) {
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
         const row = dock.locator(".chatBubbleRow").last();
         const pill = row.locator(".chatSteps");
-        await until(async () => (await pill.innerText()).trim() === "2 steps · edited 1 file, ran latexmk", { what: "the steps pill, done" });
+        await until(async () => (await pill.innerText()).trim() === "3 steps · edited 1 file, read 1 file, ran latexmk",
+          { what: "the steps pill, done" });
         await pill.click();
         const ran = row.locator(".chatToolAction", { hasText: "Ran latexmk" });
         assertEq((await ran.locator(".chatToolActionNote").innerText()).trim(), "2.1s", "how long it ran, beside it");
@@ -888,6 +893,10 @@ export async function localAgentScenarios(env) {
         await edited.locator(".chatToolActionHead").click();
         await edited.locator(".chatAskDiff ins", { hasText: "squared L2 norm" }).waitFor();
         await edited.locator(".chatAskDiff del", { hasText: "the squared norm of the" }).waitFor();
+        // a command that only read, as Codex parsed it: worded as what it read, opening to what it ran
+        const looked = row.locator(".chatToolAction", { hasText: "Read sections/method.tex" });
+        await looked.locator(".chatToolActionHead").click();
+        assertEq((await looked.locator(".chatStepDetail pre code").first().innerText()).trim(), STEPS_READ, "its command under it");
         // Codex's plan (its update_plan) under the steps, folded once the turn ended; its head opens it.
         const plan = row.locator(".chatPlan");
         await plan.getByRole("button", { name: "Plan · 2 of 2 done" }).click();
@@ -931,6 +940,10 @@ export async function localAgentScenarios(env) {
         await output.evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); });
         await output.filter({ hasText: LIVE_LINES[1] }).waitFor();
         await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
+        // once its turn ended, how long it worked, last in its foot's line
+        const foot = row.locator(".chatMsgModel");
+        await until(async () => /\d+ s$/.test((await foot.innerText()).trim())
+          && (await foot.getAttribute("title") || "").includes("Worked for"), { timeout: 20000, what: "the turn's time in its foot" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
       await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });

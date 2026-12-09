@@ -146,6 +146,7 @@ FAR_MAX_LINES = 200               # lines of it
 FAR_MAX_PATHS = 20                # paths of a remote files ask
 MAX_COMMAND = 2000                # characters of a step's command line its message keeps
 MAX_CWD = 200                     # of the folder a command ran in
+MAX_PATH = 200                    # of a path a step names (a read's, an edit's, what a command explored)
 MAX_OUTPUT = 4000                 # of a command's output: its end (``capped``)
 MAX_EDIT = 4000                   # of an edit's diff: its start
 MAX_QUERY = 200                   # of a search's pattern
@@ -154,9 +155,11 @@ MAX_DETAILS = 48_000              # of the commands, outputs and diffs of a mess
 # until the agent says it ended.
 RUNNING = frozenset({"started", "allowed"})
 # What a step keeps of what it did (``step_of``), beside its words; ``STEP_TEXTS`` the
-# long ones, which a message keeps for its newest steps alone (``kept``).
-DETAILS = ("command", "shell", "cwd", "exit", "ms", "output", "diff", "whole", "added", "removed", "query", "cut")
-STEP_TEXTS = ("command", "output", "diff")
+# long ones (an exploration's paths and queries counted, ``_size``), which a message
+# keeps for its newest steps alone (``kept``).
+DETAILS = ("command", "shell", "cwd", "exit", "ms", "output", "diff", "whole", "added", "removed", "query", "cut",
+           "explored")
+STEP_TEXTS = ("command", "output", "diff", "explored")
 MARGIN = 4                        # a step's text is cut at a line to this many times its cap before it is masked
 LIVE_KEPT = MARGIN * MAX_OUTPUT   # of what a running command printed, in memory (``LiveOutput``)
 COMPUTER_DECISIONS = ("once", "deny")   # what the desktop app answers an ask on this computer
@@ -1198,6 +1201,7 @@ class _ChatTurn:
         self.steering: dict[str, dict] = {}   # the messages steered in, handed to the agent, not taken yet
         self.steers: list[dict] = []    # those it took: {id, text, selections, at, paragraphs, steps}
         self.plan: list[dict] | None = None   # the agent's plan as it last gave it (``_planned``)
+        self.began = time.monotonic()   # made in its slot, as it starts: the time it works from (``ms``)
         self.outputs: dict[str, LiveOutput] = {}   # a running command's step id -> what it printed so far
         self.changes: list[str] = []
         self.changed = 0
@@ -1249,8 +1253,8 @@ class _ChatTurn:
 
     def _close(self) -> None:
         """The turn's end written: its message (with the threads its agent
-        opened meanwhile, ``threads.opened``: a turn of this server's), then
-        its row."""
+        opened meanwhile, ``threads.opened``: a turn of this server's, and
+        how long it worked, ``ms``, from its making in its slot), then its row."""
         if self.left_open:
             return
         self._keep_outputs()
@@ -1262,7 +1266,8 @@ class _ChatTurn:
                     self.gone = not self.home.write(self, {
                         **self._progress(), "state": self.end["state"], "error": self.end["error"],
                         "changes": self.changes, "changed": self.changed, "built": self.built,
-                        **({"files": self.files} if self.files else {}), **opened, "ended_at": page_now()},
+                        **({"files": self.files} if self.files else {}), **opened, "ended_at": page_now(),
+                        "ms": round((time.monotonic() - self.began) * 1000)},
                         last=True)
         except Exception as e:  # noqa: BLE001 — the row stays open: the next start fails the message
             log.warning(f"[agents] chat turn {self.turn_id} of workspace {self.ws} left open; the next start "
@@ -1724,6 +1729,8 @@ class _ChatTurn:
                     if self.steps[at]["status"] != "declined":  # what the agent says of it then changes nothing
                         self.steps[at]["status"] = step["status"]
                     self.steps[at].update({k: v for k, v in step.items() if k in DETAILS})  # its output, at its end
+                    if "explored" not in step:   # its newest event says what it explored, whole
+                        self.steps[at].pop("explored", None)
                     if self.steps[at]["status"] not in RUNNING:
                         self.outputs.pop(step["id"], None)   # what it printed is its own now
                 elif len(self.steps) < store.MAX_STEPS:
@@ -2311,7 +2318,7 @@ def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details:
     step = {"id": str(event.get("id") or ""), "kind": kind, "status": event.get("status") or ""}
     if kind in ("read", "edit"):
         path = event.get("path") or ""
-        step["path"] = events.one_line(path, 200) if _inside(path) else "outside"
+        step["path"] = events.one_line(path, MAX_PATH) if _inside(path) else "outside"
     elif kind == "run":
         step["program"] = _program(event.get("command") or "")
     elif kind == "gamma":
@@ -2335,6 +2342,15 @@ def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details:
         step.update({key: event[key] for key in ("exit", "ms") if key in event})
         if "output" in event:
             step["output"] = shown(event["output"], MAX_OUTPUT, end=True)
+        if event.get("explored"):
+            # each path as a read step's ("outside" past the folder), masked as the command is
+            step["explored"] = [
+                {"kind": action["kind"],
+                 **({"path": events.one_line(shown(action["path"], MAX_PATH), MAX_PATH)
+                     if _inside(action["path"]) else "outside"} if action.get("path") else {}),
+                 **({"query": events.one_line(shown(action["query"], MAX_QUERY), MAX_QUERY)}
+                    if action.get("query") else {})}
+                for action in event["explored"]]
     if kind == "edit" and event.get("diff"):
         step["diff"] = shown(event["diff"], MAX_EDIT)
         step.update({"whole": True} if event.get("whole") else
@@ -2366,16 +2382,25 @@ def capped(step: dict, *, cut: bool = False) -> dict:
     return step
 
 
+def _size(text) -> int:
+    """The characters a step's text holds: a string's, or an exploration's
+    paths and queries."""
+    if isinstance(text, str):
+        return len(text)
+    return sum(len(action.get("path") or "") + len(action.get("query") or "") for action in text or ())
+
+
 def kept(steps: list[dict]) -> list[dict]:
     """A message's ``steps`` with their texts (``STEP_TEXTS``: commands,
-    outputs, diffs) for the newest of them within ``MAX_DETAILS``
-    characters: the first, going back from the newest, whose texts do not
-    fit keeps none of them, and neither does any before it (its words,
-    ``exit``, ``ms`` and counts stay). A message is written whole as its
-    turn goes and read whole at every poll."""
+    outputs, diffs, what a command explored) for the newest of them within
+    ``MAX_DETAILS`` characters: the first, going back from the newest, whose
+    texts do not fit keeps none of them, and neither does any before it (its
+    words, ``exit``, ``ms`` and counts stay; a command that explored reads
+    as a run again). A message is written whole as its turn goes and read
+    whole at every poll."""
     room, out = MAX_DETAILS, []
     for step in reversed(steps):
-        size = sum(len(step[key]) for key in STEP_TEXTS if isinstance(step.get(key), str))
+        size = sum(_size(step[key]) for key in STEP_TEXTS if key in step)
         if size > room:
             room = -1
         if room < 0:

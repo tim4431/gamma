@@ -220,6 +220,39 @@ function placeOf(step) {
   return step?.path || "";
 }
 
+// What a command that only explored did (its step's `explored`: Codex's
+// parse of it, docs/dev/local_agents.md "What a step keeps"), in groups:
+// its actions in order, consecutive reads (or listings) of paths one group
+// {kind, paths, query}, a place outside the folder named once in it, each
+// search its own (gamma/chat_export.py _explored_groups,
+// tests/shared/explored.json).
+function exploredGroups(explored) {
+  const groups = [];
+  for (const action of explored || []) {
+    const path = String(action?.path || "");
+    const last = groups.at(-1);
+    if (action?.kind !== "search" && path && last?.kind === action?.kind && last.paths.length) {
+      if (path !== "outside" || !last.paths.includes("outside")) last.paths.push(path);
+    } else groups.push({ kind: action?.kind, paths: path ? [path] : [], query: String(action?.query || "") });
+  }
+  return groups;
+}
+
+// Its groups in words, done ("Read main.tex, refs.bib · Searched for
+// “TODO”") or while it runs (`now`: "Reading main.tex"): a read and a
+// search as a step of theirs reads (stepText, stepNow), a listing's place
+// outside the folder the files there.
+export function exploredText(explored, now = false) {
+  const say = now ? stepNow : stepText;
+  return exploredGroups(explored).map(({ kind, paths, query }) => {
+    if (kind === "search") return say({ kind, query });
+    if (kind === "read") return say({ kind, path: paths.map((p) => placeOf({ path: p })).join(", ") });
+    const path = paths.map((p) => (p === "outside" ? t("files outside the folder") : p)).join(", ");
+    if (!path) return now ? t("Listing the files") : t("Listed the files");
+    return now ? t("Listing {path}", { path }) : t("Listed {path}", { path });
+  }).join(" · ");
+}
+
 // A step asked about, in words: "Asked to run latexmk", then "Allowed to
 // run latexmk" or "Not allowed to run latexmk".
 function askedStep(step, path) {
@@ -256,7 +289,9 @@ export function stepText(step) {
   switch (step?.kind) {
     case "read": return path ? t("Read {path}", { path }) : t("Read a file");
     case "edit": return path ? t("Edited {path}", { path }) : t("Edited a file");
-    case "run": return step.program ? t("Ran {program}", { program: step.program }) : t("Ran a command");
+    case "run":
+      if (step.explored?.length) return exploredText(step.explored);
+      return step.program ? t("Ran {program}", { program: step.program }) : t("Ran a command");
     case "search": return step.query ? t("Searched for “{query}”", { query: step.query }) : t("Searched the sources");
     case "gamma":
       if (!step.tool) return t("Read Gamma");
@@ -275,7 +310,9 @@ export function stepNow(step) {
   switch (step?.kind) {
     case "read": return path ? t("Reading {path}", { path }) : t("Reading a file");
     case "edit": return path ? t("Editing {path}", { path }) : t("Editing a file");
-    case "run": return step.program ? t("Running {program}", { program: step.program }) : t("Running a command");
+    case "run":
+      if (step.explored?.length) return exploredText(step.explored, true);
+      return step.program ? t("Running {program}", { program: step.program }) : t("Running a command");
     case "search": return step.query ? t("Searching for “{query}”", { query: step.query }) : t("Searching the sources");
     case "gamma":
       if (!step.tool) return t("Reading Gamma");
@@ -667,13 +704,22 @@ const GAMMA_KINDS = {
 // command ran (`ms`, which the chip notes as Gamma AI's slow calls,
 // agentSteps.js chipNote), an edit's lines put in and taken out (`added`,
 // `removed`), and `detail`, what the chip unfolds to (stepDetail).
-const chipKind = (step) => (step?.kind === "gamma" ? GAMMA_KINDS[step.tool] || "read" : STEP_KINDS[step?.kind] || "work");
+// A command that only explored counts as its first action does (a read with
+// every path it read, a listing, a search), its detail still the command's.
+function chipKind(step) {
+  if (step?.kind === "gamma") return GAMMA_KINDS[step.tool] || "read";
+  if (step?.kind === "run" && step.explored?.length) return { ...STEP_KINDS, list: "list" }[step.explored[0].kind];
+  return STEP_KINDS[step?.kind] || "work";
+}
 export function stepChip(step, { live = false, turn = "" } = {}) {
   const detail = stepDetail(step, live, turn);
   const counted = step?.kind === "edit" && (step.added > 0 || step.removed > 0);
+  const reads = step?.kind === "run" && step.explored?.[0]?.kind === "read"
+    ? step.explored.filter((a) => a.kind === "read" && a.path).map((a) => a.path) : [];
   return {
     kind: chipKind(step), summary: stepText(step),
     ...(step?.path ? { path: step.path } : {}), ...(step?.program ? { program: step.program } : {}),
+    ...(reads.length ? { path: reads[0], paths: reads } : {}),
     ...(Number.isInteger(step?.ms) ? { ms: step.ms } : {}),
     ...(counted ? { added: step.added || 0, removed: step.removed || 0 } : {}),
     ...(detail ? { detail } : {}),
@@ -779,6 +825,7 @@ export function shownMessages(conversation, info) {
       notice: m.fresh ? freshLine(by) : "", threads: m.threads || [],
       model, effort: m.effort || "", speed: m.speed || "",
       ...(m.plan ? { plan: m.plan } : {}),
+      ...(Number.isInteger(m.ms) ? { ms: m.ms } : {}),
       ...(m.state === "failed" ? { ...(text ? {} : { error: true }), errorKind: "agent", errorProvider: by, errorSaid: endText(m) } : {}),
     }];
   });

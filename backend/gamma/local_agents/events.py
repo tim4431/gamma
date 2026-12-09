@@ -123,14 +123,18 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 def tool(tool_id: str, kind: str, title: str, status: str, *, path: str = "", command: str = "",
          output: str | None = None, name: str = "", exit: int | None = None, ms: int | None = None,
-         cwd: str = "", diff: str | None = None, whole: bool = False, query: str = "") -> dict:
+         cwd: str = "", diff: str | None = None, whole: bool = False, query: str = "",
+         explored: list[dict] | None = None) -> dict:
     """A step: ``kind`` one of ``KINDS``, ``title`` one line (Read
     sections/intro.tex, Run latexmk -pdf main.tex), ``status`` started,
     completed or failed; ``path`` for a read or an edit; for a run its
     ``command`` and the folder it runs in (``cwd``, relative to the
     directory, "" for unknown), and once it ends its ``output`` as a
     terminal leaves it (``plain``; None for none said), its ``exit`` code and
-    how long it ran (``ms``) where the agent says them; for an edit the
+    how long it ran (``ms``) where the agent says them, and what it explored
+    where its agent parsed it into reads, listings and searches alone
+    (``explored``: ``[{kind, path?, query?}]``, kinds of ``EXPLORED``, at
+    most ``MAX_EXPLORED``; Codex's commandActions); for an edit the
     lines it changes (``diff``: ``region_diff``'s rows, or an update's
     hunks), counted (``added``, ``removed``), or with ``whole`` the text it
     wrote, uncounted (a Write: what it replaced is not known); for a search
@@ -144,6 +148,8 @@ def tool(tool_id: str, kind: str, title: str, status: str, *, path: str = "", co
         event["command"] = command
         if cwd:
             event["cwd"] = cwd
+        if explored:
+            event["explored"] = explored
         if output is not None:
             event["output"] = plain(output)
         if isinstance(exit, int) and not isinstance(exit, bool):
@@ -164,6 +170,12 @@ def tool(tool_id: str, kind: str, title: str, status: str, *, path: str = "", co
         event["tool"] = name if GAMMA_TOOL.match(name or "") else ""
     return event
 
+
+# What a command that only explores did, as its step names it (``tool``'s
+# ``explored``), and how many actions of one command it names at most: a
+# command with more reads as a run.
+EXPLORED = ("read", "list", "search")
+MAX_EXPLORED = 8
 
 # The agents whose driver gives a running command's output as it comes
 # (``output`` events: Codex's outputDelta); Claude Code's stream gives a

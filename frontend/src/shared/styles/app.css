@@ -5655,8 +5655,9 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* Under a reply: the token line (always visible, dim) and the hover actions. */
 .chatMsgFoot { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .chatBubbleRow.user .chatMsgFoot { justify-content: flex-end; }
-/* Which model answered, at what effort: first in a reply's foot, before the
-   token line, in its type. */
+/* Which model answered, at what effort, and how long the reply worked
+   (chat/agentSteps.js workedTime): first in a reply's foot, before the token
+   line, in its type; a narrow foot cuts its end, the time, first. */
 .chatMsgModel {
   min-width: 0;
   padding: 2px 0 0 4px;

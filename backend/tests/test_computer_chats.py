@@ -281,18 +281,21 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
                   steps=[{"id": "s1", "kind": "read", "status": "done", "path": "main.tex", "output": "x"},
                          {"id": "s2", "kind": "edit", "status": "done", "path": "C:/Users/tim/secret.txt"},
                          {"id": "s3", "kind": "run", "status": "started", "program": "latexmk",
-                          "command": "latexmk -pdf main.tex", "cwd": "sections"},
+                          "command": "latexmk -pdf main.tex", "cwd": "sections",
+                          "explored": [{"kind": "read", "path": "main.tex"}, {"kind": "list", "path": "C:/Users/tim"},
+                                       {"kind": "search", "query": "TODO\nx"}]},
                          {"id": "s4", "kind": "gamma", "status": "completed", "tool": "read_page"},
                          {"id": "s5", "kind": "gamma", "status": "completed", "tool": "Read Page; rm -rf"},
                          {"id": "s6", "kind": "run", "status": "failed", "program": "make", "shell": "PowerShell",
-                          "command": "make", "exit": 2, "ms": 40, "output": "line\n" * 3000},
+                          "command": "make", "exit": 2, "ms": 40, "output": "line\n" * 3000, "explored": "all"},
                          {"id": "s7", "kind": "edit", "status": "done", "path": "main.tex", "diff": "-a\n+b\n",
                           "added": 1, "removed": 1, "whole": "yes"}],
                   asks=[{"id": "a1", "kind": "command", "command": "latexmk -pdf main.tex", "cwd": ".", "at": "t",
                          "expires_at": "u", "card": {"dir": "C:/Users/tim"}}],
                   plan=[{"text": "Read main.tex", "status": "completed"}, "junk", {"text": "x" * 300, "status": "odd"},
-                        {"text": "Build\nit", "status": "in_progress", "by": "me"}]) == {"ok": True}
+                        {"text": "Build\nit", "status": "in_progress", "by": "me"}], ms=72000) == {"ok": True}
     reply = _reply(lab)
+    assert reply["ms"] == 72000                                                   # how long it worked, as measured there
     assert reply["text"] == "Working [x](http://evil.example/a.png)"             # made inert again
     # its plan as this server keeps one: bounded, its steps' fields alone
     assert reply["plan"] == [{"text": "Read main.tex", "status": "completed"},
@@ -303,7 +306,9 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
     assert reply["steps"] == [{"id": "s1", "kind": "read", "status": "done", "path": "main.tex"},
                               {"id": "s2", "kind": "edit", "status": "done", "path": "outside"},
                               {"id": "s3", "kind": "run", "status": "started", "program": "latexmk",
-                               "command": "latexmk -pdf main.tex", "cwd": "sections"},
+                               "command": "latexmk -pdf main.tex", "cwd": "sections",   # a path past the folder outside
+                               "explored": [{"kind": "read", "path": "main.tex"}, {"kind": "list", "path": "outside"},
+                                            {"kind": "search", "query": "TODO"}]},
                               {"id": "s4", "kind": "gamma", "status": "completed", "tool": "read_page"},
                               {"id": "s5", "kind": "gamma", "status": "completed", "tool": ""},  # a name no tool has
                               {"id": "s6", "kind": "run", "status": "failed", "program": "make", "command": "make",
@@ -327,13 +332,14 @@ def test_a_turn_waits_here_runs_there_and_its_message_comes_back(lab, pc):
         _write(pc, turn, 5, status=400, **bad)
     assert _row(lab, turn)["seq"] == 1
 
-    # a changed file named by more than its path (a name the computer's disk allows) is left out, not refused
+    # a changed file named by more than its path (a name the computer's disk allows) is left out, not refused,
+    # as a time it could not have worked is: the end's reply always lands
     assert _write(pc, turn, 2, state="done", text="Done: shorter now.", changed=1, built=True, fresh=False,
                   changes=["main.tex", "notes/fig:1.png", "a\\b.tex", "../outside.tex", "C:/x.tex", "/etc/x",
-                           "x" * 1025], ended_at="1999-01-01") == {"ok": True}
+                           "x" * 1025], ended_at="1999-01-01", ms=10**12) == {"ok": True}
     reply = _reply(lab)
-    assert (reply["state"], reply["text"], reply["changes"], reply["changed"], reply["built"]) == (
-        "done", "Done: shorter now.", ["main.tex"], 1, True)
+    assert (reply["state"], reply["text"], reply["changes"], reply["changed"], reply["built"], reply["ms"]) == (
+        "done", "Done: shorter now.", ["main.tex"], 1, True, 72000)
     assert reply["ended_at"] and reply["ended_at"] != "1999-01-01"               # this server's clock
     assert _row(lab, turn)["state"] == "done"
     assert _write(pc, turn, 2, state="done") == {"ok": True, "stale": True}      # the end retried

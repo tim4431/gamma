@@ -103,6 +103,7 @@ gamma/local_agents/sessions.py), their items' steps worded as a turn's are
 
 import itertools
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -389,6 +390,35 @@ def _diff(changes: list[dict], cwd: str) -> str:
 STEP_ITEMS = ("commandExecution", "fileChange", "mcpToolCall", "webSearch")
 
 
+# What Codex parses a command into (its commandActions) that is exploration,
+# by the kinds a step names it with (events.EXPLORED).
+_EXPLORED = {"read": "read", "listFiles": "list", "search": "search"}
+
+
+def explored_of(actions, command_cwd: str, cwd: str) -> list[dict] | None:
+    """A command's ``commandActions`` as what it explored (``events.tool``'s
+    ``explored``): ``[{kind, path?, query?}]`` when every action is a read, a
+    listing or a search and there are at most ``events.MAX_EXPLORED``, each
+    path relative to the turn's directory ``cwd`` as ``events.rel_path``
+    gives it, one relative to the command's own folder first read against
+    that (``command_cwd``); None otherwise (an ``unknown`` among them, none
+    parsed, too many, another shape)."""
+    if not isinstance(actions, list) or not 0 < len(actions) <= events.MAX_EXPLORED:
+        return None
+    out = []
+    for action in actions:
+        kind = _EXPLORED.get(action.get("type")) if isinstance(action, dict) else None
+        if kind is None:
+            return None
+        step = {"kind": kind}
+        if isinstance(action.get("path"), str) and action["path"]:
+            step["path"] = events.rel_path(os.path.join(command_cwd, action["path"]), cwd)
+        if kind == "search" and isinstance(action.get("query"), str) and action["query"]:
+            step["query"] = action["query"]
+        out.append(step)
+    return out
+
+
 def item_steps(item: dict, cwd: str, *, started: bool, gamma: bool) -> list[dict]:
     """The steps of an item of a kind ``STEP_ITEMS`` names, as tool events:
     a command's run (failed when it exits otherwise than 0; once it ends,
@@ -403,12 +433,14 @@ def item_steps(item: dict, cwd: str, *, started: bool, gamma: bool) -> list[dict
         if not started and item.get("exitCode") != 0:
             status = "failed"
         where = events.rel_path(str(item.get("cwd") or ""), cwd) if item.get("cwd") else ""
+        explored = explored_of(item.get("commandActions"), str(item.get("cwd") or cwd), cwd)
         if started:
-            return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where)]
+            return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where,
+                                explored=explored)]
         output = item.get("aggregatedOutput")   # null: none said (a declined command's), not an empty one
         return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where,
                             output=str(output) if output is not None else None, exit=item.get("exitCode"),
-                            ms=item.get("durationMs"))]
+                            ms=item.get("durationMs"), explored=explored)]
     if kind == "fileChange":
         out = []
         for i, change in enumerate(item.get("changes") or []):

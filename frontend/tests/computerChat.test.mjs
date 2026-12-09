@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   CHANGES_SHOWN, NOTE_MAX, SOURCES_MAX, agentHint, answerBody, askCommand, askPath, askPlace, askRisk, askTitle, awayFrom, canContinue, canSend, chatPath,
-  currentStep, diffRows, emptyLine, endText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
+  currentStep, diffRows, emptyLine, endText, exploredText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
   offersMenu, retryOf, revealsFile, scrolledToEnd, sourceNote, sourcesBody, stepNow, stepText, stripLine, turnBody, turnChanges, workPlace,
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
   stepDetail, stepRuns, steerTaken, steeringTurn,
@@ -546,6 +546,34 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
 for (const { why, status, runs } of JSON.parse(readFileSync(new URL("../../tests/shared/stepstatus.json", import.meta.url), "utf8"))) {
   test(`a step under way: ${why}`, () => assert.equal(stepRuns({ status }), runs));
 }
+
+// A command that only explored, worded by the rule the export words it by (gamma/chat_export.py explored_text).
+for (const { why, explored, chat } of JSON.parse(readFileSync(new URL("../../tests/shared/explored.json", import.meta.url), "utf8"))) {
+  test(`what a command explored: ${why}`, () => {
+    assert.equal(exploredText(explored), chat);
+    assert.equal(stepText({ kind: "run", program: "cat", status: "completed", explored }), chat);
+  });
+}
+
+test("a command that only explored reads and counts as what it did, and still opens to what it ran", () => {
+  const step = { id: "c", kind: "run", program: "cat", status: "completed", command: "cat main.tex refs.bib", output: "x\n",
+    explored: [{ kind: "read", path: "main.tex" }, { kind: "read", path: "refs.bib" }] };
+  const chip = stepChip(step);
+  assert.deepEqual([chip.kind, chip.summary, chip.path, chip.paths],
+    ["file", "Read main.tex, refs.bib", "main.tex", ["main.tex", "refs.bib"]]);
+  assert.equal(chip.detail.run.command, "cat main.tex refs.bib", "its command still under it");
+  assert.equal(stepNow({ ...step, status: "started" }), "Reading main.tex, refs.bib");
+  // as its first action: a listing, a search before a read
+  assert.deepEqual(["list", "Listed sections"], ((c) => [c.kind, c.summary])(stepChip({ ...step, explored: [{ kind: "list", path: "sections" }] })));
+  const looked = stepChip({ ...step, explored: [{ kind: "search", query: "TODO" }, { kind: "read", path: "a.tex" }] });
+  assert.deepEqual([looked.kind, "paths" in looked], ["search", false]);
+  // one that asked to run keeps its ask's words
+  assert.equal(stepText({ ...step, status: "asked" }), "Asked to run cat");
+});
+
+test("a turn's time goes on its newest part", () => {
+  assert.equal(shownMessages({ messages: [person, agent({ ms: 72000 })] }, ready).at(-1).ms, 72000);
+});
 
 test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {
   const ran = { kind: "run", program: "latexmk", status: "failed", command: "latexmk -pdf main.tex", shell: "PowerShell",

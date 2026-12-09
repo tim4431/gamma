@@ -167,6 +167,27 @@ still while its reader scrolls up in it; its proposal to bound the CLI's
 line queue at the reader thread was declined (the runner takes a piece in
 constant time and writes nothing for it).
 
+**A command that only explored, and the turn's time, built after** (4 and 5
+below; dev/local_agents.md "What a step keeps", "How long it worked").
+A command Codex parses into reads, listings and searches alone reads as what
+it did, *Read main.tex, refs.bib*, counted so in the steps' summary and still
+opening to the command; nothing is folded into one row and Gamma parses no
+command itself. The check the item asked for, one read-only turn of
+codex-cli 0.172.0 on Windows: through PowerShell, `Get-Content notes.txt`
+parsed as a read (its absolute path), while `Get-ChildItem`,
+`Select-String`, and `ls`, `cat`, `rg` inside PowerShell all parsed as
+`unknown`; on macOS and Linux Codex parses the shell's own commands. So on
+Windows most commands read as *Ran …* still, and what Codex learns to parse
+reaches the chat by itself. Every reply, Gamma AI's and a computer agent's,
+says in its foot how long it worked from 10 s up, after its model, *· 1 min 12 s*
+(*Worked for 1 min 12 s* on hover), the
+time measured where the turn runs. Their review (GPT-6 Astra) had the
+explored paths masked as the command is and read against the command's own
+folder, the export keep its Markdown safety, a command's newest parse
+replace what its start said, the explorations count in the message's
+budget, the reads of one command each counted, and neither new field ever
+refuse another server's write; a turn ended elsewhere keeps no time.
+
 ## Next, ranked
 
 1. ~~**The agent's plan as a checklist**~~, built (above).
@@ -179,13 +200,9 @@ constant time and writes nothing for it).
 3. ~~**A running command's output**~~, built (above). Claude Code's
    stream gives a call's result only at its end, so its commands show
    theirs then.
-4. **Codex's exploration folded**: a command whose `commandActions` are all
-   reads, searches or listings worded as them ("Read main.tex", "Searched
-   for foo in sections"), its line still in its detail, as Codex's
-   *Explored* does. To check first: whether Codex parses a PowerShell
-   command on Windows, where every command is one. Small.
-5. **The turn's time** ("Worked for 1m 12s") beside the model in the foot,
-   from the message's start and end. Small.
+4. ~~**Codex's exploration folded**~~, built as its words (above), not
+   folded into one row.
+5. ~~**The turn's time**~~, built (above).
 6. ~~**Plan limits**~~ (Codex's `account/rateLimits/read` beside ChatGPT's in
    Settings → AI → Usage › Plans): declined, the UI shows no limits or
    meters.
@@ -198,7 +215,9 @@ constant time and writes nothing for it).
 
 ## Still open
 
-- The ranked list above, 4, 5 and 7–9.
+- The ranked list above, 7–9.
+- Several explored commands in one row, as Codex's *Explored* cell; and
+  PowerShell's commands worded where Codex parses them as `unknown`.
 - A running command's output on another server's chat (a turn this
   computer runs for it, or one another computer runs): that server would
   ask the computer over its channel per read; it shows the output once

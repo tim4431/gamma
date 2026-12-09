@@ -31,7 +31,7 @@ import { cachedPercent, costLabel, fmtTokens, liveUsage, usageDetail } from "./t
 import { areaPicturesNote, canContinueAfterLimit, continueAfterLimitPrompt, coverageNote, limitNote, shortenedNote, trimmedNote,
   toolsOffNote, truncatedNote } from "./coverage.js";
 import { failureCopy } from "./chatErrors";
-import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary } from "./agentSteps";
+import { actionSummary, chipNote, helperStatus, runningLabel, splitActions, stepsSummary, workedTime } from "./agentSteps";
 import { skillMentions, skillsOf, skillText } from "./skills.js";
 import { pageMentions, sentChips } from "./paperMentions.js";
 import { sendsOnEnter } from "./enterKey.js";
@@ -381,6 +381,7 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
     : m.approval && !approvals.answered.has(m.approval.id) ? "approval"
       : m.handoffs?.length ? "paper" : "";
   const plan = isUser ? null : planOf(m.plan);
+  const worked = isUser || responding ? "" : workedTime(m.ms);
   return (
     <div ref={ref} className={`chatBubbleRow ${isUser ? "user" : "ai"}${findHit ? " findHit" : ""}`} data-msg-idx={i} data-motion-key={i}>
       <div className="chatMsgCol">
@@ -516,9 +517,12 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
           {errors ? <ReplyErrorCard message={m} compact={!m.error} actions={errors} /> : null}
         </div>
         {!responding ? <div className="chatMsgFoot" data-markdown-copy-ignore="">
-          {!isUser && m.model ? (
-            <span className="chatMsgModel" title={knobsLabel(m.speed)}>
-              {[m.model, effortLabel(m.effort)].filter(Boolean).join(" · ")}
+          {/* Which model answered, how, and how long it worked: the time last,
+              so a narrow foot cuts it before the model's name. */}
+          {!isUser && (m.model || worked) ? (
+            <span className="chatMsgModel"
+              title={[m.model ? knobsLabel(m.speed) : "", worked ? t("Worked for {time}", { time: worked }) : ""].filter(Boolean).join(" · ")}>
+              {[m.model, effortLabel(m.effort), worked].filter(Boolean).join(" · ")}
               <SpeedGlyph speed={m.speed} size={12} />
             </span>
           ) : null}
