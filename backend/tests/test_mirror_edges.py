@@ -163,6 +163,29 @@ def test_props_changed_here_and_text_changed_there_both_survive():
     assert conflicts(local) == []
 
 
+def test_labels_and_folders_put_on_a_page_on_both_sides_are_all_kept():
+    """A page refiled on both sides (a flag here, a label there, a folder on
+    each): the remote's refiling lands here as what it put on and took off
+    (sync_engine._refiled_as_delta, ops._filing_patch), so nothing filed
+    here is taken off, and the push sends the union back."""
+    remote, local, _ = _pair()
+    page = remote.page("Filed both ways")
+    remote.ops(page["id"], [{"op": "set", "id": page["id"], "props": {"labels": ["lblaaaaaaaa1", "lbldddddddd4"],
+                                                                        "folders": ["fldaaaaaaaa1"]}}])
+    _sync(local)
+    remote.ops(page["id"], [{"op": "set", "id": page["id"], "props": {
+        "labels": ["lblaaaaaaaa1", "lblcccccccc3"], "folders": ["fldaaaaaaaa1", "fldcccccccc3"]}}])
+    local.ops(page["id"], [{"op": "set", "id": page["id"], "props": {
+        "labels": {"add": ["lblbbbbbbbb2"]}, "folders": {"add": ["fldbbbbbbbb2"]}}}])
+    _sync(local)
+    _sync(local)
+    for side in (remote, local):
+        props = side.tree(page["id"])["properties"]
+        assert set(props["labels"]) == {"lblaaaaaaaa1", "lblbbbbbbbb2", "lblcccccccc3"}, side.name
+        assert set(props["folders"]) == {"fldaaaaaaaa1", "fldbbbbbbbb2", "fldcccccccc3"}, side.name
+    assert conflicts(local) == []
+
+
 def test_the_same_edit_made_on_both_sides_is_not_doubled():
     remote, local, _ = _pair()
     page = remote.page("Same edit")

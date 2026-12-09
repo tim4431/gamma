@@ -16,7 +16,7 @@ Read papers, keep what you learn. This guide shows each part of Gamma in a short
 | [AI chat](#ai-chat) | Ask about the paper or a file, with clickable citations and line links; every AI service you can connect, a model for each task, usage and estimated spend |
 | [The library agent](#the-library-agent) | Let the AI organize and edit, with your approval; what each tool does |
 | [Agents on your computer](#agents-on-your-computer) | Codex or Claude Code on this computer, in the chat and in comments; what it may run |
-| [Library](#library) | Labels or folders and how to file a paper, files of any kind and their viewers, pages inside pages, Recently deleted |
+| [Library](#library) | Labels or folders and how to file a paper, flags, files of any kind and their viewers, pages inside pages, Recently deleted |
 | [Search](#search) | Everything at once, your files' text too, Ctrl+P to jump |
 | [Metadata and citations](#metadata-and-citations) | Title, authors, citation styles, BibTeX |
 | [Share a page](#share-a-page) | Links for viewers and editors |
@@ -494,7 +494,7 @@ When a turn cannot run, its reply says why in place of an answer, with **Retry**
 
 The home page lists your pages, most recent first, with a **Recently viewed** strip on top.
 
-- **Labels** are words you'll search for. **Folders** are labels that nest, and hold everything filed below them. Neither one copies a paper ([which to use](#labels-or-folders)).
+- **Labels** are words you'll search for. **Folders** are labels that nest, and hold everything filed below them. Neither one copies a paper ([which to use](#labels-or-folders)). **Flags** are labels shown as an icon, a star or a to-do ring, beside a paper wherever it is listed and on its tab ([flags](#flags)).
 - **Select** like a file manager: click, Ctrl+click, Shift+click; double-click opens; right-click for rename, move, label, share, export, properties, delete. Without a Ctrl key (or on a touch screen), press **Select** in the listing bar: each click then picks a paper or folder, and the bar counts them; its **⋯** opens the same menu for all of them (Pin, Add label, Move to folder, Duplicate, Delete…), and **Done** or **Esc** ends it. In the desktop app, **Copy PDF** puts a paper's PDF on the clipboard as a file, to paste into a folder or a chat; **Duplicate** makes a second page with the same notes and highlights. Done to many pages at once, the change shows in **Background tasks** as it goes, page by page, with **Stop**. It runs in the tab: closing or reloading the tab stops it part way.
 - **Recently deleted** keeps a page for 30 days, with its notes and files.
 
@@ -525,6 +525,17 @@ Labels and folders both tag a paper, and neither one copies it. A paper can carr
 A simple test: if you'd type it into search, make it a label. If you'd open it and work through it, make it a folder.
 
 Coming from Zotero? A folder is a collection (subfolders are subcollections) and a label is a tag. A [Zotero import](#import-and-export) turns collections into folders and tags into labels, and a Zotero export turns them back; a [Zotero link](#zotero-link) keeps the two in step. One difference: Zotero keeps an item in the parent collection when you add it to a subcollection, while Gamma moves it down into the subfolder (the parent still holds it).
+
+### Flags
+
+A flag marks a paper the way you flag an email: *a good paper*, *to read*, *important*. It is a label drawn as an icon in its colour, beside the paper in every list, on its card, on its tab and at the top of the open paper, so a flagged paper stands out among the others in a folder and among your open tabs.
+
+- **Flag a paper in one click**: hover its row or card and click the faint star next to its kind, or click the star at the top of the open paper. The first time, this makes the flag **Starred**. Click a flag's icon to take it off.
+- **More than one flag**: right-click a paper, its tab or its flag → **Flag**, and pick one; a checked flag is taken off. **New flag** makes the next one (To read, Important, a question, a heart…), and a paper can carry several.
+- **From the keyboard**: select papers in the library and press **1**–**9** for the flag in that place, as in Zotero; press it again to take it off. The **Flag** menu shows each flag's number, and in **Edit flags…** you drag the flags (or move one with the arrow keys) to change their order.
+- **Choose the icon and colour**: **Flag** → **Edit flags…**, or right-click the flag in the **Labels** view → **Edit flag…**. Rename it, pick one of ten icons and nine colours, or **Make it the default flag**, the one a single click sets. Any label can become a flag: right-click it → **Use as a flag…**.
+- **Find flagged papers**: open the flag in the listing bar's **Labels** view (inside a folder, its flagged papers only), or type its name into the filter box, Ctrl+P or search: `flag:` lists your flags with their icons (`flag:Starred`; `label:Starred` works too), and `is:flagged` finds the papers with any flag, the files of a synced folder among them.
+- A flag is the workspace's, like a label: everyone in a shared workspace sees it, and two people flagging the same paper at once both keep theirs. A [Zotero link](#zotero-link) makes your flags Zotero's coloured tags and theirs your flags, in the same order and colours; in Markdown exports a flag is a tag.
 
 ### Files of any kind
 
@@ -571,9 +582,10 @@ A page can live inside another page, as in Notion: the minutes of each group mee
   | Type | To find |
   |---|---|
   | `label:toread` | pages with the label |
+  | `flag:Starred` | pages with the [flag](#flags); the list under the box offers your flags only |
   | `folder:Rydberg` | pages in the folder or below it (`Physics/Rydberg` for one of several) |
   | `-label:read` | pages without the label |
-  | `is:pdf`, `is:pinned` | papers, pinned pages |
+  | `is:pdf`, `is:pinned`, `is:flagged` | papers, pinned pages, pages with any [flag](#flags) |
   | `no:label`, `no:folder` | pages with no label, filed nowhere |
   | `author:Lukin`, `venue:nature` | words in a paper's authors or journal |
   | `year:>=2020` | papers from 2020 on (also `2020`, `<2015`, `2019..2021`) |
@@ -787,6 +799,7 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 |---|---|---|
 | Folders | Collections | Names, nesting and filing |
 | Labels | Tags | Your own tags; automatic ones with **Automatic tags as labels** |
+| Flags | Coloured tags | Which, in what order (Zotero's keys 1–9) and their colour, the nearest of Gamma's nine; the icon stays Gamma's. Zotero colours at most nine tags: a tenth flag waits for room |
 | A paper and its record | An item and its fields | Field by field |
 | A page from a standalone PDF (a PDF and no record) | That standalone PDF | Gets a parent item once you save its record under the **(i) button**, or press **Verify** there |
 | The paper's PDF | The item's PDF | The one Zotero's reader opens |

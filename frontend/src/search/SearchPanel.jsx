@@ -37,7 +37,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import {
-  BanIcon, BookIcon, CalendarIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FileIcon, FolderIcon, HistoryIcon,
+  BanIcon, BookIcon, CalendarIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FileIcon, FlagIcon, FolderIcon, HistoryIcon,
   LabelIcon, SearchIcon, TextSearchIcon, UserIcon, XIcon,
 } from "../shared/ui/Icons";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
@@ -45,6 +45,7 @@ import { Chevron, MorphText } from "../shared/ui/MotionWidgets";
 
 import { buildSearchRegex, normalizeQuery } from "../shared/lib/textnorm";
 import { createTitleScorer } from "../library/librarySearch";
+import { FlagMark } from "../library/Flags.jsx";
 import { PAGE_PATH_SEP, PATH_SEP, filingChips, pagePathLabel } from "../library/libraryUtils";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { filePlace } from "../explorer/workPaths.js";
@@ -61,12 +62,12 @@ export { buildSearchRegex, normalizeQuery };
 
 // The 14 px icon of a qualifier's row (searchFilters.QUALIFIERS `icon`).
 const QUALIFIER_ICONS = {
-  label: LabelIcon, folder: FolderIcon, file: FileIcon, ban: BanIcon, user: UserIcon, book: BookIcon,
+  label: LabelIcon, flag: FlagIcon, folder: FolderIcon, file: FileIcon, ban: BanIcon, user: UserIcon, book: BookIcon,
   calendar: CalendarIcon, clock: ClockIcon, history: HistoryIcon, search: TextSearchIcon,
 };
 // Every qualifier key, as the empty box's hint lists them, and the hint's
 // and the placeholder's examples: syntax, the same in every language.
-const KEY_LIST = "label: folder: is: no: author: venue: year: created: updated: in:"; // i18n-ignore: syntax
+const KEY_LIST = "label: flag: folder: is: no: author: venue: year: created: updated: in:"; // i18n-ignore: syntax
 const HINT_EXAMPLE = "-label:read year:>=2020 is:pdf,pinned"; // i18n-ignore: syntax
 const PLACEHOLDER_EXAMPLE = "label: is:pdf…"; // i18n-ignore: syntax
 
@@ -86,10 +87,11 @@ export function MarkedText({ text, query, opts, lead = 0, parts }) {
 // (App's, the route of a Gamma link); without it a file's hit opens its
 // page at the top. `indexed`: the workspace's ended indexing jobs, as a
 // key; when one ends the search is asked again, so the hits the indexing
-// hint promised come.
+// hint promised come. `openPage`: the open page's own block (App's
+// focusedBlock), which keeps it to the filters when the listing lacks it.
 export default function SearchPanel({
   open, onOpenChange, button = true,
-  focusedBlockId, homeBlocks, tree,
+  focusedBlockId, openPage = null, homeBlocks, tree,
   openBlock, openPageLink,
   pdfSearchRef, scrollToRef, cancelCoarseRestoreRef, setPdfHidden, docNonce,
   onFindMarks, detailsDefault, onDetailsChange, wakeTasks, indexed = "", initialQuery = "",
@@ -433,7 +435,12 @@ export default function SearchPanel({
   // run's scope, which reaches pages the listing lacks (a work folder's
   // files): never kept to the listing, only to the kinds and groups in:
   // keeps.
-  const inScope = (pageId) => !scopeIds || scopeIds.has(pageId);
+  // The open page the listing lacks (a work folder's file outside the
+  // library) is kept to them by its own block: the server leaves its PDF to
+  // the viewer's matches, which the listing alone would hide.
+  const openKept = !!scopeIds && openPage?.id === focusedBlockId && !pagesById.has(focusedBlockId)
+    && !!filters.listTest?.(openPage);
+  const inScope = (pageId) => !scopeIds || scopeIds.has(pageId) || (openKept && pageId === focusedBlockId);
   const inKinds = (r) => !filters.kinds || filters.kinds.includes(r.kind);
   const allTitles = titleScoreOf && sources.has("title")
     ? homeBlocks
@@ -604,7 +611,9 @@ export default function SearchPanel({
             <div className="searchInputWrap">
               {labels.map((l) => (
                 <span key={`${l.kind}:${l.id}`} className="categoryBadge searchChip">
-                  {l.kind === "folder" ? <FolderIcon size={14} /> : <LabelIcon size={14} />}
+                  {/* a flag's chip is its mark, as the flag reads now */}
+                  {l.kind === "folder" ? <FolderIcon size={14} />
+                    : tree.labels.get(l.id)?.flag ? <FlagMark flag={tree.labels.get(l.id).flag} size={14} /> : <LabelIcon size={14} />}
                   {l.name}
                   <button
                     className="uiClose uiCloseSm searchChipX"
@@ -664,7 +673,7 @@ export default function SearchPanel({
                     const name = s.chip ? s.name : s.kind === "key" ? `${s.key}:` : s.label || s.value;
                     const head = (
                       <span className="searchSuggestName">
-                        <Icon size={14} />
+                        {s.flag ? <FlagMark flag={s.flag} size={14} /> : <Icon size={14} />}
                         {s.kind === "value" || s.kind === "forms" ? <span className="searchSuggestKey">{s.key}:</span> : null}
                         {s.kind === "forms" ? null : name}
                         {s.desc ? <span className="searchSuggestDesc">{s.desc}</span> : null}

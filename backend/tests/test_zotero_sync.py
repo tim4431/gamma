@@ -1016,9 +1016,9 @@ def test_a_round_is_bounded_asks_for_a_follow_up_and_never_for_held_work(me, mad
     monkeypatch.setattr(zotero_sync, "ROUND_UNITS", 3)
     engine = zotero_sync._clock
     engine.pending.pop(ws, None)
-    _sync(me, ws)  # the collections pass and two items
+    _sync(me, ws)  # the collections pass, the coloured tags' (the link's first: no row yet) and one item
     tops = [k for k, e in _queue_entries(ws).items() if e["kind"] == "top"]
-    assert len(tops) == 6 and ws in engine.pending  # the rest next round, at once
+    assert len(tops) == 7 and ws in engine.pending  # the rest next round, at once
     engine.pending.pop(ws, None)
     while [k for k, e in _queue_entries(ws).items() if e["kind"] == "top"]:
         _sync(me, ws)

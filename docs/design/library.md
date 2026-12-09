@@ -35,6 +35,14 @@ flowchart LR
   root, unless you choose to delete them too. Its AI chats move into the
   library chat's history. Deleting a label takes it off every page.
 
+- **A flag is a label with an icon**: a star, a to-do ring, a question
+  mark, in a colour, drawn beside its pages wherever they are listed and
+  on their tabs instead of as a word. One click sets the first flag, the
+  default, and in the library keys 1–9 set the flags in their order; a
+  page can carry several. Being a label, a flag is filed,
+  counted, searched, shared and synced as one, and an older app shows it
+  as a plain label.
+
 Each folder and label is a block of its own, which pages point at by id.
 So a rename is one change that touches no page, an empty folder exists for
 everyone, and a share or a chat survives its folder being renamed. (They
@@ -74,7 +82,7 @@ you submitted. How the files and Gamma stay in step is on
 ## Pinned and recent
 
 - **Pins belong to the workspace.** Every member sees the pinned pages and
-  folders, newest pin first.
+  folders, newest pin first. So do flags, being labels.
 - **Recents belong to you**: the pages you last opened in each workspace,
   the same on every device. Removing one removes it everywhere. The list
   syncs as a whole, last write winning, because merging two lists would

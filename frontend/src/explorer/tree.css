@@ -93,7 +93,7 @@
 .phoneUI .folderTreeHead { display: none; }
 .phoneUI .folderTree .fileTreeRow:is([data-kind="folder"], [data-kind="file"]) {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
   align-items: center;
   row-gap: 1px;
   padding-block: 4px;
@@ -117,5 +117,6 @@
 }
 .phoneUI .folderTree .folderTreeCells > * { flex: 0 1 auto; text-align: left; }
 .phoneUI .folderTree .folderTreeCells > :empty { display: none; }
-.phoneUI .folderTree .fileTreeRow > :is(.fileRowPin, .fileRowPinSlot) { grid-column: 4; }
-.phoneUI .folderTree .fileTreeRow > .fileTreeMenu { grid-column: 5; }
+.phoneUI .folderTree .fileTreeRow > .flagSlot { grid-column: 4; }
+.phoneUI .folderTree .fileTreeRow > :is(.fileRowPin, .fileRowPinSlot) { grid-column: 5; }
+.phoneUI .folderTree .fileTreeRow > .fileTreeMenu { grid-column: 6; }

@@ -9,7 +9,9 @@ import { Account, ROOT, Server, fakeAiModels, pressMouseBack, wanted } from "../
 // mark"): a work folder of the SyncTeX sample paper with its .tex sources
 // tracked. A search finds a file's line and opens the code view there,
 // marked; a folder scope on the work folder goes to the server as its id,
-// never as the pages the listing knows; a chat answer's line link opens the
+// never as the pages the listing knows, and `is:flagged` as the group of
+// the workspace's flags and `flag:` as one flag's id (its dropdown listing
+// the flags alone, by their marks), finding the file once flagged; a chat answer's line link opens the
 // file at its line, from the chat and from a cold load, which is the plan's
 // gate; a line past the end and a line moved under its link say so; an MCP
 // client reads the line and finds it again after the file changed; a note
@@ -142,7 +144,7 @@ export async function textSearchScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("text search: a folder scope on the work folder goes to the server as its id, and reaches a file the listing never carries", async () => {
+    await step("text search: a folder scope on the work folder goes to the server as its id, and reaches a file the listing never carries; is:flagged, the flags as one group, and flag:, completing the flags alone, find it flagged", async () => {
       const listed = (await user.api("/api/blocks/root/children")).children.map((p) => p.id);
       assert(!listed.includes(method.id), "the library's listing leaves the work folder's files out");
       const ctx = await desktop();
@@ -158,6 +160,40 @@ export async function textSearchScenarios(env) {
         await fileHit(page, "method.tex").waitFor({ timeout: 15000 });
         assertNoProblems(page);
       } finally { await ctx.close(); }
+      // flagged, the file is found by is:flagged too: the workspace's flags go as one group, which the server
+      // resolves, where the listing would never have it
+      const flags = ["tsStar", "tsTodo"];
+      await user.api("/api/pages/labels/ops", { method: "POST", body: { client: "e2e", ops: [
+        { op: "insert", id: flags[0], parent: "labels", content: "Starred", props: { flag: { icon: "star", color: "yellow" } } },
+        { op: "insert", id: flags[1], parent: "labels", content: "To read", props: { flag: { icon: "todo", color: "blue" } } },
+        { op: "insert", id: "tsPlain", parent: "labels", content: "plain" },
+      ] } });
+      await user.api(`/api/blocks/${method.id}`, { method: "PUT", body: { properties: { labels: { add: [flags[1]] } } } });
+      const flagged = await desktop();
+      const again = await openPage(flagged, home);
+      try {
+        const search = await openSearch(again);
+        const asked = again.waitForRequest((r) => new URL(r.url()).pathname === "/api/document-search" && r.method() === "POST"
+          && r.postDataJSON()?.q === WORD && Array.isArray(r.postDataJSON()?.labels));
+        await search.fill(`is:flagged ${WORD}`);
+        const body = (await asked).postDataJSON();
+        assertEq(JSON.stringify(body.labels), JSON.stringify([[...flags].sort()]), "the flags, as one group");
+        assert(!("pages" in body), `no page ids travel: ${JSON.stringify(Object.keys(body))}`);
+        await fileHit(again, "method.tex").waitFor({ timeout: 15000 });
+        // flag: completes the flags alone, each drawn as its mark, and goes as that flag's id
+        const rows = again.locator(".searchPopover .searchLabelSuggest [role='option']");
+        await search.fill("flag:");
+        await rows.filter({ hasText: "To read" }).waitFor();
+        assertEq(await rows.count(), 2, "the two flags, not the plain label");
+        assertEq(JSON.stringify(await rows.locator("svg.flagMark").evaluateAll((marks) => marks.map((m) => m.dataset.flag))),
+          JSON.stringify(["star", "todo"]), "each its own mark, in the flags' order");
+        const one = again.waitForRequest((r) => new URL(r.url()).pathname === "/api/document-search" && r.method() === "POST"
+          && r.postDataJSON()?.q === WORD && JSON.stringify(r.postDataJSON()?.labels) === JSON.stringify([flags[1]]));
+        await search.fill(`flag:"To read" ${WORD}`);
+        await one;
+        await fileHit(again, "method.tex").waitFor({ timeout: 15000 });
+        assertNoProblems(again);
+      } finally { await flagged.close(); }
     });
 
     await step("text search: a chat answer's line link is a pill that opens the file at its line, marked on screen, and the link cold-loaded marks it too", async () => {

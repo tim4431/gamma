@@ -193,6 +193,7 @@ class _Library:
         self.zipped: dict[str, bytes] = {}  # what the storage serves for a file kept zipped
         self.deleted: dict[str, dict[str, int]] = {kind: {} for kind in _DELETED_KINDS}  # key → version
         self.authors: dict[str, dict] = {}  # key → {"created": user id, "modified": user id}
+        self.settings: dict[str, dict] = {}  # setting key → {"value", "version"} (tagColors)
 
     @property
     def group(self) -> bool:
@@ -410,6 +411,27 @@ class FakeZotero:
                         data["collections"] = [c for c in data["collections"] if c not in doomed]
                         data["version"] = version
 
+    def set_setting(self, library: str, key: str, value) -> None:
+        """A library setting saved as a Zotero desktop saves one (``tagColors``:
+        the coloured tags, ``[{"name", "color"}]`` in their positions), at a
+        new library version."""
+        with self._lock:
+            lib = self.libraries[library]
+            lib.settings[key] = {"value": copy.deepcopy(value), "version": lib.bump()}
+            lib.deleted["settings"].pop(key, None)
+
+    def remove_setting(self, library: str, key: str) -> None:
+        """A setting removed for good (``/deleted`` names it)."""
+        with self._lock:
+            lib = self.libraries[library]
+            lib.settings.pop(key)
+            lib.deleted["settings"][key] = lib.bump()
+
+    def setting(self, library: str, key: str):
+        """A setting's value, None when the library has none."""
+        found = self.libraries[library].settings.get(key)
+        return copy.deepcopy(found["value"]) if found else None
+
     def data(self, library: str, key: str) -> dict:
         lib = self.libraries[library]
         return copy.deepcopy(lib.items.get(key) or lib.collections[key])
@@ -595,6 +617,8 @@ class FakeZotero:
                 return _text(400, "'since' must be provided")
             return _json({kind: [k for k, version in lib.deleted[kind].items() if version > since]
                           for kind in _DELETED_KINDS}, headers={"Last-Modified-Version": str(lib.version)})
+        if rest == "/settings" or rest.startswith("/settings/"):
+            return self._settings(lib, method, rest[len("/settings/"):], params, headers, body)
         if rest in ("/collections", "/collections/top") and method == "GET":
             kept = [d for d in lib.collections.values()
                     if self._kept(d, params, "collections") and (rest == "/collections" or not d["parentCollection"])]
@@ -636,6 +660,63 @@ class FakeZotero:
                 return _text(403, "File editing denied")
             return self._file_post(lib, item_key, headers, body)
         return _text(405, "Method not allowed")
+
+    def _settings(self, lib: _Library, method: str, key: str, params: dict, headers: dict, body: bytes) -> Reply:
+        """A library's settings, as Zotero's dataserver answers them
+        (SettingsController): ``GET settings`` (``since``: those changed
+        after that library version) and ``DELETE settings?settingKey=``
+        while the library is at its ``If-Unmodified-Since-Version`` (412
+        when it moved on); one setting's ``GET``, ``PUT`` (``{"value"}``,
+        while the setting is at its ``If-Unmodified-Since-Version``, 0 for
+        one not made yet: 412 when stale, 428 without) and ``DELETE``, which
+        checks no version. A write is answered 204 at the library's new
+        version. A ``tagColors`` value is a list of ``{name, color}`` with a
+        ``#RRGGBB`` colour."""
+        stamp = {"Last-Modified-Version": str(lib.version)}
+        if not key:
+            if method == "DELETE":
+                if "if-unmodified-since-version" not in headers:
+                    return _text(428, "If-Unmodified-Since-Version not provided")
+                if int(headers["if-unmodified-since-version"]) != lib.version:
+                    return _text(412, "Library has been modified since the specified version")
+                keys = [k for k in params.get("settingKey", "").split(",") if k in lib.settings]
+                if keys:
+                    version = lib.bump()
+                    for k in keys:
+                        lib.settings.pop(k)
+                        lib.deleted["settings"][k] = version
+                return Reply(204, b"", {"Last-Modified-Version": str(lib.version)})
+            if method != "GET":
+                return _text(405, "Method not allowed")
+            since = int(params.get("since") or 0)
+            return _json({k: copy.deepcopy(s) for k, s in lib.settings.items() if s["version"] > since}, headers=stamp)
+        found = lib.settings.get(key)
+        if method == "GET":
+            return _json(copy.deepcopy(found), headers={"Last-Modified-Version": str(found["version"])}) if found \
+                else _text(404, "Setting not found")
+        if method == "DELETE":  # no version checked: Zotero's one-setting DELETE takes it whatever changed
+            if not found:
+                return _text(404, "Setting not found")
+            lib.settings.pop(key)
+            lib.deleted["settings"][key] = lib.bump()
+            return Reply(204, b"", {"Last-Modified-Version": str(lib.version)})
+        if method != "PUT":
+            return _text(405, "Method not allowed")
+        if "if-unmodified-since-version" not in headers:
+            return _text(428, "If-Unmodified-Since-Version not provided")
+        if int(headers["if-unmodified-since-version"]) != (found["version"] if found else 0):
+            return _text(412, "Setting has been modified since the specified version")
+        try:
+            value = json.loads(body)["value"]
+        except (ValueError, KeyError, TypeError):
+            return _text(400, "'value' not provided")
+        if key == "tagColors" and not (isinstance(value, list) and all(
+                isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"]
+                and re.fullmatch(r"#[0-9A-Fa-f]{6}", str(e.get("color") or "")) for e in value)):
+            return _text(400, "Invalid tagColors value")
+        lib.settings[key] = {"value": copy.deepcopy(value), "version": lib.bump()}
+        lib.deleted["settings"].pop(key, None)
+        return Reply(204, b"", {"Last-Modified-Version": str(lib.version)})
 
     @staticmethod
     def _kept(data: dict, params: dict, kind: str = "items") -> bool:

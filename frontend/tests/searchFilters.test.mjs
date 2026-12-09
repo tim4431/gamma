@@ -15,7 +15,9 @@ const tree = libraryTree({
     node("deep", "Deep"),
     node("lab", "Lab, renamed / 2026"),
   ] },
-  labels: { children: [node("fresh", "Fresh, label"), node("toread", "toread"), node("cafe", "Café")] },
+  // toread is a flag (library/flags.js): a label with an icon
+  labels: { children: [node("fresh", "Fresh, label"), { ...node("toread", "toread"), properties: { flag: { icon: "todo", color: "blue" } } },
+    node("cafe", "Café")] },
 });
 // Local times, so the date cases hold in any time zone.
 const at = (...parts) => new Date(...parts).toISOString();
@@ -82,7 +84,7 @@ test("is: and no:, and their negations", () => {
   assert.deepEqual([text, unread].filter(resolve("is:pdf").pageTest), []);
   // no is:text: a predicate runs over the listing, which carries no work
   // folder's file, so in:files is the way to the files
-  assert.deepEqual(resolve("is:text x").problems.map((p) => p.reason), ["is: takes pdf, pinned"]);
+  assert.deepEqual(resolve("is:text x").problems.map((p) => p.reason), ["is: takes pdf, pinned, flagged"]);
   // a label or folder the tree no longer has is no filing
   assert.deepEqual(ids("no:label"), ["loose", "arr1", "bio1"]);
   assert.deepEqual(ids("no:folder"), ["loose"]);
@@ -216,13 +218,21 @@ test("a chip, or a clause naming one folder or label, is the server's scope; the
   assert.deepEqual(both.scope, { folders: ["phys"], labels: [] });
   assert.deepEqual(kept(both.pageTest), ["sub", "loose", "arr1", "bio1"]);
   assert.deepEqual(kept(both.listTest), ["sub", "arr1"]);
-  // the server intersects its ids and has no "not": a clause negated, or
-  // naming several (commas, a name two folders share), is a predicate
-  for (const q of ["-folder:physics", "folder:deep,biology", "folder:Rydberg", "label:toread,cafe", "-label:toread"]) {
+  // the server has no "not": a clause negated is a predicate
+  for (const q of ["-folder:physics", "-label:toread"]) {
     const f = resolve(q);
     assert.equal(f.scope, null, q);
     assert.deepEqual(kept(f.pageTest), ids(q), q);
   }
+  // a clause naming several (commas, a name two folders share) is one group
+  // of the scope, any of whose ids keeps a page, so the server finds a work
+  // folder's file the listing leaves out
+  assert.deepEqual(resolve("folder:deep,biology").scope, { folders: [["bio", "deep"]], labels: [] });
+  assert.deepEqual(resolve("folder:Rydberg").scope, { folders: [["bryd", "ryd"]], labels: [] });
+  const either = resolve('label:toread,cafe label:"Fresh, label"');
+  assert.deepEqual(either.scope, { folders: [], labels: [["cafe", "toread"], "fresh"] });
+  assert.equal(either.pageTest, null);
+  assert.deepEqual(kept(either.listTest), [], "no page carries fresh and toread or cafe");
   // one name spelled twice is one id; a chip and a clause on one folder too
   assert.deepEqual(resolve("label:cafe,Café").scope, { folders: [], labels: ["cafe"] });
   assert.deepEqual(resolve("folder:deep", [deep]).scope, { folders: ["deep"], labels: [] });
@@ -230,9 +240,37 @@ test("a chip, or a clause naming one folder or label, is the server's scope; the
   assert.equal(resolve("folder:deep x").key, resolve("Folder:DEEP y").key);
 });
 
+test("is:flagged keeps the pages carrying any flag, sent alone as the group of the workspace's flags", () => {
+  assert.deepEqual(ids("is:flagged"), ["sub"]);
+  // one flag here: the group of one is its id, the server's scope
+  assert.deepEqual(resolve("is:flagged").scope, { folders: [], labels: ["toread"] });
+  assert.equal(resolve("is:flagged").pageTest, null);
+  // beside another value, or negated, a predicate over the listing
+  assert.equal(resolve("is:pdf,flagged").scope, null);
+  assert.deepEqual(kept(resolve("is:pdf,flagged").pageTest), ["atom", "sub", "deep1"]);
+  assert.deepEqual(kept(resolve("-is:flagged").pageTest), ["atom", "loose", "deep1", "arr1", "bio1"]);
+  // a workspace without a flag: nothing is flagged
+  const bare = libraryTree({ labels: { children: [node("toread", "toread")] } });
+  const none = resolveFilters("is:flagged", [], { tree: bare, pagesById, now });
+  assert.equal(none.scope, null);
+  assert.deepEqual(kept(none.pageTest), []);
+});
+
+test("flag: a flag by name, the same filter as label: of it; a plain label's name or none is refused", () => {
+  assert.deepEqual(ids("flag:toread"), ["sub"]);
+  assert.deepEqual(ids("Flag:TOREAD"), ["sub"]);
+  assert.equal(resolve("flag:toread").key, resolve("label:toread").key, "label: of it, however it is spelled");
+  // the server's scope, as label: is; negated, a predicate over the listing
+  assert.deepEqual(resolve("flag:toread").scope, { folders: [], labels: ["toread"] });
+  assert.equal(resolve("-flag:toread").scope, null);
+  assert.deepEqual(kept(resolve("-flag:toread").pageTest), ["atom", "loose", "deep1", "arr1", "bio1"]);
+  // beside a label of another clause: both, intersected
+  assert.deepEqual(ids("flag:toread folder:deep"), []);
+});
+
 test("a known key it cannot apply is searched as text, and the problem says why", () => {
   const cases = {
-    "is:foo x": "is: takes pdf, pinned",
+    "is:foo x": "is: takes pdf, pinned, flagged",
     "year:abc x": "abc is not a year",
     "year:20 x": "20 is not a year",
     "year:.. x": ".. is not a year",
@@ -242,6 +280,9 @@ test("a known key it cannot apply is searched as text, and the problem says why"
     "folder: x": "folder: needs a value",
     "in:situ x": "in: takes title, notes, highlights, links, pdf, files",
     "label:fresh,nosuch x": "no label is named fresh",
+    "flag:cafe x": "cafe is a label, not a flag",
+    "flag:nosuch x": "no flag is named nosuch",
+    "flag:toread,Café x": "Café is a label, not a flag",
   };
   for (const [q, reason] of Object.entries(cases)) {
     const f = resolve(q);
@@ -294,11 +335,18 @@ test("suggest: bare names for a clause-free query, key rows after three letters,
   assert.deepEqual(names("year:2020 fresh"), [], "a clause in the query: no bare names");
   assert.deepEqual(names("lab"), ["Fresh, label", "Lab, renamed / 2026", "label:"], "the key row after the names");
   assert.deepEqual(names("is"), []);
-  assert.deepEqual(names("is:"), ["pdf", "pinned"]);
+  assert.deepEqual(names("is:"), ["pdf", "pinned", "flagged"]);
   assert.deepEqual(names("is:pi"), ["pinned"]);
   assert.deepEqual(names("label:fre"), ["Fresh, label"]);
   assert.deepEqual(names("label:CAF"), ["Café"]);
   assert.deepEqual(names("label:toread,fr"), ["Fresh, label"]);
+  // flag: completes the flags alone, each row carrying the flag's look; a flag among the labels carries it too
+  assert.deepEqual(names("fla"), ["flag:"]);
+  assert.deepEqual(rows("flag:").map((r) => [r.value, r.icon, r.flag]), [["toread", "flag", { icon: "todo", color: "blue" }]]);
+  assert.deepEqual(names("flag:fre"), [], "a plain label is no flag");
+  assert.deepEqual(rows("label:t").map((r) => [r.value, r.flag]), [["toread", { icon: "todo", color: "blue" }]]);
+  assert.deepEqual(rows("label:fre").map((r) => r.flag), [undefined]);
+  assert.deepEqual(rows("toread").map((r) => [r.kind, r.chip, r.flag]), [["label", true, { icon: "todo", color: "blue" }]]);
   assert.deepEqual(names("folder:ryd"), ["Biology/Rydberg", "Physics/Rydberg", "Physics/Rydberg/Arrays"]);
   assert.deepEqual(names("folder:physics/ry"), ["Physics/Rydberg", "Physics/Rydberg/Arrays"]);
   assert.deepEqual(names("upd"), ["updated:"]);

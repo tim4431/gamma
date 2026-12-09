@@ -10,7 +10,7 @@
 import {
   ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BackspaceIcon, BoldIcon, BookIcon, BracesIcon, BugIcon, ChevronDownIcon, ChevronRightIcon,
   ChevronUpIcon, ClipboardIcon, CodeIcon, CollapseIcon, CopyIcon, CornerDownLeftIcon, DatabaseIcon, DeleteLineIcon, DuplicateIcon,
-  DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FolderFilesIcon, HelpCircleIcon, HighlightIcon,
+  DownloadIcon, ExpandIcon, ExportIcon, FileIcon, FilePlusIcon, FileTextIcon, FlagIcon, FolderFilesIcon, HelpCircleIcon, HighlightIcon,
   ImportIcon, IndentIcon, InfoIcon, InsertAboveIcon, InsertBelowIcon, ItalicIcon, KeyboardIcon, LanguagesIcon, LinkIcon,
   MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SquareCheckIcon,
@@ -49,6 +49,7 @@ const COMMAND_ICONS = {
   "app.downloadPdf": DownloadIcon,
   "app.newPage": FilePlusIcon,
   "app.recentlyDeleted": Trash2Icon,
+  "app.toggleFlag": FlagIcon,
   "app.deletePages": Trash2Icon,
   "app.copyCitation": QuoteMarkIcon, // as the page menu's Copy citation
   "app.copyBibliography": BookIcon,

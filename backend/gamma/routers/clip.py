@@ -211,7 +211,10 @@ def _file_page(conn, ws: str, actor: str, block: dict, folder: str, labels: list
             patch.update(refile)
     have = filing(props, LABELS)
     if any(label not in have for label in labels):
-        patch[LABELS] = existing_in(conn, LABELS, have + labels)
+        # what the clip puts on, resolved against the page as the write finds it (ops._filing_patch), so a
+        # label or a flag put on since the page was read here stays; a label the tree lost goes with it
+        patch[LABELS] = {"add": existing_in(conn, LABELS, labels),
+                         "remove": [label for label in have if label not in existing_in(conn, LABELS, have)]}
     if patch:
         result = after_commit(ws, conn, apply_ops(conn, block["id"], [
             {"op": "set", "id": block["id"], "props": patch}], actor=actor))

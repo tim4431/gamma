@@ -91,7 +91,7 @@ from cryptography.fernet import InvalidToken
 from fractional_indexing import generate_key_between
 
 from .auth import MIRROR_ACTOR
-from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_page, fetch_subtree,
+from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_page, fetch_subtree, filing,
                            last_child_position, page_ancestors, page_descendants, page_parents, page_root_id,
                            with_sub_pages)
 from .db import connect_pages_db, connect_users_db, page_now
@@ -1650,6 +1650,22 @@ def _known(conn, page_id: str, base: dict, local: dict, remote: dict) -> dict:
     return out
 
 
+def _refiled_as_delta(op: dict, base: dict, remote: dict, page_id: str) -> dict:
+    """The remote's refiling of the page (its root's ``folders`` /
+    ``labels`` set) as the ids it put on and took off since ``base``, which
+    this copy's op path resolves against the list here
+    (``ops._filing_patch``), so a label or a flag put on here meanwhile
+    stays; the push after it sends the union."""
+    if op["op"] != "set" or op["id"] != page_id or not any(tree in (op.get("props") or {}) for tree in TREES):
+        return op
+    props = dict(op["props"])
+    for tree in TREES:
+        if tree in props:
+            was, now = filing(base[page_id]["props"], tree), filing(remote[page_id]["props"], tree)
+            props[tree] = {"add": [i for i in now if i not in was], "remove": [i for i in was if i not in now]}
+    return {**op, "props": props}
+
+
 def _reconcile_remote_ops(conn, page_id: str, base: dict, local: dict, remote: dict) -> list[dict]:
     """The remote's diff from base, adjusted so an edit beats a delete:
     remote deletes of subtrees edited here are dropped, and subtrees
@@ -1660,7 +1676,7 @@ def _reconcile_remote_ops(conn, page_id: str, base: dict, local: dict, remote: d
     touched there). A remote text change this copy's text already holds (it
     was pushed from here, or applied by a round cut short before its
     bookkeeping) is not applied again."""
-    remote_ops = diff(base, remote, page_id)
+    remote_ops = [_refiled_as_delta(op, base, remote, page_id) for op in diff(base, remote, page_id)]
     local_ops = diff(base, local, page_id)
     # (a key the server re-keyed here is no move: ``moved``)
     local_edited = {op["id"] for op in local_ops if op["op"] in ("set", "insert")} | moved(base, local)

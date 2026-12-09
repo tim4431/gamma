@@ -31,6 +31,7 @@
 import { t } from "../shared/i18n/i18n.js";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { filedIn, folderEntries, folderSubtree, parseStamp, topPageOf } from "../library/libraryUtils.js";
+import { treeFlags } from "../library/flags.js";
 import { cutSpans, lastAlternative, parseQuery, quoteValue, tokenAt, valueHead, valueTail } from "./queryParse.js";
 
 // What `in:` names, and the block kinds each part asks the server for
@@ -59,10 +60,12 @@ const DATE_FORMS = "2025, 2025-03, 2025-03-14, @today, @today-7d";
 // an argument, so no keyword is ever translated.
 export const QUALIFIERS = {
   label: { type: "label", icon: "label", desc: () => t("pages that carry a label") },
+  // a flag by name: label: kept to the flags (a flag is a label, library/flags.js)
+  flag: { type: "flag", icon: "flag", desc: () => t("pages that carry a flag") },
   folder: { type: "folder", icon: "folder", desc: () => t("pages filed in a folder or below it") },
   is: {
-    type: "enum", icon: "file", desc: () => t("a kind of page: {values}", { values: "pdf, pinned" }), // i18n-ignore: syntax
-    values: { pdf: () => t("pages with a PDF"), pinned: () => t("pinned pages") },
+    type: "enum", icon: "file", desc: () => t("a kind of page: {values}", { values: "pdf, pinned, flagged" }), // i18n-ignore: syntax
+    values: { pdf: () => t("pages with a PDF"), pinned: () => t("pinned pages"), flagged: () => t("flagged pages") },
   },
   no: {
     type: "enum", icon: "ban", desc: () => t("unlabelled or unfiled pages: {values}", { values: "label, folder" }), // i18n-ignore: syntax
@@ -165,13 +168,36 @@ function compile(clause, { tree, pagesById, now }) {
       return { problem: t("{key} takes {values}", { key: `${key}:`, values: Object.keys(spec.values).join(", ") }) };
     }
     if (key === "in") return { sources: new Set(names) };
+    // is:flagged, a page carrying any flag (library/flags.js): alone, it is
+    // the label group of the workspace's flags, which the server resolves
+    const flags = treeFlags(tree).map((flag) => flag.id);
     const tests = names.map((n) => ({
       pdf: (b) => isPdf(pageDocument(b)),
       pinned: (b) => !!b.properties?.pinned,
+      flagged: labelTest(tree, flags),
       label: (b) => !filedIn(tree.labels, b.properties?.labels).length,
       folder: (b) => !filedIn(tree.folders, topOf(pagesById, b).properties?.folders).length,
     })[n]);
-    return { test: (b) => tests.some((f) => f(b)), canon: `${sign}${key}=${[...new Set(names)].sort()}` };
+    const canonical = `${sign}${key}=${[...new Set(names)].sort()}`;
+    if (key === "is" && new Set(names).size === 1 && names[0] === "flagged") {
+      return { test: tests[0], ids: flags, scope: "label", canon: canonical };
+    }
+    return { test: (b) => tests.some((f) => f(b)), canon: canonical };
+  }
+  if (spec.type === "flag") {
+    // read as label: reads it, over the flags alone: the same filter as
+    // label: of that name; a plain label's name says so
+    const flags = treeFlags(tree), ids = [];
+    for (const v of values) {
+      const found = flags.filter((l) => fold(l.name) === fold(v.text)).map((l) => l.id);
+      if (!found.length) {
+        const plain = [...tree.labels.values()].some((l) => fold(l.name) === fold(v.text));
+        return { problem: plain ? t("{name} is a label, not a flag", { name: v.text }) : t("no flag is named {name}", { name: v.text }) };
+      }
+      ids.push(...found);
+    }
+    const unique = [...new Set(ids)].sort();
+    return { test: labelTest(tree, ids), ids: unique, scope: "label", canon: `${sign}label=${unique}` };
   }
   if (spec.type === "label") {
     const ids = [];
@@ -240,7 +266,9 @@ function folderTest(tree, pagesById, ids) {
 // - `text`: the free text, the applied clauses cut out (queryParse.cutSpans);
 //   with none, query.trim();
 // - `scope`: {folders, labels}, the ids of the scope clauses and chips,
-//   which the server resolves; null when there is none;
+//   which the server resolves, each an id or a clause's alternatives as a
+//   list of ids, any of which keeps a page (blocks_store.pages_in_scope);
+//   null when there is none;
 // - `pageTest`: a listing page → whether every page predicate holds, null
 //   when there is none: the pages it keeps go to the server by id;
 // - `listTest`: a listing page → whether the whole filter holds, scope and
@@ -256,7 +284,12 @@ function folderTest(tree, pagesById, ids) {
 // `chips` are the panel's {kind, id, name}; `ctx` {tree, pagesById, now}.
 export function resolveFilters(query, chips = [], { tree, pagesById, now = new Date() }) {
   const applied = [], problems = [], predicates = [], tests = [], canon = [];
-  const folders = new Set(), labels = new Set();
+  // the scope's ids and groups, each once
+  const folders = new Map(), labels = new Map();
+  const scoped = (into, ids) => {
+    const one = ids.length === 1 ? ids[0] : [...new Set(ids)].sort();
+    into.set(JSON.stringify(one), one);
+  };
   let sources = new Set(SOURCES);
   for (const clause of parseQuery(query, KEYS)) {
     if (clause.type !== "clause") continue;
@@ -273,12 +306,15 @@ export function resolveFilters(query, chips = [], { tree, pagesById, now = new D
     const test = clause.neg ? (b) => !out.test(b) : out.test;
     tests.push(test);
     canon.push(out.canon);
-    if (out.ids?.length === 1 && !clause.neg) (clause.key === "folder" ? folders : labels).add(out.ids[0]);
+    // a clause naming one folder or label, or several (its alternatives,
+    // a name two folders share), goes to the server; one negated, which
+    // the server has no "not" for, stays a predicate over the listing
+    if (out.ids?.length && !clause.neg) scoped((out.scope || clause.key) === "folder" ? folders : labels, out.ids);
     else predicates.push(test);
   }
   for (const chip of chips) {
     tests.push(chip.kind === "folder" ? folderTest(tree, pagesById, [chip.id]) : labelTest(tree, [chip.id]));
-    (chip.kind === "folder" ? folders : labels).add(chip.id);
+    scoped(chip.kind === "folder" ? folders : labels, [chip.id]);
     canon.push(`chip:${chip.kind}=${chip.id}`);
   }
   if (sources.size < SOURCES.length) canon.push(`in=${[...sources].sort()}`);
@@ -290,7 +326,7 @@ export function resolveFilters(query, chips = [], { tree, pagesById, now = new D
   const every = (list) => (list.length ? (b) => list.every((test) => test(b)) : null);
   return {
     text: cutSpans(query, applied),
-    scope: folders.size || labels.size ? { folders: [...folders], labels: [...labels] } : null,
+    scope: folders.size || labels.size ? { folders: [...folders.values()], labels: [...labels.values()] } : null,
     pageTest: every(predicates),
     listTest: every(tests),
     sources, kinds: kept(IN_KINDS), formats: kept(IN_FORMATS), problems, clauses: applied,
@@ -317,12 +353,13 @@ export function pageSet(pages, pageTest) {
 //   the whole query (a row Tab makes a chip of, as before qualifiers);
 // - the keys the word at the caret begins, once it has 3 letters (is:,
 //   in: and no: are in the empty box's hint);
-// - after a key's colon, its values: label names, folder paths, the
-//   enum's values, date presets; an empty year: shows its forms (an
-//   `inert` row, nothing to apply).
+// - after a key's colon, its values: label names, flag names in the
+//   flags' order, folder paths, the enum's values, date presets; an empty
+//   year: shows its forms (an `inert` row, nothing to apply).
 // Rows: {kind: "label" | "folder", id, name, chip: true} | {kind: "key",
 // key, desc} | {kind: "value", key, value, icon, desc?} | {kind: "forms",
-// key, desc, inert: true}. `ctx`: {tree, chips}.
+// key, desc, inert: true}; a flag's row (a name or a value) carries its
+// look, `flag`, which the panel draws as its mark. `ctx`: {tree, chips}.
 export function suggest(query, caret, { tree, chips = [] }) {
   const rows = [];
   const tokens = parseQuery(query, KEYS);
@@ -330,7 +367,7 @@ export function suggest(query, caret, { tree, chips = [] }) {
   if (q && !tokens.some((tok) => tok.type === "clause")) {
     const picked = new Set(chips.map((c) => `${c.kind}:${c.id}`));
     const options = [
-      ...[...tree.labels.values()].map((l) => ({ kind: "label", id: l.id, name: l.name })),
+      ...[...tree.labels.values()].map((l) => ({ kind: "label", id: l.id, name: l.name, ...(l.flag && { flag: l.flag }) })),
       ...folderEntries(tree).map((f) => ({ kind: "folder", ...f })),
     ].sort((a, b) => a.name.localeCompare(b.name));
     rows.push(...options.filter((o) => !picked.has(`${o.kind}:${o.id}`) && fold(o.name).includes(q))
@@ -354,10 +391,10 @@ export function suggest(query, caret, { tree, chips = [] }) {
 function valueRows(key, typed, tree) {
   const spec = QUALIFIERS[key];
   const want = fold(typed);
-  if (spec.type === "label") {
-    return [...tree.labels.values()].filter((l) => fold(l.name).includes(want))
-      .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 6)
-      .map((l) => ({ kind: "value", key, value: l.name, icon: "label" }));
+  if (spec.type === "label" || spec.type === "flag") {
+    const named = (spec.type === "flag" ? treeFlags(tree) : [...tree.labels.values()]).filter((l) => fold(l.name).includes(want));
+    if (spec.type === "label") named.sort((a, b) => a.name.localeCompare(b.name));
+    return named.slice(0, 6).map((l) => ({ kind: "value", key, value: l.name, icon: spec.icon, ...(l.flag && { flag: l.flag }) }));
   }
   if (spec.type === "folder") {
     return [...tree.folders.values()].filter((f) => pathKey(f.path.join("/")).includes(pathKey(typed)))

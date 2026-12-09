@@ -14,7 +14,8 @@
 // library may be changed: library/libraryAccess.js), citePicks (the pages a
 // citation copy takes: the home library's selection, else the open page)
 // and copyCitations(bibliography) (citations/useCitations.js), search(all),
-// palette(prefix), back(), closeTab() (the active tab), undo(redo), renameTitle(), deletePages(), recentlyDeleted(), toggleChat(),
+// palette(prefix), back(), closeTab() (the active tab), undo(redo), renameTitle(), deletePages(), toggleFlag() (the
+// default flag, library/useFlags.jsx), recentlyDeleted(), toggleChat(),
 // toggleComments(), togglePdf(), toggleNotes(), toggleFiles() (the Files
 // window; on a phone its overlay), splitTab(side) and joinGroups()
 // with phone (one view at a time: no groups) and groups (how many tab groups),
@@ -153,6 +154,10 @@ export const APP_COMMANDS = [
     if (isTextField(document.activeElement)) return false;
     c.deletePages();
   }, { when: (c) => c.homePicks > 0 }),
+  // The default flag (library/useFlags.jsx) on the pages selected on the
+  // home library, else on the open page; off when every one carries it.
+  cmd("app.toggleFlag", t("Flag or unflag"), GROUP_LIBRARY, null, (c) => { c.toggleFlag(); },
+    { when: (c) => !c.shareMode && c.organize && (c.homeMode ? c.homePicks > 0 : c.hasPage) }),
   // The deleted pages of the last 30 days, to restore or delete for good.
   cmd("app.recentlyDeleted", t("Recently deleted"), GROUP_LIBRARY, null, (c) => { c.recentlyDeleted(); },
     { when: (c) => c.organize }),

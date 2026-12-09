@@ -1475,11 +1475,13 @@ into a work folder or one of its directories (`import_review.destination`).
   alone, `figures/`): about 50 ms at 20,000 files, inside its budget, with
   no prefilter by the directories a path's segments name.
 - The search panel's qualifiers the listing answers (`year:`, `author:`,
-  `is:pinned`, a negated or several-folder `folder:` …) travel as the
-  listing's page ids, so one of them beside a work folder's chip leaves
-  out the files the library does not list. The chip alone, or beside
-  other chips and `folder:` / `label:` clauses naming one folder or label,
-  is resolved on the server and reaches them.
+  `is:pinned`, a negated `folder:` or `label:` …) travel as the listing's
+  page ids, so one of them beside a work folder's chip leaves out the
+  files the library does not list. The chip alone, or beside other chips,
+  `folder:` / `label:` / `flag:` clauses (one id or several) and `is:flagged`, is
+  resolved on the server and reaches them. A search of filters alone, with
+  no text, lists the listing's pages only, as a label view does; the open
+  file is kept to the filters by its own page.
 - Label views list library pages only.
 - A work folder of another server is made of an empty folder of it only
   (no takeover over HTTP).

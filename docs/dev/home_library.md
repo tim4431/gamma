@@ -1,7 +1,7 @@
 # Home library
 
-Folders, labels, sub-pages, the card surfaces, the recents strip, and
-cover snapshots.
+Folders, labels, flags, sub-pages, the card surfaces, the recents strip,
+and cover snapshots.
 The **Organize your library** tour teaches this model once the library
 passes 20 pages: a label is a word you would search for, like a method or
 an author; a folder groups papers by topic or project and can hold other
@@ -241,6 +241,141 @@ folder's path. Over the library it goes to the root. The folder is the one
 the library showed last, not the page's: a page opened from search or Quick
 open goes back to whatever folder was browsed before. It is not in a
 page's address, so after a reload Home goes to the root.
+
+## Flags
+
+A **flag** is a label with an icon, as Zotero's coloured tags are a tag
+with a colour ([research/flags.md](../research/flags.md)): a label block
+whose `properties.flag` is `{icon, color}`, written by the label tree's
+own ops (`insert` and `set` with `props`). One normaliser reads it
+(`library/flags.js` `readFlag`): anything but an object is a plain label,
+an icon this release lacks is drawn as the plain flag and a colour outside
+the nine as the icon's own; `libraryTree` keeps it on each label as `flag`,
+with the value as stored (`storedFlag`). Pages carry a flag in `labels` as
+any label, so a flag has with no code of its own what a label has: its
+view and count in the Labels listing, the filter box, Ctrl+P and search by
+its name (`label:Starred`, or `flag:Starred`, below), a folder share's label tree, the mirrors, a
+Gamma export or backup (a copy into a workspace that has a label of that
+name joins that label as it is there), the Zotero link (a tag, by name),
+the agent's label tools and their revert, and "No label" (a page carrying
+only a flag carries a label). The search box's `is:flagged` keeps the
+pages carrying any flag, a label group the server resolves, so it reaches
+a work folder's files the listing leaves out ([api.md](api.md) "The scope
+rule"); `flag:<name>` is `label:` kept to the flags, the same filter as
+`label:` of that name, whose dropdown lists the flags alone in their
+order and which refuses a plain label's name (`search/searchFilters.js`).
+The search dropdown's rows and a picked chip draw a flag as its mark. A Zotero link maps the flags to the library's coloured tags, which,
+in what order and their colours, a flag's glyph staying Gamma's
+([zotero_sync.md](zotero_sync.md#coloured-tags-and-flags)). Like a label and a pin it is the
+workspace's: an editor sets it and every member sees it. A Markdown or
+Obsidian export and a synced vault carry a flag as its name, a tag. No
+migration and no endpoint of its own: an older client draws a flag as a
+plain label chip.
+
+**The marks.** A flag is drawn as its mark (`library/Flags.jsx`
+`FlagMark`), one of ten glyphs (`FLAG_ICONS`: a star, a flag, a ring for
+to do, a check, "!", "?", a heart, a bookmark, a bulb, a clock) filled in
+one of the strip groups' nine colours (`--strip-group-<name>`, and
+`--on-strip-group-<name>` for what is drawn on it), never as a chip:
+`CardLabels`, the page header's label field and a pane's label line leave
+flags out, and the field's Backspace takes off the last chip it shows. A
+page's flags are those of its labels that are flags, in the label tree's
+order (`pageFlags`; App's page rows carry them as `_flags`), and the
+tree's first flag is the **default**, the one a single click sets.
+
+- A list row (the library's list, a label view, a work folder's file
+  tree) has a flag slot in its trailing columns, before the kind
+  (`rowColumns`, `explorer/FolderTree.jsx` `Columns`), as wide as its
+  marks, so the kind, date, pin and ⋯ columns keep their places: at most
+  three marks, past that two and "+n".
+- A card (the grid, Recently viewed, Pinned) has it first in its cover's
+  corner, before the pin or the ×.
+- A tab and the all-tabs list draw a page's marks after its title
+  (`workspace/OpenTabs.jsx` `flagsOf`), and so do quick open and the
+  chat's @ picker (`PageOption.jsx`).
+- The open page has its slot first among the page header's buttons,
+  always shown: it is no item of the header's bar (Settings → Toolbars),
+  which could hide it. A pane's stand-in draws the marks there.
+- The Labels listing draws a flag's tile and row, and its label view's
+  crumb, with its mark; its kind reads "Flag".
+
+**Setting one.** `library/useFlags.jsx` is the owner App calls; it holds
+where a slot's Flag menu and the editor are open, and writes through App's
+label paths. The slot is the pin's twin: where a pointer hovers, a row or
+a card without a flag shows the default flag's outline with its hover,
+which sets it; where none hovers it is not drawn (Flag is in the menu),
+and the open page's is always there. A mark pressed takes its flag off. A
+right-click or a held finger on the slot opens the **Flag menu** there,
+as does **Flag ▸** in the library's page menu (acting on the selection)
+and in a tab's menu: each flag, checked when every page acted on carries
+it, a press putting it on them or taking it off, then New flag and Edit
+flags…. The command `app.toggleFlag` (Flag or unflag, unbound) sets or
+takes off the default flag on the home library's selection, else the open
+page: off when every page carries it, else on. With pages selected in the
+library, keys **1–9** do the same with the flag at that place of the
+order, as Zotero's coloured tags' keys do: a widget key read off the
+window while there is a selection (`flagKey`, [hotkeys.md](hotkeys.md)
+"Widget keys"), not a command, since on a page the digits are the
+highlighters' and the markup strip's. The library's Flag menus (a page's
+and a slot's there) name each flag's key on its row. Each write is a `set` of a
+page's `labels` as a delta, `{add}` or `{remove}`, which the server
+resolves against the page as it stands ([api.md](api.md) "Filing a
+page"), so a label someone else put on meanwhile stays; it goes to every
+page acted on, one the listing showed as carrying it too. For the library
+`refilePages` with the selection kept, for the open page `fileOpenPage`,
+which shows it at once while that page is still the one open, and on a
+failure undoes only its own change (`libraryUtils.undoFiling`), another
+writer's label shown meanwhile kept. One page's change says nothing (its mark is
+the answer), several are counted in the status. Labelling (the label
+field, Add to label, Remove from label) sends deltas the same way; moving
+pages between folders still writes the whole list.
+
+The first click in a workspace without a flag makes the default flag,
+**Starred** (the star, yellow), under a name no label has ("Starred 2": a
+plain label is never made a flag behind the user's back), after reading
+the listing again, so a flag another tab made first is the one used. New
+flag makes a flag of the first glyph no flag has, named after it, puts it
+on the pages acted on and opens its editor. Both run in App's queue of
+the labels made by name (`afterNameWrites`), so a double click makes one.
+A change of the open page's labels from its socket that names a label the
+trees lack (a flag someone else made and put on it) reads the listing
+again, so its mark shows.
+
+**The flag editor** (`FlagEditor`, a small dialog in a menu's surface as
+the strip group editor is, [strip_groups.md](strip_groups.md)): the
+workspace's flags across its top in their order, their keys', the one
+edited pressed, and + for a new one; a flag follows a drag along the row
+(a mouse past 6 px, a finger or pen held and then moved) and the arrow
+keys, Home and End move the focused one (`shared/ui/useDragOrder.js`),
+each one `move` of its label to `flagPosition`, a key between the flags
+it lands between, after any plain label before the next (plain labels
+keep their places). Then the flag's name, which Enter, Esc or leaving the field commits as
+`renameLabel` does (a name another label has is refused), its icon (the
+ten glyphs, in its colour) and its colour (the nine swatches), each one
+`set` of `flag` on the label tree, the field picked written over the value
+as stored, so a glyph or a colour a later release added survives a change
+of the other; then **Make it the default flag** (the move to the first
+place), **Keep as a label only**
+(`flag: null`) and **Delete flag…** (`deleteLabel`, worded for a flag).
+It opens from Edit flags… (on the default flag), New flag (on the new
+one), and a label's menu: **Edit flag…** on a flag, **Use as a flag…** on
+a plain label, which then takes the first glyph no flag has.
+
+Tests: `frontend/tests/flags.test.mjs` (how a stored flag reads, a page's
+flags and their order, a toggle over a selection, a new flag's glyph and
+name, a flag's new place among plain labels, the keys) and the browser
+suite's `folders` group (a flag set in one click from a row, checked in
+its menu, on its tab and the page header; New flag from a tab's menu, its
+icon and name changed in the editor; the flag among the labels with its
+mark, its view, a mark pressed taking it off, 1 putting the first back on
+the selected row, the menu naming the key, the arrow keys moving a flag
+in the editor) and `text-search` group (`is:flagged` going as one group
+and `flag:` as one flag's id, its dropdown the flags alone by their
+marks, each finding a work folder's file the listing never carries). The
+server's side: `backend/tests/test_bulk_pages.py` (the deltas),
+`test_mirror_edges.py` (a mirror's), `test_search.py` (a scope group),
+`test_vault_sync.py` (a flag put on while a note's tags go) and
+`test_zotero_sync_flags.py`.
 
 ## Sub-pages
 
@@ -651,8 +786,9 @@ the filters' folders and labels as ids and the pages its other qualifiers
 keep ([api.md](api.md) "Search matching and display").
 
 The list view is a table. Every row ends in the same trailing columns
-(`rowColumns` in App.jsx): the kind ("PDF", "Page", or a folder's or label's
-page count), the date the active sort uses, the pin slot, kept empty on
+(`rowColumns` in App.jsx): a page's flags ("Flags" above), the kind ("PDF",
+"Page", or a folder's or label's page count), the date the active sort
+uses, the pin slot, kept empty on
 rows without a pin, and the row's "⋯" (`MenuButton`), its slot kept on a
 row without a menu ("No label"). The date is `formatShortDate` from libraryUtils.js
 ("Today, 9:41", "Yesterday", "Sep 12", else the year), with the full date in
@@ -890,11 +1026,12 @@ line is full) in place of folder chips, since it is filed with its top
 
 A card takes its menu as `onMenu`: a right-click or a held finger
 (`menuPress`), or the "⋯" in the cover's top-left corner
-(`.pageCardMenu`; the pin and the recents × keep the top-right,
-`.pageCardCorner`). Where a pointer
-hovers, the "⋯", the × and an unpinned pin show with the card; where none
-does the "⋯" and the × are always there and an unpinned pin is not (Pin
-is in the menu). A list row's pin follows the same rule.
+(`.pageCardMenu`; a page's flags, then the pin and the recents × keep the
+top-right, `.pageCardCorner`). Where a pointer
+hovers, the "⋯", the ×, an unpinned pin and an empty flag slot's outline
+show with the card; where none does the "⋯" and the × are always there
+and an unpinned pin and an empty slot are not (Pin and Flag are in the
+menu). A list row's pin and flag slot follow the same rule.
 
 ## Pinned
 
@@ -952,7 +1089,7 @@ listing's; there its Open, Share…, Export… and Ask AI keep Back to the
 page the panel is on:
 
 - A page: Open (Enter) · Rename (F2) | New page inside (one page) | Pin ·
-  Add label ▸ · Move to folder ▸ (a library page among them) · Move into
+  Flag ▸ ("Flags" above) · Add label ▸ · Move to folder ▸ (a library page among them) · Move into
   page… · Move to library (a sub-page among the topmost) · Add to library…
   (opened PDFs, in place of the two moves) · Duplicate (not an opened PDF) ·
   Copy to workspace ▸ (the workspaces the account edits but this one, none
@@ -983,7 +1120,8 @@ page the panel is on:
   (desktop app only, one folder, an editor: the app asks for a directory
   and makes it a synced vault of the folder) · Properties (one folder) |
   Delete.
-- A label: Open · Rename · Properties | Delete.
+- A label: Open · Rename · Edit flag… (a flag) or Use as a flag… (a plain
+  label) · Properties | Delete.
 - A work folder's file and folders ("Work folders" above) take what
   `explorer/workFolders.js` `fileRules` and `folderRules` allow: a file
   has Rename only in the library or as a note that follows, Move to

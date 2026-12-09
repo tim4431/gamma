@@ -25,11 +25,13 @@ import { HelpButton } from "../help/HelpButton.jsx";
 // how it is filed: `pages`, how many pages are right inside it, and
 // `inside`, a sub-page's path, the pages it is in ("Top › Mid"), in place
 // of folder chips — a page inside another is filed with its top, and the
-// path is where it is.
+// path is where it is. A flag (a label with an icon, flags.js) is no chip:
+// its mark is drawn in its own place (Flags.jsx).
 function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", onLabelMenu, className = "cardLabels" }) {
   if (mode === "off" && !inside && !pages) return null;
+  const plain = labels?.filter((l) => !l.flag) || [];
   const showFolders = (mode === "both" || mode === "folders") && folders?.length > 0 && !inside;
-  const showLabels = (mode === "both" || mode === "labels") && labels?.length > 0;
+  const showLabels = (mode === "both" || mode === "labels") && plain.length > 0;
   const holds = pages ? tn("{n} page inside", "{n} pages inside", pages) : "";
   return (
     <span className={className} data-guide={showFolders || showLabels ? "home.cardLabels" : undefined}>
@@ -51,7 +53,7 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
           {f.name}
         </span>
       )) : null}
-      {showLabels ? labels.map((l) => (
+      {showLabels ? plain.map((l) => (
         <span
           key={`l:${l.id}`}
           className="labelTagBadge"
@@ -76,10 +78,11 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
 // remove ×) and rename inputs as nodes.
 // `onMenu` opens the card's menu: a right-click, a held finger, or its "⋯"
 // in the cover's other corner. `checked` marks it picked in Select mode,
-// with a check where the "⋯" was.
+// with a check where the "⋯" was. `flags`: the page's flag slot
+// (Flags.jsx FlagSlot), first in the corner, before its buttons.
 function PageCard({
   glyph, snap, preview, title, tip, renameNode, kind, count, time,
-  folders, labels, inside, pages, labelMode, onLabelMenu, onMenu, checked = false,
+  folders, labels, inside, pages, labelMode, onLabelMenu, onMenu, checked = false, flags = null,
   className = "", children, ...rootProps
 }) {
   return (
@@ -101,7 +104,7 @@ function PageCard({
         ) : null}
       </div>
       {checked ? <SelectCheck /> : onMenu ? <MenuButton className="pageCardMenu" open={onMenu} /> : null}
-      {children ? <div className="pageCardCorner">{children}</div> : null}
+      {children || flags ? <div className="pageCardCorner">{flags}{children}</div> : null}
     </div>
   );
 }
