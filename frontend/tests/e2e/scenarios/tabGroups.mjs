@@ -536,7 +536,10 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       assertEq(await drawn(strip), "[Reading] Lecture notes* Split paper* Reading list", "nothing moved");
       await page.reload();
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
-      // collapsing the group the page on screen is in opens the tab outside it
+      // collapsing the group the page on screen is in opens the tab outside it,
+      // once the strip knows that page (its tab selected): the URL names it
+      // from the reload on, and a press before collapses the group alone
+      await until(async () => (await tabIn(topbar, "Lecture notes").getAttribute("aria-selected")) === "true", { what: "the notes' tab selected" });
       await chip.click();
       await until(() => blockOf(page) === reading.id, { what: "the tab outside the group opens" });
       await shows(strip, "[Reading] Reading list");
