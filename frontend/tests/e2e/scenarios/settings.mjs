@@ -4422,12 +4422,18 @@ export async function settingsScenarios(env) {
         "the public URL is in its box at once");
       await until(() => count("/api/admin/settings") === 2, { what: "the settings read again in place" });
       // The pane before stays while the next one's reads come in, its button marked at once.
-      await page.route("**/api/auth/cloud/status", async (route) => { await sleep(200); await route.continue(); });
+      // Its cloud status is held until that is seen, then let through: the pane
+      // waits 250 ms for its reads (SettingsDialog HOLD_MS), and a fixed 200 ms
+      // hold left a runner some 50 ms for the rest of them.
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await page.route("**/api/auth/cloud/status", async (route) => { await held; await route.continue(); });
       const account = nextPane("Account & sync", "Gamma Cloud");
       await page.getByRole("button", { name: "Account & sync", exact: true }).click();
       assertEq(await title(), "Server", "Server stays while the account pane reads");
       assertEq(await page.getByRole("button", { name: "Account & sync", exact: true }).getAttribute("aria-current"), "page",
         "the account card is marked at once");
+      release();
       assert(await account, "the account pane comes with its Gamma Cloud row");
       // But not for long: a slow read lets the pane show without it after a moment.
       await page.route("**/api/backup-tasks", async (route) => { await sleep(2000); await route.continue(); });
