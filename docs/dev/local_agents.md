@@ -1000,8 +1000,12 @@ turn's card ("The client").
   starts a command, `item/started`, before it prints), any other dropped;
   the step's end takes its own output (the completed item's) and drops
   what came. A command still running when
-  its turn ends (a Stop, a crash) keeps what came, its last line too, as
-  its step's `output` with the turn's last write (`_keep_outputs`).
+  its turn ends (a Stop, a crash) keeps its lines that ended, as its open
+  detail read them (the line still coming never ended), as its step's
+  `output` with the turn's last write (`_keep_outputs`). Whether a step runs
+  (`RUNNING`: `started`, or `allowed` until the agent says it ended) is the
+  client's rule too (`computerChat.stepRuns`), `tests/shared/stepstatus.json`
+  holding the two to it.
 - **The agent's plan** (`_ChatTurn._planned`; [ai.md](ai.md#the-plan)):
   the newest list a `plan` event gave with a step in it, as the message's
   `plan`, `[{text, status}]`. Each step's first line is cut to `MARGIN`
@@ -2843,8 +2847,8 @@ are drawn in the bar over the whole window and answered with `POST
   (text, steps, changes), its plan (the newest list, an empty one keeping
   it, masked as the steps are, exported), what a running command printed read from its route
   (its ended lines as a terminal leaves them, masked and cut, the line still coming left out;
-  another account 404, a token 403; never written into the message) and kept when a Stop ends
-  its turn first, how `LiveOutput` keeps it (a CRLF split between pieces, a progress bar),
+  another account reading that nothing runs, a token 403; never written into the message) and its
+  lines that ended kept when a Stop ends its turn first, how `LiveOutput` keeps it (a CRLF split between pieces, a progress bar),
   a follow-up resuming the session, Codex not
   resuming and saying so, Claude Code started afresh, a reply that loads
   nothing by itself, Stop of a running, a queued and a slot-waiting turn
@@ -2932,8 +2936,8 @@ are drawn in the bar over the whole window and answered with `POST
   Copy, its exit code and output, its time beside it; the edit's to its
   lines, *+1 −1* beside it; Codex's plan folded under them, opened to
   each step ticked off), a running build's
-  step opened to what it printed so far, growing as it prints, then its
-  exit code, Stop,
+  step opened to what it printed so far, growing as it prints and still
+  while read up in, then its exit code, Stop,
   New chat and History; asking turned on for the folder, a command Codex
   asks to run waiting on a card (the strip, the command whole, its reason)
   until allowed once, declined with a note (Codex's steer), allowed in this

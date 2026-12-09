@@ -480,7 +480,7 @@ def chat_output(ws: str, user_id: str, turn_id: str, step_id: str) -> dict | Non
         chat = _chats.get(turn_id)
         run = _active.get((ws, turn_id))
         turning = run.get("chat") if run is not None else None
-    if chat is None or chat["ws"] != ws or not chats.readable(chat, user_id) or turning is None:
+    if chat is None or not chats.readable(chat, user_id) or turning is None:
         return None
     return turning.output_of(step_id)
 
@@ -1816,15 +1816,16 @@ class _ChatTurn:
 
     def _keep_outputs(self) -> None:
         """At the turn's end, a command still running (a stop, a crash: no
-        end of its own came) keeps what it printed, its last line too, as its
-        step's output (``_shown_output``), so the detail its reader opened
-        still shows it."""
+        end of its own came) keeps what it printed as its step's output, the
+        lines that ended as its open detail read them (``_shown_output``): the
+        line still coming never ended, and a secret half arrived in it is
+        still none ``_shown`` knows."""
         with self._asking:
             held = [(at, out) for step_id, out in self.outputs.items()
                     if (at := self._step_at.get(step_id)) is not None and "output" not in self.steps[at]]
             self.outputs = {}
         for at, out in held:
-            shown = self._shown_output(out.whole(), out.cut)
+            shown = self._shown_output(out.lines, out.cut)
             with self._asking:
                 self.steps[at]["output"] = shown["output"]
                 if shown["cut"]:
@@ -2287,10 +2288,6 @@ class LiveOutput:
             self.line = self.line[over + 1:]
         if len(self.line) > LIVE_KEPT:
             self.line, self.cut = self.line[-LIVE_KEPT:], True
-
-    def whole(self) -> str:
-        """All of it as a terminal leaves it, the line still coming too."""
-        return self.lines + events.plain(self.line)
 
 
 def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details: bool = True) -> dict:

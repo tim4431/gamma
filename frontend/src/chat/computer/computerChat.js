@@ -285,10 +285,16 @@ export function stepNow(step) {
   }
 }
 
-// The step a running turn is at: its newest still started, else its newest.
+// Whether a step is under way: started, or allowed by the person until the
+// agent says it ended (gamma/local_agents/runner.py RUNNING, which
+// tests/shared/stepstatus.json holds the two to).
+const RUNNING = new Set(["started", "allowed"]);
+export const stepRuns = (step) => RUNNING.has(step?.status);
+
+// The step a running turn is at: its newest still under way, else its newest.
 export function currentStep(message) {
   const steps = message?.steps || [];
-  return steps.findLast((s) => s.status === "started") || steps.at(-1) || null;
+  return steps.findLast(stepRuns) || steps.at(-1) || null;
 }
 
 // What a turn's pill says: while it runs the agent at work ("Codex is
@@ -675,10 +681,6 @@ export function stepChip(step, { live = false, turn = "" } = {}) {
   };
 }
 
-// A command's step while it runs: started, or allowed by the person until
-// the agent says it ended (gamma/local_agents/runner.py RUNNING).
-const RUNNING = new Set(["started", "allowed"]);
-
 // What a step's chip unfolds to (chat/computer/StepDetail.jsx): a command's
 // {run: {command, shell, cwd, exit, output, cut, running, follow}} (`cwd` the
 // folder it ran in, "" for the directory the agent works in; `exit` null
@@ -692,7 +694,7 @@ const RUNNING = new Set(["started", "allowed"]);
 // tools, a session from a terminal, the oldest steps of a long turn) and
 // is not a command running here.
 export function stepDetail(step, live = false, turn = "") {
-  const running = !!live && step?.kind === "run" && RUNNING.has(step.status);
+  const running = !!live && step?.kind === "run" && stepRuns(step);
   const follow = running && turn && step.id ? outputPath(turn, step.id) : "";
   if (step?.kind === "run" && (step.command || typeof step.output === "string" || follow)) {
     return {

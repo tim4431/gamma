@@ -1,13 +1,14 @@
 // The chat's computer side, its words and requests, and its conversation in
 // the transcript's shape (src/chat/computer/computerChat.js).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   CHANGES_SHOWN, NOTE_MAX, SOURCES_MAX, agentHint, answerBody, askCommand, askPath, askPlace, askRisk, askTitle, awayFrom, canContinue, canSend, chatPath,
   currentStep, diffRows, emptyLine, endText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
   offersMenu, retryOf, revealsFile, scrolledToEnd, sourceNote, sourcesBody, stepNow, stepText, stripLine, turnBody, turnChanges, workPlace,
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
-  stepDetail, steerTaken, steeringTurn,
+  stepDetail, stepRuns, steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
 import { isChange } from "../src/chat/agentActions.js";
 import { chipNote, splitActions } from "../src/chat/agentSteps.js";
@@ -540,6 +541,11 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
   assert.deepEqual(writes.map((c) => c.kind), ["write", "write", "write"]);
   assert.equal(writes.filter(isChange).length, 0);
 });
+
+// A step under way by the rule the server reads (gamma/local_agents/runner.py RUNNING).
+for (const { why, status, runs } of JSON.parse(readFileSync(new URL("../../tests/shared/stepstatus.json", import.meta.url), "utf8"))) {
+  test(`a step under way: ${why}`, () => assert.equal(stepRuns({ status }), runs));
+}
 
 test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {
   const ran = { kind: "run", program: "latexmk", status: "failed", command: "latexmk -pdf main.tex", shell: "PowerShell",

@@ -344,8 +344,8 @@ def test_a_running_commands_output_is_read_as_it_comes_and_kept_when_its_turn_st
     that ended as a terminal leaves them, masked as its output is and cut to
     its end, the line still coming left for its end. The conversation's
     account reads it, nobody else (another reads that nothing runs, as
-    once it ended); stopped before the command's end, its step keeps what
-    came."""
+    once it ended); stopped before the command's end, its step keeps the
+    lines that ended."""
     f = _folder(lab, disk)
     monkeypatch.setenv("FAKE_SERVICE_TOKEN", "tok-1234567")
     script_agent(monkeypatch, disk.log, commands=[{"command": "latexmk -pdf main.tex", "hold": 30, "live": [
@@ -374,7 +374,7 @@ def test_a_running_commands_output_is_read_as_it_comes_and_kept_when_its_turn_st
     assert runner.wait_idle(30)
     assert read().json() == {"running": False}
     step = _reply(lab, f.page)["steps"][0]
-    assert step["output"].endswith("token ••••\nhalf a li") and step["cut"] is True
+    assert step["output"].endswith("token ••••\n") and step["cut"] is True   # its lines that ended alone
 
 
 def test_stop_and_what_waits_for_a_running_turn(lab, disk, monkeypatch):
@@ -1022,6 +1022,15 @@ def test_the_prompt_of_a_chat_turn():
     assert "Gamma's tools" not in without and "`read_page`" not in without
 
 
+@pytest.mark.parametrize("case", json.loads((Path(__file__).resolve().parents[2] / "tests/shared/stepstatus.json")
+                                             .read_text(encoding="utf-8")), ids=lambda case: case["why"])
+def test_a_command_runs_by_the_rule_the_chat_reads(case):
+    """runner.RUNNING, the statuses in which a command's step runs (its
+    output read as it comes), which the chat's computerChat.js stepRuns
+    reads alike (tests/shared/stepstatus.json)."""
+    assert (case["status"] in runner.RUNNING) == case["runs"]
+
+
 def test_what_a_running_command_printed_is_kept_as_a_terminal_leaves_it():
     """runner.LiveOutput: each line as it ends through events.plain, however
     the pieces fell (a CRLF split between two, an escape in a line still
@@ -1030,8 +1039,7 @@ def test_what_a_running_command_printed_is_kept_as_a_terminal_leaves_it():
     out = runner.LiveOutput()
     for piece in ("\x1b[32mBuild", "ing\x1b[0m\r", "\nerror: x\n", *(f"{n}%\r" for n in range(100_000)), "done"):
         out.add(piece)
-    assert (out.lines, out.cut) == ("Building\nerror: x\n", False)
-    assert out.whole() == "Building\nerror: x\ndone"
+    assert (out.lines, out.line, out.cut) == ("Building\nerror: x\n", "done", False)
     for _ in range(9000):
         out.add("line\n")
     assert out.cut and out.lines.endswith("line\n") and len(out.lines) <= 2 * runner.LIVE_KEPT

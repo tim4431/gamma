@@ -161,8 +161,9 @@ export async function localAgentScenarios(env) {
           plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
             [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
           chat: STEPS_REPLY },
-        [LIVE_ASK]: { edits: [], commands: [{ command: BUILD, live: LIVE_LINES.map((line) => `${line}\n`), every: 4, hold: 3,
-          output: `${LIVE_LINES.join("\n")}\n`, exit: 0, ms: 7000 }], ask: [], delay: 0, typing: 0, chat: LIVE_REPLY },
+        [LIVE_ASK]: { edits: [], commands: [{ command: BUILD, every: 5, hold: 5,
+          live: [`${LIVE_LINES[0]}\n`, { text: "(./sections/method.tex)\n", times: 60 }, `${LIVE_LINES[1]}\n`],
+          output: `${LIVE_LINES.join("\n")}\n`, exit: 0, ms: 15000 }], ask: [], delay: 0, typing: 0, chat: LIVE_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -896,9 +897,10 @@ export async function localAgentScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    // A command still running (docs/dev/local_agents.md "What a step keeps"): its open step reads what
-    // it printed so far as it comes, then shows what the step keeps once it ended.
-    await step("local-agents: a running command's step opens to what it printed so far, growing as it prints", async () => {
+    // A command still running (docs/dev/local_agents.md "A running command's output"): its open step
+    // reads what it printed so far as it comes, holds still while read up in, then shows what the
+    // step keeps once it ended.
+    await step("local-agents: a running command's step opens to what it printed so far, growing as it prints, still while read up in", async () => {
       const ctx = await desktop();
       const page = await openPage(ctx, at(main.id));
       try {
@@ -911,12 +913,24 @@ export async function localAgentScenarios(env) {
         const ran = row.locator(".chatToolAction", { hasText: "latexmk" });
         await ran.locator(".chatToolActionHead").click();
         const detail = ran.locator(".chatStepDetail");
-        await detail.locator(".chatStepNote", { hasText: "Running…" }).waitFor();
+        const note = detail.locator(".chatStepNote").first();
         const output = detail.locator(".chatStepOutput");
-        await output.filter({ hasText: LIVE_LINES[0] }).waitFor();
-        await output.filter({ hasText: LIVE_LINES[1] }).waitFor({ timeout: 20000 });
+        // its first line while it still runs: the live read alone gives it (its step keeps none before its end)
+        await output.filter({ hasText: LIVE_LINES[0] }).waitFor({ timeout: 20000 });
+        assertEq((await note.innerText()).trim(), "Running…", "read while it runs");
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "its last line not printed yet");
+        // a long log: the box follows its end; read up in, it holds still while the command prints on
+        await until(() => output.evaluate((el) => el.scrollHeight > el.clientHeight + 100 && el.scrollTop > 0),
+          { timeout: 15000, what: "the box following a long log" });
+        await output.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+        const turnId = (await conversation()).messages.at(-1).turn_id;
+        let read = 0;   // twice, so the second answer finds the first one drawn
+        await page.waitForResponse(async (r) => r.url().includes(`/chat/turns/${turnId}/output`)
+          && (await r.text()).includes(LIVE_LINES[1]) && ++read === 2, { timeout: 20000 });
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "it held still while read up in");
+        await output.evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); });
+        await output.filter({ hasText: LIVE_LINES[1] }).waitFor();
         await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
-        assert((await output.innerText()).includes(LIVE_LINES[0]), "what its step keeps once it ended");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
