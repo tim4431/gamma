@@ -845,6 +845,11 @@ export async function helpScenarios(env) {
       await toggle.uncheck({ force: true });
       await until(() => page.evaluate(() => localStorage.getItem("gamma-suggest-tours") === "0"), { what: "the preference off again" });
       await until(async () => !(await own.isChecked()), { what: "Settings' Show tips off with it" });
+      // alice's account copy off again too before the browser closes: the
+      // "on" synced to it, and one left there turns tips on in every later
+      // group of this worker's backend (ink ai's chat met the PDF tip over
+      // its approval card)
+      await until(async () => (await alice.api("/api/prefs/profile")).value?.suggestTours === false, { what: "the account's copy off again" });
       assertNoProblems(page);
     } finally {
       await ctx.close();
