@@ -29,7 +29,10 @@ apart; a subagent's and a thinking delta beside them). The final message names
 the last Bash decision: ``Ran it.`` or ``Did not run it.``.
 
 Scripted by ``FAKE_AGENT`` as tests/fake_agents/fake_codex.py is: ``edits``
-(or ``files``), ``chat``, ``delay``, ``log``,
+(or ``files``), ``chat``, ``delay``, ``log``, ``todos`` (the lists its
+TodoWrite writes while ``--tools`` names it and ``CLAUDE_CODE_ENABLE_TASKS``
+turns its Tasks tools off, the first before its work and the rest after;
+``{"refused": list}`` one its result refuses),
 and ``fail`` one of ``exit``, ``garbage``, ``not_signed_in``
 (the status says so, and a turn ends in a result that is an error),
 ``failed`` (a result that is an error), ``hang`` (with ``grandchild``),
@@ -130,6 +133,19 @@ def tool_result(session: str, tool_id: str, text: str, error: bool = False) -> N
         block["is_error"] = True
     out({"type": "user", "message": {"role": "user", "content": [block]}, "parent_tool_use_id": None,
          "session_id": session})
+
+
+def write_todos(session: str, n: int, todos) -> None:
+    """One TodoWrite call of ``todos`` (``[{content, status, activeForm}]``)
+    and its result, as Claude Code 2.1.335 writes them; ``{"refused": list}``
+    is a call its result refuses (an error)."""
+    refused = isinstance(todos, dict)
+    tool_id = f"toolu_todo{n}"
+    assistant(session, "msg_1", {"type": "tool_use", "id": tool_id, "name": "TodoWrite",
+                                 "input": {"todos": todos["refused"] if refused else todos}})
+    tool_result(session, tool_id, "InputValidationError: more than one task is in_progress" if refused else (
+        "Todos have been modified successfully. Ensure that you continue to use the todo list to track your "
+        "progress. Please proceed with the current tasks if applicable"), error=refused)
 
 
 def chat_message(prompt: str) -> str:
@@ -294,6 +310,13 @@ def turn(args: list[str]) -> int:
              "usage": {}})
         return 1
     assistant(session, "msg_1", {"type": "thinking", "thinking": "", "signature": "x"})
+    # its to-do list, TodoWrite, while --tools names it and its Tasks tools are off (they take its place):
+    # the first list before the work, the rest after it
+    tasks_off = os.environ.get("CLAUDE_CODE_ENABLE_TASKS", "").strip().lower() in ("0", "false", "no", "off")
+    named = "TodoWrite" in (flag(args, "--tools") or "").split(",")
+    todos = list(FAKE.get("todos") or []) if named and tasks_off else []
+    if todos:
+        write_todos(session, 0, todos.pop(0))
     if status == "connected" and f"mcp__{GAMMA}" in (flag(args, "--allowedTools") or "").split(","):
         call_gamma(session, gamma)
     for n, edit in enumerate(FAKE.get("edits") or FAKE.get("files") or []):
@@ -312,6 +335,8 @@ def turn(args: list[str]) -> int:
     assistant(session, "msg_2", {"type": "tool_use", "id": "toolu_grep", "name": "Grep",
                                  "input": {"pattern": "TODO"}})
     tool_result(session, "toolu_grep", "No matches", error=True)
+    for n, listed in enumerate(todos, 1):
+        write_todos(session, n, listed)
     steered = [chat_message(said) or said for said in take_steers(session, float(FAKE.get("steer_wait") or 0))] \
         if stream and not FAKE.get("late_steers") else []
     decisions, cut = ask_all(session, cwd) if stream else ([], False)

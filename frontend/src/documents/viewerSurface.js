@@ -27,14 +27,18 @@ export function replaceAccept(doc) {
   return Object.entries(EXTENSIONS).filter(([, row]) => row.format === doc.format).map(([ext]) => ext).join(",");
 }
 
-// `state`: {doc, fileUrl, pageId, readOnly, hidden, phone, scale (App's
-// pdfScale), mark, regions (the placed highlights: a picture's regions, a
-// text file's ranges), anchors, flashId, regionMode, moveMode,
-// commentMargin, marginRef, scrollRef, captureRef}; `moveMode` a highlight
+// `state`: {doc, fileUrl, pageId, readOnly, hidden, phone, review, scale
+// (App's pdfScale), mark, regions (the placed highlights: a picture's
+// regions, a text file's ranges), anchors, flashId, regionMode, moveMode,
+// commentMargin, marginRef, scrollRef, captureRef}; `review` how the page's
+// suggestions show (App's: "decide", "draw" on a page set to Reading, null
+// for a viewer or a share link), which the code view draws an agent's
+// changes to its file by; `moveMode` a highlight
 // waits to be moved to the next selection (App's moveHighlightId, the
 // PDF's moveMode); `mark` a line link's target on this
 // page ({kind: "line", line, to, quote}, or `scrollOnly` for Back's return
-// to a line), which the viewer ends with onMarkDone; `handlers`: HANDLERS'
+// to a line), or a jump to a hunk of its file ({kind: "hunk", change}),
+// which the viewer ends with onMarkDone; `handlers`: HANDLERS'
 // functions, or null, and `placeOf()`, where the page's viewer last stood
 // (read once per page: a viewer takes its place as it mounts). →
 // {surface, reportRef}: the surface, memoised on what it shows, and the ref
@@ -45,12 +49,12 @@ export function useViewerSurface(state, handlers) {
   const fns = useRef(handlers);
   fns.current = handlers;
   const given = HANDLERS.map((k) => !!handlers[k]);
-  const { doc, fileUrl, pageId, readOnly, hidden, phone, scale, mark = null, regions, anchors, flashId, regionMode,
-    moveMode = false, commentMargin, marginRef, scrollRef, captureRef } = state;
+  const { doc, fileUrl, pageId, readOnly, hidden, phone, review = null, scale, mark = null, regions, anchors, flashId,
+    regionMode, moveMode = false, commentMargin, marginRef, scrollRef, captureRef } = state;
   const surface = useMemo(() => {
     const call = (k) => (fns.current[k] ? (...args) => fns.current[k]?.(...args) : null);
     return {
-      doc, fileUrl, pageId, readOnly, hidden, phone,
+      doc, fileUrl, pageId, readOnly, hidden, phone, review,
       scale: { value: scale, onZoomTo: call("onZoomTo"), onEffectiveScale: call("onEffectiveScale") },
       place: fns.current.placeOf?.() ?? null, onPlace: call("onPlace"), reportRef,
       mark, onMarkDone: call("onMarkDone"),
@@ -61,7 +65,7 @@ export function useViewerSurface(state, handlers) {
       onAnchor: call("onAnchor"), onHighlightAction: call("onHighlightAction"), onChatSelection: call("onChatSelection"),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `given` stands for the handlers' presence
-  }, [doc, fileUrl, pageId, readOnly, hidden, phone, scale, mark, regions, anchors, flashId, regionMode, moveMode,
+  }, [doc, fileUrl, pageId, readOnly, hidden, phone, review, scale, mark, regions, anchors, flashId, regionMode, moveMode,
     commentMargin, marginRef, scrollRef, captureRef, ...given]);
   return { surface, reportRef };
 }

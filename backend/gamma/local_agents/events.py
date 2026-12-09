@@ -13,6 +13,13 @@ A turn's ``events()`` gives, in order as they happen:
 - ``{"type": "tool", "id", "kind", "title", "status", ...}``: a step, once
   when it starts and once when it ends (``tool``), a call of Gamma's own
   tools of kind ``gamma`` (``gamma_step``);
+- ``{"type": "output", "id", "text"}``, only in a turn started with
+  ``stream`` of an agent in ``LIVE_OUTPUT``: the next piece of what the
+  command of the step ``id`` prints while it runs (``output``); the step's
+  end still carries its output whole;
+- ``{"type": "plan", "plan"}``: the agent's plan, whole, each time it
+  changes it (``plan``: Codex's update_plan, Claude Code's TodoWrite),
+  never a step;
 - ``{"type": "ask", "id", "kind", "step", ...}``, only in a turn started
   with ``ask``: the agent asks to do what its confinement keeps from it
   (``ask``), ``id`` the driver's own key for the answer, ``step`` the id of
@@ -52,6 +59,7 @@ import shlex
 import threading
 import time
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import NamedTuple
 
@@ -62,10 +70,11 @@ TURN_IDLE_S = 600     # no line for this long: the turn is stopped
 POLL_S = 0.2          # how soon the reading thread sees a stop
 STOP_GRACE_S = 5.0    # after an interrupt, how long the agent has to end its turn
 EXIT_GRACE_S = 5.0    # at a turn's end, how long the CLI has to exit after its stdin closes
-MAX_OUTPUT = 2000     # characters of a command's output a tool event carries
 MAX_TITLE = 200
 MAX_DIFF = 20_000     # characters of a file change's diff an ask carries
 MAX_REASON = 2000
+REGION_LINES = 2000   # lines of an edit's two sides past which its diff is all out, then all in (``region_diff``)
+REGION_CONTEXT = 3    # unchanged lines a region's diff keeps around each change
 
 KINDS = ("read", "edit", "run", "search", "gamma", "other")   # gamma: a call of Gamma's tools, named by its ``tool``
 GAMMA_TOOL = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -113,22 +122,160 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def tool(tool_id: str, kind: str, title: str, status: str, *, path: str = "", command: str = "",
-         output: str | None = None, name: str = "") -> dict:
+         output: str | None = None, name: str = "", exit: int | None = None, ms: int | None = None,
+         cwd: str = "", diff: str | None = None, whole: bool = False, query: str = "",
+         explored: list[dict] | None = None) -> dict:
     """A step: ``kind`` one of ``KINDS``, ``title`` one line (Read
     sections/intro.tex, Run latexmk -pdf main.tex), ``status`` started,
-    completed or failed; ``path`` for a read or an edit, ``command`` for a
-    run, ``output`` (its tail) once a run ends, ``name`` the Gamma tool a
-    gamma step called (its ``tool``: a name ``GAMMA_TOOL`` takes, else "")."""
+    completed or failed; ``path`` for a read or an edit; for a run its
+    ``command`` and the folder it runs in (``cwd``, relative to the
+    directory, "" for unknown), and once it ends its ``output`` as a
+    terminal leaves it (``plain``; None for none said), its ``exit`` code and
+    how long it ran (``ms``) where the agent says them, and what it explored
+    where its agent parsed it into reads, listings and searches alone
+    (``explored``: ``[{kind, path?, query?}]``, kinds of ``EXPLORED``, at
+    most ``MAX_EXPLORED``; Codex's commandActions); for an edit the
+    lines it changes (``diff``: ``region_diff``'s rows, or an update's
+    hunks), counted (``added``, ``removed``), or with ``whole`` the text it
+    wrote, uncounted (a Write: what it replaced is not known); for a search
+    what it looks for (``query``); ``name`` the Gamma tool a gamma step
+    called (its ``tool``: a name ``GAMMA_TOOL`` takes, else ""). Texts
+    whole: the runner masks them before it cuts them (runner.step_of)."""
     event = {"type": "tool", "id": tool_id, "kind": kind, "title": one_line(title, MAX_TITLE), "status": status}
     if kind in ("read", "edit"):
         event["path"] = path
     if kind == "run":
         event["command"] = command
+        if cwd:
+            event["cwd"] = cwd
+        if explored:
+            event["explored"] = explored
         if output is not None:
-            event["output"] = output[-MAX_OUTPUT:]
+            event["output"] = plain(output)
+        if isinstance(exit, int) and not isinstance(exit, bool):
+            event["exit"] = exit
+        if isinstance(ms, int) and not isinstance(ms, bool) and ms >= 0:
+            event["ms"] = ms
+    if kind == "edit" and diff:
+        event["diff"] = diff
+        if whole:
+            event["whole"] = True
+        else:
+            rows = diff.splitlines()
+            event["added"] = sum(1 for row in rows if row.startswith("+"))
+            event["removed"] = sum(1 for row in rows if row.startswith("-"))
+    if kind == "search" and query:
+        event["query"] = query
     if kind == "gamma":
         event["tool"] = name if GAMMA_TOOL.match(name or "") else ""
     return event
+
+
+# What a command that only explores did, as its step names it (``tool``'s
+# ``explored``), and how many actions of one command it names at most: a
+# command with more reads as a run.
+EXPLORED = ("read", "list", "search")
+MAX_EXPLORED = 8
+
+# The agents whose driver gives a running command's output as it comes
+# (``output`` events: Codex's outputDelta); Claude Code's stream gives a
+# command's output at its end alone.
+LIVE_OUTPUT = frozenset({"codex"})
+
+
+def output(step_id: str, text: str) -> dict:
+    """A piece of what the running command of the step ``step_id`` printed,
+    as it came (no escapes taken out yet: the runner reads its lines as a
+    terminal leaves them, ``plain``)."""
+    return {"type": "output", "id": step_id, "text": text}
+
+
+def plain(text: str) -> str:
+    """A command's output as a terminal leaves it: its colour and cursor
+    escapes taken out, ``\\r\\n`` an end of line, and a line a ``\\r`` rewrote
+    (a progress bar) what it read last."""
+    lines = _ANSI.sub("", text or "").replace("\r\n", "\n").split("\n")
+    return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in lines)
+
+
+def head(text: str, limit: int) -> tuple[str, bool]:
+    """``(text, False)`` when it fits in ``limit`` characters, else
+    ``(its start, True)``, cut at a line's end (a first line longer than
+    ``limit`` where it stands)."""
+    if len(text) <= limit:
+        return text, False
+    end = text.rfind("\n", 0, limit + 1)
+    return (text[:end + 1] if end >= 0 else text[:limit]), True
+
+
+def tail(text: str, limit: int) -> tuple[str, bool]:
+    """``(text, False)`` when it fits in ``limit`` characters, else
+    ``(its end, True)``, from a line's start (a last line longer than
+    ``limit``, its last ``limit`` characters)."""
+    if len(text) <= limit:
+        return text, False
+    start = text.find("\n", len(text) - limit - 1) + 1
+    return (text[start:] if 0 < start < len(text) else text[-limit:]), True
+
+
+def region_diff(old: str, new: str) -> str:
+    """What an edit does to the text it replaces, as a diff's rows: the
+    lines it takes out after ``-`` and the ones it puts in after ``+``, up
+    to ``REGION_CONTEXT`` lines it keeps around them after a space, an
+    ``@@`` row between two such hunks; no header and no line numbers (where
+    in its file the text stands is not known). Sides longer than
+    ``REGION_LINES`` together: all out, then all in. "" when no line
+    changed."""
+    a, b = (old or "").splitlines(), (new or "").splitlines()
+    if a == b:
+        return ""
+    groups = (SequenceMatcher(None, a, b, autojunk=False).get_grouped_opcodes(REGION_CONTEXT)
+              if len(a) + len(b) <= REGION_LINES else [[("replace", 0, len(a), 0, len(b))]])
+    rows = []
+    for k, group in enumerate(groups):
+        rows += ["@@"] if k else []
+        for op, i1, i2, j1, j2 in group:
+            if op == "equal":
+                rows += [f" {line}" for line in a[i1:i2]]
+            else:
+                rows += [f"-{line}" for line in a[i1:i2]] + [f"+{line}" for line in b[j1:j2]]
+    return "".join(f"{row}\n" for row in rows)
+
+
+# The variables of an agent's environment whose value no step of its may
+# show: a name with a word of these in it (OPENAI_API_KEY, GH_TOKEN,
+# AWS_SECRET_ACCESS_KEY, PGPASSWORD, the turn's GAMMA_AGENT_MCP_TOKEN), and
+# a proxy's address that carries its sign-in (net_proxy.agent_env writes
+# HTTPS_PROXY=http://user:password@host).
+_SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS")
+MIN_SECRET = 6        # characters below which a value is no secret worth hiding (a flag's "true", masked everywhere)
+MASK = "••••"
+
+
+def secrets_of(env: dict) -> tuple[str, ...]:
+    """The values of ``env`` that a step's command, output or diff never
+    shows (``masked``): every variable whose name says it holds a secret
+    (one of its ``_``-parts ends in ``_SECRET_WORDS``, or is ``PASS`` or
+    ``AUTH``) and every ``*_PROXY`` with a sign-in in it, and each line of
+    one of several lines (a key in PEM: a diff's rows split it), of
+    ``MIN_SECRET`` characters or more, the longest first."""
+    found = set()
+    for name, value in (env or {}).items():
+        value, parts = str(value or ""), str(name).upper().split("_")
+        secret = any(part.endswith(_SECRET_WORDS) or part in ("PASS", "AUTH") for part in parts) or (
+            parts[-1] == "PROXY" and "@" in value)
+        if secret:
+            found.update(text for text in (value, *value.splitlines()) if len(text.strip()) >= MIN_SECRET)
+    return tuple(sorted(found, key=len, reverse=True))
+
+
+def masked(text: str, secrets) -> str:
+    """``text`` with each of ``secrets`` (``secrets_of``) written
+    ``MASK``."""
+    for value in secrets:
+        if value in text:
+            text = text.replace(value, MASK)
+    return text
 
 
 def gamma_words(name: str, *, now: bool = False) -> str:
@@ -216,7 +363,9 @@ def host_ok(host: str) -> bool:
 
 
 # The shells a command line is wrapped in (Codex runs each command through
-# one): ``<program> [flags] '<body>'``, the program bare or in double quotes.
+# one): ``<program> [flags] '<body>'``, the program bare or in double quotes;
+# ``SHELLS`` their names as ``unwrap_shell`` gives them.
+SHELLS = ("PowerShell", "bash", "sh", "zsh")
 _PROGRAM = re.compile(r'^(?:"([^"\r\n]+)"|([^\s"\']+)) +')
 _POWERSHELL = re.compile(r"^(?:-(?:NoProfile|NoLogo|NonInteractive) +)*-Command +(?=')", re.I)
 _POSIX_SHELL = re.compile(r"^-l?c +(?=')")
@@ -308,10 +457,10 @@ def cut_diff(text: str, limit: int = MAX_DIFF) -> str:
     text = text or ""
     if len(text) <= limit:
         return text
-    room = max(0, limit - 40)  # the closing line's
-    end = text.rfind("\n", 0, room + 1)
-    kept = text[:end + 1] if end >= 0 else text[:room] + "\n"
-    left = len(text) - (end + 1 if end >= 0 else room)
+    kept, _ = head(text, max(0, limit - 40))  # the closing line's room left
+    left = len(text) - len(kept)
+    if not kept.endswith("\n"):
+        kept += "\n"
     return f"{kept}… (cut: {left} more characters)"
 
 
@@ -327,6 +476,17 @@ def protected(path: str, cwd: str) -> bool:
     if any(part.casefold() in PROTECTED_DIRS for part in parts):
         return True
     return len(parts) == 1 and parts[0].startswith(".")
+
+
+def plan(steps, key: str) -> dict:
+    """The agent's plan as it stands now, whole: its steps as ``[{text,
+    status}]``, each one's words those under ``key`` as the agent wrote them,
+    None for words that are no text (the runner masks them, then
+    ``ai_plan.plan_of`` cuts them): what the chat draws under the turn's
+    steps."""
+    listed = [s for s in steps if isinstance(s, dict)] if isinstance(steps, list) else []
+    return {"type": "plan", "plan": [{"text": s[key] if isinstance(s.get(key), str) else None,
+                                      "status": s.get("status")} for s in listed]}
 
 
 def steered(steer_id: str) -> dict:
@@ -416,7 +576,8 @@ class Turn:
     adds to the environment it runs in (``procs.spawn``), ``gamma`` Gamma's
     tools for the turn (``Gamma``, None for none): its token goes into that
     environment as ``TOKEN_ENV``, and the driver names ``gamma_url`` in the
-    agent's own config. ``events()`` may be read
+    agent's own config; ``secrets`` the values of that environment a step
+    never shows (``secrets_of``). ``events()`` may be read
     once; ``stop()``, ``answer()`` and ``steer()`` may be called from any
     thread, any number of times, and return at once. A driver subclasses it
     with ``_run`` (the events of the turn, a ``done`` last), when the agent
@@ -435,6 +596,8 @@ class Turn:
         self.gamma_url = gamma.url if gamma else ""
         if gamma:
             env = {**(env or {}), TOKEN_ENV: gamma.token}
+        env = {**procs.child_env(), **(env or {})}   # once: what it runs with is what its steps never show
+        self.secrets = secrets_of(env)
         self._asks: dict[str, object] = {}   # the asks waiting for an answer: key -> what the driver answers with
         self._asking = threading.Lock()
         self._stop = threading.Event()
@@ -444,7 +607,7 @@ class Turn:
         self.child: procs.Child | None = None
         self._spawn_error = ""
         try:
-            self.child = procs.spawn(argv, cwd=cwd, env=env)
+            self.child = procs.spawn(argv, cwd=cwd, env=env, whole=True)
             self.pid = self.child.proc.pid
         except (OSError, ValueError) as e:
             self._spawn_error = str(e)

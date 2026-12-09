@@ -497,7 +497,7 @@ def _claude_read(path: str, session: str) -> dict:
                 continue
             if agent and block.get("type") == "text":
                 turn["paragraphs"].append(str(block.get("text") or ""))
-            elif agent and block.get("type") == "tool_use":
+            elif agent and block.get("type") == "tool_use" and block.get("name") != claude.TODO:  # a plan, no step
                 step = claude.tool_started(block, path, gamma=True)
                 begun[step["id"]] = (turn, len(turn["steps"]))
                 turn["steps"].append(step)
@@ -524,7 +524,10 @@ def messages(agent: str, turns: list[dict], root: str) -> list[dict]:
     """The turns ``read`` gave as a conversation's messages, in the shapes
     chats.py keeps (the agent's text and steps as the runner writes a
     turn's: runner ``reply_text``, ``step_of``), each ``from_session``: the
-    session's own history, which no turn's prompt repeats."""
+    session's own history, which no turn's prompt repeats. Its steps keep
+    their words alone, none of their commands, outputs or diffs: what they
+    printed held the secrets of that terminal's environment, which Gamma
+    does not know, and a far computer's go to the other server."""
     from . import runner   # local: the runner imports this module
 
     out = []
@@ -532,7 +535,7 @@ def messages(agent: str, turns: list[dict], root: str) -> list[dict]:
         at = turn["at"] or page_now()
         if turn["prompt"].strip():
             out.append(user_message(turn["prompt"].strip()[:chats.MAX_TEXT], at))
-        steps = [runner.step_of(event) for event in turn["steps"]][:store.MAX_STEPS]
+        steps = [runner.step_of(event, details=False) for event in turn["steps"]][:store.MAX_STEPS]
         text = runner.reply_text(turn["paragraphs"], root)
         if not text and not steps and turn["state"] == "done":
             continue

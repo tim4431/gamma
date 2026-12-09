@@ -120,18 +120,19 @@ class UBPutChildrenRequest(StorableBody):
 
 class NotesSearch(BaseModel):
     """POST /block-search: the GET's q mode, kept to the folders and labels
-    of the panel's chips (``folders``, ``labels``) and the pages its
-    predicates keep, sent as their ids (``pages``: None for the whole
-    library, [] for none) — routers/search.scope_pages — and to the block
-    kinds ``in:`` keeps (``kinds``, [] for all)."""
+    of the panel's chips and clauses (``folders``, ``labels``: an id, or a
+    list of a clause's alternatives, any of which keeps a page) and the
+    pages its predicates keep, sent as their ids (``pages``: None for the
+    whole library, [] for none) — routers/search.scope_pages — and to the
+    block kinds ``in:`` keeps (``kinds``, [] for all)."""
     q: str = ""
     limit: int = 10
     case: bool = False
     whole: bool = False
     cursor: str = ""
     pages: list[str] | None = None
-    folders: list[str] | None = None
-    labels: list[str] | None = None
+    folders: list[str | list[str]] | None = None
+    labels: list[str | list[str]] | None = None
     kinds: list[str] = []
 
 

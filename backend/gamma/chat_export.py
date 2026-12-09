@@ -18,11 +18,12 @@ import io
 import re
 import zipfile
 
-from . import ai_pictures, skills
+from . import ai_pictures, ai_plan, skills
 from .blocks_store import PATH_SEP, folder_path
 from .db import page_now
 from .documents.formats import IMAGE_EXTENSIONS
 from .logbuf import log
+from .text_box import escape_markdown
 
 ASSETS = "assets/"
 # A Markdown image of the reply whose target is one of the chat's own
@@ -209,6 +210,7 @@ def _message(message: dict, assets: _Assets) -> list[str]:
             if url:
                 out += ["", f"  {assets.image(url, action['summary'])}", ""]
         out.append("")
+    out += plan_lines(message.get("plan"))
     if message.get("error"):
         detail = " ".join(text.split())[:300]
         return out + [f"*This reply failed{': ' + detail if detail else '.'}*", ""]
@@ -222,14 +224,63 @@ def _message(message: dict, assets: _Assets) -> list[str]:
 # --- a computer agent's conversation (local_agents/chats.py's messages) -----------------
 
 def _place(step: dict) -> str:
-    return "a file outside the folder" if step.get("path") == "outside" else str(step.get("path") or "")
+    """A step's path as the export names it, as plain text (nothing in a
+    file's name read as Markdown)."""
+    return "a file outside the folder" if step.get("path") == "outside" else escape_markdown(str(step.get("path") or ""))
+
+
+def _explored_groups(explored: list[dict]) -> list[dict]:
+    """What a command explored (its step's ``explored``) in the groups the
+    chat words it by (chat/computer/computerChat.js ``exploredGroups``): its
+    actions in order, consecutive reads (or listings) of paths one group
+    ``{kind, paths, query}``, a place outside the folder named once in it,
+    each search its own."""
+    groups: list[dict] = []
+    for action in explored:
+        kind, path = action.get("kind"), str(action.get("path") or "")
+        last = groups[-1] if groups else None
+        if kind != "search" and path and last and last["kind"] == kind and last["paths"]:
+            if path != "outside" or "outside" not in last["paths"]:
+                last["paths"].append(path)
+        else:
+            groups.append({"kind": kind, "paths": [path] if path else [], "query": str(action.get("query") or "")})
+    return groups
+
+
+def _read(place: str) -> str:
+    return f"Read {place}" if place else "Read a file"
+
+
+def _searched(query) -> str:
+    """A search in words, its pattern in code: nothing of it is Markdown."""
+    query = " ".join(str(query or "").split())
+    return f"Searched for {_code(query)}" if query else "Searched the sources"
+
+
+def explored_text(explored: list[dict]) -> str:
+    """What a command that only explored did, in words, as the chat words
+    it (``_explored_groups``, tests/shared/explored.json): "Read main.tex,
+    refs.bib · Searched for `TODO`", a read and a search as a step of
+    theirs reads, a listing's place outside the folder the files there, its
+    paths and queries plain text."""
+    words = []
+    for group in _explored_groups(explored):
+        if group["kind"] == "read":
+            words.append(_read(", ".join(_place({"path": path}) for path in group["paths"])))
+        elif group["kind"] == "list":
+            places = ", ".join("files outside the folder" if path == "outside" else escape_markdown(path)
+                               for path in group["paths"])
+            words.append(f"Listed {places}" if places else "Listed the files")
+        else:
+            words.append(_searched(group["query"]))
+    return " · ".join(words)
 
 
 def step_text(step: dict) -> str:
     """A step in words, as the chat words it (chat/computer/computerChat.js
     ``stepText``): "Read sections/intro.tex", "Ran latexmk", "Read Gamma:
-    read_page"; one asked about "Asked to run latexmk", then "Allowed …" or
-    "Not allowed …"."""
+    read_page", a search's pattern in code; one asked about "Asked to run
+    latexmk", then "Allowed …" or "Not allowed …"."""
     kind, path, program = step.get("kind"), _place(step), str(step.get("program") or "")
     status = step.get("status")
     if status in ("asked", "allowed", "declined"):
@@ -240,16 +291,55 @@ def step_text(step: dict) -> str:
             return f"{lead} edit {path}" if path else f"{lead} edit a file"
         return {"asked": "Asked to go further", "allowed": "Allowed", "declined": "Not allowed"}[status]
     if kind == "read":
-        return f"Read {path}" if path else "Read a file"
+        return _read(path)
     if kind == "edit":
         return f"Edited {path}" if path else "Edited a file"
+    if kind == "run" and step.get("explored"):
+        return explored_text(step["explored"])
     if kind == "run":
         return f"Ran {program}" if program else "Ran a command"
     if kind == "gamma":
         from .local_agents.events import gamma_words  # local: the agents' package loads where its steps are read
 
         return gamma_words(str(step.get("tool") or ""))
-    return "Searched the sources" if kind == "search" else "Worked"
+    if kind == "search":
+        return _searched(step.get("query"))
+    return "Worked"
+
+
+def plan_lines(plan) -> list[str]:
+    """A reply's plan as the export writes it (docs/dev/ai.md "The plan"),
+    read as the chat reads one (``ai_plan.plan_of``, whatever was saved): a
+    task list under **Plan**, the steps done ticked, each step's words as
+    plain text (``text_box.escape_markdown``: nothing in them is read as
+    Markdown); none for no plan."""
+    steps = ai_plan.plan_of(plan)
+    if not steps:
+        return []
+    return ["**Plan**", "", *(f"- [{'x' if s['status'] == 'completed' else ' '}] {escape_markdown(s['text'])}"
+                              for s in steps), ""]
+
+
+def _code(text: str) -> str:
+    """``text`` as inline code no backtick of its own can close, so nothing
+    in it (a picture, a tag) is read as Markdown."""
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def step_line(step: dict) -> str:
+    """A step's line of the export: its words, a command's first line after
+    them in code, and how it went when it failed (with the exit code the
+    agent said)."""
+    line = f"- {step_text(step)}"
+    command = next((part.strip() for part in str(step.get("command") or "").splitlines() if part.strip()), "")
+    if command and step.get("status") not in ("asked", "allowed", "declined"):
+        line += f": {_code(command[:300])}"
+    if step.get("status") == "failed":
+        code = step.get("exit")
+        line += f" *(failed, exit {code})*" if isinstance(code, int) and not isinstance(code, bool) else " *(failed)*"
+    return line
 
 
 def _turn(message: dict, agent: str) -> list[str]:
@@ -264,8 +354,10 @@ def _turn(message: dict, agent: str) -> list[str]:
     for steps, text, steer in _parts(message):
         if steps:
             out += ["**Steps**", ""]
-            out += [f"- {step_text(s)}" + (" *(failed)*" if s.get("status") == "failed" else "") for s in steps]
+            out += [step_line(s) for s in steps]
             out.append("")
+        if steer is None:   # the plan goes with the turn's newest part, as the chat draws it
+            out += plan_lines(message.get("plan"))
         if text:
             out += [text, ""]
         if steer is not None:

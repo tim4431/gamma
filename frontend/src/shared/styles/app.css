@@ -3820,6 +3820,7 @@ mark.searchMark {
 .phoneBottomBar .popover:has(.ctxMenuIcon:not(:empty)) .ctxSubMenu.ctxMenu .ctxMenuIcon:empty { display: inline-flex; }
 .phoneBottomBar .popover .ctxSubMenu {
   position: static;
+  width: auto;
   min-width: 0;
   max-width: none;
   max-height: none;
@@ -5654,8 +5655,9 @@ a.shareBrand:hover { background: var(--bg-hover); }
 /* Under a reply: the token line (always visible, dim) and the hover actions. */
 .chatMsgFoot { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .chatBubbleRow.user .chatMsgFoot { justify-content: flex-end; }
-/* Which model answered, at what effort: first in a reply's foot, before the
-   token line, in its type. */
+/* Which model answered, at what effort, and how long the reply worked
+   (chat/agentSteps.js workedTime): first in a reply's foot, before the token
+   line, in its type; a narrow foot cuts its end, the time, first. */
 .chatMsgModel {
   min-width: 0;
   padding: 2px 0 0 4px;
@@ -6012,6 +6014,41 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .chatChangeItems summary { width: fit-content; color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); cursor: pointer; }
 .chatChangeItems[open] { max-height: 16em; overflow-y: auto; overscroll-behavior: contain; }
 .chatChangeItems > div { margin-top: 2px; }
+/* A file a computer agent's turn changed and Gamma journaled
+   (chat/FileReview.jsx): its lines counted after its path, then its hunks
+   unfolded as a unified diff, each under its place, its state and its
+   button, in the code view's monospace and its diff tints (tokens.css
+   --diff-*): its context muted, what went on --danger-bg, what came on
+   the green line tint, their changed words a step stronger. */
+.chatFileLines { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chatChangeItems.chatFileHunks { margin: var(--space-1) 0 var(--space-2) 21px; /* ds-allow: the row's icon and gap, as .chatRevertAsk */ }
+.chatChangeItems.chatFileHunks[open] { max-height: 24em; }
+.chatHunk { margin-top: var(--space-3); }
+.chatHunkHead { display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); }
+.chatHunkHead > .chatChangeTag { margin-right: auto; }
+.chatHunkHead .ctlBtn.chatChangeRevert { flex: none; width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); }
+.chatHunkHead .ctlBtn.reviewAccept { color: var(--ok); }
+.chatHunk.reverted .chatHunkRows { opacity: 0.6; }
+.chatHunkRows {
+  margin-top: var(--space-1);
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-2xs) * var(--text-scale, 1));
+  line-height: 1.5;
+  white-space: pre;
+}
+.chatHunkRow { padding: 0 var(--space-2); }
+.chatHunkRow::before { display: inline-block; width: 1.5ch; color: var(--text-muted); content: " "; }
+.chatHunkRow.ctx { color: var(--text-muted); }
+.chatHunkRow.del { background: var(--danger-bg); }
+.chatHunkRow.del::before { content: "−"; }
+.chatHunkRow.ins { background: var(--diff-ins-bg); }
+.chatHunkRow.ins::before { content: "+"; }
+.chatHunkRow del { background: var(--diff-del-word); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.chatHunkRow ins { background: var(--diff-ins-word); text-decoration: none; }
+.chatHunkMore { margin-top: var(--space-3); color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); }
 /* Agent tool calls (folder/paper chat): one row per call, click to expand the
    arguments and the output the model got back. */
 .chatToolActions { display: flex; flex-direction: column; gap: 3px; }
@@ -6043,9 +6080,24 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* The helpers a running call handed documents to, a row each under the steps
    pill, laid out as the chips are: the document, then what its helper is
    doing now (chat/agentSteps.js helperStatus). That can be a long address,
-   so it is cut where a chip's note never needs to be. */
-.chatHelpers { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 10px; }
+   so it is cut where a chip's note never needs to be. A reply's plan under
+   the pill (chat/PlanList.jsx) is set in as their rows are. */
+.chatHelpers, .chatPlan { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-left: 10px; }
 .chatHelpers .chatToolActionNote { max-width: 65%; }
+/* The plan: as far from the text under it as the steps are; its head, then
+   a row a step whose words wrap whole, its glyph at the first line and under
+   the head's words (the head's 14px icon and the rows' 6px gap: 12px + 8px);
+   a step done muted (the rows' own colour), the one under way in the text's
+   colour, the rest between. */
+.chatPlan { margin-bottom: var(--space-4); }
+.chatPlanHead { align-self: flex-start; }
+.chatPlanSteps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);
+  padding-left: calc(var(--space-5) + var(--space-4)); }
+.chatPlanStep { align-items: flex-start; }
+.chatPlanStep .transferSpin.inline { flex: none; }
+.chatToolActionHead.chatPlanStep .chatPlanText { white-space: normal; overflow-wrap: anywhere; }
+.chatPlanStep.todo { color: var(--text-tertiary); }
+.chatPlanStep.now { color: var(--text-primary); }
 /* Gamma link cards: a page or block link into this library (a chat source,
    the same link pasted into a note) and the chat's external links. Inline
    with the surrounding text. A citation is a .citePill instead. */
@@ -6198,6 +6250,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What a computer agent's step unfolds to (chat/computer/StepDetail.jsx):
+   its command as a reply's code block, a muted line of how it ran, its
+   output in the raw call's box above, or an edit's diff in the ask card's. */
+.chatStepDetail { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: var(--space-1) 0 var(--space-3); }
+.chatStepDetail .chatCopyBlock { margin: 0; }
+.chatStepDetail .chatApprovalDiff { margin-top: 0; }
+.chatStepNote { color: var(--text-muted); font-size: calc(var(--fs-2xs) * var(--text-scale, 1)); }
+.chatStepNote.err { color: var(--danger); }
+.chatStepOutput { margin: 0; }
 .chatPdfToggle {
   gap: 3px;
   font-size: var(--fs-2xs);
@@ -7313,6 +7374,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   z-index: var(--z-ctxmenu);
   padding: 4px 0;
   min-width: 160px;
+}
+/* A menu is as wide as its widest row, inside the window, wherever it is
+   placed (placement.js): its width is never the room its place leaves it.
+   Shrunk to that room, a menu opening near the window's right edge was
+   measured narrow, put further left, widened there and was put again, a
+   few pixels a frame. :where() leaves a menu's own width over it. */
+:where(.ctxMenu) {
+  width: max-content;
+  max-width: calc(100vw - 16px);
 }
 .ctxMenuItem {
   display: block;

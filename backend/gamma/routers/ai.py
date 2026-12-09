@@ -38,9 +38,7 @@ from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
 from ..ai_tools.registry import (
     DATED_TOOLS,
-    PICTURE_TOOLS,
-    agent_tools,
-    available,
+    chat_tools,
     replayed,
     tool_states,
 )
@@ -234,6 +232,8 @@ class AIChatRequest(BaseModel):
     # page show_page names and downloads a file export starts (App.jsx
     # handleAgentEvent). An older client, a script or a token sends none.
     shows_pages: bool = False
+    # The client draws a reply's plan (ai_plan.armed): an app from before plans sends none.
+    shows_plan: bool = False
     # Whether read_paper is offered: a long document is read by a helper on
     # the same connection, and the chat carries its answer instead of the
     # document (Settings → AI → Tools & permissions → "Read long papers with a helper").
@@ -1796,6 +1796,8 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # ``needs: "app"``): a live reply to the person's own app, which
             # acts on them while it streams.
             "app": bool(payload.shows_pages and can_ask and user_id and not is_token(request)),
+            # Whether that app draws the reply's plan, so update_plan is offered (ai_plan.armed).
+            "plan": payload.shows_plan,
             "paper_save": {key: payload.paper_save.get(key, True) is not False
                            for key in ("allow_oa", "save_copy", "fetch_metadata")},
             # This turn's reads, {block_id: full text}: what an edit_block
@@ -1804,21 +1806,18 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
 
 
 def _chat_tools(payload, scope: dict) -> list | None:
-    """The armed tool specs: the scope decides which tools exist, the
-    permission toggles pick the subset — None (or no scope) is a plain chat.
-    Where the scope cannot write (a viewer, a read-scope token) no mutating
-    tool is armed, and no writing tool where it cannot comment (a read-scope
-    token); search_web only with a web engine."""
+    """The armed tool specs (``ai_tools.chat_tools``, which the prompt names
+    too): the scope decides which tools exist, the permission toggles pick
+    the subset — None (or no scope) is a plain chat. Where the scope cannot
+    write (a viewer, a read-scope token) no mutating tool is armed, and no
+    writing tool where it cannot comment (a read-scope token); search_web
+    only with a web engine, no picture tool for a model that reads text
+    only. A reply streaming to the person's app also gets the chat's own
+    update_plan (``ai_plan.armed``), which no permission arms: it changes
+    nothing, and the loop answers it."""
     valid_scope = payload.agent_scope in ("folder", "page") and (
         payload.agent_scope != "page" or payload.page_id)
-    if not valid_scope:
-        return None
-    specs = agent_tools(payload.agent_scope, scope["permissions"], payload.read_char_limit,
-                        can_write=scope["can_write"], can_comment=scope["can_comment"], has=available(scope))
-    if scope.get("pictures") is False:
-        # A model that reads text only can't look at what these answer with.
-        specs = [s for s in specs if s["name"] not in PICTURE_TOOLS]
-    return specs or None
+    return (chat_tools(scope, scope["permissions"]) or None) if valid_scope else None
 
 
 def _request_pictures(ws: str, payload, scope: dict, pictures_ok: bool, budget: int) -> tuple[list, int]:

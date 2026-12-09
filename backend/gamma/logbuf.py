@@ -34,7 +34,11 @@ _seq = 0
 _counts = {"info": 0, "warning": 0, "error": 0}  # since startup, beyond what the ring still holds
 _last_seq = {"info": 0, "warning": 0, "error": 0}  # seq of the newest line of each level
 
-_SCRUB_RULES = (
+# The credentials a text can carry in shapes of their own, which nothing
+# else takes: also what a computer agent's step keeps of a command's output
+# and an edit's diff is scrubbed of (local_agents/runner.py _shown), where
+# the key=value and long-run rules below would hide code and git hashes.
+_CREDENTIAL_RULES = (
     # Bearer/sk- first: the key=value rule below would otherwise consume the
     # word "Bearer" in "Authorization: Bearer <token>" and leave the token.
     (re.compile(r"(?i)\bbearer\s+[a-z0-9._~+/-]{8,}={0,2}"), "Bearer ***"),
@@ -47,6 +51,9 @@ _SCRUB_RULES = (
     # time quadratic in its length
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,31}://)[^\s/?#'\"]+@"), r"\1***@"),
     (re.compile(r"(?i)\b(authorization['\"]?\s*[=:]\s*['\"]?)basic\s+[A-Za-z0-9+/=]+"), r"\1Basic ***"),
+)
+_SCRUB_RULES = (
+    *_CREDENTIAL_RULES,
     # key=value / key: value shapes (query strings, exception messages that
     # echo request bodies or headers)
     (re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)(\s*[=:]\s*)[^\s&'\"]+"),
@@ -60,6 +67,13 @@ _SCRUB_RULES = (
 
 def scrub(text: str) -> str:
     for pattern, repl in _SCRUB_RULES:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def scrub_credentials(text: str) -> str:
+    """``text`` without the credentials of ``_CREDENTIAL_RULES``."""
+    for pattern, repl in _CREDENTIAL_RULES:
         text = pattern.sub(repl, text)
     return text
 

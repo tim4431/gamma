@@ -579,9 +579,10 @@ counts, read in the same snapshot:
 ```
 
 A node is a block dict (`kind` `folder` / `label`, `content` the name,
-`properties` with `pinned` when pinned, and on a work folder's root the
-mark `vault: {pull, library}`) plus `children`, its subfolders in
-order (`[]` for a label). `work_counts` holds, for each directory of every
+`properties` with `pinned` when pinned, on a work folder's root the
+mark `vault: {pull, library}`, and on a flag, a label with an icon,
+`flag: {icon, color}`, [home_library.md](home_library.md#flags)) plus
+`children`, its subfolders in order (`[]` for a label). `work_counts` holds, for each directory of every
 work folder, the files filed right in it (their first folder, one read of
 `idx_ub_dir`), which a folder's count sums down its subtree; through a
 folder share only the folders it reaches. `work_changes` says which
@@ -603,6 +604,22 @@ and `labels.children` the labels its pages carry.
 op-log position the tree reflects (the live session catches up from it),
 and on a page `reading`, whether the caller set it to Reading (false
 through a share link; [ai.md](ai.md#reading-a-page)).
+
+**Filing a page.** A page root's `folders` and `labels` are lists of
+folder and label ids, which every properties write (`PUT /blocks/{id}`,
+each patch of `POST /blocks/bulk`, a `set` op) may give whole or as a
+delta, `{"add": [ids], "remove": [ids]}` (`ops._filing_patch`): the list
+stored then, read under the batch's write lock, without the removed ids,
+then each added one it lacks. Two people putting a label each on one page
+then keep both, where two whole lists keep the later. An empty result
+removes the key; anything else is a 400; a new page's row drops a delta
+(`blocks_store.page_root_props`). The op log, the echo, the answer's
+`properties` and a mirror carry the list it came to, and a mirror's round
+merges a page's two filings by id against its base the same way
+(`sync_engine._refiled_as_delta`; [mirror.md](mirror.md) "What travels").
+The app sends a delta for a label or a flag put on or taken off, for any
+number of pages, and the whole list for a folder move; the clip's
+re-filing sends one too.
 
 ### Collaboration (`collab.py`) — see [collab.md](collab.md)
 | Method | Path | Purpose |
@@ -650,6 +667,7 @@ Every route of the table is the workspace's members' (any role) and integration 
 | GET | `/local-agents/chat?bucket=&version=&agent=&thread=&conversation=` | the chat's computer side of a bucket (a page's id, a folder's or `home`) with the agent picked (`agent`: this computer's by its name, another computer's by its id, `computer:<computer>:<name>`, on every server): `{computer, conversation}` (the strip of that agent, with `dir` where it works, and for another computer's `remote: true`, its presence and the directories it offers, `dirs`; and the bucket's active conversation, null when it is another agent's or another computer's, `agent_id` its agent's id; with `thread` that comment thread's conversation, with `conversation` a co-author's chat with the account's agent, carrying `person`), `{computer, same: true}` when `version` is the stored one |
 | POST | `/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, speed?, dir?}` → 202 `{conversation, turn: {id, state}}`: a message to the agent picked (`model`, `effort` and `speed` ones the agent lists for it, 400 otherwise; left out, the agent's own) (`agent`, as the read names it; left out, the active conversation's, else the account's first), queued behind the other turns in its directory, or for another computer's agent written to wait for that computer (409 while it is offline); `dir` an offered directory's id (that computer's, for its agent), or `""` for one of its own, where a new conversation works; another agent, another computer or another `dir` than the active conversation's starts one |
 | POST | `/local-agents/chat/turns/{id}/stop` | `{stopped}` |
+| GET | `/local-agents/chat/turns/{id}/output?step=` | `{running: true, output, cut}`: what a command of the turn has printed so far while it runs on this computer, which its open detail reads (local_agents.md "A running command's output"); `{running: false}` once there is nothing to read (it ended, another account's, another computer's turn, an agent that tells none as it runs) |
 | POST | `/local-agents/chat/new` | `{bucket}` → `{conversation: null}`: the conversation archived |
 | GET | `/local-agents/chat/history?bucket=` | `{conversations: [{id, title, agent, updated_at, turns}], active, lent}`: the archived ones, and the active one listed alike (null for none), whichever its agent; `lent` the co-authors' chats there with the account's agents, each with its `person`, read and exported but never opened or deleted |
 | POST, DELETE | `/local-agents/chat/history/{id}/open`, `/local-agents/chat/history/{id}` | open or delete an archived conversation |
@@ -859,7 +877,8 @@ one place the PDF and file dicts are made.
 
 **The scope rule** (`routers/search.scope_pages`, both POSTs): `folders`
 and `labels` resolve on the server through `pages_in_scope` (each chip's
-pages, intersected, as `scope` of the GET forms), so a folder chip on a
+pages, intersected, as `scope` of the GET forms; an element that is a list
+of ids is one group, the pages of any of them), so a folder chip on a
 work folder travels as one id and reaches its 20,000 files; with `pages`
 too, the result is the scope's pages among `pages`; `pages` alone is
 `pages`; none of them, the whole library. `pages` is what the panel's
@@ -924,18 +943,19 @@ The box takes qualifiers beside its text, parsed in the browser: the
 grammar is `search/queryParse.js` (spaces AND, commas list alternatives, a
 leading `-` excludes, quotes hold a value's spaces and commas; `：`, `，` and
 smart quotes count; keys fold case), and Gamma's table is
-`search/searchFilters.js` (`label:`, `folder:`, `is:pdf|pinned`,
+`search/searchFilters.js` (`label:`, `flag:`, `folder:`, `is:pdf|pinned|flagged`,
 `no:label|folder`, `author:`, `venue:`, `year:`, `created:`, `updated:`,
 `in:`). Every key but `in:` keeps pages, and is evaluated against the
 library listing (`GET /blocks/root/children`, which carries each page's
 filing, pin, dates and paper metadata) through the same libraryUtils reads
 as the label and folder chips. The chips are unchanged and combine with
-the typed qualifiers. The chips, and a `folder:` or `label:` qualifier
-naming one folder or label, go to `POST /block-search` and `POST
-/document-search` as `folders` and `labels` (the scope rule above); a
-negated one, or one naming several (`folder:a,b`, a name two folders
-share), stays a predicate, since the server intersects the ids it is sent
-and has no OR or NOT. The ids of the pages the predicates keep go as
+the typed qualifiers. The chips, and each `folder:`, `label:` or `flag:`
+qualifier, go to `POST /block-search` and `POST /document-search` as
+`folders` and `labels` (the scope rule above): one naming several
+(`folder:a,b`, a name two folders share) as a group, and `is:flagged` as
+the group of the workspace's flags, so a work folder's file the listing
+leaves out is found too. A negated one, and `is:flagged` beside another
+`is:` value, stays a predicate, since the server has no NOT. The ids of the pages the predicates keep go as
 `pages`, so the server ranks and limits inside them and a match
 in the chosen folder is found however many elsewhere outrank it. The ids
 travel in a body because a URL cannot carry them: the
@@ -1087,10 +1107,10 @@ Session only: an integration token is refused; a guest lists the built-ins and i
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/ai/revert` | take back one change an agent reply made to the notes, or a folder or label it deleted, or with `redo: true` put a reverted one back: `{kind: edit \| create \| move \| delete \| props \| pages \| trash \| made, block_id, revert, force?, redo?}` (`revert` as the tool recorded it on the action) → `{page_id, noop, kept?, detail?}` (`noop`: the note already reads as before; `detail`: an ink merge kept strokes someone changed since); 409 `{detail, conflict, preview?}` when it stops — `changed`, `filled` or `moved` (the note changed since; `preview.diff` is what `force: true` would do, `preview.children` the notes under a new block, `preview.threads` the comment threads on it, `preview.drawn` strokes drawn into the agent's handwriting; a made page's (`kind: "made"`) `preview.page` with its notes, pages and threads) or `gone` (can't go back, not forcible); 404 when the note is gone; workspace editors only, and 403 `page_reading` (with the `X-Gamma-Page-Reading` header) when the revert would write a page the caller set to Reading (`page_reading.record_lock`, read under the write lock). A deleted folder's or label's `revert` carries `tree` (with `blocks` and `pages`); `page_id` is `""` then; its `gone` stops are the folder above gone, the name taken again, or (redo) a share on the folder. A page tool's `revert` (`kind: "pages"`, `block_id` `""`) carries `pages`; it is never forced: `kept` counts the pages changed since, deleted or in Recently deleted, which it leaves as they are, and when that is every page it answers 409 `{conflict: "kept", preview: {kept}}` with nothing written. The write is the user's, logged with client `revert`. See [ai_tools.md](ai_tools.md) "Reverting a note change" |
-| GET | `/ai/changes` | the workspace's changes ([ai.md](ai.md#reviewing-changes), `gamma/agent_changes.py`): `?page_id=` → `{changes: [{id, at, tool, kind, block_id, page_id, summary, revert, agent, source, state, author}]}`, the suggestions on the page (changes neither kept nor undone, each `state` `open`), any author's, oldest first, which the page draws: for a member whose role edits (`EDITING_ROLES`), `[]` for a viewer and through a share link (never a 403). `source` is `chat`, `mcp` or `person`, `author` the username of the account it was made by or for (`""` once that account is deleted). `?ids=a,b` (at most 500) → `{states: {id: open \| kept \| undone}}`, for any member, workspace-wide (what a reply's rows show; an id gone is left out) |
+| GET | `/ai/changes` | the workspace's changes ([ai.md](ai.md#reviewing-changes), `gamma/agent_changes.py`): `?page_id=` → `{changes: [{id, at, tool, kind, block_id, page_id, summary, revert, agent, source, state, author}]}`, the suggestions on the page (changes neither kept nor undone, each `state` `open`), any author's, oldest first, which the page draws: for a member whose role edits (`EDITING_ROLES`), `[]` for a viewer and through a share link (never a 403). `source` is `chat`, `mcp`, `person` or `computer` (a hunk an agent on this computer changed in a work folder's text file, `kind` `file`, `tool` `edit_file`, its `revert` `{path, hash, line, before, after, above, below, turns}`: `gamma/file_changes.py`), `author` the username of the account it was made by or for (`""` once that account is deleted). `?ids=a,b` (at most 500) → `{states: {id: open \| kept \| undone}}`, for any member, workspace-wide (what a reply's rows show; an id gone is left out) |
 | GET | `/ai/changes/{id}` | one change in the request's workspace → `{change}`, the same fields with its `state`, for the page it landed on to show its diff (a connection's **Open** in Settings): any change for a member who edits, the account's own for the others; 404 for a change gone or not readable, 403 to an integration token (`TOKEN_REFUSAL`) |
 | POST | `/ai/changes/keep` | accept several suggestions, any author's (Accept all), `{ids}` → `{kept}`, the ids kept now (one undone or kept already, or on a page the caller set to Reading, is left out; the client reads its state again); a member who edits; 403 to an integration token (`TOKEN_REFUSAL`): accepting is a session's. A `delete` row kept closes the open suggestions on the blocks it took as undone |
-| POST | `/ai/changes/{id}` | decide one change, any author's, `{decision: keep \| undo \| redo, force?}` → `{state, page_id, noop?}`, `state` the change's after the call: a keep (Accept) that kept it answers `kept`; a call with nothing to do answers the journal's state with `noop` (a keep of one undone or kept meanwhile, an undo of one undone, a redo of one not undone: a redo never accepts); undo (Reject, or Undo of a kept one) and redo are `/ai/revert`'s, with its 409s and 404, the row read again under the revert's write lock (404 "That change is gone." when it went meanwhile); 404 too for a change gone. A member who edits; 403 `page_reading` on a page the caller set to Reading, and for an undo or redo that would write one (a move's other page); a keep is refused (403) to an integration token, which undoes and redoes only the changes made for its own account (404 for another's). Each decision tells the tabs that may draw the page and the author's `{t: "ai_changes", ws, page_id}` |
+| POST | `/ai/changes/{id}` | decide one change, any author's, `{decision: keep \| undo \| redo, force?}` → `{state, page_id, noop?}`, `state` the change's after the call: a keep (Accept) that kept it answers `kept`; a call with nothing to do answers the journal's state with `noop` (a keep of one undone or kept meanwhile, an undo of one undone, a redo of one not undone: a redo never accepts); undo (Reject, or Undo of a kept one) and redo are `/ai/revert`'s, with its 409s and 404, the row read again under the revert's write lock (404 "That change is gone." when it went meanwhile); 404 too for a change gone. A member who edits; 403 `page_reading` on a page the caller set to Reading, and for an undo or redo that would write one (a move's other page); a keep is refused (403) to an integration token, which undoes and redoes only the changes made for its own account (404 for another's). A `file` change's undo and redo write the work folder's file on disk (`file_changes.revert`: the hunk's lines put back at the one place the other side stands now) and are refused to an integration token too (403); its 409s carry a conflict none can force (`file_changed`, `file_unreadable`, `agent_working`, `vault_paused`, `vault_offline`, `vault_refused`). Each decision tells the tabs that may draw the page and the author's `{t: "ai_changes", ws, page_id}` |
 
 ### Reading a page (`routers/page_reading.py`, `gamma/page_reading.py`) — see [ai.md](ai.md#reading-a-page)
 | Method | Path | Purpose |

@@ -204,6 +204,28 @@ export function isTextField(el) {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
 
+// The digit a key is, 1–9, by its physical key (Digit1…9, Numpad1…9), or
+// 0: the numbered keys a widget reads off the window (the text
+// highlighters, the markup strip's tools, the library's flags), the same
+// key whatever the layout or Shift.
+export function digitOf(code) {
+  const m = /^(?:Digit|Numpad)([1-9])$/.exec(code || "");
+  return m ? Number(m[1]) : 0;
+}
+
+// A key no widget key is: a modifier chord (AltGr, Ctrl and Alt together,
+// counts as none: a third-level character on some layouts), a repeat, an
+// input method's key.
+export function notWidgetKey(e) {
+  const altGr = !!(e.ctrlKey && e.altKey);
+  return ((e.ctrlKey || e.metaKey || e.altKey) && !altGr) || !!e.repeat || composing(e);
+}
+
+// Whether a dialog, a menu, a popover or a review card is over the page: it
+// takes its own keys (Escape closes it), so a widget key reads none.
+const OVERLAYS = '.reportOverlay, .ctxMenu, .popover, .hlReviewCard, [role="dialog"], [role="menu"]';
+export const overlayOpen = () => !!document.querySelector(OVERLAYS);
+
 // chord → the commands bound to it, for every chord more than one command
 // answers to. Same-scope collisions are real conflicts; a block chord that
 // shadows an app chord only applies while an editor is open. The pane flags

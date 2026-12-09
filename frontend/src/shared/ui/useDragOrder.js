@@ -1,8 +1,8 @@
 // Reorder by dragging (docs/dev/ui-design.md, docs/dev/handwriting.md
 // "Reorder by dragging"): the one drag that moves an item along a row or
-// down a list, for the handwriting strip's presets, the chat's queue and
-// Settings' tile editors (settings/TileEditor.jsx: the bars' and the text
-// highlighters' tiles).
+// down a list, for the handwriting strip's presets, the flag editor's
+// flags (library/Flags.jsx), the chat's queue and Settings' tile editors
+// (settings/TileEditor.jsx: the bars' and the text highlighters' tiles).
 //
 // The caller marks each slot inside `containerRef` with data-order-id={id};
 // their DOM order is the visible order. `sourceProps(id)` goes on what is

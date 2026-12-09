@@ -244,6 +244,7 @@ function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivat
             activeId={activeTabId}
             still={strip.still}
             kindOf={strip.kindOf}
+            flagsOf={strip.flagsOf}
             menuOpen={strip.menuOpenFor === group.id}
             onMenuOpenChange={(open) => strip.onMenuOpenChange(open ? group.id : null)}
             onReorder={(dragged, target) => strip.onReorder(group.id, dragged, target)}

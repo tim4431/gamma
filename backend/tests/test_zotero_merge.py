@@ -1095,3 +1095,81 @@ def test_a_record_without_a_title_is_no_paper_and_waits_no_more():
     assert not is_paper(props)
     assert wants_item(props, now=NOW, send_unrecorded=True, created_at=NOW) == zm.WANT_DOCUMENT
     assert wants_item(doc_props("abc"), now=NOW, send_unrecorded=False, created_at="garbled") == ""
+
+
+# --- coloured tags and flags ---------------------------------------------------------------
+
+def _colours(z, zbase, g, gbase, **kw):
+    """``tag_colors_merge`` on plain lists: Zotero's ``(name, hex)``, Gamma's ``(name, colour)``; the result as
+    ``(name, hex)`` and the answer."""
+    entries = lambda pairs: None if pairs is None else zm.color_entries([{"name": n, "color": c} for n, c in pairs])  # noqa: E731
+    out = zm.tag_colors_merge(entries(z), entries(zbase), [{"name": n, "color": c} for n, c in g], entries(gbase), **kw)
+    return [(e["name"], e["color"]) for e in out.result], out
+
+
+BASE = [("A", "#FF6666"), ("B", "#2EA8E5")]
+
+
+def test_coloured_tags_merge_entry_by_entry_against_their_two_bases():
+    # each side's change of its own entry wins
+    result, out = _colours([("A", "#5FB236"), ("B", "#2EA8E5")], BASE, [("A", "red"), ("B", "purple")], BASE)
+    assert result == [("A", "#5FB236"), ("B", "#A28AE5")] and out.conflicts == []
+    # both changed A differently: Gamma's, or Zotero's under a first link's "theirs"; alike, no conflict
+    z, g = [("A", "#5FB236"), ("B", "#2EA8E5")], [("A", "pink"), ("B", "blue")]
+    assert _colours(z, BASE, g, BASE)[0] == [("A", "#A6507B"), ("B", "#2EA8E5")]
+    assert _colours(z, BASE, g, BASE)[1].conflicts == [("a", "gamma")]
+    assert _colours(z, BASE, g, BASE, adopt="theirs")[0] == [("A", "#5FB236"), ("B", "#2EA8E5")]
+    assert _colours(z, BASE, [("A", "green"), ("B", "blue")], BASE)[1].conflicts == []
+    # taken off on one side: gone; a flag made here goes after the one before it here
+    assert _colours([("B", "#2EA8E5")], BASE, [("A", "red"), ("B", "blue")], BASE)[0] == [("B", "#2EA8E5")]
+    assert _colours(BASE, BASE, [("A", "red"), ("N", "cyan"), ("B", "blue")], BASE)[0] == [
+        ("A", "#FF6666"), ("N", "#009980"), ("B", "#2EA8E5")]
+    assert _colours(BASE, BASE, [("N", "cyan"), ("A", "red"), ("B", "blue")], BASE)[0] == [
+        ("N", "#009980"), ("A", "#FF6666"), ("B", "#2EA8E5")], "none before it there: first"
+
+
+def test_a_first_sync_keeps_both_sides_and_a_force_takes_one_whole():
+    z, g = [("A", "#FF6666"), ("B", "#2EA8E5")], [("A", "green"), ("C", "grey")]
+    # Zotero's colour of A (a first link's "theirs"), and C after A, the one before it here
+    assert _colours(z, None, g, None, adopt="theirs")[0] == [("A", "#FF6666"), ("C", "#999999"), ("B", "#2EA8E5")]
+    assert _colours(z, BASE, g, BASE, force="pull")[0] == [("A", "#FF6666"), ("B", "#2EA8E5")]
+    assert _colours(z, BASE, g, BASE, force="push")[0] == [("A", "#5FB236"), ("C", "#999999")]
+
+
+def test_a_zotero_colour_gamma_has_no_match_for_is_kept_and_never_reads_as_a_gamma_edit():
+    custom = [("A", "#E01111")]  # a red no swatch of the nine is
+    assert _colours(custom, custom, [("A", "red"), ("N", "blue")], custom)[0] == [("A", "#E01111"), ("N", "#2EA8E5")]
+    # Zotero recolours it: Zotero's change, no conflict, though the nearest of the nine Gamma holds was red
+    result, out = _colours([("A", "#5FB236")], custom, [("A", "red")], custom)
+    assert result == [("A", "#5FB236")] and out.conflicts == []
+
+
+def test_order_spelling_and_what_stays_pending():
+    # Gamma moved B first: Gamma's order; Zotero moved it: Zotero's
+    assert _colours(BASE, BASE, [("B", "blue"), ("A", "red")], BASE)[0] == [("B", "#2EA8E5"), ("A", "#FF6666")]
+    assert _colours(BASE[::-1], BASE, [("A", "red"), ("B", "blue")], BASE)[0] == [("B", "#2EA8E5"), ("A", "#FF6666")]
+    # Zotero colours a tag by its exact name: its spelling stays through a rename here that only changed case
+    assert _colours(BASE, BASE, [("a", "red"), ("B", "blue")], BASE)[0][0] == ("A", "#FF6666")
+    # a change of Gamma's kept pending (receive only, or a write not landed): the base keeps what was synced
+    _, out = _colours(BASE, BASE, [("A", "red"), ("B", "orange")], BASE)
+    assert [(e["name"], e["color"]) for e in out.synced] == BASE
+
+
+def test_what_zotero_can_hold_of_the_flags():
+    entries = [{"name": "x" * 256, "color": "#FF6666"}, {"name": "Fine", "color": "#2EA8E5"}]
+    assert zm.sendable(entries) == [{"name": "Fine", "color": "#2EA8E5"}]
+    # nine at most, Zotero's own first: a tenth flag made first here waits, Zotero's ninth keeps its colour
+    zotero = [{"name": f"z{n}", "color": "#FF6666"} for n in range(9)]
+    mine = [{"name": "new", "color": "#2EA8E5"}, *zotero]
+    assert zm.sendable(mine, held=[e["name"] for e in zotero]) == zotero
+    assert zm.sendable(mine) == mine[:9]
+    assert zm.color_entries([{"name": "A", "color": "#ff6666"}, {"name": "a", "color": "#2EA8E5"}, {"name": "B"},
+                             "junk"]) == [{"name": "A", "color": "#FF6666"}]
+
+
+def test_a_labels_name_finds_its_items_tag_by_the_projections_rule():
+    """The projections key an item's tags by ``fold_tag`` (``lower()``), and
+    a first link's count and a page's label spellings fold its labels with
+    it: the coloured tags' own rule (``fold_label``, ``casefold``) once took
+    that name and read "Straße" as a tag the item lacks."""
+    assert zm.fold_tag(" Straße") in zm.tag_names({"tags": [{"tag": "Straße"}]}, auto_tags=False)

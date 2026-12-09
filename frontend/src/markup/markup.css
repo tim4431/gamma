@@ -218,8 +218,9 @@
    over it multiplies into it as on a light page (app.css .inkOverPictures).
    The zoom window's panel takes the page's treatment. */
 :is(.pdfViewer.pdfDark, [data-theme="gamma-dark"] .pdfViewer, .inkZoomPanel.pdfDark, [data-theme="gamma-dark"] .inkZoomPanel) .pagePicture img { filter: brightness(0.88); }
-/* The menu's crop bar, two buttons, and a locked picture's menu, three. */
-.inkEditMenu:is(.pictureCropBar, .pictureLockedMenu) { width: auto; }
+/* The menu's crop bar, two buttons, and a locked picture's menu, three: as
+   wide as their buttons, as a menu is (app.css :where(.ctxMenu)). */
+.inkEditMenu:is(.pictureCropBar, .pictureLockedMenu) { width: max-content; }
 
 /* Crop mode: the whole image dimmed, placed, flipped and turned as the
    picture is, the part kept bright (a second copy clipped to it) inside a

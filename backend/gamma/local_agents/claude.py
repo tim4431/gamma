@@ -4,7 +4,12 @@ the turn runs, one JSON object per line on stdout, a ``result`` line last.
 
 Claude Code gets no shell: its tools are Read, Edit, Write, Glob and Grep
 (``--tools``), Bash and the web ones are denied, and it starts no MCP server
-of the user's (``--strict-mcp-config``). A rule such as
+of the user's (``--strict-mcp-config``). Its to-do list, TodoWrite, is
+named too, the opt-in Claude Code 2.1.335 reads to offer it to a current
+model, with ``TODO_ENV`` (``CLAUDE_CODE_ENABLE_TASKS`` off: its Tasks tools
+would stand in its place, and ``--tools`` names neither): each TodoWrite
+call is the turn's plan, the whole list (``events.plan``), once its result
+says it took it, and never a step. A rule such as
 ``Bash(latexmk *)`` would let it run anything: latexmk takes Perl with
 ``-e`` and runs any ``.latexmkrc`` the agent writes. It runs
 ``--restricted``: no settings file is read (a folder's
@@ -87,7 +92,7 @@ reads only and lives for the turn (docs/dev/local_agents.md "Trust").
 
 A session's tool calls are worded as steps alike whether a turn makes them
 or they are read from its file (``tool_started``, ``tool_ended``:
-gamma/local_agents/sessions.py).
+gamma/local_agents/sessions.py); a TodoWrite call is none.
 """
 
 import json
@@ -99,14 +104,19 @@ from ..logbuf import log
 from . import events, procs
 
 LABEL = "Claude Code"
+TODO = "TodoWrite"   # Claude Code's to-do list: the turn's plan
 FLAGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
          "--restricted", "--permission-mode", "acceptEdits",
-         "--permission-prompts", "none", "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep",
+         "--permission-prompts", "none", "--strict-mcp-config", "--tools", f"Read,Edit,Write,Glob,Grep,{TODO}",
          "--disallowedTools", "Bash,WebFetch,WebSearch"]
 ASK_FLAGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
              "--replay-user-messages", "--restricted",
              "--permission-mode", "acceptEdits", "--permission-prompt-tool", "stdio", "--strict-mcp-config",
-             "--tools", "Read,Edit,Write,Glob,Grep,Bash", "--disallowedTools", "WebFetch,WebSearch"]
+             "--tools", f"Read,Edit,Write,Glob,Grep,Bash,{TODO}", "--disallowedTools", "WebFetch,WebSearch"]
+# TodoWrite rather than the Tasks tools Claude Code 2.1.335 offers in its place
+# unless this reads false ("0", "false", "no", "off"): the list comes whole with
+# each call. ``procs._DROP`` takes a parent session's own value off, so this one reaches it.
+TODO_ENV = {"CLAUDE_CODE_ENABLE_TASKS": "0"}
 ASK_SETTINGS = {"permissions": {"ask": ["Bash"]}}   # a turn with ask: in its one --settings
 FAST_MODE = {"fast": True, "standard": False}       # a turn's speed as the fastMode setting
 FAST_STATES = {"on": "fast", "off": "standard"}     # initialize's fast_mode_state as a speed
@@ -148,10 +158,29 @@ def allowed_input(args: dict) -> dict:
     return out
 
 
+def edit_diff(name: str, args: dict) -> tuple[str, bool]:
+    """What an edit's input changes, as a diff's rows (``events.region_diff``),
+    and whether they are the text it wrote whole: an Edit's old text
+    becoming its new one, a MultiEdit's edits in order (an ``@@`` row
+    between two), a Write's or a notebook cell's text (whole: what it
+    replaced is not in the input)."""
+    def text(key: str) -> str:
+        return args.get(key) if isinstance(args.get(key), str) else ""
+
+    if name == "Edit":
+        return events.region_diff(text("old_string"), text("new_string")), False
+    if name == "MultiEdit":
+        hunks = [events.region_diff(str(e.get("old_string") or ""), str(e.get("new_string") or ""))
+                 for e in args.get("edits") or [] if isinstance(e, dict)]
+        return "@@\n".join(hunk for hunk in hunks if hunk), False
+    return events.region_diff("", text("content") if name == "Write" else text("new_source")), True
+
+
 def tool_started(block: dict, cwd: str, *, gamma: bool) -> dict:
     """A ``tool_use`` block as its step's started tool event: a read, an
-    edit (paths relative to ``cwd``), a command, a search, with ``gamma`` a
-    call of Gamma's own server a ``gamma`` step, any other tool's use."""
+    edit (paths relative to ``cwd``, with what it changes), a command, a
+    search (with its pattern), with ``gamma`` a call of Gamma's own server a
+    ``gamma`` step, any other tool's use."""
     name, tool_id = str(block.get("name") or ""), str(block.get("id") or "")
     args = block.get("input") if isinstance(block.get("input"), dict) else {}
     if name == "Read":
@@ -159,20 +188,23 @@ def tool_started(block: dict, cwd: str, *, gamma: bool) -> dict:
         return events.tool(tool_id, "read", f"Read {path}", "started", path=path)
     if name in EDITS:
         path = events.rel_path(str(args.get("file_path") or args.get("notebook_path") or ""), cwd)
-        return events.tool(tool_id, "edit", f"Edit {path}", "started", path=path)
+        diff, whole = edit_diff(name, args)
+        return events.tool(tool_id, "edit", f"Edit {path}", "started", path=path, diff=diff, whole=whole)
     if name == "Bash":
         command_line = str(args.get("command") or "")
         return events.tool(tool_id, "run", f"Run {command_line}", "started", command=command_line)
     if name in ("Glob", "Grep"):
-        return events.tool(tool_id, "search", f"Search {args.get('pattern') or 'the files'}", "started")
+        pattern = args.get("pattern") if isinstance(args.get("pattern"), str) else ""
+        return events.tool(tool_id, "search", f"Search {pattern or 'the files'}", "started", query=pattern)
     if gamma and name.startswith(GAMMA_PREFIX):
         return events.gamma_step(tool_id, name[len(GAMMA_PREFIX):], "started")
     return events.tool(tool_id, "other", f"Use {name}", "started")
 
 
-def tool_ended(begun: dict, block: dict) -> dict:
+def tool_ended(begun: dict, block: dict, ms: int | None = None) -> dict:
     """The step ``begun`` (``tool_started``'s) once its ``tool_result``
-    block came: failed for an error, a command's output its content."""
+    block came: failed for an error, a command's output its content and
+    ``ms`` how long it ran (a turn times it; a session's records do not)."""
     status = "failed" if block.get("is_error") else "completed"
     output = None
     if begun["kind"] == "run":
@@ -180,8 +212,12 @@ def tool_ended(begun: dict, block: dict) -> dict:
         if isinstance(content, list):
             content = "\n".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
         output = str(content or "")
-    return events.tool(begun["id"], begun["kind"], begun["title"], status, path=begun.get("path", ""),
-                       command=begun.get("command", ""), output=output, name=begun.get("tool", ""))
+    ended = events.tool(begun["id"], begun["kind"], begun["title"], status, path=begun.get("path", ""),
+                        command=begun.get("command", ""), output=output, name=begun.get("tool", ""), ms=ms,
+                        query=begun.get("query", ""))
+    if begun["kind"] == "edit":   # what it changes, as its start said it
+        ended.update({k: begun[k] for k in ("diff", "whole", "added", "removed") if k in begun})
+    return ended
 
 
 def mcp_config(url: str) -> str:
@@ -284,9 +320,11 @@ class ClaudeTurn(events.Turn):
                  gamma: events.Gamma | None = None):
         super().__init__(command(argv, session=session, ask=ask, stream=stream, model=model, effort=effort,
                                  speed=speed, gamma_url=gamma.url if gamma else ""),
-                         cwd=cwd, ask=ask, env=ASK_ENV if ask else None, gamma=gamma)
+                         cwd=cwd, ask=ask, env={**TODO_ENV, **(ASK_ENV if ask else {})}, gamma=gamma)
         self.stream = stream
         self._tools: dict[str, dict] = {}   # tool_use id → its started event
+        self._began: dict[str, float] = {}  # tool_use id → when it started (monotonic), for its ``ms``
+        self._todos: dict[str, object] = {}  # a TodoWrite's tool_use id → its list, the plan once it took it
         self._steering: set[str] = set()   # the uuids of the steers written that Claude Code has not echoed
         self._ending = False               # the turn's last result came: a steer is refused
         self._steers = threading.Lock()
@@ -320,11 +358,15 @@ class ClaudeTurn(events.Turn):
     def _started(self, block: dict) -> dict | None:
         event = tool_started(block, self.cwd, gamma=bool(self.gamma_url))
         self._tools[event["id"]] = event
+        self._began[event["id"]] = time.monotonic()
         return event
 
     def _ended_tool(self, block: dict) -> dict | None:
-        begun = self._tools.pop(str(block.get("tool_use_id") or ""), None)
-        return tool_ended(begun, block) if begun is not None else None
+        tool_id = str(block.get("tool_use_id") or "")
+        begun, since = self._tools.pop(tool_id, None), self._began.pop(tool_id, None)
+        if begun is None:
+            return None
+        return tool_ended(begun, block, ms=round((time.monotonic() - since) * 1000) if since is not None else None)
 
     def _connected(self, line: dict) -> None:
         """Where the turn has Gamma's tools, ``system/init``'s MCP servers
@@ -358,7 +400,10 @@ class ClaudeTurn(events.Turn):
                 for block in content if isinstance(content, list) else []:
                     if not isinstance(block, dict):
                         continue
-                    if block.get("type") == "tool_use":
+                    if block.get("type") == "tool_use" and block.get("name") == TODO:
+                        args = block.get("input") if isinstance(block.get("input"), dict) else {}
+                        self._todos[str(block.get("id") or "")] = args.get("todos")   # the plan once it took it
+                    elif block.get("type") == "tool_use":
                         event = self._started(block)
                         if event:
                             yield event
@@ -375,6 +420,11 @@ class ClaudeTurn(events.Turn):
                 content = (line.get("message") or {}).get("content")
                 for block in content if isinstance(content, list) else []:
                     if isinstance(block, dict) and block.get("type") == "tool_result":
+                        todos = self._todos.pop(str(block.get("tool_use_id") or ""), None)
+                        if todos is not None:   # TodoWrite's: the plan, unless it refused the list
+                            if not block.get("is_error"):
+                                yield events.plan(todos, key="content")
+                            continue
                         event = self._ended_tool(block)
                         if event:
                             yield event
@@ -450,6 +500,8 @@ class ClaudeTurn(events.Turn):
             answer = {"behavior": "deny", "message": "The owner declined" + (f": {note}" if note else ".")}
         else:  # once or in this chat: this call, as asked and shown; Gamma keeps the chat's grant itself
             answer = {"behavior": "allow", "updatedInput": allowed_input(args)}
+            if tool_id in self._began:
+                self._began[tool_id] = time.monotonic()   # it runs from now: the wait for the answer is not its time
         self._respond(request_id, {**answer, "toolUseID": tool_id})
 
     def _on_stop(self) -> float:

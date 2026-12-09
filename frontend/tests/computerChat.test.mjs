@@ -1,16 +1,17 @@
 // The chat's computer side, its words and requests, and its conversation in
 // the transcript's shape (src/chat/computer/computerChat.js).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   CHANGES_SHOWN, NOTE_MAX, SOURCES_MAX, agentHint, answerBody, askCommand, askPath, askPlace, askRisk, askTitle, awayFrom, canContinue, canSend, chatPath,
-  currentStep, diffRows, emptyLine, endText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
+  currentStep, diffRows, emptyLine, endText, exploredText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
   offersMenu, retryOf, revealsFile, scrolledToEnd, sourceNote, sourcesBody, stepNow, stepText, stripLine, turnBody, turnChanges, workPlace,
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
-  steerTaken, steeringTurn,
+  stepDetail, stepRuns, steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
 import { isChange } from "../src/chat/agentActions.js";
-import { splitActions } from "../src/chat/agentSteps.js";
+import { chipNote, splitActions } from "../src/chat/agentSteps.js";
 import { failureCopy } from "../src/chat/chatErrors.js";
 import { farAgents, stripFacts } from "../src/chat/agents.js";
 
@@ -109,14 +110,18 @@ test("a turn's pill: the agent at work, then how many steps it took", () => {
 test("what a turn changed, as its card lists it", () => {
   assert.equal(turnChanges(agent()), null);
   assert.deepEqual(turnChanges(agent({ changes: ["sections/intro.tex"], changed: 1 })),
-    { shown: ["sections/intro.tex"], rest: [], more: 0, n: 1, built: false });
+    { reviewed: [], shown: ["sections/intro.tex"], rest: [], more: 0, n: 1, built: false });
   const five = ["a.tex", "b.tex", "c.tex", "d.tex", "e.tex"];
   assert.deepEqual(turnChanges(agent({ changes: five, changed: 5, built: true })),
-    { shown: five.slice(0, CHANGES_SHOWN), rest: five.slice(CHANGES_SHOWN), more: 2, n: 5, built: true });
+    { reviewed: [], shown: five.slice(0, CHANGES_SHOWN), rest: five.slice(CHANGES_SHOWN), more: 2, n: 5, built: true });
   assert.deepEqual(turnChanges(agent({ changes: ["a.tex"], changed: 5 })),
-    { shown: ["a.tex"], rest: [], more: 4, n: 5, built: false }, "the count names what is not listed");
-  assert.deepEqual(turnChanges(agent({ changed: 3 })), { shown: [], rest: [], more: 3, n: 3, built: false });
-  assert.deepEqual(turnChanges(agent({ built: true })), { shown: [], rest: [], more: 0, n: 0, built: true });
+    { reviewed: [], shown: ["a.tex"], rest: [], more: 4, n: 5, built: false }, "the count names what is not listed");
+  assert.deepEqual(turnChanges(agent({ changed: 3 })), { reviewed: [], shown: [], rest: [], more: 3, n: 3, built: false });
+  assert.deepEqual(turnChanges(agent({ built: true })), { reviewed: [], shown: [], rest: [], more: 0, n: 0, built: true });
+  // a file whose changes Gamma journaled is a row of its own, the others listed as before
+  const main = { path: "main.tex", page_id: "p1", ids: ["h1", "h2"], added: 2, removed: 1, hunks: [], more: 0 };
+  const got = turnChanges(agent({ changes: ["main.tex", "refs.bib"], changed: 2, files: [main, { path: "x.tex", ids: [] }] }));
+  assert.deepEqual(got, { reviewed: [main], shown: ["refs.bib"], rest: [], more: 0, n: 2, built: false });
 });
 
 test("Retry sends the newest failed turn's message again", () => {
@@ -510,7 +515,7 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
     ["ai", "t1", "Codex", "Fixed.", false, "GPT Fake", "high", ""]);
   assert.deepEqual(reply.pill, { label: "4 steps · read 1 file", waiting: false, queued: false },
     "neither the edit that failed nor the command not allowed is counted");
-  assert.deepEqual(reply.files, { shown: ["main.tex"], rest: [], more: 0, n: 1, built: true, vault: true });
+  assert.deepEqual(reply.files, { reviewed: [], shown: ["main.tex"], rest: [], more: 0, n: 1, built: true, vault: true });
   assert.deepEqual(reply.asks, []);
   assert.equal("errorKind" in reply, false);
   assert.equal(shownMessages({ messages: [agent({ model: "gone-model" })] }, info)[0].model, "gone-model", "a model no longer listed by its id");
@@ -535,6 +540,85 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
   const writes = ["comment", "resolve", "highlight"].map((tool) => stepChip({ kind: "gamma", tool, status: "completed" }));
   assert.deepEqual(writes.map((c) => c.kind), ["write", "write", "write"]);
   assert.equal(writes.filter(isChange).length, 0);
+});
+
+// A step under way by the rule the server reads (gamma/local_agents/runner.py RUNNING).
+for (const { why, status, runs } of JSON.parse(readFileSync(new URL("../../tests/shared/stepstatus.json", import.meta.url), "utf8"))) {
+  test(`a step under way: ${why}`, () => assert.equal(stepRuns({ status }), runs));
+}
+
+// A command that only explored, worded by the rule the export words it by (gamma/chat_export.py explored_text).
+for (const { why, explored, chat } of JSON.parse(readFileSync(new URL("../../tests/shared/explored.json", import.meta.url), "utf8"))) {
+  test(`what a command explored: ${why}`, () => {
+    assert.equal(exploredText(explored), chat);
+    assert.equal(stepText({ kind: "run", program: "cat", status: "completed", explored }), chat);
+  });
+}
+
+test("a command that only explored reads and counts as what it did, and still opens to what it ran", () => {
+  const step = { id: "c", kind: "run", program: "cat", status: "completed", command: "cat main.tex refs.bib", output: "x\n",
+    explored: [{ kind: "read", path: "main.tex" }, { kind: "read", path: "refs.bib" }] };
+  const chip = stepChip(step);
+  assert.deepEqual([chip.kind, chip.summary, chip.path, chip.paths],
+    ["file", "Read main.tex, refs.bib", "main.tex", ["main.tex", "refs.bib"]]);
+  assert.equal(chip.detail.run.command, "cat main.tex refs.bib", "its command still under it");
+  assert.equal(stepNow({ ...step, status: "started" }), "Reading main.tex, refs.bib");
+  // as its first action: a listing, a search before a read
+  assert.deepEqual(["list", "Listed sections"], ((c) => [c.kind, c.summary])(stepChip({ ...step, explored: [{ kind: "list", path: "sections" }] })));
+  const looked = stepChip({ ...step, explored: [{ kind: "search", query: "TODO" }, { kind: "read", path: "a.tex" }] });
+  assert.deepEqual([looked.kind, "paths" in looked], ["search", false]);
+  // one that asked to run keeps its ask's words
+  assert.equal(stepText({ ...step, status: "asked" }), "Asked to run cat");
+});
+
+test("a turn's time goes on its newest part", () => {
+  assert.equal(shownMessages({ messages: [person, agent({ ms: 72000 })] }, ready).at(-1).ms, 72000);
+});
+
+test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {
+  const ran = { kind: "run", program: "latexmk", status: "failed", command: "latexmk -pdf main.tex", shell: "PowerShell",
+    cwd: "sections", exit: 12, ms: 2300, output: "! Undefined control sequence.\n", cut: true };
+  assert.deepEqual(stepChip(ran), {
+    kind: "run", summary: "Ran latexmk", program: "latexmk", ms: 2300, error: true,
+    detail: { run: { command: "latexmk -pdf main.tex", shell: "PowerShell", cwd: "sections", exit: 12,
+      output: "! Undefined control sequence.\n", cut: true, running: false, follow: "" } },
+  });
+  assert.equal(chipNote(stepChip(ran)), "2.3s", "its time beside the chip, as Gamma AI's slow calls");
+  // still running only while its turn is live: one a turn left started was cut off
+  const started = { kind: "run", program: "make", status: "started", command: "make" };
+  assert.equal(stepChip(started, { live: true }).detail.run.running, true);
+  assert.equal(stepChip(started).detail.run.running, false);
+  assert.deepEqual(stepChip(started).detail.run.output, null, "no output known, not an empty one");
+  assert.equal(stepDetail({ kind: "run", status: "completed", output: "" }).run.output, "");
+  // an edit: its lines, counted beside the chip; a Write's text whole and uncounted
+  const edited = stepChip({ kind: "edit", path: "a.tex", status: "completed", diff: "-a\n+b\n+c\n", added: 2, removed: 1 });
+  assert.deepEqual([edited.detail, chipNote(edited)], [{ diff: "-a\n+b\n+c\n", whole: false, cut: false }, "+2 −1"]);
+  const wrote = stepChip({ kind: "edit", path: "a.tex", status: "completed", diff: "+a\n", whole: true });
+  assert.deepEqual([wrote.detail, "added" in wrote, chipNote(wrote)], [{ diff: "+a\n", whole: true, cut: false }, false, ""]);
+  // what kept nothing of what it did stays a plain chip
+  assert.equal("detail" in stepChip({ kind: "run", program: "rg", status: "completed", ms: 4 }), false);
+  assert.equal("detail" in stepChip({ kind: "gamma", tool: "read_page", status: "completed" }), false);
+  // a search by its pattern, done and under way
+  assert.equal(stepText({ kind: "search", query: "\\cite{" }), "Searched for “\\cite{”");
+  assert.equal(stepNow({ kind: "search", query: "TODO" }), "Searching for “TODO”");
+  // a turn's steps keep their details in the transcript, running while the turn is
+  const [live] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, ready);
+  assert.equal(live.actions[0].detail.run.running, true);
+  // what a command of a turn here prints is read as it comes, allowed by the person too, though the
+  // message kept none of its texts; never a turn of another computer's, nor one that ended
+  assert.equal(live.actions[0].detail.run.follow, "/local-agents/chat/turns/t1/output?step=s");
+  const bare = { id: "s", kind: "run", program: "make", status: "allowed" };
+  assert.deepEqual(stepChip(bare, { live: true, turn: "t1" }).detail.run,
+    { command: "", shell: "", cwd: "", exit: null, output: null, cut: false, running: true,
+      follow: "/local-agents/chat/turns/t1/output?step=s" });
+  assert.equal("detail" in stepChip(bare, { turn: "t1" }), false);
+  const far = { ...ready, remote: true, computer: "TIM-PC", online: true };
+  const [there] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, far);
+  assert.equal(there.actions[0].detail.run.follow, "");
+  // one file's rows name no file: a line put in that starts with "++" is no header there
+  assert.deepEqual(diffRows("@@\n++i;\n---x\n", false), [{ kind: "head", text: "@@" }, { kind: "ins", text: "++i;" },
+    { kind: "del", text: "---x" }]);
+  assert.equal(diffRows("+++ b/a.tex\n")[0].kind, "head", "an ask's diff names its files");
 });
 
 test("the transcript's shape: a turn under way is partial, its pill the agent at work, its asks drawn while they wait here", () => {
@@ -693,6 +777,11 @@ test("a turn steered into reads as its part before each message, the message, an
   // taken before the agent wrote or did anything: no empty part before it
   const early = shownMessages({ messages: [person, agent({ steers: [{ ...turn.steers[0], place: { text: 0, steps: 0 } }] })] }, ready);
   assert.deepEqual(early.map((r) => r.role), ["user", "user", "ai"]);
+  // the agent's plan goes on with the turn's newest part alone
+  const plan = [{ text: "Fix the intro", status: "in_progress" }];
+  const planned = shownMessages({ messages: [person, { ...turn, plan }] }, ready);
+  assert.deepEqual(planned.map((r) => r.plan || null), [null, null, null, plan]);
+  assert.equal(shownMessages({ messages: [person, agent()] }, ready)[1].plan, undefined);
 });
 
 test("Steer goes to the conversation's turn while its agent works, not one waiting for its directory", () => {

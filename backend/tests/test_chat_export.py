@@ -6,8 +6,10 @@ workspace's walls."""
 
 import base64
 import io
+import json
 import re
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -81,6 +83,36 @@ def test_a_conversation_without_pictures_is_a_bare_markdown_file(chatted):
     # A folder's chat and the library's say whose they are.
     assert "AI chat of the folder “readout”" in _export(c, [], "x", ids["readout"]).text
     assert "AI chat of the library · 0 messages" in _export(c, [], "x", "home").text
+
+
+@pytest.mark.parametrize("case", json.loads((Path(__file__).resolve().parents[2] / "tests/shared/explored.json")
+                                             .read_text(encoding="utf-8")), ids=lambda case: case["why"])
+def test_a_command_that_only_explored_is_worded_as_the_chat_words_it(case):
+    """chat_export.explored_text, the chat's computerChat.js exploredText
+    in the export's terms (tests/shared/explored.json): its paths and
+    queries plain text there."""
+    from gamma import chat_export
+
+    assert chat_export.explored_text(case["explored"]) == case["export"]
+    assert chat_export.step_text({"kind": "run", "program": "cat", "status": "completed",
+                                  "explored": case["explored"]}) == case["export"]
+
+
+def test_a_replys_plan_is_a_task_list_after_its_steps(chatted):
+    """A reply's plan, read as the chat reads one whatever was saved: a
+    task list under **Plan**, after the steps and before the text, its
+    words plain text."""
+    c, _ = chatted
+    md = _export(c, [{"role": "user", "text": "Tidy the folder."},
+                     {"role": "ai", "model": "m", "text": "Tidied.",
+                      "actions": [{"kind": "read", "summary": "Read notes of “export paper”"}],
+                      "plan": [{"text": "Read the *notes*", "status": "completed"}, {"text": ""}, 7,
+                               {"text": "Move [them](x)\nlater", "status": "in_progress"}]},
+                     {"role": "ai", "model": "m", "text": "No plan.", "plan": "all"}]).text
+    reply = md.split("## AI · m", 1)[1]
+    assert reply.index("**Steps**") < reply.index("**Plan**") < reply.index("Tidied.")
+    assert "**Plan**\n\n- [x] Read the \\*notes\\*\n- [ ] Move \\[them](x)\n" in reply   # no link, no emphasis
+    assert md.count("**Plan**") == 1
 
 
 def test_every_picture_the_chat_shows_is_packed(with_pdf):

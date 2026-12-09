@@ -973,6 +973,27 @@ def stop_turn(turn_id: str, request: Request):
     return {"stopped": runner.stop_chat(ws, turn_id, conversation["id"])}
 
 
+@router.get("/chat/turns/{turn_id}/output")
+def turn_output(turn_id: str, step: str, request: Request):
+    """``{running: true, output, cut}``: what a command of the turn has
+    printed so far, while it runs on this computer (``runner.chat_output``:
+    its lines that ended, masked and cut as its step's output is), which the
+    command's open detail reads; the conversation's account's, or its
+    agent's owner's. Nothing is written for it. ``{running: false}``, the
+    same whichever is the case, once there is nothing to read: the command
+    or its turn ended, a turn of no conversation the account reads or of
+    another computer, a step that is no command, an agent that gives no
+    output as it runs (Claude Code). 404 where agents do not run."""
+    from ..local_agents import runner
+
+    user_id = require_personal_user_id(request, SESSION_ONLY)
+    ws = require_ws(request)
+    if not local_agents.enabled():
+        raise HTTPException(status_code=404, detail="Agents do not run on this server.")
+    output = runner.chat_output(ws, user_id, turn_id, step)
+    return {"running": True, **output} if output is not None else {"running": False}
+
+
 @router.post("/chat/turns/{turn_id}/steer")
 def steer_turn(turn_id: str, body: SteerBody, request: Request):
     """``{id, text, selections}``: a message the person steers into their

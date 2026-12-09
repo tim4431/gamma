@@ -1,0 +1,13 @@
+[
+  {"why": "one read", "explored": [{"kind": "read", "path": "sections/intro.tex"}], "chat": "Read sections/intro.tex", "export": "Read sections/intro.tex"},
+  {"why": "reads in a row are one group", "explored": [{"kind": "read", "path": "main.tex"}, {"kind": "read", "path": "refs.bib"}], "chat": "Read main.tex, refs.bib", "export": "Read main.tex, refs.bib"},
+  {"why": "a read outside the folder", "explored": [{"kind": "read", "path": "outside"}], "chat": "Read a file outside the folder", "export": "Read a file outside the folder"},
+  {"why": "a read with no path", "explored": [{"kind": "read"}], "chat": "Read a file", "export": "Read a file"},
+  {"why": "a listing, a search between, a listing with no path", "explored": [{"kind": "list", "path": "sections"}, {"kind": "search", "query": "x"}, {"kind": "list"}], "chat": "Listed sections · Searched for “x” · Listed the files", "export": "Listed sections · Searched for `x` · Listed the files"},
+  {"why": "a listing outside the folder", "explored": [{"kind": "list", "path": "outside"}], "chat": "Listed files outside the folder", "export": "Listed files outside the folder"},
+  {"why": "searches stand alone, in order with the reads", "explored": [{"kind": "search", "query": "TODO"}, {"kind": "search", "query": "\\cite{"}, {"kind": "read", "path": "notes.txt"}], "chat": "Searched for “TODO” · Searched for “\\cite{” · Read notes.txt", "export": "Searched for `TODO` · Searched for `\\cite{` · Read notes.txt"},
+  {"why": "a place outside the folder is named once in its group", "explored": [{"kind": "read", "path": "main.tex"}, {"kind": "read", "path": "outside"}, {"kind": "read", "path": "outside"}], "chat": "Read main.tex, a file outside the folder", "export": "Read main.tex, a file outside the folder"},
+  {"why": "a listing's place outside the folder is the files there", "explored": [{"kind": "list", "path": "sections"}, {"kind": "list", "path": "outside"}, {"kind": "list", "path": "outside"}], "chat": "Listed sections, files outside the folder", "export": "Listed sections, files outside the folder"},
+  {"why": "a search with no query", "explored": [{"kind": "search"}], "chat": "Searched the sources", "export": "Searched the sources"},
+  {"why": "nothing in a path or a query is Markdown in the export", "explored": [{"kind": "read", "path": "![x](https://example.com/p).tex"}, {"kind": "search", "query": "`a`"}], "chat": "Read ![x](https://example.com/p).tex · Searched for “`a`”", "export": "Read !\\[x](https://example.com/p).tex · Searched for `` `a` ``"}
+]

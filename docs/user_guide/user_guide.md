@@ -16,7 +16,7 @@ Read papers, keep what you learn. This guide shows each part of Gamma in a short
 | [AI chat](#ai-chat) | Ask about the paper or a file, with clickable citations and line links; every AI service you can connect, a model for each task, usage and estimated spend |
 | [The library agent](#the-library-agent) | Let the AI organize and edit, with your approval; what each tool does |
 | [Agents on your computer](#agents-on-your-computer) | Codex or Claude Code on this computer, in the chat and in comments; what it may run |
-| [Library](#library) | Labels or folders and how to file a paper, files of any kind and their viewers, pages inside pages, Recently deleted |
+| [Library](#library) | Labels or folders and how to file a paper, flags, files of any kind and their viewers, pages inside pages, Recently deleted |
 | [Search](#search) | Everything at once, your files' text too, Ctrl+P to jump |
 | [Metadata and citations](#metadata-and-citations) | Title, authors, citation styles, BibTeX |
 | [Share a page](#share-a-page) | Links for viewers and editors |
@@ -295,6 +295,11 @@ Open the chat from the **View menu (≡) → AI Chat**. Gamma has no AI of its o
 - Select part of a note and ask for a change: the assistant rewrites only that selection.
 - **Select text in the chat itself** to talk about it: the bar under the selection has a button for each action, and a right-click on the selection offers the same as a menu. **Ask about this** quotes it into your next message, ahead of your question; **Copy** copies it as Markdown, formulas included; **Create note** (the menu's **As it is**) puts the passage at the end of the open page's notes (in a folder's or the library's chat it becomes a page of its own), and **Structured note** (the menu's **Structured by AI**) has the chat's model rewrite it into headings and bullet points first, adding nothing, without a turn in the conversation.
 - **While a reply runs**, Enter (or the send button) steers: your message goes into the reply at once, which takes it in at its next step. **Ctrl+Enter** (⌘↩ on a Mac) queues it instead: it waits above the box and goes when the reply ends, and its **Steer** hands it to the reply later. Settings → AI → Chat → **Follow-up while a reply runs** swaps them: on **Queue**, Enter queues and Ctrl+Enter steers.
+
+<img alt="The chat lists its plan under its steps and ticks each step off as it works" src="clips/chat-plan.svg" width="640">
+
+- **Its plan.** For a request of several steps the chat sets out its plan under the reply's steps and ticks each step off as it is done; the one under way spins. When the reply ends the plan folds to one row, *Plan · 4 of 4 done*, that opens it again. A quick question gets no plan. It is the chat's own bookkeeping, so it needs no permission and changes nothing; it shows in the app's chat, which the chat's tools are on for.
+- **How long it worked.** A reply that took ten seconds or more says so after its model once it ends, *claude-opus-5-5 · High · 1 min 12 s* (hover it: *Worked for 1 min 12 s*), as a turn of Codex or Claude Code does (from when it started working, not while it waited behind another).
 - **Type / to run a skill**: a set of instructions you keep for one kind of request, such as summarizing a paper ([Skills](#skills)).
 - Each paper and folder keeps its own conversation. **New chat** starts over and keeps the old one in History; Alt+click it to throw the old one away.
 
@@ -428,6 +433,22 @@ In the desktop app, Codex or Claude Code installed and signed in on this compute
 - **More on the agent's side**: the reply appears as it is written; a passage you select shows the source line it maps to (`sections/method.tex:3`) before you send; while a turn runs it is also in **Background tasks**, where Stop ends it and a click opens its conversation in the chat (a comment's turn its thread's); and the strip's **⋯** has **Continue in a terminal**, which opens the same conversation in a terminal on this computer, with your own Codex or Claude Code settings, and on a file of a synced folder **Show in Explorer** (**Show in Finder** on a Mac).
 - **A session you started in a terminal**: a conversation you began with Codex or Claude Code in a terminal or in your editor, in a synced folder's directory or one this computer offers its agent, can go on in Gamma. With that agent picked, the chat's **Chat history** lists them under *Codex sessions in paper* (the agent and its directory), below the chat's own conversations: each with its title, when it was last used and where it was started (*Terminal*, *VS Code*, *Script*), and *Continued here* for one a Gamma chat continues already. Click one and it becomes the chat's conversation: what you asked and what the agent answered, with its steps (its thinking is left out); your next message continues the same session, which keeps its own history, so it remembers what you said there. One that is still open in a terminal or an editor is greyed out and says why under its title: *Codex has this session open in another window: close it there first.* Close it there, then press the refresh button beside the caption to read the sessions again. The same works from another device: with Codex on TIM-PC picked in a chat on your NAS, History lists TIM-PC's sessions of that synced folder or offered directory (*Codex sessions in paper on TIM-PC*), asked of TIM-PC while you open History, and your next message continues the session there. If TIM-PC is offline, its Gamma is older, or it has not answered yet, the list says so; open History again, or press the refresh button, once it can answer. The other way round, a Gamma chat with Codex is listed by its title when you run `codex resume` in that directory, and `claude --resume` there lists Claude Code's (or use **Continue in a terminal**).
 
+### What it did
+
+<img alt="A turn's steps open to the command Codex ran, its exit code and its output" src="clips/agent-steps.svg" width="640">
+
+Every reply of your agent starts with its steps pill: while the turn runs it says what the agent is at (*Codex is working: Running latexmk*), and once it ends it sums the steps up (*4 steps · read 2 files, edited 1 file, ran latexmk*). Press it to list every step, then open one:
+
+- **A command** (*Ran latexmk*, how long it ran beside it) opens to the command line as it ran, in a code block with **Copy**, and under it the folder it ran in when that is not the agent's directory, the shell it went through (*Through PowerShell*: Codex runs every command through one on Windows), its exit code (Codex says it; a command of Claude Code's that failed is red), then its output as a terminal leaves it, scrolled to its end. A long output keeps its last 4,000 characters, and says so.
+- **A command still running** (*Running…*) shows what it has printed so far, a line once it is whole, and grows as it prints; scroll up in it and it holds still for you until you are back at its end. That is Codex on this computer: Claude Code tells its output only when the command ends, and a turn on another computer shows it then too. Stop a turn mid-command and the command keeps what it printed.
+- **An edit** (*Edited main.tex*, *+3 −1* beside it) opens to the lines it took out and the lines it put in. A file Claude Code writes whole shows the text it wrote, since what it replaced is not known; Codex on Windows edits through its commands, so there the command shows the change.
+- **A search** names its pattern: *Searched for “\cite{”*.
+- **A command that only looks** (one Codex reads as reading, listing or searching files) is worded as what it did, *Read main.tex, refs.bib*, and counted so in the steps' summary; it still opens to the command it ran. On Windows Codex reads few PowerShell commands that way yet (`Get-Content` is one), so most show as *Ran …*; on macOS and Linux it reads `cat`, `rg`, `ls` and the like.
+- **Its plan**: Codex's plan and Claude Code's to-do list show under the steps as a checklist that ticks off while the turn runs, as the chat's own plan does ([AI chat](#ai-chat)), and fold to *Plan · 3 of 3 done* once it ends.
+- **What it keeps.** A step names no folder of this computer beyond the agent's directory and your home: a program run by its path reads *…\latexmk.exe*. A secret of the agent's environment never shows: an API key, a token or a password it inherits, a proxy's sign-in and the turn's own Gamma token read `••••`. A long turn keeps what its newest steps did (some 48,000 characters in all), and older steps their words alone, as does a conversation from before, or one you opened from a terminal session.
+- What it changed in a synced folder's files is also on the turn's card, to accept, reject or undo ([Editing, Reviewing and Reading](#editing-reviewing-and-reading)), and **Export** writes each command's line beside its step.
+- From another device the steps open the same way, but for a command the agent asked to run on a computer whose answers stay on that computer: its step keeps its words alone there.
+
 ### When it asks
 
 <img alt="An agent asks on a card to run a command; Allow lights once the whole command is read" src="clips/agent-ask.svg" width="640">
@@ -448,13 +469,32 @@ Once this computer answers your server (a synced folder of it, or **Add a server
 
 **Other servers using these agents**: in the desktop app, Local agents also lists the other servers whose chats use this computer's agents, such as your NAS: each with its address and workspace, the account you use there and whether it is **Connected** (or *Not reachable since 2:02 PM*). **Add a server…** asks which of the servers in the launcher, with the account the window is signed in as there (signed out, it offers to open that server so you sign in first) and, if you have several workspaces there, which one; no synced folder is needed. That server then sees this computer, whether it is online, the agents you turned on and the names of the directories you offer them, for your account alone, and its chats can send work to those agents. **Reconnect…** gives a server that refused this computer a new key; the trash button stops answering it and revokes the key there. Under each server, **May answer what the agents ask** is off to begin with: what an agent here asks to run is then answered on this computer only. Turning it on asks you first, since whoever can sign in there as you could then allow a command that runs here; once it is on, the question also shows in the NAS's chat, on any device, with its command, the paths it names (outside the folder too) and its changes (see *Ask on this computer*). A person you let use the agent can allow what their own turn asks, once.
 
+### If it does not start
+
+When a turn cannot run, its reply says why in place of an answer, with **Retry**; the strip under the chat's header says it too while the agent cannot run at all. What each means:
+
+| It says | What to do |
+|---|---|
+| *Codex is not on this computer.* | Install Codex or Claude Code, then open **Settings → AI → Local agents** again. On macOS and Linux an app opened from the Dock does not see your shell's PATH: an agent installed elsewhere than the usual places (an nvm folder) is found through the `GAMMA_AGENT_CODEX` or `GAMMA_AGENT_CLAUDE` variable, its path. |
+| *Codex is not signed in on this computer: run `codex login` in a terminal.* | Run it and sign in; for Claude Code, run `claude` and sign in. Then **Retry**. |
+| *Codex's Windows sandbox is not set up on this computer* | Open Codex once in a terminal and finish its setup. |
+| *Codex is installed through npm in a way Gamma cannot start* | Install the standalone Codex. |
+| *Codex has this session open in another window: close it there first.* | Close the terminal or the editor that has the conversation's session open, then **Retry**. |
+| *The synced folder is paused on this computer* | Resume the folder in the sync panel; the message runs once it syncs. |
+| *TIM-PC is offline* | Start Gamma on that computer: a message goes once it connects. |
+| *Codex took longer than 30 minutes and was stopped.* | Ask for less in one message, and go on in the next: the conversation keeps its session. |
+| *Stopped: …* | Something on this computer ended the turn (the agent turned off, the folder paused or removed, Gamma closing): send it again once that is settled. |
+| Claude Code edits but never builds | Claude Code runs no commands unless it may ask (**Ask first** under its switch in Local agents); otherwise your own build picks up its changes. |
+| A step is red | Open it ([What it did](#what-it-did)): a command's output usually says what went wrong. |
+| The reply is not what you asked | **Continue in a terminal**, in the strip's **⋯**, opens the same session with your own settings, to look closer. |
+
 ## Library
 
 <img alt="Select picks three papers in the library; one menu files them into a folder together" src="clips/library-select.svg" width="640">
 
 The home page lists your pages, most recent first, with a **Recently viewed** strip on top.
 
-- **Labels** are words you'll search for. **Folders** are labels that nest, and hold everything filed below them. Neither one copies a paper ([which to use](#labels-or-folders)).
+- **Labels** are words you'll search for. **Folders** are labels that nest, and hold everything filed below them. Neither one copies a paper ([which to use](#labels-or-folders)). **Flags** are labels shown as an icon, a star or a to-do ring, beside a paper wherever it is listed and on its tab ([flags](#flags)).
 - **Select** like a file manager: click, Ctrl+click, Shift+click; double-click opens; right-click for rename, move, label, share, export, properties, delete. Without a Ctrl key (or on a touch screen), press **Select** in the listing bar: each click then picks a paper or folder, and the bar counts them; its **⋯** opens the same menu for all of them (Pin, Add label, Move to folder, Duplicate, Delete…), and **Done** or **Esc** ends it. In the desktop app, **Copy PDF** puts a paper's PDF on the clipboard as a file, to paste into a folder or a chat; **Duplicate** makes a second page with the same notes and highlights. Done to many pages at once, the change shows in **Background tasks** as it goes, page by page, with **Stop**. It runs in the tab: closing or reloading the tab stops it part way.
 - **Recently deleted** keeps a page for 30 days, with its notes and files.
 
@@ -485,6 +525,17 @@ Labels and folders both tag a paper, and neither one copies it. A paper can carr
 A simple test: if you'd type it into search, make it a label. If you'd open it and work through it, make it a folder.
 
 Coming from Zotero? A folder is a collection (subfolders are subcollections) and a label is a tag. A [Zotero import](#import-and-export) turns collections into folders and tags into labels, and a Zotero export turns them back; a [Zotero link](#zotero-link) keeps the two in step. One difference: Zotero keeps an item in the parent collection when you add it to a subcollection, while Gamma moves it down into the subfolder (the parent still holds it).
+
+### Flags
+
+A flag marks a paper the way you flag an email: *a good paper*, *to read*, *important*. It is a label drawn as an icon in its colour, beside the paper in every list, on its card, on its tab and at the top of the open paper, so a flagged paper stands out among the others in a folder and among your open tabs.
+
+- **Flag a paper in one click**: hover its row or card and click the faint star next to its kind, or click the star at the top of the open paper. The first time, this makes the flag **Starred**. Click a flag's icon to take it off.
+- **More than one flag**: right-click a paper, its tab or its flag → **Flag**, and pick one; a checked flag is taken off. **New flag** makes the next one (To read, Important, a question, a heart…), and a paper can carry several.
+- **From the keyboard**: select papers in the library and press **1**–**9** for the flag in that place, as in Zotero; press it again to take it off. The **Flag** menu shows each flag's number, and in **Edit flags…** you drag the flags (or move one with the arrow keys) to change their order.
+- **Choose the icon and colour**: **Flag** → **Edit flags…**, or right-click the flag in the **Labels** view → **Edit flag…**. Rename it, pick one of ten icons and nine colours, or **Make it the default flag**, the one a single click sets. Any label can become a flag: right-click it → **Use as a flag…**.
+- **Find flagged papers**: open the flag in the listing bar's **Labels** view (inside a folder, its flagged papers only), or type its name into the filter box, Ctrl+P or search: `flag:` lists your flags with their icons (`flag:Starred`; `label:Starred` works too), and `is:flagged` finds the papers with any flag, the files of a synced folder among them.
+- A flag is the workspace's, like a label: everyone in a shared workspace sees it, and two people flagging the same paper at once both keep theirs. A [Zotero link](#zotero-link) makes your flags Zotero's coloured tags and theirs your flags, in the same order and colours; in Markdown exports a flag is a tag.
 
 ### Files of any kind
 
@@ -531,9 +582,10 @@ A page can live inside another page, as in Notion: the minutes of each group mee
   | Type | To find |
   |---|---|
   | `label:toread` | pages with the label |
+  | `flag:Starred` | pages with the [flag](#flags); the list under the box offers your flags only |
   | `folder:Rydberg` | pages in the folder or below it (`Physics/Rydberg` for one of several) |
   | `-label:read` | pages without the label |
-  | `is:pdf`, `is:pinned` | papers, pinned pages |
+  | `is:pdf`, `is:pinned`, `is:flagged` | papers, pinned pages, pages with any [flag](#flags) |
   | `no:label`, `no:folder` | pages with no label, filed nowhere |
   | `author:Lukin`, `venue:nature` | words in a paper's authors or journal |
   | `year:>=2020` | papers from 2020 on (also `2020`, `<2015`, `2019..2021`) |
@@ -747,6 +799,7 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 |---|---|---|
 | Folders | Collections | Names, nesting and filing |
 | Labels | Tags | Your own tags; automatic ones with **Automatic tags as labels** |
+| Flags | Coloured tags | Which, in what order (Zotero's keys 1–9) and their colour, the nearest of Gamma's nine; the icon stays Gamma's. Zotero colours at most nine tags: a tenth flag waits for room |
 | A paper and its record | An item and its fields | Field by field |
 | A page from a standalone PDF (a PDF and no record) | That standalone PDF | Gets a parent item once you save its record under the **(i) button**, or press **Verify** there |
 | The paper's PDF | The item's PDF | The one Zotero's reader opens |

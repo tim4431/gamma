@@ -1,0 +1,8 @@
+[
+  {"why": "a command the agent started", "status": "started", "runs": true},
+  {"why": "one the person allowed, until the agent says it ended", "status": "allowed", "runs": true},
+  {"why": "one that waits on the person", "status": "asked", "runs": false},
+  {"why": "one that ended", "status": "completed", "runs": false},
+  {"why": "one that failed", "status": "failed", "runs": false},
+  {"why": "one the person declined", "status": "declined", "runs": false}
+]

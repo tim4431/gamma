@@ -77,6 +77,7 @@ All in `backend/gamma/` unless named otherwise.
 | `zotero_sync_first.py` | A first link's pairs (`first_match`), note pages paired when notes access arrives (`first_notes`), the link dialog's preview of a first link (`preview_first_link`) |
 | `zotero_sync_resolve.py` | The `zotero_field` and `zotero_file` resolvers |
 | `zotero_sync_folders.py` | Collections ↔ folders (`collections_pass`, `_Folders`, `collections_gone`) |
+| `zotero_sync_flags.py` | Coloured tags ↔ flags (`tag_colors_due`, `tag_colors_pass`, the label tree's ops `_label_ops`) |
 | `zotero_merge.py` | The pure decisions: projections, `merge` and `bases_after`, `first_link_base`, note regions (`represented`, `note_edits`, `note_removal`), `note_lossy`, the primary attachment (`primary`, `fetchable`), first-link matching (`match`, `match_paths`), which pages become items (`wants_item`, `standalone_gets_parent`), the readable lines of a conflict |
 | `zotero_local.py` | Gamma-side reads and writes: `read_page` (`PageView`: regions, annotation blocks), the transaction (`apply`, `create_page`, the writers that commit on their own), `set_pdf`, op builders (records, filing, folders, note edits, annotation blocks, marks), note pictures |
 | `zotero_remote.py` | Zotero-side I/O for a round: `list_changes`, the queue and state helpers, reads by key (`fetch_items`, `descendants`, `fetch_unit`), the batched `Writes`, file transfers (`download_pdf`, `upload_pdf`, `download_image`), `error_kind` |
@@ -404,6 +405,7 @@ only the engine writes them.
 |---|---|---|
 | folders | collections | by key; name and parent; trash both ways, never a stripped membership ([Collections and folders](#collections-and-folders)) |
 | labels | manual tags (type 0) | by name, ignoring case; automatic tags (type 1) stay in Zotero and go back unchanged, unless the link brings them (`auto_tags`) |
+| flags (labels with a look) | coloured tags (the library's `tagColors` setting) | by name, ignoring case; their order and colours; a flag's glyph stays Gamma's ([Coloured tags and flags](#coloured-tags-and-flags)) |
 | a paper page (a record with a title) | a top-level regular item | the record field by field ([Items and pages](#items-and-pages)) |
 | a page with a PDF of its own and no record | a `document` item | only with `send_unrecorded`, after its metadata lookup had two minutes |
 | a standalone-PDF page | a standalone PDF attachment | its title, tags and collections; a parent item once its record is a person's |
@@ -433,7 +435,7 @@ Never synced:
 - the item fields Gamma's record has no place for (abstract, URL, extra
   lines it does not write, other creators): `patch_for` writes only the
   fields that changed and leaves the rest as Zotero has them;
-- saved searches, relations, Zotero's settings.
+- saved searches, relations, Zotero's settings but `tagColors`.
 
 A key without notes access sees no note at all (Zotero leaves them out of
 every read), so notes travel in neither direction while it lacks it: no
@@ -1003,6 +1005,83 @@ compare-and-set on their stamps; one renamed or moved while the removal
 was decided stays queued and is decided again by a later pass. A folder
 changed here since it last synced stays, and becomes a new collection
 under a fresh key, its pages queued so their items join it.
+
+## Coloured tags and flags
+
+Zotero keeps a library's coloured tags in one setting, `tagColors`,
+`[{name, color: "#RRGGBB"}]`, whose order is the desktop's keys 1–9; a
+workspace's flags are labels with `properties.flag = {icon, color}`, one of
+the nine strip-group colours, in the label tree's order
+([home_library.md](home_library.md#flags)). Membership needs nothing of its
+own: a coloured tag is a tag, and the item sync files it as a label by
+name. The pass (`zotero_sync_flags.tag_colors_pass`) syncs what makes those
+labels flags: which, their order and their colours.
+
+- **When.** After the collections pass, on a round where its queue
+  entry `setting:tagColors` (kind `setting`) is due, or with no entry
+  while it has no row (a link made before the pass, so coloured tags
+  older than the link's cursors are read once) or a row marked `first`
+  (a force, a first link), `restore` or `reread` (a refused write).
+  Zotero's listing queues it on a change of the setting
+  (`GET settings?since`) or its removal (`/deleted`'s `settings`), the
+  Gamma listing on a change of the label tree. A failure backs the entry
+  off; the units go on.
+- **The merge** (`zotero_merge.tag_colors_merge`, pure): three ways, entry
+  by entry by `fold_label` (trimmed, `casefold`, the rule the item sync
+  files a tag under a label by; the projections' `fold_tag` lower-cases),
+  against the row's `zbase` (Zotero's as last read, its hex) and `gbase`
+  (Gamma's as last synced, in Zotero's terms); the bases are stored as
+  `{"entries": […]}`. Gamma is compared in its own colours, a base's hex
+  read as the nearest of the nine (`flags.gamma_color`, redmean), so a
+  Zotero colour none of the nine is never reads as a Gamma edit. The side
+  that changed an entry wins; both, differently: Gamma's (a log line),
+  or Zotero's under a first link's `theirs`. The order is the side's that
+  changed it (both: Gamma's, unless `theirs`), Zotero's otherwise; an entry
+  one side added goes after the one before it there, first with none.
+  A result keeps Zotero's spelling of a name and its own hex for a colour
+  Gamma did not change; a flag Gamma made or recoloured goes as its
+  colour's swatch in Zotero's palette, which holds eight of the nine, and
+  yellow, which it lacks, as Zotero's highlight yellow
+  (`flags.ZOTERO_COLORS`); Zotero's navy, like any colour none of the nine
+  is, reads as the nearest. A force
+  pull takes Zotero's whole, a force push Gamma's.
+- **Gamma's side**, one transaction under a check that the label tree is
+  as read (else nothing is written and the pass is decided again,
+  `r.decide_again`): an entry's label (the first in the tree of its name,
+  ignoring case; made when none, a coloured tag no item carries yet) made
+  a flag with the plain glyph, or recoloured with its own glyph kept; a
+  flag the result does not name made plain again, its pages keeping the
+  label; flags out of order moved, plain labels keeping their places
+  (`_label_ops`). The same transaction writes the row: Zotero's version and
+  value as `zbase`, and as `gbase` the result when Zotero already holds
+  it, else the base as synced, so a change of Gamma's not in Zotero yet
+  stays one (receive only, or a write that does not land).
+- **Zotero's side**, then, on a two-way link when the result differs from
+  Zotero's: `PUT settings/tagColors` with the setting's version
+  (`If-Unmodified-Since-Version`, 0 for a new one), or, for no flags,
+  the multi-setting `DELETE settings?settingKey=tagColors` against the
+  library version a read of every setting answers, after checking the
+  coloured tags are still as read (Zotero's one-setting DELETE checks no
+  version). A 412 marks the row `reread`, and the pass runs again soon
+  with Zotero's read afresh. Only once Zotero has it do both bases take
+  the result and the queue entry go; a setting Zotero no longer holds is
+  version 0 again.
+- **What Zotero cannot hold** stays Gamma's alone (`zotero_merge.sendable`):
+  a name past a tag's 255 characters, the entries past nine (the desktop
+  colours no more, its keys 1–9) or past the setting's 30,000 characters
+  of JSON, the coloured tags Zotero holds going first, so a flag made here
+  never takes the colour off one of Zotero's. It is never sent, never read
+  as taken off in Zotero, and holds back no other; it goes once there is
+  room.
+- **A restore** ([Backup restore](#backup-restore)) blanks Gamma's base, so
+  each restored flag reads as changed here and wins over what Zotero did
+  since; a coloured tag Zotero added since stays.
+
+Tests: `tests/test_zotero_sync_flags.py` against the fake's settings
+(`zotero_fake` `set_setting`, the version checks of PUT and the
+multi-setting DELETE), the pure merge in `test_zotero_merge.py`, and
+`tests/shared/flags.json`, which holds `gamma/flags.py read_flag` and
+`library/flags.js readFlag` to one reading of a stored flag.
 
 ## Items and pages
 
@@ -2299,6 +2378,9 @@ The next round (`_own_library`) handles the stamp once (`status.restore_seen`):
   what Zotero changed since the backup reads as changed here too, so a
   mapping Gamma reads lossily (a note's HTML, a sticky note's colour) never
   goes back for nothing, and a note whose words already agree is settled.
+  The coloured tags' row (`setting:tagColors`) carries `detail.restore`
+  too, and its pass blanks Gamma's base: the restored flags win
+  ([Coloured tags and flags](#coloured-tags-and-flags)).
   The local feed starts over.
 
 ## Clock and stream
@@ -2759,6 +2841,15 @@ holds every reading only a Zotero link has, pure so node tests it.
 
 ## Limits and known gaps
 
+- **Coloured tags.** A coloured tag renamed in Zotero arrives as a new
+  flag with the plain glyph, as a renamed tag arrives as a new label; the
+  old label stays, unflagged. Of two labels whose names differ only in
+  case, the first in the tree is the flag, and a page carrying the other
+  shows none. A coloured automatic tag files pages only on a link that
+  brings automatic tags (`auto_tags`). A coloured tag both sides changed
+  differently is a log line, not a conflict card, and a recolour or
+  reorder from Zotero reaches an open library view when it reads the
+  listing again, as any label tree change of another writer's.
 - **Files outside Zotero Storage.** The Web API serves only Zotero
   Storage: a WebDAV user's PDFs and linked files never come, and their
   annotations stay in Zotero. Zotero 10's local API serves them on the same

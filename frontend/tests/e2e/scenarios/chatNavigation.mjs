@@ -967,7 +967,7 @@ export async function chatNavigationScenarios(env) {
     }
   });
 
-  await step("chat navigation: the agent's steps sum up in one pill that names the running step; its changes link to what changed", async () => {
+  await step("chat navigation: the agent's steps sum up in one pill that names the running step, its plan ticks off under it; its changes link to what changed", async () => {
     await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
     const ctx = await alice.context(browser);
     await fakeAiModels(ctx);
@@ -993,15 +993,34 @@ export async function chatNavigationScenarios(env) {
       const input = page.getByRole("combobox", { name: "Message AI" });
       await input.waitFor();
       await page.waitForLoadState("networkidle");
+      const planned = (statuses) => ({ plan: ["Find the cavity papers", "Rename them", "Say what changed"]
+        .map((text, k) => ({ text, status: statuses[k] })) });
+      // A reply that only set out its plan is a reply, not "(no response)".
+      await input.fill("Plan the tidy-up");
+      await input.press("Enter");
+      await page.waitForFunction(() => !!window.chatStream);
+      await page.evaluate((event) => { window.chatStream.push(event); window.chatStream.finish(); window.chatStream = null; },
+        { plan: [{ text: "Look the library over", status: "pending" }, { text: "Say what to tidy", status: "pending" }] });
+      await page.locator(".chatPlan").getByRole("button", { name: "Plan · 0 of 2 done" }).waitFor();
+      assertEq(await page.getByText("(no response)").count(), 0, "a plan is a reply");
       await input.fill("Tidy up the library");
       await input.press("Enter");
       await page.waitForFunction(() => !!window.chatStream);
-      const pill = page.locator(".chatSteps");
+      const reply = page.locator(".chatBubbleRow").last();
+      const pill = reply.locator(".chatSteps");
       // One pill from the start: "Thinking", then the step running now.
       await pill.filter({ hasText: "Thinking" }).waitFor();
       await page.evaluate(() => window.chatStream.push({ step: { id: "c1", tool: "search_library", args: { query: "cavity" } } }));
       await pill.filter({ hasText: "Searching library for “cavity”…" }).waitFor();
       assertEq(await pill.count(), 1, "the running step takes the Thinking pill's words");
+      // Its plan under the pill, outside the fold: open while it works, the step under way spinning.
+      const plan = reply.locator(".chatPlan");
+      await page.evaluate((event) => window.chatStream.push(event), planned(["in_progress", "pending", "pending"]));
+      await plan.filter({ hasText: "Plan · 0 of 3 done" }).waitFor();
+      assertEq(await plan.locator(".chatPlanStep").count(), 3);
+      assertEq(await plan.locator(".chatPlanStep.now .transferSpin").count(), 1, "the step under way spins");
+      await page.evaluate((event) => window.chatStream.push(event), planned(["completed", "completed", "in_progress"]));
+      await plan.filter({ hasText: "Plan · 2 of 3 done" }).waitFor();
       await page.evaluate(({ id, title }) => {
         const s = window.chatStream;
         s.push({ action: { kind: "search", tool: "search_library", summary: "Searched library for “cavity” — 1 hit", args: { query: "cavity" }, result: "…" } });
@@ -1013,6 +1032,19 @@ export async function chatNavigationScenarios(env) {
       }, { id: pdf.id, title: "Chat navigation paper" });
       await pill.filter({ hasText: "3 steps · searched" }).waitFor();
       assert((await pill.innerText()).includes("1 failed"), "failures are counted on the pill");
+      // Once the reply ends the plan folds to its head, which opens it again; the step left under way was not done.
+      const head = plan.getByRole("button", { name: "Plan · 2 of 3 done" });
+      await head.waitFor();
+      await plan.locator(".chatPlanStep").first().waitFor({ state: "hidden" });
+      await head.click();
+      assertEq(await head.getAttribute("aria-expanded"), "true");
+      await plan.locator(".chatPlanStep.todo").filter({ hasText: "Say what changed" }).waitFor();
+      assertEq(await plan.locator(".transferSpin").count(), 0, "nothing spins once it ended");
+      // kept on the reply as it was shown, with how long the reply worked
+      await until(async () => {
+        const saved = (await alice.api("/api/chats/home")).messages?.at(-1);
+        return saved?.plan?.[1]?.status === "completed" && Number.isInteger(saved.ms) && saved.ms >= 0;
+      }, { what: "the reply's plan and time saved" });
       const changes = page.locator(".chatChanges");
       await changes.filter({ hasText: "Changed in your library · 1" }).waitFor();
       assertEq(await changes.locator(".chatChangeOld").innerText(), "Chat navigation paper");

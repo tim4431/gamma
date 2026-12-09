@@ -191,7 +191,7 @@ def _tools(about: dict, owner: str) -> list[str]:
 
 def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str, selections: list[dict],
                earlier: list[dict] | None = None, ask: bool = False, tools: bool = False,
-               skills: list[dict] | None = None) -> str:
+               skills: list[dict] | None = None, review: dict | None = None) -> str:
     """The prompt of a chat turn of ``agent`` (codex, claude): the message
     the account ``owner`` (its username) wrote in the chat of what
     ``about`` names (``chats.about``: a page, its id, title and format,
@@ -209,14 +209,16 @@ def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str
     message (``[{name, instructions}]``, ``chats.skills_of``: each body, its
     ``$ARGUMENTS`` the text after its mention), whose instructions are part
     of the owner's request (``_skill``, one section each, in the order of
-    the mentions). The message is the owner's request;
+    the mentions); ``review``, in a work folder of this server, how the
+    owner reviews the agent's changes to the files (``_reviewed``). The
+    message is the owner's request;
     what it is about, the selections and the earlier messages are data,
     each a JSON string."""
     lines = [
         f"Gamma{_syncs(place)} hands you a message {owner} wrote in its chat {_subject(about)}. The message is "
         f"{owner}'s own request: act on it.",
         "",
-        *_how(agent, owner, place, ask, tools),
+        *_how(agent, owner, place, ask, tools, review),
         f"- {_asking(owner, tools)}",
         *(_tools(about, owner) if tools else []),
         *(line for skill in skills or [] for line in _skill(skill, owner)),
@@ -281,17 +283,39 @@ def _shown(about: dict) -> dict:
             if about.get(k) not in (None, "")}
 
 
-def _how(agent: str, owner: str, place: dict, ask: bool, tools: bool) -> list[str]:
+def _how(agent: str, owner: str, place: dict, ask: bool, tools: bool, review: dict | None = None) -> list[str]:
     """The section *How to work* of a chat's and a thread's turn: where the
-    agent works, its build, ``.gamma/``, and how it answers."""
+    agent works, its build, ``.gamma/``, how its changes are reviewed, and
+    how it answers."""
     build = _BUILD_ASKING if ask else _BUILD
     lines = ["## How to work", "", *_where(place, owner, tools)]
     if place["kind"] != "own":
         lines.append(f"- {build.get(agent, build['claude']).format(owner=owner)}")
     if place["kind"] == "vault":
         lines.append("- Never edit anything under `.gamma/`: Gamma writes it.")
+        lines += _reviewed(owner, review)
     lines.append("- Answer in plain prose: say what you changed and where, naming places as `file:line`.")
     return lines
+
+
+def _reviewed(owner: str, review: dict | None) -> list[str]:
+    """What the agent is told of the review of its changes to the files
+    (gamma/file_changes.py): in Reviewing, that each is a suggestion
+    ``owner`` accepts or rejects; and where its earlier changes in the
+    conversation were put back since its last turn, by place alone (never
+    a line of a file: a secret file's are not the model's), as data."""
+    if not review:
+        return []
+    out = []
+    if review.get("reviewing"):
+        out.append(f"- {owner} reviews your changes to the files in Gamma: each stands as you wrote it until {owner} "
+                   "accepts or rejects it, and a rejected one is put back in the file as it was. Make each change "
+                   "once.")
+    if review.get("undone"):
+        out.append(f"- Since your last turn, {owner} put back these of your earlier changes in the files, as they "
+                   f"were before you changed them: {json.dumps(_safe(review['undone']), ensure_ascii=False)}. Read "
+                   "those files again before you build on them.")
+    return out
 
 
 def _asking(owner: str, tools: bool) -> str:
@@ -307,15 +331,15 @@ def _asking(owner: str, tools: bool) -> str:
 
 
 def build_thread(*, agent: str, owner: str, about: dict, place: dict, message: str, thread: dict, root: Path | None,
-                 ask: bool = False, tools: bool = False) -> str:
+                 ask: bool = False, tools: bool = False, review: dict | None = None) -> str:
     """The prompt of a turn of a comment thread sent to ``agent`` (codex,
     claude; gamma/local_agents/threads.py): the comment ``message`` the
     account ``owner`` (its username) sent it, in the thread ``thread`` (its
     entry, gamma/annotations/entries.py: its file, place, quote, source
     line, pictures and comments with their authors (``_item``), ``root`` the
     directory its pictures are looked for in, None for none) on what ``about`` names (the thread's page, ``chats.about``), the
-    agent working where ``place`` says; ``ask`` and ``tools`` as for
-    ``build_chat``. The comment is the owner's request; the thread, the
+    agent working where ``place`` says; ``ask``, ``tools`` and ``review``
+    as for ``build_chat``. The comment is the owner's request; the thread, the
     passage and the other comments are data, each a JSON string. Its answer
     is its reply in the thread: with Gamma's tools a ``comment`` there,
     else (and when it writes none) its final message, which Gamma writes
@@ -327,7 +351,7 @@ def build_thread(*, agent: str, owner: str, about: dict, place: dict, message: s
         f"Gamma{_syncs(place)} hands you a comment {owner} sent you in a comment thread {_subject(about)}. The "
         f"comment is {owner}'s own request: act on it.",
         "",
-        *_how(agent, owner, place, ask, tools),
+        *_how(agent, owner, place, ask, tools, review),
     ]
     if tools:
         lines += [

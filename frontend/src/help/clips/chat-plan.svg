@@ -1,0 +1,115 @@
+<svg viewBox="0 0 320 200" xmlns="http://www.w3.org/2000/svg" focusable="false" data-len="8.5" data-beats="1.3 2.7 5.95" aria-label="The chat lists its plan under its steps and ticks each step off as it works">
+  <!-- The chat's plan of a request of several steps. The Chat window with
+       Gamma AI in its header; the person's message posts in the accent
+       bubble, and under it the reply's steps pill (chat/StepsPill.jsx) comes,
+       live: a spinner, its words, its chevron. Under the pill the plan shows
+       as a checklist: its caption (a list glyph and "The plan"), then four steps,
+       each a status glyph and its words: the first under way (a spinner),
+       the rest to do (an empty circle). The steps tick off in turn: each done
+       one takes a check and the next one spins. When the last is done the
+       reply ends: the pill's spinner turns to a check and its words to the
+       summary, the four steps fold away and the caption becomes the one
+       summary row that opens the plan again (its count of steps done and a
+       chevron), and the reply's words land under it. No pointer: the work
+       is the agent's.
+       Beats: 1.3 the plan appears, 2.7 the first step ticks off, 5.95 the
+       reply ends and the plan folds. The accent is the request and the work
+       under way: the bubble and the spinners; checks and circles are
+       neutral. -->
+
+  <!-- the Chat window, Gamma AI picked -->
+  <rect class="m-card" x="12" y="12" width="296" height="176" rx="6" />
+  <path class="m-glyph" d="M19 17h.01M22 17h.01M19 20h.01M22 20h.01M19 23h.01M22 23h.01" />
+  <text class="m-label" x="28" y="26">Chat</text>
+  <path class="m-glyph" d="M80 17l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4Z" />
+  <text class="m-label" x="90" y="26">Gamma AI</text>
+  <path class="m-glyph" d="M290 19l5 5M295 19l-5 5" />
+  <path class="m-rule" d="M12 32H308" />
+
+  <!-- the person's message -->
+  <g class="m-pop" style="--m-at: 0.3">
+    <rect class="m-chip-on" x="196" y="40" width="104" height="14" rx="7" />
+    <rect class="m-line" x="206" y="45" width="80" height="4" rx="2" />
+  </g>
+
+  <!-- the reply's steps pill: a spinner and its words while it works, a
+       check and the summary once it ends -->
+  <g class="m-appear" style="--m-at: 0.7">
+    <rect class="m-chip" x="20" y="60" width="144" height="16" rx="8" />
+    <path class="m-glyph" d="M148 66.5l3 3 3-3" />
+  </g>
+  <g class="m-leave" style="--m-at: 5.95">
+    <g class="m-appear" style="--m-at: 0.7">
+      <path class="m-glyph-on" d="M26 68a4 4 0 1 1 4 4" />
+      <rect class="m-line-dim" x="40" y="66" width="64" height="4" rx="2" />
+    </g>
+  </g>
+  <g class="m-light" style="--m-at: 5.95">
+    <path class="m-glyph" d="M26.4 68.4l2.4 2.4 4.8-4.8" />
+    <rect class="m-line-dim" x="40" y="66" width="88" height="4" rx="2" />
+  </g>
+
+  <!-- the plan's caption, which stays as its summary row: the count of
+       steps done and the chevron that opens the plan again -->
+  <rect class="m-chip m-light" style="--m-at: 6.5" x="28" y="80" width="136" height="16" rx="8" />
+  <g class="m-appear" style="--m-at: 1.3">
+    <path class="m-glyph" d="M33 84.5h.01M33 88h.01M33 91.5h.01M36.5 84.5h5M36.5 88h5M36.5 91.5h5" />
+    <text class="m-label-dim" x="48" y="92">The plan</text>
+  </g>
+  <g class="m-light" style="--m-at: 6.5">
+    <rect class="m-line-dim" x="104" y="86" width="32" height="4" rx="2" />
+    <path class="m-glyph" d="M148 86.5l3 3 3-3" />
+  </g>
+
+  <!-- the plan's steps: done a check, under way a spinner, to do a circle -->
+  <g class="m-fold" style="--m-at: 6.2">
+    <g class="m-appear" style="--m-at: 1.45">
+      <rect class="m-line-dim" x="48" y="104" width="96" height="4" rx="2" />
+      <g class="m-leave" style="--m-at: 2.7">
+        <path class="m-glyph-on" d="M33 106a4 4 0 1 1 4 4" />
+      </g>
+      <path class="m-glyph m-light" style="--m-at: 2.7" d="M33.4 106.4l2.4 2.4 4.8-4.8" />
+    </g>
+    <g class="m-appear" style="--m-at: 1.6">
+      <rect class="m-line-dim" x="48" y="120" width="72" height="4" rx="2" />
+      <g class="m-leave" style="--m-at: 2.85">
+        <circle class="m-glyph" cx="37" cy="122" r="4" />
+      </g>
+      <g class="m-light" style="--m-at: 2.85">
+        <g class="m-leave" style="--m-at: 3.6">
+          <path class="m-glyph-on" d="M33 122a4 4 0 1 1 4 4" />
+        </g>
+      </g>
+      <path class="m-glyph m-light" style="--m-at: 3.6" d="M33.4 122.4l2.4 2.4 4.8-4.8" />
+    </g>
+    <g class="m-appear" style="--m-at: 1.75">
+      <rect class="m-line-dim" x="48" y="136" width="108" height="4" rx="2" />
+      <g class="m-leave" style="--m-at: 3.75">
+        <circle class="m-glyph" cx="37" cy="138" r="4" />
+      </g>
+      <g class="m-light" style="--m-at: 3.75">
+        <g class="m-leave" style="--m-at: 4.5">
+          <path class="m-glyph-on" d="M33 138a4 4 0 1 1 4 4" />
+        </g>
+      </g>
+      <path class="m-glyph m-light" style="--m-at: 4.5" d="M33.4 138.4l2.4 2.4 4.8-4.8" />
+    </g>
+    <g class="m-appear" style="--m-at: 1.9">
+      <rect class="m-line-dim" x="48" y="152" width="60" height="4" rx="2" />
+      <g class="m-leave" style="--m-at: 4.65">
+        <circle class="m-glyph" cx="37" cy="154" r="4" />
+      </g>
+      <g class="m-light" style="--m-at: 4.65">
+        <g class="m-leave" style="--m-at: 5.4">
+          <path class="m-glyph-on" d="M33 154a4 4 0 1 1 4 4" />
+        </g>
+      </g>
+      <path class="m-glyph m-light" style="--m-at: 5.4" d="M33.4 154.4l2.4 2.4 4.8-4.8" />
+    </g>
+  </g>
+
+  <!-- the reply's words -->
+  <rect class="m-line-dim m-appear" style="--m-at: 6.7" x="20" y="104" width="200" height="4" rx="2" />
+  <rect class="m-line-dim m-appear" style="--m-at: 6.85" x="20" y="112" width="232" height="4" rx="2" />
+  <rect class="m-line-dim m-appear" style="--m-at: 7" x="20" y="120" width="140" height="4" rx="2" />
+</svg>

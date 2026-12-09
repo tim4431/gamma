@@ -86,9 +86,9 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")    # a folder's, a directory's or a c
 _TOKEN = re.compile(r"^gamma_[A-Za-z0-9_-]{20,128}$")   # a turn's token (``integrations.mint_turn``)
 # The agent message's fields a chat turn writes to the other server: ``asks`` those that server may answer
 # (the channel relays them), ``waiting`` that one waits for an answer on this computer alone, ``steers`` the
-# messages steered in that the agent took (runner.py ``_progress``).
+# messages steered in that the agent took, ``plan`` the agent's plan (runner.py ``_progress``).
 CHAT_FIELDS = ("text", "steps", "asks", "changes", "changed", "built", "error", "fresh", "state", "ended_at", "model",
-               "effort", "speed", "waiting", "steers")
+               "effort", "speed", "waiting", "steers", "plan", "ms")
 NO_SUCH_DIR = "That server named no directory this computer offers it: Gamma ran nothing."
 NOT_KEPT = "The synced folder is no longer kept on this computer."
 NOT_OFFERED = "The directory this conversation works in is no longer offered on this computer."
@@ -263,25 +263,27 @@ class LocalChatHome:
 
     def claim(self, turning) -> dict | None:
         """The turn's context, ``{user_id, owner, text, selections,
-        earlier, title, thread_id, skills}`` (the conversation's account, the
-        account whose agent it talks to, the person's message and its
-        selections, the conversation's last messages before it, its title,
-        the comment thread it answers, "" for a chat's, and the skills the
+        earlier, title, thread_id, skills, since}`` (the conversation's
+        account, the account whose agent it talks to, the person's message
+        and its selections, the conversation's last messages before it, its
+        title, the comment thread it answers, "" for a chat's, the skills the
         message ran, ``chats.skills_of``: their instructions from that
-        account's catalog now, None for one that is gone), while its message
-        reads queued; None when it is gone or ended meanwhile (a Stop while
-        it waited for a slot ended its message and its row)."""
+        account's catalog now, None for one that is gone, and when the
+        conversation's last turn before it ended, "" for none), while its
+        message reads queued; None when it is gone or ended meanwhile (a
+        Stop while it waited for a slot ended its message and its row)."""
         conversation, reply = chats.reply_of(self.ws, turning.conversation_id, turning.turn_id)
         if reply is None or reply.get("state") != "queued":
             return None
         messages = conversation["messages"]
         at = next(i for i, m in enumerate(messages) if m.get("turn_id") == turning.turn_id)
         person = next((m for m in reversed(messages[:at]) if m.get("role") == "user"), None) or {}
+        last = next((m for m in reversed(messages[:at]) if m.get("role") == "agent"), None) or {}
         return {"user_id": conversation["user_id"], "owner": conversation["owner"] or conversation["user_id"],
                 "text": person.get("text") or "",
                 "selections": person.get("selections") or [], "earlier": chats.earlier_of(messages, at, person),
                 "title": conversation["title"], "thread_id": conversation["thread_id"],
-                "skills": chats.skills_of(conversation["user_id"], person)}
+                "skills": chats.skills_of(conversation["user_id"], person), "since": last.get("ended_at") or ""}
 
     def place(self, turning, context: dict) -> dict:
         """Where the turn works (``chats.place_of`` for the conversation's

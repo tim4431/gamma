@@ -52,6 +52,14 @@ const TEX_REPLY = "Shortened the title in main.tex:9.";
 const TEX_QUESTION = "Which data set does this note measure?";
 const TITLE = "Weight Decay on a Small Data Set";
 const SHORT = "Weight Decay on Small Data";
+// Reviewing a turn's changes to main.tex (gamma/file_changes.py): a turn in
+// Reviewing edits two of its lines, each a suggestion the code view draws;
+// one in Editing edits a third, kept, which its card's Undo puts back.
+const REVIEW_ASK = "Tighten the results.";
+const REVIEW_ONE = ["fifth epoch the test loss", "fifth epoch the held-out loss"];
+const REVIEW_TWO = ["every seed we tried", "every seed tried"];
+const KEPT_ASK = "Reword the penalty's sentence.";
+const KEPT_ONE = ["With the penalty of", "With the penalty in"];
 const LIB_ASK = "Is this the right time of day?";
 const LIB_REPLY = "Dawn is right; I asked about the second line.";
 const LIB_QUESTION = "Is dusk right here?";
@@ -68,6 +76,18 @@ const STEER = "keep the equation numbers";
 const SKILL_ASK = "for a journal club";
 const SKILL_MESSAGE = `/summarize ${SKILL_ASK}`;
 const SKILL_REPLY = "Summarized for the journal club.";
+// What a step did: a turn that edits a line of the method and runs the build,
+// whose chips open to the lines it changed and to the command and its output.
+const STEPS_ASK = "say L2 norm, then rebuild";
+const STEPS_REPLY = "Said L2 and rebuilt the PDF.";
+const STEPS_OUTPUT = "Latexmk: All targets (main.pdf) are up-to-date";
+const STEPS_PLAN = ["Say L2 norm in the method", "Rebuild the PDF"];
+// A command Codex parsed as a read alone (its commandActions): its step reads as what it read.
+const STEPS_READ = "Get-Content sections/method.tex";
+// A build still running: what it printed so far shows in its step as it comes.
+const LIVE_ASK = "rebuild and watch it";
+const LIVE_REPLY = "Rebuilt it.";
+const LIVE_LINES = ["Latexmk: Run number 1 of rule 'pdflatex'", "Output written on main.pdf (12 pages)."];
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
 const GUIDE_REPLY_2 = "Day is right.";
@@ -129,11 +149,25 @@ export async function localAgentScenarios(env) {
         [TEX_ASK]: { edits: [{ path: "main.tex", old: TITLE, new: SHORT }],
           gamma: [{ tool: "comment", arguments: { page_id: "$page", line: 17, end_line: 17, body: TEX_QUESTION } }],
           delay: 0, typing: 0, chat: TEX_REPLY },
+        [REVIEW_ASK]: { edits: [{ path: "main.tex", old: REVIEW_ONE[0], new: REVIEW_ONE[1] },
+          { path: "main.tex", old: REVIEW_TWO[0], new: REVIEW_TWO[1] }], ask: [], delay: 0, typing: 0, chat: "Tightened two lines." },
+        [KEPT_ASK]: { edits: [{ path: "main.tex", old: KEPT_ONE[0], new: KEPT_ONE[1] }], ask: [], delay: 0, typing: 0,
+          chat: "Reworded it." },
         [LIB_ASK]: { edits: [], gamma: [{ tool: "comment", arguments: { page_id: "$page", quote: SUNFLOWERS[1], pdf_page: 1,
           body: LIB_QUESTION } }], delay: 0, typing: 0, chat: LIB_REPLY },
         [SESSION_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: SESSION_REPLY },
         [STEER_ASK]: { edits: [], ask: [], delay: 4, typing: 0, chat: STEER_REPLY },
         [SKILL_MESSAGE]: { edits: [], ask: [], delay: 0, typing: 0, chat: SKILL_REPLY },
+        [STEPS_ASK]: { edits: [{ path: "sections/method.tex", old: "the squared norm of the", new: "the squared L2 norm of the" }],
+          commands: [{ command: STEPS_READ, output: "\\section{Method}\n", exit: 0, ms: 30,
+            actions: [{ type: "read", command: STEPS_READ, name: "method.tex", path: "sections/method.tex" }] },
+          { command: BUILD, output: `${STEPS_OUTPUT}\n`, exit: 0, ms: 2100 }], ask: [], delay: 0, typing: 0,
+          plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
+            [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
+          chat: STEPS_REPLY },
+        [LIVE_ASK]: { edits: [], commands: [{ command: BUILD, every: 5, hold: 5,
+          live: [`${LIVE_LINES[0]}\n`, { text: "(./sections/method.tex)\n", times: 60 }, `${LIVE_LINES[1]}\n`],
+          output: `${LIVE_LINES.join("\n")}\n`, exit: 0, ms: 15000 }], ask: [], delay: 0, typing: 0, chat: LIVE_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -242,8 +276,10 @@ export async function localAgentScenarios(env) {
     const openChat = async (page) => {
       const dock = page.locator(".dockWindow:has(.chatPanel)");
       if (!(await dock.count())) {
+        // the window may be shown already, its panel's chunk on its way: the View menu says which
         await page.getByRole("button", { name: "View", exact: true }).click();
-        await page.locator(".menuPopover .ctxMenuItem", { hasText: "AI Chat" }).click();
+        const item = page.locator(".menuPopover").getByRole("menuitemcheckbox", { name: "AI Chat", exact: true });
+        if ((await item.getAttribute("aria-checked")) !== "true") await item.click();
         await page.keyboard.press("Escape");
       }
       await dock.waitFor();
@@ -532,6 +568,86 @@ export async function localAgentScenarios(env) {
       assert(openMd().includes(TEX_QUESTION), "with Codex's question");
     });
 
+    await step("local-agents: in Reviewing a turn's edits of main.tex are suggestions its code view draws as a diff, one accepted and one rejected, the file on disk holding the first alone; in Editing the turn's card lists the file kept, and its Undo puts the line back", async () => {
+      const tex = (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.tex");
+      const onDisk = () => fs.readFileSync(path.join(paperDir, "main.tex"), "utf8");
+      // a chat turn on main.tex's page, ended, and the vault's round past it: a file written less than
+      // gamma_sync.SETTLE_S ago waits for a later round, so the page is opened once its document carries
+      // the turn's bytes (before, it names the ones the disk no longer holds: 404)
+      const docHash = async () => (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash;
+      const turn = async (text) => {
+        const was = await docHash();
+        const asked = await user.api("/api/local-agents/chat/turns", { method: "POST", body: { bucket: tex.id, text } });
+        const chat = async () => (await user.api(`/api/local-agents/chat?bucket=${tex.id}`)).conversation;
+        await until(async () => ((await chat())?.messages || []).find((m) => m.turn_id === asked.turn.id
+          && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
+        await until(async () => {
+          await sync();
+          return (await docHash()) !== was;
+        }, { timeout: 20000, what: "the vault's round took the turn's edits" });
+      };
+      await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+      const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
+      try {
+        await turn(REVIEW_ASK);
+        assert(onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[1]), "the agent's edits are in the file");
+        const page = await openPage(ctx, at(tex.id));
+        const hunks = page.locator(".docTextView .docDiffHunk");
+        await until(async () => (await hunks.count()) === 2, { timeout: 20000, what: "the code view draws two hunks" });
+        // the header counts them with the page's suggestions, and its Next lands on the first by its line
+        await page.locator(".reviewModeBtn").click();
+        await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
+        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
+        const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
+        await flashed.waitFor({ timeout: 10000 });
+        assert((await flashed.innerText()).includes(REVIEW_ONE[0]), "Next lands on the first hunk of the file");
+        await page.keyboard.press("Escape");
+        // on a page set to Reading the hunks say who made them, and decide nothing
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewWho").count()) === 2, { timeout: 10000,
+          what: "the hunks name who made them" });
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+        await until(async () => (await page.locator(".docDiffHunk .reviewAccept").count()) === 2, { timeout: 10000,
+          what: "Accept and Reject back" });
+        await hunks.nth(0).getByRole("button", { name: "Accept", exact: true }).click();
+        await until(async () => (await hunks.count()) === 1, { timeout: 10000, what: "the accepted hunk drawn plain" });
+        await hunks.nth(0).getByRole("button", { name: "Reject", exact: true }).click();
+        await until(() => onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[0]) && !onDisk().includes(REVIEW_TWO[1]),
+          { timeout: 10000, what: "the file keeps the accepted change and has the rejected one's line back" });
+        await until(async () => (await hunks.count()) === 0, { timeout: 20000, what: "no hunk left" });
+        await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: REVIEW_TWO[0] }).count()) === 1,
+          { timeout: 20000, what: "the code view shows the line put back" });
+        assertNoProblems(page);
+
+        // Editing: the turn's change is kept and nothing is drawn; its card says so and its Undo writes the file
+        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await turn(KEPT_ASK);
+        await page.reload();
+        await page.locator(`${CODE} > .cm-line`).first().waitFor();
+        const dock = await codexSide(page);
+        const row = dock.locator(".chatFileChanges .chatChange", { hasText: "main.tex" }).last();
+        await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Kept", { timeout: 20000,
+          what: "the card lists main.tex kept" });
+        assertEq(await page.locator(".docTextView .docDiffHunk").count(), 0, "a kept change draws nothing in the file");
+        // Show the changes: its one hunk as a unified diff, the line that came marked (the disclosure
+        // opens over a transition, its content skipped until it starts: motion.css ::details-content)
+        const shownHunks = dock.locator(".chatFileHunks").last();
+        await shownHunks.locator("summary").click();
+        const came = shownHunks.locator(".chatHunk .chatHunkRow.ins").first();
+        await until(async () => (await came.innerText()).includes(KEPT_ONE[1]), { timeout: 10000,
+          what: "the hunk's new line shown" });
+        await row.getByRole("button", { name: "Undo this file's changes" }).click();
+        await until(() => onDisk().includes(KEPT_ONE[0]) && !onDisk().includes(KEPT_ONE[1]), { timeout: 10000,
+          what: "Undo put the line back in the file" });
+        await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Undone", { timeout: 10000,
+          what: "the card says it is undone" });
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+      }
+    });
+
     await step("local-agents: on a library PDF a passage commented with Send to Codex ticked is answered in its thread under Codex's name, and Codex asks about another passage", async () => {
       const up = await user.upload("/api/uploads", makePdf([SUNFLOWERS]), "sunflowers.pdf", "application/pdf");
       const paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
@@ -744,6 +860,93 @@ export async function localAgentScenarios(env) {
       assertEq(JSON.stringify([asked.text, asked.skills]),
         JSON.stringify([SKILL_MESSAGE, [{ id: "builtin:summarize", name: "summarize", args: SKILL_ASK }]]),
         "the message posted and stored the skill it ran, its text whole");
+    });
+
+    // What a step did (docs/dev/local_agents.md "What a step keeps"): the pill unfolds to the turn's
+    // steps, a command's chip to its line, exit code and output, an edit's to the lines it changed.
+    await step("local-agents: a turn's steps open to what each did: the command Codex ran with its exit code and output, the lines its edit changed; its plan folds under them", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await waitForPdf(page, 1);
+        const dock = await codexSide(page);
+        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(STEPS_ASK);
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        await dock.locator(".chatBubble.ai", { hasText: STEPS_REPLY }).waitFor({ timeout: 40000 });
+        await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
+        const row = dock.locator(".chatBubbleRow").last();
+        const pill = row.locator(".chatSteps");
+        await until(async () => (await pill.innerText()).trim() === "3 steps · edited 1 file, read 1 file, ran latexmk",
+          { what: "the steps pill, done" });
+        await pill.click();
+        const ran = row.locator(".chatToolAction", { hasText: "Ran latexmk" });
+        assertEq((await ran.locator(".chatToolActionNote").innerText()).trim(), "2.1s", "how long it ran, beside it");
+        await ran.locator(".chatToolActionHead").click();
+        const detail = ran.locator(".chatStepDetail");
+        await detail.waitFor();
+        assertEq((await detail.locator("pre code").first().innerText()).trim(), BUILD, "the command as it ran, in a code block");
+        await detail.getByRole("button", { name: "Copy code", exact: true }).waitFor();
+        assertEq((await detail.locator(".chatStepNote").first().innerText()).trim(), "Exit code 0", "its exit code");
+        assert((await detail.locator(".chatStepOutput").innerText()).includes(STEPS_OUTPUT), "its output");
+        const edited = row.locator(".chatToolAction", { hasText: "Edited sections/method.tex" });
+        assertEq((await edited.locator(".chatToolActionNote").innerText()).trim(), "+1 −1", "the lines it put in and took out");
+        await edited.locator(".chatToolActionHead").click();
+        await edited.locator(".chatAskDiff ins", { hasText: "squared L2 norm" }).waitFor();
+        await edited.locator(".chatAskDiff del", { hasText: "the squared norm of the" }).waitFor();
+        // a command that only read, as Codex parsed it: worded as what it read, opening to what it ran
+        const looked = row.locator(".chatToolAction", { hasText: "Read sections/method.tex" });
+        await looked.locator(".chatToolActionHead").click();
+        assertEq((await looked.locator(".chatStepDetail pre code").first().innerText()).trim(), STEPS_READ, "its command under it");
+        // Codex's plan (its update_plan) under the steps, folded once the turn ended; its head opens it.
+        const plan = row.locator(".chatPlan");
+        await plan.getByRole("button", { name: "Plan · 2 of 2 done" }).click();
+        assertEq(JSON.stringify(await plan.locator(".chatPlanStep.done .chatPlanText").allInnerTexts()), JSON.stringify(STEPS_PLAN),
+          "each step ticked off, in its order");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    // A command still running (docs/dev/local_agents.md "A running command's output"): its open step
+    // reads what it printed so far as it comes, holds still while read up in, then shows what the
+    // step keeps once it ended.
+    await step("local-agents: a running command's step opens to what it printed so far, growing as it prints, still while read up in", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await waitForPdf(page, 1);
+        const dock = await codexSide(page);
+        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(LIVE_ASK);
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        const row = dock.locator(".chatBubbleRow").last();
+        await row.locator(".chatSteps", { hasText: "Running latexmk" }).click({ timeout: 40000 });
+        const ran = row.locator(".chatToolAction", { hasText: "latexmk" });
+        await ran.locator(".chatToolActionHead").click();
+        const detail = ran.locator(".chatStepDetail");
+        const note = detail.locator(".chatStepNote").first();
+        const output = detail.locator(".chatStepOutput");
+        // its first line while it still runs: the live read alone gives it (its step keeps none before its end)
+        await output.filter({ hasText: LIVE_LINES[0] }).waitFor({ timeout: 20000 });
+        assertEq((await note.innerText()).trim(), "Running…", "read while it runs");
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "its last line not printed yet");
+        // a long log: the box follows its end; read up in, it holds still while the command prints on
+        await until(() => output.evaluate((el) => el.scrollHeight > el.clientHeight + 100 && el.scrollTop > 0),
+          { timeout: 15000, what: "the box following a long log" });
+        await output.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+        const turnId = (await conversation()).messages.at(-1).turn_id;
+        let read = 0;   // twice, so the second answer finds the first one drawn
+        await page.waitForResponse(async (r) => r.url().includes(`/chat/turns/${turnId}/output`)
+          && (await r.text()).includes(LIVE_LINES[1]) && ++read === 2, { timeout: 20000 });
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "it held still while read up in");
+        await output.evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); });
+        await output.filter({ hasText: LIVE_LINES[1] }).waitFor();
+        await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
+        // once its turn ended, how long it worked, last in its foot's line
+        const foot = row.locator(".chatMsgModel");
+        await until(async () => /\d+ s$/.test((await foot.innerText()).trim())
+          && (await foot.getAttribute("title") || "").includes("Worked for"), { timeout: 20000, what: "the turn's time in its foot" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {

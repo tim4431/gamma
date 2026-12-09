@@ -1,6 +1,8 @@
 // Help topic "AI chat" (docs/dev/help.md "Topics"): ask the open paper,
-// a figure boxed into the question, and the citations that answer it.
-// The steps' beats are chat-figure's and citation-jump's data-beats.
+// a figure boxed into the question, the citations that answer it, and the
+// plan a reply of several steps keeps under its steps (docs/dev/ai.md "The
+// plan"). The steps' beats are chat-figure's, citation-jump's and
+// chat-plan's data-beats.
 import { T } from "../../shared/i18n/i18n.js";
 import { TITLES } from "../titles.js";
 
@@ -8,7 +10,7 @@ export default {
   id: "ai-chat",
   group: "ai",
   ...TITLES["ai-chat"],
-  keywords: T("AI, assistant, ask, question, answer, ChatGPT, Claude, GPT, Gemini, LLM, model, figure, region, screenshot, citation, source, quote, page"),
+  keywords: T("AI, assistant, ask, question, answer, ChatGPT, Claude, GPT, Gemini, LLM, model, figure, region, screenshot, citation, source, quote, page, plan, checklist, to-do, progress"),
   needs: [
     { text: T("An AI service connected"), fact: "aiConfigured", fix: { settings: "ai-connections" } },
   ],
@@ -25,6 +27,12 @@ export default {
         { beat: 0, text: T("Point at a citation to preview its quote") },
         { beat: 1, text: T("Click it, and the PDF opens at that page") },
         { beat: 2, text: T("The quoted lines are marked on the page") },
+      ] },
+    { clip: "chat-plan", title: T("Follow its plan"), since: "0.4.17",
+      steps: [
+        { beat: 0, text: T("For a task of several steps, the chat lists its plan under its steps") },
+        { beat: 1, text: T("Each step ticks off as it is done; the one under way spins") },
+        { beat: 2, text: T("When the reply ends, the plan folds to one row that opens it again") },
       ] },
   ],
   show: {

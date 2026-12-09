@@ -550,7 +550,7 @@ are, and they stop being W's once the mark goes):
 | Key or action | A person | |
 |---|---|---|
 | R1 `work_folder`, `file_name` | refused | the vault's; a patch that repeats the value passes |
-| R2 `doc` | refused | a file is read-only in Gamma; the vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes |
+| R2 `doc` | refused | a file is read-only in Gamma; the vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. The file on disk is written only by a decision on an agent's change to it, which puts that change's lines back and leaves the page's document to the round ([ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's file") |
 | R3 `folders[0]` | only when P follows and the new one is in W | pull moves the note |
 | R4 `folders[1:]` | while P is in the library, library folders only | |
 | R5 the title | while P is in the library (before or after the write), or follows | asked only when the title changes |
@@ -1475,11 +1475,13 @@ into a work folder or one of its directories (`import_review.destination`).
   alone, `figures/`): about 50 ms at 20,000 files, inside its budget, with
   no prefilter by the directories a path's segments name.
 - The search panel's qualifiers the listing answers (`year:`, `author:`,
-  `is:pinned`, a negated or several-folder `folder:` …) travel as the
-  listing's page ids, so one of them beside a work folder's chip leaves
-  out the files the library does not list. The chip alone, or beside
-  other chips and `folder:` / `label:` clauses naming one folder or label,
-  is resolved on the server and reaches them.
+  `is:pinned`, a negated `folder:` or `label:` …) travel as the listing's
+  page ids, so one of them beside a work folder's chip leaves out the
+  files the library does not list. The chip alone, or beside other chips,
+  `folder:` / `label:` / `flag:` clauses (one id or several) and `is:flagged`, is
+  resolved on the server and reaches them. A search of filters alone, with
+  no text, lists the listing's pages only, as a label view does; the open
+  file is kept to the filters by its own page.
 - Label views list library pages only.
 - A work folder of another server is made of an empty folder of it only
   (no takeover over HTTP).

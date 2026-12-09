@@ -8,6 +8,7 @@ import { pageDocument, sourceAddress } from "../documents/pageDocument.js";
 import { listedOf } from "../explorer/knownPages.js";
 import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { itemTypeOf, metaDate } from "../shared/lib/itemTypes.js";
+import { pageFlags, readFlag } from "./flags.js";
 
 // How a folder's path reads: its names from the top, joined (the server's
 // blocks_store.PATH_SEP). A name may hold any character, "/" and ","
@@ -28,7 +29,10 @@ export const NO_LABEL_TITLE = t("No label");
 //   folders  Map id → {id, name, parent ("" at the top), position, pinned,
 //            created, mark, path: [names from the top], children: [ids, in
 //            order]}, parents before the folders in them
-//   labels   Map id → {id, name}, in order
+//   labels   Map id → {id, name, position, flag, storedFlag}, in order;
+//            `flag` is a flag's {icon, color} (flags.js readFlag), null for
+//            a plain label, and `storedFlag` its property as stored, which
+//            an edit of one field writes over
 //   top      the top-level folder ids, in order
 // `mark` is a work folder's root folder's {pull, library} (its block's
 // `vault`, docs/dev/work_folders.md "The mark"), null for any other folder;
@@ -48,7 +52,11 @@ export function libraryTree({ folders, labels } = {}) {
     return node.id;
   });
   tree.top = walk(folders?.children || [], "", []);
-  for (const node of labels?.children || []) tree.labels.set(node.id, { id: node.id, name: node.content || "" });
+  for (const node of labels?.children || []) {
+    const stored = node.properties?.flag;
+    tree.labels.set(node.id, { id: node.id, name: node.content || "", position: node.position || "",
+      flag: readFlag(stored), storedFlag: stored ?? null });
+  }
   return tree;
 }
 export const EMPTY_TREE = libraryTree();
@@ -187,17 +195,28 @@ export function placeFolder(tree, ids, from = "") {
 // own included, carries the mark (explorer/workFolders.js workOf's rule).
 const inWorkFolder = (tree, id) => folderChain(tree, id).some((f) => tree.folders.get(f)?.mark);
 // A page's folders and labels as chips, {id, name} — a folder named by its
-// path — from its properties: what a card, a row and a lookup show and match.
+// path — from its properties: what a card, a row and a lookup show and
+// match. Its flags come apart from its labels, `flags` ({id, name, flag}):
+// a flag is drawn as its mark, never as a chip (library/Flags.jsx), so what
+// draws `labels` draws chips alone, and what matches or names a page's
+// labels reads both.
 // A work folder's file (`work_folder`) sits in its directory rather than
 // being filed there: its chips are its library folders and its labels, and
 // the directory is its place (explorer/workPaths.js filePlace, the crumbs).
 export function filingChips(tree, properties) {
   const file = !!workFolderOf({ properties });
+  const labels = [], flags = [];
+  for (const id of filedIn(tree.labels, properties?.labels)) {
+    const { name, flag } = tree.labels.get(id);
+    if (flag) flags.push({ id, name, flag });
+    else labels.push({ id, name });
+  }
   return {
     folders: filedIn(tree.folders, properties?.folders)
       .filter((id) => !(file && inWorkFolder(tree, id)))
       .map((id) => ({ id, name: folderPath(tree, id) })),
-    labels: filedIn(tree.labels, properties?.labels).map((id) => ({ id, name: tree.labels.get(id).name })),
+    labels,
+    flags,
   };
 }
 
@@ -207,6 +226,18 @@ export function filingChips(tree, properties) {
 export function addToFolder(tree, ids, folder) {
   const above = new Set(folderChain(tree, folder));
   return [...filedIn(tree.folders, ids).filter((id) => !above.has(id)), folder];
+}
+
+// A filing write that failed, taken back from what is shown `now`: a delta
+// (`{add, remove}`, docs/dev/api.md "Filing a page") undoes only itself, an
+// id it put on that `was` lacked taken off and one it took off that `was`
+// had put back, so another writer's change shown meanwhile (the page's
+// room) stays; a whole list puts `was` back.
+export function undoFiling(now, was, sent) {
+  if (Array.isArray(sent) || !sent) return was;
+  const added = new Set((sent.add || []).filter((id) => !was.includes(id)));
+  const back = (sent.remove || []).filter((id) => was.includes(id) && !now.includes(id));
+  return [...now.filter((id) => !added.has(id)), ...back];
 }
 
 // Sub-pages (docs/dev/home_library.md "Sub-pages"): a page whose
@@ -301,9 +332,10 @@ export function pagesIntoPage(pages, ids, target) {
 // it), `_parentPage` added, as the home view's cards and rows, the [[ and @
 // pickers and the chips read them: {id, content ("Untitled" when empty),
 // _pageId, _doc, _preview, _folders, _labels (ids the trees have),
-// _folderChips, _labelChips ({id, name}, filingChips), _createdAt,
-// _updatedAt, _pinned, _parentPage, _path, _subPages, _opened, _workFolder,
-// _library, _fileName, _size, _listed}. `_doc` is the page's document
+// _folderChips, _labelChips ({id, name}, filingChips: no flag), _flags (its flags in
+// the tree's order, flags.js pageFlags), _createdAt, _updatedAt, _pinned,
+// _parentPage, _path, _subPages, _opened, _workFolder, _library, _fileName,
+// _size, _listed}. `_doc` is the page's document
 // (documents/pageDocument.js), null for none. A page is filed by its top, so
 // a sub-page's folders are its top's (the server's
 // blocks_store.filed_folders), none while its top is not known, and its
@@ -316,6 +348,7 @@ export function pagesIntoPage(pages, ids, target) {
 // `_fileName` its file's name; `_size` is its document's size in bytes
 // (null when unknown); `_listed` whether the library lists the page, by its
 // top (knownPages.listedOf).
+const NO_FLAGS = Object.freeze([]);
 export function pageBlocksOf(rows, tree) {
   const byId = new Map(rows.map((b) => [b.id, b]));
   const chains = rows.map((b) => (b._parentPage ? pageAncestors(byId, b.id) : []));
@@ -342,9 +375,10 @@ export function pageBlocksOf(rows, tree) {
       _doc: doc,
       _preview: b.preview || "",
       _folders: folders.map((c) => c.id),
-      _labels: own.labels.map((c) => c.id),
+      _labels: filedIn(tree.labels, b.properties?.labels),
       _folderChips: folders,
       _labelChips: own.labels,
+      _flags: own.flags.length ? pageFlags(tree, b.properties?.labels) : NO_FLAGS,
       _createdAt: b.created_at || "",
       _updatedAt: b.updated_at || "",
       _pinned: b.properties?.pinned || "",

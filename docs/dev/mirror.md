@@ -423,7 +423,7 @@ does not hide it. When the two differ the round stops (`FormatMismatch`):
 | new here (two-way) | created there under its id (`POST /pages` with `id` + `properties`), files uploaded, the tree pushed |
 | changed there only | the diff base → remote applied here |
 | changed here only | the diff base → here pushed there, with each set's `base` text so the remote merges against anything that landed meanwhile |
-| changed on both | the remote diff applied here first (merges recorded), then this copy's own edits pushed (below), then the remote tree fetched back |
+| changed on both | the remote diff applied here first (merges recorded), then this copy's own edits pushed (below), then the remote tree fetched back; a refiling there (its root's `folders` / `labels`) is applied as the ids it put on and took off since the base (`_refiled_as_delta`, [api.md](api.md) "Filing a page"), so a label or a flag put on here meanwhile stays and the push sends the union |
 | gone here with no sync record, listed there | taken back whole as a new page (restored there after this copy's copy went) |
 | deleted there, untouched here | moved to Recently deleted here (a local tombstone, the sync state dropped), with the pages inside it here except those edited here ("Pages inside pages") |
 | deleted there, edited here | re-created there with the local tree (`page_restored`); so is a page inside one deleted there |

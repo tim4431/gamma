@@ -41,7 +41,8 @@ HITS_PER_DOCUMENT = 3
 
 def scope_pages(conn, payload) -> set | None:
     """The pages a POST search keeps to: the pages inside every folder and
-    label of ``folders`` and ``labels`` (``pages_in_scope``, resolved here,
+    label of ``folders`` and ``labels``, an element that is a list the
+    pages of any of its ids (``pages_in_scope``, resolved here,
     so a work folder's thousands of files travel as one id), narrowed to
     ``pages`` when it is given too (the page ids the panel's predicates
     keep), ``pages`` alone without chips; None for the whole library."""
@@ -131,8 +132,8 @@ class DocumentSearch(BaseModel):
     cursor: str = ""
     exclude: str = ""
     pages: list[str] | None = None
-    folders: list[str] | None = None
-    labels: list[str] | None = None
+    folders: list[str | list[str]] | None = None
+    labels: list[str | list[str]] | None = None
     formats: list[str] | None = None
 
 

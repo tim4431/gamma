@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { T, t } from "../shared/i18n/i18n.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import {
-  BookIcon, BotIcon, BracesIcon, ClockIcon, CloudIcon, DatabaseIcon, ExportIcon, EyeIcon, FileTextIcon, FilePlusIcon,
+  ActivityIcon, BookIcon, BotIcon, BracesIcon, ClockIcon, CloudIcon, DatabaseIcon, ExportIcon, EyeIcon, FileTextIcon, FilePlusIcon,
   FoldersIcon, HighlightIcon, KeyIcon, KeyboardIcon, LabelIcon, LanguagesIcon, LayoutIcon, LinkIcon, MessageSquareIcon, MicIcon,
   NotebookIcon, PenIcon, PlayIcon, QuoteMarkIcon, SearchIcon, ShareIcon, ShieldIcon, SlashIcon, SparklesIcon, SyncedFolderIcon,
   TerminalIcon, UserIcon, UsersIcon,
@@ -26,7 +26,7 @@ const TOPIC_ICONS = {
   reading: LanguagesIcon,
   notes: FileTextIcon, "page-links": LinkIcon, "editing-modes": EyeIcon,
   "ai-chat": SparklesIcon, "library-agent": ShieldIcon, skills: SlashIcon, "local-agents": TerminalIcon,
-  "agent-comments": BotIcon, assistants: BracesIcon, "ai-services": KeyIcon,
+  "agent-steps": ActivityIcon, "agent-comments": BotIcon, assistants: BracesIcon, "ai-services": KeyIcon,
   "synced-folders": SyncedFolderIcon, zotero: QuoteMarkIcon, "import-export": ExportIcon,
   "folders-labels": LabelIcon, organize: SearchIcon, "windows-tabs": LayoutIcon, tasks: ClockIcon,
   sharing: ShareIcon, comments: MessageSquareIcon, workspaces: UsersIcon,

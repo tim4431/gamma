@@ -235,7 +235,7 @@ this section describes.
   the folder", and a path outside the folder "a file outside the folder",
   so a file the person left out of Gamma is never named to the workspace.
   The agent's message itself names every file inside the directory by its
-  relative path.
+  relative path, and keeps what each step did ("What a step keeps").
 - **What changed**: a second snapshot against the first, added, changed
   and deleted files by path; when either walk was cut short, only the
   files both reached are compared, so a file past the cut never reads as
@@ -245,6 +245,21 @@ this section describes.
   the sources (at most 200), `built` whether an output changed. The disk
   says what changed, not the events: Codex on Windows edits through shell
   commands and reports no patch.
+- **Its changes to the work folder's files, reviewed** (`gamma/file_changes.py`,
+  [ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
+  file"). A turn in a work folder of this server copies the folder's
+  tracked text files after its snapshot and before its agent starts
+  (`_checkpoint`: the page it is about first, then the newest, each at most
+  1 MiB, 64 MiB and 3 s in all, never a cloud placeholder, held in memory
+  under the vault's file lock, which a decision that writes a file takes
+  too), and at its end, however it ended (`go`'s `finally`, `_journal`),
+  compares each with the disk: each changed run of lines a row of the
+  journal, open when the account the turn is for was Reviewing as it
+  started (read once, `_review`), else kept. What it wrote is the message's
+  `files` (below), the turn's card's rows. A turn in an offered directory,
+  in one of its own, or for another server's page copies nothing.
+  `runner.shutdown` waits for the turns' ends (5 s at most, `wait_idle`), so
+  a turn Gamma's closing stopped journals what it changed.
 - **A stop** other than the person's fails the turn with what the vault is
   now, or as the stop said it (`stop_link`'s `why`: a vault being removed,
   one its other server detached): "Stopped: the agent was turned off on
@@ -284,7 +299,12 @@ rebuild with the project's own build (latexmk, make, a script), its
 commands running in a sandbox with no network, Claude Code that it cannot
 run commands and the owner's own build picks up its changes (with asking
 on, that each command is asked of the owner first); never edit anything
-under `.gamma/`; open a comment's `pictures` when it is about how
+under `.gamma/`; in a work folder of this server (`prompt._reviewed`), in
+Reviewing, that the owner accepts or rejects each of its changes to the
+files in Gamma and a rejected one is put back, and where the
+conversation's changes were put back since its last turn (the claim's
+`since`, `file_changes.undone_since`: `file:line` alone, never a line of a
+file); open a comment's `pictures` when it is about how
 something looks. A thread's entry (`prompt._item`) is `{thread_id, file,
 place, page, quote, note, was?, source: {file, line, end?, as: "current" |
 "commented"} | null, pictures: [".gamma/annotations/img/<key>.jpg"],
@@ -778,8 +798,9 @@ card to go beyond its confinement ("Asking in the chat"); else Codex keeps
 its sandbox and Claude Code its file tools. Its model, the reply as it is
 typed, a terminal, the passages' source lines and Background tasks are
 below ("Its model, its typing, a terminal, the sources, Background
-tasks"); there is no diff or Revert yet (docs/research/agent-collab.md "In
-steps").
+tasks"); a turn's changes to a work folder's files are reviewed as
+suggestions or kept changes ("The queue and the turn"), each file's on the
+turn's card ("The client").
 
 - **The conversation is not a chat.** Gamma AI's chats are the workspace's
   (every member and a share read them, they travel in backups and exports,
@@ -815,8 +836,8 @@ steps").
   starts). The agent's: `{id, role: "agent", agent, label, turn_id, state:
   queued | running | done | failed | stopped, text, steps: [{id, kind:
   read | edit | run | search | other, status, path? | program?}], asks,
-  changes, changed, built, error, fresh, model, effort, speed, threads?, steers?,
-  at, ended_at}`: `asks` what waits for the person ("Asking in the chat"),
+  changes, changed, built, files?, error, fresh, model, effort, speed, threads?,
+  steers?, at, ended_at}`: `asks` what waits for the person ("Asking in the chat"),
   `steers` the messages the person steered into the turn that its agent
   took in (`[{id, text, selections, at, place: {text, steps}}]`, at most
   20, `place` where the reply stood then: the length of its text and how
@@ -825,8 +846,14 @@ steps").
   this server's: `threads.opened`), `model`,
   `effort` and `speed` what the turn asked for (null for the agent's default),
   `path` relative to the
-  directory or `"outside"`, `program` a command's program alone (as `_said`),
+  directory or `"outside"`, `program` a command's program alone (as `_said`;
+  its line, output and the rest beside it: "What a step keeps"),
   `changes` the changed files (at most 200; `changed` how many),
+  `files` those of them whose changes the turn journaled (a turn of a work
+  folder of this server: `[{path, page_id, ids, added, removed, hunks,
+  more}]`, `ids` the rows of their hunks in the file's order, `hunks` their
+  records' lines as the turn left them, at most 64 KB a message, `more` how
+  many it left out; `file_changes.journal`),
   `error` an English sentence (`_redact`ed), `fresh` true when a follow-up
   could not resume the agent's session. Every write takes the workspace's
   write lock and sets `version` above every version of the bucket's
@@ -911,6 +938,102 @@ steps").
      at the end the changed files from the snapshots, `built`, the state
      and its words. The whole error and stderr tail stay in
      `agent_turns.error`.
+- **What a step keeps** (`runner.step_of`, `DETAILS`): beside its words,
+  what the step did, where its driver's event says it, so the chat unfolds
+  its chip to it ("The client"): a command's `command` (the line a shell
+  wrapper runs where `events.unwrap_shell` reads one back, `shell` then its
+  name, one of `events.SHELLS`; else the whole line), the folder it ran in
+  when not the directory (`cwd`, Codex's), and once it ends its `output`
+  (as a terminal leaves it, `events.plain`: no escapes, a line a `\r`
+  rewrote as it read last; absent where none was said, `""` for a command
+  that printed nothing), `exit` (Codex's `exitCode`) and `ms` (Codex's
+  `durationMs`; Claude Code's timed by its driver from the call, or from
+  the person's allow in an ask turn); an edit's `diff` (rows of `+`, `-`,
+  ` ` and `@@`, no file header: Codex's change's hunks, `codex.change_diff`;
+  Claude Code's Edit and MultiEdit as `events.region_diff` of their old
+  and new text, three lines of context around each change), `added` and
+  `removed` counted on the whole diff, or `whole` for a Write's or a
+  notebook cell's text, uncounted (what it replaced is not in the input);
+  a search's `query` (Claude Code's Grep and Glob pattern); what a command
+  that only explored did (`explored`, its agent's parse, "The drivers"),
+  each path as a read step's (relative inside the directory, else
+  `"outside"`) and put through `_shown` as the command is, each query as a
+  search's pattern; `cut` when the
+  output or the diff was cut. Every text is cut at a line to `MARGIN`
+  (4) times its cap, goes through `_shown`, then is cut to its cap
+  (`capped`), so a secret the first cut splits lies past what the second
+  keeps: each secret of the agent's environment written
+  `••••` (`events.secrets_of` of the very environment `events.Turn` hands
+  the CLI: a variable whose name says it holds a key, a token, a secret,
+  a password or a credential, a `*_PROXY` with a sign-in, each line of one
+  of several lines, six characters or more; the turn's token among them;
+  `events.masked`), the credentials of a shape of their own scrubbed
+  (`logbuf.scrub_credentials`: a Bearer token, an `sk-` key, a URL's
+  sign-in, Basic authorization), the paths below the directory relative
+  to it and the home `~` (`_relative`), any other path `_ABSOLUTE` reads
+  (a quoted one whole, `"C:\Program Files\…"`) by its last part,
+  `…\latexmk.exe` (`_last_part`), and what would not show marked as an
+  ask's is (`events.shown_text`); a command's first `MAX_COMMAND` (2,000)
+  characters, an output's last `MAX_OUTPUT` (4,000) from a line's
+  start, a diff's first `MAX_EDIT` (4,000) to a line's end, a
+  pattern's first line. The runner keeps every step's whole in memory and
+  writes the message with the texts of its newest steps within
+  `MAX_DETAILS` (48,000 characters: `runner.kept`, the first going back
+  that does not fit and every one before it keep none of `command`,
+  `output`, `diff` and `explored`, a command that explored reading as a
+  run again), since a message is written whole as its turn goes
+  and read whole at every poll, as `files` is bounded. A step an ask held
+  keeps its words alone in the message of another server that answers no
+  asks (`_held_steps`, "Asking on this computer"). A session read from a
+  CLI's store keeps its steps' words alone (`step_of(details=False)`,
+  "Sessions started elsewhere"). The vault's links and chip still name the
+  program alone (`_said`). A command's newest event says its exploration
+  whole: one that ended parsed otherwise clears what its start said.
+- **How long it worked** (the message's `ms`): from the turn's making in
+  its slot, just before `go` (not while it waited behind another turn in
+  its directory), to
+  `_close`, on `time.monotonic()`, written with the turn's last write,
+  whatever the end. A turn ended elsewhere (a Stop another server answered
+  first, a turn recovered after a crash) keeps none. Another server's chat
+  gets it with the message's other fields (`home.CHAT_FIELDS`), measured
+  where the turn ran, so no two clocks are compared; its
+  `routers/computers._turn_fields` leaves out an `ms` that is no count
+  within `MAX_WORKED_MS` (7 days), never refusing the write, as
+  `_explored` leaves out an exploration of another shape. The foot says it
+  ([ai.md](ai.md#reasoning-effort), on the reply's foot).
+- **A running command's output** (`_ChatTurn.output_of`, `runner.LiveOutput`):
+  what a command prints while it runs (its `output` events: Codex's) stays
+  in memory, never in the message, which is written whole under the pages
+  database's write lock and read whole at every poll; the command's open
+  detail reads it from its own route (`chat_output`, "The routes"). It is
+  kept as a terminal leaves it while it comes: each line through
+  `events.plain` once it ended, the last `LIVE_KEPT` (16,000) characters
+  of those from a line's start, so a progress bar's rewrites never push
+  out the lines before it; the line still coming as it came, less what a
+  `\r` already wrote over. A read gives the lines that ended through
+  `_shown` and cut to `MAX_OUTPUT` as a step's output is (`step_of`),
+  `cut` when anything was let go; the line still coming waits for its end,
+  so a secret half arrived in it (which `events.masked` cannot know yet)
+  is never read. A piece is kept for a command's step that runs (Codex
+  starts a command, `item/started`, before it prints), any other dropped;
+  the step's end takes its own output (the completed item's) and drops
+  what came. A command still running when
+  its turn ends (a Stop, a crash) keeps its lines that ended, as its open
+  detail read them (the line still coming never ended), as its step's
+  `output` with the turn's last write (`_keep_outputs`). Whether a step runs
+  (`RUNNING`: `started`, or `allowed` until the agent says it ended) is the
+  client's rule too (`computerChat.stepRuns`), `tests/shared/stepstatus.json`
+  holding the two to it.
+- **The agent's plan** (`_ChatTurn._planned`; [ai.md](ai.md#the-plan)):
+  the newest list a `plan` event gave with a step in it, as the message's
+  `plan`, `[{text, status}]`. Each step's first line is cut to `MARGIN`
+  times `ai_plan.MAX_TEXT` and goes through `_shown` as a step's texts do
+  (the secrets, the credentials, the paths), then `ai_plan.plan_of` cuts
+  it and reads its status (Codex's `inProgress` as `in_progress`). A list
+  with no step keeps the plan before. Another server's chat gets it with
+  the message's other fields (`home.CHAT_FIELDS`), and its
+  `routers/computers._turn_fields` reads it through `plan_of` again (400
+  for a plan that is no list).
 - **Steer** (`runner.steer_chat`, `_ChatTurn.steer`): a message the person
   steers into the running turn (`chats.steer_of`: `{id, text, selections}`)
   goes to the agent as `prompt.build_steer` writes it (the request and the
@@ -1148,7 +1271,10 @@ no turn and uses no model.
   (409 while its turn is to end), writes a new one of the agent and the
   place, titled as the session, whose messages are the session's turns in
   the shapes above (`sessions.messages`: the agent's text through
-  `runner.reply_text`, its steps through `runner.step_of`, each message
+  `runner.reply_text`, its steps through `runner.step_of` by their words
+  alone, no command, output or diff: what a terminal's commands printed
+  held that terminal's secrets, which Gamma does not know, and a far
+  computer's would go to the other server; each message
   `from_session`), and the route binds it to the session in that directory
   (`store.ran_conversation`), so its next turn resumes it as a resumed chat
   does (`thread/resume`, `--resume`). Codex keeps the thread's name; no
@@ -1379,9 +1505,11 @@ asks: nothing it sends draws, words or answers the card.
 - **What that server learns**, the link relaying no asks: the message's
   `waiting` (`home.CHAT_FIELDS`; `_turn_fields` takes it as a flag,
   `far_turns.write_run` and `_end_run` set it false at every end) and the steps
-  as for any turn (`{id, kind, status, program | path | tool}`, a step id
-  never this computer's ask id); never `asks`. Integrity, not secrecy: the
-  agent's next words may say what it did.
+  as for any turn (`{id, kind, status, program | path | tool}` with what
+  each did, "What a step keeps", a step id never this computer's ask id),
+  but a step an ask held, which keeps its words alone there whether or not
+  it ran (`_held_steps`): its command was the ask's; never `asks`.
+  Integrity, not secrecy: the agent's next words may say what it did.
 - **Relayed** (the link's `asks` on, read at each ask and each write:
   `_ChatTurn._relays`): the message there takes the asks as the chat's
   message holds them (`_progress`' `asks`, each `once`, its paths relative
@@ -1526,8 +1654,10 @@ title; Claude Code takes none). `events()` gives plain dicts:
 |---|---|
 | `session` | `id` |
 | `text` | `text`, a whole message the agent wrote |
-| `tool` | `id`, `kind` (`read`, `edit`, `run`, `search`, `gamma`, `other`), `title` (one line: `Read sections/intro.tex`, `Run latexmk -pdf main.tex`, `Read Gamma: read_page`), `status` (`started`, `completed`, `failed`), `path` (read, edit: relative to the directory with `/` when inside it, else absolute), `command` (run), `output` (a run's last 2000 characters, at its end), `tool` (gamma: the tool's name) |
+| `tool` | `id`, `kind` (`read`, `edit`, `run`, `search`, `gamma`, `other`), `title` (one line: `Read sections/intro.tex`, `Run latexmk -pdf main.tex`, `Read Gamma: read_page`), `status` (`started`, `completed`, `failed`), `path` (read, edit: relative to the directory with `/` when inside it, else absolute), `command` and `cwd` (run: the folder it runs in, relative, where the agent says it), `output` (a run's, whole, `events.plain`, at its end; absent for none said), `exit` and `ms` (a run's exit code and time, where known), `explored` (a run that only reads, lists and searches as its agent parsed it: `[{kind, path?, query?}]`, kinds of `events.EXPLORED`, at most `MAX_EXPLORED`, "What a step keeps"), `diff` with `added` and `removed`, or with `whole` (edit: the rows it changes, "What a step keeps"), `query` (search: its pattern), `tool` (gamma: the tool's name); texts whole, which the runner masks before it cuts them |
 | `steered` | `id`: the agent took in the message steered under that id (`steer`) and works with it from here |
+| `plan` | `plan`: the agent's plan as it stands now, whole, `[{text, status}]` (Codex's update_plan, Claude Code's TodoWrite; [ai.md](ai.md#the-plan)); each step's words as the agent wrote them, which the runner masks before it cuts them |
+| `output` | `id`, `text`: the next piece of what the command of the step `id` prints while it runs, as it came (escapes and all), in a turn with `stream` of an agent in `events.LIVE_OUTPUT` (Codex's outputDelta; Claude Code's stream gives a command's output at its end alone); the step's end still carries its output whole |
 | `done` | `ok`, `text` (the last message), `error` ("" when ok), `stopped`, `usage`, `gamma_down` (Gamma's tools did not start or connect: `events.GammaDown`) |
 
 Every turn ends with exactly one `done`: at its end, on `stop()`, on a
@@ -1568,7 +1698,11 @@ sandbox check) or 120 s (`thread/start`, `thread/resume`, `turn/start`).
    item/agentMessage/delta, item/commandExecution/outputDelta,
    item/reasoning/summaryTextDelta, item/reasoning/summaryPartAdded,
    item/reasoning/textDelta, item/plan/delta, item/fileChange/outputDelta]}}`,
-   then `initialized`. Only whole items are used.
+   then `initialized`. Only whole items are used, but a turn with `stream`
+   (every chat and thread turn) keeps the first two: its message's pieces
+   (`delta`) and what a running command prints
+   (`item/commandExecution/outputDelta` `{threadId, turnId, itemId,
+   delta}`, `delta` text: an `output` event of the step `itemId`).
 3. On Windows `windowsSandbox/readiness`; not `ready` → the sandbox
    problem.
 4. `config/read {cwd}`, then `thread/start {cwd, sandbox: "workspace-write",
@@ -1627,12 +1761,24 @@ sandbox check) or 120 s (`thread/start`, `thread/resume`, `turn/start`).
    {type: "workspaceWrite", writableRoots: [cwd], networkAccess: false}}`.
    Items that come before its response belong to the turn.
 6. Items (`item/started`, `item/completed`): `commandExecution` → `run`
-   (failed unless it completed with exit 0, its `aggregatedOutput` on
-   completion); `fileChange` → one `edit` per changed path; `mcpToolCall`
+   (failed unless it completed with exit 0; its `cwd`, and on completion
+   its `aggregatedOutput`, null read as none, `exitCode` and
+   `durationMs`; its `commandActions`, Codex's parse of it, as `explored`
+   when every action is a `read`, a `listFiles` or a `search`, each path
+   read against the command's own folder and made relative to the turn's,
+   `codex.explored_of`: an `unknown` among them, none, or more than
+   `MAX_EXPLORED`, no `explored`. Checked on Windows, codex-cli 0.172.0:
+   under PowerShell it parses `Get-Content` as a read and the rest,
+   `ls`, `cat` and `rg` too, as `unknown`); `fileChange` → one `edit` per changed path, each with
+   its change's own rows (`codex.change_diff`: an update's hunks, an added
+   or deleted file's text as `+` or `-` lines); `mcpToolCall`
    of Gamma's server → `gamma` with its `tool` ("Read Gamma: <tool>",
    failed when its `status` is), of another → `other` ("Use
    <server>.<tool>"); `webSearch` → `search`;
-   `agentMessage`, completed → `text`. An `error` notification with
+   `agentMessage`, completed → `text`. `turn/plan/updated` of this turn
+   (its update_plan, on by default: `config/read` reports no `tools`) →
+   `plan`, the whole list each time (`step` its words); it is a
+   notification alone, in no item and no session's history. An `error` notification with
    `willRetry` false is kept as the reason. `turn/completed` of this turn
    ends it: `completed` ok, `interrupted` after a stop stopped, else the
    turn's error.
@@ -1684,7 +1830,7 @@ sandbox check) or 120 s (`thread/start`, `thread/resume`, `turn/start`).
 
 `claude -p --input-format stream-json --output-format stream-json --verbose
 --replay-user-messages --restricted --permission-mode acceptEdits
---permission-prompts none --strict-mcp-config --tools Read,Edit,Write,Glob,Grep
+--permission-prompts none --strict-mcp-config --tools Read,Edit,Write,Glob,Grep,TodoWrite
 --disallowedTools Bash,WebFetch,WebSearch`,
 then, with `gamma`, `--mcp-config {"mcpServers":{"gamma_turn":{"type":"http",
 "url":<the address>,"headers":{"Authorization":"Bearer
@@ -1696,7 +1842,10 @@ tools only: C2 of the plan), then `--include-partial-messages` (the reply
 as it is typed), `--model`, `--effort` and `--resume <session>` when the session matches `^[A-Za-z0-9_-]{1,128}$`
 (`claude.command`). The flags are Claude Code 2.1.318's `--help`;
 `--tools`, `--disallowedTools` and `--allowedTools` take several values,
-so nothing positional follows them.
+so nothing positional follows them. The process gets `TODO_ENV`
+(`CLAUDE_CODE_ENABLE_TASKS=0`): TodoWrite, its to-do list, is the turn's
+plan ([ai.md](ai.md#the-plan)), and its Tasks tools would stand in its
+place (a value a parent session set is none of the child's, `procs._DROP`).
 
 - **No shell.** Its tools are the file tools alone. A rule such as
   `Bash(latexmk *)` would let it run anything: latexmk takes Perl with `-e`
@@ -1735,10 +1884,18 @@ so nothing positional follows them.
   `events.GammaDown`): Claude Code would go on without them. `assistant`: every
   block of `message.content` (one message may come split over several
   lines): `tool_use` → a tool started (`Read` → read `file_path`; `Edit`,
-  `MultiEdit`, `Write`, `NotebookEdit` → edit; `Bash` → run; `Glob`,
-  `Grep` → search; `mcp__gamma_turn__<tool>` → `gamma` with its `tool`;
-  anything else `other`); `text` → `text`. `user`
-  lines' `tool_result` blocks end the matching tool (`is_error` failed).
+  `MultiEdit`, `Write`, `NotebookEdit` → edit, with what its input changes,
+  `claude.edit_diff`; `Bash` → run; `Glob`, `Grep` → search, with its
+  `pattern`; `mcp__gamma_turn__<tool>` → `gamma` with its `tool`;
+  `TodoWrite` → no step: its list waits under its id; anything else
+  `other`); `text` → `text`. `user`
+  lines' `tool_result` blocks end the matching tool (`is_error` failed; a
+  command's output its content, its `ms` from the call, or from the
+  person's allow in an ask turn). Its stream gives no exit code. A
+  TodoWrite's result makes its list the `plan` (`content` its words); one
+  `is_error` (a list it refused) keeps the plan before. The session
+  reader passes TodoWrite calls over, so a session read from its store has
+  no plan.
   `result` → `done`: ok when `subtype` is `success` and not `is_error`,
   the error the `result` text or the subtype.
 - **`stop()`** kills it: without `ask` Gamma speaks no control protocol to
@@ -1746,7 +1903,7 @@ so nothing positional follows them.
 - **With `ask`** (a turn whose agent may ask, "Asking in the chat") the flags are their own, `ASK_FLAGS`: `-p --input-format
   stream-json --output-format stream-json --verbose --restricted
   --permission-mode acceptEdits --permission-prompt-tool stdio
-  --strict-mcp-config --tools Read,Edit,Write,Glob,Grep,Bash
+  --strict-mcp-config --tools Read,Edit,Write,Glob,Grep,Bash,TodoWrite
   --disallowedTools WebFetch,WebSearch --settings
   {"permissions":{"ask":["Bash"]}}` (and `--resume`). `--permission-prompt-tool
   stdio` (hidden from `--help`; the form the Agent SDK uses) sends every
@@ -1900,6 +2057,7 @@ and nothing of the turn's row.
 | GET | `/api/local-agents/chat?bucket=&version=&agent=&thread=&conversation=` | the chat's computer side ("The chat's computer side") of a bucket (a page's id, a folder's or `home`), an account with an agent on here, a co-author an agent here serves (a synced folder's file or folder alone), or the vault's maker on its work folder: `{computer, conversation}`, `computer` the strip (`{agent, label, ready, problem, models, folder, paused, turn, session, folder_id, dir, grants, lent}`, `agent` the one picked (`agent`, while the account turned it on or its owner lends it) or else the account's first (`store.agent_for`, else the first lent), null for none, `session` whether a terminal can continue the conversation (never a co-author's), `ready` and `problem` from `catalog.cached`, `turn` `runner.chat_state` or null, `folder`, `folder_id` and `paused` the work folder's ("", null and false outside one), `dir` where the agent works (`{kind: "vault", name, path}`, the path for the vault's maker alone; `{kind: "offered", id, name}`; null for a directory of its own), `grants` the commands allowed in the conversation in that directory, `[{command, cwd, host}]` (none for a co-author's), `lent` `{by}` for an agent another account lends, else null) and `conversation` the bucket's active one (`{id, title, agent, thread_id, messages, version}`, null for none, and for one of another agent than `agent`), or with `thread` the account's conversation of that comment thread on the bucket, else a co-author's there with the account's agent ("A comment sent to an agent", "A co-author's turn"), or with `conversation` a co-author's chat conversation of the bucket with the account's agent (`chats.lent_one`; null for any other), a co-author's carrying `person`, their username; with `version` the stored one, `{computer, same: true}` |
 | POST | `/api/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, dir?, skills?}` → 202 `{conversation, turn: {id, state}}`, `agent` the one picked (left out, the account's first, `store.agent_for`; another computer's turn runs that computer's), `dir` where the conversation works outside a work folder kept here (an offered directory's id, or `""` for one of its own; left out, the active conversation's): another `agent` or a `dir` other than the active conversation's starts a new one (`chats.begin`); `skill` the skill the message runs (`{id, name, args}`, [skills.md](skills.md#a-computers-agent)), 400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}` (`skills.SkillGone`) for one the account's catalog does not hold; 400 for no text and no skill, past 20,000 characters, a malformed `id`, a `dir` no offered directory has, or a model or effort the agent did not list; 409 while a turn of the conversation is queued or running ("Codex is still working on the last message…", named by that turn's agent), while the account has no agent on here ("Turn on Codex or Claude Code in Settings → AI → Local agents first.") or not the one picked ("Turn on Claude Code in Settings → AI first."), for a folder paused or choosing its files, for an agent known not to be ready (its problem), and for a skill turn on another computer that did not announce `skills` ("Update Gamma on TIM-PC to run skills there."); 403 when the account is no editor or writes are refused. A repeated `id` (the person's message's) answers the turn it made |
 | POST | `/api/local-agents/chat/turns/{id}/stop` | `{stopped}` (`runner.stop_chat`); the conversation's account's, or its agent's owner's (`chats.readable`) |
+| GET | `/api/local-agents/chat/turns/{id}/output?step=` | `{running: true, output, cut}`: what the command of that step has printed so far while it runs on this computer (`runner.chat_output`, "A running command's output"), which its open detail reads; the conversation's account's or its agent's owner's, checked on the runner's own record of the turn (no conversation read). `{running: false}`, the same whichever is the case, once there is nothing to read: the command or its turn ended, any other account, another computer's turn, a step that is no command, an agent that gives no output as it runs (Claude Code). 403 for a token or the guest, 404 where agents do not run. Nothing is written |
 | POST | `/api/local-agents/chat/turns/{id}/steer` | `{id, text, selections?}` → `{steered: true}`: a message steered into the running turn (`runner.steer_chat`; a turn on another computer kept for it, `far_turns.steer_run`, and the computer woken). The conversation's own account alone. 400 for no text, past 20,000 characters or a malformed `id`; 404 for a turn of no conversation of the account's; 409 for one that takes none now ("The agent is not taking messages now: …"): queued, ended, or its agent refused it, and for a body with `skill` ("A message that runs a skill goes as a turn of its own.", which the client then queues) |
 | POST | `/api/local-agents/chat/new` | `{bucket}` → `{conversation: null}`, the active conversation archived whichever its agent; 409 while a turn runs |
 | GET | `/api/local-agents/chat/history?bucket=` | `{conversations: [{id, title, agent, updated_at, turns}], active, lent}`: the archived ones newest first (never a thread's), and the active one as they are listed (`chats.listed`, null for none), whichever its agent, which the chat's History lists while another agent is picked; the account's own on every server, whatever became of its agents (no seat asked); `lent` the chat conversations there, active or archived, of the co-authors the account's agents serve, each with its `person` (`chats.lent_history`), read, stopped, answered and exported, never opened or deleted (404) |
@@ -2029,17 +2187,61 @@ nobody else learns it exists), 403 for a token or the guest
   Gamma AI's summary of its chips, `agentSteps.stepsSummary`: "3 steps ·
   read 2 files, edited 1 file, ran latexmk", each file counted once, the
   steps that failed or were not allowed left out), `actions`
-  its steps as plain chips of kinds of their own (`stepChip`: a file
+  its steps as chips of kinds of their own (`stepChip`: a file
   read, a file edited, a command, a search, other work, with the file's
   `path` and the command's `program`; a call of Gamma's
   tools the kind Gamma AI's own call of that tool is, `GAMMA_KINDS`: list,
   view, cite, read…; none a change of
   the library or the notes, so Gamma AI's changes list and revert pass
-  them by). A call of Gamma's tools reads as Gamma AI's own call of that
+  them by), each with what it did where the server kept it ("What a step
+  keeps"): `ms` and an edit's `added` and `removed`, which the chip notes
+  as Gamma AI's slow calls (`agentSteps.chipNote`: "2.3s", "+3 −1", on a
+  plain chip too), and `detail` (`computerChat.stepDetail`: a command's
+  `{run: {command, shell, cwd, exit, output, cut, running, follow}}`,
+  `running` while the live turn still runs it (`started`, or `allowed` by
+  the person until it ends), so a step a stopped turn left `started` says
+  nothing of running, `follow` while it runs in a turn of this server's
+  computer (not `isRemote`) the route its output so far is read from,
+  which makes the detail of a command whose texts the message left out
+  too; an edit's `{diff, whole, cut}`).
+  A chip with a `detail` is a toggle (`aria-expanded`, *Show details*),
+  as a Gamma AI call with its raw call is, and unfolds in the same
+  `Collapse` to `chat/computer/StepDetail.jsx`: the command as a reply's
+  code block (`Widgets.jsx` `CodeBlock`: Copy and the highlighter, bash,
+  or PowerShell's plain text), a muted line *In sections · Through
+  PowerShell · Exit code 1* (or *Running…*), then the output in the raw
+  call's box (`.chatToolDetail`): while the command runs with a `follow`,
+  what it printed so far (`useLiveOutput`: the route read at once and
+  every `OUTPUT_POLL_MS`, 1 s, one read at a time, each given up after
+  `OUTPUT_WAIT_MS`, an answer after the detail folded or its command
+  changed dropped, `running: false` the end of reading and what was read
+  kept), else
+  the step's own; following its end as it grows while the reader is at its
+  end, and holding still while they read up in it until they are back,
+  *Only the end of its output was kept.* over it when cut, *No output.*
+  for `""`; an edit's rows in the ask card's diff
+  box (`chat/computer/DiffBox.jsx`, `computerChat.diffRows(diff, false)`:
+  one file's rows, where only `@@` is a head), *What it wrote: the text
+  it replaced is not shown.* for `whole`. A search reads *Searched for
+  “\cite{”* (`stepText`, `stepNow`). A command that only explored
+  (`explored`) reads as what it did, *Read main.tex, refs.bib · Searched
+  for “TODO”* (`exploredText`: its actions in order, consecutive reads or
+  listings of paths one group, a place outside the folder named once in
+  it, a read and a search worded as a step of theirs is; *Reading …* while
+  it runs), and counts in the pill as its first action, a read with every path
+  it read (`paths`, which `agentSteps.filesOf` counts); its detail is still
+  the command's. The export words it the same
+  (`chat_export.explored_text`, its paths and queries plain text there),
+  `tests/shared/explored.json` holding the two to it. `ms` how long the turn
+  worked, on its newest part once it ended, which the foot says
+  (`agentSteps.workedTime`). A call of Gamma's tools reads as Gamma AI's own call of that
   tool (`agentSteps.toolWords`): runningLabel's words while it runs
   ("Codex is working: Listing the highlights and comments…"), their done
   twin after ("Listed the highlights and comments"), and a tool neither
-  names by its name ("Read Gamma: new_tool"). `asks` while it waits on the person and the page draws them,
+  names by its name ("Read Gamma: new_tool"). `plan` the agent's plan, on the
+  turn's newest part alone, which the transcript draws under the steps as
+  Gamma AI's (`chat/PlanList.jsx`, [ai.md](ai.md#the-plan)), its step under
+  way still while the pill says `waiting`. `asks` while it waits on the person and the page draws them,
   `files` what it changed, `notice` the line of a session not resumed,
   `model` the model's name. A stopped turn ends "(stopped)" as Gamma AI's
   stopped reply does; a failed one carries the error card's fields, kind
@@ -2120,9 +2322,25 @@ nobody else learns it exists), 403 for a token or the guest
   directory" outside one): a row a file, its path in a synced folder a
   `PathLink` resolved from the work folder's top (the strip's `folder_id`,
   the transcript's `PathLinkContext` while such a conversation shows), and
-  outside one plain monospace text, since no page holds it; the first
-  three then "and N more" unfolding to the rest, and "The PDF was rebuilt"
-  last.
+  outside one plain monospace text, since no page holds it. A file whose
+  changes the turn journaled (`files`, `computerChat.turnChanges`'
+  `reviewed`) comes first, a row of its own (`chat/FileReview.jsx`): its
+  `+3 −1`, what was decided about its hunks wherever that was ("2
+  suggestions", "Kept", "1 kept · 1 undone", "Undone", by the journal's
+  states), Accept and Reject of its waiting hunks while it has some, else
+  Undo of its kept ones or Redo of its undone ones, newest first, the first
+  refusal stopping it and said under the row; and *Show the changes*, its
+  hunks as a small unified diff (`documents/fileHunks.js` `hunkRows`: the
+  context muted, what went, what came, the changed words marked), each
+  with its place, a press on an open one landing on it in the code view,
+  and its own decision. A hunk the journal no longer holds shows its lines
+  and no button. With several such files the card's head has Accept all
+  for their waiting hunks (`AgentChanges.jsx` `AcceptAll`). On a page the
+  account set to Reading the buttons are disabled and say why; for a
+  reader who decides nothing (a viewer, a share link: the transcript's
+  `changes.onReverted` null) there are none. Then the other files, the
+  first three then "and N more" unfolding to the rest, and "The PDF was
+  rebuilt" last.
 - **The composer** takes the message and the PDF passages selected (App's
   `pdfSelections`, Gamma AI's too, cleared once the server accepts the
   turn), each chip noting its source line; what only Gamma AI takes (the
@@ -2386,8 +2604,32 @@ are drawn in the bar over the whole window and answered with `POST
   members see already (`tracked`); the turn's error record and its stderr
   stay on this computer, and a member who cannot act on the vault reads no
   running detail in the links or the chip.
+- **What a step keeps** of what it did is the conversation's, as the
+  agent's reply is: its account reads it, and the agent's owner a
+  co-author's (`chats.readable`); no member, `read_chats`, backup or
+  export of the workspace does (`computer_chats` is private), and a far
+  turn's goes to the server that keeps the conversation, but for a step an
+  ask held where that server answers no asks. A command's output is what
+  the command printed, which can be what it read (a file outside the
+  folder, for a co-author on the owner's computer too), as the agent's own
+  words can; what it never keeps is a secret of the agent's environment
+  or a credential of a shape of its own, and a directory of this computer
+  `_ABSOLUTE` reads beyond the folder and the home (`_shown`).
 
 ## Known gaps
+
+- What a step keeps: a path `_ABSOLUTE` does not read (one starting with
+  a digit or a letter outside Latin, `/2026/…`, `/客户/…`, or with a space
+  and no quotes) is kept as it is, as in the reply's words; a secret the
+  agent did not inherit (one a command read from a file) shows unless it
+  has a shape `logbuf.scrub_credentials` knows; a secret shorter than six
+  characters shows. Claude Code says no exit code. Only the output's last
+  4,000 characters and a long turn's newest steps (`MAX_DETAILS`) keep
+  theirs, and a turn keeps its first `store.MAX_STEPS` (200) steps, so a
+  201st is not listed. The output of a command that still runs is not
+  shown until it ends (Codex's `outputDelta` is opted out: each delta
+  would be a write of the whole conversation). A move's destination
+  (Codex's `move_path`) is named by no step.
 
 - Sessions started elsewhere: Codex's held lock on macOS and Linux is read as an exclusive `flock`, which check C4 saw
   only on Windows; Claude Code's sessions are read along the shapes 2.1.318
@@ -2463,7 +2705,9 @@ are drawn in the bar over the whole window and answered with `POST
 - `tests/fake_agents/fake_codex.py`, `fake_claude.py`: standard-library
   stand-ins for the two CLIs (`--version`, the status, `app-server`, `-p`
   stream-json), scripted by `FAKE_AGENT` (edits, the reply, a delay, a failure mode, `resume` among them, the fake Codex's `sessions` for the threads a terminal left, `distinct` for a session id
-  of its own each, the fake Codex's `config` for what `config/read`
+  of its own each, its plan: the fake Codex's `plans` as `turn/plan/updated`, the fake
+  Claude Code's `todos` as TodoWrite calls, which it has only with its Tasks tools off,
+  the fake Codex's `config` for what `config/read`
   answers, a log of every argv, request and stdin). Each reads
   Gamma's server from the config or the flags it was given and, scripted
   with `gamma`, calls a tool over HTTP with the token from its environment
@@ -2490,7 +2734,19 @@ are drawn in the bar over the whole window and answered with `POST
   title; a Codex that refuses it or never answers), Gamma's server under
   a name of its own beside a user's `gamma` turned off, the user's
   excludes kept with the token's variable added once, a Gamma that did
-  not start or connect marked `gamma_down`.
+  not start or connect marked `gamma_down`; what a step says it did (a
+  command's output as a terminal leaves it, its exit code and time, Codex's
+  change's hunk counted, Claude Code's Edit, MultiEdit and Write from their
+  input, a search's pattern, the turn's secrets from the environment it
+  runs with) and the helpers it is cut and masked by (`tail`, `head`,
+  `region_diff`'s context, `secrets_of`, `masked`); the agent's plan (Codex's
+  whole list each time, Claude Code's TodoWrite once its result took it,
+  a refused list no plan, neither a step, `CLAUDE_CODE_ENABLE_TASKS` the
+  child's own); what a Codex command prints as it runs, a piece at a time,
+  between its start and its end, and none in a turn without `stream`;
+  what a command explored (its parse's paths read against its own folder,
+  an `unknown` among them or too many none, its end's parse the one it
+  keeps).
 - `tests/test_local_agents_runner.py`: the store (the computer's agents,
   their owners, what they may run, the grants by directory, the offered
   directories), the carry-over once, the words of a step (tracked names,
@@ -2538,7 +2794,11 @@ are drawn in the bar over the whole window and answered with `POST
   `tests/test_computer_chats.py` the server's side: any page's seat, a
   turn for a computer away refused, a turn listed to the computer it is
   for alone, the claim's `about` and `dir`, the queued turns failed by an
-  announce that no longer takes them.
+  announce that no longer takes them, a run's steps with what each did
+  (kept within the caps, a read's output no field of a read, another shape
+  refused) and its plan (bounded, another shape refused), what a command
+  explored (a path past the folder outside, another shape left out) and how
+  long the turn worked (one it could not have left out, never refused).
 - `tests/test_local_agents_extras.py`: the probe listing the models, a
   choice one the agent listed, a turn running the model, effort and
   speed asked for (Codex's thread and turn, the speed the turn's alone;
@@ -2610,7 +2870,8 @@ are drawn in the bar over the whole window and answered with `POST
   maker alone, Background tasks there, `waiting` false at every end, the
   card's file from this computer's rows, the secret off the environment
   (in a child started with it on Linux and macOS), a refused write not
-  tried again; and relayed, the link letting that server answer: the ask
+  tried again, the step an ask held keeping its words alone there once it
+  ran; and relayed, the link letting that server answer: the ask
   in that server's message, allowed once there by the person or the
   owner (another account and *Allow in this chat* refused), kept with the
   run, listed and taken here, the bar's card closing, the first answer the
@@ -2623,7 +2884,14 @@ are drawn in the bar over the whole window and answered with `POST
   co-author with no agent on, on a file, a library page and the library,
   no such bucket, another server: 404; a token and the guest: 403; one who
   turns an agent of its own on, in conversations of its own), a turn run and its reply kept
-  (text, steps, changes), a follow-up resuming the session, Codex not
+  (text, steps, changes), its plan (the newest list, an empty one keeping
+  it, masked as the steps are, exported), what a running command printed read from its route
+  (its ended lines as a terminal leaves them, masked and cut, the line still coming left out;
+  another account reading that nothing runs, a token 403; never written into the message) and its
+  lines that ended kept when a Stop ends its turn first, how `LiveOutput` keeps it (a CRLF split between pieces, a progress bar),
+  what a step keeps of what a command explored (paths masked, inside or outside, the budget), the
+  reply's `ms`,
+  a follow-up resuming the session, Codex not
   resuming and saying so, Claude Code started afresh, a reply that loads
   nothing by itself, Stop of a running, a queued and a slot-waiting turn
   and what waits for one (New chat, open, a second message), a version
@@ -2641,7 +2909,12 @@ are drawn in the bar over the whole window and answered with `POST
   ends, living as long as its deadline with a failed renewal tried a
   minute later), a follow-up whose Gamma's tools did not start failing
   once with its session kept, for both agents, what a message
-  keeps; a library page's turn in a directory of its own (made, resumed
+  keeps (a step's command and output with this computer's paths
+  shortened, its secrets and credentials masked, cut once masked, a
+  Write's text whole, a session's words alone, a long turn's newest
+  details, the export's code), what each step of a turn did (an edit's
+  hunk, a command's line, its program by its path's last part, its exit
+  code and output); a library page's turn in a directory of its own (made, resumed
   there, its terminal, removed with its conversation and by the sweep),
   an offered directory and another one (a new conversation, a bad id),
   two conversations in one directory waiting for each other, a directory
@@ -2673,7 +2946,8 @@ are drawn in the bar over the whole window and answered with `POST
   `tests/mentions.test.mjs` (the agent's row, a member of its name, its
   text and chip), `tests/computerChat.test.mjs` (the side's requests, the
   words of its steps, pill, changes, endings and strip, when a message may
-  go, each kind of message in the transcript's shape, History's rows of
+  go, each kind of message in the transcript's shape, what a step unfolds
+  to and the note beside it, one file's diff rows, History's rows of
   every agent). Desktop:
   `desktop/test/keeping.test.js` (the running row, a problem kept beside a
   run, *Agent working*, the questions and what they came to) and
@@ -2699,7 +2973,14 @@ are drawn in the bar over the whole window and answered with `POST
   on a library PDF's passage; Codex in the chat
   (picked in the chip, the strip, a message with a PDF passage worked and
   answered in the chat's transcript, the prompt carrying both), a tab closed mid-turn finding the
-  turn again in a new one and the follow-up resuming Codex's session, Stop,
+  turn again in a new one and the follow-up resuming Codex's session, a
+  turn's steps opened (the command's chip to its line in a code block with
+  Copy, its exit code and output, its time beside it; the edit's to its
+  lines, *+1 −1* beside it; Codex's plan folded under them, opened to
+  each step ticked off), a running build's
+  step opened to what it printed so far, growing as it prints and still
+  while read up in, then its exit code and how long its turn worked, a
+  command Codex parsed as a read worded as what it read, Stop,
   New chat and History; asking turned on for the folder, a command Codex
   asks to run waiting on a card (the strip, the command whole, its reason)
   until allowed once, declined with a note (Codex's steer), allowed in this

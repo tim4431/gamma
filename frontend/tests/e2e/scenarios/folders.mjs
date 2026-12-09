@@ -1,4 +1,4 @@
-import { Account, FIELD_END, wanted } from "../harness.mjs";
+import { Account, FIELD_END, live, wanted } from "../harness.mjs";
 
 // Folders and labels are blocks (docs/dev/home_library.md "Folders and
 // labels"): New folder makes an empty folder that stays and lists first, a
@@ -336,7 +336,7 @@ export async function folderScenarios(env) {
       await page.click("button[aria-label='Search']");
       const search = page.locator(".searchPopover .searchInput");
       await search.waitFor();
-      await page.locator(".searchPopover .searchHint", { hasText: "Narrow with label: folder:" }).waitFor();
+      await page.locator(".searchPopover .searchHint", { hasText: "Narrow with label: flag: folder:" }).waitFor();
 
       // Everything but Deep: the 20 newest loose notes, then the other 5 on
       // a Show more that pages the same set.
@@ -444,6 +444,114 @@ export async function folderScenarios(env) {
       await page.locator('[data-guide="header.back"]').click();
       await until(async () => (await names(crumbs)) === "Side", { what: "Back returns to the page" });
       assertEq(await home.getAttribute("title"), "Back to Side", "and Home now goes back to Side");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  // Flags (docs/dev/home_library.md "Flags"): a label with an icon, set in
+  // one click from a row, drawn on the row, the page's tab and its header,
+  // made and edited from the Flag menu, listed among the labels with its
+  // mark, and taken off by pressing its mark.
+  await step("folders: a flag is set in one click from a row, shows on its tab, is made and edited from the Flag menu and listed as a label", async () => {
+    const flagged = await user.api("/api/pages", { method: "POST", body: { title: "Flag me" } });
+    const labelWhere = async (pred) => (await tree("labels")).find(pred);
+    const ctx = await user.context(browser);
+    const page = await openPage(ctx, `${server.base}/?ws=${user.ws}`);
+    const markIn = (scope, icon) => scope.locator(`.flagSlotBtn:not(.flagSlotAdd):has([data-flag="${icon}"])`);
+    try {
+      const paperRow = page.locator(".fileList .fileRow", { hasText: "Flag me" });
+      await paperRow.hover();
+      await paperRow.locator(".flagSlotAdd").click();
+      await markIn(paperRow, "star").waitFor();
+      const starred = await labelWhere((l) => l.properties?.flag?.icon === "star");
+      assertEq(starred?.content, "Starred", "the first click makes the default flag, Starred");
+      assert((await pageOf(flagged.id)).properties.labels.includes(starred.id), "and puts it on the page as a label");
+      assertEq(await paperRow.locator(".labelTagBadge").count(), 0, "a flag is no chip");
+      // the row's Flag menu checks the flag it carries
+      await paperRow.click({ button: "right" });
+      await page.locator(".ctxMenu .ctxSubTrigger", { hasText: "Flag" }).click();
+      assertEq(await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Starred" }).getAttribute("aria-checked"), "true",
+        "the row's menu checks its flag");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await until(async () => (await page.locator(live(".ctxMenu")).count()) === 0, { what: "the menu closes" });
+
+      await paperRow.dblclick();
+      const tab = page.locator(".topbar .tabStrip .tab", { hasText: "Flag me" });
+      await tab.locator('.tabFlags [data-flag="star"]').waitFor();
+      await markIn(page.locator(".pageFlags"), "star").waitFor();
+
+      // the tab's Flag menu checks the flag the page carries; its New flag
+      // makes the next glyph's, on the page, its editor open
+      await tab.click({ button: "right" });
+      await page.locator(".ctxMenu .ctxSubTrigger", { hasText: "Flag" }).click();
+      assertEq(await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Starred" }).getAttribute("aria-checked"), "true",
+        "the flag the page carries is checked");
+      await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "New flag" }).click();
+      const editor = page.getByRole("dialog", { name: "Flag", exact: true });
+      const name = editor.getByRole("textbox", { name: "Flag name" });
+      await editor.waitFor();
+      assertEq(await name.inputValue(), "Flagged", "named after its glyph");
+      await editor.getByRole("button", { name: "Heart", exact: true }).click();
+      await until(async () => (await labelWhere((l) => l.content === "Flagged"))?.properties?.flag?.icon === "heart",
+        { what: "the icon picked is stored on the label" });
+      await name.fill("Good paper");
+      await page.keyboard.press("Enter");
+      await editor.waitFor({ state: "detached" });
+      await tab.locator('.tabFlags [data-flag="heart"]').waitFor();
+      const good = await until(async () => labelWhere((l) => l.content === "Good paper"), { what: "the rename stored on the label" });
+      assert((await pageOf(flagged.id)).properties.labels.includes(good.id), "renamed, and on the page");
+
+      // among the labels with its mark; its view lists the page, whose
+      // star a press takes off
+      await page.getByRole("button", { name: "Home", exact: true }).click();
+      await page.locator('.homeViewBtn[title="Labels"]').click();
+      const flagRow = page.locator(".fileList .labelRow", { hasText: "Good paper" });
+      await flagRow.locator('[data-flag="heart"]').waitFor();
+      await flagRow.dblclick();
+      const listed = page.locator(".fileList .fileRow", { hasText: "Flag me" });
+      await markIn(listed, "heart").waitFor();
+      await markIn(listed, "star").click();
+      await markIn(listed, "star").waitFor({ state: "detached" });
+      await until(async () => !(await pageOf(flagged.id)).properties.labels.includes(starred.id),
+        { what: "the star is taken off the page" });
+      assert((await pageOf(flagged.id)).properties.labels.includes(good.id), "its other flag stays");
+
+      // with the row selected, 1 puts the first flag back on it, as Zotero's
+      // coloured tags' keys do; a menu over the library keeps its keys, so
+      // a 1 while the View menu is open writes nothing
+      await listed.locator(".fileRowName").click();
+      const filings = [];
+      const filing = (r) => {
+        if (["PUT", "POST"].includes(r.method()) && /^\/api\/blocks\/(?:bulk|[^/]+)$/.test(new URL(r.url()).pathname)) filings.push(r.url());
+      };
+      page.on("request", filing);
+      const view = page.locator('[data-guide="header.view"]');
+      await view.click();
+      await page.locator(".menuPopover").waitFor();
+      await page.keyboard.press("1");
+      await view.click();
+      await page.locator(".menuPopover").waitFor({ state: "detached" });
+      await page.keyboard.press("1");
+      await markIn(listed, "star").waitFor();
+      await until(async () => (await pageOf(flagged.id)).properties.labels.includes(starred.id), { what: "1 put Starred back" });
+      page.off("request", filing);
+      assertEq(filings.length, 1, `the 1 pressed over the View menu wrote nothing: ${filings.join(", ")}`);
+
+      // the library's Flag menu names the keys; in the editor the arrow keys
+      // move a flag along its row, and its place is its key
+      await listed.click({ button: "right" });
+      await page.locator(".ctxMenu .ctxSubTrigger", { hasText: "Flag" }).click();
+      assertEq(await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Starred" }).locator(".ctxMenuKey").textContent(), "1",
+        "the first flag's key");
+      await page.locator(".ctxSubMenu .ctxMenuItem", { hasText: "Edit flags…" }).click();
+      await editor.waitFor();
+      await editor.getByRole("button", { name: "Good paper", exact: true }).focus();
+      await page.keyboard.press("ArrowLeft");
+      const position = async (id) => (await labelWhere((l) => l.id === id)).position;
+      await until(async () => (await position(good.id)) < (await position(starred.id)), { what: "Good paper moved before Starred" });
+      await page.keyboard.press("Escape");
+      await editor.waitFor({ state: "detached" });
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

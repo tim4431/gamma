@@ -342,6 +342,13 @@
      nearly full quota): one value in every theme, and its tint. */
   --warn: #d9822b;
   --warn-bg: color-mix(in srgb, var(--warn) 14%, transparent);
+  /* A change drawn as a diff, an agent's hunk of a file (the code view, its
+     rows on a turn's card): the lines that came on a green line tint, those
+     that went on --danger-bg, and a word that changed a step stronger than
+     its line's tint. */
+  --diff-ins-bg: color-mix(in srgb, var(--ok) 10%, transparent);
+  --diff-ins-word: color-mix(in srgb, var(--ok) 26%, transparent);
+  --diff-del-word: color-mix(in srgb, var(--danger) 18%, transparent);
   /* The tones as words (a warning tag, a tile's "1 error", an ok check, an
      accent link in a line of text): the tone itself in the dark scheme;
      the light recipe takes it toward the ink until it reads 4.5:1 on a

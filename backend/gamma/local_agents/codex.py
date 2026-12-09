@@ -103,6 +103,7 @@ gamma/local_agents/sessions.py), their items' steps worded as a turn's are
 
 import itertools
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -168,7 +169,8 @@ def _held(e: RequestError) -> bool:
     return e.code == -32600 and HELD in str(e)
 
 
-DELTA = "item/agentMessage/delta"   # what a turn with ``stream`` does not opt out of
+DELTA = "item/agentMessage/delta"   # what a turn with ``stream`` does not opt out of: its message's pieces,
+OUTPUT = "item/commandExecution/outputDelta"   # and what a running command prints (events.output)
 # Codex's service tiers by the speeds Gamma names them (events.SPEEDS), and
 # back: ``model/list`` names the fast one ``priority`` (codex-cli 0.167.0;
 # an older config's ``fast`` is the same tier, and ``thread/start`` takes
@@ -184,7 +186,7 @@ MAX_THREAD_PAGES = 3
 
 
 def _initialize(stream: bool = False) -> dict:
-    quiet = [method for method in QUIET if not (stream and method == DELTA)]
+    quiet = [method for method in QUIET if not (stream and method in (DELTA, OUTPUT))]
     return {"clientInfo": {"name": "gamma", "title": "Gamma", "version": version.VERSION or "dev"},
             "capabilities": {"optOutNotificationMethods": quiet}}
 
@@ -354,51 +356,98 @@ def _ask(child: procs.Child, request_id: int, method: str, params, deadline: flo
     return None
 
 
+def change_diff(change: dict) -> str:
+    """One change of a file change as a diff's rows, with no header: an
+    update's hunks as Codex gives them (a header of its own left out), an
+    added or a deleted file's text (which Codex gives whole, not as a diff)
+    a line each after ``+`` or ``-``."""
+    kind = change.get("kind") if isinstance(change.get("kind"), dict) else {}
+    text = str(change.get("diff") or "")
+    if kind.get("type") in ("add", "delete"):
+        sign = "+" if kind["type"] == "add" else "-"
+        return "".join(f"{sign}{line}\n" for line in text.splitlines())
+    if text.startswith("--- "):
+        rows = text.split("\n")
+        text = "\n".join(rows[2:] if len(rows) > 1 and rows[1].startswith("+++ ") else rows[1:])
+    return text if not text or text.endswith("\n") else text + "\n"
+
+
 def _diff(changes: list[dict], cwd: str) -> str:
     """A file change's changes as one unified diff, each under a header
     naming it (``--- a/<path>`` / ``+++ b/<path>``, ``/dev/null`` for an
-    added or a deleted file): an update's diff as Codex gives it, an added
-    or a deleted file's text (which Codex gives whole, not as a diff) a line
-    each after ``+`` or ``-``."""
+    added or a deleted file) over its rows (``change_diff``)."""
     out = []
     for change in changes:
         path = events.rel_path(str(change.get("path") or ""), cwd)
         kind = change.get("kind") if isinstance(change.get("kind"), dict) else {}
-        text = str(change.get("diff") or "")
-        if kind.get("type") == "add":
-            out.append(f"--- /dev/null\n+++ b/{path}\n" + "".join(f"+{line}\n" for line in text.splitlines()))
-        elif kind.get("type") == "delete":
-            out.append(f"--- a/{path}\n+++ /dev/null\n" + "".join(f"-{line}\n" for line in text.splitlines()))
-        else:
-            moved = events.rel_path(str(kind.get("move_path") or ""), cwd) or path
-            body = text if not text or text.endswith("\n") else text + "\n"
-            out.append(body if text.startswith("--- ") else f"--- a/{path}\n+++ b/{moved}\n{body}")
+        moved = events.rel_path(str(kind.get("move_path") or ""), cwd) or path
+        old = "/dev/null" if kind.get("type") == "add" else f"a/{path}"
+        new = "/dev/null" if kind.get("type") == "delete" else f"b/{moved}"
+        out.append(f"--- {old}\n+++ {new}\n{change_diff(change)}")
     return "".join(out)
 
 
 STEP_ITEMS = ("commandExecution", "fileChange", "mcpToolCall", "webSearch")
 
 
+# What Codex parses a command into (its commandActions) that is exploration,
+# by the kinds a step names it with (events.EXPLORED).
+_EXPLORED = {"read": "read", "listFiles": "list", "search": "search"}
+
+
+def explored_of(actions, command_cwd: str, cwd: str) -> list[dict] | None:
+    """A command's ``commandActions`` as what it explored (``events.tool``'s
+    ``explored``): ``[{kind, path?, query?}]`` when every action is a read, a
+    listing or a search and there are at most ``events.MAX_EXPLORED``, each
+    path relative to the turn's directory ``cwd`` as ``events.rel_path``
+    gives it, one relative to the command's own folder first read against
+    that (``command_cwd``); None otherwise (an ``unknown`` among them, none
+    parsed, too many, another shape)."""
+    if not isinstance(actions, list) or not 0 < len(actions) <= events.MAX_EXPLORED:
+        return None
+    out = []
+    for action in actions:
+        kind = _EXPLORED.get(action.get("type")) if isinstance(action, dict) else None
+        if kind is None:
+            return None
+        step = {"kind": kind}
+        if isinstance(action.get("path"), str) and action["path"]:
+            step["path"] = events.rel_path(os.path.join(command_cwd, action["path"]), cwd)
+        if kind == "search" and isinstance(action.get("query"), str) and action["query"]:
+            step["query"] = action["query"]
+        out.append(step)
+    return out
+
+
 def item_steps(item: dict, cwd: str, *, started: bool, gamma: bool) -> list[dict]:
     """The steps of an item of a kind ``STEP_ITEMS`` names, as tool events:
-    a command's run (failed when it exits otherwise than 0), a file change's
-    edits (one a path, relative to ``cwd``), a tool call (with ``gamma``, a
-    call of Gamma's own server a ``gamma`` step), a web search; [] for any
-    other item."""
+    a command's run (failed when it exits otherwise than 0; once it ends,
+    its output, exit code and how long it ran), a file change's edits (one
+    a path, relative to ``cwd``, with its own diff), a tool call (with
+    ``gamma``, a call of Gamma's own server a ``gamma`` step), a web search;
+    [] for any other item."""
     kind, item_id = item.get("type"), str(item.get("id") or "")
     status = "started" if started else ("completed" if item.get("status") == "completed" else "failed")
     if kind == "commandExecution":
         command = str(item.get("command") or "")
         if not started and item.get("exitCode") != 0:
             status = "failed"
-        return [events.tool(item_id, "run", f"Run {command}", status, command=command,
-                            output=None if started else str(item.get("aggregatedOutput") or ""))]
+        where = events.rel_path(str(item.get("cwd") or ""), cwd) if item.get("cwd") else ""
+        explored = explored_of(item.get("commandActions"), str(item.get("cwd") or cwd), cwd)
+        if started:
+            return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where,
+                                explored=explored)]
+        output = item.get("aggregatedOutput")   # null: none said (a declined command's), not an empty one
+        return [events.tool(item_id, "run", f"Run {command}", status, command=command, cwd=where,
+                            output=str(output) if output is not None else None, exit=item.get("exitCode"),
+                            ms=item.get("durationMs"), explored=explored)]
     if kind == "fileChange":
         out = []
         for i, change in enumerate(item.get("changes") or []):
             path = events.rel_path(str((change or {}).get("path") or ""), cwd)
             if path:
-                out.append(events.tool(f"{item_id}:{i}", "edit", f"Edit {path}", status, path=path))
+                out.append(events.tool(f"{item_id}:{i}", "edit", f"Edit {path}", status, path=path,
+                                       diff=change_diff(change) if isinstance(change, dict) else None))
         return out
     if kind == "mcpToolCall":
         if gamma and item.get("server") == events.MCP_NAME:
@@ -502,6 +551,10 @@ class CodexTurn(events.Turn):
         elif method == DELTA:
             if self.stream and self._ours(params) and params.get("delta"):
                 self._pending.append({"type": "delta", "text": str(params["delta"])})
+        elif method == OUTPUT:
+            # {threadId, turnId, itemId, delta}: the command item's text so far, a piece at a time
+            if self.stream and self._ours(params) and params.get("delta") and params.get("itemId"):
+                self._pending.append(events.output(str(params["itemId"]), str(params["delta"])))
         elif method == "item/fileChange/patchUpdated":
             if self._ours(params) and params.get("itemId"):
                 self._changes[str(params["itemId"])] = list(params.get("changes") or [])
@@ -510,6 +563,10 @@ class CodexTurn(events.Turn):
             ask_id = str(params.get("requestId"))
             if params.get("threadId") in (None, self._thread) and self._unasked(ask_id) is not None:
                 self._pending.append({"type": "ask_gone", "id": ask_id})
+        elif method == "turn/plan/updated":
+            # Codex's update_plan: the whole list each time, inProgress spelled so (ai_plan.plan_of)
+            if self._ours(params):
+                self._pending.append(events.plan(params.get("plan"), key="step"))
         elif method == "turn/started":
             turn = params.get("turn") or {}
             if not self._turn_id and params.get("threadId") == self._thread and turn.get("id"):

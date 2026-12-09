@@ -16,7 +16,8 @@ refused resume starts afresh once, said ``fresh``; one another process
 holds, a terminal's or an editor's, fails the turn and is never started
 afresh: ``sessions.held``, Codex's own refusal), and writes the agent's
 message as the turn goes: its text, its steps (relative paths, a command's
-program), what changed, its end. Its agent streams (``delta``): the
+program, line and output, an edit's diff: ``step_of``, the newest within
+``MAX_DETAILS``), what changed, its end. Its agent streams (``delta``): the
 message's last paragraph grows as the agent writes it, and the whole
 message, when it comes, takes its place. It runs the model, effort and
 speed its turn asked for (``queue_chat``). A turn of this server has
@@ -113,10 +114,10 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .. import agents, config, integrations, remote_servers
+from .. import agents, ai_plan, config, integrations, remote_servers
 from ..blocks_store import new_block_id
 from ..db import format_stamp, page_now
-from ..logbuf import log
+from ..logbuf import log, scrub_credentials
 from . import catalog, chats, enabled, events, home, procs, prompt, sessions, store, threads, tools
 
 RUN_TIMEOUT_S = 1800              # env GAMMA_AGENT_RUN_TIMEOUT: a turn running this long is stopped
@@ -143,6 +144,24 @@ FAR_WAIT_S = 600                  # a remote turn's deadline moves at most this 
 FAR_MAX_COMMAND = 8000            # characters of a command a remote ask may hold
 FAR_MAX_LINES = 200               # lines of it
 FAR_MAX_PATHS = 20                # paths of a remote files ask
+MAX_COMMAND = 2000                # characters of a step's command line its message keeps
+MAX_CWD = 200                     # of the folder a command ran in
+MAX_PATH = 200                    # of a path a step names (a read's, an edit's, what a command explored)
+MAX_OUTPUT = 4000                 # of a command's output: its end (``capped``)
+MAX_EDIT = 4000                   # of an edit's diff: its start
+MAX_QUERY = 200                   # of a search's pattern
+MAX_DETAILS = 48_000              # of the commands, outputs and diffs of a message's steps, its newest first
+# A command's step while it runs: started, or allowed by the person (``_mark``)
+# until the agent says it ended.
+RUNNING = frozenset({"started", "allowed"})
+# What a step keeps of what it did (``step_of``), beside its words; ``STEP_TEXTS`` the
+# long ones (an exploration's paths and queries counted, ``_size``), which a message
+# keeps for its newest steps alone (``kept``).
+DETAILS = ("command", "shell", "cwd", "exit", "ms", "output", "diff", "whole", "added", "removed", "query", "cut",
+           "explored")
+STEP_TEXTS = ("command", "output", "diff", "explored")
+MARGIN = 4                        # a step's text is cut at a line to this many times its cap before it is masked
+LIVE_KEPT = MARGIN * MAX_OUTPUT   # of what a running command printed, in memory (``LiveOutput``)
 COMPUTER_DECISIONS = ("once", "deny")   # what the desktop app answers an ask on this computer
 ASKED_TOO_OFTEN = ("This turn asked 20 times: Gamma declines the rest of its asks. Finish without them, or say "
                    "what you still need.")
@@ -453,6 +472,22 @@ def steer_chat(ws: str, turn_id: str, item: dict) -> None:
         raise chats.ChatError(409, chats.NOT_STEERED)
 
 
+def chat_output(ws: str, user_id: str, turn_id: str, step_id: str) -> dict | None:
+    """``{output, cut}``: what the command of the step ``step_id`` of the
+    chat turn ``turn_id`` has printed so far, running here
+    (``_ChatTurn.output_of``), for an account that reads its conversation,
+    checked on the turn's own record (``chats.readable``: no conversation is
+    read for it); None for any other, a turn not running here, or a step
+    that is no command running now."""
+    with _lock:
+        chat = _chats.get(turn_id)
+        run = _active.get((ws, turn_id))
+        turning = run.get("chat") if run is not None else None
+    if chat is None or not chats.readable(chat, user_id) or turning is None:
+        return None
+    return turning.output_of(step_id)
+
+
 def steer_relayed(link_id: str, turn_id: str, run: str, item: dict) -> bool:
     """A message the server of the channel ``link_id`` kept steered into its
     turn ``turn_id`` (``far_turns.steers_of`` there, the listing's ``steers``),
@@ -712,7 +747,9 @@ def release_account(user_id: str) -> None:
 
 
 def shutdown(timeout: float = 5.0) -> None:
-    """Stop every turn (Gamma is closing), then every agent's process."""
+    """Stop every turn (Gamma is closing), then every agent's process, then
+    wait ``timeout`` at most for the turns' ends: what each changed is
+    journaled and its message ended before the server exits."""
     with _lock:
         for run in _active.values():
             if not run["stop"].is_set():
@@ -723,6 +760,7 @@ def shutdown(timeout: float = 5.0) -> None:
         _queued.clear()
     procs.stop_all(timeout)
     _asks_changed()   # what the desktop app reads goes with the turns
+    wait_idle(timeout)
 
 
 def wait_idle(timeout: float = 30) -> bool:
@@ -1039,8 +1077,11 @@ def _said(event: dict, tracked: set[str] | None = None) -> str:
 
 
 # An absolute path left in an error once the folder's and the home
-# directory's are rewritten: a drive's, a share's, a POSIX root's.
-_ABSOLUTE = re.compile(r"(?<![\w.~/:\\])(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|/(?=[A-Za-z]))[^\s\"'`<>|,;]*")
+# directory's are rewritten: a drive's, a share's, a POSIX root's, read to
+# the first space, or to its closing quote where a quote opens it ("C:\Program
+# Files\…").
+_ABSOLUTE = re.compile(r"(?<=[\"'])(?:[A-Za-z]:[\\/]|/(?=[A-Za-z]))[^\"'\r\n<>|]*(?=[\"'])"
+                       r"|(?<![\w.~/:\\])(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|/(?=[A-Za-z]))[^\s\"'`<>|,;]*")
 
 
 # Where a base path ends in a text: a separator (then a path below it), a
@@ -1071,6 +1112,33 @@ def _redact(text: str, root: Path | str, home: str | None = None) -> str:
     path "a file outside the folder": what a member may read of an
     error."""
     return _ABSOLUTE.sub("a file outside the folder", _relative(text, root, home))
+
+
+def _last_part(found: re.Match) -> str:
+    """An absolute path outside the folder and the home as a step's text
+    names it: by its last part after an ellipsis, ``…\\latexmk.exe``,
+    ``…/hosts`` (a drive's root, ``…``)."""
+    path = found.group(0)
+    name = re.split(r"[\\/]", path.rstrip("\\/"))[-1]
+    if not name or name.endswith(":"):
+        return "…"
+    return ("…\\" if "\\" in path else "…/") + name
+
+
+def _shown(text: str, root: Path | str | None, secrets=()) -> str:
+    """A step's command, output, diff or pattern as its message keeps it,
+    before its last cut (``capped``): every secret of the agent's
+    environment written ``events.MASK`` (``events.masked``) and the
+    credentials of a shape of their own scrubbed (``logbuf.scrub_credentials``:
+    a Bearer token, an ``sk-`` key, a URL's sign-in), the paths below the
+    folder relative to it, the home ``~`` (``_relative``), any other path
+    ``_ABSOLUTE`` reads by its last part (``_last_part``: a program run by
+    its path still reads), and every character that would not show marked
+    as an ask marks it (``events.shown_text``)."""
+    text = scrub_credentials(events.masked(text or "", secrets))
+    if root is not None:
+        text = _relative(text, root)
+    return events.shown_text(_ABSOLUTE.sub(_last_part, text))[0]
 
 
 def _span(seconds: float) -> str:
@@ -1110,6 +1178,7 @@ class _ChatTurn:
         self.timed_out = False
         self.steps: list[dict] = []
         self._step_at: dict[str, int] = {}
+        self._held_steps: set[str] = set()   # the steps an ask held: their command was the ask's
         self.gamma: events.Gamma | None = None   # Gamma's tools for the turn (``_tools``)
         self._token = ""                          # their token's id, deleted at the end (``_drop_tools``)
         self._token_until = 0.0                   # when it expires, or a failed renewal is tried again (monotonic)
@@ -1131,9 +1200,15 @@ class _ChatTurn:
         self.live = False               # the last paragraph is the message its deltas build
         self.steering: dict[str, dict] = {}   # the messages steered in, handed to the agent, not taken yet
         self.steers: list[dict] = []    # those it took: {id, text, selections, at, paragraphs, steps}
+        self.plan: list[dict] | None = None   # the agent's plan as it last gave it (``_planned``)
+        self.began = time.monotonic()   # made in its slot, as it starts: the time it works from (``ms``)
+        self.outputs: dict[str, LiveOutput] = {}   # a running command's step id -> what it printed so far
         self.changes: list[str] = []
         self.changed = 0
         self.built = False
+        self.copy = None                # its work folder's text files as it found them (file_changes.checkpoint)
+        self.reviewing = False          # the account it is for was Reviewing as it started
+        self.files: list[dict] = []     # what its journal wrote, for its card (file_changes.journal)
         self.tracked: set[str] = set()  # the vault's files, by path folded: what the vault's detail may name
         self.end = {"state": "failed", "error": "", "record": ""}
         self.gone = False               # its message is gone: nothing more is written in it
@@ -1171,16 +1246,18 @@ class _ChatTurn:
                 self.turn.close()  # a turn whose events were never read still ends its process
             self._drop_tools()
             self._stopping()
+            self._journal()
             self._close()
             if self.home.remote and (self.changes or self.built):
                 self._push()
 
     def _close(self) -> None:
         """The turn's end written: its message (with the threads its agent
-        opened meanwhile, ``threads.opened``: a turn of this server's), then
-        its row."""
+        opened meanwhile, ``threads.opened``: a turn of this server's, and
+        how long it worked, ``ms``, from its making in its slot), then its row."""
         if self.left_open:
             return
+        self._keep_outputs()
         try:
             with self._io:
                 self._ended = True
@@ -1189,12 +1266,63 @@ class _ChatTurn:
                     self.gone = not self.home.write(self, {
                         **self._progress(), "state": self.end["state"], "error": self.end["error"],
                         "changes": self.changes, "changed": self.changed, "built": self.built,
-                        **opened, "ended_at": page_now()}, last=True)
+                        **({"files": self.files} if self.files else {}), **opened, "ended_at": page_now(),
+                        "ms": round((time.monotonic() - self.began) * 1000)},
+                        last=True)
         except Exception as e:  # noqa: BLE001 — the row stays open: the next start fails the message
             log.warning(f"[agents] chat turn {self.turn_id} of workspace {self.ws} left open; the next start "
                         f"fails it: {e}")
             return
         store.end_turn(self.turn_id, state=self.end["state"], error=(self.end["record"] or "")[-MAX_ERROR:])
+
+    def _checkpoint(self, link: dict | None) -> None:
+        """The copy of the work folder's text files the turn's changes are
+        journaled against (``file_changes.checkpoint``), taken before its
+        agent starts: a turn in a work folder of this server only. A copy
+        that fails journals nothing, and never fails the turn."""
+        from .. import file_changes, folder_links  # local: folder_links imports this package's modules
+
+        if link is None or self.home.remote or not folder_links.work_folder_link(link):
+            return
+        try:
+            self.copy = file_changes.checkpoint(self.ws, link, self.root, first=self.bucket)
+        except Exception as e:  # noqa: BLE001 — the turn runs; its changes are listed, not reviewed
+            log.warning(f"[agents] the copy of {link['id']}'s files for {self.turn_id}: {e}")
+
+    def _journal(self) -> None:
+        """The turn's changes to the files of its copy journaled, once,
+        however the turn ended (``file_changes.journal``): open rows when
+        the account it is for was Reviewing as it started, else kept; what
+        it wrote goes on the turn's card (``files``). Nothing for a vault
+        that is gone meanwhile. Never raises: the turn's end is written
+        after it, and its changes are then listed as before."""
+        from .. import file_changes, folder_links
+
+        copy, self.copy = self.copy, None
+        if copy is None:
+            return
+        try:
+            if folder_links.get_link(copy.link_id) is None:
+                return
+            stamp = agents.stamp(agents.here(self.agent, self.person), self.person_name)
+            turn = file_changes.Turn(account=self.person, agent=stamp, turn=self.turn_id,
+                                     conversation=self.conversation_id, reviewing=self.reviewing)
+            self.files = file_changes.journal(self.ws, copy, turn)
+        except Exception as e:  # noqa: BLE001 — the turn ends; its changes are listed, not reviewed
+            log.warning(f"[agents] journaling what {self.turn_id} changed: {e}")
+
+    def _review(self, link: dict | None, context: dict) -> dict | None:
+        """What the prompt says of the review of the turn's changes, in a
+        work folder of this server: whether its account was Reviewing as it
+        started, and where the conversation's changes were undone since its
+        last turn (``file_changes.undone_since``: places alone)."""
+        from .. import agent_changes, file_changes, folder_links
+
+        if link is None or self.home.remote or not folder_links.work_folder_link(link):
+            return None
+        self.reviewing = agent_changes.reviewing(self.person)
+        undone = file_changes.undone_since(self.ws, self.person, self.conversation_id, context.get("since") or "")
+        return {"reviewing": self.reviewing, "undone": undone}
 
     def _tools(self) -> None:
         """Gamma's tools for the turn, once. A turn of this server mints them
@@ -1462,6 +1590,7 @@ class _ChatTurn:
             self._fail(held)
         self.fresh = bool(earlier) and not session
         self._tools()   # the prompt says whether the turn has them
+        review = self._review(link, context)
         thread, images, pictures = None, [], None
         if context.get("thread_id"):
             # a thread's turn: the thread as it is now, its pictures where a vault's files hold them
@@ -1475,14 +1604,15 @@ class _ChatTurn:
             if thread is not None:   # the thread holds what was said before: no earlier messages
                 return prompt.build_thread(agent=self.agent, owner=owner, about=about, place=place,
                                            message=context["text"], thread=thread, root=pictures, ask=self.ask,
-                                           tools=self.gamma is not None)
+                                           tools=self.gamma is not None, review=review)
             return prompt.build_chat(agent=self.agent, owner=owner, about=about, place=place,
                                      message=context["text"], selections=selections,
                                      earlier=earlier if with_earlier else None, ask=self.ask,
-                                     tools=self.gamma is not None, skills=ran)
+                                     tools=self.gamma is not None, skills=ran, review=review)
 
-        # 4. the turn
+        # 4. the turn, its work folder's text files copied first
         before = _snapshot(self.root)
+        self._checkpoint(link)
         self._check_stop()
         chosen = {"ask": self.ask, "stream": True, "model": self.model, "effort": self.effort, "speed": self.speed,
                   "title": context.get("title") or "", "images": images}
@@ -1592,12 +1722,17 @@ class _ChatTurn:
                 elif text:
                     self.paragraphs.append(text)
         elif kind == "tool":
-            step = step_of(event)
+            step = step_of(event, self.root, self.turn.secrets if self.turn is not None else ())
             with self._asking:
                 at = self._step_at.get(step["id"])
                 if at is not None:
                     if self.steps[at]["status"] != "declined":  # what the agent says of it then changes nothing
                         self.steps[at]["status"] = step["status"]
+                    self.steps[at].update({k: v for k, v in step.items() if k in DETAILS})  # its output, at its end
+                    if "explored" not in step:   # its newest event says what it explored, whole
+                        self.steps[at].pop("explored", None)
+                    if self.steps[at]["status"] not in RUNNING:
+                        self.outputs.pop(step["id"], None)   # what it printed is its own now
                 elif len(self.steps) < store.MAX_STEPS:
                     self._step_at[step["id"]] = len(self.steps)
                     self.steps.append(step)
@@ -1614,6 +1749,16 @@ class _ChatTurn:
                         _asks_changed()
                     self._show(force=True)
                 return None
+        elif kind == "output":
+            with self._asking:
+                at = self._step_at.get(event["id"])
+                if at is not None and self.steps[at]["status"] in RUNNING:   # Codex starts a command before it prints
+                    self.outputs.setdefault(event["id"], LiveOutput()).add(event["text"])
+            return None   # nothing of the message changes: an open detail reads it (``output_of``)
+        elif kind == "plan":
+            plan = self._planned(event["plan"])
+            with self._asking:
+                self.plan = plan or self.plan   # an empty list keeps the plan before (ai_plan)
         elif kind == "steered":
             with self._asking:
                 item = self.steering.pop(str(event.get("id") or ""), None)
@@ -1637,6 +1782,61 @@ class _ChatTurn:
                 self._settle(held, "failed")
         self._show()
         return None
+
+    def _planned(self, plan: list[dict]) -> list[dict] | None:
+        """The agent's plan (``events.plan``'s) as its message keeps it
+        (``ai_plan.plan_of``), each step's line first through ``_shown`` as a
+        step's texts are, cut at ``MARGIN`` times its cap before (this
+        computer's paths, the agent's secrets, what would not show); None for
+        no step."""
+        secrets = self.turn.secrets if self.turn is not None else ()
+        room = MARGIN * ai_plan.MAX_TEXT
+        return ai_plan.plan_of([{"text": _shown(events.one_line(step["text"], room), self.root, secrets),
+                                 "status": step["status"]} for step in plan])
+
+    # --- a running command's output ----------------------------------------------------------
+
+    def output_of(self, step_id: str) -> dict | None:
+        """``{output, cut}``: what the command of the step ``step_id`` has
+        printed so far while it runs (``LiveOutput``), which its open detail
+        reads: the lines that ended, masked and cut as its output once it
+        ends (``_shown_output``), the one still coming left for its end (a
+        secret half arrived in it is no secret ``_shown`` knows yet); None for
+        no command of an agent that gives its output as it comes
+        (``events.LIVE_OUTPUT``) running now."""
+        if self.agent not in events.LIVE_OUTPUT:
+            return None
+        with self._asking:
+            at = self._step_at.get(step_id)
+            if at is None or self.steps[at]["kind"] != "run" or self.steps[at]["status"] not in RUNNING:
+                return None
+            held = self.outputs.get(step_id)
+            lines, cut = (held.lines, held.cut) if held is not None else ("", False)
+        return self._shown_output(lines, cut)
+
+    def _shown_output(self, text: str, cut: bool) -> dict:
+        """``{output, cut}``: ``text``, a command's output as a terminal
+        leaves it, as its step keeps an output (``step_of``: masked, then cut
+        to its end), ``cut`` when that cut it or ``cut`` says it was."""
+        step = step_of({"kind": "run", "output": text}, self.root, self.turn.secrets if self.turn is not None else ())
+        return {"output": step["output"], "cut": cut or step.get("cut") is True}
+
+    def _keep_outputs(self) -> None:
+        """At the turn's end, a command still running (a stop, a crash: no
+        end of its own came) keeps what it printed as its step's output, the
+        lines that ended as its open detail read them (``_shown_output``): the
+        line still coming never ended, and a secret half arrived in it is
+        still none ``_shown`` knows."""
+        with self._asking:
+            held = [(at, out) for step_id, out in self.outputs.items()
+                    if (at := self._step_at.get(step_id)) is not None and "output" not in self.steps[at]]
+            self.outputs = {}
+        for at, out in held:
+            shown = self._shown_output(out.lines, out.cut)
+            with self._asking:
+                self.steps[at]["output"] = shown["output"]
+                if shown["cut"]:
+                    self.steps[at]["cut"] = True
 
     # --- the asks ----------------------------------------------------------------------------
 
@@ -1747,13 +1947,15 @@ class _ChatTurn:
         # a step's id never the ask's: a remote turn's steps reach the other server
         step_id = str(event.get("step") or "") or f"ask:{new_block_id()}"
         if kind == "command":
-            step = step_of({"id": step_id, "kind": "run", "command": command, "status": "asked"})
+            step = step_of({"id": step_id, "kind": "run", "command": command, "status": "asked"}, self.root,
+                           self.turn.secrets)
         elif kind == "files":
             step = step_of({"id": step_id, "kind": "edit", "path": (event.get("paths") or [""])[0], "status": "asked"})
         else:
             step = step_of({"id": step_id, "kind": "other", "status": "asked"})
         card = self._card(event, shown, link) if remote or self.lent else None
         with self._asking:
+            self._held_steps.add(step_id)
             self.held += 1
             self.asks[ask_id] = {"key": event["id"], "kind": kind, "command": command, "cwd": cwd, "host": host,
                                  "step": step_id, "since": time.monotonic(), "shown": shown, "card": card}
@@ -1995,24 +2197,30 @@ class _ChatTurn:
         """The message as the turn has it: its text (its paragraphs, the last
         one growing with its deltas, or the done's own, without this
         computer's paths and ``prompt.inert``), its
-        steps, the asks that wait (``_asked``; another server's message
-        takes them only while its channel relays asks, ``_relays``, and
-        says ``waiting`` while one waits for an answer on this computer
-        alone), ``fresh``, and the messages steered in that the agent took,
+        steps (the details of the newest, ``kept``; another server's that
+        answers no asks gets the words alone of a step an ask held), the asks
+        that wait (``_asked``; another server's message takes them only while
+        its channel relays asks, ``_relays``, and says ``waiting`` while one
+        waits for an answer on this computer alone), ``fresh``, and the messages steered in that the agent took,
         each with where the reply stood then (``place``: the length of its
         text so far, its steps so far), once there is one."""
         relays = self.home.remote and self._relays()
         with self._asking:
             paragraphs = list(self.paragraphs)
-            steps = [dict(s) for s in self.steps]
+            steps = kept([dict(s) for s in self.steps])
+            if self.home.remote and not relays:   # what was asked is never that server's to learn
+                steps = [{k: v for k, v in s.items() if k not in DETAILS} if s["id"] in self._held_steps else s
+                         for s in steps]
             asks = [dict(held["shown"]) for held in self.asks.values()]
             steers = list(self.steers)
+            plan = self.plan
         said = [self.preface] if self.preface else []
 
         def shown(kept: list[str]) -> str:
             return reply_text(said + kept, self.root) if self.root else ""
 
-        out = {"text": shown(paragraphs), "steps": steps, "asks": asks, "fresh": self.fresh}
+        out = {"text": shown(paragraphs), "steps": steps, "asks": asks, "fresh": self.fresh,
+               **({"plan": plan} if plan else {})}
         if steers:
             out["steers"] = [{"id": s["id"], "text": s["text"], "selections": s["selections"], "at": s["at"],
                               "place": {"text": len(shown(paragraphs[:s["paragraphs"]])), "steps": s["steps"]}}
@@ -2061,19 +2269,143 @@ def reply_text(paragraphs: list[str], root: Path | str) -> str:
     return prompt.inert(_redact("\n\n".join(p.strip() for p in paragraphs if p.strip()), root))[:chats.MAX_TEXT]
 
 
-def step_of(event: dict) -> dict:
+class LiveOutput:
+    """What a running command printed so far (its ``output`` events), kept
+    as a terminal leaves it while it comes: each line through
+    ``events.plain`` once it ended (``plain`` reads a line alone: its
+    escapes out, its last ``\\r`` segment), the last ``LIVE_KEPT``
+    characters of those from a line's start (``lines``); the line still
+    coming as it came, less what a ``\\r`` already wrote over, its end
+    within ``LIVE_KEPT``. ``cut`` once any of it was let go."""
+
+    def __init__(self):
+        self.lines, self.line, self.cut = "", "", False
+
+    def add(self, text: str) -> None:
+        self.line += text
+        end = self.line.rfind("\n")
+        if end >= 0:
+            self.lines += events.plain(self.line[:end + 1])
+            self.line = self.line[end + 1:]
+            if len(self.lines) > 2 * LIVE_KEPT:
+                self.lines, more = events.tail(self.lines, LIVE_KEPT)
+                self.cut = self.cut or more
+        over = self.line.rstrip("\r").rfind("\r")   # a progress bar: what it reads last is after it
+        if over >= 0:
+            self.line = self.line[over + 1:]
+        if len(self.line) > LIVE_KEPT:
+            self.line, self.cut = self.line[-LIVE_KEPT:], True
+
+
+def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details: bool = True) -> dict:
     """A tool event as the chat's message keeps it: ``{id, kind, status}``
     with ``path`` for a read or an edit (relative to the folder, "outside"
     for a file outside it), ``program`` for a command (its name alone,
     ``_program``) and ``tool`` for a call of Gamma's tools; worded by the
-    client."""
+    client. With ``details`` (not for a session read from a CLI's store,
+    whose outputs hold what that terminal's environment held) what it did,
+    where the event says (``DETAILS``): a command's line (the one a shell
+    wrapper runs, ``events.unwrap_shell``, and that shell's name,
+    ``shell``) and the folder it ran in when not the directory (``cwd``),
+    and once it ends its ``output``, ``exit`` and ``ms``; an edit's
+    ``diff`` with ``added`` and ``removed``, or ``whole`` for the text a
+    Write wrote; a search's ``query``. Its texts cut at a line to ``MARGIN``
+    times their caps, through ``_shown`` (``root`` the directory the agent
+    works in, ``secrets`` its environment's, ``events.Turn.secrets``), then
+    cut to their caps (``capped``): a secret the first cut splits lies past
+    what the second keeps."""
     kind = event.get("kind") if event.get("kind") in events.KINDS else "other"
     step = {"id": str(event.get("id") or ""), "kind": kind, "status": event.get("status") or ""}
     if kind in ("read", "edit"):
         path = event.get("path") or ""
-        step["path"] = events.one_line(path, 200) if _inside(path) else "outside"
+        step["path"] = events.one_line(path, MAX_PATH) if _inside(path) else "outside"
     elif kind == "run":
         step["program"] = _program(event.get("command") or "")
     elif kind == "gamma":
         step["tool"] = event.get("tool") if events.GAMMA_TOOL.match(str(event.get("tool") or "")) else ""
+    if not details:
+        return step
+
+    def shown(text, cap: int, end: bool = False) -> str:
+        # a long text (a build's log) cut at a line first, far past what ``capped`` keeps once it is masked
+        return _shown((events.tail if end else events.head)(str(text), MARGIN * cap)[0], root, secrets)
+
+    if kind == "run":
+        command = str(event.get("command") or "")
+        unwrapped = events.unwrap_shell(command)
+        if unwrapped:
+            step["shell"], command = unwrapped
+        if command.strip():
+            step["command"] = shown(command.strip(), MAX_COMMAND)
+        if (event.get("cwd") or ".") != ".":
+            step["cwd"] = events.one_line(shown(event["cwd"], MAX_CWD), MAX_CWD)
+        step.update({key: event[key] for key in ("exit", "ms") if key in event})
+        if "output" in event:
+            step["output"] = shown(event["output"], MAX_OUTPUT, end=True)
+        if event.get("explored"):
+            # each path as a read step's ("outside" past the folder), masked as the command is
+            step["explored"] = [
+                {"kind": action["kind"],
+                 **({"path": events.one_line(shown(action["path"], MAX_PATH), MAX_PATH)
+                     if _inside(action["path"]) else "outside"} if action.get("path") else {}),
+                 **({"query": events.one_line(shown(action["query"], MAX_QUERY), MAX_QUERY)}
+                    if action.get("query") else {})}
+                for action in event["explored"]]
+    if kind == "edit" and event.get("diff"):
+        step["diff"] = shown(event["diff"], MAX_EDIT)
+        step.update({"whole": True} if event.get("whole") else
+                    {"added": event.get("added") or 0, "removed": event.get("removed") or 0})
+    if kind == "search" and event.get("query"):
+        step["query"] = shown(event["query"], MAX_QUERY)
+    return capped(step)
+
+
+def capped(step: dict, *, cut: bool = False) -> dict:
+    """``step`` with its texts within their caps, cut once they are masked
+    (``_shown``): a command's first ``MAX_COMMAND`` characters with an
+    ellipsis, an output's last ``MAX_OUTPUT`` from a line's start
+    and a diff's first ``MAX_EDIT`` to a line's end (``events.tail``,
+    ``head``), a pattern's first line; ``cut`` (or one cut here) said on a
+    step with an output or a diff."""
+    if len(step.get("command") or "") > MAX_COMMAND:
+        step["command"] = step["command"][:MAX_COMMAND - 1] + "…"
+    if "output" in step:
+        step["output"], more = events.tail(step["output"], MAX_OUTPUT)
+        cut = cut or more
+    if "diff" in step:
+        step["diff"], more = events.head(step["diff"], MAX_EDIT)
+        cut = cut or more
+    if "query" in step:
+        step["query"] = events.one_line(step["query"], MAX_QUERY)
+    if cut and ("output" in step or "diff" in step):
+        step["cut"] = True
     return step
+
+
+def _size(text) -> int:
+    """The characters a step's text holds: a string's, or an exploration's
+    paths and queries."""
+    if isinstance(text, str):
+        return len(text)
+    return sum(len(action.get("path") or "") + len(action.get("query") or "") for action in text or ())
+
+
+def kept(steps: list[dict]) -> list[dict]:
+    """A message's ``steps`` with their texts (``STEP_TEXTS``: commands,
+    outputs, diffs, what a command explored) for the newest of them within
+    ``MAX_DETAILS`` characters: the first, going back from the newest, whose
+    texts do not fit keeps none of them, and neither does any before it (its
+    words, ``exit``, ``ms`` and counts stay; a command that explored reads
+    as a run again). A message is written whole as its turn goes and read
+    whole at every poll."""
+    room, out = MAX_DETAILS, []
+    for step in reversed(steps):
+        size = sum(_size(step[key]) for key in STEP_TEXTS if key in step)
+        if size > room:
+            room = -1
+        if room < 0:
+            step = {k: v for k, v in step.items() if k not in STEP_TEXTS and k not in ("cut", "whole")}
+        else:
+            room -= size
+        out.append(step)
+    return out[::-1]

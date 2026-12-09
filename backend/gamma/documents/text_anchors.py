@@ -674,6 +674,27 @@ def page_ranges(conn, page_id: str) -> list[tuple[str, dict]]:
     return out
 
 
+def version_bytes(ws: str, view: dict, hash: str, limit: int) -> bytes:
+    """The bytes of the version ``hash`` of a page's text file (``view``, its
+    ``page_document``): the stored ``<hash><ext>``, else the file on this
+    computer the page reads in place (``find_upload_file``), at most
+    ``limit``, checked to hash to ``hash``, so a place measured on them is
+    that version's. ValueError when they are not here, larger than
+    ``limit``, or another version (the file changed while it was read).
+    What ``relocate`` places a page's ranges on, and what
+    gamma/file_changes.py measures an agent's hunks on."""
+    path = find_upload_file(stored_name(safe_doc_id(hash), view["ext"]), ws)
+    if path is None:
+        raise ValueError("the new file is not stored on the server")
+    with open(path, "rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("the file is too large")
+    if content_digest(data) != hash:
+        raise ValueError("the file changed while it was read")
+    return data
+
+
 def relocate(ws: str, page_id: str, new_doc: str, *, actor: str, progress=None, min_match: float | None = None,
              exact_chars: int | None = None) -> dict:
     """Place the page's text ranges in its file ``new_doc`` and write the
@@ -681,7 +702,7 @@ def relocate(ws: str, page_id: str, new_doc: str, *, actor: str, progress=None, 
     ``min_match`` and ``exact_chars`` (the run's owner's,
     highlight_relocate.thresholds; its defaults when not given). The new
     bytes are the stored ``<new_doc><ext>``, else the linked file the page
-    reads in place (``find_upload_file``), at most
+    reads in place (``version_bytes``), at most
     ``TEXT_RELOCATE_MAX_BYTES``; they must hash to ``new_doc`` (a position
     stamped with it is measured on those bytes), else the run refuses, and
     the next replacement runs again. The write is highlight_relocate's
@@ -703,16 +724,7 @@ def relocate(ws: str, page_id: str, new_doc: str, *, actor: str, progress=None, 
     view = page_document(load_json(row[0] or "{}")) if row else None
     if view is None or view["format"] != "text":
         raise ValueError("the page shows no text file")
-    path = find_upload_file(stored_name(safe_doc_id(new_doc), view["ext"]), ws)
-    if path is None:
-        raise ValueError("the new file is not stored on the server")
-    with open(path, "rb") as f:
-        data = f.read(TEXT_RELOCATE_MAX_BYTES + 1)
-    if len(data) > TEXT_RELOCATE_MAX_BYTES:
-        raise ValueError("the file is too large to place its highlights")
-    if content_digest(data) != new_doc:
-        raise ValueError("the file changed while it was read")
-    decoded = doctext.decode(data)
+    decoded = doctext.decode(version_bytes(ws, view, new_doc, TEXT_RELOCATE_MAX_BYTES))
     if decoded.binary:
         raise ValueError(doctext.NOT_TEXT)
     lines = doctext.split_lines(decoded.text)

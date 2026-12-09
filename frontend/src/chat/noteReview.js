@@ -131,6 +131,12 @@ export const shownMark = (change) => (change?.shown ? { [SHOWN_ATTR]: "" } : nul
 // add_text_box's `edit`, a picture moved place_picture's `props`.
 const NOTE_TOOLS = { edit_block: "edit", create_block: "create", move_block: "move", delete_block: "delete" };
 const OBJECT_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet", "highlight"]);
+// An agent on this computer's change of a work folder's text file
+// (gamma/file_changes.py): one hunk of its lines, which the code view draws
+// (documents/viewers/textDiff.js). No block holds it: it is a change of its
+// own, keyed by its change id (`fileKey`).
+const FILE_TOOL = "edit_file";
+export const fileKey = (id) => `file:${id}`;
 // The kinds a journal row is taken back by (gamma/agent_changes.py KINDS)
 // that draw: `props` a change of an existing block's properties
 // ({before, after}: each key's value before and after).
@@ -139,6 +145,7 @@ const DRAWN_KINDS = new Set(["edit", "create", "move", "delete", "props"]);
 // its tool's own: a highlight's "highlight") its tool's; "" for a tool no
 // note draws.
 export function changeKind(a) {
+  if (a?.tool === FILE_TOOL) return a.kind === "file" ? "file" : "";
   if (!a || (!NOTE_TOOLS[a.tool] && !OBJECT_TOOLS.has(a.tool))) return "";
   return DRAWN_KINDS.has(a.kind) ? a.kind : NOTE_TOOLS[a.tool] || "create";
 }
@@ -168,8 +175,10 @@ const isPlaced = (p) => typeof p?.ink_url === "string" || isObject(p?.text_box) 
 // What a change made to the notes, block by block, as a note draws it:
 // [{blockId, pageId, type, before, after}], `type` "edit" (a text before and
 // after), "add" (a new note's text), "move", "object" (a placed block made,
-// or a block's properties changed: `placed` unless it is a note's) or
-// "delete" (the note that went, its
+// or a block's properties changed: `placed` unless it is a note's), "file"
+// (a hunk of a file's lines, keyed `fileKey`, with the `line` it starts at
+// in the version `hash` the server measured it on) or "delete" (the note
+// that went, its
 // text `before`, with its `parentId`, its sibling key `position`, how many
 // notes went with it, `count`, and their ids, `under`); none for a read, a
 // failure, a change that changed nothing, a deletion too large to record or
@@ -207,6 +216,12 @@ function changesOf(a) {
     }
     case "move":
       return [{ ...at, blockId: a.block_id, type: "move", before: "", after: "" }];
+    case "file": {
+      const id = a.change_id || a.id;
+      return id && typeof r.before === "string" && typeof r.after === "string"
+        ? [{ ...at, blockId: fileKey(id), type: "file", line: Number(r.line) || 1, hash: String(r.hash || ""),
+          path: String(r.path || ""), before: r.before, after: r.after }] : EMPTY;
+    }
     default: // props
       return isObject(r.after) || isObject(r.before)
         ? [{ ...at, blockId: a.block_id, type: "object", placed, before: "", after: "" }] : EMPTY;
@@ -229,6 +244,13 @@ const byAt = (x, y) => (x.at > y.at ? 1 : x.at < y.at ? -1 : 0);
 const authorOf = (row) => (row.source === "person" ? { person: String(row.author || "") }
   : { stamp: row.agent?.name ? row.agent : null });
 const authorKey = (author) => ("person" in author ? `person\n${author.person}` : `agent\n${JSON.stringify(author.stamp)}`);
+// A step's authors: a file change's the agents of the turns whose lines it
+// holds (its record's `turns`, a later turn folded in), any other's its
+// row's.
+function authorsOf(row) {
+  const turns = row.tool === FILE_TOOL && Array.isArray(row.revert?.turns) ? row.revert.turns.filter((x) => x?.agent?.name) : [];
+  return turns.length ? turns.map((x) => ({ stamp: x.agent })) : [authorOf(row)];
+}
 // A change with its `steps` (the rows, oldest first) summed up: `ids`
 // (their change ids), its `state` (open while one step waits for review,
 // else kept), `at` (when its latest step was made) and its `authors`
@@ -237,8 +259,10 @@ const authorKey = (author) => ("person" in author ? `person\n${author.person}` :
 function summed(change) {
   const authors = [], seen = new Set();
   for (const s of change.steps) {
-    const author = authorOf(s), key = authorKey(author);
-    if (!seen.has(key)) { seen.add(key); authors.push(author); }
+    for (const author of authorsOf(s)) {
+      const key = authorKey(author);
+      if (!seen.has(key)) { seen.add(key); authors.push(author); }
+    }
   }
   return { ...change, ids: [...new Set(change.steps.map((s) => s.change_id))], authors,
     state: change.steps.some((s) => s.state === OPEN) ? OPEN : KEPT, at: change.steps[change.steps.length - 1]?.at || "" };
@@ -306,6 +330,7 @@ function chains(pages, shown) {
     for (const [blockId, change] of own) if (!changes.has(blockId)) changes.set(blockId, { ...change, shown: true });
   }
   for (const [blockId, change] of changes) {
+    if (change.type === "file") continue; // a hunk is its own, never a block's
     const tops = new Set(change.steps.map((s) => s.block_id));
     const [top] = tops;
     const head = tops.size === 1 && top !== blockId ? changes.get(top) : null;
@@ -515,6 +540,7 @@ export function deletedAt(list, change) {
 export function changeLanding(change) {
   const c = change?.steps ? change : { ...(noteChanges({ ...change, reverted: false })[0]
     || { pageId: change?.page_id || "", blockId: change?.block_id || "" }), steps: [change] };
+  if (c.type === "file") return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: 0, file: c.blockId };
   if (c.type === "delete") return { pageId: c.pageId, blockId: c.parentId || c.pageId, struck: c.blockId, pdfPage: 0 };
   const props = c.type === "object" ? leftProps(c.steps[0]) : null;
   const placed = props && !props.pdf_position && (props.text_box || props.picture);
@@ -688,12 +714,24 @@ export const noteReview = {
       await noteReview.decide(list[0], "keep");
       return;
     }
-    const done = new Set((await post("/ai/changes/keep", { ids: list }))?.kept || []);
-    const rest = list.filter((id) => !done.has(id));
+    // in requests of at most MAX_IDS, the server's limit; what was kept
+    // before one failed is settled, then the failure thrown
+    const done = new Set();
+    let failed = null;
+    for (let i = 0; i < list.length && !failed; i += MAX_IDS) {
+      try {
+        for (const id of (await post("/ai/changes/keep", { ids: list.slice(i, i + MAX_IDS) }))?.kept || []) done.add(id);
+      } catch (err) {
+        failed = { err, from: i };
+      }
+    }
+    const asked = failed ? list.slice(0, failed.from) : list;
+    const rest = asked.filter((id) => !done.has(id));
     const reread = [...snapshot.pages].filter(([, rows]) => rows.some((r) => rest.includes(r.change_id))).map(([page]) => page);
     settle([...done], KEPT);
     settle(rest);
     for (const pageId of reread) if (watching.has(pageId)) noteReview.load(pageId);
+    if (failed) throw failed.err;
   },
   // Keep, undo or redo one change (`decision` "keep", "undo" or "redo"):
   // settles by the answer's state, resolves once done, throws the API's
@@ -794,6 +832,8 @@ export const noteReview = {
   },
 };
 
+// The most ids one request names (gamma/agent_changes.py MAX_IDS).
+const MAX_IDS = 500;
 // The ids of a change's steps that wait for review: what its Accept keeps.
 // The server keeps only those that wait, and one sent that it did not keep
 // would be read again as if its state were unknown.
@@ -896,6 +936,18 @@ export const usePageChanges = (pageId) => useSelect(() => {
   const value = { ids, open: ids.length };
   pageCache = new Map(pageCache).set(pageId, value);
   return value;
+});
+// The open changes of a page's file (type "file"), in line order, for the
+// code view to draw those measured on the version it shows: the same array
+// while each entry is the same.
+let fileCache = new Map();
+export const useFileChanges = (pageId) => useSelect(() => {
+  const list = [...snapshot.changes.values()].filter((c) => c.type === "file" && c.pageId === pageId && c.state === OPEN)
+    .sort((a, b) => a.line - b.line);
+  const cached = fileCache.get(pageId);
+  if (cached && cached.length === list.length && cached.every((c, i) => c === list[i])) return cached;
+  fileCache = new Map(fileCache).set(pageId, list);
+  return list;
 });
 // What the person decided about a change ("open", "kept", "undone"; "" while
 // unknown or when the journal no longer holds it), read when first asked.

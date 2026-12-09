@@ -25,6 +25,7 @@
 // on handwriting are catalog commands, app/appCommands.js), except Ctrl+Z /
 // Y and the AltGr pair — ctrlKey and altKey together, a third-level letter
 // on some layouts — which counts as no modifier.
+import { digitOf } from "../shared/lib/hotkeys.js";
 import { BRUSH_ORDER, sizesFor } from "./ink.js";
 
 // state: {tools: the visible presets in row order, tool: the armed tool,
@@ -88,9 +89,9 @@ export function stripKey(e, state = {}) {
     const next = e.shiftKey ? (i < 0 ? list.length - 1 : (i - 1 + list.length) % list.length) : (i + 1) % list.length;
     return { kind: "pick", id: list[next].id };
   }
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  const digit = digitOf(code);
   if (digit) {
-    const t = tools[Number(digit[1]) - 1];
+    const t = tools[digit - 1];
     return t ? { kind: "pick", id: t.id } : null;
   }
   return null;

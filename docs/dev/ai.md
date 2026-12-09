@@ -619,7 +619,8 @@ window (`ai_catalog.image_input`): OpenRouter's listing names
 For a model that reads text only, the chat leaves out the message's
 pictures and the context's crops and says how many in a line of the
 question. It arms no `PICTURE_TOOLS` (`view_pdf_page`, `view_ink`,
-`view_image`) and drops the pictures tool results carry, and the composer's
+`view_image`; `ai_tools.chat_tools`, so the prompt names none either) and
+drops the pictures tool results carry, and the composer's
 file picker takes PDFs only. A model no source knows gets pictures. What a
 picture is, how it is sized and budgeted: "Pictures" under "Chat endpoint".
 
@@ -1088,9 +1089,10 @@ still accepted as a compatibility input: it resolves to the page carrying that P
 (`blocks_store.page_for_doc`) and does nothing when no page does; send
 `page_id`, nothing new may depend on `doc_id`. `stream: true` (the chat UI's
 mode) returns NDJSON lines of
-`{"delta"}`/`{"error"}` parsed from the provider's SSE, and a
+`{"delta"}`/`{"error"}` parsed from the provider's SSE, a
 `{"reasoning": {field: text}}` line per provider turn whose thinking the
-wire reported (see "Other services"); upstream failures
+wire reported (see "Other services"), and with tools a `{"plan"}` line
+each time the reply's plan changes ([The plan](#the-plan)); upstream failures
 before the first byte still return normal HTTP errors. Every AI NDJSON
 stream (chat, the tool loop, translation) runs through `keepalive_lines`
 (`routers/ai.py`), which pumps the source generator from a worker thread.
@@ -1423,7 +1425,18 @@ token line, with the speed as its glyph (`SPEED_ICONS` in `chat/ChatTranscript.j
 tooltip names the tier, since the glyph carries no text). The line comes a
 second time, corrected, when the provider's report says the turn ran at
 another speed than the one asked for (see "Speed" below); the chat keeps
-the latest.
+the latest. Last in that line the foot says how long the reply worked,
+*claude-opus-5-5 · High · 1 min 12 s*, its title *Worked for 1 min 12 s*
+(`chat/agentSteps.js` `workedTime`; last, so a narrow foot cuts the time
+before the model's name; its units spelt as Settings spells a server's
+uptime, `fmtUptime`), from `WORKED_SHOWN_MS` (10 s) up, so a quick
+answer's foot stays as it was: the
+chat times the reply from its request to its end (`performance.now()`, in
+`ChatDock`'s `showReply`, whose final versions, an answer, a stop, a
+failure, keep it as the message's `ms`; a steer's earlier part has none).
+A computer agent's turn says the same from the `ms` its runner measured
+([local_agents.md](local_agents.md) "The chat's computer side"). Nothing
+is shown while the reply runs, and a reply from before kept no time.
 The AI model catalog switched off (Settings → Server → Online services,
 server option `model_catalog`) keeps the server from asking models.dev at
 all (an offline server; the browser suite turns it off); model facts then
@@ -2715,7 +2728,9 @@ listed — lives in one `ai_tools.Tally` behind a lock, so two parallel calls
 cannot take the same last unit of a budget.
 
 **Limits and Continue.** A reply has `tool_rounds` provider turns (0 =
-`MAX_TOOL_ROUNDS`, 32) and may make `MAX_TOOL_ACTIONS` (200) changes. A
+`MAX_TOOL_ROUNDS`, 32; a round whose calls only kept the reply's plan is
+none of them, up to `ai_plan.FREE_ROUNDS` a reply: [The plan](#the-plan))
+and may make `MAX_TOOL_ACTIONS` (200) changes. A
 change past that is refused (`ai_tools.CHANGE_LIMIT`: the model is told
 to stop and say what is left), and so is a call that would change more
 pages than are left, whole and before any card. Three stops end the reply with a
@@ -2903,6 +2918,78 @@ The marks, previews and the scan are display-only: they live in App state
 clear on page switch and when the reply ends, and never enter the block
 tree, the undo history or the op queue.
 
+### The plan
+
+A reply that takes several steps shows its plan as a checklist under its
+steps pill, a row a step that ticks off as the work goes. One shape serves
+every agent, `[{text, status}]`, `status` one of `pending`, `in_progress`
+and `completed` (`gamma/ai_plan.py` `STATUSES`, the vocabulary of the
+agents' own plan tools). Each update is the whole list and replaces the one
+before; a list with no step keeps the plan before, since an agent may clear
+its list as it finishes and the person still wants what was planned. A plan
+keeps at most `MAX_STEPS` (20) steps, each its first line within `MAX_TEXT`
+(200) characters, a status Gamma does not know read as `pending`
+(`ai_plan.plan_of`, total over any JSON, which reads a step's line as an
+agent's line is read anywhere, `events.one_line`). The request, the stored
+message, the export and the client's `chat/plan.js` `planOf` read a plan
+by that rule, and `tests/shared/plan.json` holds the two sides to it.
+
+Who keeps it:
+
+- **Gamma AI**: `update_plan` (`ai_plan.SPEC`), a tool of the chat's own
+  rather than the registry's. No permission arms it and it has no catalog
+  row: it changes nothing. `ai_tools.chat_tools`, the specs a reply is
+  sent and its prompt names, adds it to a reply that has tools, streams to
+  the person's app (the scope's `app`, as `show_page`) and comes from a
+  client that draws plans (the request's `shows_plan`, which `ChatDock`
+  sends and a tab from before plans does not: `ai_plan.armed`). So
+  `agent_system` names it among "Available tools" on the same condition,
+  with one sentence on when to keep a plan, and the prompt stays the same
+  through a conversation, its cached prefix holding. The loop answers the call itself (`AgentLoop._plan`): a
+  `{"plan": [{text, status}]}` line, the tool result `ai_plan.ANSWER` (or
+  `NO_PLAN` for a list with no step, which says what was wrong), no
+  `{"step"}` line and no chip. It runs on its own, never in a batch of
+  reads. A round whose calls only kept the plan is no round of the
+  budget, at most `FREE_ROUNDS` (8) a reply (`AgentLoop._kept_plan`): a
+  budget of one round still does the work after the plan is set out, and
+  a model that keeps rewriting its plan still meets the limit.
+- **Codex**: its own update_plan, which reaches the app server as
+  `turn/plan/updated` (`{threadId, turnId, explanation, plan: [{step,
+  status}]}`, `inProgress` spelled so). It is on by default and is a
+  notification only: no item, nothing in the session's history.
+- **Claude Code**: TodoWrite, which `--tools` names. Its Tasks tools
+  (TaskCreate and the rest), which would stand in its place, are turned off
+  with `CLAUDE_CODE_ENABLE_TASKS=0`. A call is the plan once its
+  `tool_result` says it took the list (held by its `tool_use` id: a
+  refused list keeps the plan before), and never a step. A session opened
+  from a terminal carries no plan.
+
+A computer's driver gives the plan as a `{"type": "plan"}` event with each
+step's words as the agent wrote them. The runner puts each step's line
+through `_shown` as a step's texts are, cut to `MARGIN` times `MAX_TEXT`
+before (this computer's paths, the agent's secrets, what would not show),
+then `plan_of` cuts it, and the turn's message keeps the result as `plan`
+([local_agents.md](local_agents.md#the-chats-computer-side) "The agent's
+plan"). Gamma AI's plan is
+kept on the reply's saved message as `plan`. Neither goes back to the
+model in a later turn's history.
+
+The list (`chat/PlanList.jsx`) sits under the steps pill and outside its
+fold, for both agents' replies. While the reply runs it is open: a check on
+each step done, the spinner on the one under way and an empty circle on the
+rest, with its head, *Plan · 1 of 4 done*. The step under way stands still
+while the turn waits on the person (an approval, a paper, an ask), as the
+pill's shield does. Once the reply ends the list folds to its head, which
+opens it again (the transcript's `openActions`, keyed `${i}:plan` as the
+pill's `${i}:steps`). A step still under way when the reply ended shows as
+to do. Each row says its state in words to a screen reader, and the list is
+no live region, since the pill's label is what a screen reader hears change.
+Copy and the selection's tools leave it out (`data-markdown-copy-ignore`),
+as they leave the steps. After a steer, only the newest part of the reply
+shows the plan. A reply with a plan and no text is no "(no response)". The
+export writes the plan after the steps as a Markdown task list under
+**Plan** (`chat_export.plan_lines`).
+
 ### Reviewing changes
 
 The account takes changes to its pages in one of two modes, Editing or
@@ -2943,6 +3030,9 @@ visitor) is Editing.
     blocks the tool: it is not armed.
   - Both are suggestions, drawn where they landed until someone who edits
     the page accepts or rejects them.
+  - So is each hunk a turn of an agent on this computer changes in a work
+    folder's text file (below, "An agent's change to a work folder's
+    file"), which Gamma learns of once it is on disk.
   - Every other agent change asks, or not, as in Editing, and is kept: a
     page tool, `create_page`, a folder or label, a comment or a resolve,
     `undo_change`.
@@ -3215,14 +3305,77 @@ are its editors'.
 - An ink merge that kept others' strokes says so (`detail`, "n strokes
   someone changed since were kept").
 
+**An agent's change to a work folder's file** (`gamma/file_changes.py`;
+the design is [research/file-review.md](../research/file-review.md)). A
+turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
+work folder of this server changes files on disk, not blocks: Gamma cannot
+hold the write, so the review is after it, as Cursor's and Copilot's are.
+The mode decides it as for any change: one mode, no switch of the files'
+own.
+
+- **The copy and the journal.** Before its agent starts, the turn copies
+  the folder's tracked text files (`checkpoint`, held in the turn's memory)
+  and at its end, however it ended, compares each with the disk
+  (`journal`). Each changed run of lines is a **hunk**, one row: `source`
+  `computer` (`agent_changes.COMPUTER`), `kind` `file` (`FILE`), `tool`
+  `edit_file`, `block_id` and `page_id` the file's page, `account` the
+  account the turn is for, `agent` the agent's stamp, `token_id` `""`. It
+  is open when that account was Reviewing as the turn started, else kept.
+  A file journals all its hunks or none (UTF-8 text, at most 1 MiB, no line
+  past the code view's 10,000 characters, at most 500 rows a turn).
+- **Its record** (`revert`): `{path, hash, line, before, after, above,
+  below, turns}`: the version it was measured on (the document's stem) and
+  the line its `after` starts at there, the lines exactly (their ends
+  kept), up to three unchanged lines either side cut where the next hunk
+  begins, and the turns that made it (`[{turn, conversation, agent}]`).
+- **A later turn folds in.** A region of a file has one open suggestion
+  of an account: a turn's change of it extends that row (from the lines
+  before the first turn to those after the last), joins two, keeps a
+  split's first part on the row's id, and drops one the agent put back
+  (`folded`). Another account's suggestion a turn changes closes kept: the
+  turn took it as it stood, and its change is a suggestion of its own.
+- **The server measures, the client draws** (`place`, `settle`). On every
+  new version of the file (`routers/pages.replace_attachment`, the text
+  ranges' hook) the page's open rows are measured again, one place or
+  none (an empty side of a record's context is no constraint: the file's
+  edge, or a neighbouring suggestion's lines); a row whose lines were put
+  back closes undone, one whose lines were edited since closes kept (an
+  agent at work there: none closes). A turn's journal measures and closes
+  the page's rows on the version it left, in the transaction that writes
+  its own, before any round takes it. The code view draws a row only on
+  the version it was measured on ([documents.md](documents.md#viewers)).
+- **Accept** is the journal's keep. **Reject** of an open row and **Undo**
+  of a kept one put its `before` back in the file, **Redo** its `after`
+  (`file_changes.revert`, never `ai_revert`): at the one place the other
+  side stands now, by the vault's atomic replace with the file's mode, the
+  bytes of the first of a burst of writes kept in the vault's history; a
+  save met between the read and the rename is written back and refuses
+  it. Refused (409, a conflict the client words, none forceable:
+  `file_changed`, `file_unreadable`, `agent_working`, `vault_paused`,
+  `vault_offline`, `vault_refused`) while an agent works in the vault (a
+  lock the turn's copy takes too), the vault is paused or choosing, its
+  maker no longer edits the workspace, its directory is not its own, or
+  the lines changed there since. An integration token decides no file row
+  (403): its undo and redo write the computer's disk.
+- **What the agent is told.** In Reviewing, that each of its changes is
+  a suggestion the owner accepts or rejects; and, at the next turn of the
+  conversation, where its changes were put back since, by place alone
+  (`undone_since`: never a line of a file).
+
 **Scope limits.**
 
 - Share-link editors, signed in or not, neither author tracked edits nor
   see suggestions.
 - A page's title, its filing and its folds are untracked.
 - The journal never crosses a mirror or a backup. A mirror's writes land
-  untracked on the other side, and a restored backup keeps every open row
-  as kept.
+  untracked on the other side, and a restored backup keeps every open
+  note suggestion as kept; a file's stays open while its page is in the
+  restored copy (`keep_open`: its lines are the disk's).
+- A file change no turn of Gamma's made (the person's editor, an agent in
+  a terminal) is not reviewed; nor a Markdown note, a picture or another
+  file of a work folder, a file a turn added, deleted or renamed, nor a
+  work folder of another server ([research/file-review.md](../research/file-review.md)
+  "In steps").
 
 **The client** keeps one store every surface reads (`chat/noteReview.js`).
 It holds:
@@ -3281,14 +3434,22 @@ The store's rules:
     counts and steps through it once, and its buttons are on the top block.
   - A change keeps its steps' authors (`authors`, in the order they first
     acted): `{person: username}` for a person's row, `{stamp}` for an
-    agent's.
+    agent's; a file's hunk names the agents of its record's `turns`.
+  - A file's hunk (kind `file`) is a change of its own, of type `file`
+    (`{pageId, line, hash, path, before, after}`), keyed `file:<change id>`
+    (`fileKey`) since no block holds it: it never chains with another, and
+    the header counts it, steps to it after the page's notes by its line,
+    and accepts and rejects it with them. `changeLanding` of one is
+    `{file: key}`, App's `pageTarget` of kind `hunk`, which the code view
+    lands on once it draws it.
 - **Rows ride the batches.** `noteReview.merge(pageId, changes)` applies a
   batch's `changes`: rows upserted in their `at` order (a fold replaces its
   row), `dropped` removed, `closed` settled with its state. A read on its
   way records each merge and replays it over its answer.
 - **Accept** (`accept`, `acceptBlock`, `acceptPage`) keeps a change's open
-  steps. **Reject** (`rejectBlock`, `rejectPage`) undoes its steps newest
-  first, and stops at the first that stops.
+  steps, in requests of at most `MAX_IDS` (500) ids. **Reject**
+  (`rejectBlock`, `rejectPage`) undoes its steps newest first, and stops at
+  the first that stops.
 - **A decision settles by the server's word.** One change goes by the
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
@@ -3298,8 +3459,9 @@ The store's rules:
 - **Each surface reads its own slice**, so a change elsewhere renders
   nothing there. A row reads `useNoteChange(blockId)`, a parent
   `useDeletedByParent`, a surface `useSurfaceChanges(surfaceKey(page,
-  surface))` and `useChangesOf(ids)`, a PDF page `useHighlightChanges`, and
-  the header `usePageChanges(pageId)`.
+  surface))` and `useChangesOf(ids)`, a PDF page `useHighlightChanges`, the
+  code view `useFileChanges(pageId)` (a page's open hunks by line), and the
+  header `usePageChanges(pageId)`.
 
 **Watching a page.** A page's suggestions are read while anything on
 screen draws the page (`noteReview.watch(pageId)`, which returns its

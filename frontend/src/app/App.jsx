@@ -74,6 +74,8 @@ import { uploadedPage } from "../transfers/uploadBatch.js";
 import { useUploadBatches } from "../transfers/useUploadBatches.js";
 import { uploadPdf } from "../shared/lib/uploadParts";
 import { CardLabels, KindToggle, ListFindBox, ListSearchElsewhere, PageCard, SelectCheck, ViewToggle } from "../library/FileBrowser";
+import { FlagMark } from "../library/Flags.jsx";
+import { useFlags } from "../library/useFlags.jsx";
 import { createChatSession } from "../chat/chatSession";
 import { useAiModels } from "../ai/useAiModels.js";
 import { connectionsInUse, modelName, probeModel, removalNotice } from "../ai/aiModels.js";
@@ -320,6 +322,7 @@ import {
   folderInside,
   folderMatches,
   folderPathNames,
+  undoFiling,
 } from "../library/libraryUtils";
 import { copyDocument, documentFileUrl, documentViewerUrl, fileHash, inPlace, isPdf, ownHash, pageDocument, parseUploadUrl, pdfProxyUrl, storedName, uploadUrl } from "../documents/pageDocument.js";
 import { isLibraryPdf, workFolderOf } from "../documents/library.js";
@@ -1253,8 +1256,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // File a page: `filing` sets its root's `folders` and/or `labels` — the
   // whole list of ids, from the ones the trees have (an empty list unfiles)
-  // — a `set` op through PUT /blocks/{id} (`filingProps`, the patch).
-  const filingProps = (filing) => Object.fromEntries(Object.entries(filing).map(([key, ids]) => [key, ids.length ? ids : null]));
+  // — a `set` op through PUT /blocks/{id} (`filingProps`, the patch). A
+  // label put on or taken off goes as a delta, `{add, remove}`, which the
+  // server resolves against the page as it stands (docs/dev/api.md "Filing
+  // a page"), so another writer's label is never taken off with it.
+  const filingProps = (filing) => Object.fromEntries(Object.entries(filing)
+    .map(([key, ids]) => [key, Array.isArray(ids) ? (ids.length ? ids : null) : ids]));
   async function filePage(pageId, filing) {
     await apiJson(`${API}/blocks/${pageId}`, {
       method: "PUT",
@@ -1873,9 +1880,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Refile pages: `refile` maps a page's filing — its `folders` and
   // `labels`, the ids the trees have (a dangling one goes with the write)
   // — and its id to the patch to write, or null to leave the page alone. The pages
-  // with a patch are the batch: `name(n)` its row for n of them, `done(n)`
-  // what n changed pages say. The selection and listing are refreshed.
-  async function refilePages(ids, refile, name, done) {
+  // with a patch are the batch: `name(n)` its row for n of them, `done(n,
+  // ids)` what the n pages written (`ids`) say. The selection is let go (but with
+  // `keepSelection`: a flag set from a row's slot) and the listing read again.
+  async function refilePages(ids, refile, name, done, { keepSelection = false } = {}) {
     const patches = ids.flatMap((id) => {
       const b = knownBlocks.find((x) => x.id === id);
       const patch = b && refile({
@@ -1884,10 +1892,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       }, id);
       return patch ? [[id, patch]] : [];
     });
-    clearSelection();
+    if (!keepSelection) clearSelection();
     const result = await patchPages(patches, ([id]) => id, ([, patch]) => filingProps(patch), { name: name(patches.length), tasks });
     await fetchHomeBlocks();
-    batchStatus(done(result.done.length), result, patches.length);
+    batchStatus(done(result.done.length, result.done.map(([id]) => id)), result, patches.length);
   }
 
   // A page inside another is filed where its top is (its own folders count
@@ -1929,29 +1937,48 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
 
   // Label mirror — labels are flat, so a soft add with no ancestor
-  // refinement. Dropping a paper on a label tile lands here.
+  // refinement. Dropping a paper on a label tile lands here. The delta goes
+  // to every page, one the listing shows labelled already too: the server
+  // knows best (a label taken off elsewhere since is put back on). The
+  // status counts the pages written that the listing showed without it.
   async function addPagesToLabel(ids, label) {
     const name = labelName(libTree, label);
+    const fresh = new Set();
     await refilePages(ids,
-      ({ labels }) => (labels.includes(label) ? null : { labels: [...labels, label] }),
+      ({ labels }, id) => {
+        if (!labels.includes(label)) fresh.add(id);
+        return { labels: { add: [label] } };
+      },
       (n) => t("Label {n} pages “{name}”", { n, name }),
-      (n) => (n ? tn("Labelled {n} page “{name}”.", "Labelled {n} pages “{name}”.", n, { name }) : t("Already labelled “{name}”.", { name })));
+      (_, written) => {
+        const n = written.filter((id) => fresh.has(id)).length;
+        return n ? tn("Labelled {n} page “{name}”.", "Labelled {n} pages “{name}”.", n, { name }) : t("Already labelled “{name}”.", { name });
+      });
   }
 
   // Strip every label (the "No label" tile's drop target).
   async function clearPagesLabels(ids) {
-    await refilePages(ids, ({ labels }) => (labels.length ? { labels: [] } : null),
+    await refilePages(ids, ({ labels }) => (labels.length ? { labels: { remove: labels } } : null),
       (n) => t("Clear the labels of {n} pages", { n }),
       (n) => (n ? tn("Cleared the labels on {n} page.", "Cleared the labels on {n} pages.", n) : t("No labels to clear.")));
   }
 
-  // Remove one label from pages (the label view's back-row drop target).
+  // Remove one label from pages (the label view's back-row drop target),
+  // the delta to every page; the status counts those the listing showed
+  // carrying it.
   async function removePagesFromLabel(ids, label) {
     const name = labelName(libTree, label);
+    const held = new Set();
     await refilePages(ids,
-      ({ labels }) => (labels.includes(label) ? { labels: labels.filter((l) => l !== label) } : null),
+      ({ labels }, id) => {
+        if (labels.includes(label)) held.add(id);
+        return { labels: { remove: [label] } };
+      },
       (n) => t("Remove {n} pages from “{name}”", { n, name }),
-      (n) => tn("Removed {n} page from “{name}”.", "Removed {n} pages from “{name}”.", n, { name }));
+      (_, written) => {
+        const n = written.filter((id) => held.has(id)).length;
+        return tn("Removed {n} page from “{name}”.", "Removed {n} pages from “{name}”.", n, { name });
+      });
   }
 
   // Take pages out of one folder (the back row's drop target, the menu's
@@ -2241,15 +2268,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
 
   // Delete a label (DELETE /labels/{id}): the server takes it off every page.
+  // A flag is a label with an icon, and is deleted as one.
   function deleteLabel(id) {
     const name = labelName(libTree, id);
+    const flag = !!libTree.labels.get(id)?.flag;
     const members = knownBlocks.filter((b) => filedIn(libTree.labels, b.properties?.labels).includes(id));
     setConfirmBox({
-      title: T("Delete label"),
-      message: members.length
+      title: flag ? T("Delete flag") : T("Delete label"),
+      message: flag ? (members.length
+        ? tn("Delete the flag “{name}”? It is taken off its {n} page — no pages are deleted.",
+          "Delete the flag “{name}”? It is taken off its {n} pages — no pages are deleted.", members.length, { name })
+        : t("Delete the flag “{name}”?", { name }))
+        : members.length
         ? t("Delete “{name}”? The label is removed from its {n} page{_s} — no pages are deleted.", { name, n: members.length, _s: members.length === 1 ? "" : "s" })
         : t("Delete the label “{name}”?", { name }),
-      confirmLabel: t("Delete label"),
+      confirmLabel: flag ? t("Delete flag") : t("Delete label"),
       onConfirm: async () => {
         try {
           await apiJson(`${API}/labels/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -2262,7 +2295,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           window.history.replaceState(null, "", homeUrlFor(folderFilter, ""));
         }
         await fetchHomeBlocks();
-        setStatus(t("Label “{name}” deleted.", { name: name }));
+        setStatus(flag ? t("Flag “{name}” deleted.", { name }) : t("Label “{name}” deleted.", { name: name }));
       },
     });
   }
@@ -4702,10 +4735,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // paper (showOnPage, which moves the PDF with no step of Back and flashes
   // it there). A deleted note's struck row is scrolled to once it renders,
   // its parent and the parent's folded ones unfolded for it, and flashes
-  // (the scroll effect below). The navigation (gammaNav) holds it, so what
-  // it reads besides refs is among the navigation's deps.
+  // (the scroll effect below). A hunk of the page's file (an agent's change,
+  // `where.file`) is the code view's to land on once it draws it: a
+  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx). The
+  // navigation (gammaNav) holds it, so what it reads besides refs is among
+  // the navigation's deps.
   const landOnChange = (where) => {
     if (!where?.blockId) return;
+    if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
+      setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
+      return;
+    }
     if (where.struck) {
       scrollToBlock({ struck: where.struck, parent: where.blockId });
       return;
@@ -5383,6 +5423,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     for (const op of ops) {
       if (op.op !== "set" || op.id !== pageId) continue;
       if (op.content !== undefined) setPageTitle(op.content || t("Untitled"));
+      // a label the trees do not hold yet (a flag someone made and put on
+      // this page): the listing is read again to draw it
+      if (Array.isArray(op.props?.labels) && op.props.labels.some((id) => !libTreeRef.current.labels.has(id))) {
+        fetchHomeBlocks({ still: true });
+      }
       setFocusedBlock((b) => {
         if (!b) return b;
         const props = op.props ? applyPatch(b.properties, op.props) : b.properties;
@@ -5539,6 +5584,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
+    if (where.file) { // a hunk of its file: the code view lands on it once it draws it
+      setPageTarget({ kind: "hunk", pageId, change: where.file });
+      await openBlock(pageId, { pushNav: true, link: true });
+      return;
+    }
     if (where.struck) {
       // once opened (its answer is the PDF's address, "" for none; nothing
       // for an open that failed or was taken over), the struck row's jump
@@ -7638,18 +7688,24 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // ("New folder" among the suggestions makes a top-level folder instead).
   // Each pick writes at once, from the ids the trees have, with the same
   // refinement rule as addPagesToFolder.
-  async function fileOpenPage(filing) {
+  // `sent`: what goes to the server, when it is not `filing` itself (a
+  // label's delta, the whole list shown here at once).
+  async function fileOpenPage(filing, sent = filing) {
     const pageId = focusedBlockId;
     const was = { folders: pageFolders, labels: pageLabels };
-    if (filing.folders) setPageFolders(filing.folders);
-    if (filing.labels) setPageLabels(filing.labels);
+    // shown at once while the page is still the open one (a flag made
+    // first, on the server, may land after another page was opened)
+    if (pageId === focusedBlockIdRef.current) {
+      if (filing.folders) setPageFolders(filing.folders);
+      if (filing.labels) setPageLabels(filing.labels);
+    }
     try {
-      await filePage(pageId, filing);
+      await filePage(pageId, sent);
       await fetchHomeBlocks();
     } catch (err) {
       if (pageId === focusedBlockIdRef.current) {
         if (filing.folders) setPageFolders(was.folders);
-        if (filing.labels) setPageLabels(was.labels);
+        if (filing.labels) setPageLabels((now) => undoFiling(now, was.labels, sent.labels ?? filing.labels));
       }
       setStatus(t("Could not file the page: {message}", { message: err.message }));
     }
@@ -7669,14 +7725,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
   function addOpenPageLabel(id) {
     const { labels } = openPageFiling();
-    if (!labels.includes(id)) fileOpenPage({ labels: [...labels, id] });
+    if (!labels.includes(id)) fileOpenPage({ labels: [...labels, id] }, { labels: { add: [id] } });
   }
   function removeOpenPageFolder(id) {
     if (focusedFile && !openRules.removableFolders.includes(id)) { setStatus(refusalText("filed")); return; }
     fileOpenPage({ folders: openPageFiling().folders.filter((f) => f !== id) });
   }
   function removeOpenPageLabel(id) {
-    fileOpenPage({ labels: openPageFiling().labels.filter((l) => l !== id) });
+    fileOpenPage({ labels: openPageFiling().labels.filter((l) => l !== id) }, { labels: { remove: [id] } });
   }
   // A suggestion picked ({kind: "label" | "folder", id}), or one to make
   // ({kind: "newLabel" | "newFolder", name}).
@@ -9558,6 +9614,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     homePick,
     homePicks: homeMode && lib.organize ? selectedPages.size : 0,
     deletePages: () => deletePages([...selectedPages]),
+    // the default flag on the pages selected on the home library, else on the open page
+    toggleFlag: () => flags.toggleFirst(homeMode ? [...selectedPages] : [focusedBlockId]),
     // the pages with something to cite, as the menus offer their rows (a
     // viewer's library as an editor's: copying changes nothing); read when
     // a command asks, so after `cite` below is made
@@ -10019,6 +10077,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // (libraryUtils.pageBlocksOf)
   const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
+  // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
+  // "Flags"): the marks every row, card, tab and the open page draw, and
+  // the writes that set them, which are the label tree's and a page's labels.
+  const flags = useFlags({
+    libTree, libTreeRef, pagesById, openPage: { id: focusedBlockId, labels: pageLabels }, organize: lib.organize,
+    picked: homeMode ? selectedPages : null,
+    treeOps, nameWrite: afterNameWrites, reread: () => fetchHomeBlocks({ still: true }), refile: refilePages,
+    fileOpen: fileOpenPage, renameLabel, deleteLabel, setStatus,
+  });
   // where the account is in the library, which the page pickers weigh (librarySearch.js nearRank, nearBonus)
   const pageNear = useMemo(() => ({ recentViews, openTabs }), [recentViews, openTabs]);
   // The home view's own pages: a sub-page is reached through its parent
@@ -10463,15 +10530,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   );
   const cardTime = (item) => formatRelativeTime(sortStamp(item));
   const dateColumnTitle = homeSort === "viewed" ? t("Viewed") : homeSort === "created" ? t("Added") : t("Modified");
-  // A list row's trailing columns, the same on every row: kind ("PDF",
-  // "Page", or a folder's / label's page count), the date, the pin slot and
-  // the "⋯" that opens `menu` (each kept empty where there is nothing to
-  // pin or no menu, so the columns line up).
+  // A list row's trailing columns, the same on every row: a page's flags
+  // (useFlags' slot, as wide as its marks: the columns after it keep their
+  // places), kind ("PDF", "Page", or a folder's / label's page count), the
+  // date, the pin slot and the "⋯" that opens `menu` (each kept empty where
+  // there is nothing to pin or no menu, so the columns line up).
   const menuSlot = <span className="ctlBtn fileRowMenu fileRowMenuSlot" aria-hidden="true" />;
-  const rowColumns = (item, kind, menu, pin = null) => {
+  const rowColumns = (item, kind, menu, pin = null, flag = null) => {
     const stamp = sortStamp(item);
     return (
       <>
+        {flag}
         <span className="fileRowKind">{kind}</span>
         <span className="fileRowDate" title={formatFullDate(stamp) || undefined}>{formatShortDate(stamp)}</span>
         {pin || <span className="fileRowPinSlot" aria-hidden="true" />}
@@ -10638,7 +10707,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the desktop alone).
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    scale: pdfScale, mark: pageTarget?.kind === "line" && pageTarget.pageId === focusedBlockId ? pageTarget : null,
+    review, scale: pdfScale,
+    mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
   }, {
@@ -11497,8 +11567,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                             } else if (e.key === "Enter" || e.key === "Escape") {
                               e.preventDefault();
                               closeLabelEditor();
-                            } else if (e.key === "Backspace" && !labelInput && filed.labels.length) {
-                              removeOpenPageLabel(filed.labels.at(-1));
+                            } else if (e.key === "Backspace" && !labelInput && chips.labels.length) {
+                              // the last chip the field shows (a flag is none: it is the header's)
+                              removeOpenPageLabel(chips.labels.at(-1).id);
                             }
                           }}
                           onBlur={closeLabelEditor}
@@ -11515,6 +11586,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                             >{s.kind === "folder" ? <><FolderIcon size={14} />{s.name}</>
                               : s.kind === "newFolder" ? <><FolderPlusIcon size={14} />{t("New folder “{name}”", { name: s.name })}</>
                               : s.kind === "newLabel" ? <><PlusIcon size={14} />{t("New label “{name}”", { name: s.name })}</>
+                              : libTree.labels.get(s.id)?.flag ? <><FlagMark flag={libTree.labels.get(s.id).flag} />{s.name}</>
                               : s.name}</button>
                           ))}
                         </div>
@@ -11564,6 +11636,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             {focusedBlockId ? (
               <InWindowHeader>
               <div className="pageActionCol" {...customizePress("page-header", (el) => !!el.closest(".pageActionBtn") && !el.closest(".popover, [aria-haspopup]"))}>
+                {/* the page's flags, set and taken off as a row's are (library/useFlags.jsx) */}
+                {!shareMode ? flags.slot({ id: focusedBlockId }, "pageFlags", 16) : null}
                 {!shareMode ? (<>
                 {/* how this page takes edits for the account, and its
                     suggestions: the account's own, so none through a share
@@ -11632,6 +11706,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     snap={recentThumbs ? pageSnaps[b._pageId]?.img : null}
                     kind={pageKindLabel(b._doc)} time={formatRelativeTime(b._viewedAt)}
                     folders={b._folderChips} labels={b._labelChips} inside={b._path} pages={b._subPages} labelMode={fileLabels}
+                    flags={flags.slot(b, "tileFlags")}
                     className={`${pageDropClass(b._pageId)} ${selectedPages.has(b._pageId) ? "selected" : ""}`}
                     {...pageDropProps(b._pageId)}
                     onClick={() => openPage(b._pageId)}
@@ -11678,6 +11753,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       kind={pageKindLabel(b._doc)}
                       time={formatRelativeTime(b._updatedAt)}
                       folders={b._folderChips} labels={b._labelChips} inside={b._path} pages={b._subPages} labelMode={fileLabels}
+                      flags={flags.slot(b, "tileFlags")}
                       draggable
                       onDragStart={(e) => startPageDrag(e, b._pageId)}
                       {...pageDropProps(b._pageId)}
@@ -11738,7 +11814,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     </div>
                     ) : null}
                     <div className="folderCurrent">
-                      {labelFilter ? <LabelIcon size={16} strokeDasharray={labelFilter === NO_LABEL ? "2 1.5" : undefined} />
+                      {libTree.labels.get(labelFilter)?.flag ? <FlagMark flag={libTree.labels.get(labelFilter).flag} size={16} />
+                        : labelFilter ? <LabelIcon size={16} strokeDasharray={labelFilter === NO_LABEL ? "2 1.5" : undefined} />
                         : workFolder ? <FileKindIcon root size={16} badge={workKeeper?.badge} /> : <FolderOpenIcon size={16} />}
                       {/* Breadcrumb: every folder of the path navigates to its level —
                           from the library's root on (a folder share starts at its
@@ -11854,6 +11931,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     onPageClick: handlePageClick, onPageOpen: openPage,
                     editingId: homeEditingId, onRename: commitPageRename, onRenameCancel: () => setHomeEditingId(null),
                     onPin: lib.pin ? setPagesPinned : null, draggable: lib.organize, onDragStart: startPageDrag,
+                    flagSlot: (b) => flags.slot(b, "fileRowFlags"),
                   }} />
             ) : homeMode && homeView === "grid" ? (
                 <>
@@ -11909,12 +11987,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                         key={item.key}
                         data-motion-key={item.key}
                         className={`${dim} ${folderDragOver === l ? "dragOver" : ""} ${selectedLabels.has(l) ? "selected" : ""}`}
-                        glyph={<LabelGlyph dashed={l === NO_LABEL} />}
+                        glyph={libTree.labels.get(l)?.flag ? <FlagMark flag={libTree.labels.get(l).flag} size={null} className="tileGlyph" />
+                          : <LabelGlyph dashed={l === NO_LABEL} />}
                         title={labelName(libTree, l)}
                         tip={l === NO_LABEL
                           ? t("Pages without any label · double-click to open · drop a page to clear its labels")
                           : t("Click to select · double-click to open · drop a page to label it")}
-                        kind={t("Label")}
+                        kind={libTree.labels.get(l)?.flag ? t("Flag") : t("Label")}
                         count={labelMeta[l]?.count || 0}
                         time={cardTime(item)}
                         labelMode={fileLabels}
@@ -11989,6 +12068,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                           ) : null}
                           draggable={lib.organize && !isEditing}
                           checked={selecting && selectedPages.has(id)}
+                          flags={flags.slot(b, "tileFlags")}
                           onDragStart={(e) => startPageDrag(e, id)}
                           {...pageDropProps(id)}
                           onClick={(e) => handlePageClick(b, e)}
@@ -12075,7 +12155,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                           ? t("Pages without any label · double-click to open · drop a page to clear its labels")
                           : lib.organize ? t("Click to select · double-click to open · right-click to rename or delete · drop a page to label it") : t("Click to select · double-click to open")}
                       >
-                        {selecting && selectedLabels.has(l) ? <SelectCheck /> : <LabelIcon size={16} strokeDasharray={l === NO_LABEL ? "2 1.5" : undefined} />}
+                        {selecting && selectedLabels.has(l) ? <SelectCheck />
+                          : libTree.labels.get(l)?.flag ? <FlagMark flag={libTree.labels.get(l).flag} size={16} />
+                          : <LabelIcon size={16} strokeDasharray={l === NO_LABEL ? "2 1.5" : undefined} />}
                         <span className="folderName">{labelName(libTree, l)}</span>
                         {rowColumns(item, tn("{n} page", "{n} pages", labelMeta[l]?.count || 0), menu)}
                       </div>
@@ -12173,7 +12255,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                               title={isPinned ? t("Unpin") : t("Pin to top")}
                               onClick={(e) => { e.stopPropagation(); setPagesPinned([id], !isPinned); }}
                             ><PinIcon filled={isPinned} size={14} /></button>
-                          ) : null)}
+                          ) : null, flags.slot(b, "fileRowFlags"))}
                         </div>
                       );
                     }))}
@@ -13190,6 +13272,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         detailsDefault={focusedBlockId ? searchDetailsPaper : true}
         onDetailsChange={focusedBlockId ? setSearchDetailsPaper : undefined}
         focusedBlockId={focusedBlockId}
+        openPage={focusedBlock}
         homeBlocks={homeBlocks}
         tree={libTree}
         openBlock={openBlock}
@@ -13988,6 +14071,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 activeId={tabPick || focusedBlockId}
                 still={tabsReadRef.current.has(openTabs)}
                 kindOf={tabKindOf}
+                flagsOf={flags.of}
                 menuOpen={openPopover === "tabs"}
                 onMenuOpenChange={(open) => setOpenPopover(open ? "tabs" : null)}
                 onReorder={(dragged, target) => reorderGroupTabs(activeGroup(tabLayout)?.id, dragged, target)}
@@ -14192,7 +14276,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
-          still: tabsReadRef.current.has(openTabs), kindOf: tabKindOf,
+          still: tabsReadRef.current.has(openTabs), kindOf: tabKindOf, flagsOf: flags.of,
           menuOpenFor: typeof openPopover === "string" && openPopover.startsWith("tabs:") ? openPopover.slice(5) : null,
           onMenuOpenChange: (groupId) => setOpenPopover(groupId ? `tabs:${groupId}` : null),
           onReorder: reorderGroupTabs, onClose: closeTab, onTogglePin: toggleTabPinned,
@@ -15057,6 +15141,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         </LazyBoundary>
       ) : null}
       {stripGroups.editor}
+      {flags.surfaces}
       {tabMenu ? (() => {
         // Two pins: the tab pin (this device's tab strip, synced with the
         // tabs) and the library pin (the page's Pinned strip on the home
@@ -15085,6 +15170,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             onClick={() => { setTabMenu(null); setPagesPinned([tabMenu.id], !libPinned); }}>
             {libPinned ? t("Unpin from library") : t("Pin to library")}
           </MenuItem>
+          {lib.organize ? (
+            <SubMenuItem id="flag" icon={FlagIcon} label={t("Flag")}>
+              {flags.menuRows([tabMenu.id], () => setTabMenu(null), () => ({ x: tabMenu.x, y: tabMenu.y }))}
+            </SubMenuItem>
+          ) : null}
           <MenuItem icon={BracesIcon} onPointerEnter={BlockProperties.preload}
             onClick={() => { setTabMenu(null); openProps(tabMenu.id, null, { at: { x: tabMenu.x, y: tabMenu.y } }); }}>
             {t("Page properties")}
@@ -15226,6 +15316,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     </MenuItem>
                   ),
                   lib.organize && (
+                    <SubMenuItem key="flag" id="flag" icon={FlagIcon} label={t("Flag")}
+                      title={t("A flag is a label drawn as an icon beside the page wherever it is listed, and on its tab")}>
+                      {flags.menuRows(ids, close, () => ({ x: homeMenu.x, y: homeMenu.y }), { keyed: homeMode })}
+                    </SubMenuItem>
+                  ),
+                  lib.organize && (
                     <SubMenuItem key="labels" id="labels" icon={LabelIcon} label={t("Add label")}
                       title={t("Labels are flat tags a page can carry several of; a checked one is removed")}>
                       {allLabels.map(({ id: l, name }) => (
@@ -15361,6 +15457,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               [
                 <MenuItem key="open" icon={LabelIcon} onClick={() => { const id = homeMenu.id; setHomeMenu(null); if (!homeMode) goHome(); openLabel(id, homeMode ? folderFilter : ""); }}>{t("Open")}</MenuItem>,
                 lib.organize && <MenuItem key="rename" icon={PenIcon} onClick={() => { setHomeMenu(null); setLabelRenaming({ id: homeMenu.id, draft: labelName(libTree, homeMenu.id) }); }}>{t("Rename")}</MenuItem>,
+                // a flag is a label with an icon (library/useFlags.jsx): its editor, or the label made one
+                lib.organize && (libTree.labels.get(homeMenu.id)?.flag ? (
+                  <MenuItem key="flag" icon={FlagIcon} onClick={() => { setHomeMenu(null); flags.edit(homeMenu.id, { x: homeMenu.x, y: homeMenu.y }); }}>
+                    {t("Edit flag…")}
+                  </MenuItem>
+                ) : (
+                  <MenuItem key="flag" icon={FlagIcon} title={t("Draw it as an icon beside its pages wherever they are listed, and on their tabs")}
+                    onClick={() => { setHomeMenu(null); flags.turnIntoFlag(homeMenu.id, { x: homeMenu.x, y: homeMenu.y }); }}>
+                    {t("Use as a flag…")}
+                  </MenuItem>
+                )),
                 <MenuItem key="props" icon={BracesIcon} onPointerEnter={BlockProperties.preload}
                   onClick={() => { setHomeMenu(null); openProps(homeMenu.id, null, { at: { x: homeMenu.x, y: homeMenu.y }, opener: homeMenu.el }); }}>{t("Properties")}</MenuItem>,
               ],

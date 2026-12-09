@@ -53,6 +53,7 @@ import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
 import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
 import { withHelper } from "./agentSteps";
+import { planOf } from "./plan.js";
 import { guideEvents } from "../guide/events.js";
 import { gammaLinksIn } from "../shared/model/gammaLinks.js";
 import { linesLabel } from "../shared/model/blockModel.js";
@@ -516,6 +517,8 @@ export default function ChatDock({
           // This app shows a page show_page names and downloads a file
           // export starts (App's handleAgentEvent).
           shows_pages: true,
+          // ... and draws the reply's plan, so the chat keeps one (chat/PlanList.jsx).
+          shows_plan: true,
           // save_paper stores a paper the way the reply's Save to library does.
           paper_save: { allow_oa: paperSave.allowOa !== false, save_copy: paperSave.saveCopy !== false,
                         fetch_metadata: paperSave.fetchMetadata !== false } }
@@ -1495,8 +1498,12 @@ export default function ChatDock({
     // message so far, puts the user's after it, and the reply goes on in a
     // message of its own, so turns read in the order they happened.
     const before = [];
+    // How long the reply worked, from the request to its end: its last
+    // version (an answer, a stop, a failure) keeps it (`ms`, agentSteps.js workedTime).
+    const began = performance.now();
     const showReply = (aiMsg, final) => {
-      const saved = session.update(sendKey, [...prevMessages, userMsg, ...before, aiMsg], final);
+      const shown = final ? { ...aiMsg, ms: Math.round(performance.now() - began) } : aiMsg;
+      const saved = session.update(sendKey, [...prevMessages, userMsg, ...before, shown], final);
       saved?.catch((err) => setStatus(t("Couldn't save the conversation: {message}", { message: err.message })));
     };
     chatStickRef.current = true; // sending always snaps back to the bottom
@@ -1530,6 +1537,7 @@ export default function ChatDock({
     let truncated = false; // {"truncated": true} — the reply hit the output limit
     let limit = null; // {"limit": {kind, rounds, changes, withheld?}} — a limit stopped the reply
     let reasoning = null; // {"reasoning"} lines — the model's thinking, sent back on later turns
+    let plan = null; // {"plan"} lines — the reply's plan as update_plan last gave it (chat/plan.js)
     const liveArgs = new Map(); // tool call id -> argument chars previewed so far (cumulative)
     let replyId = makeId(); // every version of this reply's message, partial or final, is one message
     const aiMsg = (extra = {}) => ({
@@ -1547,6 +1555,7 @@ export default function ChatDock({
       ...(truncated ? { truncated: true } : {}),
       ...(limit ? { limit } : {}),
       ...(reasoning ? { reasoning } : {}),
+      ...(plan ? { plan } : {}),
       ...extra,
     });
     try {
@@ -1581,7 +1590,8 @@ export default function ChatDock({
             // goes (App's handleAgentEvent).
             onAgentEvent?.({ type: "done", key: sendKey });
             const took = chatQueue.landed(sendKey, ev.steered.ids || []);
-            if (acc || actions.length) before.push(aiMsg());
+            // The plan goes on with the reply's newest part: no stale copy above the steer.
+            if (acc || actions.length) before.push(aiMsg({ plan: undefined }));
             if (took.length) before.push(steeredMessage(took, makeId()));
             acc = "";
             actions = [];
@@ -1644,6 +1654,8 @@ export default function ChatDock({
             limit = ev.limit;
           } else if (ev.reasoning) {
             reasoning = addReasoning(reasoning, ev.reasoning);
+          } else if (ev.plan) {
+            plan = planOf(ev.plan) || plan;
           } else if (ev.usage) {
             // The round is counted for real now; the estimate starts over.
             usage = addUsage(usage, ev.usage);
@@ -1655,14 +1667,14 @@ export default function ChatDock({
             liveChars += (ev.delta || "").length;
           }
         }
-        if (acc || actions.length || usage || running || handoffs.length || before.length) {
+        if (acc || actions.length || usage || running || handoffs.length || before.length || plan) {
           showReply(aiMsg({ partial: true, live: liveChars, ...(running ? { step: running } : {}),
             ...(helpers.length ? { helpers } : {}),
             ...(approval ? { approval } : {}),
             ...(handoffs.length ? { handoffs: [...handoffs] } : {}) }));
         }
       });
-      showReply(aiMsg({ text: acc || (actions.length ? "" : t("(no response)")) }), true);
+      showReply(aiMsg({ text: acc || (actions.length || plan ? "" : t("(no response)")) }), true);
       ended = true;
       if (gammaLinksIn(acc).some((link) => link.kind === "citation")) guideEvents.emit("chat.cited");
       // The reply changed the library or notes: its list of changes, each

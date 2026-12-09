@@ -153,6 +153,7 @@ export const ANCHORS = {
   "page.reviewMode": { view: "page", description: "The page header's Editing / Reviewing / Reading button and its menu" },
   "chat.pdfSwitch": { view: "chat with a PDF", description: "The PDF switch: the whole file with each message, or its text only" },
   "chat.changes": { view: "agent changes", pick: "last", description: "A reply's list of what the assistant changed, each with its own undo" },
+  "chat.steps": { view: "agent steps", pick: "last", description: "A reply's steps pill: pressed, every step it took, each command or edit opening to what it ran or changed" },
   "chat.input": { view: "chat", description: "Chat message text box" },
   "chat.setup": { view: "chat", description: "The setup card the chat shows while no AI is connected" },
   "chat.imageContext": { view: "chat", description: "Pictures attached to the message" },

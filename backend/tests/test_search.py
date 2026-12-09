@@ -295,6 +295,36 @@ def test_block_search_post_keeps_to_the_pages_and_kinds_it_names():
     assert notes(regex=1) == first, "a regex field is ignored: the query is text"
 
 
+def test_a_scope_group_keeps_the_pages_of_any_of_its_ids():
+    """A clause's alternatives (``label:a,b``, ``folder:x,y``, ``is:flagged``
+    as the workspace's flags) go to the server as one group of ids, the
+    pages of any of them, the groups and single ids still each holding
+    (blocks_store.pages_in_scope), so a work folder's file the listing
+    leaves out is found by them too."""
+    make_user("srch_groups", "pw")
+    c = login("srch_groups", "pw")
+    star, todo, other = make_label(c, "Starred"), make_label(c, "To read"), make_label(c, "other")
+    folder, sub = make_folder(c, "groups"), make_folder(c, "groups/inner")
+    starred = make_page(c, "Starred one", properties={"labels": [star]})
+    both = make_page(c, "Both", properties={"labels": [todo, other], "folders": [sub]})
+    plain = make_page(c, "Plain", properties={"labels": [other]})
+    for page in (starred, both, plain):
+        _block(c, page["id"], f"wombat in {page['content']}")
+
+    def found(**body):
+        r = c.post("/api/block-search", json={"q": "wombat", "limit": 20, **body})
+        assert r.status_code == 200, r.text
+        return {b["page_root_id"] for b in r.json()["blocks"]}
+
+    assert found(labels=[[star, todo]]) == {starred["id"], both["id"]}
+    assert found(labels=[[star, todo], other]) == {both["id"]}, "a group and an id each hold"
+    assert found(labels=[[star]], folders=[[folder, "nosuchfold01"]]) == set()
+    assert found(folders=[[folder]]) == {both["id"]}, "a folder in a group takes in its subfolders"
+    assert found(labels=[[]]) == set(), "an empty group keeps nothing"
+    r = c.post("/api/document-search", json={"q": "wombat", "labels": [[star, todo]]})
+    assert r.status_code == 200, r.text
+
+
 def test_document_search_keeps_to_the_pages_it_names():
     """The panel's document group: the documents of the ``pages`` only, a
     document's best three per round, ``next`` and the 400 for a bad cursor,

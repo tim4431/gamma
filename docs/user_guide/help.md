@@ -260,6 +260,12 @@ Ask about the paper you are reading, with answers that cite it.
 2. Click it, and the PDF opens at that page
 3. The quoted lines are marked on the page
 
+**Follow its plan**
+
+1. For a task of several steps, the chat lists its plan under its steps
+2. Each step ticks off as it is done; the one under way spins
+3. When the reply ends, the plan folds to one row that opens it again
+
 More: [AI chat](user_guide.md#ai-chat)
 
 ### The library agent
@@ -299,7 +305,7 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 1. Pick **Codex** or **Claude Code** in the chat's header
 2. Ask in your own words, and send
 3. It edits the files of your synced folder, on this computer
-4. It sums up its steps, and lists the files it changed
+4. It sums up its steps, and lists the files it changed: open a step to see what it ran
 
 **When it asks to run more**
 
@@ -315,6 +321,19 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 4. A chat outside any synced folder works in a directory you offer under **Directories**
 
 More: [Agents on your computer](user_guide.md#agents-on-your-computer)
+
+### What your agent did
+
+<img alt="A turn's steps open to the command Codex ran, its exit code and its output" src="clips/agent-steps.svg" width="480" height="300">
+
+Open a step of its turn: the command it ran and its output, or the lines it changed.
+
+1. When a turn ends, press its steps under your message to list them
+2. Open a command: the line it ran, with **Copy**, its exit code and its output, which grows while it runs
+3. Open an edit: the lines it took out and the lines it put in
+4. While it works, its plan ticks off under its steps (Codex's plan, Claude Code's to-do list)
+
+More: [What it did](user_guide.md#what-it-did)
 
 ### Agents in comments
 

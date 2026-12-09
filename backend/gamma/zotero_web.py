@@ -351,6 +351,12 @@ def _key(key: str) -> str:
     return key
 
 
+def _setting(key: str) -> str:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", key or ""):
+        raise ValueError(f"not a Zotero setting: {key!r}")
+    return key
+
+
 def _kind(kind: str) -> str:
     if kind not in KINDS:
         raise ValueError(f"not a kind of Zotero object: {kind!r}")
@@ -672,6 +678,43 @@ class ZoteroClient:
             raise ZoteroError(UNREADABLE)
         return ({kind: [str(k) for k in keys] for kind, keys in found.items() if isinstance(keys, list)},
                 _version(headers))
+
+    def settings(self, library: str, since: int) -> tuple[dict[str, dict], int]:
+        """``{setting key: {value, version}}`` of the library's settings
+        changed after library version ``since`` (0: every one), and the
+        library version the answer is of. One call."""
+        found, headers = self.get_json(f"/{_library(library)}/settings", {"since": int(since)})
+        if not isinstance(found, dict):
+            raise ZoteroError(UNREADABLE)
+        return ({str(k): {"value": v.get("value"), "version": v["version"]} for k, v in found.items()
+                 if isinstance(v, dict) and isinstance(v.get("version"), int)}, _version(headers))
+
+    def setting(self, library: str, key: str) -> tuple[Any, int]:
+        """A library setting's value and version (``tagColors``: the coloured
+        tags); ``(None, 0)`` while the library has none."""
+        try:
+            found, _ = self.get_json(f"/{_library(library)}/settings/{_setting(key)}")
+        except ZoteroNotFound:
+            return None, 0
+        if not isinstance(found, dict) or not isinstance(found.get("version"), int):
+            raise ZoteroError(UNREADABLE)
+        return found.get("value"), found["version"]
+
+    def put_setting(self, library: str, key: str, value, version: int) -> int:
+        """Write a setting while it is still at ``version`` (0: the library has
+        none; ZoteroConflict otherwise); the library's version after it."""
+        resp = self.request("PUT", f"/{_library(library)}/settings/{_setting(key)}", json_body={"value": value},
+                            headers={"If-Unmodified-Since-Version": str(int(version))}, expect=(200, 204))
+        return _version(resp.headers)
+
+    def delete_settings(self, library: str, keys, library_version: int) -> int:
+        """Remove settings while the library is still at ``library_version``
+        (ZoteroConflict otherwise): the multi-setting DELETE, since Zotero's
+        one-setting DELETE checks no version. The library's version after."""
+        resp = self.request("DELETE", f"/{_library(library)}/settings",
+                            params={"settingKey": ",".join(_setting(k) for k in keys)},
+                            headers={"If-Unmodified-Since-Version": str(int(library_version))}, expect=(204,))
+        return _version(resp.headers)
 
     def objects(self, library: str, kind: str, keys) -> list[dict]:
         """The whole objects (``key``, ``version``, ``data``, ``meta``) of

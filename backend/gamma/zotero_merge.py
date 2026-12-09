@@ -41,6 +41,7 @@ become items; ``field_line`` and ``annotation_line`` word a conflict's sides.
 
 import colorsys
 import difflib
+import json
 import html as html_mod
 import re
 from collections import Counter
@@ -53,6 +54,7 @@ from .blocks_store import block_kind
 from .colors import parse_color
 from .db import parse_stamp
 from .documents.model import is_pdf, own_hash, page_document
+from .flags import ZOTERO_COLORS, gamma_color
 from .note_markup import LITERAL_SPANS
 from .zotero_import import _ARXIV_ID, _work_title
 from .zotero_notes import _BULLET_RE, _ORDERED_RE, block_text, note_html, note_tree, title_text
@@ -1272,3 +1274,163 @@ def annotation_line(projection: dict, page_label="") -> str:
              _ANNOTATION_WORDS.get(kind, "" if kind == "highlight" else kind),
              f"“{quote}”" if quote else "", comment]
     return _clip(" · ".join(p for p in parts if p), LINE_MAX) or "(empty)"
+
+
+# --- coloured tags and flags (docs/dev/zotero_sync.md#coloured-tags-and-flags) ---------------
+
+# Zotero's limits on coloured tags: a tag's name, the whole setting's value
+# (the dataserver's Settings, 30,000 characters of JSON), and the nine its
+# desktop colours (its keys 1–9; it makes no more). A flag past any stays
+# Gamma's alone.
+TAG_NAME_MAX = 255
+TAG_COLORS_MAX_CHARS = 30_000
+TAG_COLORS_MAX = 9
+_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def fold_label(name) -> str:
+    """A tag or label name as the item sync files a tag under a label
+    (zotero_local.filing_ops) and the coloured tags pair with the flags:
+    trimmed, ignoring case by ``casefold`` ("STRASSE" is "Straße"). The
+    projections compare by ``fold_tag`` (``lower()``) instead."""
+    return str(name or "").strip().casefold()
+
+
+def color_entries(value) -> list[dict]:
+    """A ``tagColors`` value (or a stored base, ``{"entries": […]}``) as the
+    merge reads it: ``[{name, color}]``, a ``#RRGGBB`` colour upper-cased,
+    in position order, each name (folded) once; anything else left out."""
+    if isinstance(value, dict):
+        value = value.get("entries")
+    out, seen = [], set()
+    for entry in value if isinstance(value, list) else []:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        color = entry.get("color") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name.strip() or not isinstance(color, str) or not _HEX_RE.match(color):
+            continue
+        if fold_label(name) not in seen:
+            seen.add(fold_label(name))
+            out.append({"name": name, "color": color.upper()})
+    return out
+
+
+def sendable(entries: list[dict], held=()) -> list[dict]:
+    """The entries Zotero can hold, in order: a name a Zotero tag may have,
+    at most ``TAG_COLORS_MAX``, no more than the setting's size takes. Past
+    a cap, the names Zotero colours already (``held``) go first, so a flag
+    made here never takes the colour off one of Zotero's."""
+    fits = [{"name": e["name"], "color": e["color"]} for e in entries if len(e["name"].strip()) <= TAG_NAME_MAX]
+    first = {fold_label(name) for name in held}
+    chosen, size = set(), 2
+    for i in sorted(range(len(fits)), key=lambda i: (fold_label(fits[i]["name"]) not in first, i)):
+        grows = len(json.dumps(fits[i], ensure_ascii=False)) + 1
+        if len(chosen) < TAG_COLORS_MAX and size + grows <= TAG_COLORS_MAX_CHARS:
+            chosen.add(i)
+            size += grows
+    return [fits[i] for i in sorted(chosen)]
+
+
+class ColorMerge(NamedTuple):
+    """``tag_colors_merge``'s answer: ``result``, the coloured tags both
+    sides take, ``[{name, color: #RRGGBB, native: the colour of the nine}]``
+    in order; ``synced``, Gamma's base to keep while Zotero is not written
+    (a Gamma change not sent stays one: its entry as last synced);
+    ``conflicts``, the names both sides changed differently, with the side
+    taken, ``[(name, "gamma" | "zotero")]``."""
+    result: list[dict]
+    synced: list[dict]
+    conflicts: list[tuple]
+
+
+def tag_colors_merge(z, zbase, g, gbase, *, adopt: str = "", force: str = "") -> ColorMerge:
+    """Zotero's coloured tags ``z`` (``color_entries``) and the workspace's
+    flags ``g`` (``[{name, color}]``, a colour of the nine, in their order)
+    merged three ways against their bases: ``zbase``, Zotero's as last seen,
+    and ``gbase``, Gamma's as last synced, both in Zotero's terms (None:
+    nothing synced yet, a first sync, which keeps what either side has).
+    Gamma is compared in its own colours (a base's hex read as the nearest
+    of the nine), so a Zotero colour Gamma has no exact match for never
+    reads as a Gamma edit. Entry by entry (by ``fold_label``): the side that
+    changed it wins; both, alike, is no conflict; both, differently, takes
+    Gamma's, or Zotero's under ``adopt == "theirs"`` (a first link). The
+    order of the entries both sides keep is the one a side changed (both:
+    as an entry's conflict), Zotero's otherwise; an entry one side added
+    goes after the one before it there, first with none before it (two
+    sides adding so: the following side's ahead). ``force`` "pull" takes Zotero's
+    whole, "push" Gamma's. A result entry keeps Zotero's spelling of a name
+    it has (Zotero colours a tag by its exact name) and Zotero's own hex for
+    a colour Gamma did not change."""
+    zn = {fold_label(e["name"]): e for e in z}
+    gn = {fold_label(e["name"]): e for e in g}
+    zb = None if zbase is None else {fold_label(e["name"]): e for e in zbase}
+    gb = None if gbase is None else {fold_label(e["name"]): e for e in gbase}
+
+    def native(entry):
+        return gamma_color(entry["color"]) if entry else None
+
+    def from_gamma(n, entry):
+        """A flag as a coloured tag: Zotero's spelling and its own hex where
+        they mean the same tag and colour, else Gamma's."""
+        for side in (zn, zb or {}, gb or {}):
+            have = side.get(n)
+            if have and native(have) == entry["color"]:
+                return {"name": spelled(n, entry["name"]), "color": have["color"]}
+        return {"name": spelled(n, entry["name"]), "color": ZOTERO_COLORS[entry["color"]]}
+
+    def spelled(n, name):
+        for side in (zn, zb or {}):
+            if n in side:
+                return side[n]["name"]
+        return name
+
+    took, conflicts, chosen = {}, [], {}
+    for n in dict.fromkeys([*zn, *gn, *(zb or {}), *(gb or {})]):
+        zv, gv = zn.get(n), gn.get(n)
+        if force:
+            side = "zotero" if force == "pull" else "gamma"
+        else:
+            zc = zv is not None if zb is None else (zv or {}).get("color") != (zb.get(n) or {}).get("color")
+            gc = gv is not None if gb is None else (gv or {}).get("color") != native(gb.get(n))
+            if zc and gc:
+                if (zv is None and gv is None) or (zv and gv and native(zv) == gv["color"]):
+                    side = "same"
+                else:
+                    side = "zotero" if adopt == "theirs" else "gamma"
+                    conflicts.append((n, side))
+            else:
+                side = "zotero" if zc else "gamma" if gc else "neither"
+        took[n] = side
+        if side in ("zotero", "same"):
+            entry = zv
+        elif gv is None:
+            entry = None
+        elif side == "neither" and zv and native(zv) == gv["color"]:
+            entry = zv
+        else:
+            entry = from_gamma(n, gv)
+        if entry:
+            chosen[n] = {**entry, "native": native(entry)}
+
+    def kept_order(seq, base):
+        return [n for n in seq if n in base] != [n for n in base if n in seq]
+
+    zorder, gorder = list(zn), list(gn)
+    z_moved = zb is not None and kept_order(zorder, zb)
+    g_moved = gb is not None and kept_order(gorder, gb)
+    lead_gamma = force == "push" or (force != "pull" and g_moved and (not z_moved or adopt != "theirs"))
+    lead, other = (gorder, zorder) if lead_gamma else (zorder, gorder)
+    order = [n for n in lead if n in chosen]
+    for i, n in enumerate(other):
+        if n in chosen and n not in order:
+            before = next((m for m in reversed(other[:i]) if m in order), None)
+            order.insert(order.index(before) + 1 if before is not None else 0, n)  # none before it: first
+    order += [n for n in chosen if n not in order]
+    result = [chosen[n] for n in order]
+    synced = []
+    for n in [*zorder, *[m for m in order if m not in zn]]:
+        if took.get(n) == "gamma":
+            if gb and n in gb:
+                synced.append(dict(gb[n]))
+        elif n in chosen:
+            synced.append({"name": chosen[n]["name"], "color": chosen[n]["color"]})
+    return ColorMerge(result, synced, conflicts)

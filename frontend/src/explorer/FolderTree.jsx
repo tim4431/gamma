@@ -32,10 +32,12 @@ const COLUMNS = [
 ];
 
 // The cells sit in .folderTreeCells, no box of their own beside the header
-// (display: contents), the line under the name on a phone (tree.css).
-function Columns({ cells, title, pin }) {
+// (display: contents), the line under the name on a phone (tree.css); a
+// file's flags (`flag`, useFlags' slot) before them, as wide as its marks.
+function Columns({ cells, title, pin, flag = null }) {
   return (
     <>
+      {flag}
       <span className="folderTreeCells">
         {COLUMNS.map(([key, className], i) => (
           <span key={key} className={className} title={key === "modified" ? title || undefined : undefined}>{cells[i]}</span>
@@ -59,8 +61,8 @@ function Columns({ cells, title, pin }) {
 // {selecting, selectedPages, folderMenu(id), pageMenu(id, title),
 // menuPress(menu), onPageClick(b, e), onPageOpen(id), editingId,
 // onRename(id, text), onRenameCancel(), onPin(ids, pinned) or null,
-// draggable, onDragStart(e, id)}; a directory's row opens and closes in
-// place.
+// draggable, onDragStart(e, id), flagSlot(b): a file's flags}; a
+// directory's row opens and closes in place.
 export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop, choosing, onChoose, keeper = "", onNewPage, listRef, onBlank,
   row }) {
   const read = tree.dirs.of(folderId);
@@ -157,7 +159,7 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
                       onBlur={(e) => row.onRename(id, e.currentTarget.value)} />
                   ) : b ? <span className="fileTreeName">{fileName(b)}</span> : null}
                   after={b ? (
-                    <Columns cells={COLUMNS.map((c) => c[3](b))} title={formatFullDate(b._updatedAt)} pin={row.onPin ? (
+                    <Columns cells={COLUMNS.map((c) => c[3](b))} title={formatFullDate(b._updatedAt)} flag={row.flagSlot(b)} pin={row.onPin ? (
                       <button type="button" className={`pinBtn fileRowPin ${pinned ? "pinned" : ""}`} title={pinned ? t("Unpin") : t("Pin to top")}
                         tabIndex={-1} onClick={(e) => { e.stopPropagation(); row.onPin([id], !pinned); }}><PinIcon filled={pinned} size={14} /></button>
                     ) : null} />

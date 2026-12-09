@@ -404,16 +404,20 @@ def test_a_co_authors_turns_and_chats_reach_the_owner_who_reads_them(lab, disk, 
     """A co-author's turn with the owner's agent is in the owner's Background
     tasks too, naming the person and the conversation the row opens; the
     co-author's conversations are in the owner's History under their name,
-    read there in place of the owner's own (``?conversation=``), stopped and
-    exported, never opened as the owner's or deleted."""
+    read there in place of the owner's own (``?conversation=``), what its
+    running command prints read by both, stopped and exported, never opened
+    as the owner's or deleted."""
     f = _folder(lab, disk)
     editor = account_of(EDITOR)
     store.name_person("codex", "", lab.ws, editor, EDITOR)
     try:
-        script_agent(monkeypatch, disk.log, delay=30)
+        script_agent(monkeypatch, disk.log, commands=[{"command": "make", "live": ["building\n"], "hold": 30}])
         made = _say(lab.editor, f.page, "Fix the caption.")
         turn, conversation = made["turn"]["id"], made["conversation"]["id"]
         _until(lambda: _rows(lab.owner))
+        for who in (lab.owner, lab.editor):
+            _until(lambda who=who: who.get(f"/api/local-agents/chat/turns/{turn}/output",
+                                           params={"step": "ce0"}).json().get("output") == "building\n")
         [row] = _rows(lab.owner)
         assert (row["params"]["conversation"], row["params"]["person"], "thread" in row["params"]) == (
             conversation, EDITOR, False)

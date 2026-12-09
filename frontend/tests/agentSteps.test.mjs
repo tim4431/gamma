@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changeCount, changePlace, isChange } from "../src/chat/agentActions.js";
-import { chipNote, helperStatus, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper } from "../src/chat/agentSteps.js";
+import { chipNote, helperStatus, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper, workedTime } from "../src/chat/agentSteps.js";
 
 const actions = [
   { kind: "list", tool: "list_pages", summary: "Listed 12 pages" },
@@ -253,6 +253,19 @@ test("a helper's newest state replaces its last; a second run on a document take
   assert.deepEqual(withHelper([a], { id: "h4", label: "A", state: "reading", steps: 0 }).map((h) => h.id), ["h1", "h4"]);
 });
 
+test("a reply that took a while says how long it worked; a quick one, or one that kept no time, nothing", () => {
+  assert.equal(workedTime(9999), "");
+  assert.equal(workedTime(12_400), "12 s");
+  assert.equal(workedTime(72_000), "1 min 12 s");
+  assert.equal(workedTime(3 * 3600_000 + 4 * 60_000 + 59_000), "3 h 4 min");
+  for (const odd of [undefined, null, "72000", Number.NaN, -1]) assert.equal(workedTime(odd), "");
+});
+
+test("the pill counts each file a step read, a command that read several each", () => {
+  const read = (path, paths) => ({ kind: "file", summary: `Read ${path}`, path, ...(paths ? { paths } : {}) });
+  assert.equal(stepsSummary([read("a.tex", ["a.tex", "b.bib"]), read("a.tex")]), "2 steps · read 2 files");
+});
+
 test("a chip says which copy was read, how it came and how long it took", () => {
   assert.equal(chipNote({ version: "publisher", ms: 2400 }), "publisher PDF · 2.4s");
   assert.equal(chipNote({ version: "submitted" }), "open-access, preprint");
@@ -264,6 +277,9 @@ test("a chip says which copy was read, how it came and how long it took", () => 
   assert.equal(chipNote({ kind: "read", pdf_pages: [1, 5] }), "");
   // A helper's chip counts its calls.
   assert.equal(chipNote({ kind: "helper", steps: 4, version: "preprint", ms: 50600 }), "4 steps · arXiv preprint · 50.6s");
+  // An edit's lines are counted; a label change's added and removed are its names, no count.
+  assert.equal(chipNote({ kind: "edit", added: 3, removed: 0, ms: 2300 }), "+3 −0 · 2.3s");
+  assert.equal(chipNote({ kind: "label", added: ["Reading"], removed: [] }), "");
   // Nothing worth saying: a fast call of unknown version.
   assert.equal(chipNote({ ms: 120 }), "");
   assert.equal(chipNote(null), "");

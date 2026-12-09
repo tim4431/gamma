@@ -105,7 +105,8 @@ from datetime import datetime, timezone
 from . import (collab, config, ops, sync_clock, sync_engine, workspaces, zotero_account, zotero_local,
                zotero_merge, zotero_sync_items, zotero_sync_pages, zotero_sync_pdfs, zotero_sync_rows)
 from . import zotero_remote as zr
-from .blocks_store import FOLDERS, filed_folders, label_names, newest_change_seq, page_parents, with_sub_pages, write_lock
+from .blocks_store import (FOLDERS, LABELS, filed_folders, label_names, newest_change_seq, page_parents, with_sub_pages,
+                           write_lock)
 from .db import connect_pages_db, connect_users_db, page_now
 from .logbuf import log
 from .routers.sync import changes as local_changes
@@ -113,6 +114,7 @@ from .zotero_account import AccountError
 from .zotero_sync_blocks import NOTES_WAIT, label_checks, resolve_annotation, resolve_lossy, resolve_note
 from .zotero_sync_first import first_match, first_notes, preview_first_link
 from .zotero_sync_folders import TREE_ENTRIES, collections_due, collections_gone, collections_pass
+from .zotero_sync_flags import tag_colors_due, tag_colors_pass
 from .zotero_sync_gone import items_gone
 from .zotero_sync_pdfs import STORAGE_WAIT, quota_step
 from .zotero_sync_reads import collection_map
@@ -920,7 +922,7 @@ def _own_library(r: Round) -> None:
                          "OR (kind = 'attachment' AND parent = '')")
             conn.execute("UPDATE zotero_objects SET gsig = '', detail = CASE WHEN state IN ('live', 'readonly', "
                          "'held') THEN json_set(detail, '$.restore', json('true')) ELSE detail END "
-                         "WHERE kind IN ('annotation', 'note')")
+                         "WHERE kind IN ('annotation', 'note', 'setting')")
             zr.set_state(conn, local_cursor="")
         conn.commit()
         r.state = zr.get_state(conn)
@@ -1062,6 +1064,8 @@ def _list_gamma(r: Round) -> None:
         write_lock(conn)
         checks = label_checks(r, conn)
         zr.enqueue(conn, [zr.page_entry(page_id) for page_id in sorted(pages | checks)])
+        if LABELS in pages:  # the label tree changed here: the flags may make Zotero's coloured tags differ
+            zr.enqueue(conn, [{"id": zr.TAG_COLORS_ID, "kind": "setting"}])
         # a page changed again is looked at now, whatever else waits for its own notes to be still: only
         # "Notes from Gamma" waits for that, never its highlights, record or Zotero's notes
         zr.wake(conn, [zr.PAGE_PREFIX + page_id for page_id in pages], reason=NOTES_WAIT)
@@ -1092,6 +1096,23 @@ def _work(r: Round) -> None:
                 due = zr.take(conn, now=page_now(), kinds="collection")
             r.excluded.update(entry.id for entry in due)
             r.excluded.update(TREE_ENTRIES)
+        r.units += 1
+        _progress(r, None)
+    if tag_colors_due(r):  # Zotero's coloured tags ↔ the flags (gamma/zotero_sync_flags.py)
+        try:
+            tag_colors_pass(r)
+        except Detached:
+            raise
+        except Exception as e:  # noqa: BLE001 — the pass backs off and is tried again; the units go on
+            if zr.error_kind(e) in STOPS_ROUND:
+                raise
+            log.warning(f"[zotero] {r.ws}: coloured tags: {e}")
+            r.error(e)
+            with connect_pages_db(r.ws) as conn:
+                write_lock(conn)
+                zr.backoff(conn, zr.TAG_COLORS_ID, str(e), now=page_now(), kind="setting")
+                conn.commit()
+        r.excluded.add(zr.TAG_COLORS_ID)
         r.units += 1
         _progress(r, None)
     while r.units < ROUND_UNITS and time.monotonic() < deadline:
