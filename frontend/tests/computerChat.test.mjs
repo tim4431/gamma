@@ -547,7 +547,7 @@ test("a step unfolds to what it did: a command with its output, an edit's lines,
   assert.deepEqual(stepChip(ran), {
     kind: "run", summary: "Ran latexmk", program: "latexmk", ms: 2300, error: true,
     detail: { run: { command: "latexmk -pdf main.tex", shell: "PowerShell", cwd: "sections", exit: 12,
-      output: "! Undefined control sequence.\n", cut: true, running: false } },
+      output: "! Undefined control sequence.\n", cut: true, running: false, follow: "" } },
   });
   assert.equal(chipNote(stepChip(ran)), "2.3s", "its time beside the chip, as Gamma AI's slow calls");
   // still running only while its turn is live: one a turn left started was cut off
@@ -570,6 +570,17 @@ test("a step unfolds to what it did: a command with its output, an edit's lines,
   // a turn's steps keep their details in the transcript, running while the turn is
   const [live] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, ready);
   assert.equal(live.actions[0].detail.run.running, true);
+  // what a command of a turn here prints is read as it comes, allowed by the person too, though the
+  // message kept none of its texts; never a turn of another computer's, nor one that ended
+  assert.equal(live.actions[0].detail.run.follow, "/local-agents/chat/turns/t1/output?step=s");
+  const bare = { id: "s", kind: "run", program: "make", status: "allowed" };
+  assert.deepEqual(stepChip(bare, { live: true, turn: "t1" }).detail.run,
+    { command: "", shell: "", cwd: "", exit: null, output: null, cut: false, running: true,
+      follow: "/local-agents/chat/turns/t1/output?step=s" });
+  assert.equal("detail" in stepChip(bare, { turn: "t1" }), false);
+  const far = { ...ready, remote: true, computer: "TIM-PC", online: true };
+  const [there] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, far);
+  assert.equal(there.actions[0].detail.run.follow, "");
   // one file's rows name no file: a line put in that starts with "++" is no header there
   assert.deepEqual(diffRows("@@\n++i;\n---x\n", false), [{ kind: "head", text: "@@" }, { kind: "ins", text: "++i;" },
     { kind: "del", text: "---x" }]);

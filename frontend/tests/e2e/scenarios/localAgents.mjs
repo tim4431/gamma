@@ -82,6 +82,10 @@ const STEPS_ASK = "say L2 norm, then rebuild";
 const STEPS_REPLY = "Said L2 and rebuilt the PDF.";
 const STEPS_OUTPUT = "Latexmk: All targets (main.pdf) are up-to-date";
 const STEPS_PLAN = ["Say L2 norm in the method", "Rebuild the PDF"];
+// A build still running: what it printed so far shows in its step as it comes.
+const LIVE_ASK = "rebuild and watch it";
+const LIVE_REPLY = "Rebuilt it.";
+const LIVE_LINES = ["Latexmk: Run number 1 of rule 'pdflatex'", "Output written on main.pdf (12 pages)."];
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
 const GUIDE_REPLY_2 = "Day is right.";
@@ -157,6 +161,8 @@ export async function localAgentScenarios(env) {
           plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
             [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
           chat: STEPS_REPLY },
+        [LIVE_ASK]: { edits: [], commands: [{ command: BUILD, live: LIVE_LINES.map((line) => `${line}\n`), every: 4, hold: 3,
+          output: `${LIVE_LINES.join("\n")}\n`, exit: 0, ms: 7000 }], ask: [], delay: 0, typing: 0, chat: LIVE_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -888,6 +894,32 @@ export async function localAgentScenarios(env) {
           "each step ticked off, in its order");
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    // A command still running (docs/dev/local_agents.md "What a step keeps"): its open step reads what
+    // it printed so far as it comes, then shows what the step keeps once it ended.
+    await step("local-agents: a running command's step opens to what it printed so far, growing as it prints", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await waitForPdf(page, 1);
+        const dock = await codexSide(page);
+        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(LIVE_ASK);
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        const row = dock.locator(".chatBubbleRow").last();
+        await row.locator(".chatSteps", { hasText: "Running latexmk" }).click({ timeout: 40000 });
+        const ran = row.locator(".chatToolAction", { hasText: "latexmk" });
+        await ran.locator(".chatToolActionHead").click();
+        const detail = ran.locator(".chatStepDetail");
+        await detail.locator(".chatStepNote", { hasText: "Running…" }).waitFor();
+        const output = detail.locator(".chatStepOutput");
+        await output.filter({ hasText: LIVE_LINES[0] }).waitFor();
+        await output.filter({ hasText: LIVE_LINES[1] }).waitFor({ timeout: 20000 });
+        await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
+        assert((await output.innerText()).includes(LIVE_LINES[0]), "what its step keeps once it ended");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {

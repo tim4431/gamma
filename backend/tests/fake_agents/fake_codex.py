@@ -15,7 +15,12 @@ key optional):
   its diff the hunks of the change;
 - ``commands``: command lines reported as commandExecution items (exit 0,
   output ``ok``), none of them run; one may be ``{"command", "output"?,
-  "exit"?, "ms"?}``, its item's output, exit code and duration;
+  "exit"?, "ms"?}``, its item's output, exit code and duration, and
+  ``live`` the pieces its ``outputDelta`` sends as it runs (unless the
+  client opted out; a piece ``{"text", "times"}`` that text so many times),
+  ``every`` seconds apart, then ``hold`` seconds before
+  it ends (an interrupt cuts either short and ends the turn interrupted,
+  the command never ended);
 - ``plans``: the lists its update_plan gives (``[{"step", "status"}]``, the
   status ``pending``, ``inProgress`` or ``completed``), each a
   ``turn/plan/updated``: the first as the turn starts its work, the rest
@@ -444,6 +449,13 @@ def ask_one(thread: str, n: int, asked: dict, cwd: str) -> str | None:
     return decision
 
 
+def hold(seconds: float) -> None:
+    """Wait ``seconds``, reading what comes, cut short by an interrupt."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not state["interrupted"]:
+        wait_for(lambda m: False, min(0.1, max(0.0, end - time.monotonic())))
+
+
 def run_turn() -> None:
     turn = state["turn"]
     thread, params = turn["thread"], turn["params"]
@@ -511,6 +523,18 @@ def run_turn() -> None:
                 "commandActions": [], "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
                 "durationMs": None}
         item("item/started", thread, body)
+        for k, piece in enumerate(ran.get("live") or []):   # what it prints as it runs, a piece at a time
+            if k:
+                hold(float(ran.get("every") or 0))
+            if isinstance(piece, dict):   # {text, times}: a long output (the script is an environment variable)
+                piece = piece["text"] * int(piece.get("times") or 1)
+            if "item/commandExecution/outputDelta" not in state["quiet"]:
+                notify("item/commandExecution/outputDelta", {"threadId": thread, "turnId": TURN,
+                                                             "itemId": f"ce{n}", "delta": piece})
+        hold(float(ran.get("hold") or 0))
+        if state["interrupted"]:   # stopped while it ran: no end of its own comes
+            complete(thread, "interrupted")
+            return
         code = ran.get("exit", 0)
         item("item/completed", thread, {**body, "status": "completed" if code == 0 else "failed",
                                         "aggregatedOutput": ran.get("output", "ok\n"), "exitCode": code,
@@ -532,9 +556,7 @@ def run_turn() -> None:
             "type": "reasoning", "id": "r0", "summary": [], "content": []}})
         while True:
             time.sleep(1)
-    end = time.monotonic() + float(script.get("delay") or 0)
-    while time.monotonic() < end and not state["interrupted"]:
-        wait_for(lambda m: False, min(0.1, max(0.0, end - time.monotonic())))
+    hold(float(script.get("delay") or 0))
     if state["interrupted"]:
         complete(thread, "interrupted")
         return

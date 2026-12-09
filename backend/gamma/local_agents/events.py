@@ -13,6 +13,10 @@ A turn's ``events()`` gives, in order as they happen:
 - ``{"type": "tool", "id", "kind", "title", "status", ...}``: a step, once
   when it starts and once when it ends (``tool``), a call of Gamma's own
   tools of kind ``gamma`` (``gamma_step``);
+- ``{"type": "output", "id", "text"}``, only in a turn started with
+  ``stream`` of an agent in ``LIVE_OUTPUT``: the next piece of what the
+  command of the step ``id`` prints while it runs (``output``); the step's
+  end still carries its output whole;
 - ``{"type": "plan", "plan"}``: the agent's plan, whole, each time it
   changes it (``plan``: Codex's update_plan, Claude Code's TodoWrite),
   never a step;
@@ -159,6 +163,19 @@ def tool(tool_id: str, kind: str, title: str, status: str, *, path: str = "", co
     if kind == "gamma":
         event["tool"] = name if GAMMA_TOOL.match(name or "") else ""
     return event
+
+
+# The agents whose driver gives a running command's output as it comes
+# (``output`` events: Codex's outputDelta); Claude Code's stream gives a
+# command's output at its end alone.
+LIVE_OUTPUT = frozenset({"codex"})
+
+
+def output(step_id: str, text: str) -> dict:
+    """A piece of what the running command of the step ``step_id`` printed,
+    as it came (no escapes taken out yet: the runner reads its lines as a
+    terminal leaves them, ``plain``)."""
+    return {"type": "output", "id": step_id, "text": text}
 
 
 def plain(text: str) -> str:

@@ -150,6 +150,23 @@ round that only kept the plan off the round budget, and took a TodoWrite
 list only once its result accepted it. Tokens and context (2) and plan
 limits (6) are declined: the chat shows no rate limits or token meters.
 
+**A running command's output, built after** (3 below; dev/local_agents.md
+"A running command's output"). While Codex's command runs, its open step
+shows what it has printed so far, growing as it prints. The pieces
+(`outputDelta`, which a turn with `stream` no longer opts out of) stay in
+the runner's memory as a terminal leaves them, and the open detail reads
+them from a route of its own every second: the message is written whole
+under the pages database's write lock, so nothing of it is written while
+the command prints. Its review (GPT-6 Astra) asked for the line still
+coming to wait for its end (a secret half arrived in it is no secret the
+masking knows yet), for each line to be rendered as it ends so a progress
+bar never pushes the lines before it out of the bound, for a command a
+Stop cut off to keep what it printed, for the route to read no
+conversation, for a deadline on each read, and for the output to hold
+still while its reader scrolls up in it; its proposal to bound the CLI's
+line queue at the reader thread was declined (the runner takes a piece in
+constant time and writes nothing for it).
+
 ## Next, ranked
 
 1. ~~**The agent's plan as a checklist**~~, built (above).
@@ -159,11 +176,9 @@ limits (6) are declined: the chat shows no rate limits or token meters.
    draws Gamma AI's `UsageLine` from `{input, output, cache_read}`; a
    subscription shows tokens, never dollars~~: declined with plan limits,
    since the UI shows no token meters.
-3. **A running command's output**: Codex's `outputDelta`, kept by the
-   runner in memory and read by the open detail from a small route while
-   its step runs, never written into the conversation (each delta would be
-   a write of the whole of it). Claude Code's stream gives a call's result
-   only at its end. Medium.
+3. ~~**A running command's output**~~, built (above). Claude Code's
+   stream gives a call's result only at its end, so its commands show
+   theirs then.
 4. **Codex's exploration folded**: a command whose `commandActions` are all
    reads, searches or listings worded as them ("Read main.tex", "Searched
    for foo in sections"), its line still in its detail, as Codex's
@@ -183,7 +198,11 @@ limits (6) are declined: the chat shows no rate limits or token meters.
 
 ## Still open
 
-- The ranked list above, 3–5 and 7–9.
+- The ranked list above, 4, 5 and 7–9.
+- A running command's output on another server's chat (a turn this
+  computer runs for it, or one another computer runs): that server would
+  ask the computer over its channel per read; it shows the output once
+  the command ends.
 - A plan's explanation (Codex's `explanation`, Claude Code's `activeForm`
   wording), which the list does not show.
 - A path that starts with a digit or a letter outside Latin, or has a

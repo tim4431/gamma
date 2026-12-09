@@ -150,11 +150,15 @@ MAX_OUTPUT = 4000                 # of a command's output: its end (``capped``)
 MAX_EDIT = 4000                   # of an edit's diff: its start
 MAX_QUERY = 200                   # of a search's pattern
 MAX_DETAILS = 48_000              # of the commands, outputs and diffs of a message's steps, its newest first
+# A command's step while it runs: started, or allowed by the person (``_mark``)
+# until the agent says it ended.
+RUNNING = frozenset({"started", "allowed"})
 # What a step keeps of what it did (``step_of``), beside its words; ``STEP_TEXTS`` the
 # long ones, which a message keeps for its newest steps alone (``kept``).
 DETAILS = ("command", "shell", "cwd", "exit", "ms", "output", "diff", "whole", "added", "removed", "query", "cut")
 STEP_TEXTS = ("command", "output", "diff")
 MARGIN = 4                        # a step's text is cut at a line to this many times its cap before it is masked
+LIVE_KEPT = MARGIN * MAX_OUTPUT   # of what a running command printed, in memory (``LiveOutput``)
 COMPUTER_DECISIONS = ("once", "deny")   # what the desktop app answers an ask on this computer
 ASKED_TOO_OFTEN = ("This turn asked 20 times: Gamma declines the rest of its asks. Finish without them, or say "
                    "what you still need.")
@@ -463,6 +467,22 @@ def steer_chat(ws: str, turn_id: str, item: dict) -> None:
         turning = run.get("chat") if run is not None else None
     if turning is None or turning.home.remote or not turning.steer(item):
         raise chats.ChatError(409, chats.NOT_STEERED)
+
+
+def chat_output(ws: str, user_id: str, turn_id: str, step_id: str) -> dict | None:
+    """``{output, cut}``: what the command of the step ``step_id`` of the
+    chat turn ``turn_id`` has printed so far, running here
+    (``_ChatTurn.output_of``), for an account that reads its conversation,
+    checked on the turn's own record (``chats.readable``: no conversation is
+    read for it); None for any other, a turn not running here, or a step
+    that is no command running now."""
+    with _lock:
+        chat = _chats.get(turn_id)
+        run = _active.get((ws, turn_id))
+        turning = run.get("chat") if run is not None else None
+    if chat is None or chat["ws"] != ws or not chats.readable(chat, user_id) or turning is None:
+        return None
+    return turning.output_of(step_id)
 
 
 def steer_relayed(link_id: str, turn_id: str, run: str, item: dict) -> bool:
@@ -1178,6 +1198,7 @@ class _ChatTurn:
         self.steering: dict[str, dict] = {}   # the messages steered in, handed to the agent, not taken yet
         self.steers: list[dict] = []    # those it took: {id, text, selections, at, paragraphs, steps}
         self.plan: list[dict] | None = None   # the agent's plan as it last gave it (``_planned``)
+        self.outputs: dict[str, LiveOutput] = {}   # a running command's step id -> what it printed so far
         self.changes: list[str] = []
         self.changed = 0
         self.built = False
@@ -1232,6 +1253,7 @@ class _ChatTurn:
         its row."""
         if self.left_open:
             return
+        self._keep_outputs()
         try:
             with self._io:
                 self._ended = True
@@ -1702,6 +1724,8 @@ class _ChatTurn:
                     if self.steps[at]["status"] != "declined":  # what the agent says of it then changes nothing
                         self.steps[at]["status"] = step["status"]
                     self.steps[at].update({k: v for k, v in step.items() if k in DETAILS})  # its output, at its end
+                    if self.steps[at]["status"] not in RUNNING:
+                        self.outputs.pop(step["id"], None)   # what it printed is its own now
                 elif len(self.steps) < store.MAX_STEPS:
                     self._step_at[step["id"]] = len(self.steps)
                     self.steps.append(step)
@@ -1718,6 +1742,12 @@ class _ChatTurn:
                         _asks_changed()
                     self._show(force=True)
                 return None
+        elif kind == "output":
+            with self._asking:
+                at = self._step_at.get(event["id"])
+                if at is not None and self.steps[at]["status"] in RUNNING:   # Codex starts a command before it prints
+                    self.outputs.setdefault(event["id"], LiveOutput()).add(event["text"])
+            return None   # nothing of the message changes: an open detail reads it (``output_of``)
         elif kind == "plan":
             plan = self._planned(event["plan"])
             with self._asking:
@@ -1756,6 +1786,49 @@ class _ChatTurn:
         room = MARGIN * ai_plan.MAX_TEXT
         return ai_plan.plan_of([{"text": _shown(events.one_line(step["text"], room), self.root, secrets),
                                  "status": step["status"]} for step in plan])
+
+    # --- a running command's output ----------------------------------------------------------
+
+    def output_of(self, step_id: str) -> dict | None:
+        """``{output, cut}``: what the command of the step ``step_id`` has
+        printed so far while it runs (``LiveOutput``), which its open detail
+        reads: the lines that ended, masked and cut as its output once it
+        ends (``_shown_output``), the one still coming left for its end (a
+        secret half arrived in it is no secret ``_shown`` knows yet); None for
+        no command of an agent that gives its output as it comes
+        (``events.LIVE_OUTPUT``) running now."""
+        if self.agent not in events.LIVE_OUTPUT:
+            return None
+        with self._asking:
+            at = self._step_at.get(step_id)
+            if at is None or self.steps[at]["kind"] != "run" or self.steps[at]["status"] not in RUNNING:
+                return None
+            held = self.outputs.get(step_id)
+            lines, cut = (held.lines, held.cut) if held is not None else ("", False)
+        return self._shown_output(lines, cut)
+
+    def _shown_output(self, text: str, cut: bool) -> dict:
+        """``{output, cut}``: ``text``, a command's output as a terminal
+        leaves it, as its step keeps an output (``step_of``: masked, then cut
+        to its end), ``cut`` when that cut it or ``cut`` says it was."""
+        step = step_of({"kind": "run", "output": text}, self.root, self.turn.secrets if self.turn is not None else ())
+        return {"output": step["output"], "cut": cut or step.get("cut") is True}
+
+    def _keep_outputs(self) -> None:
+        """At the turn's end, a command still running (a stop, a crash: no
+        end of its own came) keeps what it printed, its last line too, as its
+        step's output (``_shown_output``), so the detail its reader opened
+        still shows it."""
+        with self._asking:
+            held = [(at, out) for step_id, out in self.outputs.items()
+                    if (at := self._step_at.get(step_id)) is not None and "output" not in self.steps[at]]
+            self.outputs = {}
+        for at, out in held:
+            shown = self._shown_output(out.whole(), out.cut)
+            with self._asking:
+                self.steps[at]["output"] = shown["output"]
+                if shown["cut"]:
+                    self.steps[at]["cut"] = True
 
     # --- the asks ----------------------------------------------------------------------------
 
@@ -2186,6 +2259,38 @@ def reply_text(paragraphs: list[str], root: Path | str) -> str:
     named outside it (``_redact``), loading nothing where they are drawn
     (``prompt.inert``), within ``chats.MAX_TEXT``."""
     return prompt.inert(_redact("\n\n".join(p.strip() for p in paragraphs if p.strip()), root))[:chats.MAX_TEXT]
+
+
+class LiveOutput:
+    """What a running command printed so far (its ``output`` events), kept
+    as a terminal leaves it while it comes: each line through
+    ``events.plain`` once it ended (``plain`` reads a line alone: its
+    escapes out, its last ``\\r`` segment), the last ``LIVE_KEPT``
+    characters of those from a line's start (``lines``); the line still
+    coming as it came, less what a ``\\r`` already wrote over, its end
+    within ``LIVE_KEPT``. ``cut`` once any of it was let go."""
+
+    def __init__(self):
+        self.lines, self.line, self.cut = "", "", False
+
+    def add(self, text: str) -> None:
+        self.line += text
+        end = self.line.rfind("\n")
+        if end >= 0:
+            self.lines += events.plain(self.line[:end + 1])
+            self.line = self.line[end + 1:]
+            if len(self.lines) > 2 * LIVE_KEPT:
+                self.lines, more = events.tail(self.lines, LIVE_KEPT)
+                self.cut = self.cut or more
+        over = self.line.rstrip("\r").rfind("\r")   # a progress bar: what it reads last is after it
+        if over >= 0:
+            self.line = self.line[over + 1:]
+        if len(self.line) > LIVE_KEPT:
+            self.line, self.cut = self.line[-LIVE_KEPT:], True
+
+    def whole(self) -> str:
+        """All of it as a terminal leaves it, the line still coming too."""
+        return self.lines + events.plain(self.line)
 
 
 def step_of(event: dict, root: Path | str | None = None, secrets=(), *, details: bool = True) -> dict:
