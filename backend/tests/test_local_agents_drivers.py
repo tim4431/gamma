@@ -129,6 +129,29 @@ def test_a_cli_that_cannot_start_ends_in_a_done(work):
 
 # --- Codex -----------------------------------------------------------------------------
 
+def test_what_a_codex_command_explored_is_its_parse_when_it_only_explores(monkeypatch, work, log):
+    """commandActions, Codex's parse of a command: reads, listings and
+    searches alone are the step's ``explored``, each path relative to the
+    turn's directory (a relative one read against the command's own folder
+    first), the completed item's parse the one it ends with; an ``unknown``
+    among them, too many, or none parsed, no ``explored``."""
+    reads = [{"type": "read", "command": "cat", "name": "main.tex", "path": str(work / "main.tex")},
+             {"type": "search", "command": "rg", "query": "TODO", "path": "intro.tex"},
+             {"type": "listFiles", "command": "ls", "path": None}]
+    script_agent(monkeypatch, log, commands=[
+        {"command": "cat ../main.tex", "cwd": "sections", "actions": reads},
+        {"command": "make", "actions": [*reads[:1], {"type": "unknown", "command": "make"}]},
+        {"command": "cat x", "actions": [reads[0]] * (events.MAX_EXPLORED + 1)},
+        {"command": "cat main.tex", "actions": reads[:1], "end_actions": [{"type": "unknown", "command": "cat"}]}])
+    out = _all(_turn("codex", work))
+    ran = [e for e in out if e["type"] == "tool" and e["kind"] == "run"]
+    assert ran[0]["explored"] == ran[1]["explored"] == [
+        {"kind": "read", "path": "main.tex"}, {"kind": "search", "path": "sections/intro.tex", "query": "TODO"},
+        {"kind": "list"}]
+    assert not [e for e in ran[2:6] if "explored" in e]            # an unknown among them; too many
+    assert "explored" in ran[6] and "explored" not in ran[7]        # its end parsed it otherwise
+
+
 def test_a_codex_command_prints_as_it_runs_in_a_streamed_turn(monkeypatch, work, log):
     """item/commandExecution/outputDelta, which a turn with ``stream`` does
     not opt out of: each piece the command prints, as it comes, an output

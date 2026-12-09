@@ -1425,7 +1425,17 @@ token line, with the speed as its glyph (`SPEED_ICONS` in `chat/ChatTranscript.j
 tooltip names the tier, since the glyph carries no text). The line comes a
 second time, corrected, when the provider's report says the turn ran at
 another speed than the one asked for (see "Speed" below); the chat keeps
-the latest.
+the latest. Last in that line the foot says how long the reply worked,
+*claude-opus-5-5 · High · 1m 12s*, its title *Worked for 1m 12s*
+(`chat/agentSteps.js` `workedTime`; last, so a narrow foot cuts the time
+before the model's name), from `WORKED_SHOWN_MS` (10 s) up, so a quick
+answer's foot stays as it was: the
+chat times the reply from its request to its end (`performance.now()`, in
+`ChatDock`'s `showReply`, whose final versions, an answer, a stop, a
+failure, keep it as the message's `ms`; a steer's earlier part has none).
+A computer agent's turn says the same from the `ms` its runner measured
+([local_agents.md](local_agents.md) "The chat's computer side"). Nothing
+is shown while the reply runs, and a reply from before kept no time.
 The AI model catalog switched off (Settings → Server → Online services,
 server option `model_catalog`) keeps the server from asking models.dev at
 all (an offline server; the browser suite turns it off); model facts then

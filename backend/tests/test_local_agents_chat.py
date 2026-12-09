@@ -194,6 +194,7 @@ def test_a_turn_runs_and_its_reply_is_kept(lab, disk, monkeypatch):
     read = _chat(lab.owner, f.page)
     reply = read["conversation"]["messages"][1]
     assert (reply["state"], reply["error"], reply["fresh"]) == ("done", "", False)
+    assert isinstance(reply["ms"], int) and 0 <= reply["ms"] < 60_000   # how long it worked, its slot taken
     assert reply["text"] == "Shortened the title in main.tex."  # once, and no path of this computer's
     steps = reply["steps"]
     assert [(s["id"], s["kind"], s["status"], s.get("path") or s.get("program")) for s in steps] == [
@@ -1080,6 +1081,15 @@ def test_what_a_message_keeps():
     wrote = runner.step_of({"id": "w", "kind": "edit", "path": "a.tex", "status": "completed", "diff": "+a\n",
                             "whole": True})
     assert wrote == {"id": "w", "kind": "edit", "status": "completed", "path": "a.tex", "diff": "+a\n", "whole": True}
+    # what a command that only explored did: each path as a read step's and masked as the command, each query
+    # masked; none of it a session's
+    explored = runner.step_of({"id": "e", "kind": "run", "status": "completed", "command": "rg x", "explored": [
+        {"kind": "read", "path": "keys/sk-live-1234567890.txt"}, {"kind": "list", "path": "/etc"},
+        {"kind": "search", "query": "token gamma_tok123456\nmore"}, {"kind": "list"}]}, root, secrets)
+    assert explored["explored"] == [{"kind": "read", "path": "keys/••••.txt"}, {"kind": "list", "path": "outside"},
+                                    {"kind": "search", "query": "token ••••"}, {"kind": "list"}]
+    assert "explored" not in runner.step_of({"id": "e", "kind": "run", "status": "completed", "explored": [
+        {"kind": "read", "path": "a.tex"}]}, details=False)
     # a session read from a CLI's store keeps the words alone
     assert runner.step_of({"id": "s", "kind": "search", "query": "TODO", "status": "completed"}, details=False) == {
         "id": "s", "kind": "search", "status": "completed"}
@@ -1090,6 +1100,12 @@ def test_what_a_message_keeps():
     detailed = [s for s in kept if "output" in s]
     assert detailed == many[-len(detailed):] and len(detailed) == runner.MAX_DETAILS // 3004
     assert kept[0] == {"id": "0", "kind": "run", "status": "completed", "program": "rg", "ms": 5}
+    # what a command explored counts toward that budget, and a step past it reads as a run again
+    looked = [{"id": str(i), "kind": "run", "status": "completed", "program": "cat",
+               "explored": [{"kind": "read", "path": "p" * 200}] * 8} for i in range(40)]
+    kept = runner.kept(looked)
+    assert "explored" not in kept[0] and kept[-1] == looked[-1]
+    assert sum("explored" in s for s in kept) == runner.MAX_DETAILS // 1600
     # the export's line of a step: a command's first line and a search's pattern as code, nothing of them Markdown
     assert chat_export.step_line({"kind": "run", "program": "make", "status": "failed", "exit": 2,
                                   "command": "make `x`\nmore"}) == "- Ran make: `` make `x` `` *(failed, exit 2)*"

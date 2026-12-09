@@ -1498,8 +1498,12 @@ export default function ChatDock({
     // message so far, puts the user's after it, and the reply goes on in a
     // message of its own, so turns read in the order they happened.
     const before = [];
+    // How long the reply worked, from the request to its end: its last
+    // version (an answer, a stop, a failure) keeps it (`ms`, agentSteps.js workedTime).
+    const began = performance.now();
     const showReply = (aiMsg, final) => {
-      const saved = session.update(sendKey, [...prevMessages, userMsg, ...before, aiMsg], final);
+      const shown = final ? { ...aiMsg, ms: Math.round(performance.now() - began) } : aiMsg;
+      const saved = session.update(sendKey, [...prevMessages, userMsg, ...before, shown], final);
       saved?.catch((err) => setStatus(t("Couldn't save the conversation: {message}", { message: err.message })));
     };
     chatStickRef.current = true; // sending always snaps back to the bottom

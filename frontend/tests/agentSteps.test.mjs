@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changeCount, changePlace, isChange } from "../src/chat/agentActions.js";
-import { chipNote, helperStatus, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper } from "../src/chat/agentSteps.js";
+import { chipNote, helperStatus, noteChangeText, runningLabel, splitActions, stepsSummary, toolWords, withHelper, workedTime } from "../src/chat/agentSteps.js";
 
 const actions = [
   { kind: "list", tool: "list_pages", summary: "Listed 12 pages" },
@@ -251,6 +251,19 @@ test("a helper's newest state replaces its last; a second run on a document take
   assert.deepEqual(helpers.map((h) => h.id), ["h2", "h3"]);
   // Two helpers still at work on one document keep a row each.
   assert.deepEqual(withHelper([a], { id: "h4", label: "A", state: "reading", steps: 0 }).map((h) => h.id), ["h1", "h4"]);
+});
+
+test("a reply that took a while says how long it worked; a quick one, or one that kept no time, nothing", () => {
+  assert.equal(workedTime(9999), "");
+  assert.equal(workedTime(12_400), "12s");
+  assert.equal(workedTime(72_000), "1m 12s");
+  assert.equal(workedTime(3 * 3600_000 + 4 * 60_000 + 59_000), "3h 4m");
+  for (const odd of [undefined, null, "72000", Number.NaN, -1]) assert.equal(workedTime(odd), "");
+});
+
+test("the pill counts each file a step read, a command that read several each", () => {
+  const read = (path, paths) => ({ kind: "file", summary: `Read ${path}`, path, ...(paths ? { paths } : {}) });
+  assert.equal(stepsSummary([read("a.tex", ["a.tex", "b.bib"]), read("a.tex")]), "2 steps · read 2 files");
 });
 
 test("a chip says which copy was read, how it came and how long it took", () => {

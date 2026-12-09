@@ -1040,9 +1040,11 @@ export async function chatNavigationScenarios(env) {
       assertEq(await head.getAttribute("aria-expanded"), "true");
       await plan.locator(".chatPlanStep.todo").filter({ hasText: "Say what changed" }).waitFor();
       assertEq(await plan.locator(".transferSpin").count(), 0, "nothing spins once it ended");
-      // kept on the reply as it was shown
-      await until(async () => (await alice.api("/api/chats/home")).messages?.at(-1)?.plan?.[1]?.status === "completed",
-        { what: "the reply's plan saved" });
+      // kept on the reply as it was shown, with how long the reply worked
+      await until(async () => {
+        const saved = (await alice.api("/api/chats/home")).messages?.at(-1);
+        return saved?.plan?.[1]?.status === "completed" && Number.isInteger(saved.ms) && saved.ms >= 0;
+      }, { what: "the reply's plan and time saved" });
       const changes = page.locator(".chatChanges");
       await changes.filter({ hasText: "Changed in your library · 1" }).waitFor();
       assertEq(await changes.locator(".chatChangeOld").innerText(), "Chat navigation paper");

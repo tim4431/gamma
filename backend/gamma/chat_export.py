@@ -224,7 +224,43 @@ def _message(message: dict, assets: _Assets) -> list[str]:
 # --- a computer agent's conversation (local_agents/chats.py's messages) -----------------
 
 def _place(step: dict) -> str:
-    return "a file outside the folder" if step.get("path") == "outside" else str(step.get("path") or "")
+    """A step's path as the export names it, as plain text (nothing in a
+    file's name read as Markdown)."""
+    return "a file outside the folder" if step.get("path") == "outside" else escape_markdown(str(step.get("path") or ""))
+
+
+def explored_groups(explored: list[dict]) -> list[dict]:
+    """What a command explored (its step's ``explored``) in the groups the
+    chat words it by (chat/computer/computerChat.js ``exploredGroups``): its
+    actions in order, consecutive reads (or listings) of paths one group
+    ``{kind, paths, query}``, each search its own."""
+    groups: list[dict] = []
+    for action in explored:
+        kind, path = action.get("kind"), str(action.get("path") or "")
+        last = groups[-1] if groups else None
+        if kind != "search" and path and last and last["kind"] == kind and last["paths"]:
+            last["paths"].append(path)
+        else:
+            groups.append({"kind": kind, "paths": [path] if path else [], "query": str(action.get("query") or "")})
+    return groups
+
+
+def explored_text(explored: list[dict]) -> str:
+    """What a command that only explored did, in words, as the chat words
+    it (``explored_groups``, tests/shared/explored.json): "Read main.tex,
+    refs.bib · Searched for `TODO`", its paths and queries as plain text."""
+    words = []
+    for group in explored_groups(explored):
+        places = ", ".join(_place({"path": path}) for path in group["paths"])
+        if group["kind"] == "read":
+            words.append(f"Read {places}" if places else "Read a file")
+        elif group["kind"] == "list":
+            words.append("Listed files outside the folder" if group["paths"] == ["outside"]
+                         else f"Listed {places}" if places else "Listed the files")
+        else:
+            query = " ".join(group["query"].split())
+            words.append(f"Searched for {_code(query)}" if query else "Searched the sources")
+    return " · ".join(words)
 
 
 def step_text(step: dict) -> str:
@@ -245,6 +281,8 @@ def step_text(step: dict) -> str:
         return f"Read {path}" if path else "Read a file"
     if kind == "edit":
         return f"Edited {path}" if path else "Edited a file"
+    if kind == "run" and step.get("explored"):
+        return explored_text(step["explored"])
     if kind == "run":
         return f"Ran {program}" if program else "Ran a command"
     if kind == "gamma":

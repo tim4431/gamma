@@ -88,7 +88,7 @@ _TOKEN = re.compile(r"^gamma_[A-Za-z0-9_-]{20,128}$")   # a turn's token (``inte
 # (the channel relays them), ``waiting`` that one waits for an answer on this computer alone, ``steers`` the
 # messages steered in that the agent took, ``plan`` the agent's plan (runner.py ``_progress``).
 CHAT_FIELDS = ("text", "steps", "asks", "changes", "changed", "built", "error", "fresh", "state", "ended_at", "model",
-               "effort", "speed", "waiting", "steers", "plan")
+               "effort", "speed", "waiting", "steers", "plan", "ms")
 NO_SUCH_DIR = "That server named no directory this computer offers it: Gamma ran nothing."
 NOT_KEPT = "The synced folder is no longer kept on this computer."
 NOT_OFFERED = "The directory this conversation works in is no longer offered on this computer."

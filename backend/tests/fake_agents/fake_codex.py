@@ -16,7 +16,10 @@ key optional):
 - ``commands``: command lines reported as commandExecution items (exit 0,
   output ``ok``), none of them run; one may be ``{"command", "output"?,
   "exit"?, "ms"?}``, its item's output, exit code and duration, and
-  ``live`` the pieces its ``outputDelta`` sends as it runs (unless the
+  ``cwd`` the folder it runs in, under the turn's directory, ``actions``
+  its items' ``commandActions`` (Codex's parse of it;
+  ``end_actions`` the completed item's, where they differ), ``live`` the
+  pieces its ``outputDelta`` sends as it runs (unless the
   client opted out; a piece ``{"text", "times"}`` that text so many times),
   ``every`` seconds apart, then ``hold`` seconds before
   it ends (an interrupt cuts either short and ends the turn interrupted,
@@ -519,9 +522,10 @@ def run_turn() -> None:
                                         "status": "completed"})
     for n, command in enumerate(script.get("commands") or []):
         ran = command if isinstance(command, dict) else {"command": command}
-        body = {"type": "commandExecution", "id": f"ce{n}", "command": ran["command"], "cwd": cwd,
-                "commandActions": [], "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
-                "durationMs": None}
+        body = {"type": "commandExecution", "id": f"ce{n}", "command": ran["command"],
+                "cwd": os.path.join(cwd, ran["cwd"]) if ran.get("cwd") else cwd,
+                "commandActions": ran.get("actions") or [], "status": "inProgress", "aggregatedOutput": None,
+                "exitCode": None, "durationMs": None}
         item("item/started", thread, body)
         for k, piece in enumerate(ran.get("live") or []):   # what it prints as it runs, a piece at a time
             if k:
@@ -538,7 +542,8 @@ def run_turn() -> None:
         code = ran.get("exit", 0)
         item("item/completed", thread, {**body, "status": "completed" if code == 0 else "failed",
                                         "aggregatedOutput": ran.get("output", "ok\n"), "exitCode": code,
-                                        "durationMs": ran.get("ms")})
+                                        "durationMs": ran.get("ms"),
+                                        "commandActions": ran.get("end_actions", ran.get("actions")) or []})
     for plan in plans:
         notify("turn/plan/updated", {"threadId": thread, "turnId": TURN, "explanation": None, "plan": plan})
     decisions = []
