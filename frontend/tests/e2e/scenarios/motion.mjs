@@ -46,9 +46,37 @@ export async function motionScenarios(env) {
     await row.click({ button: "right", position: at });
     return { x: box.x + at.x, y: box.y + at.y };
   }
+  // Every still copy that leaves (leave.js, ListMotion), read in the page as
+  // it goes in. A copy plays for --dur-base (160 ms), less than a step's
+  // next call can take on a loaded runner, and one read after it went is
+  // a detached node: a box at 0, an empty computed style. So what a step
+  // asserts of a copy is read from here.
+  const watchCopies = (ctx) => ctx.addInitScript(() => {
+    window.__copies = [];
+    new MutationObserver((records) => {
+      for (const r of records) for (const el of r.addedNodes) {
+        if (el.nodeType !== 1 || !el.dataset.leaving) continue;
+        const list = el.parentElement?.closest(".fileList");
+        window.__copies.push({
+          el, left: el.getBoundingClientRect().left, pointerEvents: getComputedStyle(el).pointerEvents,
+          listPosition: list ? getComputedStyle(list).position : "",
+        });
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
+  // The last copy that is `copy` (a selector of the element alone, which
+  // still matches once it has gone) holding `text`, as watchCopies read it
+  // going in: a handle on { el, left, pointerEvents, listPosition }.
+  async function copyOf(page, copy, text = "") {
+    const args = [copy, text];
+    await until(() => page.evaluate(([s, t]) => window.__copies.some((c) => c.el.matches(s) && c.el.textContent.includes(t)), args),
+      { what: `the copy ${copy} of "${text}"` });
+    return page.evaluateHandle(([s, t]) => window.__copies.findLast((c) => c.el.matches(s) && c.el.textContent.includes(t)), args);
+  }
 
   await step("motion: a menu grows from the cursor and leaves through an inert copy that goes; the next menu takes its place", async () => {
     const ctx = await user.context(browser, roomBelow);
+    await watchCopies(ctx);
     const page = await openPage(ctx, home);
     try {
       const point = await menuAt(page);
@@ -62,9 +90,9 @@ export async function motionScenarios(env) {
 
       await page.keyboard.press("Escape");
       const copy = page.locator('.ctxMenu[data-leaving="surface"]');
-      await copy.waitFor({ state: "attached" });
-      assertEq(await copy.getAttribute("aria-hidden"), "true", "the copy is out of the accessibility tree");
-      assert(await copy.evaluate((el) => el.hasAttribute("inert") && getComputedStyle(el).pointerEvents === "none"), "the copy takes no press");
+      const copied = await copyOf(page, '.ctxMenu[data-leaving="surface"]');
+      assertEq(await copied.evaluate(({ el }) => el.getAttribute("aria-hidden")), "true", "the copy is out of the accessibility tree");
+      assert(await copied.evaluate(({ el, pointerEvents }) => el.hasAttribute("inert") && pointerEvents === "none"), "the copy takes no press");
       assertEq(await page.getByRole("menu").count(), 0, "no menu is open as the copy goes");
       await copy.waitFor({ state: "detached", timeout: 2000 });
 
@@ -123,15 +151,16 @@ export async function motionScenarios(env) {
     ...kids.map((position, i) => ({ op: "insert", id: `mv2c${i}`, parent: "mv2", position, content: `Child ${i}` })),
   ] } });
   const notes = `${server.base}/?ws=${user.ws}&page=${pg.id}`;
-  // Every glide and fade the page starts, from before it loads: "moving mv2".
-  const watch = (ctx) => ctx.addInitScript(() => {
+  // Every glide and fade the page starts, from before it loads: "moving mv2";
+  // and every copy that leaves (watchCopies).
+  const watch = async (ctx) => { await watchCopies(ctx); await ctx.addInitScript(() => {
     window.__glides = [];
     new MutationObserver((records) => {
       for (const r of records) {
         if (r.target.hasAttribute(r.attributeName)) window.__glides.push(`${r.attributeName.slice(5)} ${r.target.dataset.motionKey}`);
       }
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-moving", "data-entering"] });
-  });
+  }); };
   const glides = (page) => page.evaluate(() => window.__glides.splice(0));
   const rowOf = (page, id) => page.locator(`.sortableBlockWrap[data-block-id="${id}"]`);
   // Opens an editor at the end of `id`'s text and adds a block under it.
@@ -804,8 +833,8 @@ export async function motionScenarios(env) {
       // the middle one, in the background
       await liveTab(page, "Tab two").getByRole("button", { name: "Close Tab two", exact: true }).click();
       const copy = page.locator('.tabStrip .tab[data-leaving="tab"]', { hasText: "Tab two" });
-      await copy.waitFor({ state: "attached" });
-      assert(await copy.evaluate((el) => el.getAttribute("aria-hidden") === "true" && el.hasAttribute("inert")
+      const copied = await copyOf(page, '.tab[data-leaving="tab"]', "Tab two");
+      assert(await copied.evaluate(({ el }) => el.getAttribute("aria-hidden") === "true" && el.hasAttribute("inert")
         && !el.hasAttribute("role") && !el.hasAttribute("aria-selected")), "the copy is inert, and no tab");
       const seen = tabMarks(await glides(page));
       assert(seen.includes(`moving ${tabPages[2].id}`), `the tab after it glides over its place: ${seen}`);
@@ -869,9 +898,9 @@ export async function motionScenarios(env) {
 
       await deleteRow(page, "Doomed page");
       const copy = page.locator('.fileList [data-leaving="row"]', { hasText: "Doomed page" });
-      await copy.waitFor({ state: "attached" });
-      assert(await copy.evaluate((el) => el.getAttribute("aria-hidden") === "true" && el.hasAttribute("inert")
-        && !el.hasAttribute("data-motion-key") && getComputedStyle(el.parentElement.closest(".fileList")).position === "relative"),
+      const copied = await copyOf(page, '[data-leaving="row"]', "Doomed page");
+      assert(await copied.evaluate(({ el, listPosition }) => el.getAttribute("aria-hidden") === "true" && el.hasAttribute("inert")
+        && !el.hasAttribute("data-motion-key") && listPosition === "relative"),
       "the copy is inert, keyless, and stands in the list");
       const gone = await glides(page);
       assert(gone.includes(`moving ${tabPages[0].id}`), `the rows below close up: ${gone}`);
@@ -1065,8 +1094,8 @@ export async function motionScenarios(env) {
       await liveTab(page, last.title).hover();
       await liveTab(page, last.title).getByRole("button", { name: `Close ${last.title}`, exact: true }).click();
       const copy = page.locator('.tabStrip .tab[data-leaving="tab"]', { hasText: last.title });
-      await copy.waitFor({ state: "attached" });
-      assertNear(await leftOf(copy), seenAt, 1, "the copy sinks out where the tab was seen");
+      const copied = await copyOf(page, '.tab[data-leaving="tab"]', last.title);
+      assertNear(await copied.evaluate(({ left }) => left), seenAt, 1, "the copy sinks out where the tab was seen");
       const seen = await glides(page);
       assert(seen.includes(`moving ${before.id}`), `the tab before it glides over its place: ${seen}`);
       await copy.waitFor({ state: "detached", timeout: 2000 });
