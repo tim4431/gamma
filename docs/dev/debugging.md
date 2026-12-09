@@ -947,6 +947,19 @@ instead of fixing; the fix removes its entry.
   before it, and in a rerun of `test_mcp.py` and every file after it
   (9,923 passed). Seen on a branch (link-edit) that changes no workspace,
   token or MCP code.
+- **test_standby: a member is known but saves nothing**
+  (`backend/tests/test_standby.py:212`, CI's backend job, 2026-12-09): the
+  `library` fixture's `create_app()` raised `SchemaOutdated` ("the data
+  directory is at schema version 0, this Gamma expects 74") on the test's
+  fresh data directory: its `users.db` had a `users` table but no version.
+  `db._open_users_db` makes a new file's tables (each `CREATE TABLE`
+  autocommits) before it stamps `PRAGMA user_version`, and its connections
+  are per thread, so another thread opening the same new file in that
+  window reads tables at version 0. Which thread opened it here (one of the
+  app's startup workers, or one a test before it in the file left running)
+  is not known. The same job passed in the two runs before it and this
+  machine's runs; seen on the merge of December 9 (flags, the agent's work
+  view), which changes neither `db.py` nor the standby page.
 
 ### What a run leaves behind
 
