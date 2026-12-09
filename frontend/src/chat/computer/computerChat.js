@@ -62,6 +62,10 @@ export const NOTE_MAX = 2000;
 // often (it may stay away for hours).
 export const POLL_MS = 1500;
 export const AWAY_POLL_MS = 10_000;
+// How often an open detail reads what its running command printed so far
+// (StepDetail), ms, and how long one read may take before it is given up.
+export const OUTPUT_POLL_MS = 1000;
+export const OUTPUT_WAIT_MS = 10_000;
 
 // Whether the agent is another computer's (the server's `computer.remote`,
 // or the page's computers until it is read: chat/agents.js stripFacts).
@@ -191,6 +195,10 @@ export function canContinue(info, conversation) {
 export const askPath = (turnId, askId) =>
   `/local-agents/chat/turns/${encodeURIComponent(turnId)}/asks/${encodeURIComponent(askId)}`;
 
+// Where a running command's open detail reads what it printed so far.
+export const outputPath = (turnId, stepId) =>
+  `/local-agents/chat/turns/${encodeURIComponent(turnId)}/output?step=${encodeURIComponent(stepId)}`;
+
 export function answerBody(decision, note = "") {
   const said = decision === "deny" ? String(note || "").trim().slice(0, NOTE_MAX) : "";
   return said ? { decision, note: said } : { decision };
@@ -277,10 +285,16 @@ export function stepNow(step) {
   }
 }
 
-// The step a running turn is at: its newest still started, else its newest.
+// Whether a step is under way: started, or allowed by the person until the
+// agent says it ended (gamma/local_agents/runner.py RUNNING, which
+// tests/shared/stepstatus.json holds the two to).
+const RUNNING = new Set(["started", "allowed"]);
+export const stepRuns = (step) => RUNNING.has(step?.status);
+
+// The step a running turn is at: its newest still under way, else its newest.
 export function currentStep(message) {
   const steps = message?.steps || [];
-  return steps.findLast((s) => s.status === "started") || steps.at(-1) || null;
+  return steps.findLast(stepRuns) || steps.at(-1) || null;
 }
 
 // What a turn's pill says: while it runs the agent at work ("Codex is
@@ -654,8 +668,8 @@ const GAMMA_KINDS = {
 // agentSteps.js chipNote), an edit's lines put in and taken out (`added`,
 // `removed`), and `detail`, what the chip unfolds to (stepDetail).
 const chipKind = (step) => (step?.kind === "gamma" ? GAMMA_KINDS[step.tool] || "read" : STEP_KINDS[step?.kind] || "work");
-export function stepChip(step, { live = false } = {}) {
-  const detail = stepDetail(step, live);
+export function stepChip(step, { live = false, turn = "" } = {}) {
+  const detail = stepDetail(step, live, turn);
   const counted = step?.kind === "edit" && (step.added > 0 || step.removed > 0);
   return {
     kind: chipKind(step), summary: stepText(step),
@@ -668,23 +682,27 @@ export function stepChip(step, { live = false } = {}) {
 }
 
 // What a step's chip unfolds to (chat/computer/StepDetail.jsx): a command's
-// {run: {command, shell, cwd, exit, output, cut, running}} (`cwd` the folder
-// it ran in, "" for the directory the agent works in; `exit` null where the
-// agent said none, `output` null where it is not known, "" for a command
-// that printed nothing, `running` while the live turn still runs it: a
-// step of a turn that ended still "started" was cut off), an edit's {diff,
-// whole, cut} (`whole` for the text a Write wrote, its earlier text not
-// known); null for a step that kept none (an older message's, a read, a
-// call of Gamma's tools, a session from a terminal, the oldest steps of a
-// long turn).
-export function stepDetail(step, live = false) {
-  if (step?.kind === "run" && (step.command || typeof step.output === "string")) {
+// {run: {command, shell, cwd, exit, output, cut, running, follow}} (`cwd` the
+// folder it ran in, "" for the directory the agent works in; `exit` null
+// where the agent said none, `output` null where it is not known, "" for a
+// command that printed nothing, `running` while the live turn still runs
+// it: a step of a turn that ended still "started" was cut off; `follow`
+// while it runs in `turn`, a turn of this server's computer, where what it
+// printed so far is read, outputPath), an edit's {diff, whole, cut}
+// (`whole` for the text a Write wrote, its earlier text not known); null
+// for a step that kept none (an older message's, a read, a call of Gamma's
+// tools, a session from a terminal, the oldest steps of a long turn) and
+// is not a command running here.
+export function stepDetail(step, live = false, turn = "") {
+  const running = !!live && step?.kind === "run" && stepRuns(step);
+  const follow = running && turn && step.id ? outputPath(turn, step.id) : "";
+  if (step?.kind === "run" && (step.command || typeof step.output === "string" || follow)) {
     return {
       run: {
         command: String(step.command || ""), shell: String(step.shell || ""), cwd: String(step.cwd || ""),
         exit: Number.isInteger(step.exit) ? step.exit : null,
         output: typeof step.output === "string" ? step.output : null,
-        cut: step.cut === true, running: !!live && step.status === "started",
+        cut: step.cut === true, running, follow,
       },
     };
   }
@@ -731,6 +749,8 @@ export function shownMessages(conversation, info) {
       return [{ id: m.id, role: "user", text, passages: passagesOf(m.selections), ...(skills.length ? { skills } : {}) }];
     }
     const live = isLive(m);
+    // where a running command's output is read as it comes: a turn this server's computer runs
+    const turn = computer ? "" : String(m.turn_id || "");
     const by = m.label || label;
     const model = models.find((x) => x.id === m.model)?.label || m.model || "";
     const parts = steerParts(m);
@@ -738,7 +758,7 @@ export function shownMessages(conversation, info) {
       ...(part.text || part.steps.length ? [{
         id: `${m.id}:${k}`, role: "ai", turnId: m.turn_id, label: by, text: part.text, partial: false,
         pill: { label: turnLabel({ ...m, state: "done", steps: part.steps }, label), waiting: false, queued: false },
-        actions: part.steps.map((step) => stepChip(step, { live })), asks: [], files: null, notice: "", threads: [], model, effort: m.effort || "",
+        actions: part.steps.map((step) => stepChip(step, { live, turn })), asks: [], files: null, notice: "", threads: [], model, effort: m.effort || "",
         speed: m.speed || "",
       }] : []),
       { id: `${m.id}:steer:${part.steer.id}`, role: "user", text: part.steer.text, steered: true,
@@ -753,7 +773,7 @@ export function shownMessages(conversation, info) {
       text: m.state === "stopped" ? [text, `*(${t("stopped")})*`].filter(Boolean).join("\n\n") : text,
       partial: live,
       pill: { label: turnLabel({ ...m, steps }, label, away, computer, ahead), waiting, queued: live && !waiting && m.state === "queued" },
-      actions: steps.map((step) => stepChip(step, { live })),
+      actions: steps.map((step) => stepChip(step, { live, turn })),
       asks: live ? m.asks || [] : [],
       files: files ? { ...files, vault } : null,
       notice: m.fresh ? freshLine(by) : "", threads: m.threads || [],

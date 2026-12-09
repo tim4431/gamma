@@ -168,7 +168,8 @@ def _held(e: RequestError) -> bool:
     return e.code == -32600 and HELD in str(e)
 
 
-DELTA = "item/agentMessage/delta"   # what a turn with ``stream`` does not opt out of
+DELTA = "item/agentMessage/delta"   # what a turn with ``stream`` does not opt out of: its message's pieces,
+OUTPUT = "item/commandExecution/outputDelta"   # and what a running command prints (events.output)
 # Codex's service tiers by the speeds Gamma names them (events.SPEEDS), and
 # back: ``model/list`` names the fast one ``priority`` (codex-cli 0.167.0;
 # an older config's ``fast`` is the same tier, and ``thread/start`` takes
@@ -184,7 +185,7 @@ MAX_THREAD_PAGES = 3
 
 
 def _initialize(stream: bool = False) -> dict:
-    quiet = [method for method in QUIET if not (stream and method == DELTA)]
+    quiet = [method for method in QUIET if not (stream and method in (DELTA, OUTPUT))]
     return {"clientInfo": {"name": "gamma", "title": "Gamma", "version": version.VERSION or "dev"},
             "capabilities": {"optOutNotificationMethods": quiet}}
 
@@ -518,6 +519,10 @@ class CodexTurn(events.Turn):
         elif method == DELTA:
             if self.stream and self._ours(params) and params.get("delta"):
                 self._pending.append({"type": "delta", "text": str(params["delta"])})
+        elif method == OUTPUT:
+            # {threadId, turnId, itemId, delta}: the command item's text so far, a piece at a time
+            if self.stream and self._ours(params) and params.get("delta") and params.get("itemId"):
+                self._pending.append(events.output(str(params["itemId"]), str(params["delta"])))
         elif method == "item/fileChange/patchUpdated":
             if self._ours(params) and params.get("itemId"):
                 self._changes[str(params["itemId"])] = list(params.get("changes") or [])

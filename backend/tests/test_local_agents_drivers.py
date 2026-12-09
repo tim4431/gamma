@@ -129,6 +129,20 @@ def test_a_cli_that_cannot_start_ends_in_a_done(work):
 
 # --- Codex -----------------------------------------------------------------------------
 
+def test_a_codex_command_prints_as_it_runs_in_a_streamed_turn(monkeypatch, work, log):
+    """item/commandExecution/outputDelta, which a turn with ``stream`` does
+    not opt out of: each piece the command prints, as it comes, an output
+    event of its step, between its start and its end; a turn without
+    ``stream`` opts out of it and hears none."""
+    script_agent(monkeypatch, log, commands=[{"command": "latexmk -pdf main.tex", "live": ["Run 1\n", "Run 2\n"],
+                                              "output": "Run 1\nRun 2\n"}])
+    out = _all(_turn("codex", work, stream=True))
+    said = [(e["type"], e["id"], e.get("status") or e.get("text")) for e in out if e["type"] in ("tool", "output")]
+    assert said == [("tool", "ce0", "started"), ("output", "ce0", "Run 1\n"), ("output", "ce0", "Run 2\n"),
+                    ("tool", "ce0", "completed")]
+    assert not [e for e in _all(_turn("codex", work)) if e["type"] == "output"]
+
+
 def test_a_codex_plan_is_the_turns_plan_whole_each_time(monkeypatch, work, log):
     """turn/plan/updated, its update_plan: the whole list each time, the
     agent's words as written (the runner masks and cuts them), never a

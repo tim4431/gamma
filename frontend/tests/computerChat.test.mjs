@@ -1,13 +1,14 @@
 // The chat's computer side, its words and requests, and its conversation in
 // the transcript's shape (src/chat/computer/computerChat.js).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   CHANGES_SHOWN, NOTE_MAX, SOURCES_MAX, agentHint, answerBody, askCommand, askPath, askPlace, askRisk, askTitle, awayFrom, canContinue, canSend, chatPath,
   currentStep, diffRows, emptyLine, endText, freshLine, isLive, isRemote, lastEnded, liveTurn, markParts, modelChoice,
   offersMenu, retryOf, revealsFile, scrolledToEnd, sourceNote, sourcesBody, stepNow, stepText, stripLine, turnBody, turnChanges, workPlace,
   turnLabel, waitsThere, historyRows, sessionRows, sessionsAway, sessionsDir, sessionsWords, shownMessages, stepChip,
-  stepDetail, steerTaken, steeringTurn,
+  stepDetail, stepRuns, steerTaken, steeringTurn,
 } from "../src/chat/computer/computerChat.js";
 import { isChange } from "../src/chat/agentActions.js";
 import { chipNote, splitActions } from "../src/chat/agentSteps.js";
@@ -541,13 +542,18 @@ test("the transcript's shape: a turn done, with its steps as plain chips, its mo
   assert.equal(writes.filter(isChange).length, 0);
 });
 
+// A step under way by the rule the server reads (gamma/local_agents/runner.py RUNNING).
+for (const { why, status, runs } of JSON.parse(readFileSync(new URL("../../tests/shared/stepstatus.json", import.meta.url), "utf8"))) {
+  test(`a step under way: ${why}`, () => assert.equal(stepRuns({ status }), runs));
+}
+
 test("a step unfolds to what it did: a command with its output, an edit's lines, a search's pattern", () => {
   const ran = { kind: "run", program: "latexmk", status: "failed", command: "latexmk -pdf main.tex", shell: "PowerShell",
     cwd: "sections", exit: 12, ms: 2300, output: "! Undefined control sequence.\n", cut: true };
   assert.deepEqual(stepChip(ran), {
     kind: "run", summary: "Ran latexmk", program: "latexmk", ms: 2300, error: true,
     detail: { run: { command: "latexmk -pdf main.tex", shell: "PowerShell", cwd: "sections", exit: 12,
-      output: "! Undefined control sequence.\n", cut: true, running: false } },
+      output: "! Undefined control sequence.\n", cut: true, running: false, follow: "" } },
   });
   assert.equal(chipNote(stepChip(ran)), "2.3s", "its time beside the chip, as Gamma AI's slow calls");
   // still running only while its turn is live: one a turn left started was cut off
@@ -570,6 +576,17 @@ test("a step unfolds to what it did: a command with its output, an edit's lines,
   // a turn's steps keep their details in the transcript, running while the turn is
   const [live] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, ready);
   assert.equal(live.actions[0].detail.run.running, true);
+  // what a command of a turn here prints is read as it comes, allowed by the person too, though the
+  // message kept none of its texts; never a turn of another computer's, nor one that ended
+  assert.equal(live.actions[0].detail.run.follow, "/local-agents/chat/turns/t1/output?step=s");
+  const bare = { id: "s", kind: "run", program: "make", status: "allowed" };
+  assert.deepEqual(stepChip(bare, { live: true, turn: "t1" }).detail.run,
+    { command: "", shell: "", cwd: "", exit: null, output: null, cut: false, running: true,
+      follow: "/local-agents/chat/turns/t1/output?step=s" });
+  assert.equal("detail" in stepChip(bare, { turn: "t1" }), false);
+  const far = { ...ready, remote: true, computer: "TIM-PC", online: true };
+  const [there] = shownMessages({ messages: [agent({ state: "running", steps: [{ id: "s", ...started }] })] }, far);
+  assert.equal(there.actions[0].detail.run.follow, "");
   // one file's rows name no file: a line put in that starts with "++" is no header there
   assert.deepEqual(diffRows("@@\n++i;\n---x\n", false), [{ kind: "head", text: "@@" }, { kind: "ins", text: "++i;" },
     { kind: "del", text: "---x" }]);

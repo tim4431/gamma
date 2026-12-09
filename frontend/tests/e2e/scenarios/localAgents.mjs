@@ -82,6 +82,10 @@ const STEPS_ASK = "say L2 norm, then rebuild";
 const STEPS_REPLY = "Said L2 and rebuilt the PDF.";
 const STEPS_OUTPUT = "Latexmk: All targets (main.pdf) are up-to-date";
 const STEPS_PLAN = ["Say L2 norm in the method", "Rebuild the PDF"];
+// A build still running: what it printed so far shows in its step as it comes.
+const LIVE_ASK = "rebuild and watch it";
+const LIVE_REPLY = "Rebuilt it.";
+const LIVE_LINES = ["Latexmk: Run number 1 of rule 'pdflatex'", "Output written on main.pdf (12 pages)."];
 const GUIDE_REPLY = "Night is right.";
 const GUIDE_ASK_2 = "Is day the right time to open?";
 const GUIDE_REPLY_2 = "Day is right.";
@@ -157,6 +161,9 @@ export async function localAgentScenarios(env) {
           plans: [[{ step: STEPS_PLAN[0], status: "inProgress" }, { step: STEPS_PLAN[1], status: "pending" }],
             [{ step: STEPS_PLAN[0], status: "completed" }, { step: STEPS_PLAN[1], status: "completed" }]],
           chat: STEPS_REPLY },
+        [LIVE_ASK]: { edits: [], commands: [{ command: BUILD, every: 5, hold: 5,
+          live: [`${LIVE_LINES[0]}\n`, { text: "(./sections/method.tex)\n", times: 60 }, `${LIVE_LINES[1]}\n`],
+          output: `${LIVE_LINES.join("\n")}\n`, exit: 0, ms: 15000 }], ask: [], delay: 0, typing: 0, chat: LIVE_REPLY },
         [GUIDE_ASK]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY },
         [GUIDE_ASK_2]: { edits: [], ask: [], delay: 0, typing: 0, chat: GUIDE_REPLY_2 } } }),
   } });
@@ -888,6 +895,45 @@ export async function localAgentScenarios(env) {
           "each step ticked off, in its order");
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    // A command still running (docs/dev/local_agents.md "A running command's output"): its open step
+    // reads what it printed so far as it comes, holds still while read up in, then shows what the
+    // step keeps once it ended.
+    await step("local-agents: a running command's step opens to what it printed so far, growing as it prints, still while read up in", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await waitForPdf(page, 1);
+        const dock = await codexSide(page);
+        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(LIVE_ASK);
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        const row = dock.locator(".chatBubbleRow").last();
+        await row.locator(".chatSteps", { hasText: "Running latexmk" }).click({ timeout: 40000 });
+        const ran = row.locator(".chatToolAction", { hasText: "latexmk" });
+        await ran.locator(".chatToolActionHead").click();
+        const detail = ran.locator(".chatStepDetail");
+        const note = detail.locator(".chatStepNote").first();
+        const output = detail.locator(".chatStepOutput");
+        // its first line while it still runs: the live read alone gives it (its step keeps none before its end)
+        await output.filter({ hasText: LIVE_LINES[0] }).waitFor({ timeout: 20000 });
+        assertEq((await note.innerText()).trim(), "Running…", "read while it runs");
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "its last line not printed yet");
+        // a long log: the box follows its end; read up in, it holds still while the command prints on
+        await until(() => output.evaluate((el) => el.scrollHeight > el.clientHeight + 100 && el.scrollTop > 0),
+          { timeout: 15000, what: "the box following a long log" });
+        await output.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
+        const turnId = (await conversation()).messages.at(-1).turn_id;
+        let read = 0;   // twice, so the second answer finds the first one drawn
+        await page.waitForResponse(async (r) => r.url().includes(`/chat/turns/${turnId}/output`)
+          && (await r.text()).includes(LIVE_LINES[1]) && ++read === 2, { timeout: 20000 });
+        assert(!(await output.innerText()).includes(LIVE_LINES[1]), "it held still while read up in");
+        await output.evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); });
+        await output.filter({ hasText: LIVE_LINES[1] }).waitFor();
+        await detail.locator(".chatStepNote", { hasText: "Exit code 0" }).waitFor({ timeout: 30000 });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
     });
 
     await step("local-agents: Stop ends Codex's turn, and New chat keeps the conversation in History", async () => {

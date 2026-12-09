@@ -338,6 +338,45 @@ def test_claude_could_not_resume_and_starts_afresh(lab, disk, monkeypatch):
 
 # --- while a turn works --------------------------------------------------------------------------
 
+def test_a_running_commands_output_is_read_as_it_comes_and_kept_when_its_turn_stops(lab, disk, monkeypatch):
+    """What Codex's command prints while it runs is read from a route of
+    its own (its open detail's), never written into the message: its lines
+    that ended as a terminal leaves them, masked as its output is and cut to
+    its end, the line still coming left for its end. The conversation's
+    account reads it, nobody else (another reads that nothing runs, as
+    once it ended); stopped before the command's end, its step keeps the
+    lines that ended."""
+    f = _folder(lab, disk)
+    monkeypatch.setenv("FAKE_SERVICE_TOKEN", "tok-1234567")
+    script_agent(monkeypatch, disk.log, commands=[{"command": "latexmk -pdf main.tex", "hold": 30, "live": [
+        {"text": "line\n", "times": 7000}, f"\x1b[1mReading\x1b[0m {f.root / 'main.tex'}\n10%\r55%\r100%\n",
+        "token tok-1234567\nhalf a li"]}])
+    turn_id = _say(lab.owner, f.page, "Build it.")["turn"]["id"]
+    _running(lab, turn_id)
+
+    def read(who=lab.owner, step="ce0"):
+        return who.get(f"/api/local-agents/chat/turns/{turn_id}/output", params={"step": step})
+
+    _until(lambda: "token" in (read().json().get("output") or ""))
+    got = read().json()
+    assert got["running"] and got["cut"] is True and len(got["output"]) <= runner.MAX_OUTPUT
+    assert got["output"].endswith("line\nReading main.tex\n100%\ntoken ••••\n")   # half a line waits
+    [written] = _until(lambda: _reply(lab, f.page)["steps"])
+    assert written["status"] == "started" and "output" not in written               # nothing of it written
+    script = fresh_client()
+    script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
+                           "X-Gamma-Workspace": lab.ws})
+    assert read(script).status_code == 403
+    # nothing to read, the same whichever is the case: another account's, no such step, the turn ended
+    assert read(lab.editor).json() == read(step="ce9").json() == {"running": False}
+
+    assert _stop(lab.owner, turn_id) == {"stopped": True}
+    assert runner.wait_idle(30)
+    assert read().json() == {"running": False}
+    step = _reply(lab, f.page)["steps"][0]
+    assert step["output"].endswith("token ••••\n") and step["cut"] is True   # its lines that ended alone
+
+
 def test_stop_and_what_waits_for_a_running_turn(lab, disk, monkeypatch):
     f = _folder(lab, disk)
     _say(lab.owner, f.page, "An earlier one.")
@@ -981,6 +1020,29 @@ def test_the_prompt_of_a_chat_turn():
         assert "read them with Gamma's tools" in text if place is not vault else "Change the sources" in text
     without = prompt.build_chat(agent="codex", owner="tim", about=pdf, place=own, message="m", selections=[])
     assert "Gamma's tools" not in without and "`read_page`" not in without
+
+
+@pytest.mark.parametrize("case", json.loads((Path(__file__).resolve().parents[2] / "tests/shared/stepstatus.json")
+                                             .read_text(encoding="utf-8")), ids=lambda case: case["why"])
+def test_a_command_runs_by_the_rule_the_chat_reads(case):
+    """runner.RUNNING, the statuses in which a command's step runs (its
+    output read as it comes), which the chat's computerChat.js stepRuns
+    reads alike (tests/shared/stepstatus.json)."""
+    assert (case["status"] in runner.RUNNING) == case["runs"]
+
+
+def test_what_a_running_command_printed_is_kept_as_a_terminal_leaves_it():
+    """runner.LiveOutput: each line as it ends through events.plain, however
+    the pieces fell (a CRLF split between two, an escape in a line still
+    coming); a progress bar's rewrites never push out the lines before it;
+    its end alone within its bound, cut said."""
+    out = runner.LiveOutput()
+    for piece in ("\x1b[32mBuild", "ing\x1b[0m\r", "\nerror: x\n", *(f"{n}%\r" for n in range(100_000)), "done"):
+        out.add(piece)
+    assert (out.lines, out.line, out.cut) == ("Building\nerror: x\n", "done", False)
+    for _ in range(9000):
+        out.add("line\n")
+    assert out.cut and out.lines.endswith("line\n") and len(out.lines) <= 2 * runner.LIVE_KEPT
 
 
 def test_what_a_message_keeps():

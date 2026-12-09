@@ -329,7 +329,7 @@ More: [Agents on your computer](user_guide.md#agents-on-your-computer)
 Open a step of its turn: the command it ran and its output, or the lines it changed.
 
 1. When a turn ends, press its steps under your message to list them
-2. Open a command: the line it ran, with **Copy**, its exit code and its output
+2. Open a command: the line it ran, with **Copy**, its exit code and its output, which grows while it runs
 3. Open an edit: the lines it took out and the lines it put in
 4. While it works, its plan ticks off under its steps (Codex's plan, Claude Code's to-do list)
 
