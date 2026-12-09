@@ -25,13 +25,11 @@ import { HelpButton } from "../help/HelpButton.jsx";
 // how it is filed: `pages`, how many pages are right inside it, and
 // `inside`, a sub-page's path, the pages it is in ("Top › Mid"), in place
 // of folder chips — a page inside another is filed with its top, and the
-// path is where it is. A flag (a label with an icon, flags.js) is no chip:
-// its mark is drawn in its own place (Flags.jsx).
+// path is where it is.
 function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", onLabelMenu, className = "cardLabels" }) {
   if (mode === "off" && !inside && !pages) return null;
-  const plain = labels?.filter((l) => !l.flag) || [];
   const showFolders = (mode === "both" || mode === "folders") && folders?.length > 0 && !inside;
-  const showLabels = (mode === "both" || mode === "labels") && plain.length > 0;
+  const showLabels = (mode === "both" || mode === "labels") && labels?.length > 0;
   const holds = pages ? tn("{n} page inside", "{n} pages inside", pages) : "";
   return (
     <span className={className} data-guide={showFolders || showLabels ? "home.cardLabels" : undefined}>
@@ -53,7 +51,7 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
           {f.name}
         </span>
       )) : null}
-      {showLabels ? plain.map((l) => (
+      {showLabels ? labels.map((l) => (
         <span
           key={`l:${l.id}`}
           className="labelTagBadge"

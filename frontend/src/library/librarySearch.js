@@ -193,8 +193,8 @@ export function rankLibraryPages(pages, tree, query, { recentViews = [], openTab
   const byId = new Map(pages.map((page) => [page.id, page]));
   const chipNames = (page, path) => {
     const { folders } = filingChips(tree, topPageOf(byId, page.id)?.properties);
-    const { labels } = filingChips(tree, page.properties);
-    return [...folders, ...labels].map((c) => c.name).concat(path || []);
+    const { labels, flags } = filingChips(tree, page.properties);
+    return [...folders, ...labels, ...flags].map((c) => c.name).concat(path || []);
   };
   return pages
     .filter((page) => !exclude?.has(page.id))

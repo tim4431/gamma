@@ -1880,8 +1880,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Refile pages: `refile` maps a page's filing — its `folders` and
   // `labels`, the ids the trees have (a dangling one goes with the write)
   // — and its id to the patch to write, or null to leave the page alone. The pages
-  // with a patch are the batch: `name(n)` its row for n of them, `done(n)`
-  // what n changed pages say. The selection is let go (but with
+  // with a patch are the batch: `name(n)` its row for n of them, `done(n,
+  // ids)` what the n pages written (`ids`) say. The selection is let go (but with
   // `keepSelection`: a flag set from a row's slot) and the listing read again.
   async function refilePages(ids, refile, name, done, { keepSelection = false } = {}) {
     const patches = ids.flatMap((id) => {
@@ -1895,7 +1895,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (!keepSelection) clearSelection();
     const result = await patchPages(patches, ([id]) => id, ([, patch]) => filingProps(patch), { name: name(patches.length), tasks });
     await fetchHomeBlocks();
-    batchStatus(done(result.done.length), result, patches.length);
+    batchStatus(done(result.done.length, result.done.map(([id]) => id)), result, patches.length);
   }
 
   // A page inside another is filed where its top is (its own folders count
@@ -1939,13 +1939,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Label mirror — labels are flat, so a soft add with no ancestor
   // refinement. Dropping a paper on a label tile lands here. The delta goes
   // to every page, one the listing shows labelled already too: the server
-  // knows best (a label taken off elsewhere since is put back on).
+  // knows best (a label taken off elsewhere since is put back on). The
+  // status counts the pages written that the listing showed without it.
   async function addPagesToLabel(ids, label) {
     const name = labelName(libTree, label);
+    const fresh = new Set();
     await refilePages(ids,
-      () => ({ labels: { add: [label] } }),
+      ({ labels }, id) => {
+        if (!labels.includes(label)) fresh.add(id);
+        return { labels: { add: [label] } };
+      },
       (n) => t("Label {n} pages “{name}”", { n, name }),
-      (n) => (n ? tn("Labelled {n} page “{name}”.", "Labelled {n} pages “{name}”.", n, { name }) : t("Already labelled “{name}”.", { name })));
+      (_, written) => {
+        const n = written.filter((id) => fresh.has(id)).length;
+        return n ? tn("Labelled {n} page “{name}”.", "Labelled {n} pages “{name}”.", n, { name }) : t("Already labelled “{name}”.", { name });
+      });
   }
 
   // Strip every label (the "No label" tile's drop target).
@@ -1955,13 +1963,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       (n) => (n ? tn("Cleared the labels on {n} page.", "Cleared the labels on {n} pages.", n) : t("No labels to clear.")));
   }
 
-  // Remove one label from pages (the label view's back-row drop target).
+  // Remove one label from pages (the label view's back-row drop target),
+  // the delta to every page; the status counts those the listing showed
+  // carrying it.
   async function removePagesFromLabel(ids, label) {
     const name = labelName(libTree, label);
+    const held = new Set();
     await refilePages(ids,
-      () => ({ labels: { remove: [label] } }),
+      ({ labels }, id) => {
+        if (labels.includes(label)) held.add(id);
+        return { labels: { remove: [label] } };
+      },
       (n) => t("Remove {n} pages from “{name}”", { n, name }),
-      (n) => tn("Removed {n} page from “{name}”.", "Removed {n} pages from “{name}”.", n, { name }));
+      (_, written) => {
+        const n = written.filter((id) => held.has(id)).length;
+        return tn("Removed {n} page from “{name}”.", "Removed {n} pages from “{name}”.", n, { name });
+      });
   }
 
   // Take pages out of one folder (the back row's drop target, the menu's
@@ -11512,7 +11529,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                             ) : null}
                           </span>
                         ))}
-                        {chips.labels.filter((l) => !l.flag).map((l) => (
+                        {chips.labels.map((l) => (
                           <span key={`l:${l.id}`} className="categoryTag">
                             {l.name}
                             <button className="uiClose uiCloseSm categoryTagRemove" tabIndex={-1} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); removeOpenPageLabel(l.id); }}><XIcon size={14} /></button>
@@ -11550,9 +11567,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                             } else if (e.key === "Enter" || e.key === "Escape") {
                               e.preventDefault();
                               closeLabelEditor();
-                            } else if (e.key === "Backspace" && !labelInput && chips.labels.some((l) => !l.flag)) {
-                              // the last chip the field shows: a flag is no chip (it is the header's)
-                              removeOpenPageLabel(chips.labels.filter((l) => !l.flag).at(-1).id);
+                            } else if (e.key === "Backspace" && !labelInput && chips.labels.length) {
+                              // the last chip the field shows (a flag is none: it is the header's)
+                              removeOpenPageLabel(chips.labels.at(-1).id);
                             }
                           }}
                           onBlur={closeLabelEditor}
@@ -11578,8 +11595,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     );
                   })() : (() => {
                     const chips = filingChips(libTree, { folders: openSubPage ? [] : pageFolders, labels: pageLabels, work_folder: focusedFile });
-                    // a flag is no chip: its mark is the header's (useFlags' slot)
-                    chips.labels = chips.labels.filter((l) => !l.flag);
                     return (
                     <span
                       className={`categoryFrontmatterValue ${chips.folders.length || chips.labels.length ? "" : "empty"}`}

@@ -27,10 +27,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ContextMenu } from "../shared/ui/Menus";
 import { makeId } from "../shared/model/blockModel.js";
-import { isTextField } from "../shared/lib/hotkeys.js";
+import { isTextField, overlayOpen } from "../shared/lib/hotkeys.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { filedIn } from "./libraryUtils.js";
-import { FIRST_FLAG, FLAG_ICONS, defaultFlag, flagGoesOn, flagKey, flagPosition, freeLabelName, nextFlag, pageFlags, treeFlags,
+import { defaultFlag, flagGoesOn, flagKey, flagPosition, nextFlag, pageFlags, treeFlags,
   withFlag } from "./flags.js";
 import { FlagEditor, FlagMenuRows, FlagSlot } from "./Flags.jsx";
 
@@ -90,13 +90,13 @@ export function useFlags({ libTree, libTreeRef, pagesById, openPage, picked, org
   });
 
   // The default flag on pages `ids`, or off when every one carries it; the
-  // first click in a workspace without a flag makes it (the first glyph,
-  // its name free among the labels: never a plain label turned into one).
+  // first click in a workspace without a flag makes it (nextFlag: the first
+  // glyph, its name free among the labels, never a plain label turned into
+  // one).
   async function toggleFirst(ids) {
     if (!organize || !ids.length) return;
     try {
-      const flag = list[0] || await makeFlag((tree) => treeFlags(tree)[0]
-        || { flag: FIRST_FLAG, name: freeLabelName(tree, t(FLAG_ICONS[0].name)) }, true);
+      const flag = list[0] || await makeFlag((tree) => treeFlags(tree)[0] || nextFlag(tree), true);
       await (list[0] ? toggle(ids, flag.id) : setFlag(ids, flag.id, true, flag.name));
     } catch (err) {
       failed(err);
@@ -132,11 +132,8 @@ export function useFlags({ libTree, libTreeRef, pagesById, openPage, picked, org
   useEffect(() => {
     if (!keyed) return undefined;
     const onKey = (e) => {
-      const n = flagKey(e, {
-        inField: isTextField(document.activeElement),
-        dialog: !!document.querySelector(".reportOverlay:not([data-leaving])"),
-        menu: !!document.querySelector(".ctxMenu:not([data-leaving])"),
-      });
+      // a dialog, a menu, a popover or a card over the page keeps its keys
+      const n = flagKey(e, { inField: isTextField(document.activeElement), dialog: overlayOpen() });
       const { picked: ids, list: flags, toggle: flip } = keys.current;
       const flag = n ? flags[n - 1] : null;
       if (!flag || !ids?.size) return;

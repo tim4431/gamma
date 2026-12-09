@@ -195,21 +195,28 @@ export function placeFolder(tree, ids, from = "") {
 // own included, carries the mark (explorer/workFolders.js workOf's rule).
 const inWorkFolder = (tree, id) => folderChain(tree, id).some((f) => tree.folders.get(f)?.mark);
 // A page's folders and labels as chips, {id, name} — a folder named by its
-// path, a flag with its `flag` too (it is drawn as its mark, not as a chip)
-// — from its properties: what a card, a row and a lookup show and match.
+// path — from its properties: what a card, a row and a lookup show and
+// match. Its flags come apart from its labels, `flags` ({id, name, flag}):
+// a flag is drawn as its mark, never as a chip (library/Flags.jsx), so what
+// draws `labels` draws chips alone, and what matches or names a page's
+// labels reads both.
 // A work folder's file (`work_folder`) sits in its directory rather than
 // being filed there: its chips are its library folders and its labels, and
 // the directory is its place (explorer/workPaths.js filePlace, the crumbs).
 export function filingChips(tree, properties) {
   const file = !!workFolderOf({ properties });
+  const labels = [], flags = [];
+  for (const id of filedIn(tree.labels, properties?.labels)) {
+    const { name, flag } = tree.labels.get(id);
+    if (flag) flags.push({ id, name, flag });
+    else labels.push({ id, name });
+  }
   return {
     folders: filedIn(tree.folders, properties?.folders)
       .filter((id) => !(file && inWorkFolder(tree, id)))
       .map((id) => ({ id, name: folderPath(tree, id) })),
-    labels: filedIn(tree.labels, properties?.labels).map((id) => {
-      const { name, flag } = tree.labels.get(id);
-      return flag ? { id, name, flag } : { id, name };
-    }),
+    labels,
+    flags,
   };
 }
 
@@ -325,7 +332,7 @@ export function pagesIntoPage(pages, ids, target) {
 // it), `_parentPage` added, as the home view's cards and rows, the [[ and @
 // pickers and the chips read them: {id, content ("Untitled" when empty),
 // _pageId, _doc, _preview, _folders, _labels (ids the trees have),
-// _folderChips, _labelChips ({id, name}, filingChips), _flags (its flags in
+// _folderChips, _labelChips ({id, name}, filingChips: no flag), _flags (its flags in
 // the tree's order, flags.js pageFlags), _createdAt, _updatedAt, _pinned,
 // _parentPage, _path, _subPages, _opened, _workFolder, _library, _fileName,
 // _size, _listed}. `_doc` is the page's document
@@ -368,10 +375,10 @@ export function pageBlocksOf(rows, tree) {
       _doc: doc,
       _preview: b.preview || "",
       _folders: folders.map((c) => c.id),
-      _labels: own.labels.map((c) => c.id),
+      _labels: filedIn(tree.labels, b.properties?.labels),
       _folderChips: folders,
       _labelChips: own.labels,
-      _flags: own.labels.some((c) => c.flag) ? pageFlags(tree, b.properties?.labels) : NO_FLAGS,
+      _flags: own.flags.length ? pageFlags(tree, b.properties?.labels) : NO_FLAGS,
       _createdAt: b.created_at || "",
       _updatedAt: b.updated_at || "",
       _pinned: b.properties?.pinned || "",

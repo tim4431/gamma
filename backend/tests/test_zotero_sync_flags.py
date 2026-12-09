@@ -67,7 +67,6 @@ def test_a_stored_flag_reads_as_the_app_reads_it():
     for stored, read in shared["read"]:
         assert flags.read_flag(stored) == read, stored
     assert set(flags.ZOTERO_COLORS) == set(flags.COLORS)
-    assert all(flags.gamma_color(hexa) == name for name, hexa in flags.ZOTERO_COLORS.items())
 
 
 def test_coloured_tags_arrive_as_flags_in_their_order_and_a_round_after_a_round_writes_nothing(me, made, fake):

@@ -534,11 +534,12 @@ export default function SearchPanel({
       </button>
     );
   };
-  // A title row's line under it: the page's labels, then its folders (a
-  // work folder's file's library folders: its directory is its lead).
+  // A title row's line under it: the page's labels and flags, then its
+  // folders (a work folder's file's library folders: its directory is its
+  // lead).
   const filingLine = (b) => {
     const chips = filingChips(tree, b.properties);
-    return [...chips.labels, ...chips.folders].map((c) => c.name).join(", ");
+    return [...chips.labels, ...chips.flags, ...chips.folders].map((c) => c.name).join(", ");
   };
   const titleRow = (b, subtitle) => (
     <button

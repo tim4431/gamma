@@ -8,19 +8,10 @@ import {
   FLAG_COLORS, FLAG_ICONS, flagGoesOn, flagKey, flagPosition, freeLabelName, nextFlag, pageFlags, readFlag, treeFlags,
   withFlag,
 } from "../src/library/flags.js";
-import { filingChips, libraryTree } from "../src/library/libraryUtils.js";
+import { filingChips, libraryTree, pageBlocksOf } from "../src/library/libraryUtils.js";
 
 const label = (id, content, flag, position = id) => ({ id, content, position, properties: flag === undefined ? {} : { flag } });
 const treeOf = (...labels) => libraryTree({ labels: { children: labels } });
-
-test("a stored flag reads as {icon, color}; anything else is a plain label", () => {
-  assert.deepEqual(readFlag({ icon: "todo", color: "green" }), { icon: "todo", color: "green" });
-  for (const plain of [undefined, null, "star", true, ["star"]]) assert.equal(readFlag(plain), null);
-  // a glyph a later release added still reads as a flag, and a colour
-  // outside the nine is the glyph's own
-  assert.deepEqual(readFlag({ icon: "rocket", color: "teal" }), { icon: "flag", color: "red" });
-  assert.deepEqual(readFlag({ icon: "star" }), { icon: "star", color: "yellow" });
-});
 
 test("a stored flag reads as the server reads it (tests/shared/flags.json)", () => {
   const shared = JSON.parse(readFileSync(new URL("../../tests/shared/flags.json", import.meta.url), "utf8"));
@@ -29,14 +20,18 @@ test("a stored flag reads as the server reads it (tests/shared/flags.json)", () 
   for (const [stored, read] of shared.read) assert.deepEqual(readFlag(stored), read, JSON.stringify(stored));
 });
 
-test("the label tree keeps each label's flag, and a chip carries it", () => {
+test("the label tree keeps each label's flag; a page's chips hold its flags apart, its row every label", () => {
   const tree = treeOf(label("a", "Starred", { icon: "star", color: "yellow" }), label("b", "physics"));
   assert.deepEqual(tree.labels.get("a").flag, { icon: "star", color: "yellow" });
   assert.equal(tree.labels.get("b").flag, null);
-  assert.deepEqual(filingChips(tree, { labels: ["b", "a", "gone"] }).labels, [
-    { id: "b", name: "physics" },
-    { id: "a", name: "Starred", flag: { icon: "star", color: "yellow" } },
-  ]);
+  const chips = filingChips(tree, { labels: ["b", "a", "gone"] });
+  assert.deepEqual(chips.labels, [{ id: "b", name: "physics" }], "what draws chips draws no flag");
+  assert.deepEqual(chips.flags, [{ id: "a", name: "Starred", flag: { icon: "star", color: "yellow" } }]);
+  // the row the views, counts and Flag menus read keeps the flag among its labels
+  const [row] = pageBlocksOf([{ id: "p", content: "P", properties: { labels: ["b", "a"] } }], tree);
+  assert.deepEqual(row._labels, ["b", "a"]);
+  assert.deepEqual(row._labelChips.map((c) => c.id), ["b"]);
+  assert.deepEqual(row._flags.map((f) => f.id), ["a"]);
 });
 
 test("a page's flags are its labels that are flags, in the tree's order", () => {
@@ -107,5 +102,5 @@ test("1–9 are a flag's key by the physical key, never in a field, a dialog or 
   }
   // AltGr (Ctrl and Alt together, a third-level key on some layouts) counts as none
   assert.equal(flagKey(key("Digit2", { ctrlKey: true, altKey: true })), 2);
-  for (const where of [{ inField: true }, { dialog: true }, { menu: true }]) assert.equal(flagKey(key("Digit3"), where), 0);
+  for (const where of [{ inField: true }, { dialog: true }]) assert.equal(flagKey(key("Digit3"), where), 0);
 });

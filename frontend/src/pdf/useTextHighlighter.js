@@ -18,7 +18,7 @@ import {
   presetKeys, presetName, removePreset, restorePreset, selectionTint, setPresetHidden, shownPresets, swapIntoStrip,
 } from "../shared/model/markStyle.js";
 import { pickerColors } from "../shared/model/palette.js";
-import { isTextField } from "../shared/lib/hotkeys.js";
+import { isTextField, overlayOpen } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
 import { guideEvents } from "../guide/events.js";
 import { HL_IDLE, armedTo, disarmed, highlighterKey, menuClosed, menuOpened, nextArmed, toggled } from "./highlighterState.js";
@@ -181,7 +181,7 @@ export function useTextHighlighter({ stored, setStored, seedColor, palette, setP
       const act = highlighterKey(e, {
         list: L.list, armed: armedId, inField: isTextField(document.activeElement),
         // any card or menu over the page takes its own keys (Escape closes it)
-        dialog: !!document.querySelector('.reportOverlay, .ctxMenu, .popover, .hlReviewCard, [role="dialog"], [role="menu"]'), inkOpen,
+        dialog: overlayOpen(), inkOpen,
       });
       if (!act) return;
       e.preventDefault();

@@ -163,9 +163,10 @@ workspace's flags being what the owner wanted.
   `tagColors` with the flags three ways, by name as the tag sync matches
   them; which, their order and their colour travel, the glyph stays
   Gamma's ([zotero_sync.md](../dev/zotero_sync.md#coloured-tags-and-flags)).
-  Zotero's palette of nine maps one to one to the strip groups' nine; a
-  custom hex reads as the nearest and is kept as it was until Gamma
-  changes it.
+  Eight of Zotero's nine tag colours are swatches of the strip groups'
+  nine; Gamma's yellow, which Zotero's palette lacks, goes as Zotero's
+  highlight yellow, and Zotero's navy, like a custom hex, reads as the
+  nearest of the nine and is kept as it was until Gamma changes it.
 
 The review's findings that changed the build:
 

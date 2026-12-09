@@ -278,7 +278,7 @@ export function OpenTabs({
         {tab.group && !tab.group.collapsed ? <span className={tab.id === activeId ? "stripGroupOutline" : "stripGroupLine"} aria-hidden="true" /> : null}
         <span className="tabKind">{kindIcon(tab, 14)}</span>
         <span className="tabTitle">{tab.title}</span>
-        <FlagMarks flags={flagsOf?.(tab.id)} className="tabFlags" />
+        <FlagMarks flags={flagsOf(tab.id)} className="tabFlags" />
         {tab.pinned ? (
           <button
             className="uiClose tabClose tabPin"
@@ -386,7 +386,7 @@ export function OpenTabs({
                   >
                     {kindIcon(tab, 14)}
                     <span className="tabsMenuTitle">{tab.title}</span>
-                    <FlagMarks flags={flagsOf?.(tab.id)} className="tabFlags" />
+                    <FlagMarks flags={flagsOf(tab.id)} className="tabFlags" />
                     {tab.group ? <span className="stripGroupDot" style={groupTint(tab.group.color)} title={tab.group.title || t("Unnamed group")} /> : null}
                     {tab.pinned ? <span className="tabsMenuPin"><PinIcon filled size={14} /></span> : (
                       <button

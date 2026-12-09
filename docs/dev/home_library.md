@@ -277,8 +277,10 @@ plain label chip.
 to do, a check, "!", "?", a heart, a bookmark, a bulb, a clock) filled in
 one of the strip groups' nine colours (`--strip-group-<name>`, and
 `--on-strip-group-<name>` for what is drawn on it), never as a chip:
-`CardLabels`, the page header's label field and a pane's label line leave
-flags out, and the field's Backspace takes off the last chip it shows. A
+`filingChips` gives a page's flags apart from its labels (`flags`), so
+`CardLabels`, the page header's label field and a pane's label line draw
+plain labels alone, and the field's Backspace takes off the last chip it
+shows. A
 page's flags are those of its labels that are flags, in the label tree's
 order (`pageFlags`; App's page rows carry them as `_flags`), and the
 tree's first flag is the **default**, the one a single click sets.
@@ -368,10 +370,11 @@ suite's `folders` group (a flag set in one click from a row, checked in
 its menu, on its tab and the page header; New flag from a tab's menu, its
 icon and name changed in the editor; the flag among the labels with its
 mark, its view, a mark pressed taking it off, 1 putting the first back on
-the selected row, the menu naming the key, the arrow keys moving a flag
-in the editor) and `text-search` group (`is:flagged` going as one group
-and `flag:` as one flag's id, its dropdown the flags alone by their
-marks, each finding a work folder's file the listing never carries). The
+the selected row and writing nothing while the View menu is open, the
+menu naming the key, the arrow keys moving a flag in the editor) and
+`text-search` group (`is:flagged` and `flag:` each finding a work
+folder's file the listing never carries, the dropdown drawing the flags'
+marks). The
 server's side: `backend/tests/test_bulk_pages.py` (the deltas),
 `test_mirror_edges.py` (a mirror's), `test_search.py` (a scope group),
 `test_vault_sync.py` (a flag put on while a note's tags go) and

@@ -416,8 +416,6 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
     info: !!shared?.labels && (isPdf(doc) || !!props.meta), export: true, delete: !!shared?.labels,
   });
   const chips = shared?.libTree ? filingChips(shared.libTree, { folders: props.folders || [], labels: props.labels || [] }) : { folders: [], labels: [] };
-  // a flag is drawn as its mark, where the live page's header has its flags (library/useFlags.jsx)
-  chips.labels = chips.labels.filter((l) => !l.flag);
   const flags = shared?.libTree ? pageFlags(shared.libTree, props.labels) : [];
   const sidebar = (
     <div className="sidebar">

@@ -1165,3 +1165,11 @@ def test_what_zotero_can_hold_of_the_flags():
     assert zm.sendable(mine) == mine[:9]
     assert zm.color_entries([{"name": "A", "color": "#ff6666"}, {"name": "a", "color": "#2EA8E5"}, {"name": "B"},
                              "junk"]) == [{"name": "A", "color": "#FF6666"}]
+
+
+def test_a_labels_name_finds_its_items_tag_by_the_projections_rule():
+    """The projections key an item's tags by ``fold_tag`` (``lower()``), and
+    a first link's count and a page's label spellings fold its labels with
+    it: the coloured tags' own rule (``fold_label``, ``casefold``) once took
+    that name and read "Straße" as a tag the item lacks."""
+    assert zm.fold_tag(" Straße") in zm.tag_names({"tags": [{"tag": "Straße"}]}, auto_tags=False)

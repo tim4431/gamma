@@ -54,6 +54,7 @@ from .blocks_store import block_kind
 from .colors import parse_color
 from .db import parse_stamp
 from .documents.model import is_pdf, own_hash, page_document
+from .flags import ZOTERO_COLORS, gamma_color
 from .note_markup import LITERAL_SPANS
 from .zotero_import import _ARXIV_ID, _work_title
 from .zotero_notes import _BULLET_RE, _ORDERED_RE, block_text, note_html, note_tree, title_text
@@ -1287,9 +1288,11 @@ TAG_COLORS_MAX = 9
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
-def fold_tag(name) -> str:
-    """A tag or label name as the link matches them: trimmed, ignoring case
-    (``casefold``), the item sync's rule (zotero_local.filing_ops)."""
+def fold_label(name) -> str:
+    """A tag or label name as the item sync files a tag under a label
+    (zotero_local.filing_ops) and the coloured tags pair with the flags:
+    trimmed, ignoring case by ``casefold`` ("STRASSE" is "Straße"). The
+    projections compare by ``fold_tag`` (``lower()``) instead."""
     return str(name or "").strip().casefold()
 
 
@@ -1305,8 +1308,8 @@ def color_entries(value) -> list[dict]:
         color = entry.get("color") if isinstance(entry, dict) else None
         if not isinstance(name, str) or not name.strip() or not isinstance(color, str) or not _HEX_RE.match(color):
             continue
-        if fold_tag(name) not in seen:
-            seen.add(fold_tag(name))
+        if fold_label(name) not in seen:
+            seen.add(fold_label(name))
             out.append({"name": name, "color": color.upper()})
     return out
 
@@ -1317,9 +1320,9 @@ def sendable(entries: list[dict], held=()) -> list[dict]:
     a cap, the names Zotero colours already (``held``) go first, so a flag
     made here never takes the colour off one of Zotero's."""
     fits = [{"name": e["name"], "color": e["color"]} for e in entries if len(e["name"].strip()) <= TAG_NAME_MAX]
-    first = {fold_tag(name) for name in held}
+    first = {fold_label(name) for name in held}
     chosen, size = set(), 2
-    for i in sorted(range(len(fits)), key=lambda i: (fold_tag(fits[i]["name"]) not in first, i)):
+    for i in sorted(range(len(fits)), key=lambda i: (fold_label(fits[i]["name"]) not in first, i)):
         grows = len(json.dumps(fits[i], ensure_ascii=False)) + 1
         if len(chosen) < TAG_COLORS_MAX and size + grows <= TAG_COLORS_MAX_CHARS:
             chosen.add(i)
@@ -1347,7 +1350,7 @@ def tag_colors_merge(z, zbase, g, gbase, *, adopt: str = "", force: str = "") ->
     nothing synced yet, a first sync, which keeps what either side has).
     Gamma is compared in its own colours (a base's hex read as the nearest
     of the nine), so a Zotero colour Gamma has no exact match for never
-    reads as a Gamma edit. Entry by entry (by ``fold_tag``): the side that
+    reads as a Gamma edit. Entry by entry (by ``fold_label``): the side that
     changed it wins; both, alike, is no conflict; both, differently, takes
     Gamma's, or Zotero's under ``adopt == "theirs"`` (a first link). The
     order of the entries both sides keep is the one a side changed (both:
@@ -1357,12 +1360,10 @@ def tag_colors_merge(z, zbase, g, gbase, *, adopt: str = "", force: str = "") ->
     whole, "push" Gamma's. A result entry keeps Zotero's spelling of a name
     it has (Zotero colours a tag by its exact name) and Zotero's own hex for
     a colour Gamma did not change."""
-    from .flags import ZOTERO_COLORS, gamma_color
-
-    zn = {fold_tag(e["name"]): e for e in z}
-    gn = {fold_tag(e["name"]): e for e in g}
-    zb = None if zbase is None else {fold_tag(e["name"]): e for e in zbase}
-    gb = None if gbase is None else {fold_tag(e["name"]): e for e in gbase}
+    zn = {fold_label(e["name"]): e for e in z}
+    gn = {fold_label(e["name"]): e for e in g}
+    zb = None if zbase is None else {fold_label(e["name"]): e for e in zbase}
+    gb = None if gbase is None else {fold_label(e["name"]): e for e in gbase}
 
     def native(entry):
         return gamma_color(entry["color"]) if entry else None

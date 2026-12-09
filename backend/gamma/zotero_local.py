@@ -49,7 +49,7 @@ from .blocks_store import (BLOCK_COLUMNS, FOLDERS, LABELS, TRASH, TREES, batch_p
                            fetch_subtree, filing, insert_page_tree, label_names, load_props, new_block_id,
                            page_root_id, valid_block_id, write_lock)
 from .db import connect_pages_db
-from .zotero_merge import fold_tag
+from .zotero_merge import fold_label
 from .documents.model import page_document, pdf_file_hash, stored_name
 from .logbuf import log
 from .markdown_export import block_ref_resolver, build_tree
@@ -768,17 +768,17 @@ def filing_ops(conn, page: dict, *, folders=None, labels=None) -> Filing:
         known = label_names(conn)
         by_fold: dict[str, str] = {}
         for lid in [lid for lid in have if lid in known] + list(known):
-            by_fold.setdefault(fold_tag(known[lid]), lid)
+            by_fold.setdefault(fold_label(known[lid]), lid)
         ids = []
         for name in labels:
             name = str(name or "").strip()
             if not name:
                 continue
-            lid = by_fold.get(fold_tag(name))
+            lid = by_fold.get(fold_label(name))
             if lid is None:
                 lid = new_block_id()
                 label_ops.append({"op": "insert", "id": lid, "parent": LABELS, "content": name})
-                by_fold[fold_tag(name)] = lid
+                by_fold[fold_label(name)] = lid
             if lid not in ids:
                 ids.append(lid)
         ordered = [lid for lid in have if lid in ids] + [lid for lid in ids if lid not in have]

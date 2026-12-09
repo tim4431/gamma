@@ -23,7 +23,7 @@ from . import zotero_remote as zr
 from .blocks_store import LABELS, new_block_id, write_lock
 from .db import connect_pages_db, page_now
 from .flags import PLAIN, read_flag
-from .zotero_merge import color_entries, fold_tag, sendable, tag_colors_merge
+from .zotero_merge import color_entries, fold_label, sendable, tag_colors_merge
 from .zotero_sync_rows import KEPT_HERE, Round, new_row, read_rows, write_rows
 from .zotero_web import ZoteroConflict
 
@@ -62,8 +62,8 @@ def _flags(labels) -> list[dict]:
     out, seen = [], set()
     for _lid, name, _position, stored in labels:
         flag = read_flag(stored)
-        if flag and name.strip() and fold_tag(name) not in seen:
-            seen.add(fold_tag(name))
+        if flag and name.strip() and fold_label(name) not in seen:
+            seen.add(fold_label(name))
             out.append({"name": name, "color": flag["color"]})
     return out
 
@@ -71,24 +71,24 @@ def _flags(labels) -> list[dict]:
 def _label_ops(labels, result) -> list[dict]:
     """The ops on the label tree that make the flags ``result`` in its
     order: an entry's label (the first in the tree whose name it is,
-    ``fold_tag``, as the item sync files a tag) made a flag of the plain
+    ``fold_label``, as the item sync files a tag) made a flag of the plain
     glyph or recoloured with its own glyph kept, a missing one made (a
     coloured tag no item carries yet), a flag the result does not name made
     plain again (the label and its pages stay), and each flag out of order
     moved after the one before it, plain labels keeping their places."""
     by_fold, stored, positions = {}, {}, {}
     for lid, name, position, flag in labels:
-        by_fold.setdefault(fold_tag(name), lid)
+        by_fold.setdefault(fold_label(name), lid)
         stored[lid], positions[lid] = flag, position
     ops, made, order = [], {}, []
     for entry in result:
-        lid = by_fold.get(fold_tag(entry["name"]))
+        lid = by_fold.get(fold_label(entry["name"]))
         look = {"icon": PLAIN, "color": entry["native"]}
         if lid is None:
             lid = new_block_id()
             made[lid] = {"op": "insert", "id": lid, "parent": LABELS, "content": entry["name"].strip(),
                          "props": {"flag": look}}
-            by_fold[fold_tag(entry["name"])] = lid
+            by_fold[fold_label(entry["name"])] = lid
         else:
             flag = read_flag(stored[lid])
             if flag is None:

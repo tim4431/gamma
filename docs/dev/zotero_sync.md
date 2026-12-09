@@ -1027,7 +1027,8 @@ labels flags: which, their order and their colours.
   Gamma listing on a change of the label tree. A failure backs the entry
   off; the units go on.
 - **The merge** (`zotero_merge.tag_colors_merge`, pure): three ways, entry
-  by entry by `fold_tag` (trimmed, `casefold`, the item sync's rule),
+  by entry by `fold_label` (trimmed, `casefold`, the rule the item sync
+  files a tag under a label by; the projections' `fold_tag` lower-cases),
   against the row's `zbase` (Zotero's as last read, its hex) and `gbase`
   (Gamma's as last synced, in Zotero's terms); the bases are stored as
   `{"entries": […]}`. Gamma is compared in its own colours, a base's hex
@@ -1039,7 +1040,10 @@ labels flags: which, their order and their colours.
   one side added goes after the one before it there, first with none.
   A result keeps Zotero's spelling of a name and its own hex for a colour
   Gamma did not change; a flag Gamma made or recoloured goes as its
-  colour's swatch in Zotero's palette (`flags.ZOTERO_COLORS`). A force
+  colour's swatch in Zotero's palette, which holds eight of the nine, and
+  yellow, which it lacks, as Zotero's highlight yellow
+  (`flags.ZOTERO_COLORS`); Zotero's navy, like any colour none of the nine
+  is, reads as the nearest. A force
   pull takes Zotero's whole, a force push Gamma's.
 - **Gamma's side**, one transaction under a check that the label tree is
   as read (else nothing is written and the pass is decided again,

@@ -499,8 +499,8 @@ export async function folderScenarios(env) {
       await page.keyboard.press("Enter");
       await editor.waitFor({ state: "detached" });
       await tab.locator('.tabFlags [data-flag="heart"]').waitFor();
-      const good = await labelWhere((l) => l.content === "Good paper");
-      assert(good && (await pageOf(flagged.id)).properties.labels.includes(good.id), "renamed, and on the page");
+      const good = await until(async () => labelWhere((l) => l.content === "Good paper"), { what: "the rename stored on the label" });
+      assert((await pageOf(flagged.id)).properties.labels.includes(good.id), "renamed, and on the page");
 
       // among the labels with its mark; its view lists the page, whose
       // star a press takes off
@@ -518,11 +518,25 @@ export async function folderScenarios(env) {
       assert((await pageOf(flagged.id)).properties.labels.includes(good.id), "its other flag stays");
 
       // with the row selected, 1 puts the first flag back on it, as Zotero's
-      // coloured tags' keys do
+      // coloured tags' keys do; a menu over the library keeps its keys, so
+      // a 1 while the View menu is open writes nothing
       await listed.locator(".fileRowName").click();
+      const filings = [];
+      const filing = (r) => {
+        if (["PUT", "POST"].includes(r.method()) && /^\/api\/blocks\/(?:bulk|[^/]+)$/.test(new URL(r.url()).pathname)) filings.push(r.url());
+      };
+      page.on("request", filing);
+      const view = page.locator('[data-guide="header.view"]');
+      await view.click();
+      await page.locator(".menuPopover").waitFor();
+      await page.keyboard.press("1");
+      await view.click();
+      await page.locator(".menuPopover").waitFor({ state: "detached" });
       await page.keyboard.press("1");
       await markIn(listed, "star").waitFor();
       await until(async () => (await pageOf(flagged.id)).properties.labels.includes(starred.id), { what: "1 put Starred back" });
+      page.off("request", filing);
+      assertEq(filings.length, 1, `the 1 pressed over the View menu wrote nothing: ${filings.join(", ")}`);
 
       // the library's Flag menu names the keys; in the editor the arrow keys
       // move a flag along its row, and its place is its key

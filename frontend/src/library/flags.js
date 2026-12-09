@@ -5,6 +5,7 @@
 // it is filed, counted, listed, searched, synced and exported as one.
 // Pure: tests/flags.test.mjs.
 import { generateKeyBetween } from "fractional-indexing";
+import { digitOf, notWidgetKey } from "../shared/lib/hotkeys.js";
 import { T, t } from "../shared/i18n/i18n.js";
 import { STRIP_GROUP_COLORS } from "../workspace/stripGroups.js";
 
@@ -127,15 +128,11 @@ export function flagPosition(tree, id, to) {
 }
 
 // The flag key a keydown is, in the library (docs/dev/hotkeys.md "Widget
-// keys"): 1–9 by its physical key (Digit1…9, Numpad1…9), the flag at that
-// place of the tree's order, as Zotero's coloured tags have theirs; 0 for
-// a chord with Ctrl, Cmd or Alt (AltGr counts as none, as the text
-// highlighters' digits read it), a repeat, an input method's key, and any
-// key while a text field, a dialog or a menu has it.
-export function flagKey(e, { inField = false, dialog = false, menu = false } = {}) {
-  const altGr = !!(e.ctrlKey && e.altKey);
-  if (((e.ctrlKey || e.metaKey || e.altKey) && !altGr) || e.repeat || e.isComposing || e.keyCode === 229) return 0;
-  if (inField || dialog || menu) return 0;
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || "");
-  return digit ? Number(digit[1]) : 0;
+// keys"): 1–9 by its physical key, the flag at that place of the tree's
+// order, as Zotero's coloured tags have theirs; 0 for what is no widget
+// key, as the text highlighters' digits read it (shared/lib/hotkeys.js
+// digitOf, notWidgetKey), and for any key while a text field has it or
+// something over the page takes its own keys (`dialog`: overlayOpen).
+export function flagKey(e, { inField = false, dialog = false } = {}) {
+  return notWidgetKey(e) || inField || dialog ? 0 : digitOf(e.code);
 }

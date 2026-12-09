@@ -2,15 +2,15 @@
 // mark, a page's marks, the slot a row or a card sets them from, the Flag
 // menu's rows and the flag editor. What they do is the owner's,
 // useFlags.jsx.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ContextMenu, MenuDivider, MenuItem } from "../shared/ui/Menus";
+import { ContextMenu, MenuDivider, MenuItem, usePlacedFocus } from "../shared/ui/Menus";
 import { useDragOrder } from "../shared/ui/useDragOrder.js";
 import { ArrowUpIcon, CheckIcon, LabelIcon, PenIcon, PlusIcon, TrashIcon } from "../shared/ui/Icons";
 import { menuPress } from "../shared/ui/press.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
-import { STRIP_GROUP_COLORS, groupTint } from "../workspace/stripGroups.js";
+import { GroupColorRow } from "../workspace/StripGroupMenu.jsx";
 import { FLAG_ICONS, flagIcon, flagTint } from "./flags.js";
 
 // A flag's mark: its glyph filled in its colour (flags.js FLAG_ICONS), 14
@@ -136,12 +136,7 @@ export function FlagEditor({ flags, flag, at, onClose, onPick, onNew, onRename, 
   // the name last handed on: Enter, the menu's close and the field's blur
   // may each commit the same one
   const kept = useRef(flag.name.trim());
-  // focused in the frame after it opens: the menu is laid out hidden until
-  // it is placed (placement.js), and a hidden field takes no focus
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  usePlacedFocus(field);
   const commit = () => {
     const next = name.trim();
     if (!next || next === kept.current) return;
@@ -196,13 +191,7 @@ export function FlagEditor({ flags, flag, at, onClose, onPick, onNew, onRename, 
             </button>
           ))}
         </div>
-        <div className="colorRow" role="group" aria-label={t("Flag color")}>
-          {STRIP_GROUP_COLORS.map(([color, label]) => (
-            <button key={color} type="button" aria-pressed={color === look.color} title={t(label)} aria-label={t(label)}
-              className={`colorBtn stripGroupSwatch${color === look.color ? " selected" : ""}`} style={groupTint(color)}
-              onClick={() => pick({ color })} />
-          ))}
-        </div>
+        <GroupColorRow value={look.color} label={t("Flag color")} onPick={(color) => pick({ color })} />
         <MenuDivider />
         {flags[0]?.id !== flag.id ? (
           <MenuItem icon={ArrowUpIcon} title={t("The default flag is the one a click on a page's flag sets")}
