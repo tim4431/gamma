@@ -7,7 +7,7 @@ to Zotero, the glyph staying Gamma's own; a custom Zotero colour survives,
 and a Zotero recolour keeps the glyph; both sides changing one coloured tag
 keep Gamma's, different ones merge; receive only pulls and pushes once
 two-way; a write Zotero refuses as stale is decided again; force pull and
-push. Rounds run through ``POST …/sync?wait=1``. Accounts are ``zf_…``."""
+push. Rounds run through ``POST …/sync?wait=1``. Accounts are ``ztc_…``."""
 
 import json
 
@@ -22,7 +22,7 @@ from gamma.blocks_store import LABELS
 from gamma.db import connect_pages_db
 from gamma import zotero_remote as zr
 
-USER, PASSWORD = "zf_owner", "pw-zf_owner-123"
+USER, PASSWORD = "ztc_owner", "pw-ztc_owner-123"
 SETTING = "settings/tagColors"
 
 
