@@ -481,7 +481,10 @@ export function assertNoProblems(page, allow = []) {
 // at another size or place, while what it holds stays as it was: a menu
 // squeezed against the window's edge, widening each time it is put further
 // from it. That box is its layout's (offset*), which the scale a surface
-// grows in with leaves alone. Every frame is read from a ResizeObserver
+// grows in with leaves alone. Where it is seen leaves out the translate it
+// rises in by (a guide card's 4 px): a frame's step of that is no move, and
+// a runner dropping frames sees more of it from one to the next than a
+// move's slack. Every frame is read from a ResizeObserver
 // made in that frame: observers run in the order they were made, so it sees
 // the app's own same-frame corrections, as the paint does
 // (docs/dev/ui-design.md, "Menus and popups open in place").
@@ -492,8 +495,9 @@ export async function assertOpensInPlace(page, selector, act, { ms = 600, what =
     const sample = () => frames.push([...document.querySelectorAll(selector)].map((el) => {
       if (!ids.has(el)) ids.set(el, ++n);
       const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      const [tx = 0, ty = 0] = cs.translate === "none" ? [] : cs.translate.split(" ").map((v) => parseFloat(v) || 0);
       return { id: ids.get(el), seen: cs.visibility !== "hidden" && cs.display !== "none" && r.width > 0,
-        x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), text: el.textContent,
+        x: Math.round(r.left - tx), y: Math.round(r.top - ty), w: Math.round(r.width), h: Math.round(r.height), text: el.textContent,
         box: [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight].join(", "), markup: el.innerHTML };
     }));
     const tick = () => {
