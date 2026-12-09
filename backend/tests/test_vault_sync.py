@@ -2742,6 +2742,33 @@ def test_tags_changed_on_both_sides_keep_both_changes(vault):
     v.quiet()
 
 
+
+def test_a_flag_put_on_while_a_tag_change_goes_is_kept(vault, monkeypatch):
+    """The labels a push of changed ``tags`` gives the page were read once,
+    before the plan's tries: a flag put on the page between that read and
+    the write was written away, and a try planned again (the page's seq
+    moved) wrote the same list again."""
+    v = vault()
+    v.write("n.md", "---\ntags: [physics]\n---\nbody text\n")
+    v.sync()
+    page = v.page_of("n.md")
+    star = new_block_id()
+    commit_ops(v.ws, LABELS, [{"op": "insert", "id": star, "parent": LABELS, "content": "Starred",
+                               "props": {"flag": {"icon": "star", "color": "yellow"}}}], actor=v.user)
+    real_apply, raced = LocalRemote.apply, []
+
+    def racing(self, page_id, build=None, **kw):
+        if kw.get("built") is not None and not raced:
+            raced.append(1)
+            v.edit(page_id, {"op": "set", "id": page_id, "props": {LABELS: {"add": [star]}}})
+        return real_apply(self, page_id, build, **kw)
+    monkeypatch.setattr(LocalRemote, "apply", racing)
+    v.write("n.md", "---\ntags: [physics, maths]\n---\nbody text\n")
+    v.sync()
+    assert raced and v.info(page).labels == ["physics", "maths", "Starred"]
+    assert v.text("n.md") == "---\ntags: [physics, maths, Starred]\n---\nbody text\n"
+    v.quiet()
+
 @pytest.mark.parametrize("key", ["aliases", "title"])
 def test_an_alias_or_a_title_gamma_changed_before_an_edit_on_disk_reaches_the_front_matter(vault, key):
     v = vault()

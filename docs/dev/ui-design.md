@@ -646,7 +646,10 @@ the stroke set is an AI provider's logo (`ai/ProviderLogo.jsx`), the
 brand's own filled mark at these sizes, its colours lifted on a dark
 scheme ([ai.md](ai.md#other-services)). A synced folder's file
 and directory icons are drawn in the same stroke, a mark per kind on the
-file sheet or the folder ([File icons](#file-icons)).
+file sheet or the folder ([File icons](#file-icons)), and so is a flag's
+mark (`library/Flags.jsx` `FlagMark`), its shape filled in the flag's
+colour with what is drawn on it in that colour's ink
+([home_library.md](home_library.md#flags)).
 
 ### Section labels
 
@@ -1522,8 +1525,9 @@ never learns which gesture it was.
 A row or a list whose items the user puts in order drags them through one
 hook, `useDragOrder({ containerRef, axis, start, onMove, onStatus, bounds, zones })`:
 the handwriting strip's presets along a row
-([handwriting.md](handwriting.md), "Reorder by dragging"), the chat's
-queue down a column, and Settings' tile editors across zones
+([handwriting.md](handwriting.md), "Reorder by dragging"), the flag
+editor's flags along its top row ([home_library.md](home_library.md#flags)),
+the chat's queue down a column, and Settings' tile editors across zones
 ([settings.md](settings.md#settings-primitives)).
 The caller marks each slot with `data-order-id`, and their DOM order is the
 order seen.

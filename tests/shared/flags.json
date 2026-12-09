@@ -1,0 +1,17 @@
+{
+  "about": "Flags (docs/dev/home_library.md 'Flags'): a label whose properties.flag is {icon, color}. frontend/src/library/flags.js readFlag and gamma/flags.py read_flag read a stored value alike (the server for the Zotero link's coloured tags): anything but an object is a plain label (null); an icon the table lacks is the plain flag; a colour outside colors is the icon's own (icons). Each side holds its tables to colors and icons, in their order.",
+  "colors": ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "grey"],
+  "icons": {"star": "yellow", "flag": "red", "todo": "blue", "done": "green", "important": "orange", "question": "purple",
+            "heart": "pink", "bookmark": "cyan", "idea": "yellow", "clock": "grey"},
+  "read": [
+    [{"icon": "todo", "color": "green"}, {"icon": "todo", "color": "green"}],
+    [{"icon": "rocket", "color": "teal"}, {"icon": "flag", "color": "red"}],
+    [{"icon": "star"}, {"icon": "star", "color": "yellow"}],
+    [{"color": "blue"}, {"icon": "flag", "color": "blue"}],
+    [{}, {"icon": "flag", "color": "red"}],
+    [null, null],
+    ["star", null],
+    [true, null],
+    [["star"], null]
+  ]
+}

@@ -4,8 +4,8 @@
 // Ungroup, Move group to the other pane (split), Close group. A small dialog
 // in a menu's surface, which is then no menu (role="none", ui-design.md
 // "Menus and submenus"), so its rows are plain buttons.
-import React, { useEffect, useRef, useState } from "react";
-import { ContextMenu, MenuDivider, MenuItem } from "../shared/ui/Menus";
+import React, { useRef, useState } from "react";
+import { ContextMenu, MenuDivider, MenuItem, usePlacedFocus } from "../shared/ui/Menus";
 import { SplitColumnsIcon, UngroupIcon, XIcon } from "../shared/ui/Icons";
 import { composing } from "../shared/lib/hotkeys.js";
 import { t } from "../shared/i18n/i18n.js";
@@ -16,16 +16,25 @@ export const GROUP_DOTS = Object.fromEntries(STRIP_GROUP_COLORS.map(([color]) =>
   return <span className="stripGroupDot" style={groupTint(color)} />;
 }]));
 
+// The nine colours as swatches, the one `value` pressed, `label` the row's
+// name: where a tab group and a flag (library/Flags.jsx) pick theirs.
+export function GroupColorRow({ value, label, onPick }) {
+  return (
+    <div className="colorRow" role="group" aria-label={label}>
+      {STRIP_GROUP_COLORS.map(([color, name]) => (
+        <button key={color} type="button" aria-pressed={color === value} title={t(name)} aria-label={t(name)}
+          className={`colorBtn stripGroupSwatch${color === value ? " selected" : ""}`} style={groupTint(color)}
+          onClick={() => onPick(color)} />
+      ))}
+    </div>
+  );
+}
+
 // `anchor`: where it opens, the chip's menuAnchor (placement.js).
 export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, onCloseTabs, onMoveToPane }) {
   const [name, setName] = useState(group.title);
-  // Focused in the frame after it opens: the menu is laid out hidden until it
-  // is placed (placement.js), and a hidden field takes no focus.
   const field = useRef(null);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  usePlacedFocus(field);
   const act = (fn) => () => { onClose(); fn(); };
   return (
     <ContextMenu {...anchor} onClose={onClose} role="none" className="stripGroupMenu">
@@ -38,13 +47,7 @@ export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, on
             event.preventDefault();
             onClose();
           }} />
-        <div className="colorRow" role="group" aria-label={t("Group color")}>
-          {STRIP_GROUP_COLORS.map(([color, label]) => (
-            <button key={color} type="button" aria-pressed={color === group.color} title={t(label)} aria-label={t(label)}
-              className={`colorBtn stripGroupSwatch${color === group.color ? " selected" : ""}`} style={groupTint(color)}
-              onClick={() => onChange({ color })} />
-          ))}
-        </div>
+        <GroupColorRow value={group.color} label={t("Group color")} onPick={(color) => onChange({ color })} />
         <MenuDivider />
         <MenuItem icon={UngroupIcon} title={t("The tabs stay where they are, in no group")} onClick={act(onUngroup)}>{t("Ungroup")}</MenuItem>
         {onMoveToPane ? (

@@ -37,6 +37,17 @@ function useInMenu() {
 // How far a flyout rides above its trigger row so their first items line up.
 const SUB_TOP_NUDGE = -4;
 
+// A menu's field focused, its text selected, in the frame after the menu
+// opens: ContextMenu is laid out hidden until it is placed (placement.js),
+// and a hidden field takes no focus. The tab group's and the flag's
+// editors name theirs so.
+export function usePlacedFocus(ref) {
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => { ref.current?.focus(); ref.current?.select(); });
+    return () => cancelAnimationFrame(frame);
+  }, [ref]);
+}
+
 // A context menu positioned at a screen point (x, y). Rendered through a
 // portal so it escapes the window-stack's overflow/stacking contexts, clamps
 // itself inside the viewport, and dismisses on outside-pointerdown or Escape.

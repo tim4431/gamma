@@ -10,7 +10,7 @@ import {
   folderNeighbour, folderPath, folderPathHolds, folderPathNames, folderPosition, folderPositions, folderSubtree, folderTargets,
   familyName, formatFullDate, formatLabel, formatRelativeTime, formatShortDate,
   inFolder, isFreshLibrary, isLinkInput, labelName, libraryTree, normalizeLinkInput, pageBlocksOf, pageFormat, pageKindLabel,
-  placeFolder, scorePaperMatch, siblingFolders,
+  placeFolder, scorePaperMatch, siblingFolders, undoFiling,
 } from "../src/library/libraryUtils.js";
 
 // The listing's trees: physics (with a subfolder whose name holds the path
@@ -97,6 +97,18 @@ test("a filing keeps the ids that name a block; filing into a folder refines the
   assert.deepEqual(addToFolder(tree, ["phys", "bio"], "qec"), ["bio", "qec"], "physics gives way to its subfolder");
   assert.deepEqual(addToFolder(tree, ["gone"], "bio"), ["bio"], "the refiling drops a dangling id");
   assert.deepEqual(addToFolder(tree, [], "phys"), ["phys"]);
+});
+
+test("a failed filing undoes only its own delta, another writer's label shown meanwhile kept", () => {
+  // a flag put on [a], and while it went another writer's b arrived
+  assert.deepEqual(undoFiling(["a", "star", "b"], ["a"], { add: ["star"] }), ["a", "b"]);
+  // one the page already carried is no change of this write's
+  assert.deepEqual(undoFiling(["a", "star"], ["a", "star"], { add: ["star"] }), ["a", "star"]);
+  // taken off: back, unless another writer took it off too
+  assert.deepEqual(undoFiling(["b"], ["star", "b"], { remove: ["star"] }), ["b", "star"]);
+  assert.deepEqual(undoFiling(["b", "star"], ["star", "b"], { remove: ["star"] }), ["b", "star"]);
+  // a whole list: what was shown before it
+  assert.deepEqual(undoFiling(["x"], ["a"], ["a", "x"]), ["a"]);
 });
 
 test("a page's crumbs lead to the folder it was opened from, one below it, else its first", () => {

@@ -8,6 +8,7 @@
 // removed elsewhere just turns the highlighter off. useTextHighlighter.js
 // holds it.
 import { presetKeys, shownPresets } from "../shared/model/markStyle.js";
+import { digitOf, notWidgetKey } from "../shared/lib/hotkeys.js";
 
 export const HL_IDLE = Object.freeze({ armed: null, last: null, menu: null });
 
@@ -48,18 +49,12 @@ export function stripPresets(list, armed, only = false) {
   return on?.hidden ? [...shown, on] : shown;
 }
 
-// The digit a key event is, 1–9, by its code (Digit1…9, Numpad1…9), or 0.
-const digitOf = (code) => {
-  const m = /^(?:Digit|Numpad)([1-9])$/.exec(code || "");
-  return m ? Number(m[1]) : 0;
-};
-// A key that is someone else's: a modifier chord (AltGr, Ctrl and Alt
-// together, counts as none, as on the pen strip), a repeat, an IME's key, a
-// field's, a dialog's, or the pen strip's own 1–9 while it is open.
+// A key that is someone else's: no widget key (shared/lib/hotkeys.js
+// notWidgetKey: a modifier chord, AltGr counting as none, a repeat, an
+// IME's key), a field's, a dialog's, or the pen strip's own 1–9 while it is
+// open.
 function skipped(e, { inField, dialog, inkOpen }) {
-  const altGr = !!(e.ctrlKey && e.altKey);
-  if (((e.ctrlKey || e.metaKey || e.altKey) && !altGr) || e.repeat || e.isComposing || e.keyCode === 229) return true;
-  return !!(inField || dialog || inkOpen);
+  return notWidgetKey(e) || !!(inField || dialog || inkOpen);
 }
 
 // A key while a highlighter is armed (and no popup is open) →

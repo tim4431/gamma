@@ -898,7 +898,9 @@ function keyRow(section, key, value, ctx) {
   if (key === "folders" || key === "labels") {
     const ids = Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
     if (!ids.length || !ctx.libTree) return valueRow(section, [key], value, ctx, "json");
-    const chips = filingChips(ctx.libTree, { [key]: ids })[key];
+    const filed = filingChips(ctx.libTree, { [key]: ids });
+    // a flag is a label: the property names it with the others
+    const chips = key === "labels" ? [...filed.labels, ...filed.flags] : filed.folders;
     const found = new Set(chips.map((c) => c.id));
     // An id the tree does not hold is missing only where the tree is the
     // whole library: a share lists part of it or none, and an empty tree

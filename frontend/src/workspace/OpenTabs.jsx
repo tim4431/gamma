@@ -3,6 +3,7 @@
 // (stripGroups.js, docs/dev/strip_groups.md).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import FileIcon from "../shared/ui/FileIcon.jsx";
+import { FlagMarks } from "../library/Flags.jsx";
 import { PinIcon, XIcon } from "../shared/ui/Icons";
 import { useWheelPan } from "../shared/ui/wheelPan";
 import { tabDrag, useTabDrag } from "../shared/ui/tabDrag.js";
@@ -18,7 +19,8 @@ import { collapseHeir, groupTint, stripRuns } from "./stripGroups.js";
 // icon (`kindOf(id)` → {format, file}: its document's format, "" for none,
 // and a synced folder's file's name, whose kind's icon it is); pinned tabs come
 // first, keep their title and carry a pin (click to unpin) where the close
-// button would be.
+// button would be. A page's flags (`flagsOf(id)`, library/useFlags.jsx)
+// follow its title, at most three, in the all-tabs list too.
 // The strip keeps the active tab in view, pans with a plain mouse wheel, and
 // when it overflows fades its right edge and shows a "⌄ n" button whose
 // popover lists every open tab with a filter. The tabs are a list that moves
@@ -56,6 +58,7 @@ export function OpenTabs({
   activeId,
   still = false,
   kindOf,
+  flagsOf,
   menuOpen = false,
   onMenuOpenChange,
   onReorder,
@@ -275,6 +278,7 @@ export function OpenTabs({
         {tab.group && !tab.group.collapsed ? <span className={tab.id === activeId ? "stripGroupOutline" : "stripGroupLine"} aria-hidden="true" /> : null}
         <span className="tabKind">{kindIcon(tab, 14)}</span>
         <span className="tabTitle">{tab.title}</span>
+        <FlagMarks flags={flagsOf(tab.id)} className="tabFlags" />
         {tab.pinned ? (
           <button
             className="uiClose tabClose tabPin"
@@ -382,6 +386,7 @@ export function OpenTabs({
                   >
                     {kindIcon(tab, 14)}
                     <span className="tabsMenuTitle">{tab.title}</span>
+                    <FlagMarks flags={flagsOf(tab.id)} className="tabFlags" />
                     {tab.group ? <span className="stripGroupDot" style={groupTint(tab.group.color)} title={tab.group.title || t("Unnamed group")} /> : null}
                     {tab.pinned ? <span className="tabsMenuPin"><PinIcon filled size={14} /></span> : (
                       <button

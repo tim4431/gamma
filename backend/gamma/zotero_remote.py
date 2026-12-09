@@ -51,8 +51,12 @@ from .zotero_web import (KEY_RE, NO_FILE_ACCESS, WRITE_LIMIT, ZoteroAuthError, Z
 
 ERROR_KINDS = ("offline", "auth", "not_connected", "library_gone", "busy", "other")
 
-QUEUE_KINDS = ("top", "child", "collection", "page", "file")
+QUEUE_KINDS = ("top", "child", "collection", "page", "file", "setting")
 PAGE_PREFIX, FILE_PREFIX = "page:", "file:"
+# The library setting a link keeps in step, Zotero's coloured tags (gamma/zotero_sync_flags.py), and the id of its
+# row and its queue entry (no Zotero key has a colon or a lowercase letter)
+TAG_COLORS = "tagColors"
+TAG_COLORS_ID = "setting:" + TAG_COLORS
 PAGE_PRIORITY = 1 << 40    # a Gamma page to visit: before any Zotero object, whose priority is its version
 OPENED_PRIORITY = 1 << 41  # a page someone opened, and its PDF: before everything else
 CHILD_OFFSET = 1 << 39     # a child listed with its item comes after every item: the item's unit takes it
@@ -88,12 +92,15 @@ class Changes(NamedTuple):
     (``top``) and the child items (``children``: attachments, notes,
     annotations, a note's pictures) that changed, trashed ones included;
     ``deleted``: the keys Zotero removed for good, by kind
-    ("collections", "items", "searches", "tags", "settings")."""
+    ("collections", "items", "searches", "tags", "settings");
+    ``settings``: ``{setting key: version}`` of the library settings that
+    changed."""
     version: int
     collections: dict[str, int]
     top: dict[str, int]
     children: dict[str, int]
     deleted: dict[str, list[str]]
+    settings: dict[str, int] = {}
 
 
 def list_changes(client: ZoteroClient, library: str, since: int) -> Changes | None:
@@ -115,8 +122,9 @@ def list_changes(client: ZoteroClient, library: str, since: int) -> Changes | No
     everything, _ = client.versions(library, "items", since)
     top, _ = client.versions(library, "items/top", since)
     deleted, _ = client.deleted(library, since)
+    settings, _ = client.settings(library, since)
     children = {key: v for key, v in everything.items() if key not in top}
-    return Changes(version, collections, top, children, deleted)
+    return Changes(version, collections, top, children, deleted, {k: s["version"] for k, s in settings.items()})
 
 
 def queue_changes(conn, changes: Changes) -> int:
@@ -130,11 +138,17 @@ def queue_changes(conn, changes: Changes) -> int:
     ``detail.first``: a first link's or a force's pair), and each key
     Zotero removed for good (the engine applies ``changes.deleted`` at
     once). How many it queued."""
-    gone = {key for keys in changes.deleted.values() for key in keys}
+    gone = {key for kind, keys in changes.deleted.items() if kind != "settings" for key in keys}
     listed = [(key, version, kind)
               for kind, found in (("collection", changes.collections), ("top", changes.top),
                                   ("child", changes.children))
               for key, version in found.items() if key not in gone]
+    # the coloured tags changed, or removed (at the listing's version, newer than the row's): read again
+    colours = changes.settings.get(TAG_COLORS)
+    if colours is None and TAG_COLORS in changes.deleted.get("settings", ()):
+        colours = changes.version
+    if colours is not None:
+        listed.append((TAG_COLORS_ID, colours, "setting"))
     known = _row_versions(conn, [key for key, _, _ in listed])
     return enqueue(conn, [{"id": key, "kind": kind, "version": version,
                            "priority": version - CHILD_OFFSET if kind == "child" else version}

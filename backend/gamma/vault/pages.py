@@ -288,11 +288,14 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
     known = set(base.ids if base else ()) | {e["id"] for e in gone}
     kind_of, force = _kind_of(page_id), rnd.force == "push"
     older = force and _unknown(row)      # an older folder's note forced: read against the page as pull writes it
-    fm_ops, labels = _front_ops, _file_labels(rnd, page_id, doc, base)
+    fm_ops = _front_ops
     for _ in range(PLAN_TRIES):
         page = rnd.remote.page(page_id)
         if page is None or page.trashed:
             raise Waiting("the page went while its note was read")
+        # read after the page, every try: a label put on since is in them, or the page's seq moved and the plan
+        # is made again, so a flag put on while the note goes is never written away
+        labels = _file_labels(rnd, page_id, doc, base)
         token = _token()
         premerged = merge.premerge(page.blocks, base_tree, file_tree, pairs)     # the slow part, before the lock
         folded = set()
@@ -388,7 +391,8 @@ def _file_labels(rnd, page_id: str, doc: md_lens.Doc, base: Base | None) -> list
     """The ids of the labels the page takes with the push of its note when
     the note's ``tags`` changed since the base (``_labels_with``: Gamma's
     own stay), made first where missing (a push that then does not land
-    leaves an unused label); None when they did not change. They go in the
+    leaves an unused label); None when they did not change. Read on each
+    try of the plan, after its page. They go in the
     plan with the blocks, so that no round that dies in between leaves a
     base that names a tag the page does not have, which the next pull
     would take out of the file."""

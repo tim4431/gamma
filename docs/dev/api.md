@@ -579,9 +579,10 @@ counts, read in the same snapshot:
 ```
 
 A node is a block dict (`kind` `folder` / `label`, `content` the name,
-`properties` with `pinned` when pinned, and on a work folder's root the
-mark `vault: {pull, library}`) plus `children`, its subfolders in
-order (`[]` for a label). `work_counts` holds, for each directory of every
+`properties` with `pinned` when pinned, on a work folder's root the
+mark `vault: {pull, library}`, and on a flag, a label with an icon,
+`flag: {icon, color}`, [home_library.md](home_library.md#flags)) plus
+`children`, its subfolders in order (`[]` for a label). `work_counts` holds, for each directory of every
 work folder, the files filed right in it (their first folder, one read of
 `idx_ub_dir`), which a folder's count sums down its subtree; through a
 folder share only the folders it reaches. `work_changes` says which
@@ -603,6 +604,22 @@ and `labels.children` the labels its pages carry.
 op-log position the tree reflects (the live session catches up from it),
 and on a page `reading`, whether the caller set it to Reading (false
 through a share link; [ai.md](ai.md#reading-a-page)).
+
+**Filing a page.** A page root's `folders` and `labels` are lists of
+folder and label ids, which every properties write (`PUT /blocks/{id}`,
+each patch of `POST /blocks/bulk`, a `set` op) may give whole or as a
+delta, `{"add": [ids], "remove": [ids]}` (`ops._filing_patch`): the list
+stored then, read under the batch's write lock, without the removed ids,
+then each added one it lacks. Two people putting a label each on one page
+then keep both, where two whole lists keep the later. An empty result
+removes the key; anything else is a 400; a new page's row drops a delta
+(`blocks_store.page_root_props`). The op log, the echo, the answer's
+`properties` and a mirror carry the list it came to, and a mirror's round
+merges a page's two filings by id against its base the same way
+(`sync_engine._refiled_as_delta`; [mirror.md](mirror.md) "What travels").
+The app sends a delta for a label or a flag put on or taken off, for any
+number of pages, and the whole list for a folder move; the clip's
+re-filing sends one too.
 
 ### Collaboration (`collab.py`) — see [collab.md](collab.md)
 | Method | Path | Purpose |
@@ -860,7 +877,8 @@ one place the PDF and file dicts are made.
 
 **The scope rule** (`routers/search.scope_pages`, both POSTs): `folders`
 and `labels` resolve on the server through `pages_in_scope` (each chip's
-pages, intersected, as `scope` of the GET forms), so a folder chip on a
+pages, intersected, as `scope` of the GET forms; an element that is a list
+of ids is one group, the pages of any of them), so a folder chip on a
 work folder travels as one id and reaches its 20,000 files; with `pages`
 too, the result is the scope's pages among `pages`; `pages` alone is
 `pages`; none of them, the whole library. `pages` is what the panel's
@@ -925,18 +943,19 @@ The box takes qualifiers beside its text, parsed in the browser: the
 grammar is `search/queryParse.js` (spaces AND, commas list alternatives, a
 leading `-` excludes, quotes hold a value's spaces and commas; `：`, `，` and
 smart quotes count; keys fold case), and Gamma's table is
-`search/searchFilters.js` (`label:`, `folder:`, `is:pdf|pinned`,
+`search/searchFilters.js` (`label:`, `flag:`, `folder:`, `is:pdf|pinned|flagged`,
 `no:label|folder`, `author:`, `venue:`, `year:`, `created:`, `updated:`,
 `in:`). Every key but `in:` keeps pages, and is evaluated against the
 library listing (`GET /blocks/root/children`, which carries each page's
 filing, pin, dates and paper metadata) through the same libraryUtils reads
 as the label and folder chips. The chips are unchanged and combine with
-the typed qualifiers. The chips, and a `folder:` or `label:` qualifier
-naming one folder or label, go to `POST /block-search` and `POST
-/document-search` as `folders` and `labels` (the scope rule above); a
-negated one, or one naming several (`folder:a,b`, a name two folders
-share), stays a predicate, since the server intersects the ids it is sent
-and has no OR or NOT. The ids of the pages the predicates keep go as
+the typed qualifiers. The chips, and each `folder:`, `label:` or `flag:`
+qualifier, go to `POST /block-search` and `POST /document-search` as
+`folders` and `labels` (the scope rule above): one naming several
+(`folder:a,b`, a name two folders share) as a group, and `is:flagged` as
+the group of the workspace's flags, so a work folder's file the listing
+leaves out is found too. A negated one, and `is:flagged` beside another
+`is:` value, stays a predicate, since the server has no NOT. The ids of the pages the predicates keep go as
 `pages`, so the server ranks and limits inside them and a match
 in the chosen folder is found however many elsewhere outrank it. The ids
 travel in a body because a URL cannot carry them: the

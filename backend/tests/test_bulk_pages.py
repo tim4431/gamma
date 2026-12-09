@@ -4,9 +4,11 @@ properties patches, in one transaction, each page checked and answered as
 its own DELETE or PUT /blocks/{id} would be, one refused leaving the others
 to go."""
 
+import json
+
 import pytest
 
-from conftest import login, make_folder, make_page, make_user, workspace_of
+from conftest import login, make_folder, make_label, make_page, make_user, workspace_of
 from gamma import collab
 from gamma.blocks_store import TRASH
 from gamma.db import connect_pages_db
@@ -103,6 +105,50 @@ def test_bulk_patch_of_a_page_nothing_else_wrote_matches_a_put(owner):
     many = _bulk(owner, {"patches": [{"id": page, **body}]})["results"][0]
     assert many["properties"] == one["properties"]
     assert owner.get(f"/api/blocks/{page}").json()["properties"] == owner.get(f"/api/blocks/{other}").json()["properties"]
+
+
+def test_a_labels_delta_keeps_what_another_writer_put_on(owner, monkeypatch):
+    """A label or a flag put on or taken off goes as a delta the server
+    resolves against the stored list under the batch's write lock
+    (ops._filing_patch): two writers who each read the page before the
+    other's label keep both, and the answer, the fan-out and the op log
+    carry the list it came to, never the delta."""
+    a, b, c = (make_label(owner, f"Delta {n}") for n in "abc")
+    page = make_page(owner, "Delta page", properties={"labels": [a]})["id"]
+    heard = []
+    monkeypatch.setattr(collab, "publish_ops", lambda w, result: heard.append(result))
+    # two writers, each having read [a]: one puts b on, the other c
+    first = _bulk(owner, {"patches": [{"id": page, "properties": {"labels": {"add": [b]}}}]})["results"][0]
+    second = owner.put(f"/api/blocks/{page}", json={"properties": {"labels": {"add": [c]}}}).json()
+    assert first["properties"]["labels"] == [a, b]
+    assert second["properties"]["labels"] == [a, b, c]
+    # put on again with one taken off and one missing: once each, the rest in their order
+    owner.put(f"/api/blocks/{page}", json={"properties": {"labels": {"add": [b], "remove": [a, "nosuchlabel01"]}}})
+    assert owner.get(f"/api/blocks/{page}").json()["properties"]["labels"] == [b, c]
+    # everything taken off: no key, as an empty list leaves none
+    owner.put(f"/api/blocks/{page}", json={"properties": {"labels": {"remove": [b, c]}}}).raise_for_status()
+    assert "labels" not in owner.get(f"/api/blocks/{page}").json()["properties"]
+    sets = [op for result in heard for op in result["ops"] if op["op"] == "set" and op["id"] == page]
+    assert [op["props"]["labels"] for op in sets] == [[a, b], [a, b, c], [b, c], None]
+    with connect_pages_db(workspace_of("bulk_owner")) as conn:
+        logged = [op for (raw,) in conn.execute("SELECT ops FROM page_ops WHERE page_id = ? ORDER BY seq", (page,))
+                  for op in json.loads(raw) if op.get("op") == "set" and "labels" in (op.get("props") or {})]
+    assert [op["props"]["labels"] for op in logged][-4:] == [[a, b], [a, b, c], [b, c], None]
+
+
+def test_a_labels_delta_on_a_page_set_to_reading_and_bad_ones(owner):
+    """A delta is filing, which a page its writer set to Reading still
+    takes (ops.READING_FILING); one that is no lists of ids is 400."""
+    label = make_label(owner, "Delta read")
+    page = make_page(owner, "Delta reading")["id"]
+    owner.put(f"/api/pages/{page}/reading", json={"on": True}).raise_for_status()
+    r = owner.put(f"/api/blocks/{page}", json={"properties": {"labels": {"add": [label]}}})
+    assert r.status_code == 200, r.text
+    assert r.json()["properties"]["labels"] == [label]
+    for bad in ({"add": label}, {"add": ["no such id!"]}, {"put": [label]}, {}):
+        r = owner.put(f"/api/blocks/{page}", json={"properties": {"labels": bad}})
+        assert r.status_code == 400, (bad, r.text)
+    assert owner.get(f"/api/blocks/{page}").json()["properties"]["labels"] == [label]
 
 
 def test_bulk_refusals(owner, anon):

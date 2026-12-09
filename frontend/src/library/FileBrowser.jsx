@@ -76,10 +76,11 @@ function CardLabels({ folders, labels, inside = "", pages = 0, mode = "both", on
 // remove ×) and rename inputs as nodes.
 // `onMenu` opens the card's menu: a right-click, a held finger, or its "⋯"
 // in the cover's other corner. `checked` marks it picked in Select mode,
-// with a check where the "⋯" was.
+// with a check where the "⋯" was. `flags`: the page's flag slot
+// (Flags.jsx FlagSlot), first in the corner, before its buttons.
 function PageCard({
   glyph, snap, preview, title, tip, renameNode, kind, count, time,
-  folders, labels, inside, pages, labelMode, onLabelMenu, onMenu, checked = false,
+  folders, labels, inside, pages, labelMode, onLabelMenu, onMenu, checked = false, flags = null,
   className = "", children, ...rootProps
 }) {
   return (
@@ -101,7 +102,7 @@ function PageCard({
         ) : null}
       </div>
       {checked ? <SelectCheck /> : onMenu ? <MenuButton className="pageCardMenu" open={onMenu} /> : null}
-      {children ? <div className="pageCardCorner">{children}</div> : null}
+      {children || flags ? <div className="pageCardCorner">{flags}{children}</div> : null}
     </div>
   );
 }

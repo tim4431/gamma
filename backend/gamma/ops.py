@@ -682,7 +682,7 @@ class _Batch:
             raise OpError(403, "share editors cannot change page settings")
         props = json.loads(row[1] or "{}")
         if patch and block_id == self.page_id:
-            patch = _parent_patch(self.conn, block_id, _filing_patch(patch), check_chain=not self.mirror)
+            patch = _parent_patch(self.conn, block_id, _filing_patch(patch, props), check_chain=not self.mirror)
         if block_id == self.page_id:
             patch = self.work_patch(block_id, props, patch, renamed)
         if content is not None and len(content) > MAX_CONTENT:
@@ -1018,17 +1018,30 @@ def _premerge(conn, page_id: str, ops: list[dict], cursor: dict | None) -> dict:
     return merges
 
 
-def _filing_patch(patch: dict) -> dict:
+def _filing_patch(patch: dict, stored: dict) -> dict:
     """A page root's ``patch`` with its ``folders`` / ``labels`` (a list of
     block ids, or null) without repeats; an empty list removes the key.
-    400 for anything that is no list of ids (a new page's row drops it
-    instead: blocks_store.page_root_props)."""
+    Either may instead be a delta, ``{"add": [ids], "remove": [ids]}``:
+    the list ``stored`` (the row's properties, read under the batch's write
+    lock) holds, without the removed ids, then each added one not there
+    yet, so a label put on or taken off never takes away another writer's
+    (docs/dev/api.md "Filing a page"). The patch carries the list it comes
+    to, which the op log, the echo and the mirrors take as any ``set``. 400
+    for anything else (a new page's row drops it instead:
+    blocks_store.page_root_props)."""
     for tree in TREES:
-        if patch.get(tree) is None:
+        value = patch.get(tree)
+        if value is None:
             continue
-        ids = filing_ids(patch[tree])
+        if isinstance(value, dict) and value and set(value) <= {"add", "remove"}:
+            add, remove = filing_ids(value.get("add", [])), filing_ids(value.get("remove", []))
+            if add is None or remove is None:
+                raise OpError(400, f"{tree}'s add and remove must be lists of block ids")
+            kept = [i for i in filing(stored, tree) if i not in remove]
+            value = kept + [i for i in add if i not in kept]
+        ids = filing_ids(value)
         if ids is None:
-            raise OpError(400, f"{tree} must be a list of block ids")
+            raise OpError(400, f"{tree} must be a list of block ids or {{add, remove}}")
         patch = {**patch, tree: ids or None}
     return patch
 
