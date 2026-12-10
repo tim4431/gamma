@@ -37,7 +37,8 @@ import { picturesDrag } from "../markup/pictureUpload.js";
 import { chordFromEvent, composing } from "../shared/lib/hotkeys.js";
 import { isSheet } from "../notebook/notebook";
 import { NoteSheet } from "../notebook/NoteSheet";
-import { CitationPill, GammaLinkCard, handleMarkdownCopy, linePlace, selectionMarkdown, useDockFolded } from "../shared/ui/Widgets";
+import { CitationPill, GammaLinkCard, linePlace, useDockFolded } from "../shared/ui/Widgets";
+import { handleMarkdownCopy, selectionMarkdown } from "../shared/lib/markdownCopy.js";
 import { Collapse } from "../shared/ui/MotionWidgets";
 import { DiagramFigure, diagramCodeProps } from "../shared/ui/DiagramFigure";
 import { mapOutsideCodeFences, remarkDiagrams, scanDiagramFences, setDiagramWidth } from "../shared/lib/diagramMarkdown.js";
@@ -60,6 +61,9 @@ import { BLOCK_COMMANDS, GROUP_FORMAT, codeBreak, newBlockKey } from "./blockCom
 import { EditBarHost, useEditBarRow } from "./EditBar";
 import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { blockStartInSource, gapInSource, renderedGaps, sourceOffsetAtPoint } from "./clickToSource";
+import { headOf, useNoteHeadKept } from "./noteHead.js";
+import { opensOnSecond, recordFirst } from "./notePress.js";
+import { onScrollbar } from "../shared/lib/scroller.js";
 import { noteTextParts } from "./noteText";
 import { highlightCode, makeCopyButton, useCodeHighlightReady } from "./codeHighlight";
 import { codeMarksAt, codePaste, fenceInnerAt } from "./fences.js";
@@ -265,7 +269,10 @@ async function uploadImageFile(file) {
 // block editor. Every edit lands on the source, so all copies re-render.
 // The page-title footer jumps to the source; in read-only views the whole
 // card is the jump link.
-function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEdit }) {
+// What inside an embedded note's card answers a press itself.
+const EMBED_TOOLS = ".mdTableWrap, .mdImgWrap, .mdTaskCheckbox, a, button, input";
+
+function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEdit, doubleClickEdits = false }) {
   const [draft, setDraft] = useState(null); // non-null while editing in place
   // The source text the draft started from: every edit goes out with the
   // text it was made from, so the server merges it into whatever the source
@@ -274,6 +281,10 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
   const { mathUi, setMathUi, mathAcIdx, updateMathUi, acceptCompletion, acKey, tabJumpKey } = useMathUi();
   const editorRef = useRef(null);
   const editable = !!onEmbedEdit && refBlock?.content != null;
+  const openDraft = () => {
+    draftBaseRef.current = refBlock.content;
+    setDraft(refBlock.content);
+  };
 
   const save = () => {
     setMathUi(null);
@@ -361,17 +372,23 @@ function BlockEmbedCard({ refId, refBlock, refLabels, onBlockRefClick, onEmbedEd
       role={editable || refBlock?.missing ? undefined : "link"}
       title={draft != null ? undefined
         : refBlock?.page_title ? t("From: {page_title}", { page_title: refBlock.page_title }) : t("Embedded note")}
-      onMouseDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        // Double-click (notePress.js): this press selects, the second opens.
+        if (editable && draft == null && e.button === 0 && opensOnSecond(doubleClickEdits) && !e.target.closest?.(EMBED_TOOLS)) recordFirst(e, openDraft, e.currentTarget);
+      }}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         if (draft != null) return;
         // A click an inner tool already handled (checkbox, table cell or
         // handle, image toolbar, a link) must not ALSO open the raw editor.
-        if (editable && e.target.closest?.(".mdTableWrap, .mdImgWrap, .mdTaskCheckbox, a, button, input")) return;
+        if (editable && e.target.closest?.(EMBED_TOOLS)) return;
+        // Nor one that ended a selection of the card's text.
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode) && e.currentTarget.contains(sel.focusNode)) return;
         if (editable) {
-          draftBaseRef.current = refBlock.content;
-          setDraft(refBlock.content);
+          if (!opensOnSecond(doubleClickEdits)) openDraft();
         } else if (!refBlock?.missing) onBlockRefClick?.(refId);
       }}
     >
@@ -492,7 +509,7 @@ export const renderNoteTable = (source, refLabels) => (
 // `onLinkEdit(key, n, change)`: the nth link of `key` (linkEdit.js linkKey)
 // changed through its link card (linkEdit.js applyLinkChange's `change`);
 // absent where the note may not be edited.
-export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
+export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockId, refLabels, onBlockRefClick, onTaskToggle, onEmbedEdit, doubleClickEdits = false, onImageEdit, onTableEdit, onDiagramEdit, onObjectAction, onLinkEdit, nested, diff = false }) {
   // GFM task-list checkboxes render in document order; this counter maps the
   // nth rendered checkbox back to the nth `[ ]`/`[x]` marker in the source so
   // clicking one toggles the right marker. Reset per render — the whole
@@ -585,6 +602,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
                 refLabels={refLabels}
                 onBlockRefClick={onBlockRefClick}
                 onEmbedEdit={onEmbedEdit}
+                doubleClickEdits={doubleClickEdits}
               />
             );
           }
@@ -759,6 +777,26 @@ const useTextPending = (pending, id) => {
   return useSyncExternalStore(store.subscribe, () => store.has(id));
 };
 
+// The rendered formula `el` is in, within a row's rendered view and not in
+// an embedded note's card there: a `$$` one's display block.
+function formulaOf(el, rendered) {
+  const math = el?.closest?.(".katex");
+  if (!math || !rendered?.contains(math) || math.closest(".blockEmbedCard")) return null;
+  return math.closest(".katex-display") || math;
+}
+
+// A click on a rendered formula selects it whole, so a copy takes its
+// `$…$`; not a click that ended a selection.
+function selectFormula(el, rendered) {
+  const math = formulaOf(el, rendered);
+  const sel = window.getSelection();
+  if (!math || !sel?.isCollapsed) return;
+  const range = document.createRange();
+  range.selectNode(math);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 const BlockRow = React.memo(function BlockRow({
   block,
   depth,
@@ -779,6 +817,9 @@ const BlockRow = React.memo(function BlockRow({
   onNewBlock,
   onMergeAbove,
   enterNewBlock,
+  // A note opens on a double-click, not a press (an account preference,
+  // notePress.js); a finger's or a pen's tap still opens it.
+  doubleClickEdits = false,
   onAddChild,
   onPasteBlocks,
   onIndent,
@@ -1057,7 +1098,7 @@ const BlockRow = React.memo(function BlockRow({
     if (action === "editRaw") {
       // One character in: the editor keeps an object whose boundary the
       // caret merely touches, so the source shows only from inside it.
-      clickPosRef.current = { x: e?.clientX || 0, y: e?.clientY || 0, offset: obj.from + 1 };
+      clickPosRef.current = { x: e?.clientX || 0, y: e?.clientY || 0, offset: obj.from + 1, head: headOf(renderedRef.current?.closest(".blockRowWrap")) };
       setFocusedId(block.id);
       onStartEdit(block.id, true, clickPosRef.current);
     } else if (action === "copy") {
@@ -1223,6 +1264,63 @@ const BlockRow = React.memo(function BlockRow({
   useEffect(() => {
     if (editing) clickPosRef.current = null;
   }, [editing]);
+  // The note's head goes back where the press found it when its editor
+  // closes (noteHead.js).
+  const wrapRef = useRef(null);
+  useNoteHeadKept(editing, clickPosRef, view?.editingId ?? null, wrapRef);
+
+  // Where a press on the rendered view opens the editor: the clickPos the
+  // editor mounts with, {x, y, offset, insertLine?, head, math?}. The raw
+  // source lays out differently from the rendered view it replaces: the
+  // pressed character is found in the source by its text (or, on a gap
+  // line, where the block below the gap starts). `head` is the note's place
+  // in its list (noteHead.js); `math`, on a formula, its top, where the
+  // editor keeps the formula's first line.
+  const pressedAt = (e) => {
+    const at = { x: e.clientX, y: e.clientY, head: headOf(e.currentTarget.closest(".blockRowWrap")) };
+    const content = block.content || "";
+    const rendered = e.currentTarget.querySelector(".blockRendered");
+    // A change drawn in place holds text the source does not:
+    // the editor puts the caret at the press's point instead.
+    if (rendered?.hasAttribute("data-diff")) return { ...at, offset: null };
+    // A press on an object frame's margin (beside a picture or
+    // table): the caret goes to the object's near end — the editor
+    // keeps it rendered there, and the caret is right where the
+    // press was. (Its body never gets here: the frame selects.)
+    // (Frames inside an embed card belong to another block.)
+    const ownFrame = (f) => f && rendered?.contains(f) && !f.closest(".blockEmbedCard") ? f : null;
+    const objectOffset = (f) => {
+      const o = findObject(content, f.dataset.kind, Number(f.dataset.idx));
+      if (!o) return null;
+      const fr = f.getBoundingClientRect();
+      // Beside it (same line): left / right decide; else above / below.
+      const beside = e.clientY >= fr.top && e.clientY <= fr.bottom;
+      const after = beside ? e.clientX > fr.left + fr.width / 2 : e.clientY >= fr.top + fr.height / 2;
+      return after ? o.to : o.from;
+    };
+    const frame = ownFrame(e.target.closest(".mdObject"));
+    const frameOffset = frame ? objectOffset(frame) : null;
+    if (frameOffset != null) return { ...at, offset: frameOffset };
+    const below = e.target.closest(".mdGapLine") && gapLine?.below;
+    const start = below ? blockStartInSource(rendered, content, below) : null;
+    if (start != null) {
+      const gap = gapInSource(content, start, blockSpans(content));
+      return { ...at, offset: gap.offset, insertLine: gap.insert };
+    }
+    let offset = sourceOffsetAtPoint(rendered, content, e.clientX, e.clientY);
+    if (offset == null && rendered) {
+      // No text under the press — the blank beside a centred
+      // picture, say: the object on that line, before or after it.
+      const near = [...rendered.querySelectorAll(".mdObject")].map(ownFrame).find((f) => {
+        if (!f) return false;
+        const r = f.getBoundingClientRect();
+        return e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+      if (near) offset = objectOffset(near);
+    }
+    const math = formulaOf(e.target, rendered);
+    return math ? { ...at, offset, math: { top: math.getBoundingClientRect().top } } : { ...at, offset };
+  };
   // Leaving raw editing pretty-prints any tables in the block. Watched on the
   // editMode transition (not the editor's onBlur — switching blocks
   // preventDefaults the mousedown, so the editor unmounts without a blur).
@@ -1647,7 +1745,7 @@ const BlockRow = React.memo(function BlockRow({
   }
 
   return (
-    <div className={`blockRowWrap${fileDragOver ? " fileDragOver" : ""}`} data-block-id={block.id}
+    <div ref={wrapRef} className={`blockRowWrap${fileDragOver ? " fileDragOver" : ""}`} data-block-id={block.id}
       {...(shown ? shownMark(aiChange) : null)}
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
@@ -1682,6 +1780,13 @@ const BlockRow = React.memo(function BlockRow({
           if (e.button !== 0) return; // right-click is the context menu's
           // (a page drawn in the notes is written on, not a place for the caret)
           if (e.target.closest("button, textarea, input, a, .noteSheet")) return;
+          // A press on a scrollbar in the note (a wide formula scrolls
+          // sideways) only scrolls it.
+          if (onScrollbar(e)) return;
+          // The second press of a double-click is notePress.js's: it opens
+          // the note the first one recorded, wherever it lands.
+          const second = opensOnSecond(doubleClickEdits);
+          if (second && e.detail >= 2) return;
           setFocusedId(block.id);
           // Clicking anywhere on a highlight's card jumps the PDF to it —
           // not just the little colored dot. Ctrl+click appends the quote to
@@ -1692,68 +1797,29 @@ const BlockRow = React.memo(function BlockRow({
           // and the selection must be allowed to start.
           else if ((e.ctrlKey || e.metaKey) && onAddToChat && !editing) return;
           if (!readOnly && !editing) {
-            // The raw source lays out differently from the rendered view it
-            // replaces: find the clicked character in the source by its text
-            // (or, on a gap line, where the block below the gap starts).
-            const content = block.content || "";
-            const rendered = e.currentTarget.querySelector(".blockRendered");
-            // A change drawn in place holds text the source does not:
-            // the editor puts the caret at the press's point instead.
-            if (rendered?.hasAttribute("data-diff")) {
-              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: null };
-              e.preventDefault();
-              onStartEdit(block.id, true, clickPosRef.current);
-              return;
-            }
-            // A press on an object frame's margin (beside a picture or
-            // table): the caret goes to the object's near end — the editor
-            // keeps it rendered there, and the caret is right where the
-            // press was. (Its body never gets here: the frame selects.)
-            // (Frames inside an embed card belong to another block.)
-            const ownFrame = (f) => f && rendered?.contains(f) && !f.closest(".blockEmbedCard") ? f : null;
-            const objectOffset = (f) => {
-              const o = findObject(content, f.dataset.kind, Number(f.dataset.idx));
-              if (!o) return null;
-              const fr = f.getBoundingClientRect();
-              // Beside it (same line): left / right decide; else above / below.
-              const beside = e.clientY >= fr.top && e.clientY <= fr.bottom;
-              const after = beside ? e.clientX > fr.left + fr.width / 2 : e.clientY >= fr.top + fr.height / 2;
-              return after ? o.to : o.from;
-            };
-            const frame = ownFrame(e.target.closest(".mdObject"));
-            const frameOffset = frame ? objectOffset(frame) : null;
-            if (frameOffset != null) {
-              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: frameOffset };
-              setGapLine(null);
-              e.preventDefault();
-              onStartEdit(block.id, true, clickPosRef.current);
-              return;
-            }
-            const below = e.target.closest(".mdGapLine") && gapLine?.below;
-            const start = below ? blockStartInSource(rendered, content, below) : null;
-            if (start != null) {
-              const gap = gapInSource(content, start, blockSpans(content));
-              clickPosRef.current = { x: e.clientX, y: e.clientY, offset: gap.offset, insertLine: gap.insert };
-            } else {
-              let offset = sourceOffsetAtPoint(rendered, content, e.clientX, e.clientY);
-              if (offset == null && rendered) {
-                // No text under the press — the blank beside a centred
-                // picture, say: the object on that line, before or after it.
-                const near = [...rendered.querySelectorAll(".mdObject")].map(ownFrame).find((f) => {
-                  if (!f) return false;
-                  const r = f.getBoundingClientRect();
-                  return e.clientY >= r.top && e.clientY <= r.bottom;
-                });
-                if (near) offset = objectOffset(near);
-              }
-              clickPosRef.current = { x: e.clientX, y: e.clientY, offset };
-            }
+            const at = pressedAt(e);
             setGapLine(null);
+            const open = () => {
+              clickPosRef.current = at;
+              onStartEdit(block.id, true, at);
+            };
+            // Double-click: this press selects (rendered text, a drag
+            // across notes) and the second opens; the gap line between two
+            // rendered blocks is a control and opens on its click, whether
+            // it makes a new line there, lands on the blank one between
+            // paragraphs or, above a rule or a picture, where the press maps.
+            if (second && !e.target.closest?.(".mdGapLine")) {
+              recordFirst(e, open, e.currentTarget);
+              return;
+            }
             e.preventDefault();
-            onStartEdit(block.id, true, clickPosRef.current);
+            open();
           }
         }}
         onClick={(e) => {
+          // Double-click: a click on a formula selects it whole, so a copy
+          // takes its `$…$` (shared/lib/markdownCopy.js).
+          if (opensOnSecond(doubleClickEdits) && e.detail === 1 && !(e.ctrlKey || e.metaKey || e.shiftKey)) selectFormula(e.target, renderedRef.current);
           // Ctrl+click attaches the block to the next chat message (a chip
           // with its id, so the agent can edit it) — unless the gesture
           // selected text, which App's mouseup turned into a note chip.
@@ -2097,7 +2163,7 @@ const BlockRow = React.memo(function BlockRow({
               {(block.content || "").trim() ? (
                 <BlockMarkdown content={block.content || ""} blockId={block.id} refLabels={refLabels} onBlockRefClick={stableRefClick}
                   onTaskToggle={readOnly ? undefined : preview ? stablePreviewPress : stableTaskToggle}
-                  onEmbedEdit={readOnly || preview ? undefined : stableEmbedEdit}
+                  onEmbedEdit={readOnly || preview ? undefined : stableEmbedEdit} doubleClickEdits={doubleClickEdits}
                   onImageEdit={readOnly || preview ? undefined : stableImageEdit}
                   onTableEdit={readOnly || preview ? undefined : stableTableEdit}
                   onDiagramEdit={readOnly || preview ? undefined : stableDiagramEdit}

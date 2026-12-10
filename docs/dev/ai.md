@@ -1913,7 +1913,7 @@ note, for Gamma AI and a computer's agent alike (`chat/ChatSelectionTip.jsx`,
   Every action takes the selection as it was when the popup or the menu
   opened.
 - **What is taken.** The selection's Markdown source, what Ctrl+C puts on
-  the clipboard (`shared/ui/Widgets.jsx` `selectionMarkdown`: formulas as
+  the clipboard (`shared/lib/markdownCopy.js` `selectionMarkdown`: formulas as
   their TeX, lists, links and emphasis as written; Copy puts the HTML
   beside it). The row's own parts are marked `data-markdown-copy-ignore`
   (the steps pill, the coverage pills, the chips, the Steered tag, the

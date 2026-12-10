@@ -1,7 +1,7 @@
 // What the chat says about its own transcript (docs/dev/ai.md "Selecting
 // the transcript"): a passage selected in a message, quoted into the next
 // one ("Ask about this"), and a note made of it. A quote is the selection's
-// Markdown source (shared/ui/Widgets.jsx selectionMarkdown), so formulas,
+// Markdown source (shared/lib/markdownCopy.js selectionMarkdown), so formulas,
 // lists and links come back as the reply wrote them.
 //
 // The quote rides in the message's own text, as a Markdown quote ahead of

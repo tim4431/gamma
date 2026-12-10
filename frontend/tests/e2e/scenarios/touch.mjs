@@ -228,6 +228,27 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     }
   });
 
+  await step("touch: with Open a note with: Double-click, a finger's tap still opens a note", async () => {
+    const { value: profile } = await alice.api("/api/prefs/profile");
+    await alice.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
+    const pg = await alice.api("/api/pages", { method: "POST", body: { title: "Tap to open" } });
+    await alice.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "tapOpen", parent: pg.id, position: "a0", content: "A note a finger opens" }] } });
+    const ctx = await alice.context(browser, TABLET);
+    try {
+      await ctx.addInitScript(() => { try { localStorage.setItem("gamma-double-click-edits", "1"); } catch {} });
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${pg.id}`);
+      const body = page.locator('.blockRowWrap[data-block-id="tapOpen"] .blockBody');
+      await body.waitFor();
+      await body.tap();
+      await until(() => page.evaluate(() => !!document.activeElement?.closest(".blockEditorCm")), { what: "one tap opens the note's editor" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
+    }
+  });
+
   await step("touch: a double-click on the Chat grip folds it, a click on the folded header opens it", async () => {
     const ctx = await alice.context(browser);
     try {

@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo } from "react";
 import { BlockMarkdown } from "./BlockTree";
 import { REF_RE, refLabelOf } from "./refLabels.js";
+import { handleMarkdownCopy } from "../shared/lib/markdownCopy.js";
 import FileIcon from "../shared/ui/FileIcon.jsx";
 import { Collapse } from "../shared/ui/MotionWidgets";
 import { t, tn } from "../shared/i18n/i18n.js";
@@ -68,7 +69,7 @@ export function BacklinksPanel({ backlinks, pageId, pageTitle, pages, refCache, 
               <div key={bl.id} className="backlinkItem" role="button" tabIndex={0}
                 title={t("Open the page on this block")}
                 onClick={() => onOpen(bl)} onKeyDown={keyOpen(bl)}>
-                <div className="blockRendered backlinkSnippet">
+                <div className="blockRendered backlinkSnippet" onCopy={handleMarkdownCopy}>
                   {(bl.content || "").trim()
                     ? <BlockMarkdown content={bl.content} blockId={`backlink:${bl.id}`} refLabels={refLabels} onBlockRefClick={() => onOpen(bl)} />
                     : <span className="blockPlaceholder">{t("(empty)")}</span>}

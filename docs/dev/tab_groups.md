@@ -279,7 +279,13 @@ release, so a release that switched groups would open the menu over the
 page made live. A press on a note goes through the row as it would in
 the editor: the row maps it to a place in the note's source
 (`clickPos`), and the preview hands it to `onStartEdit(id, true,
-clickPos)`, which makes the page live with `{edit: {id, clickPos}}`; the
+clickPos)`, which makes the page live with `{edit: {id, clickPos}}`; with
+Open a note with: Double-click (`doubleClickEdits`, in `shared`) the view's
+first press selects and the second hands the press over, as the live notes
+open ([ui-design.md](ui-design.md#block-editor-interactions)); a mouse's
+click on a note then leaves the page as it is (PagePane's `onClick`), since
+the page made live would take the place of the view, and of the row the
+first press recorded, before the second press comes; the
 title gives `{title: true}`, the labels `{labels: true}`. Every press
 carries the folds the view's notes were given (`folds`): the page opens
 folded as the view had it, with the note to edit revealed (openBlock),

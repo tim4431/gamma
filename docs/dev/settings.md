@@ -672,7 +672,10 @@ Preferences:
   **Notes**: **Enter makes** (`enterNewBlock`, New note / New line, its
   hint naming what Shift+Enter makes; Settings → Keyboard lists Enter and
   Shift+Enter among the built-in keys in the order it sets,
-  [hotkeys.md](hotkeys.md)) and **Linked from** (`backlinksVisible`, off
+  [hotkeys.md](hotkeys.md)), **Open a note with** (`doubleClickEdits`,
+  Click / Double-click, off by default: what opens a note's editor with a
+  mouse, a tap opening it either way, [ui-design.md](ui-design.md) "Block
+  editor interactions") and **Linked from** (`backlinksVisible`, off
   by default), which shows or hides a page's "Linked from" section
   ([ui-design.md](ui-design.md); off, App fetches no backlinks at all).
   **Recordings**: the **Replay lead-in** (a `Stepper` of seconds with

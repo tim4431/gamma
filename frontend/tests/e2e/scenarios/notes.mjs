@@ -4,7 +4,7 @@
 // (todos, images) and the workspace on browser-fetched upload URLs. Runs in
 // a NON-default workspace: every request must name it explicitly, which is
 // where plumbing bugs show.
-import { arrived, assertOpensInPlace, keyLabel } from "../harness.mjs";
+import { arrived, assertOpensInPlace, keyLabel, launchBrowser } from "../harness.mjs";
 
 export const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -1042,6 +1042,280 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertNoProblems(p2);
     } finally {
       await p2.close();
+    }
+  });
+
+  // Notes shaped like the tester's of #194: Gamma AI's prose with inline
+  // math, and `$$` blocks with \tag and aligned whose editor lays out
+  // taller than the rendered view above a formula further down.
+  const DRIFT_NOTE = "**式（2.3.1）（修正）**（注意不考虑外力，$a=0$）\n\n$$\n\\begin{aligned}\n\\frac{\\mathrm{d}H}{\\mathrm{d}t}\n={}&-\\int\\boldsymbol{\\xi}\\cdot\\nabla_{\\boldsymbol{x}}(f\\ln f)\\,\\mathrm{d}\\boldsymbol{\\xi}\\,\\mathrm{d}\\boldsymbol{x}\\\\\n&+\\int\\Omega(f)(1+\\ln f)\\,\\mathrm{d}\\boldsymbol{\\xi}\\,\\mathrm{d}\\boldsymbol{x}.\n\\end{aligned}\n\\tag{2.3.1}\n$$\n\n原式第一项的 $\\nabla_{\\boldsymbol{x}}(\\ln f)$ 应修正为 $\\nabla_{\\boldsymbol{x}}(f\\ln f)$，依据链式法则：\n\n$$\n\\nabla_{\\boldsymbol{x}}(f\\ln f)=(1+\\ln f)\\nabla_{\\boldsymbol{x}}f.\n$$";
+  const PROSE_NOTE = "定义：以$\\boldsymbol{x}$为中心的空间微元$\\mathrm{d}\\boldsymbol{x}$内，速度在$\\boldsymbol{\\xi}$附近的分子数。";
+  const FILLER = (i) => `Filler note ${i}: a line of prose to give the list something to scroll past, long enough to wrap once in the notes.`;
+  const seedNotes = async (title, notes) => {
+    const pg = await alice2.api("/api/pages", { method: "POST", body: { title } });
+    await alice2.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: notes.map(([id, content, parent], i) => (
+      { op: "insert", id, parent: parent || pg.id, position: `a${"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]}`, content })) } });
+    return pg;
+  };
+  // A row's top in the box its list scrolls in, and that box's scrollTop.
+  const headOf = (p, id) => p.evaluate((id) => {
+    const row = document.querySelector(`.blockRowWrap[data-block-id="${id}"]`);
+    let list = row.parentElement;
+    while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+    return { top: row.getBoundingClientRect().top - list.getBoundingClientRect().top, scroll: list.scrollTop };
+  }, id);
+  const putHeadAt = (p, id, at) => p.evaluate(([id, at]) => {
+    const row = document.querySelector(`.blockRowWrap[data-block-id="${id}"]`);
+    let list = row.parentElement;
+    while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - at;
+  }, [id, at]);
+  const frames = (p) => p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The middle of a note's last `$$` formula.
+  const lastFormula = (p, id) => p.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow .blockRendered .katex-display`).last().evaluate((d) => {
+    const r = d.getBoundingClientRect();
+    return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 };
+  });
+
+  await step("notes: a note opened by a press on its formula and closed again sits where it was (Esc, a blur); a click on the fold caret above it while open still folds; a right press above it closes it and moves nothing; a scroll while open is left alone", async () => {
+    const pg = await seedNotes("Head stays", [
+      ...[0, 1, 2, 3, 4, 5].map((i) => [`hf${i}`, FILLER(i)]),
+      ["hP", "Section 2.3"], ["hA", DRIFT_NOTE, "hP"], ["hB", PROSE_NOTE, "hP"],
+      ...Array.from({ length: 18 }, (_, i) => [`hf${i + 6}`, FILLER(i + 6)]),
+    ]);
+    const ctxH = await alice2.context(browser);
+    const p2 = await openPage(ctxH, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      await p2.waitForSelector('.blockRowWrap[data-block-id="hA"] .katex-display', { timeout: 15000 });
+      await p2.evaluate(() => document.fonts.ready);
+      const open = async () => {
+        await p2.keyboard.press("Escape"); // no notes selected from the trial before
+        await putHeadAt(p2, "hA", 120);
+        await frames(p2);
+        const before = await headOf(p2, "hA");
+        const at = await lastFormula(p2, "hA");
+        await p2.mouse.click(at.x, at.y);
+        await p2.waitForSelector('.blockRowWrap[data-block-id="hA"] .blockEditorCm', { timeout: 5000 });
+        await frames(p2);
+        return { before, during: await headOf(p2, "hA"), at };
+      };
+      for (const [how, close] of [["Esc", () => p2.keyboard.press("Escape")], ["a blur", () => p2.evaluate(() => document.activeElement?.blur())]]) {
+        const { before, during } = await open();
+        assert(Math.abs(during.top - before.top) > 10, `the open moves the note's head (${before.top} → ${during.top}): this step checks its way back`);
+        await close();
+        await p2.waitForSelector(".blockEditorCm", { state: "detached", timeout: 5000 });
+        await frames(p2);
+        const after = await headOf(p2, "hA");
+        assert(Math.abs(after.top - before.top) <= 1 && Math.abs(after.scroll - before.scroll) <= 1,
+          `closed by ${how}, the head is back: ${before.top} → ${during.top} → ${after.top}`);
+      }
+      // A click on the fold caret of the row above, while the note is open:
+      // the restore leaves the list alone under the press, and the click folds.
+      await open();
+      const caret = p2.locator('.blockRowWrap[data-block-id="hP"] > .blockRow > .collapseBtn');
+      const c = await caret.boundingBox();
+      await p2.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+      await p2.mouse.down();
+      await sleep(120);
+      await p2.mouse.up();
+      await until(async () => (await caret.getAttribute("aria-expanded")) === "false", { what: "the caret's click folded the row above" });
+      await caret.click();
+      await p2.waitForSelector('.blockRowWrap[data-block-id="hA"] .katex-display', { timeout: 5000 });
+      // the unfold's motion over: the row stands still
+      let last = null;
+      await until(async () => {
+        const now = JSON.stringify(await p2.locator('.blockRowWrap[data-block-id="hA"]').boundingBox());
+        const still = now === last;
+        last = now;
+        await sleep(100);
+        return still;
+      }, { what: "the unfolded rows at rest" });
+      // A right press on the row above, while the note is open, closes it
+      // and leaves the list as it is: the row's menu opens on the row the
+      // press found there.
+      await open();
+      const title = await p2.locator('.blockRowWrap[data-block-id="hP"] > .blockRow .blockRendered').boundingBox();
+      const above = await headOf(p2, "hP");
+      await p2.mouse.move(title.x + 10, title.y + title.height / 2);
+      await p2.mouse.down({ button: "right" });
+      await p2.waitForSelector(".blockEditorCm", { state: "detached", timeout: 5000 });
+      await frames(p2);
+      assert(Math.abs((await headOf(p2, "hP")).top - above.top) <= 1, "a right press that closes the note leaves the row it pressed where it was");
+      await p2.mouse.up({ button: "right" });
+      await sleep(200);
+      assert(Math.abs((await headOf(p2, "hP")).top - above.top) <= 1, "and so does its release");
+      await p2.keyboard.press("Escape");
+      // A scroll while open: the close leaves the list where the reader took it.
+      const { before, at } = await open();
+      await p2.mouse.move(at.x, at.y);
+      await p2.mouse.wheel(0, 120);
+      await until(async () => (await headOf(p2, "hA")).scroll > before.scroll + 60, { what: "the wheel scrolled the list" });
+      await sleep(200);
+      const scrolled = await headOf(p2, "hA");
+      await p2.keyboard.press("Escape");
+      await p2.waitForSelector(".blockEditorCm", { state: "detached", timeout: 5000 });
+      await frames(p2);
+      assert(Math.abs((await headOf(p2, "hA")).scroll - scrolled.scroll) <= 1, "a list scrolled while the editor was open is left where it is");
+      assertNoProblems(p2);
+    } finally {
+      await ctxH.close();
+    }
+  });
+
+  await step("notes: a press on a wide formula's scrollbar scrolls it and opens nothing", async () => {
+    const wide = Array.from({ length: 60 }, (_, i) => `\\frac{x_{${i}}}{1+x_{${i}}^2}`).join("+");
+    const pg = await seedNotes("Wide formula", [["wF", `A wide one:\n$$\n${wide}\n$$`]]);
+    // headless Chromium hides scrollbars unless asked to draw them
+    const shown = await launchBrowser({ scrollbars: true });
+    const ctxW = await alice2.context(shown);
+    const p2 = await openPage(ctxW, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const display = p2.locator('.blockRowWrap[data-block-id="wF"] .katex-display');
+      await display.waitFor({ timeout: 15000 });
+      const bar = await display.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + 40, y: r.top + el.clientTop + el.clientHeight + (el.offsetHeight - el.clientHeight) / 2, bar: el.offsetHeight - el.clientHeight, wide: el.scrollWidth > el.clientWidth };
+      });
+      assert(bar.wide && bar.bar > 0, `the formula scrolls sideways with a scrollbar (${JSON.stringify(bar)})`);
+      await p2.mouse.click(bar.x, bar.y);
+      await sleep(300);
+      assertEq(await p2.locator(".blockEditorCm").count(), 0, "a press on the scrollbar opens no editor");
+      await p2.mouse.move(bar.x, bar.y);
+      await p2.mouse.down();
+      await p2.mouse.move(bar.x + 120, bar.y, { steps: 6 });
+      await p2.mouse.up();
+      assert(await display.evaluate((el) => el.scrollLeft > 0), "a drag on it scrolls the formula");
+      assertEq(await p2.locator(".blockEditorCm").count(), 0, "and still no editor");
+      assertNoProblems(p2);
+    } finally {
+      await shown.close();
+    }
+  });
+
+  await step("notes: Open a note with Double-click — a click selects, a click on a formula then a copy gives its $…$, a drag over formulas copies them whole, Ctrl+A takes the clicked note, the gap line opens on a click, a double-click opens at the double-clicked character, below an open $$ editor too", async () => {
+    const { value: profile } = await alice.api("/api/prefs/profile");
+    await alice.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
+    const ctxD = await alice2.context(browser);
+    try {
+      await ctxD.addInitScript(() => { try { localStorage.setItem("gamma-double-click-edits", "1"); } catch {} });
+      const pg = await seedNotes("Double-click", [["dA", PROSE_NOTE], ["dB", DRIFT_NOTE], ["dC", "依据链式法则 the note below the formulas."], ["dG", "Para one.\n\nPara two."], ["dH", "Text above a rule\n\n---\n\nText below the rule"]]);
+      const p2 = await openPage(ctxD, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+      await p2.waitForSelector('.blockRowWrap[data-block-id="dB"] .katex-display', { timeout: 15000 });
+      await p2.evaluate(() => document.fonts.ready);
+      const rendered = (id) => p2.locator(`.blockRowWrap[data-block-id="${id}"] > .blockRow .blockRendered`);
+      // a character's middle in a note's rendered text
+      const charAt = (id, ch) => rendered(id).evaluate((el, ch) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const i = n.data.indexOf(ch);
+          if (i < 0 || n.parentElement.closest(".katex")) continue;
+          const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+          const b = r.getBoundingClientRect();
+          // `q` a quarter in: a press there maps to the place before it
+          return { x: b.left + b.width / 2, q: b.left + b.width / 4, y: b.top + b.height / 2, left: b.left + 1, right: b.right - 1 };
+        }
+        return null;
+      }, ch);
+      const copy = () => p2.evaluate(() => {
+        const start = getSelection().getRangeAt(0).startContainer;
+        const dt = new DataTransfer();
+        (start.nodeType === 3 ? start.parentElement : start)
+          .dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+        return dt.getData("text/plain");
+      });
+      const editorCaret = () => p2.evaluate(() => {
+        const view = document.querySelector(".blockEditorCm .cm-content")?.cmTile?.root?.view;
+        const row = document.querySelector(".blockEditorCm")?.closest(".blockRowWrap")?.dataset.blockId;
+        return view ? { row, head: view.state.selection.main.head } : null;
+      });
+      // A click selects nothing and opens nothing.
+      let pt = await charAt("dA", "中");
+      await p2.mouse.click(pt.x, pt.y);
+      await sleep(300);
+      assertEq(await p2.locator(".blockEditorCm").count(), 0, "a click opens no editor");
+      // A click on a formula selects it whole: a copy takes its source.
+      const dx = rendered("dA").locator(".katex").nth(1);
+      const fb = await dx.boundingBox();
+      await p2.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      assertEq(await copy(), "$\\mathrm{d}\\boldsymbol{x}$", "a click on a formula, then a copy");
+      // A drag from prose across formulas selects the rendered text and
+      // copies the formulas whole.
+      const from = await charAt("dA", "以"), to = await charAt("dA", "内");
+      await p2.mouse.move(from.left, from.y);
+      await p2.mouse.down();
+      await p2.mouse.move(to.right, to.y, { steps: 10 });
+      await p2.mouse.up();
+      assertEq(await p2.locator(".blockEditorCm").count(), 0, "a drag opens no editor");
+      assertEq(await copy(), "以$\\boldsymbol{x}$为中心的空间微元$\\mathrm{d}\\boldsymbol{x}$内", "the drag's copy");
+      // Ctrl+A after a click selects that note's text alone.
+      pt = await charAt("dA", "速");
+      await p2.mouse.click(pt.x, pt.y);
+      await p2.keyboard.press("ControlOrMeta+a");
+      assertEq(await copy(), PROSE_NOTE, "Ctrl+A after a click copies that note");
+      // The gap line between two paragraphs opens on a click, though a
+      // blank line is there already: the caret on it.
+      const gapRow = p2.locator('.blockRowWrap[data-block-id="dG"] > .blockRow');
+      await gapRow.scrollIntoViewIfNeeded();
+      const gapY = await gapRow.evaluate((r) => {
+        const [a, b] = [...r.querySelectorAll(".blockRendered > *")].map((el) => el.getBoundingClientRect());
+        return (a.bottom + b.top) / 2;
+      });
+      const gb = await gapRow.locator(".blockRendered").boundingBox();
+      await p2.mouse.move(gb.x + gb.width / 2, gapY);
+      await gapRow.locator(".mdGapLine").waitFor({ timeout: 3000 });
+      await p2.mouse.click(gb.x + gb.width / 2, gapY);
+      await p2.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
+      assertEq(JSON.stringify(await editorCaret()), JSON.stringify({ row: "dG", head: "Para one.\n".length }), "a click on the gap line opens on the blank line");
+      await closeEditor(p2);
+      // and the one above a rule, which has no text of its own to map to
+      const ruleRow = p2.locator('.blockRowWrap[data-block-id="dH"] > .blockRow');
+      await ruleRow.scrollIntoViewIfNeeded();
+      const ruleY = await ruleRow.evaluate((r) => {
+        const [a, b] = [...r.querySelectorAll(".blockRendered > *")].map((el) => el.getBoundingClientRect());
+        return (a.bottom + b.top) / 2;
+      });
+      const rb = await ruleRow.locator(".blockRendered").boundingBox();
+      await p2.mouse.move(rb.x + rb.width / 2, ruleY);
+      await ruleRow.locator(".mdGapLine").waitFor({ timeout: 3000 });
+      await p2.mouse.click(rb.x + rb.width / 2, ruleY);
+      await p2.waitForSelector('.blockRowWrap[data-block-id="dH"] .blockEditorCm', { timeout: 5000 });
+      await closeEditor(p2);
+      // A double-click opens the editor at the double-clicked character.
+      pt = await charAt("dA", "空");
+      await p2.mouse.dblclick(pt.q, pt.y);
+      await p2.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
+      assertEq(JSON.stringify(await editorCaret()), JSON.stringify({ row: "dA", head: PROSE_NOTE.indexOf("空") }), "the caret on the double-clicked character");
+      await closeEditor(p2);
+      // Below an open $$ editor, whose source is taller than its formula:
+      // the first press closes it and moves the note below, the second
+      // still opens the note the first one pressed, on its character, and
+      // nothing that has moved under the pointer meanwhile sees the second
+      // press, its click or the dblclick.
+      const f = await lastFormula(p2, "dB");
+      await p2.mouse.dblclick(f.x, f.y);
+      await p2.waitForSelector('.blockRowWrap[data-block-id="dB"] .blockEditorCm', { timeout: 5000 });
+      await sleep(200); // the formula's source shows on the release
+      await p2.evaluate(() => {
+        window.__reached = [];
+        for (const type of ["mousedown", "click", "dblclick"]) {
+          document.addEventListener(type, (e) => { if (e.detail >= 2) window.__reached.push(type); }, true);
+        }
+      });
+      pt = await charAt("dC", "链");
+      await p2.mouse.move(pt.q, pt.y);
+      await p2.mouse.down({ clickCount: 1 });
+      await p2.mouse.up({ clickCount: 1 });
+      await sleep(150);
+      await p2.mouse.down({ clickCount: 2 });
+      await p2.mouse.up({ clickCount: 2 });
+      await until(async () => (await editorCaret())?.row === "dC", { what: "the note double-clicked below an open editor opened" });
+      assertEq((await editorCaret()).head, "依据链式法则 the note below the formulas.".indexOf("链"), "on the double-clicked character");
+      assertEq(JSON.stringify(await p2.evaluate(() => window.__reached)), "[]", "the second press and its clicks reach nothing under the pointer");
+      await closeEditor(p2);
+      assertNoProblems(p2);
+    } finally {
+      await ctxD.close();
+      await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
     }
   });
 

@@ -55,6 +55,8 @@ import { ExportIcon, InfoIcon, LabelIcon, MessageSquareIcon, MoreIcon, NotebookI
 import { InWindowHeader } from "../shared/ui/Widgets";
 import { PAGE_HEADER, pageHeaderPlaces } from "../app/pageHeaderItems.js";
 import { t } from "../shared/i18n/i18n.js";
+import { onScrollbar } from "../shared/lib/scroller.js";
+import { awaitsSecond } from "../editor/notePress.js";
 
 // The page header's buttons' stand-ins, by id (app/pageHeaderItems.js).
 const HEADER_ICONS = {
@@ -78,17 +80,6 @@ export function keepPaneTree(pageId, block, children) {
   while (TREES.size > TREES_MAX) TREES.delete(TREES.keys().next().value);
 }
 
-// A press on the scrollbar of the element it lands on: past that element's
-// client box, on a side it overflows. An inline element has no client box
-// and overflows nothing.
-export function onScrollbar(event) {
-  const el = event.target;
-  if (!el || typeof el.getBoundingClientRect !== "function") return false;
-  const box = el.getBoundingClientRect();
-  const x = event.clientX - box.left - el.clientLeft, y = event.clientY - box.top - el.clientTop;
-  return (el.scrollHeight > el.clientHeight && x >= el.clientWidth) || (el.scrollWidth > el.clientWidth && y >= el.clientHeight);
-}
-
 // The notes' top row and how far into it they are scrolled, as App's
 // captureScrollPos reads the live notes ({id: "" } at the top).
 export function notesPlaceOf(list) {
@@ -103,7 +94,7 @@ export function notesPlaceOf(list) {
 }
 
 // `shared`: what App lends every view, {refCache, onFetchRefs, onCacheRef,
-// libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages,
+// libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages,
 // textScaleStyle, darkPage, hideEmbeddedAnnots, canWrite, labels, review,
 // pageHeader (the page header's layout in effect, app/pageHeaderItems.js)};
 // `canWrite`, the workspace's (the page's own Reading,
@@ -161,6 +152,12 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     // to do here (PdfViewer lets it through) is the page's
     const control = event.target.closest?.("button, a, input, textarea, select, [role='button'], [role='menuitem']");
     if (control && !control.classList.contains("pdfNoteBadge")) return;
+    // With Open a note with: Double-click, a mouse's click on a note only
+    // selects, here as in the live notes, and the note's second press
+    // hands itself over (editor/notePress.js): the page made live by the
+    // first would take the place of the view the second was meant for. (A
+    // press the note records nothing for, as on a sheet, is the page's.)
+    if (awaitsSecond(event.target)) return;
     press();
   };
   const activateRef = useRef(onActivate);
@@ -368,7 +365,7 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
       preview: canWrite, readOnly: !canWrite, rootId: pageId, view, focusedId: null, flashingId: null, foldMoving: null,
       aiMarks: null, aiLive: null, aiScan: null, pages: shared?.pages, sheetNumbers, inlineSheets: !(notebookView && hasSheets),
       captureArea: () => null, docNonce: 0, docKey: url, refLabelsById, highlightColors, refCache: shared?.refCache,
-      peers: EMPTY, merges: null, mergeOpen: null, enterNewBlock: shared?.enterNewBlock, keybindings: shared?.keybindings,
+      peers: EMPTY, merges: null, mergeOpen: null, enterNewBlock: shared?.enterNewBlock, doubleClickEdits: shared?.doubleClickEdits, keybindings: shared?.keybindings,
       commentCounts: null, commentOpenFor: null,
       setFocusedId: noop, registerRef: noop, getTree: () => children_, lookupBlock: (id) => byId.get(id), mergeNav: () => null,
       onFetchRefs: shared?.onFetchRefs || noop, onCacheRef: shared?.onCacheRef || noop,

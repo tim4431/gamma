@@ -3487,7 +3487,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     translateEffort, setTranslateEffort, translateParallel, setTranslateParallel,
     translateSpeed, setTranslateSpeed, translateKeep, setTranslateKeep,
     searchDetailsPaper, setSearchDetailsPaper,
-    enterNewBlock, setEnterNewBlock, backlinksVisible, setBacklinksVisible,
+    enterNewBlock, setEnterNewBlock, doubleClickEdits, setDoubleClickEdits, backlinksVisible, setBacklinksVisible,
     keybindings, setKeybindings,
     statusBarVisible, setStatusBarVisible, suggestTours, setSuggestTours, tourProgress, setTourProgress,
     helpSeenVersion, setHelpSeenVersion,
@@ -10949,11 +10949,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const paneFnsRef = useRef(null);
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
-    refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
+    refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -12393,6 +12393,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onMergeOpen: setMergeOpen,
                   mergeNav,
                   enterNewBlock,
+                  doubleClickEdits,
                   // `above` inserts before `id` instead (the "+" handle with
                   // Alt held). None on a page whose notes are locked
                   // (vault/notesLock.js): the block made would be a note,
@@ -14972,6 +14973,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           pageExportButton,
           enterNewBlock, // Reading & editing › Notes › Enter makes
           setEnterNewBlock,
+          doubleClickEdits, // › Open a note with
+          setDoubleClickEdits,
           backlinksVisible,
           setBacklinksVisible,
           inboxSystemNotifications,

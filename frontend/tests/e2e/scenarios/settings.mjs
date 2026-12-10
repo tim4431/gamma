@@ -1239,6 +1239,11 @@ export async function settingsScenarios(env) {
       await nav(page, "Reading & editing").click();
       await row(page, "Enter makes").getByRole("button", { name: "New note", exact: true }).click();
       await until(async () => (await user.api("/api/prefs/profile")).value?.enterNewBlock === true);
+      // Open a note with: Click (the default) or Double-click, in the same section
+      await row(page, "Open a note with").getByRole("button", { name: "Double-click", exact: true }).click();
+      await until(async () => (await user.api("/api/prefs/profile")).value?.doubleClickEdits === true);
+      await row(page, "Open a note with").getByRole("button", { name: "Click", exact: true }).click();
+      await until(async () => (await user.api("/api/prefs/profile")).value?.doubleClickEdits === false);
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });

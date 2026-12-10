@@ -126,7 +126,7 @@ finish…" status while the fence is open, the source toggle, the width grips,
 and on failure the error card ("Could not render diagram." and the reason)
 with the source underneath. The card carries `data-diagram-kind` and the
 original `data-diagram-source`, so copying a selection over it yields the
-fence again (`fragmentToMarkdown` in `Widgets.jsx`). The download is named
+fence again (`fragmentToMarkdown` in `shared/lib/markdownCopy.js`). The download is named
 `diagram.svg`. Styles are in `shared/ui/diagram.css` (`.diagramCard`,
 `.diagramTools`, `.diagramPreview`, `.diagramFigure`, `.diagramSvg` (Mermaid's
 inline SVG), `.diagramImg` (an SVG fence's image), `.diagramStatus`,
