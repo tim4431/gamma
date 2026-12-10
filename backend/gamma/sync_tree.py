@@ -15,11 +15,15 @@ tree order, so a parent always exists before its children arrive.
 ``apply(snapshot, ops)`` is the other way round: what a server holds after
 ops, keys taken as sent. ``moved(base, target)`` names the blocks a
 person moved, telling them from blocks the server only re-keyed.
+``stamps_from_tree`` reads the times beside a fetched tree, which a
+snapshot leaves out: no diff ever compares them.
 """
 
 import json
+from datetime import timezone
 
 from . import storage
+from .db import format_stamp, parse_stamp
 from .ops import PLACED_KEYS, props_patch
 
 
@@ -45,6 +49,30 @@ def snapshot_from_tree(node: dict) -> dict:
                         "content": n.get("content") or "", "props": dict(n.get("properties") or {})}
         pending.extend(n.get("children") or [])
     return out
+
+
+def stamps_from_tree(node: dict) -> dict:
+    """``{block_id: (created_at, updated_at)}`` of the nested ``GET
+    /blocks/{id}/subtree`` node, over ``snapshot_from_tree``'s blocks: the
+    times that server stored, each in the ``page_now`` shape, or "" when it
+    does not read as a time (``PUT /blocks/{id}/children`` stores a
+    client's ``created_at`` as sent: ``blocks_store.flatten_tree``)."""
+    out = {}
+    pending = [node]
+    while pending:
+        n = pending.pop()
+        out[n["id"]] = (_stamp(n.get("created_at")), _stamp(n.get("updated_at")))
+        pending.extend(n.get("children") or [])
+    return out
+
+
+def _stamp(value) -> str:
+    """A stored time in the ``page_now`` shape, one without a zone read as
+    UTC; "" for anything else."""
+    t = parse_stamp(value) if isinstance(value, str) else None
+    if t is None:
+        return ""
+    return format_stamp(t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc))
 
 
 def children_of(snapshot: dict) -> dict:

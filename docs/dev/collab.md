@@ -472,8 +472,10 @@ and never twice. `tests/test_page_changes.py` names the writers, and every
 pages.db the suite writes is checked after each test (`page_changes_drift`:
 a page of the library has a `live` row no older than its stamp, a page in
 Recently deleted a `deleted` one, a tree with blocks a `live` one no older
-than its newest block). The trees are listed like pages (their ids are
-`folders` and `labels`); they are never deleted.
+than its newest block). A clone that gives its rows the origin's times
+moves the row's `at` with them and never its seq: times are no change the
+feed lists ([mirror.md](mirror.md) "What travels"). The trees are listed
+like pages (their ids are `folders` and `labels`); they are never deleted.
 
 `GET /api/sync/changes?since=&limit=` lists the rows with `seq > since` in
 seq order, at most `limit`: a live page with its latest op `seq` (`pages`),
