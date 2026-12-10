@@ -54,6 +54,35 @@ export async function mentionScenarios(env) {
     } finally { await ctx.close(); }
   });
 
+  await step("mentions: typing in a note leaves the cursor chip's formulas as they are, not typeset again per key (#194)", async () => {
+    const notes = await user.api("/api/pages", { method: "POST", body: { title: "Chip math" } });
+    const text = "Knudsen $\\mathrm{Kn}=\\lambda/L$ and $\\tau_c$ here.";
+    await user.api(`/api/pages/${notes.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "chipMath", parent: notes.id, position: "a0", content: text }] } });
+    const { ctx, page } = await setup({}, notes.id);
+    try {
+      const body = page.locator('.blockRowWrap[data-block-id="chipMath"] .blockBody');
+      await body.waitFor();
+      await body.click({ position: { x: 8, y: 8 } });
+      await page.waitForSelector(".blockEditorCm .cm-content", { timeout: 5000 });
+      const chip = page.locator(".chatSelChip.isCursor");
+      await chip.locator(".chatSelChipMath").nth(1).waitFor({ timeout: 5000 });
+      await page.keyboard.press("End");
+      await page.evaluate(() => {
+        window.__katexAdded = 0;
+        new MutationObserver((records) => {
+          for (const r of records) for (const n of r.addedNodes) {
+            if (n.nodeType === 1 && !n.closest(".blockEditorCm") && (n.matches(".katex") || n.querySelector(".katex"))) window.__katexAdded++;
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await page.keyboard.type(" more", { delay: 40 });
+      await until(async () => (await chip.textContent()).includes("here. more"), { what: "the chip follows the typing" });
+      assertEq(await page.evaluate(() => window.__katexAdded), 0, "no formula outside the editor typeset again while typing");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("mentions: clearing a reference returns the composer to one line", async () => {
     const { ctx, page, input } = await setup();
     try {
