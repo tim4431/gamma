@@ -15,6 +15,14 @@
 // Flip IN_APP_INSTALL to `true` for darwin once the release workflow signs
 // and notarizes (docs/release.md); Windows NSIS updates work unsigned
 // (electron-updater only verifies a publisher when one is configured).
+// Windows installs only on Update now, never on a quit (INSTALL_ON_QUIT):
+// the update is a silent NSIS run with no window that first runs the old
+// version's uninstaller, which empties and removes the install folder, and
+// only then copies the new files in, about half a minute later. A quit is
+// what people do right before shutting down, and a shutdown in that gap
+// left the folder empty or with a few files (a tester's report, reproduced
+// in Windows Sandbox with the 0.4.16 and 0.4.17 installers). Update now
+// relaunches Gamma, so whoever pressed it waits for it to come back.
 // Linux (.deb): resources/package-type says `deb`, so electron-updater uses
 // its DebUpdater — the new .deb downloads in the background and *Update
 // now* installs it with `dpkg -i` through pkexec (a password prompt),
@@ -34,6 +42,7 @@ const REPO_URL = 'https://github.com/tim4431/Gamma';
 const CHECK_DELAY_MS = 15_000;
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 const IN_APP_INSTALL = process.platform !== 'darwin';
+const INSTALL_ON_QUIT = IN_APP_INSTALL && process.platform !== 'win32';
 
 let state = {
   // idle | unsupported | checking | up-to-date | available | downloading | downloaded | error
@@ -59,7 +68,9 @@ function lineOf(s) {
   if (s.status === 'available') return `${found} is available. This build cannot update itself; the download page opens in your browser.`;
   if (s.status === 'downloading' && s.installing) return `${found} is downloading (${s.percent || 0}%); Gamma restarts into it once it is done.`;
   if (s.status === 'downloading') return `${found} is downloading (${s.percent || 0}%). Update now restarts Gamma into it once it is done.`;
-  if (s.status === 'downloaded') return `${found} is ready. Update now restarts Gamma into it; otherwise it installs when Gamma quits.`;
+  if (s.status === 'downloaded') return INSTALL_ON_QUIT
+    ? `${found} is ready. Update now restarts Gamma into it; otherwise it installs when Gamma quits.`
+    : `${found} is ready. Update now restarts Gamma into it.`;
   return '';
 }
 
@@ -101,7 +112,7 @@ function init(opts = {}) {
   }
   updater = mod.autoUpdater;
   updater.autoDownload = IN_APP_INSTALL;
-  updater.autoInstallOnAppQuit = IN_APP_INSTALL;
+  updater.autoInstallOnAppQuit = INSTALL_ON_QUIT;
   updater.allowPrerelease = false;
   updater.on('checking-for-update', () => set({ status: 'checking', error: null }));
   updater.on('update-available', (info) =>

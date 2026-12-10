@@ -1754,9 +1754,19 @@ Store install (`process.windowsStore`; the Store delivers those updates,
 see [release.md](release.md#microsoft-store)) and in the Mac App Store
 build (`process.mas`, reason `mas`: App Review allows no other way to
 update, so it never even reads the feed, [release.md](release.md#mac-app-store)). On **Windows** the
-update installs on restart (`quitAndInstall`, silent NSIS run; unsigned
-builds are fine — electron-updater only verifies a publisher when one is
-configured). On **Linux** (the `.deb`) the same flow runs through
+update installs only when *Update now* is pressed (`quitAndInstall`, silent
+NSIS run that relaunches Gamma; unsigned builds are fine — electron-updater
+only verifies a publisher when one is configured), never on a quit
+(`autoInstallOnAppQuit` off, `INSTALL_ON_QUIT`). The silent run has no
+window: it runs the old version's uninstaller, which moves every file of
+the install folder away and removes it, and copies the new files in about
+half a minute later (≈45 s in all for 0.4.17's 3,658 files). People quit
+right before shutting down, and a shutdown in that gap left the folder
+empty or partly filled and the Apps & features entry already gone. A
+shutdown while Gamma still runs starts no installer: Electron 45 ends the
+process on `WM_ENDSESSION` without emitting `quit`, with a window or from
+the tray alone, so a session-end guard would protect nothing.
+`test/updaterWin.test.js`. On **Linux** (the `.deb`) the same flow runs through
 electron-updater's `DebUpdater` (chosen from `resources/package-type`): the
 new `.deb` downloads in the background and *Update now* installs it
 with `dpkg -i` under `pkexec`, so the user gets a password prompt, then the
