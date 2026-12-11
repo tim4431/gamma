@@ -783,10 +783,13 @@ def test_ink_without_a_base_or_a_readable_file_is_last_writer_wins(guest):
     ours = _upload(guest, [_stroke("b", 400)])
     r = guest.post(f"/api/pages/{page}/ops", json={"client": "t", "ops": [{"op": "set", "id": "mg2", "props": {"ink_url": ours}}]})
     assert r.json()["ops"][0]["props"]["ink_url"] == ours  # no base_props: replaced, as before
+    # a file this server does not hold: who drew its strokes cannot be read,
+    # so it is refused, to be sent again once its upload is here (authorship.py)
     missing = "/api/uploads/" + "0" * 24 + ".ink"
     r = guest.post(f"/api/pages/{page}/ops", json={"client": "t", "ops": [
         {"op": "set", "id": "mg2", "props": {"ink_url": missing}, "base_props": {"ink_url": u0}}]})
-    assert r.json()["ops"][0]["props"]["ink_url"] == missing  # nothing to read: as sent
+    assert r.status_code == 503
+    assert guest.get("/api/blocks/mg2").json()["properties"]["ink_url"] == ours
 
 
 def test_block_update_merges_ink_and_answers_what_it_stored(guest):

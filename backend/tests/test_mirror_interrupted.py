@@ -5,6 +5,7 @@ a refused push, a dropped link or a lost answer, with typing in between; a
 page both sides hold without a base keeps both; a link or a force keeps what
 it removes; a restored backup linked to its original keeps the pages being
 recovered. Same in-process pair as test_mirror.py."""
+from unittest.mock import ANY
 import pytest
 from conftest import doc_props
 
@@ -397,7 +398,7 @@ def test_a_remote_insert_of_a_block_already_here_keeps_the_text_here():
     _sync(local)
     for side in (remote, local):
         k1 = next(c for c in side.tree(page["id"])["children"] if c["id"] == "k1")
-        assert (k1["content"], k1["properties"]) == ("written here", {"color": "red", "tag": "x"}), side.name
+        assert (k1["content"], k1["properties"]) == ("written here", {"color": "red", "tag": "x", "made": ANY}), side.name
     assert [(x["kind"], x["mine"], x["theirs"]) for x in conflicts(local)] == [
         ("diverged", "written here", "written there")]
 

@@ -8070,6 +8070,9 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .inkEditOptions .ctlBtn, .inkEditOptions .colorBtn { min-width: 32px; min-height: 32px; }
 /* The selection menu's second row (More edits): the first row's targets. */
 .inkEditOptions.inkEditMore .ctlBtn { flex: 1; min-width: 36px; min-height: 36px; }
+/* Who drew the selected strokes, under the menu's rows. */
+.inkEditBy { padding: var(--space-2) var(--space-3) var(--space-1); border-top: 1px solid var(--border); margin-top: var(--space-2); color: var(--text-secondary);
+  font-size: var(--fs-xs); line-height: var(--lh-ui); overflow-wrap: anywhere; }
 /* A dark page flips its ink and its text boxes' bodies with it. */
 :is(.pdfViewer.pdfDark, [data-theme="gamma-dark"] .pdfViewer) :is(.inkLayer, .inkCanvas, .inkWetCanvas, .textBoxBody) { filter: invert(1) hue-rotate(180deg); }
 /* Turned over with the page, a highlighter screens, multiply's dual: the

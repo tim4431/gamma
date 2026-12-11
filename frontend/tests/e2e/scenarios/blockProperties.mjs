@@ -121,6 +121,8 @@ export async function blockPropertiesScenarios({ server, browser, makePdf, step,
       assertEq(await title(page), "Link region", "the kind");
       assert((await valueOf(page, "color")).includes("Yellow"), `the colour: ${await valueOf(page, "color")}`);
       assert((await valueOf(page, "pdf_position")).includes("Page 1 · 3 lines"), `the place: ${await valueOf(page, "pdf_position")}`);
+      // who made it, as the server wrote it: the viewer, and when
+      assert(/^you · \S/.test(await valueOf(page, "made")), `who made it: ${await valueOf(page, "made")}`);
       assertEq(await pop(page).locator("svg.propsMiniMap .propsMiniRect").count(), 3, "the mini-map's line boxes");
       const box = await pop(page).boundingBox();
       const handle = await wrapOf(page, hl.id).locator(".dragHandle").first().boundingBox();

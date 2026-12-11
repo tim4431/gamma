@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { setWriter } from "../src/collaboration/authors.js";
 import { LINK_COLOR } from "../src/shared/model/palette.js";
 import { CATALOG, KINDS, blockKind, changedKeys, colorSummary, effectiveKind, headInfo, jsonSources, jsonText, keyPath, kindLabel,
   placeSummary, propertySections, refsToFetch, shortHash, sqlPath, statusChips, timeDisplay, urlDisplay,
@@ -523,4 +524,21 @@ test("every key of docs/research/block-properties.md's catalog has an entry, wit
   for (const key of ["summary", "guide_demo"]) {
     assert.equal(CATALOG[key].legacy, true, key);
   }
+});
+
+test("who made a block: its made row, or the agent's row with the time, and who drew a group's strokes", () => {
+  setWriter("alice");
+  const made = { by: "bob", at: "2026-11-02T09:00:00Z" };
+  assert.match(row(propertySections(block({ made: { ...made, by: "alice" } }), { ctx: { now: NOW } }), "made").display.text, /^you · /);
+  assert.equal(row(propertySections(block({ made }), { ctx: { now: NOW } }), "made").display.text.split(" · ")[0], "bob");
+  // an agent's block: its row says who made it, and when; no second Made by row
+  const sections = propertySections(block({ made, agent: { name: "Helper", for: "bob" } }), { ctx: { now: NOW } });
+  assert.equal(row(sections, "made"), undefined);
+  assert.ok(row(sections, "agent").display.text.endsWith(` · ${timeDisplay(made.at, NOW).date}`));
+  // a group: who drew its strokes, a row no key of the block holds
+  const group = block({ ink_url: "/api/uploads/x.ink", ink_strokes: 3 });
+  const inkAuthors = () => [{ by: "alice", n: 2 }, { by: null, n: 1 }];
+  const drawn = row(propertySections(group, { ctx: { now: NOW, inkAuthors } }), "drawn_by");
+  assert.deepEqual([drawn.label, drawn.display.text, drawn.keyPath, drawn.sqlPath], ["Drawn by", "you (2), Unknown (1)", null, null]);
+  setWriter("");
 });

@@ -5,6 +5,7 @@ with its ``match`` when found only roughly; the ones whose text is gone are
 marked ``lost``; an area highlight follows the text or the picture inside
 it, or its page's other highlights."""
 
+from unittest.mock import ANY
 import io
 import threading
 import time
@@ -2142,7 +2143,7 @@ def _duplicate(client, doc, highlights):
     assert r.status_code == 200, r.text
     page_id = r.json()["id"]
     assert _props(client, page_id) == {"doc": {"format": "pdf", "name": "", "hash": doc, "ext": ".pdf",
-                                               "at": "store", "copy": True}}
+                                               "at": "store", "copy": True}, "made": ANY}
     ids = []
     for quote, position in highlights:
         r = client.post("/api/blocks", json={"parent_id": page_id, "content": "",

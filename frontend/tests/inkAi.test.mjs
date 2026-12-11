@@ -14,6 +14,7 @@ import { MAX_BYTES, MAX_SAMPLES, MAX_STROKES, decodeStroke, encodeStroke, newCan
 import { MAX_REDRAW_STROKES, inkAiRequest, inkInTree, penOnly, redrawPlan, requestTooBig, shapeStroke, textBoxFor, textPlan }
   from "../src/ink/inkAi.js";
 import { selectedStrokes } from "../src/ink/selectionEdits.js";
+import { setWriter } from "../src/collaboration/authors.js";
 import { shapeSamples } from "../src/ink/shapes.js";
 import { LINE, PAD, normalizeTextBox } from "../src/markup/textBox.js";
 
@@ -193,6 +194,17 @@ test("redrawPlan: the look and timing of the first replaced stroke, its size hel
     [{ kind: "line", params: { x1: 0, y1: 0, x2: 30, y2: 0 }, strokes: [0] }], untimedOf).changes[0].after.strokes[0];
   assert.equal(plain.t0, undefined);
   assert.deepEqual(decodeStroke(plain).map((q) => q.t), [0, 0]);
+});
+
+test("redrawPlan: the shape is a new stroke, drawn by whoever asked for it; with no writer known, by no one", () => {
+  const inkOf = groupsOf({ g: page(pen("a", 10, 10, { by: "bob" })) });
+  const plan = () => redrawPlan(inkAiRequest({ page: 1, items: [{ id: "g", ids: ["a"] }] }, inkOf),
+    [{ kind: "rect", params: RECT, strokes: [0] }], inkOf, counter()).changes[0].after.strokes[0];
+  setWriter("alice");
+  try {
+    assert.equal(plan().by, "alice");
+  } finally { setWriter(""); }
+  assert.equal(plan().by, undefined, "the replaced stroke's author is not the shape's");
 });
 
 test("redrawPlan: a fill stays when the first stroke had one and the new kind has an inside", () => {

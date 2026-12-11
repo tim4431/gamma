@@ -7,6 +7,7 @@ notes-as-PDF writer typeset from the same text, ``properties.seeded =
 "sketchbook"``; never in an existing workspace, a shared one or one that
 already has pages. The drawing itself is test_sketchbook.py's."""
 
+from unittest.mock import ANY
 import json
 
 import pytest
@@ -124,7 +125,7 @@ def test_the_sketchbook_is_a_notebook_beside_it():
 
     ws = seed.create_account("wl_sketch", None)
     page = _seeded(ws, "sketchbook")
-    assert page["content"] == "Sketchbook" and page["properties"] == {"seeded": "sketchbook"}
+    assert page["content"] == "Sketchbook" and page["properties"] == {"seeded": "sketchbook", "made": ANY}
     with connect_pages_db(ws) as conn:
         blocks = [block_to_dict(r) for r in fetch_subtree(conn, page["id"]) if r[0] != page["id"]]
         batches = conn.execute("SELECT actor, ops FROM page_ops WHERE page_id = ?", (page["id"],)).fetchall()
@@ -199,7 +200,7 @@ def test_a_refused_pdf_still_leaves_the_welcome_page(monkeypatch):
     monkeypatch.setattr(storage, "store_file", full)
     ws = seed.create_account("wl_full", None)
     [page] = _pages(ws)
-    assert page["properties"] == {"seeded": "welcome"}
+    assert page["properties"] == {"seeded": "welcome", "made": ANY}
     assert "## Your first five minutes" in _notes(ws, page["id"])
 
 

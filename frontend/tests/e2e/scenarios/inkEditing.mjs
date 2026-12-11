@@ -172,7 +172,30 @@ export async function inkEditingScenarios({ server, browser, alice, bob, makePdf
     assertNoProblems(page);
   });
 
-  await step("ink edit: Ctrl+C and Ctrl+V paste fresh ids at the page centre with the lasso armed; Ctrl+X cuts and pastes back", async () => {
+  await step("ink edit: the menu says who drew a stroke; a duplicate is the copier's, from when it was copied, and a recolour keeps it", async () => {
+    const byline = () => menu().locator(".inkEditBy").textContent();
+    await tapInk();
+    // seeded through the API with no author: drawn before strokes had one
+    await until(async () => /^Drawn by Unknown\b/.test(await byline()), { what: "an old stroke reads Unknown" });
+    const before = Date.now();
+    await (await duplicateIn(menu())).tap();
+    await until(async () => (await stored())?.strokes.length === 2);
+    const [original, copy] = (await stored()).strokes;
+    assertEq(original.by, undefined, "the original stays Unknown");
+    assertEq(copy.by, "alice", "the copy is drawn by whoever copied it");
+    assert(copy.t0 >= before - 2000, `the copy's time is when it was copied, not the original's: ${copy.t0}`);
+    // the duplicate is the selection now: one stroke, the viewer's, with its time
+    await until(async () => /^Drawn by you · \S/.test(await byline()), { what: "the copy reads as the viewer's" });
+    await menu().getByRole("button", { name: "Color", exact: true }).tap();
+    await menu().getByRole("button", { name: "Green", exact: true }).tap();
+    await until(async () => (await stored()).strokes[1].color === "#15803d");
+    assertEq((await stored()).strokes[1].by, "alice", "a recolour keeps who drew it");
+    await menu().getByRole("button", { name: "Delete", exact: true }).tap();
+    await until(async () => (await stored())?.strokes.length === 1);
+    assertNoProblems(page);
+  });
+
+  await step("ink edit: Ctrl+C and Ctrl+V paste fresh ids at the page centre with the lasso armed; Ctrl+X cuts, and its paste moves the strokes back", async () => {
     // After the reload above the strip stands with the hand (session state);
     // Ctrl+C needs only a selection, Ctrl+V the strip open with a tool armed.
     if (!await page.locator(".pdfInkBar").count()) await page.getByRole("button", { name: "Handwriting tools", exact: true }).tap();
@@ -203,12 +226,143 @@ export async function inkEditingScenarios({ server, browser, alice, bob, makePdf
     await page.keyboard.press("ControlOrMeta+v");
     await until(async () => (await inkBlocks()).length === 3, { what: "the cut strokes paste back" });
     const again = (await inkBlocks()).find((b) => ![noteId, secondId].includes(b.id));
-    assert(again.ink.strokes[0].id !== pasted.id && again.ink.strokes[0].id !== "thin", "another fresh id");
+    // a cut's paste is a move: the stroke keeps its id, who drew it and when
+    const moved = again.ink.strokes[0];
+    assertEq(JSON.stringify([moved.id, moved.by, moved.t0]), JSON.stringify([pasted.id, "alice", pasted.t0]));
     await menu().waitFor();
-    await menu().getByRole("button", { name: "Delete", exact: true }).tap();
+    // a cut an undo took back pastes as a copy: its strokes are on the page again
+    const strokesNow = async () => (await inkBlocks()).flatMap((b) => b.ink.strokes);
+    const strokeIds = async () => (await strokesNow()).map((s) => s.id);
+    await page.keyboard.press("ControlOrMeta+x");
+    await page.getByText("Cut 1 stroke.", { exact: true }).waitFor();
+    await until(async () => !(await strokeIds()).includes(moved.id), { what: "the second cut takes the stroke" });
+    await page.getByRole("button", { name: "Undo ink", exact: true }).tap();
+    await until(async () => (await strokeIds()).includes(moved.id), { what: "the undo puts it back" });
+    const three = await strokeIds(), copiedAt = Date.now();
+    await page.keyboard.press("ControlOrMeta+v");
+    await until(async () => (await strokeIds()).length === 4, { what: "the paste adds a copy" });
+    assertEq((await strokeIds()).filter((id) => id === moved.id).length, 1, "the copy has an id of its own");
+    // (it joins the group the stroke is back in, where a move would be given a fresh id too: the time tells them apart)
+    const copy = (await strokesNow()).find((s) => !three.includes(s.id));
+    assert(copy.t0 !== moved.t0 && copy.t0 >= copiedAt - 2000, `the copy's time is the paste's, not the cut stroke's: ${copy.t0}`);
+    // a cut undone and redone is a move again: the copy cut, the cut undone and redone, then pasted
+    await page.keyboard.press("ControlOrMeta+x");
+    await page.getByText("Cut 1 stroke.", { exact: true }).waitFor();
+    await until(async () => !(await strokeIds()).includes(copy.id), { what: "the cut takes the copy" });
+    await page.getByRole("button", { name: "Undo ink", exact: true }).tap();
+    await until(async () => (await strokeIds()).includes(copy.id), { what: "the undo puts the copy back" });
+    await page.getByRole("button", { name: "Redo ink", exact: true }).tap();
+    await until(async () => !(await strokeIds()).includes(copy.id), { what: "the redo takes it again" });
+    await page.keyboard.press("ControlOrMeta+v");
+    await until(async () => (await strokeIds()).length === 4, { what: "the paste brings it back" });
+    const back = (await strokesNow()).find((s) => !three.includes(s.id));
+    assertEq(JSON.stringify([back.id, back.by, back.t0]), JSON.stringify([copy.id, copy.by, copy.t0]), "a cut redone pastes as a move");
+    // back as before: that move, the cut, the copy and the first move undone
+    for (const n of [3, 4, 3]) {
+      await page.getByRole("button", { name: "Undo ink", exact: true }).tap();
+      await until(async () => (await strokeIds()).length === n);
+    }
+    await page.getByRole("button", { name: "Undo ink", exact: true }).tap();
     await until(async () => (await inkBlocks()).length === 2);
     assertEq(await page.locator(paths).count(), 2);
     assertNoProblems(page);
+  });
+
+  await step("ink edit: a stroke drawn is its drawer's, and the menu says so; a cut undone while its paste waits for the group's file pastes a copy", async () => {
+    const up = await alice.upload("/api/uploads", makePdf([["Cut while the paste waits"]]), "cut-wait.pdf", "application/pdf");
+    const docId = (await alice.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",
+      body: { default_title: "Cut while the paste waits", source_url: up.source_url } })).id;
+    const seeded = { ...newInk(1, 612, 792), strokes: ["a1", "a2"].map((id, i) => encodeStroke({ id, color: "#1f1f1f", size: 2, ch: "xyt", t0: 1000,
+      samples: Array.from({ length: 13 }, (_, k) => ({ x: 80 + k * 10, y: 220 + i * 100, t: k * 8 })) })) };
+    const file = await alice.api("/api/upload-ink", { method: "POST", body: seeded });
+    const seededId = (await alice.api("/api/blocks", { method: "POST", body: { parent_id: docId, content: "",
+      properties: { ink_url: file.url, pdf_position: file.pdf_position, ink_strokes: 2 } } })).id;
+    const groups = async () => {
+      const out = [];
+      for (const b of (await alice.api(`/api/blocks/${docId}/subtree`)).block.children || []) {
+        if (b.properties?.ink_url) out.push({ id: b.id, url: b.properties.ink_url, ink: await alice.api(b.properties.ink_url) });
+      }
+      return out;
+    };
+    const vctx = await alice.context(browser);
+    try {
+      const vpage = await openPage(vctx, `${server.base}/?page=${docId}&ws=${alice.ws}`);
+      const vmenu = vpage.getByRole("toolbar", { name: "Edit handwriting", exact: true });
+      await waitForPdf(vpage, 1);
+      await until(async () => (await vpage.locator(paths).count()) === 2, { what: "the seeded strokes drawn" });
+      await vpage.getByRole("button", { name: "Handwriting tools", exact: true }).click();
+      await vpage.waitForSelector(".pdfInkBar");
+      const box = await vpage.locator('[data-page="1"]').boundingBox(), k = box.width / 612;
+      const at = (x, y) => [box.x + x * k, box.y + y * k];
+      const select = async (x, y, what) => until(async () => {
+        if (await vmenu.count()) return true;
+        await vpage.mouse.click(...at(x, y));
+        return vmenu.waitFor({ timeout: 2000 }).then(() => true, () => false);
+      }, { timeout: 10000, what });
+      // drawn with the pen: a group of its own, the one the next paste joins, and the drawer's
+      await vpage.keyboard.press("1");
+      await vpage.mouse.move(...at(100, 520));
+      await vpage.mouse.down();
+      await vpage.mouse.move(...at(300, 540), { steps: 12 });
+      await vpage.mouse.up();
+      const drawn = await until(async () => (await groups()).find((g) => g.id !== seededId) || null, { what: "the drawn stroke saved in a group of its own" });
+      assertEq(drawn.ink.strokes.length, 1);
+      assertEq(drawn.ink.strokes[0].by, "alice", "a stroke drawn here is its drawer's");
+      await vpage.keyboard.press("v");
+      await select(200, 530, "the drawn stroke selected");
+      await until(async () => /^Drawn by you · \S/.test(await vmenu.locator(".inkEditBy").textContent()), { what: "the menu says the viewer drew it" });
+      // a1 cut from the seeded group, which keeps a2
+      await vpage.keyboard.press("Escape");
+      await vmenu.waitFor({ state: "detached" });
+      await select(140, 220, "the first seeded stroke selected");
+      await vpage.keyboard.press("ControlOrMeta+x");
+      await vpage.getByText("Cut 1 stroke.", { exact: true }).waitFor();
+      await until(async () => (await groups()).find((g) => g.id === seededId).ink.strokes.length === 1, { what: "the cut saved" });
+      // the drawn group saved meanwhile by someone else, its new file held back: the paste waits for it
+      const was = (await groups()).find((g) => g.id === drawn.id);
+      const theirs = await alice.api("/api/upload-ink", { method: "POST", body: { ...was.ink, strokes: [...was.ink.strokes,
+        encodeStroke({ id: "theirs", color: "#1f1f1f", size: 2, ch: "xyt", t0: 1000, samples: [{ x: 400, y: 600, t: 0 }, { x: 480, y: 620, t: 80 }] })] } });
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      await vctx.route(`**${theirs.url}*`, async (route) => { await held; await route.continue(); });
+      const asked = vpage.waitForRequest((r) => r.url().includes(theirs.url));
+      await alice.api(`/api/blocks/${drawn.id}`, { method: "PUT",
+        body: { properties: { ink_url: theirs.url, ink_strokes: 2 }, base_properties: { ink_url: was.url } } });
+      await asked;
+      // Ctrl+V (a tool armed) waits for that file; Ctrl+Z meanwhile puts the cut stroke back
+      await vpage.keyboard.press("1");
+      const pastedAt = Date.now();
+      await vpage.keyboard.press("ControlOrMeta+v");
+      await vpage.keyboard.press("ControlOrMeta+z");
+      await until(async () => (await groups()).find((g) => g.id === seededId).ink.strokes.length === 2, { what: "the undo puts a1 back" });
+      release();
+      const all = async () => (await groups()).flatMap((g) => g.ink.strokes);
+      await until(async () => (await all()).length === 5, { what: "the paste lands", timeout: 15000 });
+      const strokes = await all();
+      assertEq(strokes.filter((s) => s.id === "a1").length, 1, "the cut stroke is on the page once: its paste is a copy");
+      const copy = strokes.find((s) => !["a1", "a2", "theirs", drawn.ink.strokes[0].id].includes(s.id));
+      assert(copy && copy.t0 >= pastedAt - 2000 && copy.by === "alice", `a copy, the paster's from when it was pasted: ${JSON.stringify(copy && [copy.id, copy.by, copy.t0])}`);
+      // a2 cut, then put back by someone else's save (their redo: no step in this tab): its paste is a copy too
+      await vpage.keyboard.press("Escape");
+      await vmenu.waitFor({ state: "detached" });
+      await select(140, 320, "the second seeded stroke selected");
+      await vpage.keyboard.press("ControlOrMeta+x");
+      await until(async () => (await groups()).find((g) => g.id === seededId).ink.strokes.length === 1, { what: "the second cut saved" });
+      const left = (await groups()).find((g) => g.id === seededId);
+      const back = await alice.api("/api/upload-ink", { method: "POST", body: { ...left.ink, strokes: [...left.ink.strokes, seeded.strokes[1]] } });
+      await alice.api(`/api/blocks/${seededId}`, { method: "PUT",
+        body: { properties: { ink_url: back.url, ink_strokes: 2 }, base_properties: { ink_url: left.url } } });
+      await until(async () => (await vpage.locator(paths).count()) === 5, { what: "a2 back on the page here" });
+      await vpage.keyboard.press("1");
+      const againAt = Date.now();
+      await vpage.keyboard.press("ControlOrMeta+v");
+      await until(async () => (await all()).length === 6, { what: "the second paste lands", timeout: 15000 });
+      const now = await all();
+      assertEq(now.filter((s) => s.id === "a2").length, 1, "the stroke back on the page is there once: its paste is a copy");
+      const second = now.find((s) => !strokes.some((t) => t.id === s.id));
+      assert(second && second.t0 >= againAt - 2000 && second.by === "alice", `a copy, the paster's: ${JSON.stringify(second && [second.id, second.by, second.t0])}`);
+      assertNoProblems(vpage);
+    } finally { await vctx.close(); }
   });
 
   await step("ink edit: flip horizontal mirrors the samples about the centre; a second flip restores them", async () => {
@@ -547,6 +701,13 @@ export async function inkEditingScenarios({ server, browser, alice, bob, makePdf
     assertNoProblems(view);
     await viewCtx.close();
     await alice.api(`/api/share-settings/${pageId}`, { method: "PUT", body: { audience: "users", role: "edit" } });
+    // the first stroke drawn again as alice draws one: a new id, her name on it
+    const doc = await stored(), was = (await alice.api(`/api/blocks/${noteId}`)).properties.ink_url;
+    const up = await alice.api("/api/upload-ink", { method: "POST",
+      body: { ...doc, strokes: [{ ...doc.strokes[0], id: "drawnByAlice", by: "alice" }, ...doc.strokes.slice(1)] } });
+    await alice.api(`/api/blocks/${noteId}`, { method: "PUT",
+      body: { properties: { ink_url: up.url, ink_strokes: doc.strokes.length }, base_properties: { ink_url: was } } });
+    assertEq((await stored()).strokes[0].by, "alice", "her own stroke stands as hers");
     const editCtx = await bob.context(browser, { hasTouch: true });
     await editCtx.addInitScript(() => localStorage.setItem("gamma-ink-pen-only", "1"));
     const edit = await openPage(editCtx, `${server.base}/?share=${token}`);
@@ -555,15 +716,27 @@ export async function inkEditingScenarios({ server, browser, alice, bob, makePdf
     await edit.locator(paths).first().tap();
     const editMenu = edit.getByRole("toolbar", { name: "Edit handwriting", exact: true });
     await editMenu.waitFor();
+    // someone else's stroke, by name
+    await until(async () => /^Drawn by alice\b/.test(await editMenu.locator(".inkEditBy").textContent()),
+      { what: "bob reads who drew alice's stroke" });
     await editMenu.getByRole("button", { name: "Color", exact: true }).tap();
     await editMenu.getByRole("button", { name: "Green", exact: true }).tap();
     await until(async () => (await stored()).strokes[0].color === "#15803d");
+    assertEq((await stored()).strokes[0].by, "alice", "bob's recolour keeps who drew it");
     // Convert → Transcribe in the chat asks the AI chat, which a share view has not
     await editMenu.getByRole("button", { name: "Convert", exact: true }).tap();
     await edit.getByRole("menu", { name: "Convert" }).getByRole("menuitem", { name: "Transcribe in the chat", exact: true }).tap();
     await edit.getByText("Transcribing needs the AI chat, which a shared page cannot use.", { exact: true }).waitFor();
     assertNoProblems(edit);
     await editCtx.close();
+    // the stroke back under its own id, as bob left it, for the steps after
+    const now = await stored(), at = (await alice.api(`/api/blocks/${noteId}`)).properties.ink_url;
+    const { by: _by, ...first } = now.strokes[0];
+    const back = await alice.api("/api/upload-ink", { method: "POST",
+      body: { ...now, strokes: [{ ...first, id: doc.strokes[0].id }, ...now.strokes.slice(1)] } });
+    await alice.api(`/api/blocks/${noteId}`, { method: "PUT",
+      body: { properties: { ink_url: back.url, ink_strokes: now.strokes.length }, base_properties: { ink_url: at } } });
+    assertEq((await stored()).strokes[0].id, doc.strokes[0].id);
   });
 
   await step("ink edit: Chrome double taps do not zoom on tablet; PDF pinch still zooms", async () => {

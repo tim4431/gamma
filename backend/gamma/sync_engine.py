@@ -93,7 +93,7 @@ from . import ink as inkmod
 from cryptography.fernet import InvalidToken
 from fractional_indexing import generate_key_between
 
-from .auth import MIRROR_ACTOR
+from .auth import CLIENT_HEADER, MIRROR_ACTOR
 from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_page, fetch_subtree, filing,
                            last_child_position, page_ancestors, page_descendants, page_parents, page_root_id,
                            with_sub_pages, write_lock)
@@ -235,8 +235,11 @@ class Remote:
         failure.__cause__ = named or e
         return failure
 
-    def request(self, method, path, *, body=None, content_type=None, ok=(200,)):
-        status, data = self.fetch(method, path, body, self._headers(content_type))
+    def request(self, method, path, *, body=None, content_type=None, ok=(200,), client=""):
+        headers = self._headers(content_type)
+        if client:  # the op client the route judges the write as (auth.writer_client)
+            headers[CLIENT_HEADER] = client
+        status, data = self.fetch(method, path, body, headers)
         if status not in ok:
             try:
                 detail = json.loads(data.decode("utf-8")).get("detail", "")
@@ -249,9 +252,9 @@ class Remote:
         _, data = self.request("GET", path)
         return json.loads(data) if data else None
 
-    def post(self, path, payload, ok=(200, 201)):
+    def post(self, path, payload, ok=(200, 201), client=""):
         _, data = self.request("POST", path, body=json.dumps(payload).encode("utf-8"),
-                               content_type="application/json", ok=ok)
+                               content_type="application/json", ok=ok, client=client)
         return json.loads(data) if data else None
 
     def delete(self, path, ok=(200, 404)):
@@ -2543,10 +2546,14 @@ def _create_remote_page(remote: Remote, page_id: str, local: dict) -> dict:
     """Create the page there under its id; its root as stored there (a
     snapshot entry). An id taken there already (the page appeared there
     meanwhile) leaves the page for the next round, which finds it on both
-    sides and keeps both."""
+    sides and keeps both. Made as the mirror (``sync``, which the route
+    takes from the token: auth.writer_client), so the root keeps what only
+    the mirror's write carries: who made the page, an agent's stamp, a work
+    folder's (blocks_store.create_page)."""
     root = local[page_id]
     try:
-        out = remote.post("/api/pages", {"id": page_id, "title": root["content"], "properties": root["props"]}) or {}
+        out = remote.post("/api/pages", {"id": page_id, "title": root["content"], "properties": root["props"]},
+                          client=CLIENT) or {}
     except RemoteError as e:
         if e.status == 409:
             raise PageDeferred(f"{page_id}: the page appeared on the remote meanwhile; reconciled next round") from e

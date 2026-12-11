@@ -254,6 +254,7 @@ import { ShareAccessPill } from "../sharing/ShareAccess";
 import { moveExposure, moveExposureMessage } from "../sharing/shareReach.js";
 import { BrandMark, Splash } from "../shared/ui/BrandMark";
 import { cleanLinkName, loadLinkName, saveLinkName, LINK_NAME_MAX } from "../collaboration/linkName";
+import { useWriter } from "../collaboration/useWriter.js";
 import { modelList, useProviderEditor } from "../settings/providerEditor.js";
 import { useGuide } from "../guide/useGuide";
 import { guideEvents } from "../guide/events";
@@ -755,6 +756,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // Auth state: null=loading, false=logged out, {user, is_guest}=logged in
   const [authUser, setAuthUser] = useState(shareMode ? {user:"_public"} : null);
+  useWriter({ linkName, shareMode, viewer: shareInfo?.viewer, author: workspace?.author, user: authUser?.user });
   // Chats and the recents covers are the workspace's, and only its editors
   // and owners write them: a viewer's conversation stays in the tab (ChatDock
   // `canSave`), its covers in this browser. So does everyone's while the
@@ -8472,7 +8474,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { inkHistoryState, inkOf, applyInk, inkUndo, undoableInkStatus, stripUndo, handleUndoGesture,
     handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, reading: readingHere, blocksRef, setBlocks,
     inkBySurface, inkPageNumber, inkEraserFilter, scheduleInk, liveRemoved,
-    clearInkSelection: () => clearInkSelection(), boxUndo, undoBlocks, undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
+    clearInkSelection: () => clearInkSelection(), inkStepped: (changes) => inkStepped(changes), boxUndo, undoBlocks,
+    undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
     setInkFingerUndo });
   // The strokes (ink/useInkStrokes.js): a stroke, or a paste's strokes,
   // into the surface's current group, and the pill a snapped stroke
@@ -8489,11 +8492,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // AI with the chat's model, a task row each, and which a shared page's
   // view cannot use; the page tools' ink.aiWork washes the handwriting
   // they are working on. The text boxes' onSelect and the document above
-  // reach clearInkSelection through an arrow, read only when they run. The
+  // reach clearInkSelection (and the history inkStepped) through an arrow, read only when they run. The
   // pictures the lasso takes, cut and pastes, and Convert to text's box,
   // are edited through stepBlocks.
-  const { inkSelection, inkClip, inkAiWork, clearInkSelection, restoreInkSelection, handleInkSelect, handleInkMoveSelection,
-    deleteInkSelection, selectionStill, handleInkAction, copyInkSelection, pasteInk, pasteAtCentre,
+  const { inkSelection, inkClip, inkAiWork, clearInkSelection, inkStepped, restoreInkSelection, handleInkSelect,
+    handleInkMoveSelection, deleteInkSelection, selectionStill, handleInkAction, copyInkSelection, pasteInk, pasteAtCentre,
     duplicateInkSelection, selectAllInk } = useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures: inkLassoPictures, blocksRef, inkOf,
     applyInk, flushInk, handleInkStrokes, pickInkTool, revealInkStrip, inkBySurface, pasteTarget,
     onBoxDeselect: () => { textBoxes.actions.onBoxDeselect(); pictures.deselect(); }, showInNotes,

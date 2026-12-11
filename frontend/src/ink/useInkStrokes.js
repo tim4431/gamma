@@ -5,6 +5,7 @@
 // arithmetic in inkEdits.js); and the pill a snapped stroke raises. App
 // composes it after the document.
 import { useEffect, useRef } from "react";
+import { stamped } from "../collaboration/authors.js";
 import { guideEvents } from "../guide/events.js";
 import { wantsSheetAfter } from "../notebook/notebook.js";
 import { t, T } from "../shared/i18n/i18n.js";
@@ -80,11 +81,12 @@ export function useInkStrokes({ focusedBlockId, readOnly, inkStale, blocksRef, n
   // `page`: a PDF page number, or a notebook sheet's id; `label` the
   // history entry's (the layer's finishStroke names a straight line or a
   // shape, "Undone: ink shape").
-  async function handleInkStroke(page, stroke, size, { label = T("ink stroke") } = {}) {
+  async function handleInkStroke(page, drawn, size, { label = T("ink stroke") } = {}) {
     if (readOnly || !focusedBlockId || inkStale) return;
     // a stroke drawn while a squeeze holds its tool makes that squeeze no toggle
     noteSqueezeUse();
     if (!(await landed(page))) return;
+    const stroke = stamped(drawn);   // with who drew it (collaboration/authors.js)
     const { id, before } = groupFor(page, size, strokeBytes(stroke), 1);
     applyInk([{ id, page, before, after: appendStroke(before, stroke) }], { label });
     if (typeof page === "string") {
@@ -99,15 +101,19 @@ export function useInkStrokes({ focusedBlockId, readOnly, inkStale, blocksRef, n
   // group when it can take them all under MAX_STROKES and GROUP_SPLIT_BYTES,
   // else a new group takes them all — a paste is never split across groups
   // — as one entry, `label` and `link` its (a paste with pictures,
-  // useInkSelection.js). → {id, ids} of the group they landed in, null when
-  // no group could hold them or the byte budget refused them.
-  async function handleInkStrokes(page, strokes, size, { label = T("ink paste"), link = null } = {}) {
-    if (readOnly || !focusedBlockId || inkStale || !strokes.length || !size) return null;
-    if (pasteTooBig(page, strokes, size)) {
+  // useInkSelection.js). `make()` gives the strokes, asked for the size
+  // before the wait and again once their group is ready (a cut's paste is a
+  // move only while a step has not undone the cut meanwhile). → {id, ids}
+  // of the group they landed in, null when no group could hold them or the
+  // byte budget refused them.
+  async function handleInkStrokes(page, make, size, { label = T("ink paste"), link = null } = {}) {
+    if (readOnly || !focusedBlockId || inkStale || !size || !make().length) return null;
+    if (pasteTooBig(page, make(), size)) {
       setStatus(t("Too much handwriting to paste into one note."));
       return null;
     }
     if (!(await landed(page))) return null;
+    const strokes = make();
     const { id, before } = groupFor(page, size, strokes.reduce((n, s) => n + strokeBytes(s), 0), strokes.length);
     const { ink: after, ids } = appendStrokes(before, strokes);
     return applyInk([{ id, page, before, after }], { label, link }) ? { id, ids } : null;

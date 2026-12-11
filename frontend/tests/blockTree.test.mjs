@@ -31,10 +31,11 @@ test("only the path to the edited block is copied", () => {
   assert.equal(before[0].children[1].children[0].content, "deep", "the old tree is untouched");
 });
 
-test("a plain note carries nothing but its fold and when it was made", () => {
+test("a plain note carries nothing but its fold, when it was written and who made it", () => {
   assert.equal(isPlainNote({ properties: {} }), true);
   assert.equal(isPlainNote({}), true, "older blocks hold no properties at all");
   assert.equal(isPlainNote({ properties: { collapsed: true, t0: 1 } }), true);
+  assert.equal(isPlainNote({ properties: { t0: 1, made: { by: "alice", at: "2026-12-10T00:00:00Z" } } }), true, "the server's record of who made it");
   for (const properties of [
     { pdf_position: { pageNumber: 1 } }, { text_box: {} }, { picture: {} }, { sheet: {} }, { ink_url: "" }, { audio_url: "x" },
     { zotero_note: "k" }, { link_url: "https://x" }, { t0: 1, quote: "q" },

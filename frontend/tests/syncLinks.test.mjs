@@ -77,6 +77,8 @@ test("a link detached from its pill keeps the pill, detached, though the session
   assert.equal(pillLink(linkGone({ id: "w", zotero_detached: true }), zotero), "");
   assert.equal(pillLink(linkGone({ id: "w", mirror_detached: true }), clone), "");
   assert.equal(pillLink(null, zotero), "");
+  // a clone forgotten: what is made there now is the local account's, not the name the origin knew
+  assert.equal(linkGone({ id: "w", mirror_of: "w1", author: "alice_there" }).author, "");
 });
 
 test("My Library is named in the interface's language, a group by its own name", () => {

@@ -98,7 +98,7 @@ test("properties from the clipboard: the keys a copy carries, each value read as
 // block (an agent, an import, Zotero), and a page's own (its paper record,
 // filing, deletion). A new catalog key must be added here or to COPIED.
 const STAYS = [
-  "agent", "zotero_readonly", "zotero_author", "imported_annot", "annot_stripped",
+  "agent", "made", "zotero_readonly", "zotero_author", "imported_annot", "annot_stripped",
   "meta", "cite_key", "bibtex", "ppt_cite", "meta_error", "auto_title", "folders", "labels", "parent_page", "pinned",
   "deleted_at", "deleted_by", "deleted_with", "web_url", "web_meta", "web_clips", "original_filename", "markdown_import",
   "notion_id", "aliases", "notability_import", "goodnotes_import", "seeded", "zotero_key", "zotero_note", "zotero_pdf",

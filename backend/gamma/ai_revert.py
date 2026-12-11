@@ -62,8 +62,8 @@ from .ai_tools.organizing import BATCH_MAX
 from .blocks_store import (FOLDERS, LABELS, TRASH, TREES, existing_in, fetch_subtree, filing, free_position,
                            load_props, named, page_root_id, sub_pages, tree_children, write_lock)
 from .db import connect_pages_db
-from .ops import (INK_KEYS, PLACED_KEYS, OpError, after_commit, after_commits, apply_batches, apply_ops, delete_tree,
-                  merged_ink, move_across_pages, placed_again, restore_page, trash_page)
+from .ops import (INK_KEYS, PLACED_KEYS, SERVER_KEYS, OpError, after_commit, after_commits, apply_batches, apply_ops,
+                  delete_tree, made_out, merged_ink, move_across_pages, placed_again, restore_page, trash_page)
 
 CLIENT = "revert"  # the op log's writer for a revert or redo: not the agent's "ai", not any tab
 MALFORMED = "This change can't be reverted."
@@ -633,8 +633,35 @@ def _strokes_kept(result: dict, block_id: str) -> dict:
             else f"{n} strokes someone changed since were kept."}
 
 
+def _own_names(ws: str, actor: str) -> set:
+    """The names an agent's stamp gives (``for``) for the account
+    ``actor``: its username, and its name at the origin in a clone it owns
+    (authorship.writer_name)."""
+    from . import authorship  # local: it reads auth
+
+    return {n for n in (authorship.writer_name(ws, actor), authorship.writer_name("", actor)) if n}
+
+
+def _as_sent(ops: list[dict], own: set) -> list[dict]:
+    """A request's revert record's ops (``revert_change``'s ``sent``) as
+    ``ops.client_ops`` takes a batch's, but an insert keeps an agent's
+    stamp for the person reverting (``for`` one of ``own``): the record of
+    their agent's block put back, past the server's own (``agent_stamps``:
+    a week, and the text as it was deleted). A stamp for anyone else, and
+    any on a set, goes."""
+    for op in made_out(ops):
+        props = op.get("props")
+        if op.get("op") not in ("insert", "set") or not isinstance(props, dict):
+            continue
+        for key in SERVER_KEYS:
+            stamp = props.get(key)
+            if stamp is not None and not (op["op"] == "insert" and isinstance(stamp, dict) and stamp.get("for") in own):
+                props.pop(key)
+    return ops
+
+
 def revert_change(ws: str, kind: str, block_id: str, revert: dict, *, force: bool = False,
-                  redo: bool = False, actor: str = "", prepare=None) -> dict:
+                  redo: bool = False, actor: str = "", prepare=None, sent: bool = False) -> dict:
     """Take back one recorded change, or with ``redo`` put a reverted one
     back: ``{page_id, noop, kept?, detail?}`` — ``noop`` when the note
     already reads that way (nothing written), ``kept``: the pages a page
@@ -648,9 +675,15 @@ def revert_change(ws: str, kind: str, block_id: str, revert: dict, *, force: boo
     the transaction, which commits with the revert (a move in or out of
     Recently deleted with its first page; agent_changes.undo). Whatever it
     raises stops the revert with nothing written (a page the person set to
-    Reading). Raises ``RevertError``."""
+    Reading). ``sent``: the record is as a request states it (POST
+    /api/ai/revert), so who made a block is never taken from it, nor an
+    agent's stamp but the reverter's own agent's on a block it puts back
+    (``_as_sent``): an insert gets them from what the server kept of the
+    block (``ops._Batch.made_back``, ``stamp_back``). Raises
+    ``RevertError``."""
     if not block_id and kind not in ("pages", "trash"):
         raise RevertError(400, MALFORMED)
+    own = _own_names(ws, actor) if sent else set()
     with connect_pages_db(ws) as conn:
         write_lock(conn)
         try:
@@ -658,6 +691,11 @@ def revert_change(ws: str, kind: str, block_id: str, revert: dict, *, force: boo
                 kind, block_id, revert = prepare(conn)
             page_id, plan = _PLANS[kind](conn, block_id, revert, force, redo)
             page_id = page_id or ""
+            if sent and isinstance(plan, list):
+                _as_sent(plan, own)
+            elif sent and isinstance(plan, tuple) and plan[0] == "batches":
+                for _page, ops in plan[1]:
+                    _as_sent(ops, own)
             if not plan:
                 conn.commit()  # nothing to write but what ``prepare`` wrote
                 return {"page_id": page_id, "noop": True}

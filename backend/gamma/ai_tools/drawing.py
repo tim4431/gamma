@@ -150,7 +150,7 @@ def _run_placed(tool: str):
     def run(conn, ws: str, scope: dict, args: dict):
         from fastapi import HTTPException
 
-        from .. import ink as inkmod
+        from .. import authorship, ink as inkmod
         from ..storage import store_file
 
         writer, answer = _drawing_hand(scope, ws)
@@ -161,8 +161,20 @@ def _run_placed(tool: str):
             return answer, None
         s, props = made.surface, dict(made.props)
         if made.ink_file is not None:
+            # drawn for the person the agent acts for (authorship.py); the block's stamp names the agent.
+            # Each stroke an id of its own, as a drawing client gives one (ink.js strokeId): group_files
+            # numbers every file's n0, n1…, and the ledger knows a stroke by its id.
+            data, by = inkmod.load_json(inkmod.dumps(made.ink_file)), authorship.writer_name(ws, writer.user_id)
+            ids: set = set()
+            for stroke in data["strokes"]:
+                while (sid := secrets.token_urlsafe(6)) in ids:
+                    pass
+                ids.add(sid)
+                stroke["id"] = sid
+                if by:
+                    stroke["by"] = by
             try:
-                name, _ = store_file(ws, inkmod.dumps(made.ink_file), ".ink")
+                name, _ = store_file(ws, inkmod.dumps(data), ".ink")
             except HTTPException as e:
                 return f"error: {e.detail}", None
             props = {"ink_url": f"/api/uploads/{name}", **props}

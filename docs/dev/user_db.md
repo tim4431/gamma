@@ -513,6 +513,20 @@ All state is SQLite + files on disk under a data directory (env
     the block's return takes its row, and one deleted more than
     `ops.STAMP_KEEP_DAYS` (7) ago goes at the next such delete. Additive;
     no mirror or Gamma export carries it;
+  - `made_stamps` — of each block an op deletes, by its id, who made it
+    (`properties.made`, NULL for none) and the drawing it held (`ink_url`,
+    a group's), so the insert that brings it back gets them from the
+    server: the record, or none for a block that had none, and the
+    drawing as it was ([block_centric.md](block_centric.md) "Who made a block",
+    [handwriting.md](handwriting.md#who-drew-a-stroke)); kept and swept
+    as `agent_stamps` is, but with no text: any return of the id takes it.
+    Additive; no mirror or Gamma export carries it;
+  - `stroke_authors` — a row per stroke id and name: each stroke with an
+    author that a check of a drawing's file saw go into a group or out of
+    one ([handwriting.md](handwriting.md#who-drew-a-stroke)), so a stroke
+    moved to another group or put back by an undo keeps its author. It
+    only grows. Additive; no mirror or Gamma export carries it (each copy
+    fills its own from the files);
   - `agent_changes` — each change an agent made here (Gamma AI in the
     chat, an MCP connection), and in Reviewing each change a person made
     from their own session, with what drawing it as a suggestion and

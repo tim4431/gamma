@@ -65,7 +65,7 @@
 // so each history steps the other's half.
 import { useCallback, useEffect, useRef } from "react";
 import { generateNKeysBetween } from "fractional-indexing";
-import { PLACED, applyOps, diffTrees, indexTree, someNode, withTexts } from "../shared/model/blockOps.js";
+import { PLACED, SERVER_WRITTEN, applyOps, diffTrees, indexTree, someNode, withTexts } from "../shared/model/blockOps.js";
 import { isInkGroup, isPlaceBlock } from "../shared/model/blockModel.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";
 import { isPicture, normalizePicture } from "../markup/picture.js";
@@ -75,11 +75,14 @@ const MAX_ENTRIES = 200;
 const TYPING_MERGE_MS = 500;
 const EDIT_MERGE_MS = 1000;
 
-// properties.collapsed (the fold a page opens with) is no undoable edit.
+// properties.collapsed (the fold a page opens with) is no undoable edit, nor
+// is a key only the server writes (blockOps SERVER_WRITTEN), which a
+// restore leaves as it is now (`planRestore`).
+const NOT_EDITS = new Set(["collapsed", ...SERVER_WRITTEN]);
 function propsEqual(a, b) {
   if (a === b) return true;
-  const ka = Object.keys(a || {}).filter((k) => k !== "collapsed");
-  const kb = Object.keys(b || {}).filter((k) => k !== "collapsed");
+  const ka = Object.keys(a || {}).filter((k) => !NOT_EDITS.has(k));
+  const kb = Object.keys(b || {}).filter((k) => !NOT_EDITS.has(k));
   if (ka.length !== kb.length) return false;
   for (const k of ka) {
     const va = a[k], vb = b[k];
@@ -354,14 +357,40 @@ function orderKeys(tree, pos = new Map()) {
 }
 const PLAN_PAGE = "\u0000page";
 
+// `tree` with the keys only the server writes as `now` holds them, on every
+// block the two share: an entry pushed before a new block's ack has no
+// `made`, and restoring it must not take it away.
+function withServerKeys(tree, now) {
+  const here = indexTree(now, PLAN_PAGE);
+  const walk = (list) => {
+    let changed = false;
+    const out = list.map((n) => {
+      const children = n.children?.length ? walk(n.children) : n.children;
+      const cur = here.get(n.id)?.node.properties;
+      let properties = n.properties;
+      for (const k of cur ? SERVER_WRITTEN : []) {
+        if (JSON.stringify(properties?.[k]) === JSON.stringify(cur[k])) continue;
+        properties = { ...properties, [k]: cur[k] };
+        if (cur[k] === undefined) delete properties[k];
+      }
+      if (children === n.children && properties === n.properties) return n;
+      changed = true;
+      return { ...n, properties, children };
+    });
+    return changed ? out : list;
+  };
+  return walk(tree || []);
+}
+
 // What restoring `entry` over the tree now (`s.prev`) comes to: `tree`
 // (null when it would change nothing) and `held` — part of it was left as
 // it is, since someone else changed it after the entry was recorded: a
 // block the restore would delete (with what it holds) that they edited,
 // moved or made, and text of theirs the entry's text couldn't be rebased
-// around. The rest applies.
+// around. The rest applies. Who made a block and an agent's stamp stay as
+// they are now (`withServerKeys`).
 export function planRestore(s, entry) {
-  const current = s.prev, target = entry.tree;
+  const current = s.prev, target = withServerKeys(entry.tree, current);
   if (classifyTransition(current, target) === null) return { tree: null, held: !!entry.hit };
   const touched = (id) => (s.touched.get(id) || 0) > (entry.mark || 0);
   const pos = orderKeys(current);

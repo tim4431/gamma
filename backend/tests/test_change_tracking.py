@@ -502,7 +502,7 @@ def test_a_paste_too_large_to_keep_goes_whole_and_one_longer_than_a_batch_goes_o
         lab, monkeypatch):
     ws, alice, _ = lab
     _review(alice, True)
-    monkeypatch.setattr(change_tracking, "PERSON_REVERT_MAX", 1000)
+    monkeypatch.setattr(change_tracking, "PERSON_REVERT_MAX", 1500)   # six blocks fit, thirteen do not
     page = _page(lab, "ct big paste")
     paste = [{"op": "insert", "id": "ctqT", "parent": page, "content": "top"}] + [
         {"op": "insert", "id": f"ctq{i}", "parent": "ctqT", "content": "x" * 100} for i in range(12)]
@@ -515,7 +515,7 @@ def test_a_paste_too_large_to_keep_goes_whole_and_one_longer_than_a_batch_goes_o
     ids = [b[0] for b in first["revert"]["blocks"]] + [b[0] for b in more["revert"]["blocks"]]
     assert ids == [op["id"] for op in paste] and more["block_id"] == more["revert"]["blocks"][0][0]
     with connect_pages_db(ws) as conn:
-        assert all(len(r[0]) <= 1000 for r in conn.execute(
+        assert all(len(r[0]) <= 1500 for r in conn.execute(
             "SELECT revert FROM agent_changes WHERE id IN (?, ?)", (first["id"], more["id"])))
     _undo(ws, more["id"])
     assert _block(ws, "ctqT") and all(_block(ws, b[0]) is None for b in more["revert"]["blocks"])

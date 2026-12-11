@@ -132,13 +132,25 @@ GitHub and in any export:
 
 ## Who made a block
 
+Every block remembers who made it and when, under *Made by* in its
+properties (*alice · Dec 3, 2026, 14:05*, or *you*). Typing in it, moving
+it, recolouring it or moving it to another page keeps the name, and so
+does an undo that brings it back after someone deleted it. A new block is
+whoever made it: the tail of a paragraph split with Enter, a paste, a
+Duplicate, a duplicated page. A block made before Gamma kept this shows
+no row. A share link's visitor is named by the link (*Sam (via link)*).
+
 A block made by Gamma's AI, by an assistant over MCP or by an agent on your
-computer says so, under *Made by* in its properties and, for a highlight,
+computer says so instead, under the same *Made by* and, for a highlight,
 when you point at it on the PDF (*Highlighted by Codex on TIM-PC*). The
 person it acted for is named only when that is someone else (*…, for
-bob*). No app can forge the mark. It still belongs to the account it acted for, so
-permissions and notifications read the account. Undo keeps the mark;
-Duplicate drops it, because the copy is yours.
+bob*). It still belongs to the account it acted for, so permissions and
+notifications read the account. Undo keeps the mark; Duplicate drops it,
+because the copy is yours.
+
+No app can forge either: the server writes them, once, and checks what a
+drawing says about who drew its strokes (see
+[Handwriting](reading.md#handwriting) for *Drawn by*).
 
 Every block's properties can be read in its **Properties** popover. You
 change one through the thing it belongs to: a highlight's menu, the

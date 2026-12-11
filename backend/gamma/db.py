@@ -1461,6 +1461,35 @@ PAGES_SCHEMA = [
         deleted_at TEXT NOT NULL
     ) WITHOUT ROWID""",
     "CREATE INDEX IF NOT EXISTS idx_agent_stamps_at ON agent_stamps(deleted_at)",
+    # made_stamps (gamma/ops.py ``_Batch.keep_stamps``, docs/dev/block_centric.md
+    # "Who made a block"): of each block an op deleted, who made it (its
+    # `properties.made`, JSON; NULL for a block that has none) and the
+    # drawing it held (its `ink_url`, an ink group's; else NULL), kept so an
+    # insert of that block again (an undo) gets them back from here and
+    # never from the client: no record made up for a block that had none,
+    # its drawing taken as it was. Like agent_stamps: the block's return
+    # takes the row, one older than ops.STAMP_KEEP_DAYS goes at the next
+    # delete, and it is this copy's own.
+    # Additive: no step (docs/dev/migrations.md rule 2).
+    """CREATE TABLE IF NOT EXISTS made_stamps (
+        block_id TEXT PRIMARY KEY,
+        made TEXT,
+        ink_url TEXT,
+        deleted_at TEXT NOT NULL
+    ) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS idx_made_stamps_at ON made_stamps(deleted_at)",
+    # stroke_authors (gamma/authorship.py, docs/dev/handwriting.md "Who drew
+    # a stroke"): each stroke with an author (its ink file's `by`) that a
+    # check took into a group or saw leave one, and that author, so a
+    # stroke moved into another group or put back by an undo keeps who drew
+    # it. Never pruned: a short id and a name per stroke.
+    # This copy's own (a mirror fills its own as its strokes arrive).
+    # Additive: no step (docs/dev/migrations.md rule 2).
+    """CREATE TABLE IF NOT EXISTS stroke_authors (
+        stroke_id TEXT NOT NULL,
+        by TEXT NOT NULL,
+        PRIMARY KEY (stroke_id, by)
+    ) WITHOUT ROWID""",
     # page_reading (gamma/page_reading.py, docs/dev/ai.md "Reading a page"):
     # the pages an account set to Reading, for itself only, `at` when it
     # did. Each account's own: a backup carries none

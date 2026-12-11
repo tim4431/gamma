@@ -16,6 +16,7 @@ import time
 import unicodedata
 import uuid
 from contextlib import closing
+from unittest.mock import ANY
 
 import pymupdf
 import pytest
@@ -1080,7 +1081,7 @@ def test_a_highlight_is_a_callout_and_one_dropped_comes_back_with_its_rectangles
     assert hl not in v.blocks(page)
     v.write("Paper.md", written.replace("> [!quote]", ">[!quote]"))
     v.sync()
-    assert v.blocks(page)[hl]["props"] == mark and v.blocks(page)[hl]["content"] == "what I think"
+    assert v.blocks(page)[hl]["props"] == {**mark, "made": ANY} and v.blocks(page)[hl]["content"] == "what I think"
     v.quiet()
 
 

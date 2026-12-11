@@ -22,7 +22,8 @@ from ..blocks_store import is_op_page
 from ..db import connect_pages_db
 from ..json_response import OrjsonResponse
 from ..logbuf import log
-from ..ops import OpError, OpsRequest, PlanRequest, client_ops, commit_ops, commit_plan, latest_seq, ops_since
+from ..ops import (SERVER_KEYS, WRITE_ONCE, OpError, OpsRequest, PlanRequest, client_ops, commit_ops, commit_plan,
+                   latest_seq, ops_since)
 
 router = APIRouter(prefix="/api", tags=["collab"])
 
@@ -82,12 +83,34 @@ def post_ops(page_id: str, payload: OpsRequest, request: Request):
         body = {"detail": e.detail, **({"missing": e.missing} if e.missing else {}),
                 **({"conflict": e.conflict, "index": e.index} if e.conflict else {})}
         return JSONResponse(status_code=e.status, content=body)
-    out = {"seq": result["seq"], "at": result["at"], "ops": result["ops"]}
+    out = {"seq": result["seq"], "at": result["at"], **_acked(ops, result["ops"])}
     if "ink_conflicts" in result:  # each ink merge's {clean, lost_ours, returned} by block (handwriting.md "Two writers")
         out["ink_conflicts"] = result["ink_conflicts"]
     if "changes" in result:  # the writer's suggestions the batch made, updated, dropped or closed (gamma/change_tracking.py)
         out["changes"] = result["changes"]
     return out
+
+
+def _acked(sent: list[dict], applied: list[dict]) -> dict:
+    """The ack's ``ops`` (the batch as it was applied), each insert with
+    the keys only the server writes (``ops.SERVER_KEYS``, ``WRITE_ONCE``:
+    who made the block, an agent's stamp) as the writer sent them, and
+    those it wrote under ``stamps``, ``{id: {key: value}}``. A tab takes an
+    insert's echo that differs from what it sent for someone else's change
+    to the block and lays the whole block again (collabSession's ack), so
+    an echo that carried them would undo what the tab did to its new block
+    since (a released one); this tab lands ``stamps`` as its own."""
+    asked = {op.get("id"): op.get("props") or {} for op in sent if op.get("op") == "insert"}
+    ops, stamps = [], {}
+    for op in applied:
+        props = op.get("props") if op.get("op") == "insert" and op.get("id") in asked else None
+        wrote = {k: props[k] for k in (*SERVER_KEYS, *WRITE_ONCE)
+                 if props and k in props and props[k] != asked[op["id"]].get(k)}
+        if wrote:
+            stamps[op["id"]] = wrote
+            op = {**op, "props": {k: v for k, v in props.items() if k not in wrote}}
+        ops.append(op)
+    return {"ops": ops, **({"stamps": stamps} if stamps else {})}
 
 
 @router.post("/pages/{page_id}/plan")
@@ -102,10 +125,10 @@ def post_plan(page_id: str, payload: PlanRequest, request: Request):
     ws = require_ws_writer(request)
     if share_scope(request) is not None:
         raise HTTPException(status_code=403, detail="a share link cannot write a plan")
-    ops = [op.model_dump(exclude_unset=True) for op in payload.ops]
+    client = writer_client(request, payload.client)
+    ops = client_ops([op.model_dump(exclude_unset=True) for op in payload.ops], client)
     try:
-        result = commit_plan(ws, page_id, ops, actor=actor_of(request),
-                             client=writer_client(request, payload.client), batch_id=payload.batch[:64],
+        result = commit_plan(ws, page_id, ops, actor=actor_of(request), client=client, batch_id=payload.batch[:64],
                              seq=payload.seq)
     except OpError as e:
         body = {"detail": e.detail, **({"conflict": e.conflict, "index": e.index} if e.conflict else {})}

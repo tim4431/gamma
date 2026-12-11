@@ -10,7 +10,7 @@ import {
   inkAtTime, inkTimeline, REPLAY_MAX, REPLAY_PAUSE,
   DEFAULT_SIZE, STROKE_DEFAULTS, byBand, cloneStrokes, encodePoints, inkBytes, inkFeatures, strokeBand, strokeBounds, strokeBytes,
   INK_PLANE, PLANES, planeMultiplies, strokeMultiplies, strokePlane,
-  upgradeV1, withDefaults, appendStrokes, flipStrokes,
+  upgradeV1, withDefaults, appendStrokes, flipStrokes, shiftStrokes,
   transformPoint, visibleTools, BRUSH_ORDER, KNOWN_BRUSHES, bandRuns, dashArray, dashDots, dashPattern, dashRuns, opacityBand, strokeOpacity,
   outlineOptions, runOutline, cachedStrokePath as cachedPath, strokePlaceholder as placeholderOf, denseStraights, STRAIGHT_STEP,
   STRAIGHT_END_STEPS,
@@ -589,6 +589,18 @@ test("cloneStrokes mints fresh ids, drops from, moves by (dx, dy) and keeps t0, 
   assert.deepEqual(decodeStroke(still).map((q) => [q.x, q.y]), before.map((q) => [q.x, q.y]), "no offset by default");
   assert.equal(still.shape, s.shape, "and no offset keeps the shape record itself");
   assert.notEqual(still.pts, s.pts, "the samples are copied, never shared");
+});
+
+test("a copy is a new stroke, drawn by whoever copied it and when; a cut's paste is the strokes themselves", () => {
+  const s = pen({ by: "alice", from: "root" });
+  const [copy] = cloneStrokes([s], 0, 0, new Set(), { by: "bob", t0: 5000 });
+  assert.deepEqual([copy.by, copy.t0, "from" in copy], ["bob", 5000, false]);
+  const [anon] = cloneStrokes([s], 0, 0, new Set(), { by: null, t0: 5000 });
+  assert.ok(!("by" in anon), "a writer with no name stamps none");
+  const [moved] = shiftStrokes([s], 10, 0);
+  assert.deepEqual([moved.id, moved.by, moved.from, moved.t0], [s.id, "alice", "root", s.t0]);
+  assert.deepEqual(decodeStroke(moved).map((q) => q.x - 10), decodeStroke(s).map((q) => q.x));
+  assert.equal(inkFeatures({ ...newInk(1, 612, 792), strokes: [s] }), null, "this build knows who drew a stroke");
 });
 
 test("appendStrokes adds strokes as they are and re-mints only an id the group already holds", () => {

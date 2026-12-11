@@ -60,7 +60,7 @@ def ai_revert_change(payload: AIRevert, request: Request):
 
     try:
         return ai_revert.revert_change(ws, payload.kind, payload.block_id, payload.revert, force=payload.force,
-                                       redo=payload.redo, actor=actor_of(request), prepare=prepare)
+                                       redo=payload.redo, actor=actor_of(request), prepare=prepare, sent=True)
     except ai_revert.RevertError as e:
         return JSONResponse(status_code=e.status, content=e.body())
 

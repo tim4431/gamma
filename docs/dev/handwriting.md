@@ -575,7 +575,13 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
     keyboard. Cut (Ctrl+X) copies and deletes, "Cut 3 strokes." with
     *Paste*, one undo entry for the strokes and the pictures together.
   - Paste puts down fresh-id copies, keeping each stroke's pressure,
-    timing and baked width and dropping a piece's `from`.
+    timing and baked width and dropping a piece's `from`; a copy is drawn
+    by whoever pasted it, when they did (`by`, `t0`). A cut's first paste
+    moves the strokes instead, their ids, authors and times kept, while
+    none of them is on the document again: a step of the stroke history
+    that puts them back (an undo of the cut) makes it a copy, and one that
+    takes them off again (its redo) a move again. That is decided once the
+    paste's group is ready, so an undo during the wait counts.
   - The copied box's top-left goes at the target, and the box is kept
     inside the page. A different kind of surface (a sheet from a PDF page,
     or back) takes them at the same point size.
@@ -1126,6 +1132,7 @@ and the canonical bytes never write a key at its omission value:
 | `t0` | int ≥ 0 | omitted | wall-clock ms of the first sample, never invented (a client without timing omits `t` and `t0`); the replay reads both |
 | `band` | `0` or `1` | the tool's default, `0` for a highlighter and `1` otherwise, and omitted when equal to it | `0` draws under, `1` draws as ink. Every layer draws band 0 first, then band 1 (`InkLayer`, whose planes put a band's highlighters over its other strokes, `to_svg`, `pdf_path_ops`, the annotated PDF's `/Annots` order); a tap prefers band 1 within the radius (`nearestInkStroke`) |
 | `from` | a stroke id | omitted | the stroke this piece was cut from by the partial eraser. A cut of a piece keeps the root's id, so every piece names the original. Written by `restroke`, kept by every edit, dropped on paste and duplicate (`cloneStrokes`, `duplicateStrokes`: a copy is not a piece). Read by the merge only |
+| `by` | string, 1..80 chars (`AUTHOR_MAX`) | omitted (Unknown) | who drew the stroke: a username, or `link:<name>` for a visitor through an edit link. Written by the drawing client (`authors.js` `stamped`), kept by every edit and by a cut's paste, set to the copier on a copy (`cloneStrokes` with `copyStamp()`), and checked by the server on every save ("Who drew a stroke" below). In the merge it is part of a stroke's look |
 | `shape` | `{kind, params}` | omitted | `kind` one of `line` `arrow` `rect` `ellipse` `triangle` `polygon` `curve`; `params` an object of at most 64 finite numbers (and booleans), the geometry an editor rebuilds `pts` from after a handle drag ("Shape records" below), moved with `pts` by every edit that moves the samples ("Client"). The stroke **also carries its baked `pts`**, so hit test, bounds, eraser, lasso, replay and every exporter draw it as any stroke; it is constant width whatever its `brush` (no `w`, no `o`: "The brush table"); a piece cut from a shape loses `shape` and `fill` |
 | `fill` | `{color: '#rrggbb', opacity}` | omitted; `opacity` in (0, 1], omitted at `0.25` | the inside of a closed shape (a `shape` of kind `rect`, `ellipse`, `triangle` or `polygon`: `CLOSED_SHAPES`, both languages), drawn under its outline at `opacity`; written only there (the selection's Fill, the Shapes tool's), and a fill on any other stroke is kept but not drawn; a piece cut from the shape drops it |
 | `dash` | `dashed` or `dotted` | omitted (solid) | dash geometry is derived from `size` at render time, never stored ("Dash geometry" above; `DASH` in `ink.js` and `ink.py`) |
@@ -1353,8 +1360,8 @@ the same function (`tests/shared/inkmerge.json` pins both):
 - A stroke is compared as two halves.
   - Its **geometry** is `pts`, `ch`, `size`, `shape`, `brush` and `nib`.
     Its **look** is everything else but `id` and `from`: `color`,
-    `opacity`, `dash`, `band`, `fill`, `tool`, `pen`, `t0` and any extra
-    key.
+    `opacity`, `dash`, `band`, `fill`, `tool`, `pen`, `t0`, `by` and any
+    extra key.
   - A width restyle is therefore geometry, a move or a resize too, and so
     are a brush change and a nib change (a restyle to calligraphy, a flip
     or a turn of a calligraphy stroke). Each bakes `w` in `pts` again or
@@ -1624,6 +1631,152 @@ reach.
   failing the page. The byte budget and the decimation above are fences
   too.
 
+## Who drew a stroke
+
+A stroke's `by` names who drew it ([design/reading.md](../design/reading.md#handwriting)
+"Drawn by"), in the same form as a block's `made.by`: a username, or
+`link:<name>` for an edit link's visitor ([block_centric.md](block_centric.md) "Who made a block").
+It is a name, not an account id, because a clone and its origin share
+strokes but not accounts.
+
+**The client writes it.** `collaboration/authors.js` holds the tab's
+writer: App's `useWriter` sets it from the workspace's `author` (the origin's name for
+the clone's owner, `workspaces.list_for_user`), the signed-in user, a
+share's `viewer`, or `link:<name>`. Every stroke a tab makes carries it:
+`stamped()` in `handleInkStroke` and in the AI's strokes (`inkAi.js`), and
+`ai_tools/drawing.py` stamps an agent's strokes with the name of the
+account it acts for. Every edit helper keeps `by` like any key, so a move,
+a recolour, a restyle, the partial eraser's pieces, undo, New note and
+Merge into note keep it. A copy is someone's new drawing: paste and
+Duplicate give `cloneStrokes` the copier's `copyStamp()` (`by` and a fresh
+`t0`). A cut's first paste is a move (`useInkSelection` `cutRef`,
+`{clip, moves, pasting}`), so it keeps ids, `by` and `t0`
+(`shiftStrokes`). A second paste of the same cut is a copy. While a step
+of the stroke history has put one of its strokes back (`inkStepped` →
+`selectionEdits.cutMoves`: a step's `after` holds one), its paste is a
+copy, on whichever page it lands; a step that takes them off again (the
+redo) makes it a move again. A stroke of it on the document again by any
+other way (someone's redo, saved meanwhile) makes it a copy as well
+(`selectionEdits.onDocument`, over every ink group of the tree). The
+paste decides once its group's file is ready (`handleInkStrokes` takes a
+function that makes the strokes, asked again after `readyFor`'s wait),
+so a cut undone during that wait pastes a copy. A paste that does not land (the page changed while it waited)
+leaves the cut for the next paste; one that lands, move or copy, uses it
+up.
+Redraw as shapes credits whoever asked for it and keeps the replaced
+stroke's `t0`, so replay and a recording draw the shape where the stroke
+was: its byline pairs the asker with that time.
+
+**The server checks it.** A client can put on a stroke only its own name,
+or the name the stroke already had here. Every write of an `ink_url` goes
+through `authorship.checked_ink` before the merge: an op's `set`
+(`_Batch.ink_authors`, against the file the group holds) and `insert`
+(`_Batch.ink_copy`), and `PUT /blocks/{id}/children` (`_made_here`, a
+block it held against that block's file, any other as an insert):
+
+- A stroke the group holds, in its stored file, keeps the author it has
+  there, whatever the write claims. A piece of one (`from`) keeps its
+  root's. The writer's base is no file the group held: a stroke only
+  there is new to the group, so an upload of one's own can lend no name.
+- A stroke new to the group that claims no author keeps none. One that
+  claims an author keeps it where the workspace has seen the stroke (or
+  the stroke it is a piece of) with that author (pages.db
+  `stroke_authors`): a stroke moved from another group, or put back by an
+  undo. An id seen with one other author takes that one; one seen with
+  several reads Unknown.
+- A stroke never seen keeps its claim only when it is the writer's own
+  name (`writer_name`).
+- Any other claim is put right in a copy of the file, stored under its own
+  hash as the server's own file (`storage.put_upload`, past the quota: it
+  stands for a file the workspace holds), and the op stores that copy's
+  url. A failed store fails the write.
+- Then the strokes with an author that went into the group, or left it
+  (in the stored file, not in the new one: an erase, a cut, New note), go
+  into `stroke_authors` (`INSERT OR IGNORE`). A group deleted whole (an
+  erase or a cut that empties it, Merge into note) has its strokes leave
+  with it (`_Batch.keep_stamps` → `authorship.record`). So a stroke an
+  import brought is in the ledger from the first time it leaves a group,
+  which an undo or a paste then finds: the ink undo, a cut's paste and
+  Merge into note bring strokes back in a group inserted empty and saved
+  after. The ledger only grows; a row is a stroke id and a name, a few
+  dozen bytes per stroke.
+
+An insert takes some files as they are, unchecked. One is the file the
+block of that id held when an op deleted it (an undo; pages.db
+`made_stamps.ink_url`), even before it has arrived in a clone. The other
+is a file a group here holds now (`authorship.held`: a copy of a group, a
+page's Duplicate). Each of these was checked when it became a group's, or
+came with an import or the mirror, so a copy keeps every author it shows.
+
+The check reads the files' strokes as plain JSON, through an LRU of 64
+files' `{id: (by, root)}` (`authorship._index`, under a lock: the upload
+route and every workspace's writes share it), which an upload of a new
+file primes (`routers/ink.py` `_store_ink` → `remember`). It is keyed by
+the file (its path, mtime and size, as `ink.read_upload`'s cache), not
+its name: a name is its content's hash only where the server wrote it (an
+import keeps its archive's names), so another workspace's bytes under a
+name never stand for the file here. An `ink_url` names a file only when
+it is the whole `/api/uploads/<sha24>.ink` (`ink.upload_name`). The
+mirror's writes are not checked (`record` only fills the ledger): a clone
+takes the origin's files as they are, and the origin checked them.
+
+**A file the workspace does not hold.** The check needs the file, and a
+reference no check read is never stored: the file could be uploaded later
+with any claims in it, under the hash the write named. A drawing's save (a
+`set`, which a group's `PUT /blocks/{id}` is) is refused with
+`OpError(503)`, since its upload is on its way: a tab closing sends the
+upload and the PUT side by side (`pagehide`, "Fences"), so the route first
+waits up to `INK_WAIT_S` (5 s) for the file, after the share's check and
+on the event loop (`_await_ink`: a wait holds no worker thread; a link
+visitor's waits are rate-limited), and the ink saver retries a 5xx. A
+save on pagehide whose upload takes longer is kept by the draft journal
+and sent when that device opens the page again. An insert (a paste, a
+move: a new group is inserted with `ink_url: ""` and saved after) and a
+new block of `PUT /blocks/{id}/children` name a file that is lost, so the
+block is written with `ink_url: ""`, an empty drawing, and the rest of the
+write goes through. A stored file that is no JSON object holds no strokes
+and is taken as it is.
+
+**Who is not credited.** Zotero and the server's own writes have no name,
+so a stroke new from them keeps no `by` it claims. A stroke drawn before
+this, in any file, has none and reads *Unknown*; nothing fills it in
+later.
+
+**Limits.** The ledger vouches for a stroke's id, not its shape: a crafted
+write that gives a new stroke the id (or `from`) of one someone drew here
+credits them with it. The app's own writers give every stroke they draw
+an id of their own (a client's `strokeId`; an agent's drawing too,
+`ai_tools/drawing.py`, where `ink.group_files` numbers each file's
+strokes `n0, n1…` for the imports, whose strokes carry no author), and
+the name such a write lends is one that already drew here. Other limits:
+
+- An integration token writing as the mirror (`sync`, `auth.writer_client`)
+  is trusted as for every other key.
+- An import or a backup's merge brings its strokes' names as they came.
+  A stroke from one that goes into another group before anything takes it
+  out of its own (New note or Merge into note, whose new group saves
+  first) reads Unknown there.
+- A released build does not know `by`. It shows its "newer Gamma" notice
+  once per page visit on any page with strokes drawn after this, and its
+  Properties list `made` under Other keys.
+- A name is a bare username, so a name written on a publication's share
+  host (a signed-in visitor's cloud username) comes back to the
+  publishing server as a bare name, and reads as the account here that
+  has it, if one does. Mentions share this.
+- `by` is part of a stroke's look in the merge (`ink.py` `_GEOM_KEYS`
+  leaves it out), so an author the server put right and a restyle made
+  meanwhile in the tab are a conflict: the stored version wins and the
+  merge is unclean. A current client's claims are rarely put right (a
+  stale writer: a link renamed); moving `by` out of the look is a change
+  to both merges and `tests/shared/inkmerge.json`, left for later.
+
+**Where it shows.** The selection menu's last line (`InkLayer`
+`strokesByline`: a single stroke's author and its `t0`; for several, their
+authors by stroke count, every one up to four, past that three and then
+*n others*, Unknown last) and the Properties panel's *Drawn by* row
+for a group (`blockProps.js`, `strokeAuthors`), which a reader sees too.
+The time is the drawing device's clock, as the replay's is.
+
 ## Client
 
 - `ink/ink.js` (pure): the codec (`encodePoints` / `encodeStroke`,
@@ -1811,11 +1964,13 @@ reach.
     a no-op. The dash is `{dash: 'dashed' | 'dotted' | null}`, null
     clearing it, and any other value is ignored.
   - A brush change is `finishStroke.js` `restyleBrush`, since it re-bakes.
-  - `cloneStrokes(strokes, dx, dy, used?)` is the copy every paste and
-    duplicate is made of: fresh ids (none in `used`), `from` dropped,
-    moved by `dx, dy` pt through the first sample's two absolutes.
-    Every other key (`t0`, `p`, `t`, `w`, `shape`, extras) is kept, and
-    `duplicateStrokes` is it on a selection.
+  - `cloneStrokes(strokes, dx, dy, used?, stamp?)` is the copy every paste
+    and duplicate is made of: fresh ids (none in `used`), `from` dropped,
+    moved by `dx, dy` pt through the first sample's two absolutes
+    (`shiftStrokes`, which a cut's first paste is alone: a move). Every
+    other key (`p`, `t`, `w`, `shape`, extras) is kept; `stamp`
+    (`copyStamp()`: the copier and now) sets `by` and `t0`, which are
+    otherwise kept too. `duplicateStrokes` is it on a selection.
   - **A shape record follows the samples**: every edit that moves them
     (`translateStrokes`, `transformStrokes`, `cloneStrokes`, so
     `duplicateStrokes` and a paste, and `flipStrokes`) carries the
@@ -4185,9 +4340,11 @@ reach.
       true})`; [notebooks.md](notebooks.md)).
     - A stroke while a held squeeze is open marks it used
       (`noteSqueezeUse()`).
-  - `handleInkStrokes(page, strokes, size, {label, link})` is
+  - `handleInkStrokes(page, make, size, {label, link})` is
     `handleInkStroke` for several strokes at once (`size` the surface in
-    points, for a fresh group's file).
+    points, for a fresh group's file). `make()` gives the strokes: asked
+    before the wait for the size check, and again once the group is ready
+    (a cut's paste decides then whether it moves).
     - They join the surface's current group when it can take them all
       under `MAX_STROKES` and `GROUP_SPLIT_BYTES`, else a new group takes
       them all (a paste is never split across groups). They go through
@@ -4322,8 +4479,11 @@ reach.
       document (`inkSvg`), copied with `copySvg` or saved as
       `handwriting.svg` ([handwriting_ai.md](handwriting_ai.md#svg)).
   - `pasteInk(page, at, size)` makes the copies with `cloneStrokes(strokes,
-    dx, dy)`, hands them to `handleInkStrokes`, selects them and arms the
-    lasso.
+    dx, dy, undefined, copyStamp())`, or, for a cut's first paste while
+    the cut still moves (`cutMoves`, and none of its strokes on the
+    document again: `onDocument`, read once the group is ready), moves them
+    (`shiftStrokes`: ids, `by` and `t0` kept; "Who drew a stroke"), hands
+    them to `handleInkStrokes`, selects them and arms the lasso.
     - The clipboard's pictures go as new blocks through `stepBlocks`
       (`pastePictures`), the step's `link` on the strokes' entry, so the
       paste is one step of both histories, "selection paste". Pictures
