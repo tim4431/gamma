@@ -368,6 +368,26 @@ def test_a_clone_lists_its_pages_with_the_origins_times():
     assert _stamps(local, ids) == _stamps(remote, ids)
 
 
+def test_a_page_made_here_reaches_the_origin_with_who_made_it():
+    """A page this clone makes is created there as the mirror's (its
+    request names the mirror's client: sync_engine._create_remote_page), so
+    its root keeps who made it and an agent's stamp from the first round
+    on, and the next round has nothing to send."""
+    remote, local, _ = _pair()
+    page = local.page("Made here")["id"]
+    made = {"by": "someone_here", "at": "2026-01-01T08:00:00.000000Z"}
+    stamp = {"id": "gamma", "name": "Gamma AI", "for": "someone_here"}
+    with connect_pages_db(local.ws) as conn:
+        props = json.loads(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (page,)).fetchone()[0])
+        conn.execute("UPDATE unified_blocks SET properties = ? WHERE id = ?",
+                     (json.dumps({**props, "made": made, "agent": stamp}), page))
+        conn.commit()
+    assert _sync(local)["pages_pushed"] == 1
+    there = remote.tree(page)["properties"]
+    assert (there.get("made"), there.get("agent")) == (made, stamp)
+    assert _sync(local)["pages_pushed"] == 0
+
+
 def test_files_travel_by_hash():
     remote, local, _ = _pair()
     up = remote.client.post("/api/uploads", files={"file": ("paper.pdf", io.BytesIO(PDF), "application/pdf")}).json()

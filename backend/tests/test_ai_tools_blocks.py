@@ -315,7 +315,7 @@ def test_an_undo_brings_an_agents_block_back_stamped(notes):
     ops({"op": "delete", "id": made})
     echo = ops(put_back(made, "the agent's note", {k: v for k, v in kept.items() if k != "agent"}))
     assert agent_of(made) == stamp, "an undo that sent no stamp: the server's"
-    assert echo["ops"][0]["props"]["agent"] == stamp, "the echo carries it to the client"
+    assert echo["stamps"][made]["agent"] == stamp, "the ack carries it to the client (apart, under stamps)"
     ops({"op": "delete", "id": made})
     ops(put_back(made, "the agent's note", kept))
     assert agent_of(made) == stamp, "one that sent it: the server's all the same"

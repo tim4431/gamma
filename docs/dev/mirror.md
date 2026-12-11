@@ -104,6 +104,20 @@ the frontend changes: editing a mirror is editing a workspace.
     log keeps no older than its stamp (its `at` moves, never its seq).
   - A publication takes none: the page here is the original, the share
     host's the copy.
+- **Who made what**: a block's `made` ([block_centric.md](block_centric.md) "Who made a block")
+  is a property and a stroke's `by` ([handwriting.md](handwriting.md#who-drew-a-stroke))
+  is in its file, so both travel as they are, either way. The mirror's
+  batch is the one a client sends that keeps `made` (`ops.client_ops`),
+  and its ink files are taken unchecked (`authorship.record` only notes
+  their strokes' authors for a later move or undo): each side checked its
+  own writers. Names, not account ids, so they read the same on both
+  sides; a clone's owner writes under the name the origin knows them by
+  (`status.remote_user`, while the link stands, detached too), so what
+  they make here is theirs there too. The mirror makes no record up: an
+  insert it sends with none (a block from before records, moved to
+  another page) stays without one on the other side. The trust is the
+  integration token's, as for an agent's stamp: whoever holds one could
+  send any name.
 - **Folders and labels**: the two trees are pseudo-pages, `folders` and
   `labels` ([collab.md](collab.md) "The folder and label trees"), and travel
   as pages do. Both feeds list them. A round reconciles each three ways

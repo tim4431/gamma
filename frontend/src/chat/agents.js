@@ -26,6 +26,7 @@
 // page of the work folder that computer keeps `folder` and `paused`. Pure
 // but for the signed-in account madeBy reads (`setViewer`):
 // tests/chatAgents.test.mjs.
+import { listed } from "../collaboration/authors.js";
 import { T, t } from "../shared/i18n/i18n.js";
 import { modelLabel } from "./modelPrefs.js";
 import { readComputers } from "../vault/vaultState.js";
@@ -234,12 +235,6 @@ export const stampLabel = (stamp) => (typeof stamp?.name === "string" && stamp.n
 export const isYou = (author) => !!author && "person" in author && isViewer(author.person);
 export const authorLabel = (author) => (author && "person" in author ? author.person || t("Someone")
   : stampLabel(author?.stamp) || t("Gamma AI"));
-// Names in one phrase: "alice", "alice and Codex", "alice, bob and Codex";
-// `open` leaves the last "and" to the sentence ("alice, Codex" before its
-// "and you").
-const listed = (names, open) => (names.length < 2 ? names[0] || ""
-  : names.length === 2 && !open ? t("{first} and {second}", { first: names[0], second: names[1] })
-    : t("{first}, {rest}", { first: names[0], rest: listed(names.slice(1), open) }));
 // A change's authors as its sentence names them: `you`, whether the viewer
 // is one, and `others`, everyone else's labels, each once, in one phrase
 // that a sentence of the viewer's own ends ("Edited by {agent} and you").

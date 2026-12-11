@@ -20,13 +20,14 @@ import { saveBlob } from "../shared/lib/saveFile.js";
 import { normalizePaper, paperIsDark, sheetOfBlock } from "../notebook/notebook.js";
 import { findBlock, makeId, setBlockText } from "../shared/model/blockModel.js";
 import { wallNow } from "../shared/model/wallClock.js";
-import { cloneStrokes, removeStrokes, translateStrokes } from "./ink.js";
+import { copyStamp } from "../collaboration/authors.js";
+import { cloneStrokes, removeStrokes, shiftStrokes, translateStrokes } from "./ink.js";
 import { MAX_REDRAW_STROKES, inkAiRequest, inkInTree, penOnly, redrawPlan, requestTooBig, textBoxFor, textPlan } from "./inkAi.js";
 import { askInkAi } from "./inkAiClient.js";
 import { inkSvg } from "./inkSvg.js";
 import * as inkStore from "./inkStore";
 import {
-  actionEdit, centredOn, clipOf, clipStatus, duplicatePlan, editPictures, inkChips, mergePlan, pasteShift, pastePictures, removePictures,
+  actionEdit, centredOn, clipOf, clipStatus, cutMoves, duplicatePlan, editPictures, inkChips, mergePlan, onDocument, pasteShift, pastePictures, removePictures,
   selectAllItems, selectAllPictures, selectedPictures, selectedStrokes, selectionBox, selectionChanges, selectionStill as stillOf, splitPlan,
   transcribeGroups, wholeGroup,
 } from "./selectionEdits.js";
@@ -102,6 +103,18 @@ export function useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures
   // and the layers.
   const inkClipRef = useRef(null);
   const [inkClip, setInkClip] = useState(false);
+  // The cut until its first paste lands, {clip, moves, pasting}: that
+  // paste moves the strokes (their ids, and who drew them, kept) while
+  // `moves` holds, which a step of the stroke history clears when it puts
+  // one of them back on the document (the cut undone) and sets again when
+  // it takes them off (redone: cutMoves), on whichever page; `pasting`
+  // while that paste waits for its group, so another paste meanwhile is a
+  // copy. Any other paste is a copy.
+  const cutRef = useRef(null);
+  const inkStepped = useCallback((changes) => {
+    const cut = cutRef.current;
+    if (cut?.clip.strokes.length) cut.moves = cutMoves(cut.moves, cut.clip.strokes, changes);
+  }, []);
   // The selection's commands for App and the other owners: let go of it
   // (an undo, a box selected, Play, Esc), or put back one kept aside
   // (the end of a held E or squeeze, as selectionStill leaves it).
@@ -221,7 +234,7 @@ export function useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures
       showInNotes(inkSelection.items[0]?.id ?? inkSelection.pictures[0]);
       setInkSelection(null);
     } else if (action === "duplicate") {
-      const plan = duplicatePlan(inkSelection, inkOf, value);
+      const plan = duplicatePlan(inkSelection, inkOf, value, copyStamp());
       if (plan.refused) {
         setStatus(plan.refused);
         return;
@@ -257,6 +270,7 @@ export function useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures
     const clip = clipOf(inkSelection, inkOf, surfacePictures());
     if (!clip) return false;
     inkClipRef.current = clip;
+    cutRef.current = cut ? { clip, moves: true, pasting: false } : null;
     setInkClip(true);
     writeInkClipboard(clip);
     if (cut) removeInkSelection(T("ink cut"), T("selection cut"), true);
@@ -282,11 +296,25 @@ export function useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures
     const link = pictures.length ? { id: makeId(), page } : null;
     const label = link ? T("selection paste") : T("ink paste");
     let items = [];
+    // a cut's first paste is a move, while it still is one when its group
+    // is ready (a step during the wait may have undone the cut: cutRef)
+    // and none of its strokes is on the document again, however it came
+    // back; one that does not land leaves the cut to the next paste
+    const cut = cutRef.current?.clip === clip && !cutRef.current.pasting ? cutRef.current : null;
     if (clip.strokes.length) {
-      const landed = await handleInkStrokes(page, cloneStrokes(clip.strokes, shift.dx, shift.dy), size, { label, link });
+      const copies = cloneStrokes(clip.strokes, shift.dx, shift.dy, undefined, copyStamp());
+      const moved = cut && shiftStrokes(clip.strokes, shift.dx, shift.dy);
+      const moves = () => cut?.moves && !onDocument(clip.strokes, blocksRef.current, live.current.inkOf);
+      if (cut) cut.pasting = true;
+      const landed = await handleInkStrokes(page, () => (moves() ? moved : copies), size, { label, link });
+      if (cut) cut.pasting = false;
       if (!landed) return;
+      if (cut && cutRef.current === cut) cutRef.current = null;
       items = [{ id: landed.id, ids: landed.ids }];
-    } else if (!link || !applyInk([], { label, link })) return;
+    } else {
+      if (cut) cutRef.current = null;
+      if (!link || !applyInk([], { label, link })) return;
+    }
     if (link) stepBlocks(link.id, blocks);
     pickInkTool("select");
     handleInkSelect(page, items, pictures);
@@ -575,7 +603,7 @@ export function useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures
     const id = plan.items[0].id;
     requestAnimationFrame(() => { if (live.current.focusedBlockId === focusedBlockId) onComment(id); });
   }
-  return { inkSelection, inkClip, inkAiWork, clearInkSelection, restoreInkSelection, handleInkSelect, handleInkMoveSelection,
+  return { inkSelection, inkClip, inkAiWork, clearInkSelection, inkStepped, restoreInkSelection, handleInkSelect, handleInkMoveSelection,
     deleteInkSelection, selectionStill, handleInkAction, copyInkSelection, pasteInk, pasteAtCentre,
     duplicateInkSelection, selectAllInk };
 }

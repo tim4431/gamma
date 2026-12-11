@@ -123,7 +123,44 @@ def test_a_box_around_a_passage_and_an_arrow_to_it(tim):
     assert x0 - 4 <= a["x2"] <= x1 + 4 and y1 <= a["y2"] <= y1 + 4
     # the model sees what it drew; the chip shows the group, and the reply can revert it
     assert action["picture"] == f"/api/ai/ink-image/{action['block_id']}" and action["images"]
-    assert action["kind"] == "create" and action["revert"]["props"] == props
+    # (who made it is the server's: the insert writes it, and a redo's insert gets it back)
+    assert action["kind"] == "create" and action["revert"]["props"] == {k: v for k, v in props.items() if k != "made"}
+
+
+def test_each_persons_agent_draws_as_them_with_strokes_of_their_own(client):
+    """An agent's strokes are the person's it draws for (handwriting.md
+    "Who drew a stroke"), each with an id of its own: two people's agents
+    drawing in one workspace never lend each other a name through ids the
+    workspace has seen (authorship.py ``stroke_authors``)."""
+    from gamma import workspaces
+
+    owner, other = "draw_own_ann", "draw_own_bob"
+    for name in (owner, other):
+        make_user(name, "pw")
+    ws = workspaces.create("Drawing lab", account_of(owner), kind="shared")["id"]
+    workspaces.set_member(ws, account_of(other), "editor", by=account_of(owner))
+    c = login(owner, "pw")
+    c.headers["X-Gamma-Workspace"] = ws
+    notes = make_page(c, "Sketches")["id"]
+    sheet = c.post("/api/blocks", json={"parent_id": notes, "content": "", "properties": {
+        "sheet": {"width": 400, "height": 600, "pattern": "grid"}, "collapsed": True}}).json()["id"]
+    shapes = [{"kind": "line", "from": [0.1, 0.1], "to": [0.4, 0.4]},
+              {"kind": "line", "from": [0.5, 0.5], "to": [0.8, 0.8]}]
+    drawn = []
+    for name in (owner, other, owner):
+        scope = {"type": "page", "page_id": notes, "actor": account_of(name), "can_write": True,
+                 "can_comment": True, "agent": agents.stamp(agents.gamma(), name)}
+        text, action = run_agent_tool(ws, scope, "draw", {"sheet_id": sheet, "shapes": shapes})
+        assert not action.get("error"), text
+        with connect_pages_db(ws) as conn:
+            props = load_props(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?",
+                                            (action["block_id"],)).fetchone()[0])
+        data = json.loads(storage.find_upload_file(props["ink_url"].rsplit("/", 1)[1], ws).read_bytes())
+        drawn.append(data["strokes"])
+    assert [[s["by"] for s in strokes] for strokes in drawn] == [[owner] * 2, [other] * 2, [owner] * 2]
+    ids = [s["id"] for strokes in drawn for s in strokes]
+    assert len(set(ids)) == len(ids)
+    c.close()
 
 
 def test_shapes_on_a_page_of_paper(tim):
@@ -239,9 +276,11 @@ def test_a_drawing_reverts_and_comes_back_with_its_properties(tim):
     assert _revert(action, redo=True)["noop"] is False
     assert _block(block_id)[2] == props  # a handwriting group again, not a bare note
     # strokes drawn into it since (its file another): the revert stops, and can be forced
+    # (a file the revert cannot merge with, stored: a write never names one that is not)
+    other, _ = storage.store_file(workspace_of(USER), b"no drawing it can read", ".ink")
     with connect_pages_db(workspace_of(USER)) as conn:
         apply_ops(conn, tim.pages["pdf"], [{"op": "set", "id": block_id, "props": {
-            "ink_url": "/api/uploads/" + "1" * 24 + ".ink"}}], actor=account_of(USER))
+            "ink_url": f"/api/uploads/{other}"}}], actor=account_of(USER))
     with pytest.raises(ai_revert.RevertError) as stop:
         _revert(action)
     assert (stop.value.conflict, stop.value.preview["drawn"]) == ("filled", True)

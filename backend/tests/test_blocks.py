@@ -2,6 +2,7 @@
 and the cleanup that must happen on delete."""
 
 import json
+from unittest.mock import ANY
 
 from conftest import guest_name, make_page, workspace_of
 from gamma.db import connect_pages_db
@@ -36,10 +37,10 @@ def test_replacing_children_takes_properties_as_an_object(guest):
                   headers={"content-type": "application/json"})
     assert r.status_code == 400 and r.json()["detail"] == "not a finite number: NaN"
     kids = guest.get(f"/api/blocks/{page['id']}/subtree").json()["block"]["children"]
-    assert [(k["id"], k["properties"]) for k in kids] == [("keep1", {})]  # a refused tree changes nothing
+    assert [(k["id"], k["properties"]) for k in kids] == [("keep1", {"made": ANY})]  # a refused tree changes nothing
     assert guest.put(url, json={"blocks": [{"id": "none1", "content": "x", "properties": None}]}).status_code == 200
     kids = guest.get(f"/api/blocks/{page['id']}/subtree").json()["block"]["children"]
-    assert [(k["id"], k["properties"]) for k in kids] == [("none1", {})]
+    assert [(k["id"], k["properties"]) for k in kids] == [("none1", {"made": ANY})]
 
 
 def test_sibling_order_is_lexicographic_on_position(guest):

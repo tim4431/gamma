@@ -72,7 +72,7 @@
 // advances it; remote ops advance it too. Positions live in one Map shared
 // with blockOps.
 import {
-  PLACED, applyOps, diffTrees, indexTree, propsPatch, pushOp, seedPositions, someNode, withMerges, withTexts,
+  PLACED, SERVER_WRITTEN, applyOps, diffTrees, indexTree, propsPatch, pushOp, seedPositions, someNode, withMerges, withTexts,
 } from "../shared/model/blockOps.js";
 import { t } from "../shared/i18n/i18n.js";
 import { refusalWords } from "./conflictKinds.js";
@@ -162,6 +162,27 @@ function ahead(s, op) {
     props = { ...props, [key]: next };
   }
   return props === op.props ? op : { ...op, props };
+}
+
+// The keys only the server writes (blockOps SERVER_WRITTEN): who made a
+// block, an agent's stamp. The server writes them on an insert where the
+// tab sent none (or what it held before an undo), which is no one's
+// change: its ack carries them apart (`stamps`, routers/collab.py
+// `_acked`; an older server, in the insert's echo), the ack takes them as
+// the tab's own, and they never make an insert's echo differ from what
+// was sent.
+const clientProps = (props) => {
+  if (!props || !SERVER_WRITTEN.some((k) => k in props)) return props;
+  const out = { ...props };
+  for (const k of SERVER_WRITTEN) delete out[k];
+  return out;
+};
+function serverWritten(sent, got) {
+  const out = {};
+  for (const k of SERVER_WRITTEN) {
+    if (got?.[k] !== undefined && JSON.stringify(got[k]) !== JSON.stringify(sent?.[k])) out[k] = got[k];
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // Our batch in its place in the order: the text boxes and pictures it set
@@ -636,7 +657,8 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         for (const op of res.ops || []) {
           if ((op.op === "insert" || op.op === "move") && op.position) s.pos.set(op.id, op.position);
           if (op.op === "set" && op.content !== undefined) stored.set(op.id, op.content);
-          if (op.op === "insert") found.set(op.id, op);
+          // (the keys the server wrote on an insert come apart, under `stamps`)
+          if (op.op === "insert") found.set(op.id, res.stamps?.[op.id] ? { ...op, props: { ...op.props, ...res.stamps[op.id] } } : op);
         }
         const ackSeq = res.seq || 0;
         s.acked = Math.max(s.acked, ackSeq);
@@ -656,7 +678,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
         if (s === st.session) await receive({ ...res, client: clientId, mark: batch.mark });
         else if (res.changes) o().onChanges?.(page, res.changes);
         if (behind && res.changes && !handed) onAiChanges?.(page);
-        const late = [], lateCursors = [];
+        const late = [], lateCursors = [], stamped = [];
         const moved = new Set(ops.filter((op) => op.op === "move").map((op) => op.id));
         for (const op of ops) {
           if (op.op === "insert") {
@@ -665,8 +687,13 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
             // newer text of ours for it is on its way, or the batch moved
             // it on (a rescue: the echo is where it was before that).
             const got = found.get(op.id);
-            if (got && !s.inflight.has(op.id) && !moved.has(op.id) && (got.parent !== op.parent || (got.content ?? "") !== (op.content ?? "")
-                || Object.keys(propsPatch(op.props, got.props)).length)) late.push(got);
+            if (!got) continue;
+            if (!s.inflight.has(op.id) && !moved.has(op.id) && (got.parent !== op.parent || (got.content ?? "") !== (op.content ?? "")
+                || Object.keys(propsPatch(clientProps(op.props), clientProps(got.props))).length)) late.push(got);
+            else {
+              const theirs = serverWritten(op.props, got.props);
+              if (theirs) stamped.push({ op: "set", id: op.id, props: theirs });
+            }
             continue;
           }
           const id = textOf(op);
@@ -689,6 +716,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
           }
         }
         land(s, late);
+        land(s, stamped, true);
         if (s === st.session) for (const d of lateCursors) placePeer(d.client, d.cursor);
         // A child our merge carried over that this tab doesn't hold (someone
         // else's merge had just given it to the block, or they made it

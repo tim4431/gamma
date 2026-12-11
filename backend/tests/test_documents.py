@@ -8,6 +8,7 @@ registry's serving views, which are storage's tables of before.
 tests/shared/document.json and formats.json hold the reads to the client's
 (test_shared_fixtures.py)."""
 
+from unittest.mock import ANY
 import pytest
 
 from conftest import doc_props, login, make_user, workspace_of
@@ -268,7 +269,7 @@ def test_the_op_path_holds_every_block_to_the_doc(owner):
     got = owner.get(f"/api/blocks/{page['id']}").json()["properties"]
     assert got["doc"] == {**PDF, "name": "a/p.pdf", "hash": "d1", "at": "store"}
     assert owner.get("/api/blocks/dmNested").json()["properties"] == {"doc": {**PDF, "hash": "d2", "at": "store",
-                                                                              "copy": True}}
+                                                                              "copy": True}, "made": ANY}
     # doc: None removes the document
     assert _ops(owner, page["id"], [{"op": "set", "id": page["id"], "props": {"doc": None}}]).status_code == 200
     assert "doc" not in owner.get(f"/api/blocks/{page['id']}").json()["properties"]
@@ -302,7 +303,7 @@ def test_the_raw_property_routes_refuse_the_flat_keys(owner):
     r = owner.put("/api/blocks/dmHolder/children", json={"blocks": [
         {"id": "dmT4", "content": "", "properties": {"doc_id": None, "source_url": None, "doc": None, "x": 1}}]})
     assert r.status_code == 200, r.text
-    assert owner.get("/api/blocks/dmT4").json()["properties"] == {"x": 1}
+    assert owner.get("/api/blocks/dmT4").json()["properties"] == {"x": 1, "made": ANY}
 
 
 def test_a_new_page_with_a_file_another_page_owns_is_a_copy_of_it(owner):

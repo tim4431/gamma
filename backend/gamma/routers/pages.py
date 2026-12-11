@@ -61,7 +61,7 @@ from ..json_response import OrjsonResponse
 from ..markdown_zip_import import markdown_page
 from ..logbuf import log
 from ..storage import UNSTORED, find_upload_file
-from ..ops import MAX_OPS, OpError, after_commit, after_commits, apply_batches, apply_ops, props_patch
+from ..ops import MAX_OPS, OpError, after_commit, after_commits, apply_batches, apply_ops, client_props, props_patch
 from ..search import index as text_index
 from ..work_folders.library import work_folder_of
 from ..work_folders.marks import Tree, filing_targets
@@ -167,8 +167,8 @@ def create_page_endpoint(payload: PageCreate, request: Request):
             raise HTTPException(status_code=403, detail="through a share link a page is made inside a shared page only")
         if payload.properties:
             raise HTTPException(status_code=403, detail="share editors cannot set a page's properties")
-    try:
-        props = dict(document_props(payload.properties or {}))
+    try:  # the keys no client writes taken out (ops.client_ops), as for an op's insert
+        props = client_props(document_props(payload.properties or {}), writer_client(request))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if payload.parent_page:

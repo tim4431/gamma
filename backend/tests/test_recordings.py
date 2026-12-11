@@ -3,6 +3,7 @@ uploads and how they are served, the ``recording`` kind and its migration
 step, the exports, the agent's label, and the ``transcribe`` job end to end
 against a faked transcription API."""
 
+from unittest.mock import ANY
 import io
 import json
 import sqlite3
@@ -295,15 +296,16 @@ def test_transcription_writes_the_paragraphs_and_a_rerun_replaces_them(owner, mo
     assert kids[0][1] == "my own note", "the user's notes stay first"
     transcript = [(content, props) for _, content, props in kids[1:]]
     # t0: the segment's own wall-clock start plus the paragraph's start in it
-    assert transcript == [("Welcome to the lecture. Today: cavities.", {"transcript": True, "t0": T0}),
-                          ("After the break.", {"transcript": True, "t0": segments[1]["started"] + 1250})]
+    assert transcript == [("Welcome to the lecture. Today: cavities.", {"transcript": True, "t0": T0, "made": ANY}),
+                          ("After the break.", {"transcript": True, "t0": segments[1]["started"] + 1250, "made": ANY})]
     first = {i for i, _, _ in kids[1:]}
 
     r = _transcribe(owner, rec_id)
     job = jobs.wait(r.json()["id"])
     assert job["state"] == "done", job["error"]
     again = _children(rec_id)
-    assert [(c, p) for _, c, p in again[1:]] == transcript and again[0][1] == "my own note"
+    own = lambda rows: [(c, {k: v for k, v in p.items() if k != "made"}) for c, p in rows]  # noqa: E731 (written again: now)
+    assert own([(c, p) for _, c, p in again[1:]]) == own(transcript) and again[0][1] == "my own note"
     assert not first & {i for i, _, _ in again}, "the old paragraphs were replaced, not kept"
 
 

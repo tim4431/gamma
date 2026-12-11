@@ -1584,10 +1584,12 @@ def test_a_block_gamma_cannot_read_as_an_annotation_now_is_held_never_trashed(me
     page = _page_of(ws, keys["attention"])
     box, ink = _block_of(ws, keys["text_annotation"]), _block_of(ws, keys["ink_annotation"])
     # the text box moved onto a sheet (a box there is the sheet's, no PDF annotation), the drawing's file lost
+    lost, _ = storage.store_file(ws, b"a drawing since lost", ".ink")
     _edit(ws, owner_id, page, [{"op": "insert", "id": "zaSheet", "parent": page, "content": "",
                                 "props": {"sheet": {"w": 600, "h": 800}}},
                                {"op": "move", "id": box, "parent": "zaSheet"},
-                               {"op": "set", "id": ink, "props": {"ink_url": "/api/uploads/" + "0" * 24 + ".ink"}}])
+                               {"op": "set", "id": ink, "props": {"ink_url": f"/api/uploads/{lost}"}}])
+    storage.find_upload_file(lost, ws).unlink()
     calls = len(fake.calls)
     _sync(me, ws)
     assert _writes(fake, calls) == []

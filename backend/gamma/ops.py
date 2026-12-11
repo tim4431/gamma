@@ -115,7 +115,7 @@ from fastapi import HTTPException
 from fractional_indexing import BASE_62_DIGITS, FIError, generate_key_between, validate_order_key
 from pydantic import BaseModel, Field, model_validator
 
-from . import collab, comments, inbox, mentions, page_reading, storage, textmerge, upload_gc
+from . import authorship, collab, comments, inbox, mentions, page_reading, storage, textmerge, upload_gc
 from . import ink as inkmod
 from .auth import DISK_CLIENT, ZOTERO_CLIENT
 from .picture import merge_picture, normalize_picture, resend_picture
@@ -153,8 +153,9 @@ PRUNE_EVERY = 16     # prune check cadence (every Nth seq, or a batch over its s
 # (410) instead: refetching the page is cheaper than replaying it.
 CATCHUP_MAX_BATCHES = 200
 CATCHUP_MAX_BYTES = 1_000_000
-# A deleted block's agent stamp is kept this long for an undo to bring it
-# back with (``_Batch.keep_stamps``, pages.db ``agent_stamps``).
+# A deleted block's agent stamp and who made it are kept this long for an
+# undo to bring them back with (``_Batch.keep_stamps``, pages.db
+# ``agent_stamps`` and ``made_stamps``).
 STAMP_KEEP_DAYS = 7
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 # The properties that place an object on a page, each with its module's
@@ -473,8 +474,10 @@ class _Batch:
     """One apply_ops call: the page, the timestamp, an ancestry cache."""
 
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
-                 merges: dict | None = None, client: str = "", person: Person | None = None):
+                 merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = ""):
         self.conn = conn
+        self.actor = actor
+        self._author: list = []  # the writer's name (``author``), once read
         # who writes, by the op client (gamma/work_folders/filing.py): the mirror, the vault or a person
         self.writer = work_filing.writer_of(client)
         self.mirror = self.writer == "mirror"  # an offline copy's own batch: a merged parent cycle is stored
@@ -511,6 +514,14 @@ class _Batch:
         self.steps: list[dict] = []
         self.typed: set[str] = set()
         self.index = 0  # the op being applied
+
+    @property
+    def author(self) -> str | None:
+        """The name the batch's writes are credited to (authorship.py
+        ``writer_name``), read once and only when a write needs it."""
+        if not self._author:
+            self._author.append(authorship.writer_name(self.ws, self.actor))
+        return self._author[0]
 
     def note_mentions(self, block_id: str, old: str, new: str) -> None:
         """A block's text went from ``old`` to ``new`` (``""`` for a block
@@ -692,6 +703,9 @@ class _Batch:
         if patch:
             patch = _document_patch(patch)
         base_props = op.get("base_props")
+        url = (patch or {}).get("ink_url")
+        if url and isinstance(url, str) and url != props.get("ink_url"):
+            patch = {**patch, "ink_url": self.ink_authors(url, props.get("ink_url"))}
         if patch and base_props:
             patch = self.merge_ink(block_id, props, patch, base_props, op.get("base_ids"))
             for key, (_normalize, merge) in PLACED_KEYS.items():
@@ -774,6 +788,47 @@ class _Batch:
             out["pdf_position"] = inkmod.pdf_position(ink)
         return out
 
+    def ink_authors(self, url: str, stored: str | None) -> str:
+        """The file a group's save of the ink file ``url`` stores, by who
+        drew its strokes (authorship.py ``checked_ink``) against ``stored``,
+        the file the group holds: put right where a stroke claims an author
+        it does not have. The writer's base is no file the group held: what
+        is only there is checked as any stroke new to the group. The
+        mirror's file is taken as it comes, its strokes recorded. A file not
+        stored here is never stored unread: the save is refused, since its
+        upload is on its way (inkSaver's flush on pagehide sends both; the
+        block PUT waits for it in the route and is tried again after)."""
+        if not self.ws:
+            return url
+        if self.mirror:
+            authorship.record(self.ws, self.conn, url, stored)
+            return url
+        try:
+            return authorship.checked_ink(self.ws, self.conn, url, stored, self.author)
+        except authorship.InkMissing:
+            raise OpError(503, "the drawing's file has not arrived yet") from None
+
+    def ink_copy(self, url: str, kept: str | None) -> str:
+        """The file an inserted group (a paste of one, an undo, a move to
+        another page; a new group is inserted empty) stores: ``url`` as it is
+        where it is ``kept``, the file the block of this id held when an op
+        deleted it (an undo: even one this copy has not fetched yet), or a
+        file a group here holds (``authorship.held``: a copy of that group);
+        else checked as new to the group (``checked_ink``), and a file not
+        stored here is lost, so it keeps no drawing. The mirror's is taken
+        as it comes, its strokes recorded."""
+        if not self.ws or url == kept:
+            return url
+        if self.mirror:
+            authorship.record(self.ws, self.conn, url, None)
+            return url
+        if authorship.held(self.conn, [url]):
+            return url
+        try:
+            return authorship.checked_ink(self.ws, self.conn, url, None, self.author)
+        except authorship.InkMissing:
+            return ""
+
     def insert(self, op: dict) -> None:
         block_id, parent = op["id"], op["parent"]
         if not valid_block_id(block_id):
@@ -812,7 +867,10 @@ class _Batch:
             return
         self.check_parent(parent, None)
         position = self.free_position(parent, op.get("position"), block_id)
-        props = self.stamp_back(block_id, content, props)
+        kept = self.kept(block_id)
+        props = self.made_back(self.stamp_back(block_id, content, props), kept)
+        if props.get("ink_url") and isinstance(props["ink_url"], str):
+            props = {**props, "ink_url": self.ink_copy(props["ink_url"], kept and kept[1])}
         self.conn.execute(
             f"INSERT INTO unified_blocks ({BLOCK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (block_id, parent, position, content, json.dumps(props), self.now, self.now, self.page_id))
@@ -833,18 +891,61 @@ class _Batch:
     def keep_stamps(self, rows) -> None:
         """The stamps (``properties.agent``, agents.stamp) of the deleted
         ``rows`` an agent made, kept by block id with the block's text then
-        (pages.db ``agent_stamps``), so an undo's insert gets them back
-        (``stamp_back``); a stamp kept more than ``STAMP_KEEP_DAYS`` goes."""
-        kept = []
+        (pages.db ``agent_stamps``), and for every row who made it
+        (``properties.made``, null for none) and the drawing it held
+        (``ink_url``) (pages.db ``made_stamps``), so an undo's insert gets
+        them back (``stamp_back``, ``kept``); one kept more than
+        ``STAMP_KEEP_DAYS`` goes. A group's strokes leave it with it, and
+        are recorded so (``authorship.record``): the ink undo, a cut's paste
+        and Merge into note bring them back in a group inserted empty and
+        saved after, which finds them there."""
+        kept, made = [], []
         for r in rows:
-            stamp = load_props(r[4]).get("agent") if '"agent"' in (r[4] or "") else None
-            if isinstance(stamp, dict):
-                kept.append((r[0], json.dumps(stamp), r[3] or "", self.now))
+            raw = r[4] or ""
+            props = load_props(raw) if '"agent"' in raw or '"made"' in raw or '"ink_url"' in raw else {}
+            if isinstance(props.get("agent"), dict):
+                kept.append((r[0], json.dumps(props["agent"]), r[3] or "", self.now))
+            url = props.get("ink_url")
+            url = url if isinstance(url, str) and url else None
+            made.append((r[0], json.dumps(props["made"]) if isinstance(props.get("made"), dict) else None,
+                         url, self.now))
+            if url and self.ws:
+                authorship.record(self.ws, self.conn, "", url)
+        cutoff = format_stamp(parse_stamp(self.now) - timedelta(days=STAMP_KEEP_DAYS))
         if kept:
-            cutoff = format_stamp(parse_stamp(self.now) - timedelta(days=STAMP_KEEP_DAYS))
             self.conn.execute("DELETE FROM agent_stamps WHERE deleted_at < ?", (cutoff,))
             self.conn.executemany("INSERT OR REPLACE INTO agent_stamps (block_id, stamp, content, deleted_at) "
                                   "VALUES (?, ?, ?, ?)", kept)
+        if made:
+            self.conn.execute("DELETE FROM made_stamps WHERE deleted_at < ?", (cutoff,))
+            self.conn.executemany("INSERT OR REPLACE INTO made_stamps (block_id, made, ink_url, deleted_at) "
+                                  "VALUES (?, ?, ?, ?)", made)
+
+    def kept(self, block_id: str) -> tuple | None:
+        """What ``keep_stamps`` kept of the block an op deleted under this id
+        (``(made or None, ink_url or None)``), taken: None when none was."""
+        row = self.conn.execute("SELECT made, ink_url FROM made_stamps WHERE block_id = ?", (block_id,)).fetchone()
+        if row is None:
+            return None
+        self.conn.execute("DELETE FROM made_stamps WHERE block_id = ?", (block_id,))
+        return (json.loads(row[0]) if row[0] else None), row[1]
+
+    def made_back(self, props: dict, kept: tuple | None) -> dict:
+        """``props`` of a new block with who made it (``properties.made``,
+        authorship.py): the record sent, which after ``client_ops`` only the
+        server's writers and the mirror send (an import, the origin's);
+        else the one ``kept`` of a block an op deleted under this id (an
+        undo, whoever brings it back; none for a block made before records
+        were, so none is made up); else the writer's, now, but for the
+        mirror's (what the other side holds is no one's new block here) and
+        a writer that is no one."""
+        if isinstance(props.get("made"), dict):
+            return props
+        if kept is not None:
+            made = kept[0]
+        else:
+            made = None if self.mirror else authorship.made(self.author, self.now)
+        return {**props, "made": made} if made else props
 
     def stamp_back(self, block_id: str, content: str, props: dict) -> dict:
         """``props`` of a block inserted again under the id of one an op
@@ -1129,6 +1230,7 @@ def _document_patch(props: dict, *, patch: bool = True) -> dict:
 
 
 SERVER_KEYS = ("agent",)  # properties only the server's own writers set (agents.stamp)
+WRITE_ONCE = ("made",)  # ...and those no client sets nor removes (authorship.py)
 
 
 def client_ops(ops: list[dict], client: str) -> list[dict]:
@@ -1137,17 +1239,39 @@ def client_ops(ops: list[dict], client: str) -> list[dict]:
     the server's writers (an agent's create_block, the hand's highlight),
     never by a client's batch; its removal (None in a set) passes, and an
     undo of an agent's block's deletion gets the stamp from the server's
-    own record of it (``_Batch.stamp_back``). The
-    mirror's batch (``sync``, from an integration token only:
-    ``auth.writer_client``) keeps them, as it keeps every property."""
+    own record of it (``_Batch.stamp_back``). Who made a block goes whole
+    (``made_out``). The mirror's batch (``sync``, from an integration token
+    only: ``auth.writer_client``) keeps them, as it keeps every property.
+    Every route that takes ops from a request runs it (the ops route, a
+    block's PUT, the bulk patches, a vault's plan)."""
     if work_filing.writer_of(client) == "mirror":
         return ops
-    for op in ops:
+    for op in made_out(ops):
         props = op.get("props")
         if op.get("op") in ("insert", "set") and isinstance(props, dict):
             for key in SERVER_KEYS:
                 if props.get(key) is not None:
                     props.pop(key)
+    return ops
+
+
+def client_props(props: dict, client: str) -> dict:
+    """``client_ops`` for the properties of a page a request makes
+    (``blocks_store.create_page``, which no batch writes)."""
+    return client_ops([{"op": "insert", "props": dict(props or {})}], client)[0]["props"]
+
+
+def made_out(ops: list[dict]) -> list[dict]:
+    """``ops`` with who made a block (``WRITE_ONCE``: ``made``) taken out of
+    each insert's and set's props, a removal too: the server writes it once,
+    on the block's insert (``_Batch.made_back``), and never from what a
+    request says (``client_ops``; an AI change's revert as its request
+    states it, gamma/ai_revert.py)."""
+    for op in ops:
+        props = op.get("props")
+        if op.get("op") in ("insert", "set") and isinstance(props, dict):
+            for key in WRITE_ONCE:
+                props.pop(key, None)
     return ops
 
 
@@ -1326,7 +1450,7 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
             and not all(_reading_allows(op, page_id) for op in ops):
         raise page_reading.PageReading(page_id)
     now = page_now()
-    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person)
+    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person, actor=actor)
     for i, op in enumerate(ops):
         kind = op.get("op")
         batch.index = i

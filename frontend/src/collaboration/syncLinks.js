@@ -194,9 +194,11 @@ export const pillLink = (w, held) => workspaceLink(w) || (held && w && held.ws =
 // The session row once its link is forgotten (Remove link / Remove origin):
 // an ordinary workspace, with no pill and no PDF a link brings
 // (zoteroPdfSource), a detached link's `zotero_detached` or
-// `mirror_detached` included; the row itself when it had no link.
+// `mirror_detached` included, and no name the origin knows its owner by
+// (`author`: what is made here now is the local account's); the row
+// itself when it had no link.
 export const linkGone = (w) => (w && (w.mirror_of || w.zotero_of || w.zotero_detached || w.mirror_detached)
-  ? { ...w, mirror_of: "", zotero_of: "", zotero_detached: false, mirror_detached: false } : w);
+  ? { ...w, mirror_of: "", zotero_of: "", zotero_detached: false, mirror_detached: false, author: "" } : w);
 
 // A Zotero link's log actions (its sync_log rows, the pill's log) in its
 // words, for t(). A clone's are MirrorPopover.jsx's ACTION_TEXT. "kept

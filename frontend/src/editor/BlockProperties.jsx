@@ -33,6 +33,7 @@ import { pdfViewerUrl } from "../documents/pageDocument.js";
 import { T, t } from "../shared/i18n/i18n.js";
 import { inkFor, subscribe as inkSubscribe, currentVersion as inkVersion } from "../ink/inkStore.js";
 import { CLIENT_ID } from "../collaboration/usePageCollab.js";
+import { strokeAuthors } from "../collaboration/authors.js";
 import { zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
 import { highlightCode, useCodeHighlightReady } from "./codeHighlight.js";
 import { DIFFER_MS, changedKeys, effectiveKind, headInfo, jsonSources, jsonText, propertySections, refsToFetch, statusChips,
@@ -236,7 +237,8 @@ export default function BlockProperties({ target, live, isOpenPage = false, ctx,
   const minute = Math.floor(Date.now() / 60000); // relative times move on by the minute
   const sections = useMemo(() => {
     if (!block) return [];
-    const rowCtx = { ...ctx, now: Date.now(), isOpenPage, tabId: CLIENT_ID, inkStrokes: (b) => inkFor(b)?.strokes?.length ?? null };
+    const rowCtx = { ...ctx, now: Date.now(), isOpenPage, tabId: CLIENT_ID, inkStrokes: (b) => inkFor(b)?.strokes?.length ?? null,
+      inkAuthors: (b) => { const strokes = inkFor(b)?.strokes; return strokes ? strokeAuthors(strokes) : null; } };
     return propertySections(block, { kind, server, ctx: rowCtx });
   }, [block, kind, server, ctx.tree, ctx.refCache, ctx.pages, ctx.libTree, ctx.pageFileHash, ctx.pageId, ctx.pageTitle, // eslint-disable-line react-hooks/exhaustive-deps
     ctx.shareMode, isOpenPage, inkV, minute]);
@@ -525,7 +527,7 @@ export default function BlockProperties({ target, live, isOpenPage = false, ctx,
   // The row's menu, from a right-click, a held finger or its "⋯".
   const rowMenuOpener = (row) => (e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, row }); };
   function renderRow(row) {
-    const hint = row.hint ? `${row.keyPath} — ${row.hint}` : row.keyPath;
+    const hint = row.keyPath ? (row.hint ? `${row.keyPath} — ${row.hint}` : row.keyPath) : row.hint;
     const openMenu = rowMenuOpener(row);
     return (
       <div key={row.id} className="metaRow propsRow rowMenuHost" data-key={row.key} data-row={row.id} {...menuPress(openMenu)}>
@@ -584,10 +586,10 @@ export default function BlockProperties({ target, live, isOpenPage = false, ctx,
     const refId = (row.type === "page" || row.type === "block") && typeof row.value === "string" ? row.value : "";
     return (
       <>
-        <MenuLabel><code className="propsMenuKey">{row.keyPath}</code></MenuLabel>
+        {row.keyPath ? <MenuLabel><code className="propsMenuKey">{row.keyPath}</code></MenuLabel> : null}
         <MenuItem icon={CopyIcon} onClick={() => done(row.id, row.copy)}>{t("Copy value")}</MenuItem>
         <MenuItem icon={BracesIcon} onClick={() => done(row.id, row.copyJson)}>{t("Copy as JSON")}</MenuItem>
-        <MenuItem icon={CodeIcon} onClick={() => done(row.id, row.keyPath)}>{t("Copy key path")}</MenuItem>
+        {row.keyPath ? <MenuItem icon={CodeIcon} onClick={() => done(row.id, row.keyPath)}>{t("Copy key path")}</MenuItem> : null}
         {row.sqlPath && !ctx.shareMode ? (
           <MenuItem icon={DatabaseIcon} onClick={() => done(row.id, row.sqlPath)}>{t("Copy SQL path")}</MenuItem>
         ) : null}

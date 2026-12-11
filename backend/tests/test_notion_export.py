@@ -11,8 +11,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from conftest import doc_props, login, make_folder, make_label, make_user
-from gamma import notion_export
+from conftest import doc_props, login, make_folder, make_label, make_user, workspace_of
+from gamma import notion_export, storage
 from gamma.routers import export as export_router
 from gamma.notion_export import NotionContext, PageLinks, render_notion_page
 from test_ink import _bytes, _ink
@@ -347,7 +347,10 @@ def test_handwriting_is_rendered_beside_its_page(user):
     assert up.status_code == 200, up.text
     url = up.json()["url"]
     page = _page(user, "Inked")
-    _put(user, page, [_note("my caption", ink_url=url), _note("gone", ink_url="/api/uploads/deadbeef.ink")])
+    lost = user.post("/api/upload-file", files={"file": ("y.ink", _bytes(_ink(strokes=[])), "application/octet-stream")})
+    assert lost.status_code == 200, lost.text
+    _put(user, page, [_note("my caption", ink_url=url), _note("gone", ink_url=lost.json()["url"])])
+    storage.find_upload_file(lost.json()["url"].rsplit("/", 1)[1], workspace_of("nx_user")).unlink()  # a file lost since
     job = _job(user, page_id=page)
     z = zipfile.ZipFile(io.BytesIO(user.get(f"/api/jobs/{job['id']}/download").content))
     svg = url.rsplit("/", 1)[1].replace(".ink", ".svg")

@@ -69,6 +69,35 @@ function setup(t, api, { canWrite = true, connect = true } = {}) {
   return h;
 }
 
+test("an insert's echo carrying who made it (a key only the server writes) lands as the tab's own, never as someone's change", async (t) => {
+  const made = { by: "alice", at: "2026-12-10T00:00:00Z" };
+  const h = setup(t, async (url, init) => {
+    const body = JSON.parse(init.body);
+    return batch(1, body.ops.map((op) => (op.op === "insert" ? { ...op, props: { ...op.props, made } } : op)), ME);
+  });
+  const owns = [], landed = h.options.onRemoteOps;
+  h.options.onRemoteOps = (ops, page, pos, before, own) => { owns.push(own); landed(ops, page, pos); };
+  h.edit([block("a"), { ...block("b"), position: "a1" }, { ...block("c", "new"), position: "a2" }]);
+  await h.session.flush();
+  // no re-landed insert (it would bring back a block deleted meanwhile, and
+  // take the undo history along): the key alone, with no history rebase
+  assert.deepEqual(h.remote.map((op) => [op.op, op.id, op.props]), [["set", "c", { made }]]);
+  assert.deepEqual(owns, [true]);
+  assert.deepEqual(h.tree.find((b) => b.id === "c").properties, { made });
+});
+
+test("the keys the server wrote on an insert, apart in the ack (stamps), land the same way", async (t) => {
+  const made = { by: "alice", at: "2026-12-10T00:00:00Z" };
+  const h = setup(t, async (url, init) => ({ ...batch(1, JSON.parse(init.body).ops, ME), stamps: { c: { made } } }));
+  const owns = [], landed = h.options.onRemoteOps;
+  h.options.onRemoteOps = (ops, page, pos, before, own) => { owns.push(own); landed(ops, page, pos); };
+  h.edit([block("a"), { ...block("b"), position: "a1" }, { ...block("c", "new"), position: "a2" }]);
+  await h.session.flush();
+  assert.deepEqual(h.remote.map((op) => [op.op, op.id, op.props]), [["set", "c", { made }]]);
+  assert.deepEqual(owns, [true]);
+  assert.deepEqual(h.tree.find((b) => b.id === "c").properties, { made });
+});
+
 test("HTTP ack catches up missing remote edits before advancing the sequence", async (t) => {
   const remote = batch(1, [{ op: "set", id: "b", content: "remote b" }]);
   const own = batch(2, [{ op: "set", id: "a", content: "my a" }], ME);

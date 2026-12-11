@@ -4,13 +4,15 @@ import json
 import sqlite3
 import time
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fractional_indexing import generate_key_between
 from pydantic import BaseModel
 
-from ..auth import (actor_of, person_of, require_ws, require_ws_writer, resolve_ws, share_scope, share_via,
-                    writer_client)
+from ..auth import (actor_of, link_ratelimit, person_of, require_ws, require_ws_writer, resolve_ws, share_scope,
+                    share_via, writer_client)
 from ..blocks_store import (
     BLOCK_COLUMNS,
     FOLDERS,
@@ -33,6 +35,7 @@ from ..blocks_store import (
     free_position,
     get_or_create_doc_page,
     load_json,
+    load_props,
     new_block_id,
     page_for_doc,
     page_parents,
@@ -46,15 +49,18 @@ from ..blocks_store import (
     valid_block_id,
     write_lock,
 )
-from .. import cloud_auth, comments, ocr_auto, page_reading, trash, upload_gc
+from .. import authorship, cloud_auth, comments, ocr_auto, page_reading, storage, trash, upload_gc
 from ..db import connect_pages_db, page_now
+from ..ink import upload_name
 from ..documents.model import document_props
 from ..json_response import OrjsonResponse
 from ..markdown_export import build_tree
-from ..ops import (MAX_CONTENT, OpError, StorableBody, after_commits, apply_each, commit_ops, delete_page, delete_pages,
-                   latest_seq, move_across_pages, note_reload, trash_page, trash_pages)
+from ..ops import (MAX_CONTENT, SERVER_KEYS, OpError, StorableBody, after_commits, apply_each, client_ops, client_props,
+                   commit_ops, delete_page, delete_pages, latest_seq, move_across_pages, note_reload, trash_page,
+                   trash_pages)
 from ..storage import upload_refs
 from ..textnorm import fuzzy_pattern, literal_runs
+from ..work_folders import filing as work_filing
 from ..work_folders.library import SQL_IN_LISTING
 from .search import scope_pages
 
@@ -694,13 +700,15 @@ def _ops(ws: str, page_id: str, ops: list[dict], request: Request, scope, client
     suggestion in Reviewing, gamma/change_tracking.py); a refused batch
     raises its OpError, which the route answers (``op_refusal``), or
     ``page_reading.PageReading``. ``batch``: the writer's name for the
-    write, which a retry of it answers from the log (``ops.apply_ops``)."""
+    write, which a retry of it answers from the log (``ops.apply_ops``).
+    The keys no client writes are taken out first (``ops.client_ops``)."""
     if scope is not None:
         with connect_pages_db(ws) as conn:
             if not scope.allows_page(conn, page_id):
                 raise HTTPException(status_code=403, detail="not accessible via this share link")
-    return commit_ops(ws, page_id, ops, actor=actor_of(request), client=client, share_scoped=scope is not None,
-                      batch_id=batch[:64], via=share_via(request), person=person_of(request, client))
+    return commit_ops(ws, page_id, client_ops(ops, client), actor=actor_of(request), client=client,
+                      share_scoped=scope is not None, batch_id=batch[:64], via=share_via(request),
+                      person=person_of(request, client))
 
 
 @router.post("/blocks")
@@ -724,9 +732,10 @@ def ub_create_block(payload: UBCreateRequest, request: Request):
                 raise HTTPException(status_code=400, detail=f"invalid before/after: {e}")
         with connect_pages_db(ws) as conn:
             write_lock(conn)  # the owner looked up and the page made as one step
+            client = writer_client(request)
             try:  # judged by the work-folder rule (blocks_store.create_page)
-                return create_page(conn, payload.content, second_owner_as_copy(conn, props), actor=actor_of(request),
-                                   client=writer_client(request), block_id=block_id, position=new_pos)
+                return create_page(conn, payload.content, second_owner_as_copy(conn, client_props(props, client)),
+                                   actor=actor_of(request), client=client, block_id=block_id, position=new_pos)
             except OpError as e:
                 return op_refusal(e)
     with connect_pages_db(ws) as conn:
@@ -750,8 +759,45 @@ def ub_create_block(payload: UBCreateRequest, request: Request):
     return block_to_dict(row)
 
 
+INK_WAIT_S = 5.0  # how long a block PUT waits for the ink file it names (``_await_ink``)
+# A link visitor's PUTs that wait for a file not stored, per minute: a
+# drawing's own save waits only on pagehide.
+LINK_INK_WAITS_PER_MINUTE = 30
+
+
+async def _await_ink(request: Request, ws: str, url) -> None:
+    """Wait, up to INK_WAIT_S, for the ink file a PUT names when it is not
+    stored yet: on pagehide the client sends the PUT beside the upload
+    (inkSaver.js's flush), so it can come first, and the op path refuses a
+    file it cannot read the authors of (503, ``_Batch.ink_authors``), which
+    the client tries again or its draft journal keeps. On the event loop,
+    so a wait holds no worker thread, and a link visitor's are counted."""
+    name = upload_name(url)
+    stored = storage.files(ws) if name else None
+    if not stored or stored(name):
+        return
+    link_ratelimit(request, "ink-waits", LINK_INK_WAITS_PER_MINUTE, 60)
+    with anyio.move_on_after(INK_WAIT_S):
+        while not stored(name):
+            await anyio.sleep(0.05)
+
+
+def _put_target(block_id: str, request: Request) -> tuple:
+    """The workspace, share scope and page of a block PUT, the page checked
+    against the share: ``(ws, scope, page_id)``."""
+    ws = require_ws_writer(request)
+    scope = share_scope(request)
+    with connect_pages_db(ws) as conn:
+        page_id = page_root_id(conn, block_id)
+        if page_id and scope is not None and not scope.allows_page(conn, page_id):
+            raise HTTPException(status_code=403, detail="not accessible via this share link")
+    if not page_id:
+        raise HTTPException(status_code=404, detail="block not found")
+    return ws, scope, page_id
+
+
 @router.put("/blocks/{block_id}")
-def ub_update_block(block_id: str, payload: UBUpdateRequest, request: Request):
+async def ub_update_block(block_id: str, payload: UBUpdateRequest, request: Request):
     """Content and/or a properties PATCH (a null value deletes the key).
     With ``base`` (the text the client's ``content`` was computed from) the
     edit is merged into a block that changed meanwhile instead of replacing
@@ -766,13 +812,14 @@ def ub_update_block(block_id: str, payload: UBUpdateRequest, request: Request):
     group"). ``batch`` names the write: the same batch sent again (its
     answer was lost) is answered from the op log with what it applied then
     and its ``seq``, not applied twice. The answer carries the block's
-    ``page_id`` and the batch's ``seq``."""
-    ws = require_ws_writer(request)
-    scope = share_scope(request)
-    with connect_pages_db(ws) as conn:
-        page_id = page_root_id(conn, block_id)
-    if not page_id:
-        raise HTTPException(status_code=404, detail="block not found")
+    ``page_id`` and the batch's ``seq``. Async only to wait for an ink
+    file (``_await_ink``); the rest runs in the threadpool."""
+    ws, scope, page_id = await run_in_threadpool(_put_target, block_id, request)
+    await _await_ink(request, ws, (payload.properties or {}).get("ink_url"))
+    return await run_in_threadpool(_put_block, block_id, payload, request, ws, scope, page_id)
+
+
+def _put_block(block_id: str, payload: UBUpdateRequest, request: Request, ws: str, scope, page_id: str) -> dict:
     op = {"op": "set", "id": block_id}
     if payload.content is not None:
         op["content"] = payload.content
@@ -888,8 +935,8 @@ def ub_bulk(payload: BulkRequest, request: Request):
                 if not root:
                     out[i] = _refused(patch.id, 404, "block not found")
             todo = [i for i in range(len(asked)) if i not in out]
-            batches = [(roots[i], [{"op": "set", "id": asked[i], "props": payload.patches[i].properties}])
-                       for i in todo]
+            batches = [(roots[i], client_ops([{"op": "set", "id": asked[i], "props": payload.patches[i].properties}],
+                                             client)) for i in todo]
             try:
                 results = apply_each(conn, batches, actor=actor, client=client)
                 conn.commit()
@@ -926,6 +973,45 @@ def _tree_rows(blocks: list, parent_id: str, now: str) -> list[dict]:
     return rows
 
 
+def _made_here(ws: str, conn, rows: list[dict], old_rows, actor: str, client: str, now: str) -> None:
+    """The rows of a tree written whole (``ub_put_children``) by who made
+    them (authorship.py), as the op path has it (``ops._Batch.insert``,
+    ``set``): a block already under the block (``old_rows``) keeps who made
+    it and its agent stamp, its drawing checked against the one it holds;
+    any other is its writer's, now, with no agent stamp (none a request
+    writes: ``ops.SERVER_KEYS``), its drawing taken as it is where a group
+    here holds that file (a page's Duplicate), else checked as new to the
+    group, and lost (none) where it is not stored here. The mirror's rows
+    go as they are, their strokes recorded."""
+    mirror = work_filing.writer_of(client) == "mirror"
+    author = None if mirror else authorship.writer_name(ws, actor)
+    had = {r[0]: load_props(r[4]) for r in old_rows}
+    held = authorship.held(conn, [r["properties"].get("ink_url") for r in rows if r["id"] not in had])
+    for r in rows:
+        props, was = r["properties"], had.get(r["id"])
+        url = props.get("ink_url")
+        if not (isinstance(url, str) and url):
+            url = None
+        if mirror:
+            if url:
+                authorship.record(ws, conn, url, (was or {}).get("ink_url"))
+            continue
+        props = {k: v for k, v in props.items() if k not in ("made", *SERVER_KEYS)}
+        if was is not None:
+            props.update({k: was[k] for k in ("made", *SERVER_KEYS) if k in was})
+        elif author:
+            props["made"] = authorship.made(author, now)
+        if url and (was is not None or url not in held):
+            stored = (was or {}).get("ink_url")
+            try:
+                props["ink_url"] = url if url == stored else authorship.checked_ink(ws, conn, url, stored, author)
+            except authorship.InkMissing:
+                if was is not None:
+                    raise HTTPException(status_code=503, detail="the drawing's file has not arrived yet") from None
+                props["ink_url"] = ""
+        r["properties"] = props
+
+
 @router.put("/blocks/{block_id}/children")
 def ub_put_children(block_id: str, payload: UBPutChildrenRequest, request: Request):
     """Replace all children of a block with the provided nested tree (bulk
@@ -958,6 +1044,7 @@ def ub_put_children(block_id: str, payload: UBPutChildrenRequest, request: Reque
             if page_id is None:
                 raise HTTPException(status_code=404, detail="block not found")  # in Recently deleted
             old_rows = [r for r in fetch_subtree(conn, block_id) if r[0] != block_id]
+            _made_here(ws, conn, rows, old_rows, actor_of(request), writer_client(request), now)
             old_refs = subtree_refs(old_rows)
             delete_children(conn, block_id)
             try:

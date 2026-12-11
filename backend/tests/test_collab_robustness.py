@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from fastapi.testclient import TestClient
@@ -196,11 +197,13 @@ def test_a_resent_insert_never_undoes_a_newer_edit(guest):
     r = _ops(guest, page["id"], ins, client_id="tabA")
     assert r.status_code == 200
     blk = guest.get("/api/blocks/caA").json()
-    assert (blk["content"], blk["properties"], blk["parent_id"]) == ("draft, expanded by B", {"color": "yellow"}, "caH")
+    assert (blk["content"], blk["properties"], blk["parent_id"]) == ("draft, expanded by B", {"color": "yellow", "made": ANY}, "caH")
     # the echo carries the block as it is, so the sender converges on it
-    echo = r.json()["ops"][0]
-    assert (echo["op"], echo["parent"], echo["content"], echo["props"]) == (
-        "insert", "caH", "draft, expanded by B", {"color": "yellow"})
+    # (the keys the server wrote apart, under `stamps`, which it lands too)
+    ack = r.json()
+    echo = ack["ops"][0]
+    assert (echo["op"], echo["parent"], echo["content"], echo["props"], ack["stamps"]) == (
+        "insert", "caH", "draft, expanded by B", {"color": "yellow"}, {"caA": {"made": ANY}})
 
 
 # --- text SQLite can't store -----------------------------------------------------
@@ -220,7 +223,7 @@ def test_a_lone_surrogate_is_stored_as_a_replacement_character(guest):
     assert r.status_code == 200, r.text
     assert guest.get("/api/blocks/suB").json()["content"] == "good edit in another block"
     a = guest.get("/api/blocks/suA").json()
-    assert a["content"] == "cut in half: �" and a["properties"] == {"note �": ["x�"]}
+    assert a["content"] == "cut in half: �" and a["properties"] == {"note �": ["x�"], "made": ANY}
     # both halves sent as escapes make the one character again
     assert raw(f"/api/pages/{page['id']}/ops", {"client": "t", "ops": [
         {"op": "set", "id": "suA", "content": "whole 😀"}]}).status_code == 200
@@ -264,7 +267,7 @@ def test_a_number_that_is_not_finite_is_refused(guest):
     assert (r.status_code, r.json()["detail"]) == (400, "not a finite number: Infinity")
     # nothing written: the block as it was, no new block or page, no batch logged
     children = guest.get(f"/api/blocks/{page['id']}/subtree").json()["block"]["children"]
-    assert [(c["id"], c["content"], c["properties"]) for c in children] == [("nfA", "a", {})]
+    assert [(c["id"], c["content"], c["properties"]) for c in children] == [("nfA", "a", {"made": ANY})]
     assert guest.get(f"/api/pages/{page['id']}/ops").json()["seq"] == seq
     assert len(guest.get("/api/blocks/root/children").json()["children"]) == pages
 

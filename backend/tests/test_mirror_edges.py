@@ -5,6 +5,7 @@ text, a round cut short between the push and its bookkeeping, a block moved
 to another page while edited here, resolving a conflict after further
 typing. Every case ends with both sides holding the same tree and nothing
 written on either side lost."""
+from unittest.mock import ANY
 from gamma import sync_engine
 from gamma.integrations import create_token
 from test_mirror import Side, _pair, _sync, _transport  # noqa: F401 — the transport fixture applies here too
@@ -307,7 +308,7 @@ def test_a_block_moved_out_of_a_subtree_deleted_here_survives():
     _sync(local)
     t = same_tree(remote, local, page["id"])
     assert "mo_x" not in t, "the section deleted here stays deleted"
-    assert t["mo_c"] == {"parent": "mo_y", "content": "child of X, edited there", "props": {}}
+    assert t["mo_c"] == {"parent": "mo_y", "content": "child of X, edited there", "props": {"made": ANY}}
     assert t["mo_g"]["parent"] == "mo_c"
     assert [(c["kind"], c["block_id"]) for c in conflicts(local)] == [("restored_remote_edit", "mo_c")]
     _sync(local)

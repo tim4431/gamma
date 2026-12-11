@@ -5,6 +5,7 @@ like a page's, and pages filed by id (``properties.folders`` /
 delete takes the ids off the pages that carry them, files the folders'
 chats into the library's history and stops their shares."""
 
+from unittest.mock import ANY
 import pytest
 
 from conftest import login, make_user
@@ -114,7 +115,7 @@ def test_a_filing_is_a_list_of_ids_stored_as_written(owner):
     c, _ws = owner
     folder, label = _folder(c, "Kept"), _label(c, "kept")
     page = _page(c, "Filed by id", folders=[folder, folder], labels=[label])
-    assert page["properties"] == {"folders": [folder], "labels": [label]}  # repeats go
+    assert page["properties"] == {"folders": [folder], "labels": [label], "made": ANY}  # repeats go
 
     out = _ops(c, page["id"], [{"op": "set", "id": page["id"], "props": {"folders": [], "labels": [label]}}])
     assert out["ops"][0]["props"] == {"folders": None, "labels": [label]}  # an empty list unfiles

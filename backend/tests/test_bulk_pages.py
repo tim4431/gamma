@@ -103,8 +103,9 @@ def test_bulk_patch_of_a_page_nothing_else_wrote_matches_a_put(owner):
     body = {"properties": {"labels": None, "pinned": "2026-11-08T11:00:00Z"}}
     one = owner.put(f"/api/blocks/{other}", json=body).json()
     many = _bulk(owner, {"patches": [{"id": page, **body}]})["results"][0]
-    assert many["properties"] == one["properties"]
-    assert owner.get(f"/api/blocks/{page}").json()["properties"] == owner.get(f"/api/blocks/{other}").json()["properties"]
+    own = lambda props: {k: v for k, v in props.items() if k != "made"}  # noqa: E731 (each page's own maker and time)
+    assert own(many["properties"]) == own(one["properties"])
+    assert own(owner.get(f"/api/blocks/{page}").json()["properties"]) == own(owner.get(f"/api/blocks/{other}").json()["properties"])
 
 
 def test_a_labels_delta_keeps_what_another_writer_put_on(owner, monkeypatch):

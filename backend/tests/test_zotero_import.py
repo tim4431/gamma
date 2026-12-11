@@ -3,6 +3,7 @@ metadata, collections→folder labels, tags→flat labels, notes→block trees,
 standalone notes→note pages, and the annotations embedded in the exported
 PDFs become highlight blocks."""
 
+from unittest.mock import ANY
 import base64
 import html
 import io
@@ -961,7 +962,7 @@ def test_a_note_is_its_block_tree_and_comes_back_as_it_went(monkeypatch):
     name = f"{content_digest(_PNG)}.png"
     image_url = f"/api/uploads/{name}"
     [note] = _notes_of(c, page_id)
-    assert note["properties"] == {"zotero_note": "#item_9"}
+    assert note["properties"] == {"zotero_note": "#item_9", "made": ANY}
     assert _tree(c, note["id"]) == _tree_note(image_url)
     assert c.get(image_url).content == _PNG
     assert _attachments_of(c, page_id) == (None, [])

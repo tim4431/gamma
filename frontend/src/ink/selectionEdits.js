@@ -11,7 +11,7 @@
 import { mirrorPicture, movePicture, normalizePicture, onTop, transformPicture, turnedBox } from "../markup/picture.js";
 import { addPlaced, withPlaced } from "../markup/placed.js";
 import { t, T, tn } from "../shared/i18n/i18n.js";
-import { findBlock, removeBlockKeepChildren, removeBlockTree } from "../shared/model/blockModel.js";
+import { findBlock, flattenBlocks, isInkGroup, removeBlockKeepChildren, removeBlockTree } from "../shared/model/blockModel.js";
 import { restyleBrush } from "./finishStroke.js";   // the selection's brush change, which bakes the widths again
 import { MAX_STROKES, appendStrokes, boundsOf, duplicateStrokes, flipStrokes, removeStrokes, restyleStrokes, transformStrokes, unionBox } from "./ink.js";
 import { reshapeInk } from "./shapes.js";   // a shape handle's drag, the stroke written again from its params
@@ -124,16 +124,17 @@ export function actionEdit(action, value, box) {
 }
 
 // Duplicate: copies of the selected strokes `offset` ({dx, dy} in points)
-// away, each in its own group → {changes, items} (the copies, to select);
-// {refused} when a group would pass MAX_STROKES, before any change.
-export function duplicatePlan(sel, inkOf, offset) {
+// away, each in its own group, `stamp` who made them and when (ink.js
+// cloneStrokes) → {changes, items} (the copies, to select); {refused}
+// when a group would pass MAX_STROKES, before any change.
+export function duplicatePlan(sel, inkOf, offset, stamp = null) {
   const changes = [], items = [];
   for (const item of sel.items) {
     const before = inkOf(item.id);
     if (!before) continue;
     const count = before.strokes.filter((s) => item.ids.includes(s.id)).length;
     if (before.strokes.length + count > MAX_STROKES) return { refused: t("This handwriting note is full. Start a new note before duplicating.") };
-    const result = duplicateStrokes(before, item.ids, offset.dx, offset.dy);
+    const result = duplicateStrokes(before, item.ids, offset.dx, offset.dy, stamp);
     if (!result.ids.length) continue;
     changes.push({ id: item.id, page: sel.page, before, after: result.ink });
     items.push({ id: item.id, ids: result.ids });
@@ -261,6 +262,27 @@ export function clipStatus(clip, cut) {
   const strokes = n ? tn("{n} stroke", "{n} strokes", n) : "", pictures = m ? tn("{n} picture", "{n} pictures", m) : "";
   const what = strokes && pictures ? t("{strokes} and {pictures}", { strokes, pictures }) : strokes || pictures;
   return cut ? t("Cut {what}.", { what }) : t("Copied {what}.", { what });
+}
+
+// Whether a cut's paste still moves its strokes after a step of the stroke
+// history (`changes`, inkHistory.js stepChanges: each group's drawing
+// `before` and `after` it), from `moves`, what it was: not once a step put
+// one of them back on the document (the cut undone: their ids would be
+// there twice), again once a step took them off (the cut redone).
+export function cutMoves(moves, strokes, changes) {
+  const ids = new Set(strokes.map((s) => s.id));
+  const holds = (ink) => !!ink?.strokes?.some((s) => ids.has(s.id));
+  if (changes.some((c) => holds(c.after))) return false;
+  return changes.some((c) => holds(c.before)) || moves;
+}
+
+// Whether one of `strokes` is on the document now, in any of the ink
+// groups of `tree` (blocks; inkOf: a group's drawing as it is): a cut's
+// strokes back there however they came (this tab's undo, as cutMoves
+// follows, or someone's redo saved meanwhile) make its paste a copy.
+export function onDocument(strokes, tree, inkOf) {
+  const ids = new Set(strokes.map((s) => s.id));
+  return flattenBlocks(tree).some((b) => isInkGroup(b) && !!inkOf(b.id)?.strokes?.some((s) => ids.has(s.id)));
 }
 
 // Paste's half in the tree: `tree` with the clipboard's pictures on
