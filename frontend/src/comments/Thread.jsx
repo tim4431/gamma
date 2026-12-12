@@ -42,6 +42,7 @@ import {
 } from "./comments.js";
 import { openReport } from "../support/reportContent.js";
 import { ThreadPlaceContext } from "./threadPlaceContext.js";
+import { handleMarkdownCopy } from "../shared/lib/markdownCopy.js";
 
 // What a thread says of its place once its file changed, a PDF rebuilt or
 // a text file rewritten (App's placeOf through threadPlaceContext.js).
@@ -103,7 +104,7 @@ function CommentText({ comment, later, labelsFor, onBlockRefClick }) {
       style={{ minHeight: `calc(${estimatedLines(comment.body)}em * var(--lh-ui))` }} />;
   }
   return (
-    <div className="blockRendered commentBody">
+    <div className="blockRendered commentBody" onCopy={handleMarkdownCopy}>
       <BlockMarkdown content={comment.body} blockId={`comment:${comment.id}`} refLabels={labelsFor(comment.body)}
         onBlockRefClick={onBlockRefClick} />
     </div>

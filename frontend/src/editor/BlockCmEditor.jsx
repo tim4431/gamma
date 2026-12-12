@@ -37,7 +37,8 @@ import { dispatch as dispatchHotkey } from "../shared/lib/hotkeys.js";
 import { BLOCK_COMMANDS, GROUP_FORMAT } from "./blockCommands.js";
 import SelectionToolbar from "./SelectionToolbar";
 import { useSelectionToolbar } from "./useSelectionToolbar.js";
-import { menuPress } from "../shared/ui/press.js";
+import { DRAG_MIN, menuPress } from "../shared/ui/press.js";
+import { scrollingAncestor } from "../shared/lib/scroller.js";
 import { personColor } from "../collaboration/personColor.js";
 
 // Clicking a rendered widget drops the caret just inside it, which un-renders
@@ -48,22 +49,167 @@ function placeCaretInside(view, node, offsetFromStart) {
   view.focus();
 }
 
+// A formula pressed and not yet let go ({from, to} of its span, or null):
+// it stays drawn while the button is down, so a press that turns into a
+// drag never re-lays the line under the pointer (formulaPress).
+const holdMath = StateEffect.define();
+const mathHoldField = StateField.define({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(holdMath)) return e.value;
+    return value && tr.docChanged ? null : value;
+  },
+});
+
+// Whether the caret was last put by a press (CodeMirror's own, or the one
+// on a note's rendered view this editor opened at). A press beside a
+// formula leaves the caret at its edge, and the formula stays drawn there,
+// so a drag from beside it never re-lays the line under the pointer (in
+// prose with no space around its formulas, that is most presses near one).
+// A key that brings the caret to the edge, or typing there, shows the
+// source. A change from elsewhere (a collaborator's, the note saved in
+// another view) leaves the flag as it is, and so does a selection set again
+// where it already is (the caret a press handed over from a view of the
+// page placed, set once more as the page opens).
+const showEdge = StateEffect.define();
+const pointerCaret = StateField.define({
+  create: () => false,
+  update(value, tr) {
+    if (tr.effects.some((e) => e.is(showEdge))) return false;
+    if (tr.docChanged && (tr.isUserEvent("input") || tr.isUserEvent("delete"))) return false;
+    if (!tr.selection) return value;
+    if (tr.isUserEvent("select.pointer")) return true;
+    return tr.selection.eq(tr.startState.selection) ? value : false;
+  },
+});
+
+// A delete that cuts into a drawn formula (Backspace at a press's caret
+// beside it, Ctrl+Backspace a space after it, Delete line across the ends
+// of two $$ formulas) would take a `$` the person cannot see, and every
+// later formula of the paragraph would pair up with the next one: the key
+// selects what it would delete instead, which shows the source of every
+// formula it cuts into (an end of the selection inside each), and the next
+// deletes the selection (its head at the start: Delete line takes the
+// head's line). A delete that takes whole formulas goes through, and so
+// does a cut, whose text is already on the clipboard. Drawn is what the
+// state's decorations draw (the inline render field's MathWidget), not
+// every math span: one in a table shown as source is source already.
+const guardDrawnFormulas = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent("delete") || tr.isUserEvent("delete.cut")) return tr;
+  let cut = null;
+  const sets = tr.startState.facet(EditorView.decorations).filter((set) => typeof set !== "function");
+  tr.changes.iterChangedRanges((a, b) => {
+    if (cut || a === b) return;
+    for (const set of sets) {
+      set.between(a, b, (from, to, deco) => {
+        if (!(deco.spec.widget instanceof MathWidget) || !(a < to && b > from) || (a <= from && b >= to)) return undefined;
+        cut = { a, b };
+        return false;
+      });
+      if (cut) return;
+    }
+  });
+  return cut ? { selection: { anchor: cut.b, head: cut.a }, effects: showEdge.of(null) } : tr;
+});
+
+// The formula the last press landed on and let go of where it went down,
+// for the second press of a double-click ({view, from, to, doc, armed}):
+// the first press put the caret inside, so the source now stands where the
+// formula was drawn, and a source shorter than its formula (a one-line
+// $$…$$) may not even reach the point pressed again. The second press
+// selects the formula whole wherever it lands, ahead of everything under
+// it. Every press drops the record before its own handlers run, so only
+// the press just before counts.
+let lastFormula = null;
+let primaryDown = false; // the mouse's primary button is down
+if (typeof window !== "undefined") {
+  window.addEventListener("mousedown", (e) => {
+    const last = lastFormula;
+    lastFormula = null;
+    if (e.button === 0) primaryDown = true;
+    if (!last?.armed || e.button !== 0 || e.detail !== 2) return;
+    if (e.target?.closest?.("button, a, input, textarea, select")) return;
+    const { view } = last;
+    if (!view.dom.isConnected || view.state.doc !== last.doc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    view.dispatch({ selection: { anchor: last.from, head: last.to }, userEvent: "select.pointer" });
+    view.focus();
+  }, true);
+  const up = (e) => { if (e.type === "dragstart" || e.button === 0) primaryDown = false; };
+  window.addEventListener("mouseup", up, true);
+  window.addEventListener("dragstart", up, true);
+}
+
+// A press on a formula, drawn in the editor or in a note's rendered view that
+// opened this editor at it (`s`: its span {from, to, display}; x, y: the
+// press). With Shift it extends the selection over the formula. Otherwise
+// the formula stays drawn while the button is down: let go where it was
+// pressed and the caret goes just inside, showing the source; move
+// DRAG_MIN or more and the drag selects from the formula's edge it leaves
+// (its start going forward, its end going back), so the formula is selected
+// whole and nothing moves under the pointer.
+function formulaPress(view, s, x, y, { shift = false } = {}) {
+  if (shift) {
+    const { anchor } = view.state.selection.main;
+    view.dispatch({ selection: { anchor, head: anchor <= s.from ? s.to : s.from } });
+    view.focus();
+    return null;
+  }
+  view.dispatch({ selection: { anchor: s.from }, effects: holdMath.of({ from: s.from, to: s.to }), userEvent: "select.pointer" });
+  view.focus();
+  const record = { view, from: s.from, to: s.to, doc: view.state.doc, armed: false };
+  lastFormula = record;
+  let dragging = false;
+  const onMove = (e) => {
+    if (!(e.buttons & 1) || !view.dom.isConnected) { onUp(); return; }
+    // the note changed under the press (a collaborator's edit): its
+    // positions are not the formula's any more, and the drag is left there
+    if (view.state.doc !== record.doc) { stop(); return; }
+    if (!dragging && Math.hypot(e.clientX - x, e.clientY - y) < DRAG_MIN) return;
+    dragging = true;
+    const head = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+    view.dispatch({ selection: { anchor: head > s.from ? s.from : s.to, head }, effects: holdMath.of(null), userEvent: "select.pointer" });
+  };
+  const stop = () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  const onUp = () => {
+    stop();
+    if (!dragging && view.dom.isConnected && view.state.field(mathHoldField, false)) {
+      view.dispatch({ selection: { anchor: s.from + (s.display ? 2 : 1) }, effects: holdMath.of(null) });
+      record.armed = true;
+    }
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+  return stop;
+}
+
+// The math span of the note's text that starts at `from`.
+const mathSpanFrom = (view, from) => scanMathSpans(view.state.doc.toString()).find((s) => s.from === from) || null;
+
 class MathWidget extends WidgetType {
-  constructor(tex, display) {
+  constructor(tex, display, selected = false) {
     super();
     this.tex = tex;
     this.display = display;
+    this.selected = selected; // inside the selection: drawn as selected text is
   }
-  eq(other) { return other.tex === this.tex && other.display === this.display; }
+  eq(other) { return other.tex === this.tex && other.display === this.display && other.selected === this.selected; }
   toDOM(view) {
     const span = document.createElement("span");
-    span.className = "cmMathWidget" + (this.display ? " cmMathDisplay" : "");
+    span.className = "cmMathWidget" + (this.display ? " cmMathDisplay" : "") + (this.selected ? " cmMathSelected" : "");
     const html = renderKatex(this.tex, this.display);
     if (html) span.innerHTML = html;
     else span.textContent = this.tex;
     span.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
-      placeCaretInside(view, span, this.display ? 2 : 1);
+      const s = mathSpanFrom(view, view.posAtDOM(span));
+      if (s) formulaPress(view, s, e.clientX, e.clientY, { shift: e.shiftKey });
+      else placeCaretInside(view, span, this.display ? 2 : 1);
     });
     return span;
   }
@@ -399,18 +545,32 @@ function buildInlineDecos(state, ctx, typingAt = null) {
   }
 
   // Raw (caret-touched) math spans collect here for the bracket rainbow pass.
+  // A formula shows its source while the caret is in it, or at its edge
+  // when a key or typing put it there (a press's caret there leaves it
+  // drawn: pointerCaret), or while an end of a selection lies inside it. A
+  // selection that covers a formula, or only touches its edge, keeps it
+  // drawn (and drawn as selected): a drag across a line, Shift+click or
+  // Ctrl+A never re-lays the line under the pointer, and its copy is the
+  // source all the same. A formula pressed and not yet let go stays drawn
+  // too (formulaPress).
   const rawMath = [];
+  const hold = state.field(mathHoldField, false);
+  const edgeShows = !state.field(pointerCaret, false);
+  const mathShown = (s) => !(hold && hold.from === s.from) && (sel.empty
+    ? (sel.head > s.from && sel.head < s.to) || (edgeShows && (sel.head === s.from || sel.head === s.to))
+    : (sel.from > s.from && sel.from < s.to) || (sel.to > s.from && sel.to < s.to));
   const mathSpans = text.includes("$") ? scanMathSpans(text) : [];
   for (const s of mathSpans) {
     if (overlapsClaimed(s.from, s.to)) continue;
     claimed.push([s.from, s.to]);
     const dlen = s.display ? 2 : 1;
-    if (touched(s.from, s.to)) {
+    if (mathShown(s)) {
       rawMath.push({ from: s.from + dlen, to: s.to - dlen, display: s.display });
       ranges.push(Decoration.mark({ class: "cmMathRaw" }).range(s.from, s.to));
       continue;
     }
-    ranges.push(Decoration.replace({ widget: new MathWidget(mathTex(text, s), s.display) }).range(s.from, s.to));
+    const selected = !sel.empty && sel.from <= s.from && sel.to >= s.to;
+    ranges.push(Decoration.replace({ widget: new MathWidget(mathTex(text, s), s.display, selected) }).range(s.from, s.to));
   }
   // An UNCLOSED math span being typed at the caret is raw too — its brackets
   // should light up while the formula is only half-written.
@@ -715,7 +875,7 @@ function inlineRenderField(ctx) {
   return StateField.define({
     create: (state) => ({ deco: buildInlineDecos(state, ctx), typing: null }),
     update: (value, tr) => {
-      if (!tr.docChanged && !tr.selection) return value;
+      if (!tr.docChanged && !tr.selection && !tr.effects.some((e) => e.is(holdMath) || e.is(showEdge))) return value;
       const typing = typedLink(value.typing, tr);
       return { deco: buildInlineDecos(tr.state, ctx, typing), typing };
     },
@@ -958,20 +1118,17 @@ const mathBracketBackspace = keymap.of([{
 
 // The raw source is usually taller than the rendered view it replaced, so
 // the clicked text moves when the editor opens: scroll the notes by however
-// far the caret's line landed from the pointer, keeping it where it was.
-function keepUnderPointer(view, pos, y) {
-  const c = view.coordsAtPos(pos);
+// far the caret's line landed from the pointer, keeping it where it was. A
+// pressed formula stays drawn, so its top goes back where it was drawn
+// (`top`), wherever on a tall formula the press was.
+function keepUnderPointer(view, pos, y, top = null) {
+  const c = view.coordsAtPos(pos, 1);
   if (!c) return;
-  const delta = (c.top + c.bottom) / 2 - y;
-  if (Math.abs(delta) < 4) return;
-  for (let el = view.dom.parentElement; el; el = el.parentElement) {
-    const oy = getComputedStyle(el).overflowY;
-    if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) {
-      el.scrollTop += delta;
-      return;
-    }
-  }
-  document.scrollingElement?.scrollBy(0, delta);
+  const delta = top != null ? c.top - top : (c.top + c.bottom) / 2 - y;
+  if (Math.abs(delta) < (top != null ? 1 : 4)) return;
+  const box = scrollingAncestor(view.dom);
+  if (box) box.scrollTop += delta;
+  else document.scrollingElement?.scrollBy(0, delta);
 }
 
 // The formatting a system keyboard or menu asks for (`beforeinput`), as the
@@ -1192,6 +1349,9 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
         keymap.of(standardKeymap),
         cmPlaceholder(placeholder || ""),
         ...(ariaLabel ? [EditorView.contentAttributes.of({ "aria-label": ariaLabel })] : []),
+        mathHoldField,
+        pointerCaret,
+        guardDrawnFormulas,
         chipCompartment.of(inlineRenderField(decoCtx)),
         remoteCursorField,
         EditorView.updateListener.of((u) => {
@@ -1230,26 +1390,42 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
       const p = clickPos.offset ?? view.posAtCoords({ x: clickPos.x, y: clickPos.y });
       if (p != null) pos = Math.max(0, Math.min(p, pos));
     }
+    // A press on a formula in the rendered view (clickPos.math, mapped to
+    // the start of its TeX) is a press on that formula here (formulaPress):
+    // it stays drawn until the button comes up where it went down. One
+    // handed over from a view of the page (takeClickPos) may come after the
+    // release: the caret goes inside it then, as the release would put it.
+    const pressed = clickPos?.math && !clickPos.insertLine && primaryDown
+      ? scanMathSpans(view.state.doc.toString()).find((s) => pos > s.from && pos < s.to) || null : null;
+    let stopDrag = null;
     if (clickPos?.insertLine) view.dispatch({ changes: { from: pos, insert: "\n" }, selection: { anchor: pos } });
+    else if (pressed) {
+      pos = pressed.from;
+      stopDrag = formulaPress(view, pressed, clickPos.x, clickPos.y);
+    }
     // A key opened this editor, under the editing bar perhaps: focus scrolls
     // nothing, so the caret is brought clear of the bar here.
     else {
       view.dispatch({
         selection: selectAll ? { anchor: 0, head: view.state.doc.length } : { anchor: pos },
         scrollIntoView: autoFocus && !clickPos && editBarSpace() > 0,
+        userEvent: clickPos ? "select.pointer" : undefined,
       });
     }
     placed = true;
-    if (clickPos && !pinScroll) keepUnderPointer(view, pos, clickPos.y);
+    if (clickPos && !pinScroll) keepUnderPointer(view, pos, clickPos.y, pressed ? clickPos.math.top : null);
     // Opened by a press on the rendered text: while the button stays down
     // the drag selects, as in any editor — the press landed on the rendered
     // view, so CodeMirror never saw it start and follows it from here.
-    let stopDrag = null;
-    if (clickPos && !clickPos.insertLine) {
+    if (clickPos && !clickPos.insertLine && !pressed) {
+      const startDoc = view.state.doc;
       const onMove = (e) => {
         if (!(e.buttons & 1)) { stopDrag(); return; }
+        // the note changed under the press (a collaborator's edit): `pos` is
+        // not the pressed place any more, and the drag is left there
+        if (view.state.doc !== startDoc) { stopDrag(); return; }
         if (Math.hypot(e.clientX - clickPos.x, e.clientY - clickPos.y) < 4) return;
-        view.dispatch({ selection: { anchor: pos, head: view.posAtCoords({ x: e.clientX, y: e.clientY }, false) } });
+        view.dispatch({ selection: { anchor: pos, head: view.posAtCoords({ x: e.clientX, y: e.clientY }, false) }, userEvent: "select.pointer" });
       };
       stopDrag = () => {
         window.removeEventListener("mousemove", onMove);

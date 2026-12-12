@@ -603,7 +603,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockEditorCm .cm-line { padding: 0; }
 .blockEditorCm .cm-placeholder { color: var(--text-muted); font-style: italic; }
 
-/* In-place rendered math in the editor; clicking it expands the LaTeX. */
+/* In-place rendered math in the editor; clicking it expands the LaTeX. A
+   selection over a formula keeps it drawn, washed as selected text is. */
 .cmMathWidget {
   display: inline-block;
   max-width: 100%;
@@ -612,6 +613,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   cursor: pointer;
 }
 .cmMathWidget:hover { background: var(--accent-bg-light); box-shadow: 0 0 0 1px var(--border-subtle); }
+.cmMathWidget.cmMathSelected, .cmMathWidget.cmMathSelected:hover { background: var(--selection); }
 .cmMathWidget.cmMathDisplay {
   /* Inline-block, not block: a block inside the line would add an empty
      line box above and below it. The margin is the rendered .katex-display's. */

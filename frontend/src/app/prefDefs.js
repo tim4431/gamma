@@ -353,6 +353,10 @@ export const PREFS = {
   // off that enterNewNote (gamma-enter-new-note), which this replaces, holds
   // in a profile or a browser says nothing of a choice.
   enterNewBlock: flag("gamma-enter-new-block", ACCOUNT, true),
+  // What opens a note's editor with a mouse: off (default) a press on its
+  // rendered view; on a double-click, a press and a drag selecting the
+  // rendered text instead (editor/notePress.js). A tap opens it either way.
+  doubleClickEdits: flag("gamma-double-click-edits", ACCOUNT, false),
   // The "Linked from N pages" section under a page's notes
   // (editor/BacklinksPanel.jsx): off by default — a page's own notes end
   // the page unless the links into it are asked for. `backlinksCollapsed`

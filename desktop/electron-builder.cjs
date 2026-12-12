@@ -74,12 +74,22 @@ module.exports = {
   directories: { output: 'dist', buildResources: 'assets' },
   files: ['main.js', 'preload.js', 'lib/**', 'ui/**', 'assets/icon.png', 'package.json'],
   extraResources: [{ from: 'dist-backend/gamma-server', to: 'gamma-server' }],
-  // macOS: ad-hoc signing without a real cert; the Store package: the folder
-  // verb's DLL (scripts/after-pack.cjs).
+  // Windows: the launcher, built before the app's files are copied
+  // (scripts/before-pack.cjs); macOS: ad-hoc signing without a real cert;
+  // the Store package: the folder verb's DLL (scripts/after-pack.cjs); the
+  // NSIS installer: the version's file list once its files are final
+  // (scripts/after-sign.cjs).
+  beforePack: 'scripts/before-pack.cjs',
   afterPack: 'scripts/after-pack.cjs',
+  afterSign: 'scripts/after-sign.cjs',
 
   win: {
     target: ['nsis'],
+    // The launcher the installer puts at $INSTDIR\Gamma.exe, in front of the
+    // two version folders (assets/installer.nsh gammaSlotLayout; built by
+    // scripts/before-pack.cjs). Here rather than copied in later so that a
+    // signed build signs it.
+    extraResources: [{ from: 'native/build/launcher.exe', to: 'launcher.exe' }],
     ...(azureSigning
       ? {
           azureSignOptions: {

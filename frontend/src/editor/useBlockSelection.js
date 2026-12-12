@@ -14,7 +14,9 @@
 // - Esc in a note's editor selects that note (`selectBlock`, the row's
 //   key), Esc over text selected in the notes selects the notes it runs
 //   across, Ctrl+A in a note whose text is all selected selects every note
-//   (`selectEvery`), and a click on the ⋮⋮ handle selects its note
+//   (`selectEvery`), Ctrl+A after a click in a note's rendered text (a
+//   note opened by a double-click, notePress.js) selects that text, and a
+//   click on the ⋮⋮ handle selects its note
 //   (`handleSelect`), or keeps the several it is one of for its menu;
 // - with notes selected, KEYS act on them, and a plain press anywhere but
 //   a menu lets them go.
@@ -405,10 +407,31 @@ export function useBlockSelection({ enabled, blocks, editing, list, tree, view, 
     // chat, a field), a menu or a focused control has the keys.
     function onKey(e) {
       const notes = selRef.current.ids.size > 0;
-      if ((!notes && e.key !== "Escape") || !opts.current.enabled || composing(e)) return;
+      if ((!notes && e.key !== "Escape" && e.code !== "KeyA") || !opts.current.enabled || composing(e)) return;
       const active = document.activeElement;
       if (isTextField(active) || active?.closest?.(OWN_KEYS) || document.querySelector(KEEPS)) return;
       const chord = chordFromEvent(e);
+      if (!notes && chord === "Mod-a") {
+        // Ctrl+A where a click left the caret in a note's rendered text
+        // selects that text, and with it all selected every note, as in
+        // its editor. (Elsewhere it is the browser's.)
+        const sel = window.getSelection();
+        const at = sel?.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel?.anchorNode;
+        const rendered = ownRendered(at?.closest?.(".blockRowWrap"));
+        if (!rendered?.contains(sel.anchorNode) || !opts.current.list()?.contains(rendered)) return;
+        take(e);
+        const all = document.createRange();
+        all.selectNodeContents(rendered);
+        const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+        if (range && range.compareBoundaryPoints(Range.START_TO_START, all) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, all) >= 0) {
+          sel.removeAllRanges();
+          api.current.selectEvery();
+          return;
+        }
+        sel.removeAllRanges();
+        sel.addRange(all);
+        return;
+      }
       if (!notes) {
         // Esc over text selected in the rendered notes selects the notes it
         // runs across, as Esc in a note's editor selects that note.

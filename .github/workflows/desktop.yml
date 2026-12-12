@@ -238,6 +238,19 @@ jobs:
       # `npx electron-builder` to that file via PATHEXT and build nothing.
       # Each build step gets its own platform's signing secrets and no other
       # step sees them; empty ones mean an unsigned build.
+      # Windows: the launcher the installer puts in front of the two version
+      # folders (desktop/native/launcher/, built by the beforePack hook with
+      # the runner's MSVC) and the staging that updates them run for real
+      # first: Linux's check (check.yml) skips the launcher and the parts of
+      # the staging that need Windows (locks, programs in use, the registry).
+      - name: Test the launcher and the update staging (Windows)
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          node --test test/launcher.test.js test/stage.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Build desktop app (Windows)
         if: runner.os == 'Windows'
         working-directory: desktop

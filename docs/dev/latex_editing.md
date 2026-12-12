@@ -292,3 +292,57 @@ argument snippets and Tab-out navigation Obsidian's LaTeX Suite, the fuzzy
 ranking VS Code's and the caret marker LaTeX Workshop's hover preview
 ([research notes](../research/latex-editing.md)); snippets are inserted only
 through explicit command completion, never by rewriting typed variable names.
+
+## Selecting and copying formulas
+
+A formula the caret is in shows its source, and so does one the caret is
+at the edge of when a key or typing put it there, so the arrow keys step
+into it. A caret a press left at a formula's edge (`pointerCaret`: the
+last selection was CodeMirror's `select.pointer`, or the press on the
+rendered view the editor opened at) leaves it drawn: in prose with no
+space around its formulas, most presses near one land there, and a drag
+from there would start on a line re-laid under the pointer. A change made
+elsewhere (a collaborator's) or the caret set again where it stands keeps
+it so; typing or deleting there clears it. A delete that would cut into a
+drawn formula (Backspace or Delete at such a caret, Ctrl+Backspace a space
+after one, Delete line across the ends of two `$$` formulas) would take a
+`$` that is not on screen and pair every later formula of the paragraph
+anew: the key selects what it would delete instead, which shows the source
+of each formula it cuts into (`guardDrawnFormulas`, reading the drawn
+widgets from the state's decorations), and the next deletes the
+selection; a delete that takes whole formulas goes through, and so does a
+cut, whose text is already on the clipboard. A selection
+shows the source only of a formula one of its ends lies strictly inside: a
+formula it covers, or only touches at an edge, stays drawn, in the
+selection's colour (`MathWidget`'s `selected`, `.cmMathSelected`). A drag
+across formulas therefore never reflows the line under the pointer (the
+source of `\mathrm{d}\boldsymbol{x}` is eight times the width of its
+formula and wraps), and the selection snaps over whole formulas, since a
+pointer over a widget maps to one of its edges. Ctrl+A keeps every formula
+drawn and the note its height.
+
+A press on a formula (`formulaPress` in `BlockCmEditor.jsx`) holds it drawn
+(`mathHoldField`), the caret at its start. Released without moving
+`DRAG_MIN`, it puts the caret just inside and shows the source, as a click
+always did; a drag selects from the edge it leaves, forward from the start
+and back from the end. Shift+press extends the selection to the formula's
+far edge. A double-click selects the formula whole, `$` to `$`: the second
+press selects the formula the first one pressed and let go of in place,
+wherever it lands (a window listener, ahead of everything under it), since
+the source the first one revealed may be laid out otherwise or, for a
+one-line `$$…$$`, end above the point pressed. Every press drops that
+record before its own handlers run, and a change to the note drops it too.
+A press on a rendered formula that opens its note goes through the same
+press, and the editor keeps the formula's top where it was drawn
+(`clickPos.math`); one handed over from a view of the page, which opens
+after the release, puts the caret inside at once. A drag from a formula
+that the note changes under (a collaborator's edit) is left where it is.
+
+The editor copies the selected source. A copy of rendered text
+(`shared/lib/markdownCopy.js`: the notes, chat replies, comments, text
+boxes, the "Linked from" panel) writes each formula as its `$…$` or
+`$$…$$`, read from KaTeX's annotation. A selection that starts or ends
+inside a formula takes the whole formula, KaTeX's copy-tex rule applied to
+a copy of the range (the live selection is left as it is). KaTeX's own
+`copy-tex` is not used: it is a global listener that ignores a handled
+event and would overwrite the editor's and Gamma's own copies.

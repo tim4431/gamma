@@ -2493,10 +2493,40 @@ committed sheet is stale.
 `editor/BlockTree.jsx` owns row interactions and the editor's popups;
 `editor/BlockCmEditor.jsx` supplies the CodeMirror facade. Opening rendered
 text maps the clicked character through `clickToSource.js` and keeps that
-line under the pointer. A drag that began on rendered text continues as a
-selection in the editor. A blur while the window is unfocused (Alt+Tab or
-a file dialog) must not close the editor: `document.hasFocus()` gates the
-blur callback, and the browser restores the active element on return.
+line under the pointer; a press on a formula keeps the formula's top where
+it was drawn ([latex_editing.md](latex_editing.md), "Selecting and copying
+formulas"). The editor can lay a note out taller than its rendered view
+above the pressed line, so the open may scroll the list; when the editor
+closes, the note's head goes back where the press found it
+(`editor/noteHead.js`), unless the list was scrolled while the editor was
+open or another note's editor took its place. A press in the same list that
+closes it (a blur) waits for its release before the list moves, so the
+click lands where it was pressed; one on a control (a link's role too), one
+of another button (its menu opens on what is under the pointer), one that
+turned into a drag, or one the list scrolled during leaves the list as it
+is. A press handed over from a tab group's view of the page measures the
+view's row; the live row takes its place. A drag that began on rendered text
+continues as a selection in the editor. A press on a scrollbar inside a
+note (a wide `$$` formula scrolls sideways) only scrolls it. A blur while
+the window is unfocused (Alt+Tab or a file dialog) must not close the
+editor: `document.hasFocus()` gates the blur callback, and the browser
+restores the active element on return.
+
+Settings → Reading & editing › Notes › **Open a note with: Double-click**
+(`doubleClickEdits`, `editor/notePress.js`) leaves a mouse press to the
+rendered text, as on any page: a click puts the caret there, a click on a
+formula selects it whole, a drag selects the rendered text (across notes
+too, below), and Ctrl+A selects the clicked note's text (a second Ctrl+A,
+every note). The second press of a double-click opens the editor at the
+character the first press mapped to, wherever that second press lands: the
+first press may close another note's editor, whose source is often taller
+than its rendered view, and move this note before the second press comes;
+the editor brings the recorded line back under the pointer. A highlight's
+note jumps the PDF on the first press only. The gap line between rendered
+blocks still opens on a click (it is a control), an embedded note's card
+opens on a double-click, and a finger's or a pen's tap opens on the first
+tap. In either mode a click that ends a selection of an embedded note's
+text opens nothing.
 
 A row draws what its block is. Plain text is a paragraph: no dot and no label,
 only the empty `.dotSlot`, which keeps paragraphs, headings and highlight text
@@ -2653,8 +2683,9 @@ Text across notes and whole notes are selected as in Notion
   labels out of it and hides the gap line.
 - A selection across notes holds each note's part (`noteTextParts`: the range
   cut to that note's rendered view, and whether it runs past either end).
-  A copy takes each part's Markdown (`selectionMarkdown`), with a blank line
-  between notes. A Ctrl+drag attaches one chat chip per note, each with its
+  A copy takes each part's Markdown (`selectionMarkdown`,
+  `shared/lib/markdownCopy.js`), with a blank line between notes; a formula
+  the selection starts or ends in is copied whole. A Ctrl+drag attaches one chat chip per note, each with its
   part's source range ([ai.md](ai.md#pointing-the-chat-at-notes)). A plain
   drag drops the Selection that the Cursor chip kept from the closed editor.
   Esc selects the notes the text runs across, as Esc in a note's editor
