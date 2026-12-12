@@ -181,7 +181,11 @@ ad-hoc signed by `desktop/scripts/adhoc-sign.cjs` when no Developer ID is
 available (see
 [release.md](../../desktop/docs/release.md#code-signing-optional-secret-gated)).
 Linux additionally `apt install`s the `.deb` on the runner and runs the
-self-test from `/opt/Gamma/gamma` with the sandbox on.
+self-test from `/opt/Gamma/gamma` with the sandbox on. Linux has two legs
+with the same steps, `linux` on `ubuntu-latest` and `linux-arm64` on
+`ubuntu-24.04-arm` (GitHub's arm64 runner): the backend freezes only for
+the machine it runs on, and electron-builder makes the `.deb` for that
+machine's architecture.
 
 The macOS signature diagnostics must consume all `codesign` output: an early
 exit from `grep -q` or `head` can break the pipe and fail the release under
@@ -742,7 +746,7 @@ hold configuration that is not a credential:
   third-party actions included. A step `if` cannot read secrets, so a job
   turns their presence into a flag (`STORE_SUBMIT: ${{ secrets.X != '' }}`).
 - The Linux Electron steps need `xvfb-run`; the unpacked `linux-unpacked`
-  dir needs `--no-sandbox` (the `.deb` postinst fixes that for installs).
+  (`linux-arm64-unpacked`) dir needs `--no-sandbox` (the `.deb` postinst fixes that for installs).
 - Pin every action to a major that runs on the runner's current Node
   (Node 24 as of 2026-11: `actions/checkout@v7`, `setup-node@v7`,
   `setup-python@v7`, `setup-java@v6`, `cache@v6`, `upload-artifact@v7`,
