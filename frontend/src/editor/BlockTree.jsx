@@ -8,9 +8,10 @@ import remarkBreaks from "remark-breaks";
 import { MergeChip } from "../collaboration/MergeResolver";
 import { ZoteroReadonlyBadge, warnOnce, zoteroReadonlyWords } from "../collaboration/ZoteroPage.jsx";
 import { remarkGfmParse, remarkMathParse } from "../shared/lib/markdown.js";
-import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import { rehypeNoteSanitize } from "./noteSanitize.js";
+import { FORMULA_TAG, rehypeFormulas } from "../shared/lib/mathRender.js";
+import { MarkdownFormula } from "../shared/ui/Formula.js";
 import {
   blockColor, blockPage, blockPosition, blockQuote, countBlocks, isFolded, isInkGroup, isLinkBlock,
   isPlaceBlock, isPlainNote, isRegionBlock, placeKeyOf, POSITION_KEY, roughMatchPercent, textSpan,
@@ -490,8 +491,8 @@ function HighlightedCodePre({ children }) {
 // comparison — the caller passes identity-stable wrappers. `diff`: the
 // content is an AI change merged with its marks (editor/mdDiff.js), drawn
 // as tracked changes, a picture replaced by another as one compare frame.
-const NOTE_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeKatex];
-const DIFF_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeDiffMarks, rehypePictureDiffs, rehypeKatex];
+const NOTE_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeFormulas];
+const DIFF_REHYPE = [rehypeRaw, rehypeNoteSanitize, rehypeDiffMarks, rehypePictureDiffs, rehypeFormulas];
 // A note's link target as its <a> gets it. Upload URLs get the workspace /
 // share token here (assetUrl): the browser fetches <img> src and link
 // hrefs without the API header. The link card's edits find a rendered
@@ -662,6 +663,10 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
         // A picture the change replaced (mdDiff.js pairPictureDiffs): its
         // two <img>s, their URLs already through noteUrl. It stands for
         // both pictures of the source.
+        // A formula (shared/lib/mathRender.js rehypeFormulas): one element
+        // holding KaTeX's string, memoized at module level so a render of
+        // the note draws none of its formulas again.
+        [FORMULA_TAG]: MarkdownFormula,
         [PICTURE_DIFF]: ({ node }) => {
           imgIdx += 2;
           const [before, after] = node.children.map((img) => img.properties);

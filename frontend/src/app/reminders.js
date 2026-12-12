@@ -46,3 +46,8 @@ export function reminderText(r, labelOf, now = new Date()) {
 // browser opened after a week away shows the old ones as cards, without
 // ringing for each).
 export const ringsNow = (r, now = new Date()) => now - r.at < 12 * HOUR;
+
+// Two moments in the same minute. A reminder falls due on a minute's start
+// (its time has no seconds; a date alone is nine o'clock), so a clock held
+// anywhere in the current minute finds the same reminders due.
+export const sameMinute = (a, b) => Math.floor(a / 60000) === Math.floor(b / 60000);

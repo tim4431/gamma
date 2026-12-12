@@ -1,4 +1,4 @@
-import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, fakeAiModels, keyLabel, keyParts, makePdf, wanted } from "../harness.mjs";
+import { Account, FAKE_AI_MODELS, PYTHON, ROOT, Server, aiModelsAnswer, arrived, fakeAiModels, keyLabel, keyParts, makePdf, wakeLater, wanted } from "../harness.mjs";
 import { formatViolation, gridShot, probeGrid } from "../gridProbe.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -3609,7 +3609,7 @@ export async function settingsScenarios(env) {
       assertEq((await user.api("/api/notices")).notices.map((n) => n.id).join(), "ai-model-metadata", "the metadata model's notice");
       await page.getByRole("button", { name: "Close settings", exact: true }).click();
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "detached" });
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await wakeLater(page);
       const account = page.getByRole("button", { name: "Account & settings", exact: true });
       await account.locator(".noticeDot").waitFor();
       assertEq(await account.locator(".noticeDot").getAttribute("data-tone"), "warn");
@@ -4795,13 +4795,13 @@ export async function settingsScenarios(env) {
       // so other browsers agree.
       await until(async () => (await user.api("/api/prefs/notices-seen")).value?.update === "9.9.9",
         { what: "the ack stored with the account" });
-      // A new notice arrives (the feed is polled on focus); its row's link
-      // opens its pane, as Settings… would.
+      // A new notice arrives (the feed is polled when the window comes back,
+      // at most every 15 s); its row's link opens its pane, as Settings… would.
       await page.keyboard.press("Escape");
       await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "detached" });
       notices = [{ id: "storage", fingerprint: "90", tone: "warn", pane: "account", title: "Your storage is nearly full (95 of 100 MB used)",
         message: "Your storage is nearly full ({used} of {quota} MB used)", params: { used: 95, quota: 100 } }];
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await wakeLater(page);
       await account.locator(".noticeDot").waitFor();
       await account.click();
       await page.getByTestId("account-notices").getByRole("menuitem", { name: /Review storage/ }).click();

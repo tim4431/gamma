@@ -1,7 +1,7 @@
 // A context chip's one-line preview of a note's source: the markdown syntax
 // dropped, math kept apart so the chip can typeset it. Returns segments,
 // [{text} | {math}] in order, whitespace collapsed. Pure; the chip renders
-// {math} with KaTeX (editor/LatexEditor.jsx renderKatex). The prose between
+// {math} with KaTeX (shared/ui/Formula.js). The prose between
 // formulas goes through search's plainSnippet (search/snippets.js), the one
 // markdown-to-words rule, in its `mathApart` form.
 import { scanMathSpans } from "../editor/mdScan.js";

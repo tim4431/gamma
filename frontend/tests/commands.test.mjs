@@ -105,7 +105,7 @@ test("the search commands leave Ctrl+F to the chat's find and to the code view's
   const saved = globalThis.document;
   const focusIn = (classes) => {
     globalThis.document = {
-      querySelectorAll: () => [],
+      getElementsByClassName: () => [],
       activeElement: { closest: (sel) => (sel.split(",").some((s) => classes.includes(s.trim())) ? {} : null) },
     };
   };

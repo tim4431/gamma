@@ -16,6 +16,7 @@
 // browser. Everything here is pure: an operation returns a new layout, or
 // its argument itself when nothing changed, so a caller may compare
 // identities.
+import { sameItems } from "../shared/lib/keepIfSame.js";
 
 const SIDES = { left: ["row", 0], right: ["row", 1], top: ["col", 0], bottom: ["col", 1] };
 
@@ -55,6 +56,24 @@ export const activeGroup = (layout) => groupById(layout, layout.active) || group
 // Every tab, group by group in reading order: the synced list's order.
 export const tabOrder = (layout) => groupsOf(layout).flatMap((g) => g.tabs);
 export const isSingle = (layout) => layout.root.type === "group";
+// A group's tabs as its strip shows them: the synced list's own, in its
+// order, which the arrangement follows (reconcile) and a strip must not
+// wait for. `stripTabs()` makes that lookup, `(tabs, group) => its tabs`,
+// keeping each group's array while its tabs read the same: a render that
+// changed no tab hands the strip the same array, so the strip's layout
+// effect (OpenTabs.jsx keeps the active tab in view by its offsetLeft)
+// forces no layout, while a rename, a pin or a strip group collapsed,
+// which change the list's items and not the arrangement, give a new one.
+export function stripTabs() {
+  const kept = new Map(); // group id → the array its strip was last handed
+  return (tabs, group) => {
+    const next = tabs.filter((tab) => group.tabs.includes(tab.id));
+    const prev = kept.get(group.id);
+    if (prev && sameItems(prev, next)) return prev;
+    kept.set(group.id, next);
+    return next;
+  };
+}
 
 // A node leaves its split: its room goes to the neighbour before it (else
 // after it), a split left with one child gives way to that child, and a live

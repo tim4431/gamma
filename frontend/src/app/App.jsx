@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
-import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
+import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
@@ -55,6 +55,7 @@ import {
 } from "../shared/ui/Widgets";
 import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
+import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
@@ -205,7 +206,7 @@ import { useBlockHistory } from "../editor/blockHistory.js";
 import { useMarks } from "../markup/MarkupLayers";
 import { PageToolsContext } from "../markup/PageTools";
 import { makeStableActions, useStableActions } from "../shared/lib/stableActions.js";
-import { keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
+import { keepEach, keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
 import { blocksById, commentAnchors, pageHighlights, recordingList, sheetNumbersOf, stampedList } from "./treeDerived.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";
 import { useTextBoxes } from "../markup/useTextBoxes";
@@ -628,6 +629,10 @@ function CardCarousel({ label, children, className, guide }) {
     </div>
   );
 }
+
+// The drop line over the notes, the one reader of its store
+// (editor/blockDrop.js): a dragover that moves the line renders this alone.
+const BlockDropLine = () => <BlockDropIndicator target={useBlockDrop()} />;
 
 // The share popover's invite box: the account directory as a picker, fetched
 // only while the popover is open (the box mounts with it).
@@ -2666,10 +2671,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (focusedBlockId) goHome(true, true);
     }
   }
-  // A group's tabs as its strip shows them: the list's, in its order, which
-  // the arrangement follows (reconcile) and a strip must not wait for: a
-  // strip group's change reorders the list in one render.
-  const groupTabs = (group) => openTabs.filter((tab) => group.tabs.includes(tab.id));
+  // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
+  // list's, in its order, so a strip group's change reorders the list in
+  // one render, and the same array while they read the same.
+  const keptStripTabs = useMemo(stripTabs, []);
+  const groupTabs = (group) => keptStripTabs(openTabs, group);
   const activateTabGroup = (groupId, tabId, target) => applyLayout(activateGroupIn(tabLayoutRef.current, groupId, tabId), { target });
   // A tab moved into another pane lands in the strip group it is dropped
   // inside, or keeps or leaves its own (landTab).
@@ -4497,8 +4503,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // with how many files each work folder's directory holds (folderMeta)
         // and which were written lately (the Files window's reads again)
         libTreeRef.current = { ...libraryTree(data), workCounts: data.work_counts || {}, workChanges: data.work_changes || null };
-        if (still) for (const read of [children, libTreeRef.current]) homeReadRef.current.add(read);
-        setHomeBlocks(children);
+        if (still) homeReadRef.current.add(libTreeRef.current);
+        // A row that reads the same keeps its object, and the list itself
+        // when they all do (keepEach): a wake that brings nothing new
+        // renders no row that takes the pages.
+        setHomeBlocks((prev) => { const kept = keepEach(prev, children); if (still) homeReadRef.current.add(kept); return kept; });
         setLibTree(libTreeRef.current);
         setHomeLoaded(true);
         setHomeFailed(false);
@@ -4548,12 +4557,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // Phase B2a: drop indicator state
-  const [dropTarget, setDropTarget] = useState(null); // { targetId, above, rect }
-  const dragLeaveTimer = useRef(null);
-
+  // The drop line over the notes: editor/blockDrop.js's store, which only
+  // the line reads (BlockDropLine), and BlockTree.jsx's rows and editor
+  // reach through window._gammaSetDropTarget.
   useEffect(() => {
-    window._gammaSetDropTarget = (dt) => { clearTimeout(dragLeaveTimer.current); setDropTarget(dt); };
+    window._gammaSetDropTarget = blockDrop.show;
     // The indicator is fixed to the viewport, so a drag end the rows miss (a
     // row re-rendered under the pointer, the dragend of a handle the move
     // detached) would leave a line hanging over the notes (#88). Every drag
@@ -4565,9 +4573,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       _dragState.draggingIds = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
-      setDropTarget(null);
+      blockDrop.show(null);
     };
-    const hide = () => setDropTarget(null);
+    const hide = () => blockDrop.show(null);
     window.addEventListener("dragstart", reset, true);
     window.addEventListener("dragend", reset, true);
     window.addEventListener("drop", hide, true);
@@ -5111,7 +5119,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     act: (action, ids, data) => blockSelectionAction(action, ids, data),
   });
-  useEffect(() => {
+  // Before the frame paints: a page opened draws its notes where they land,
+  // never a frame at their top (nor, at the landing place, a frame of
+  // display formulas the browser had skipped there, app.css .mathLazy).
+  useLayoutEffect(() => {
     const land = landingRef.current;
     if (!land) return;
     landingRef.current = null;
@@ -9226,8 +9237,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // rows get one stable wrapper per name that calls the latest one
   // (shared/lib/stableActions.js), so a memoized row re-renders only when
   // one of its data props changed; a name that is null or undefined (a
-  // feature the row gates on) stays so.
+  // feature the row gates on) stays so. The notes' sheets take their
+  // context the same way (noteSheetCtx, made after the early returns).
   const stableRowProps = useMemo(makeStableActions, []);
+  const stableSheetCtx = useMemo(makeStableActions, []);
   useEffect(() => { if (!notebook) setPaperMenu(false); }, [notebook]);
   // Turning scribble-to-erase on explains the gesture, once a session.
   const scribbleHintRef = useRef(true);
@@ -10088,8 +10101,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => { setPhonePanel(null); }, [focusedBlockId, homeMode]);
   // what each page is filed in (a sub-page in its top's folders), where it
   // is, how many pages it holds and whether it reads a file on this computer
-  // (libraryUtils.pageBlocksOf)
-  const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
+  // (libraryUtils.pageBlocksOf). Each listing read makes a new tree, which
+  // also tells the summaries to read again (useSummaries' `version`), so
+  // the rows are kept here instead (keepEach): a read that changed nothing
+  // hands the notes' rows, the link cards and the pickers the same list.
+  const pageBlocksPrev = useRef(null);
+  const pageBlocks = useMemo(() => (pageBlocksPrev.current = keepEach(pageBlocksPrev.current, pageBlocksOf(knownBlocks, libTree))), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
   // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
   // "Flags"): the marks every row, card, tab and the open page draw, and
@@ -11149,11 +11166,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     textHighlighter.off();
     openInkStrip();
   };
-  const noteSheetCtx = notebook ? null : {
+  // The same object while the marks, the strip's state and whether there
+  // are sheets read the same, so its provider around BlockTree changes
+  // nothing for a key typed elsewhere.
+  const noteSheetCtx = notebook ? null : stableSheetCtx({
     marks, inkOpen: inkUi.open,
     onPen: openInkTools, onPenPreload: MarkupToolbar.preload, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
     onNotebookView: hasSheets ? (sheetId) => setNotebookView(focusedBlockId, true, { id: sheetId, fy: 0 }) : undefined,
-  };
+  });
   const markupToolbar = (
     <LazyBoundary>
       <MarkupToolbar
@@ -12623,10 +12643,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onBlockDragOver: (e, block) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
-                    clearTimeout(dragLeaveTimer.current);
                     // Only a block's ⋮⋮ drag or an object frame's drag shows
                     // where it lands: a link or text selection dragged over
                     // the notes has no dragend to take the line away again.
+                    // A line moves only when the target, side, depth or
+                    // rectangle changed (blockDrop.show), so a dragover that
+                    // changes none of them renders nothing.
                     const frag = _dragState.fragment;
                     if (!_dragState.draggingId && !frag) return;
                     const wrap = e.currentTarget.closest(".sortableBlockWrap");
@@ -12645,7 +12667,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                           const rr = rendered.getBoundingClientRect();
                           const dt = { targetId: block.id, inside: true, offset: gap.offset, rect: { top: gap.y, left: rr.left, width: rr.width } };
                           _dragState.dropTarget = dt;
-                          setDropTarget(dt);
+                          blockDrop.show(dt);
                           return;
                         }
                       }
@@ -12655,23 +12677,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const nested = (px - r.left) > 62;
                     const dt = { targetId: block.id, above, depth: nested ? td + 1 : td, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom } };
                     _dragState.dropTarget = dt;
-                    setDropTarget(dt);
+                    blockDrop.show(dt);
                   },
-                  // Hides the line, deferred: a dragleave is followed by
-                  // the next row's dragover within a frame when the pointer
-                  // just crossed rows (and in some engines its relatedTarget
-                  // is null, which would read as "left the notes"). The
+                  // Hides the line, deferred (blockDrop.hideSoon). The
                   // computed target stays — a drop right after a leave still
                   // lands where the line was; a drop elsewhere goes through
                   // the window's drop/dragend reset instead.
-                  onBlockDragLeave: () => {
-                    clearTimeout(dragLeaveTimer.current);
-                    dragLeaveTimer.current = setTimeout(() => setDropTarget(null), 80);
-                  },
+                  onBlockDragLeave: () => blockDrop.hideSoon(),
                   onBlockDrop: (e, block) => {
                     e.preventDefault();
                     const dt = _dragState.dropTarget;
-                    setDropTarget(null);
+                    blockDrop.show(null);
                     _dragState.dropTarget = null;
                     _dragState.draggingId = null;
                     const frag = _dragState.fragment;
@@ -12747,7 +12763,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {notesTail}
                     </ListMotion>
                     {notesReplayDock}
-                    <BlockDropIndicator target={dropTarget} />
+                    <BlockDropLine />
                   </>
                 );
               })()

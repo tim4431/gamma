@@ -41,9 +41,9 @@ const facesLoading = () => {
   return false;
 };
 
-// A formula added to the page (a `.katex`, rendered by rehype-katex in a
-// note or a comment, or by katex itself in the editor's in-place widget and
-// the preview) is caught in a mutation callback: a microtask after the
+// A formula added to the page (a `.katex`, shared/ui/Formula.js's in a note,
+// a chat reply or a comment, or the editor's in-place widget and the
+// preview's) is caught in a mutation callback: a microtask after the
 // change, before the frame paints. A layout forced there makes the browser
 // ask for the faces the formula needs, whose status turns "loading" at once
 // (Chromium, Firefox and WebKit set it as the load starts). While any KaTeX
@@ -51,6 +51,10 @@ const facesLoading = () => {
 // app.css hides; the mark comes off once no face is loading (document.fonts
 // .ready, checked again each frame in case it settles early), or after
 // HOLD_MS. React and CodeMirror leave the attribute alone: neither set it.
+// A display formula the browser skipped while it was away from the view
+// (app.css .mathLazy) is laid out, and asks for its faces, only as it comes
+// near: the same check runs then, when its contentvisibilityautostatechange
+// says it is no longer skipped.
 export function holdMathForFonts() {
   if (typeof MutationObserver === "undefined" || typeof document === "undefined" || !document.fonts || !document.body) return;
   let held = [];
@@ -72,6 +76,11 @@ export function holdMathForFonts() {
     };
     document.fonts.ready.then(settle, settle);
   };
+  const check = (formulas) => {
+    if (!formulas.length) return;
+    formulas[0].getBoundingClientRect(); // the layout that starts the loads
+    if (facesLoading()) hold(formulas);
+  };
   const observer = new MutationObserver((records) => {
     const formulas = [];
     for (const record of records) {
@@ -81,9 +90,10 @@ export function holdMathForFonts() {
         else if (node.firstElementChild) formulas.push(...node.querySelectorAll(".katex"));
       }
     }
-    if (!formulas.length) return;
-    formulas[0].getBoundingClientRect(); // the layout that starts the loads
-    if (facesLoading()) hold(formulas);
+    check(formulas);
   });
   observer.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("contentvisibilityautostatechange", (e) => {
+    if (!e.skipped && e.target.classList?.contains("mathLazy")) check([...e.target.querySelectorAll(".katex")]);
+  }, true);
 }
