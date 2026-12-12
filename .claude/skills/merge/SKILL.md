@@ -188,7 +188,8 @@ instead, and the merge waits.
    the branch, named in the report. A failure in code the merge changes is
    always fixed first, and a second failure of the same step is no flake
    to rerun. After three red rounds, stop and report what is
-   still failing. Never merge over a red check. The `perf` job is green
+   still failing. Never merge over a red check, save a GitGuardian false
+   positive (below). The `perf` job is green
    even when one of its suites failed, so `gh pr checks` never shows a
    breach: read `gh run view <id>`, whose annotations name each case over
    its budget (`perf budget`) and each suite that failed (`perf suite`).
@@ -199,6 +200,22 @@ instead, and the merge waits.
    idle machine (`npm run test:perf`, `python -m pytest tests/test_perf.py
    -m perf -s`). It is not fixed as part of the merge, and a breach never
    by raising its budget ([debugging.md](../../../docs/dev/debugging.md#performance-budgets)).
+
+   `GitGuardian Security Checks`, the secret scan GitGuardian runs over
+   the PR's commits, is read, not fixed or rerun: a finding stays on its
+   commit whatever is pushed after. List its findings (each one's kind,
+   commit and file) with `gh api repos/tim4431/gamma/commits/$(git
+   rev-parse HEAD)/check-runs --jq '.check_runs[] | select(.name ==
+   "GitGuardian Security Checks") | .output.text'`, and look at each
+   flagged value: `git show <commit> -- <file>`. A value that unlocks
+   nothing (a test's made-up password or token, a placeholder, an example
+   in the docs) is a false positive. Go on to the merge without asking,
+   with the check left red and not counted as a red round, and name each
+   finding (its GitGuardian id, kind and file) in the report so the
+   developer can mark it on the dashboard. A value that could be real (a
+   key, token or password that works anywhere, a `.env`'s contents) stops
+   the merge. Tell the user: it is pushed already, so it has to be rotated,
+   not just deleted.
 
 6. **Merge**: `gh pr merge <n> --merge`. First, the data format: the
    share host follows `main`'s `:latest` through its Watchtower, so a
