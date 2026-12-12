@@ -16,9 +16,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** This device's API as a test has it: the mirrors it lists, what making one answers, every call kept. */
+/** This device's API as a test has it: the mirrors it lists, what making one answers, every call kept, and those that would sign in. */
 private class FakeApi : LocalCalls {
     val calls = mutableListOf<String>()
+    val signIns = mutableListOf<String>()
     var mirrors: List<Map<String, Any?>> = emptyList()
     var made: Map<String, Any?> = emptyMap()
 
@@ -26,8 +27,9 @@ private class FakeApi : LocalCalls {
     var refusal: Exception? = null
     var meanwhile: (() -> Unit)? = null
 
-    override suspend fun get(path: String): Map<String, Any?> {
+    override suspend fun get(path: String, signIn: Boolean): Map<String, Any?> {
         calls += "GET $path"
+        if (signIn) signIns += "GET $path"
         return when (path) {
             "/api/mirrors" -> mapOf("mirrors" to mirrors)
             "/api/zotero/links" -> mapOf("links" to emptyList<Any?>())
@@ -35,8 +37,9 @@ private class FakeApi : LocalCalls {
         }
     }
 
-    override suspend fun post(path: String, body: Map<String, Any?>): Map<String, Any?> {
+    override suspend fun post(path: String, body: Map<String, Any?>, signIn: Boolean): Map<String, Any?> {
         calls += "POST $path ${Json.write(body, sortKeys = true)}"
+        if (signIn) signIns += "POST $path"
         if (path != "/api/mirrors") return emptyMap()
         meanwhile?.invoke()
         refusal?.let { throw it }
@@ -95,7 +98,9 @@ class ClonesTest {
 
     private fun setUp(saved: SavedServers = SavedServers(Server.Remote(lab), listOf(lab))): Triple<AppModel, Keeping, Clones> {
         saved.save(prefs)
-        val keeping = Keeping(prefs, local, { Keeping.rowsOf(api.get("/api/mirrors")["mirrors"], api.get("/api/zotero/links")["links"]) }, scope)
+        val keeping = Keeping(prefs, local, { signIn ->
+            Keeping.rowsOf(api.get("/api/mirrors", signIn)["mirrors"], api.get("/api/zotero/links", signIn)["links"])
+        }, scope)
         val model = AppModel(prefs, local, { true }, scope, { 1_000_000L }, keeping)
         // the server comes up as soon as a clone waits for it
         val clones = Clones(model, keeping, api, tokens, scope, "Gamma for Android offline copy",
@@ -166,9 +171,9 @@ class ClonesTest {
         assertNull(model.cloning)
 
         tokens.revokes = false
-        assertEquals("http:// is not allowed for a server on the internet A token made for it may be left on lab.example: " +
-                         "remove “Gamma for Android offline copy” in its Settings → Integrations.",
-                     refused { clones.keepOffline("w1", session, lab) })
+        val left = refused { clones.keepOffline("w1", session, lab) }
+        assertTrue("a token that could not be taken back is named, with where it is: $left",
+                   left.startsWith("http:// is not allowed") && "Gamma for Android offline copy" in left && "lab.example" in left)
     }
 
     @Test
@@ -192,8 +197,8 @@ class ClonesTest {
 
         api.mirrors = emptyList()
         api.meanwhile = null
-        val (_, _, again) = setUp()
-        assertEquals("timeout", refused { again.keepOffline("w2", session, lab) })
+        model.open(Server.Remote(lab))
+        assertEquals("timeout", refused { clones.keepOffline("w2", session, lab) })
         assertEquals("no clone came of it: the token goes", "revoke $lab w2 alice t1", tokens.calls.last())
     }
 
@@ -212,8 +217,8 @@ class ClonesTest {
         assertTrue(tokens.calls.isEmpty())
         assertEquals(0, local.starts)
 
-        val (_, _, onDevice) = setUp(SavedServers(Server.Local, listOf(lab)))
-        assertEquals(Clones.OPEN_A_REMOTE, refused { onDevice.keepOffline("w1", session, lab) })
+        model.open(Server.Local)
+        assertEquals(Clones.OPEN_A_REMOTE, refused { clones.keepOffline("w1", session, lab) })
     }
 
     @Test
@@ -232,10 +237,10 @@ class ClonesTest {
         Keeping(prefs, local, { Keeping.Rows(listOf(mirror("c1", "w1")), emptyList()) }, scope).readNow()
         local.state = LocalState.Running(address)
         val (model, _, clones) = setUp()
+        assertEquals("This workspace has no clone on this device.", refused { clones.openCopy("w2") })
         clones.openCopy("w1")
         assertEquals(Server.Local, model.current)
         assertEquals("c1", model.landing)
-        assertEquals("This workspace has no clone on this device.", refused { setUp().third.openCopy("w2") })
         clones.openOriginal("c1")
         assertEquals(Server.Remote(lab), model.current)
         assertEquals("on the workspace it follows", "w1", model.landing)
@@ -261,6 +266,19 @@ class ClonesTest {
         assertEquals("That no longer syncs with this device.", refused { clones.act("clone", "local", "c2", "pause") })
         assertEquals("That is not kept on this device.", refused { clones.act("vault", "local", "c1", "pause") })
         assertEquals("Gamma for Android cannot force-pull a clone here.", refused { clones.act("clone", "local", "c1", "force-pull") })
+    }
+
+    @Test
+    fun onlyTheClonesOwnCallsSignIn() = runTest {
+        val (_, keeping, clones) = setUp()
+        api.made = mirror("c1", "w1")
+        clones.keepOffline("w1", session, lab)
+        assertEquals("the clone's reading and its making", listOf("GET /api/mirrors", "GET /api/zotero/links", "POST /api/mirrors"), api.signIns)
+        api.signIns.clear()
+        keeping.readNow()
+        clones.keeping()
+        clones.act("clone", "local", "c1", "sync")
+        assertTrue("a reading, the panel's and a row's action sign no one back in: ${api.signIns}", api.signIns.isEmpty())
     }
 
     @Test

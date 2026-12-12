@@ -7,8 +7,8 @@
 # pins (backend/requirements-mobile.txt, shared with Android), the models
 # or its mobile entry (backend/gamma_mobile.py) starts this workflow too;
 # the code itself is the one the
-# other checks test. The two ink fixtures the Swift ports are held to
-# (tests/shared/inkwidth.json, inkhold.json) start it as well, and so do
+# other checks test. The shared fixtures the Swift ports are held to
+# (tests/shared/inkwidth.json, inkhold.json, kept.json) start it as well, and so do
 # the desktop app's chrome pages (desktop/ui/), which the app carries as
 # its own bar and launcher.
 # Overview: docs/dev/github_actions.md.
@@ -24,6 +24,7 @@ on:
       - "backend/tessdata/**"
       - "tests/shared/inkwidth.json"
       - "tests/shared/inkhold.json"
+      - "tests/shared/kept.json"
       - "desktop/ui/**"
       - "backend/requirements.txt"
       - "tools/build_frontend_if_needed.mjs"

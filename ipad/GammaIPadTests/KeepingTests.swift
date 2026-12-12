@@ -4,7 +4,8 @@ import XCTest
 /// What This iPad keeps (App/Keeping.swift): the rules over its server's
 /// rows, and the rows read only while it runs, the newest reading applied,
 /// dropped when a reading fails or the server stops, with the clones and the
-/// launch start kept between launches. The twin of Android's KeepingTest.
+/// launch start kept between launches. The twin of Android's KeepingTest,
+/// both held to tests/shared/kept.json with the desktop's own words.
 final class KeptTests: XCTestCase {
     static func mirror(_ ws: String, _ remoteWs: String, _ more: [String: Any] = [:]) -> [String: Any] {
         var row: [String: Any] = ["workspace_id": ws, "name": "\(remoteWs) (clone)", "remote_url": "https://lab.example",
@@ -37,15 +38,30 @@ final class KeptTests: XCTestCase {
         XCTAssertNil(Kept.clone(in: clones, origin: nil, remoteWs: "w1"))
     }
 
-    func testARoundRunningOrAskedForMakesTheNextReadingSooner() {
-        XCTAssertFalse(Kept.busy(KeptRows(mirrors: [Self.mirror("c1", "w1")], zotero: [])))
-        XCTAssertTrue(Kept.busy(KeptRows(mirrors: [Self.mirror("c1", "w1", ["status": ["running": true]])], zotero: [])))
-        XCTAssertTrue(Kept.busy(KeptRows(mirrors: [], zotero: [["status": ["asked_at": "2026-12-10T10:00:00Z"]]])))
-        XCTAssertFalse(Kept.busy(KeptRows(mirrors: [], zotero: [["status": ["asked_at": NSNull()]]])))
+    func testAZoteroLinksRoundRunningMakesTheNextReadingSooner() {
+        XCTAssertTrue(Kept.busy(KeptRows(mirrors: [], zotero: [["status": ["running": true]]])))
         let other = Kept.rows(mirrors: "x", links: [1, "y"] as [Any])
         XCTAssertTrue(other.isEmpty, "rows of another shape are none")
         XCTAssertEqual((KeptRows.none.state["mirrors"] as? [Any])?.count, 0)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(KeptRows(mirrors: [Self.mirror("c1", "w1")], zotero: []).state))
+    }
+
+    /// tests/shared/kept.json: the rows read as the desktop's bar (desktop/ui/kept.js) and the Android app read them.
+    func testTheSharedRowsReadAsOnEveryShell() throws {
+        let url = try XCTUnwrap(Bundle(for: KeptTests.self).url(forResource: "kept", withExtension: "json"),
+                                "tests/shared/kept.json is not in the test bundle (project.yml)")
+        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let cases = try XCTUnwrap(fixture["mirrors"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let row = try XCTUnwrap(item["row"] as? [String: Any])
+            let name = item["case"] as? String ?? "?"
+            let publication = try XCTUnwrap(item["publication"] as? Bool)
+            XCTAssertEqual(Kept.publication(row), publication, name)
+            XCTAssertEqual(Kept.clones(of: [row]).count, publication ? 0 : 1, name)
+            XCTAssertEqual(Kept.detached(row), item["detached"] as? Bool, name)
+            XCTAssertEqual(Kept.busy(KeptRows(mirrors: [row], zotero: [])), item["busy"] as? Bool, name)
+        }
     }
 }
 
@@ -59,9 +75,12 @@ private final class FakeReads {
     var reads = 0
     var holding = 0
     var held: CheckedContinuation<KeptRows, Never>?
+    /// Each reading's `signIn`, in order.
+    var signIns: [Bool] = []
 
-    func read() async throws -> KeptRows {
+    func read(_ signIn: Bool) async throws -> KeptRows {
         reads += 1
+        signIns.append(signIn)
         if fails { throw URLError(.cannotConnectToHost) }
         if reads == holding { return await withCheckedContinuation { held = $0 } }
         return answer
@@ -87,12 +106,12 @@ final class KeepingTests: XCTestCase {
         let server = FakeReads()
         server.answer = KeptRows(mirrors: [KeptTests.mirror("c1", "w1"), KeptTests.mirror("p1", "w9", ["page_filter": [String]()])],
                                  zotero: [])
-        let keeping = Keeping(defaults: defaults) { try await server.read() }
+        let keeping = Keeping(defaults: defaults) { signIn in try await server.read(signIn) }
         XCTAssertFalse(keeping.hosts)
         try await keeping.readNow()
         XCTAssertEqual(keeping.clones.map(\.workspace), ["c1"], "a publication is no clone")
         XCTAssertTrue(keeping.hosts)
-        let relaunched = Keeping(defaults: defaults) { try await server.read() }
+        let relaunched = Keeping(defaults: defaults) { signIn in try await server.read(signIn) }
         XCTAssertEqual(relaunched.clones, keeping.clones, "the next launch knows them")
 
         server.answer = KeptRows(mirrors: [], zotero: [["workspace_id": "z1", "detached": true, "status": [String: Any]()]])
@@ -109,13 +128,31 @@ final class KeepingTests: XCTestCase {
         keeping.hosting(made)
         keeping.hosting(made)
         XCTAssertEqual(keeping.clones.map(\.workspace), ["c1", "c9"], "a clone just made, once, before the next reading")
+
+        server.answer = KeptRows(mirrors: [KeptTests.mirror("p1", "w9", ["page_filter": [String]()])], zotero: [])
+        try await keeping.readNow()
+        XCTAssertTrue(keeping.hosts, "a publication syncs only while its server runs, as a clone does")
+        XCTAssertTrue(keeping.clones.isEmpty)
+    }
+
+    @MainActor
+    func testTheLoopsReadingsSignNoOneIn() async throws {
+        let server = FakeReads()
+        server.answer = KeptRows(mirrors: [KeptTests.mirror("c1", "w1")], zotero: [])
+        let keeping = Keeping(defaults: try suite()) { signIn in try await server.read(signIn) }
+        keeping.localChanged(running: true)
+        while server.reads == 0 { await Task.yield() }
+        keeping.localChanged(running: false)
+        XCTAssertEqual(server.signIns, [false], "a person who signed out stays signed out")
+        try await keeping.readNow(signIn: true)
+        XCTAssertEqual(server.signIns, [false, true], "a clone's own reading signs in")
     }
 
     @MainActor
     func testAFailedReadingDropsTheRowsButNotTheClones() async throws {
         let server = FakeReads()
         server.answer = KeptRows(mirrors: [KeptTests.mirror("c1", "w1")], zotero: [])
-        let keeping = Keeping(defaults: try suite()) { try await server.read() }
+        let keeping = Keeping(defaults: try suite()) { signIn in try await server.read(signIn) }
         try await keeping.readNow()
         XCTAssertFalse(keeping.rows.isEmpty)
         server.fails = true
@@ -132,7 +169,7 @@ final class KeepingTests: XCTestCase {
         let server = FakeReads()
         server.holding = 1
         server.answer = KeptRows(mirrors: [KeptTests.mirror("c2", "w2")], zotero: [])
-        let keeping = Keeping(defaults: try suite()) { try await server.read() }
+        let keeping = Keeping(defaults: try suite()) { signIn in try await server.read(signIn) }
         let slow = Task { _ = try await keeping.readNow() }
         await server.waitForHeld()
         try await keeping.readNow() // asked after a clone was made: the newer reading
@@ -147,7 +184,7 @@ final class KeepingTests: XCTestCase {
         let server = FakeReads()
         server.holding = 2
         server.answer = KeptRows(mirrors: [KeptTests.mirror("c1", "w1")], zotero: [])
-        let keeping = Keeping(defaults: try suite()) { try await server.read() }
+        let keeping = Keeping(defaults: try suite()) { signIn in try await server.read(signIn) }
         try await keeping.readNow()
         let late = Task { _ = try await keeping.readNow() }
         await server.waitForHeld()
@@ -196,17 +233,99 @@ final class CookieJarTests: XCTestCase {
     }
 }
 
-/// The bar's clones (App/Clones.swift), as far as they go before a request:
-/// what is refused, and why. The requests themselves, the token's minting
-/// and its taking back, are the twin's (Android's ClonesTest) over fakes;
-/// here This iPad's server is never started.
+/// This iPad's API as a test has it: the mirrors it lists, what making one
+/// answers, every call kept and those that would sign in; `unreadable` once
+/// its rows can no longer be read.
+@MainActor
+private final class FakeLocalCalls: LocalCalls {
+    var calls: [String] = []
+    var signIns: [String] = []
+    var mirrors: [[String: Any]] = []
+    var made: [String: Any] = [:]
+    var unreadable = false
+    /// What making a mirror throws instead, and what happens on This iPad as it does.
+    var refusal: Error?
+    var meanwhile: (@MainActor () -> Void)?
+
+    func get(_ path: String, signIn: Bool) async throws -> [String: Any] {
+        calls.append("GET \(path)")
+        if signIn { signIns.append("GET \(path)") }
+        if unreadable { throw URLError(.cannotConnectToHost) }
+        switch path {
+        case "/api/mirrors": return ["mirrors": mirrors]
+        case "/api/zotero/links": return ["links": [Any]()]
+        default: return [:]
+        }
+    }
+
+    func post(_ path: String, _ body: [String: Any], signIn: Bool) async throws -> [String: Any] {
+        calls.append("POST \(path)")
+        if signIn { signIns.append("POST \(path)") }
+        guard path == "/api/mirrors" else { return [:] }
+        meanwhile?()
+        if let refusal { throw refusal }
+        mirrors.append(made) // listed from now on, as the server lists it
+        return made
+    }
+}
+
+/// A remote's tokens as a test has them.
+@MainActor
+private final class FakeTokens: TokenCalls {
+    var calls: [String] = []
+    var revokes = true
+
+    func mint(origin: URL, workspace: String, user: String, name: String) async throws -> RemoteTokens.Token {
+        calls.append("mint \(origin.absoluteString) \(workspace) \(user) \(name)")
+        return RemoteTokens.Token(id: "t1", token: "gamma_secret")
+    }
+
+    func revoke(origin: URL, workspace: String, user: String, id: String) async -> Bool {
+        calls.append("revoke \(origin.absoluteString) \(workspace) \(user) \(id)")
+        return revokes
+    }
+}
+
+/// The workspaces a clone moved the window to, in a test.
+private final class Opened {
+    var workspaces: [String] = []
+}
+
+/// The bar's clones (App/Clones.swift), as desktop/main.js keepOffline and
+/// lib/syncPanel.js keepingAction do them and Android's ClonesTest drives
+/// its twin: what is refused before any request, the workspace's own copy
+/// opened before any token, the token taken back only when no clone holds
+/// it, only the clone's own calls signing in, and the panel's rows acted
+/// on. This iPad's server is never started.
 final class ClonesTests: XCTestCase {
     private let lab = URL(string: "https://lab.example")!
     private let session: [String: Any] = [
         "user": "ana", "is_guest": false, "default_workspace": "w1",
         "workspaces": [["id": "w1", "name": "Lab", "role": "owner"], ["id": "w2", "name": "Reading", "role": "viewer"],
-                       ["id": "w3", "name": "Copy", "role": "owner", "mirror_of": "https://else.example"]],
+                       ["id": "w3", "name": "Copy", "role": "owner", "mirror_of": "https://else.example"],
+                       ["id": "w4", "name": "Daily", "role": "owner"]],
     ]
+
+    /// A remote shown, with Clones over the fakes and a Keeping that reads them.
+    @MainActor
+    private func makeRig() throws -> (model: AppModel, keeping: Keeping, clones: Clones, api: FakeLocalCalls, tokens: FakeTokens,
+                                  opened: Opened) {
+        let model = try makeModel(current: .remote(lab))
+        let api = FakeLocalCalls()
+        let tokens = FakeTokens()
+        let suite = "gamma.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let keeping = Keeping(defaults: defaults) { signIn in
+            let mirrors = try await api.get("/api/mirrors", signIn: signIn)["mirrors"]
+            let links = try await api.get("/api/zotero/links", signIn: signIn)["links"]
+            return Kept.rows(mirrors: mirrors, links: links)
+        }
+        let opened = Opened()
+        let clones = Clones(model: model, keeping: keeping, api: api, tokens: tokens, started: {},
+                            openLocal: { opened.workspaces.append($0) })
+        return (model, keeping, clones, api, tokens, opened)
+    }
 
     @MainActor
     private func makeModel(current: Server?) throws -> AppModel {
@@ -251,6 +370,100 @@ final class ClonesTests: XCTestCase {
         XCTAssertEqual(said, "Gamma is cloning Notes: one clone at a time.")
         XCTAssertEqual(model.cloning, "Notes", "the clone under way keeps its say")
         XCTAssertEqual(model.local.state, .stopped, "This iPad was not started for any of it")
+    }
+
+    @MainActor
+    func testAWorkspaceIsClonedAndTheWindowMovesToIt() async throws {
+        let rig = try makeRig()
+        rig.api.made = KeptTests.mirror("c1", "w1")
+        try await rig.clones.keepOffline("w1", session: session, page: lab)
+        XCTAssertEqual(rig.tokens.calls, ["mint https://lab.example w1 ana \(Clones.tokenName)"])
+        XCTAssertEqual(rig.api.calls.first, "GET /api/mirrors", "This iPad's own copies read before any token")
+        XCTAssertEqual(rig.api.signIns, ["GET /api/mirrors", "GET /api/zotero/links", "POST /api/mirrors"], "the clone's own calls sign in")
+        XCTAssertEqual(rig.opened.workspaces, ["c1"])
+        XCTAssertEqual(rig.keeping.clones.map(\.workspace), ["c1"])
+        XCTAssertTrue(rig.keeping.hosts, "its server starts at launch from now on")
+        XCTAssertNil(rig.model.cloning, "the bar's Cloning… is over")
+    }
+
+    @MainActor
+    func testACopyTheServerHoldsOpensBeforeAnyToken() async throws {
+        let rig = try makeRig()
+        rig.api.mirrors = [KeptTests.mirror("c9", "w1", ["detached": true, "mode": "off"])]
+        try await rig.clones.keepOffline("w1", session: session, page: lab)
+        XCTAssertTrue(rig.tokens.calls.isEmpty)
+        XCTAssertFalse(rig.api.calls.contains("POST /api/mirrors"))
+        XCTAssertEqual(rig.opened.workspaces, ["c9"])
+    }
+
+    @MainActor
+    func testARefusalTakesTheTokenBackAndSaysWhy() async throws {
+        let rig = try makeRig()
+        rig.api.refusal = ServerRefused(status: 400, message: "http:// is not allowed for a server on the internet")
+        var said = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
+        XCTAssertEqual(said, "http:// is not allowed for a server on the internet")
+        XCTAssertEqual(rig.tokens.calls.last, "revoke https://lab.example w1 ana t1")
+        XCTAssertTrue(rig.opened.workspaces.isEmpty, "the window stays")
+        XCTAssertNil(rig.model.cloning)
+        rig.tokens.revokes = false
+        said = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
+        let left = try XCTUnwrap(said)
+        XCTAssertTrue(left.contains(Clones.tokenName) && left.contains("lab.example"), "a token left behind is named, with where it is: \(left)")
+    }
+
+    @MainActor
+    func testACloneMadeMeanwhileOpensAndTheUnusedTokenGoes() async throws {
+        let rig = try makeRig()
+        rig.api.refusal = ServerRefused(status: 400, message: "you already mirror that workspace")
+        let api = rig.api
+        api.meanwhile = { api.mirrors = [KeptTests.mirror("c5", "w1")] }
+        try await rig.clones.keepOffline("w1", session: session, page: lab)
+        XCTAssertEqual(rig.tokens.calls.last, "revoke https://lab.example w1 ana t1")
+        XCTAssertEqual(rig.opened.workspaces, ["c5"])
+    }
+
+    @MainActor
+    func testNoAnswerKeepsTheTokenOfACloneMadeWithIt() async throws {
+        let rig = try makeRig()
+        let api = rig.api
+        api.refusal = URLError(.timedOut)
+        api.meanwhile = { api.mirrors = [KeptTests.mirror("c1", "w1")] }
+        try await rig.clones.keepOffline("w1", session: session, page: lab)
+        XCTAssertFalse(rig.tokens.calls.contains { $0.hasPrefix("revoke") }, "the clone holds it")
+        XCTAssertEqual(rig.opened.workspaces, ["c1"])
+
+        api.meanwhile = nil
+        let said = await refusal { try await rig.clones.keepOffline("w4", session: self.session, page: self.lab) }
+        XCTAssertEqual(said, URLError(.timedOut).localizedDescription)
+        XCTAssertEqual(rig.tokens.calls.last, "revoke https://lab.example w4 ana t1", "no clone came of it: the token goes")
+    }
+
+    @MainActor
+    func testNoAnswerAndNoReadingSaysNothingCanTell() async throws {
+        let rig = try makeRig()
+        let api = rig.api
+        api.refusal = URLError(.timedOut)
+        api.meanwhile = { api.unreadable = true }
+        let answered = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
+        let said = try XCTUnwrap(answered)
+        XCTAssertTrue(said.contains("cannot tell whether the clone was made") && said.contains(Clones.tokenName), said)
+        XCTAssertFalse(rig.tokens.calls.contains { $0.hasPrefix("revoke") }, "a clone may hold it")
+    }
+
+    @MainActor
+    func testThePanelsRowsActWithoutSigningIn() async throws {
+        let rig = try makeRig()
+        rig.api.mirrors = [KeptTests.mirror("c1", "w1")]
+        try await rig.keeping.readNow()
+        for action in ["pause", "resume", "sync"] {
+            try await rig.clones.act(kind: "clone", server: "local", id: "c1", action: action)
+        }
+        XCTAssertEqual(rig.api.calls.filter { $0.hasPrefix("POST") },
+                       ["POST /api/mirrors/c1/detach", "POST /api/mirrors/c1/relink", "POST /api/mirrors/c1/sync"])
+        XCTAssertTrue(rig.api.signIns.isEmpty, "a reading and a row's action sign no one back in")
+        XCTAssertTrue(rig.keeping.hosts, "a resumed clone starts its server at launch")
+        try await rig.clones.act(kind: "clone", server: "local", id: "c1", action: "open")
+        XCTAssertEqual(rig.opened.workspaces, ["c1"])
     }
 
     @MainActor

@@ -1,0 +1,40 @@
+{
+  "_doc": "The rows a local server keeps of other servers (GET /api/mirrors' mirrors), as every shell reads them: desktop/ui/kept.js, which the desktop and the bar of the iPad and Android apps run (desktop/test/keeping.test.js), the Android app's app/Keeping.kt (KeepingTest) and the iPad's App/Keeping.swift (KeptTests). publication: a mirror with a page filter, an empty one too, which publishes pages to a share host and is no clone; detached: paused by its owner (the panel's pause), its mode off; busy: a round running, which has the next reading come sooner. A round only asked for waits for its turn as on the desktop.",
+  "mirrors": [
+    {
+      "case": "a clone",
+      "row": {"workspace_id": "c1", "name": "Physics (clone)", "remote_url": "https://lab.example", "remote_ws": "w1", "remote_name": "Physics", "mode": "two-way", "detached": false, "page_filter": null, "status": {}},
+      "publication": false, "detached": false, "busy": false
+    },
+    {
+      "case": "a publication of every page",
+      "row": {"workspace_id": "p1", "name": "Notes", "remote_url": "https://share.example", "remote_ws": "s1", "remote_name": "Notes", "mode": "push", "detached": false, "page_filter": [], "status": {}},
+      "publication": true, "detached": false, "busy": false
+    },
+    {
+      "case": "a publication of chosen pages",
+      "row": {"workspace_id": "p2", "name": "Notes", "remote_url": "https://share.example", "remote_ws": "s2", "remote_name": "Notes", "mode": "push", "detached": false, "page_filter": ["page-a", "page-b"], "status": {}},
+      "publication": true, "detached": false, "busy": false
+    },
+    {
+      "case": "a detached clone",
+      "row": {"workspace_id": "c2", "name": "Physics (clone)", "remote_url": "https://lab.example", "remote_ws": "w2", "remote_name": "Physics", "mode": "off", "detached": true, "page_filter": null, "status": {}},
+      "publication": false, "detached": true, "busy": false
+    },
+    {
+      "case": "a clone whose mode is off",
+      "row": {"workspace_id": "c3", "name": "Physics (clone)", "remote_url": "https://lab.example", "remote_ws": "w3", "remote_name": "Physics", "mode": "off", "page_filter": null, "status": {}},
+      "publication": false, "detached": true, "busy": false
+    },
+    {
+      "case": "a clone with a round running",
+      "row": {"workspace_id": "c4", "name": "Physics (clone)", "remote_url": "https://lab.example", "remote_ws": "w4", "remote_name": "Physics", "mode": "two-way", "detached": false, "page_filter": null, "status": {"running": true, "progress": {"done": 3, "total": 9}}},
+      "publication": false, "detached": false, "busy": true
+    },
+    {
+      "case": "a clone with a round asked for, not yet running",
+      "row": {"workspace_id": "c5", "name": "Physics (clone)", "remote_url": "https://lab.example", "remote_ws": "w5", "remote_name": "Physics", "mode": "two-way", "detached": false, "page_filter": null, "status": {"asked_at": "2026-12-10T10:00:00Z"}},
+      "publication": false, "detached": false, "busy": false
+    }
+  ]
+}

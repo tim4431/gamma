@@ -107,8 +107,7 @@ enum ShellState {
             }
         case .local?:
             if let clone = clones.first(where: { $0.workspace == id }) {
-                if let origin = URL(string: clone.remoteUrl).flatMap({ Origin($0) }),
-                   let url = servers.remotes.first(where: { Origin($0) == origin }) {
+                if let url = servers.remote(at: URL(string: clone.remoteUrl).flatMap({ Origin($0) })) {
                     w["original"] = ["server": Server.remote(url).id, "serverName": servers.name(of: .remote(url)),
                                      "workspace": clone.remoteWs, "name": clone.remoteName] as [String: Any]
                 }

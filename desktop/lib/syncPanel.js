@@ -12,6 +12,7 @@
 const registry = require('./registry');
 const sidecar = require('./sidecar');
 const keeping = require('./keeping');
+const kept = require('../ui/kept.js');
 
 // The shell's shared names, set by init (main.js "the sections").
 let ctx = null;
@@ -154,11 +155,11 @@ async function keepingAction(kind, serverId, id, action, value) {
     await api(origin, `/api/mirrors/${encodeURIComponent(id)}/${action === 'pause' ? 'detach' : 'relink'}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
-    ctx.showNotice(keeping.actionSaid(kind, action, item.name));
+    ctx.showNotice(kept.actionSaid(kind, action, item.name));
   } else if (kind === 'clone' && action === 'sync') {
     const { origin, api } = await ctx.localServer(serverId);
     await api(origin, `/api/mirrors/${encodeURIComponent(id)}/sync`, { method: 'POST' });
-    ctx.showNotice(keeping.actionSaid(kind, action, item.name));
+    ctx.showNotice(kept.actionSaid(kind, action, item.name));
   } else if (kind === 'zotero' && (action === 'pause' || action === 'resume')) {
     const { origin, api } = await ctx.localServer(serverId);
     await api(origin, `${link}/${action === 'pause' ? 'detach' : 'relink'}`, {
@@ -166,11 +167,11 @@ async function keepingAction(kind, serverId, id, action, value) {
     });
     // a resumed link starts its server at launch again (a pause is settled by the reading below)
     if (action === 'resume') registry.setZoteroHost(serverId, true);
-    ctx.showNotice(keeping.actionSaid(kind, action, item.name));
+    ctx.showNotice(kept.actionSaid(kind, action, item.name));
   } else if (kind === 'zotero' && action === 'sync') {
     const { origin, api } = await ctx.localServer(serverId);
     await api(origin, `${link}/sync`, { method: 'POST' });
-    ctx.showNotice(keeping.actionSaid(kind, action, item.name));
+    ctx.showNotice(kept.actionSaid(kind, action, item.name));
   } else if (kind === 'vault' && action === 'open') {
     if (!item.dest) throw new Error('This vault is another account\'s: where its files are is that account\'s to see.');
     if (item.scope === 'file') ctx.revealFile(item.dest);

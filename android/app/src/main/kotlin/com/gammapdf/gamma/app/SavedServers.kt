@@ -1,6 +1,7 @@
 package com.gammapdf.gamma.app
 
 import com.gammapdf.gamma.json.Json
+import com.gammapdf.gamma.shell.Origin
 import com.gammapdf.gamma.shell.UrlParts
 
 /**
@@ -48,6 +49,9 @@ data class SavedServers(val current: Server?, val remotes: List<String>, val nam
             }
         }
     }
+
+    /** The listed remote at [origin], as a clone names its server; null when the list has none there. */
+    fun remoteAt(origin: Origin?): String? = origin?.let { o -> remotes.firstOrNull { Origin.of(it) == o } }
 
     val json: String
         get() {

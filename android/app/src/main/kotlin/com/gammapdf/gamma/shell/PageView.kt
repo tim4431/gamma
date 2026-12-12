@@ -150,11 +150,15 @@ class PageView(
 
     private fun onWorkspace(server: String, id: String) = server.trimEnd('/') + "/?ws=" + percentEncode(id)
 
-    /** After a failed load: the server's address again. */
-    fun retry() {
+    /**
+     * After a failed load, or the server shown opened again: its address
+     * again, on [workspace] when one is named (AppModel.open), the silent
+     * sign-in due as for a first load (ipad/GammaIPad/Shell/WebShell.swift retry).
+     */
+    fun retry(workspace: String? = null) {
         val server = server ?: return
         loginDue = true
-        load(server)
+        load(if (workspace != null) onWorkspace(server, workspace) else server)
     }
 
     /** The page again while it is on the shown server, else the server's address (none has loaded, or a switch to it failed). */

@@ -13,12 +13,14 @@ import com.gammapdf.gamma.shell.percentEncode
 /**
  * This device's own API as the page's account there (server/LocalApi.kt).
  * A refusal the server answered throws ServerRefused; an IOException alone
- * is a request that may or may not have reached it.
+ * is a request that may or may not have reached it. [signIn]: a 401 signs
+ * in with the seeded account and asks again (a clone the person asked
+ * for), else it is a refusal.
  */
 interface LocalCalls {
-    suspend fun get(path: String): Map<String, Any?>
+    suspend fun get(path: String, signIn: Boolean = false): Map<String, Any?>
 
-    suspend fun post(path: String, body: Map<String, Any?> = emptyMap()): Map<String, Any?>
+    suspend fun post(path: String, body: Map<String, Any?> = emptyMap(), signIn: Boolean = false): Map<String, Any?>
 }
 
 /** A remote's write tokens, with the page's own session there (shell/RemoteTokens.kt). */
@@ -43,8 +45,9 @@ interface TokenCalls {
  * once its server answers, before any token is made. Otherwise this
  * device's server is started and waited for, a write token is minted on the
  * remote with the page's session there, as the account the page showed
- * ([TokenCalls]), and the clone is made here as the page's account here
- * ([LocalCalls]); the window then moves to it. A refusal of the clone takes
+ * ([TokenCalls]), and the clone is made here as the page's account here,
+ * signed in with the seeded account when no one is ([LocalCalls]: only the
+ * clone's own calls sign in); the window then moves to it. A refusal of the clone takes
  * the token back (no clone holds it), and a clone of that workspace made
  * meanwhile opens instead; a request that got no answer keeps it while the
  * clone is there, or while nothing says either way. Each runs in [scope], the process's, so an
@@ -119,8 +122,7 @@ class Clones(
         if (model.current != Server.Local) throw Refusal("Open the clone first.")
         val clone = keeping.clones.firstOrNull { it.workspace == ws } ?: throw Refusal("This workspace is not a clone.")
         val origin = Origin.of(clone.remoteUrl)
-        val listed = origin?.let { o -> model.remotes.firstOrNull { Origin.of(it) == o } }
-            ?: throw Refusal("${origin?.string ?: clone.remoteUrl} is not one of your servers.")
+        val listed = model.saved.remoteAt(origin) ?: throw Refusal("${origin?.string ?: clone.remoteUrl} is not one of your servers.")
         model.open(Server.Remote(listed), clone.remoteWs)
     }
 
@@ -157,8 +159,7 @@ class Clones(
             "sync" -> api.post("$base/sync")
             "open-server" -> {
                 val origin = Origin.of(row["remote_url"] as? String)
-                val listed = origin?.let { o -> model.remotes.firstOrNull { Origin.of(it) == o } }
-                    ?: throw Refusal("${origin?.string ?: "Its server"} is not one of your servers.")
+                val listed = model.saved.remoteAt(origin) ?: throw Refusal("${origin?.string ?: "Its server"} is not one of your servers.")
                 model.open(Server.Remote(listed))
             }
             else -> throw Refusal("Gamma for Android cannot $action a ${if (kind == "clone") "clone" else "Zotero link"} here.")
@@ -168,15 +169,15 @@ class Clones(
 
     private suspend fun make(origin: Origin, ws: String, name: String, user: String) {
         running()
-        val held = Keeping.cloneOf(Keeping.clonesOf(keeping.readNow().mirrors), origin, ws)
-        if (held != null) return open(held.workspace)
+        held(origin, ws)?.let { return open(it.workspace) }
         val token = tokens.mint(origin.string, ws, user, tokenName)
         val made = try {
-            api.post("/api/mirrors", linkedMapOf("remote_url" to origin.string, "token" to token.token, "name" to "$name (clone)"))
+            api.post("/api/mirrors", linkedMapOf("remote_url" to origin.string, "token" to token.token, "name" to "$name (clone)"),
+                     signIn = true)
         } catch (e: ServerRefused) {
             // The server answered: no clone holds this token. One made meanwhile (in Settings) opens instead.
             val there = try {
-                Keeping.cloneOf(Keeping.clonesOf(keeping.readNow().mirrors), origin, ws)
+                held(origin, ws)
             } catch (unread: IOException) {
                 null
             }
@@ -186,7 +187,7 @@ class Clones(
         } catch (e: IOException) {
             // No answer: a clone made with this token keeps it; one nobody can see either way keeps it too.
             val there = try {
-                Keeping.cloneOf(Keeping.clonesOf(keeping.readNow().mirrors), origin, ws)
+                held(origin, ws)
             } catch (unread: IOException) {
                 throw Refusal("${e.message ?: "This device's server did not answer"}. Gamma cannot tell whether the clone was made: " +
                     "open This device to see. ${leftWith(origin)}")
@@ -199,6 +200,10 @@ class Clones(
         keeping.hosting(clone)
         open(clone.workspace)
     }
+
+    /** The clone this device's server holds of [ws] at [origin] now, detached ones too, signed in as for the clone. */
+    private suspend fun held(origin: Origin, ws: String): Keeping.Clone? =
+        Keeping.cloneOf(Keeping.clonesOf(keeping.readNow(signIn = true).mirrors), origin, ws)
 
     /** This device's server started, and answering. */
     private suspend fun running() {

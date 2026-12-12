@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import com.gammapdf.gamma.pen.SharedFixture
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -50,6 +51,10 @@ class KeepingTest {
         keeping.readNow()
         assertTrue("a detached clone is the workspace's copy all the same", keeping.hosts)
         assertEquals(listOf("c1"), keeping.clones.map { it.workspace })
+        answer = Keeping.Rows(listOf(mirror("p1", "w9", mapOf("page_filter" to emptyList<String>()))), emptyList())
+        keeping.readNow()
+        assertTrue("a publication syncs only while its server runs, as a clone does", keeping.hosts)
+        assertTrue(keeping.clones.isEmpty())
     }
 
     @Test
@@ -89,30 +94,44 @@ class KeepingTest {
     @Test
     fun theRowsAreReadWhileTheServerRunsAndDroppedWhenItStops() = runTest {
         var reads = 0
-        val keeping = Keeping(prefs, local, {
+        val signIns = mutableListOf<Boolean>()
+        val keeping = Keeping(prefs, local, { signIn ->
             reads += 1
+            signIns += signIn
             Keeping.Rows(listOf(mirror("c1", "w1")), emptyList())
         }, scope)
-        var changes = 0
-        keeping.onChange = { changes += 1 }
         local.state = LocalState.Running(address)
         keeping.localChanged()
         assertEquals("read as it starts running", 1, reads)
         assertEquals(1, keeping.rows.mirrors.size)
         keeping.localChanged()
         assertEquals("one loop at a time", 1, reads)
+        assertEquals("the loop's readings sign no one in", listOf(false), signIns)
         local.state = LocalState.Starting
         keeping.localChanged()
         assertEquals(Keeping.Rows.NONE, keeping.rows)
-        assertTrue(changes >= 2)
     }
 
     @Test
-    fun aRoundRunningOrAskedForMakesTheNextReadingSooner() {
-        val idle = Keeping.Rows(listOf(mirror("c1", "w1")), emptyList())
-        assertFalse(Keeping.busy(idle))
-        assertTrue(Keeping.busy(Keeping.Rows(listOf(mirror("c1", "w1", mapOf("status" to mapOf("running" to true)))), emptyList())))
-        assertTrue(Keeping.busy(Keeping.Rows(emptyList(), listOf(mapOf("status" to mapOf("asked_at" to "2026-12-10T10:00:00Z"))))))
+    fun aZoteroLinksRoundRunningMakesTheNextReadingSooner() {
+        assertTrue(Keeping.busy(Keeping.Rows(emptyList(), listOf(mapOf("status" to mapOf("running" to true))))))
         assertEquals("rows of another shape are none", Keeping.Rows.NONE, Keeping.rowsOf("x", listOf(1, "y")))
+    }
+
+    /** tests/shared/kept.json: the rows read as the desktop's bar (desktop/ui/kept.js) and the iPad read them. */
+    @Test
+    fun theSharedRowsReadAsOnEveryShell() {
+        @Suppress("UNCHECKED_CAST")
+        val cases = SharedFixture.load("kept")["mirrors"] as List<Map<String, Any?>>
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            @Suppress("UNCHECKED_CAST")
+            val row = case["row"] as Map<String, Any?>
+            val name = case["case"] as String
+            assertEquals(name, case["publication"], Keeping.publication(row))
+            assertEquals(name, case["publication"] != true, Keeping.clonesOf(listOf(row)).size == 1)
+            assertEquals(name, case["detached"], Keeping.detached(row))
+            assertEquals(name, case["busy"], Keeping.busy(Keeping.Rows(listOf(row), emptyList())))
+        }
     }
 }

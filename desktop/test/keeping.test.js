@@ -50,14 +50,26 @@ test('the rows any shell reads: a publication is no clone; the device that keeps
   const rows = keeping.itemsOf(local, kept, servers);
   assert.deepEqual(rows.map((i) => i.id), ['w1'], 'a page filter, an empty one too, publishes');
   const words = require('../ui/kept.js');
-  assert.deepEqual(words.rowsOf(local, kept, servers).map((i) => i.key), rows.map((i) => i.key), 'the bar\'s script and the main process read alike');
   assert.equal(keeping.summarize(rows).title, '1 clone on this computer: synced');
   assert.equal(keeping.summarize(rows, 'this iPad').title, '1 clone on this iPad: synced');
   assert.equal(keeping.summarize([], 'this device').title, 'Nothing syncs with this device yet');
   assert.match(words.failureOf({ error_kind: 'blocked', blocked: 'signin' }, 'https://lab.example', servers, {}, 'this iPad').more, /let this iPad's requests to \/api\/ through it/);
-  assert.equal(keeping.actionSaid('clone', 'pause', 'Lab (clone)'), 'Lab (clone) is paused: nothing is pulled or pushed until you resume it.');
-  assert.equal(keeping.actionSaid('zotero', 'sync', 'Papers'), 'Syncing Papers with Zotero…');
-  assert.equal(keeping.actionSaid('clone', 'open', 'Lab (clone)'), '', 'an open says nothing');
+  assert.equal(words.actionSaid('clone', 'open', 'Lab (clone)'), '', 'an open says nothing');
+});
+
+// tests/shared/kept.json: the rows read as the Android app (KeepingTest) and the iPad (KeptTests) read them.
+test('the shared rows read as on every shell', () => {
+  const words = require('../ui/kept.js');
+  const { mirrors } = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'tests', 'shared', 'kept.json'), 'utf8'));
+  assert.ok(mirrors.length);
+  for (const c of mirrors) {
+    assert.equal(words.isPublication(c.row), c.publication, c.case);
+    const rows = words.rowsOf(local, { mirrors: [c.row] }, servers);
+    assert.equal(rows.length, c.publication ? 0 : 1, c.case);
+    if (c.publication) continue;
+    assert.equal(rows[0].paused, c.detached, c.case);
+    assert.equal(rows[0].state === 'busy', c.busy, c.case);
+  }
 });
 
 test('a vault of a directory: its name, its row\'s path ⇄ remote · folder, and its direction as words', () => {

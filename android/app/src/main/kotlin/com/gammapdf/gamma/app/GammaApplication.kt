@@ -63,11 +63,11 @@ class GammaApplication : Application() {
         saves = Saves(File(cacheDir, "Saves"))
         local = LocalServer.onDevice(this, prefs, scope)
         val api = LocalApi(local, WebViewCookies)
-        val keeping = Keeping(prefs, local, {
-            val mirrors = api.get("/api/mirrors")["mirrors"]
+        val keeping = Keeping(prefs, local, { signIn ->
+            val mirrors = api.get("/api/mirrors", signIn)["mirrors"]
             // (a list of Zotero links that does not come is none, as on the desktop)
             val links = try {
-                api.get("/api/zotero/links")["links"]
+                api.get("/api/zotero/links", signIn)["links"]
             } catch (e: ServerRefused) {
                 null
             }

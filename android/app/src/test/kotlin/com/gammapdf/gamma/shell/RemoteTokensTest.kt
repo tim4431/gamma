@@ -30,7 +30,7 @@ private class TestCookies(var value: String?, private val signedIn: String? = nu
  * server/LocalApi.kt) against a fake server on a loopback port: the
  * remote's token with the page's session and account, no redirect
  * followed; this device's API as the page's account there, signed in with
- * the seeded account only when no one is.
+ * the seeded account only for a clone and only when no one is.
  */
 class RemoteTokensTest {
     private suspend fun refusal(run: suspend () -> Unit): ServerRefused {
@@ -89,23 +89,27 @@ class RemoteTokensTest {
     }
 
     @Test
-    fun thisDevicesApiGoesAsThePagesAccountSignedInOnlyWhenNoOneIs() = runTest {
+    fun thisDevicesApiGoesAsThePagesAccountSignedInOnlyForACloneWhenNoOneIs() = runTest {
         FakeHttp { request ->
             if (request.header("Cookie") == "session=new") FakeHttp.Response(200, body = """{"mirrors":[]}""")
             else FakeHttp.Response(401, body = """{"detail":"Not signed in"}""")
         }.use { http ->
             val local = FakeLocal(LocalState.Running(http.origin)).apply { login = Credentials("admin", "pw") }
+            val reading = TestCookies("session=old", signedIn = "session=new")
+            assertEquals(LocalApi.NOT_SIGNED_IN, refusal { LocalApi(local, reading).get("/api/mirrors") }.message)
+            assertTrue("a reading signs no one back in", reading.signIns.isEmpty())
+
             val cookies = TestCookies("session=old", signedIn = "session=new")
-            assertEquals(mapOf("mirrors" to emptyList<Any?>()), LocalApi(local, cookies).get("/api/mirrors"))
+            assertEquals(mapOf("mirrors" to emptyList<Any?>()), LocalApi(local, cookies).get("/api/mirrors", signIn = true))
             assertEquals(listOf("admin at ${http.origin}"), cookies.signIns)
-            assertEquals(listOf("session=old", "session=new"), http.requests.map { it.header("Cookie") })
+            assertEquals(listOf("session=old", "session=old", "session=new"), http.requests.map { it.header("Cookie") })
 
             val signedIn = TestCookies("session=new")
-            LocalApi(local, signedIn).get("/api/mirrors")
+            LocalApi(local, signedIn).get("/api/mirrors", signIn = true)
             assertTrue("someone is signed in: no sign-in", signedIn.signIns.isEmpty())
 
             local.login = null
-            assertEquals(LocalApi.NO_PASSWORD, refusal { LocalApi(local, TestCookies(null)).get("/api/mirrors") }.message)
+            assertEquals(LocalApi.NO_PASSWORD, refusal { LocalApi(local, TestCookies(null)).get("/api/mirrors", signIn = true) }.message)
         }
         assertEquals(LocalApi.NOT_RUNNING, refusal { LocalApi(FakeLocal(), TestCookies(null)).get("/api/mirrors") }.message)
     }

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MAX_GROUP_TITLE, collapseHeir, gatherPanes, groupTab, joinGroup, landTab, leastUsedColor, leaveGroup, moveInStrip,
-  normalizeTabs, setGroup, stripRuns, takeGroups, ungroup,
+  normalizeTabs, setGroup, stepTarget, stripRuns, takeGroups, ungroup,
 } from "../src/workspace/stripGroups.js";
 import { activeGroup, groupsOf, singleLayout, splitGroup } from "../src/workspace/tabLayout.js";
 
@@ -82,6 +82,20 @@ test("grouping a tab: a new group where it stands, the strip's least used colour
   assert.equal(spec(ungroup(list("a:x b:x c:y"), "x")), "a b c:y");
   assert.deepEqual(setGroup(list("a:x b:x"), "x", { collapsed: true, title: "Read" }).map((t) => t.group),
     [g("x", { title: "Read", collapsed: true }), g("x", { title: "Read", collapsed: true })]);
+});
+
+test("a menu's Move left and Move right go past the tab beside, as a drag over it does, and nowhere past an end", () => {
+  const strip = list("^p a b:x c:x d");
+  assert.equal(stepTarget(strip, "a", 1), "b", "into the group beside, as the drag over its first tab");
+  assert.equal(stepTarget(strip, "d", -1), "c");
+  assert.equal(stepTarget(strip, "d", 1), null, "the strip's end");
+  assert.equal(stepTarget(strip, "a", -1), null, "the pinned tabs' edge");
+  assert.equal(stepTarget(strip, "p", 1), null, "from either side");
+  // a chip carries its group whole past the tab beside it
+  assert.equal(stepTarget(strip, { group: "x" }, -1), "a");
+  assert.equal(stepTarget(strip, { group: "x" }, 1), "d");
+  assert.equal(stepTarget(list("a:x b c"), { group: "x" }, -1), null, "a group at the strip's start");
+  assert.equal(stepTarget(strip, "z", 1), null, "a tab not in the strip");
 });
 
 test("a tab dragged in its strip joins the group it passes over and leaves its own past a tab outside it", () => {

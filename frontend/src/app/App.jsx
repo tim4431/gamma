@@ -4,7 +4,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
 import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
-import { gatherPanes, landTab, moveInStrip, normalizeTabs, takeGroups } from "../workspace/stripGroups.js";
+import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
@@ -2712,19 +2712,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const strip = group && moveInStrip(groupTabs(group), dragged, target);
     if (strip) applyLayout(reorderGroup(tabLayoutRef.current, groupId, strip.map((tab) => tab.id)), { retab: (tabs) => takeGroups(tabs, strip) });
   };
-  // A tab, or a strip group ({group}), a place left (dir -1) or right in
-  // its strip, as its drag over the tab beside it moves it: the tab menu's
-  // and the group editor's Move left and Move right, for a finger, whose
-  // hold on a tab or a chip is its menu. In the pane the strip's drag
-  // reorders (the active one in the compact layout); null where it cannot go.
+  // The tab menu's and the group editor's Move left and Move right, for a
+  // finger, whose hold on a tab or a chip is its menu (stepTarget), in the
+  // pane whose strip the drag reorders (the active one in the compact
+  // layout); null where it cannot go.
   const stripStep = (dragged, dir) => {
-    const of = (tab) => (typeof dragged === "string" ? tab.id === dragged : tab.group?.id === dragged.group);
-    const anyTab = openTabs.find(of)?.id;
+    const anyTab = openTabs.find((tab) => isDragged(tab, dragged))?.id;
     const pane = anyTab && ((isPhone ? null : groupOf(tabLayoutRef.current, anyTab)) || activeGroup(tabLayoutRef.current));
-    const strip = pane ? groupTabs(pane) : [];
-    const first = strip.findIndex(of), last = strip.findLastIndex(of);
-    const beside = first < 0 ? null : strip[dir < 0 ? first - 1 : last + 1];
-    return beside && moveInStrip(strip, dragged, beside.id) ? () => reorderGroupTabs(pane.id, dragged, beside.id) : null;
+    const target = pane && stepTarget(groupTabs(pane), dragged, dir);
+    return target ? () => reorderGroupTabs(pane.id, dragged, target) : null;
   };
   // Where a group's view of a page stands, kept where the page's opening
   // reads it (openBlock): its PDF's scroll (tabScrollRef), its notes' top

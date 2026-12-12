@@ -39,13 +39,10 @@ enum Kept {
         (row["detached"] as? Bool) == true || (row["mode"] as? String) == "off"
     }
 
-    /// A round running or asked for (`asked_at`): the next reading comes sooner.
+    /// A round running: the next reading comes sooner, as the desktop's does while its button says busy.
     static func busy(_ rows: KeptRows) -> Bool {
         (rows.mirrors + rows.zotero).contains { row in
-            guard let status = row["status"] as? [String: Any] else { return false }
-            if (status["running"] as? Bool) == true { return true }
-            if let asked = status["asked_at"], !(asked is NSNull) { return true }
-            return false
+            ((row["status"] as? [String: Any])?["running"] as? Bool) == true
         }
     }
 
@@ -82,22 +79,24 @@ enum Kept {
 /// Android's app/Keeping.kt.
 ///
 /// `rows` are the last reading's, read while This iPad's server runs: when
-/// it starts running, every 15 s, every 2 s while a round runs or is asked
-/// for, and when asked (`readNow`, `refresh`). Each reading has a number,
+/// it starts running, every 15 s, every 2 s while a round runs, and when
+/// asked (`readNow`, `refresh`). Only a reading for a clone the person asked
+/// for signs in (`signIn`, LocalAPI): the others find the rows of whoever
+/// the page has signed in there, and none once no one is. Each reading has a number,
 /// and only one newer than the last applied applies, so a slower reading
 /// that began first never undoes what a later one said; a failed one drops
 /// the rows, as the desktop leaves out a server that does not answer, and
 /// so does the server stopping. The clones of the last reading (`clones`)
-/// and whether This iPad holds one or a Zotero link not detached (`hosts`:
-/// its server then starts at launch, as the desktop starts its hosts) are
-/// kept between launches. `read` asks the server, and throws when it could
-/// not.
+/// and whether This iPad holds a mirror (a clone or a publication) or a
+/// Zotero link not detached (`hosts`: its server then starts at launch, as
+/// the desktop starts its hosts) are kept between launches. `read` asks the
+/// server, signing in when told to, and throws when it could not.
 @MainActor
 final class Keeping: ObservableObject {
     @Published private(set) var rows = KeptRows.none
     @Published private(set) var clones: [KeptClone]
 
-    /// This iPad holds a clone, or a Zotero link that is not detached, as last read.
+    /// This iPad holds a mirror, or a Zotero link that is not detached, as last read.
     var hosts: Bool { defaults.bool(forKey: Self.hostsKey) }
 
     static let clonesKey = "gamma.local.clones"
@@ -106,12 +105,12 @@ final class Keeping: ObservableObject {
     private static let busyWait: UInt64 = 2_000_000_000
 
     private let defaults: UserDefaults
-    private let read: @MainActor () async throws -> KeptRows
+    private let read: @MainActor (_ signIn: Bool) async throws -> KeptRows
     private var loop: Task<Void, Never>?
     private var started = 0
     private var applied = 0
 
-    init(defaults: UserDefaults, read: @escaping @MainActor () async throws -> KeptRows) {
+    init(defaults: UserDefaults, read: @escaping @MainActor (_ signIn: Bool) async throws -> KeptRows) {
         self.defaults = defaults
         self.read = read
         clones = defaults.data(forKey: Self.clonesKey).flatMap { try? JSONDecoder().decode([KeptClone].self, from: $0) } ?? []
@@ -140,12 +139,12 @@ final class Keeping: ObservableObject {
 
     /// A reading now, its rows applied when no newer reading was; throws when it failed.
     @discardableResult
-    func readNow() async throws -> KeptRows {
+    func readNow(signIn: Bool = false) async throws -> KeptRows {
         started += 1
         let mine = started
         let got: KeptRows
         do {
-            got = try await read()
+            got = try await read(signIn)
         } catch {
             if mine > applied {
                 applied = mine
@@ -183,7 +182,8 @@ final class Keeping: ObservableObject {
         rows = got
         clones = Kept.clones(of: got.mirrors)
         save()
-        let hosts = !clones.isEmpty || got.zotero.contains(where: { !Kept.detached($0) })
+        // a publication syncs only while its server runs, as a clone does
+        let hosts = !got.mirrors.isEmpty || got.zotero.contains(where: { !Kept.detached($0) })
         defaults.set(hosts, forKey: Self.hostsKey)
     }
 

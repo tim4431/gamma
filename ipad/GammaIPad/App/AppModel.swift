@@ -81,7 +81,7 @@ final class AppModel: ObservableObject {
     let local: LocalServer
     let keeping: Keeping
     private let api: LocalAPI
-    lazy var clones = Clones(model: self, api: api)
+    lazy var clones = Clones(model: self, keeping: keeping, api: api, tokens: RemoteTokens())
     /// The files the system opened in the app, held for the page (the shell
     /// answers its `files` messages from here, whichever server it shows).
     let opened: OpenedFiles
@@ -100,10 +100,10 @@ final class AppModel: ObservableObject {
         self.local = local
         let api = LocalAPI(local: local)
         self.api = api
-        keeping = Keeping(defaults: defaults) {
-            let mirrors = try await api.get("/api/mirrors")["mirrors"]
+        keeping = Keeping(defaults: defaults) { signIn in
+            let mirrors = try await api.get("/api/mirrors", signIn: signIn)["mirrors"]
             // (a list of Zotero links that does not come is none, as on the desktop)
-            let links = try? await api.get("/api/zotero/links")
+            let links = try? await api.get("/api/zotero/links", signIn: signIn)
             return Kept.rows(mirrors: mirrors, links: links?["links"])
         }
         opened = OpenedFiles()
@@ -306,6 +306,12 @@ struct SavedServers: Codable, Equatable {
     func save(to defaults: UserDefaults) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.key)
+    }
+
+    /// The listed remote at `origin`, as a clone names its server; nil when the list has none there.
+    func remote(at origin: Origin?) -> URL? {
+        guard let origin else { return nil }
+        return remotes.first { Origin($0) == origin }
     }
 
     /// A server's name: the one given it, else "This iPad", or a remote's

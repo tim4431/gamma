@@ -250,7 +250,8 @@ syncs only while its server runs, so those run for as long as the app does,
 whichever server the window shows. A mirror that publishes pages (a
 `page_filter`, [docs/dev/mirror.md "Publishing"](../../docs/dev/mirror.md#publishing)) is no
 clone: it gets no cross-link, no row in the sync panel and no place in the
-map. The iPad and Android apps' bars offer the same chips and make a clone
+map, though its server still starts at launch (`publishHost`, set from the
+same reading, as `zoteroHost` is for a Zotero link). The iPad and Android apps' bars offer the same chips and make a clone
 the same way, on their own server ("Window").
 
 ### Synced vaults
@@ -860,7 +861,9 @@ items and the button's summary, with no Electron in it
 (`test/keeping.test.js`, `npm test`): a clone's and a Zotero link's
 words and the summary's are in `ui/kept.js`, which the iPad and Android
 apps' bar runs too, so a clone reads the same on every shell; a vault's
-are `lib/keeping.js`'s own. A clone or a link whose two sides need
+are `lib/keeping.js`'s own. What a row is (a publication, detached, a
+round running) is the apps' native code's too, and
+`tests/shared/kept.json` holds the three together. A clone or a link whose two sides need
 different versions (`version_gap`) reads *Paused · update Gamma* or
 *Paused · the remote needs an update*, and the button *Update needed*. A clone and a Zotero link read as
 Gamma's sync pill reads them (`mirrorState` in

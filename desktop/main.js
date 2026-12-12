@@ -49,6 +49,7 @@ const sidecar = require('./lib/sidecar');
 const updater = require('./lib/updater');
 const startup = require('./lib/startup');
 const keeping = require('./lib/keeping');
+const kept = require('./ui/kept.js');
 const cloudSignIn = require('./lib/cloudSignIn');
 const openFiles = require('./lib/openFiles');
 const { zipNames } = require('./lib/zipNames');
@@ -650,9 +651,10 @@ async function reconcileMirrors(serverId, origin, ses) {
   try {
     const r = await ses.fetch(origin + '/api/mirrors', { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (!r.ok) return;
-    const j = await r.json();
-    // (a publication, a mirror with a page filter, is no clone of a workspace)
-    registry.setServerMirrors(serverId, (j.mirrors || []).filter((m) => !keeping.isPublication(m)).map(mirrorEntry));
+    const mirrors = (await r.json()).mirrors || [];
+    // a publication (a mirror with a page filter) is no copy of a workspace, but syncs only while its server runs
+    registry.setServerMirrors(serverId, mirrors.filter((m) => !kept.isPublication(m)).map(mirrorEntry));
+    registry.setPublishHost(serverId, mirrors.some(kept.isPublication));
   } catch {}
 }
 

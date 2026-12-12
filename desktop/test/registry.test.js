@@ -1,7 +1,8 @@
 // The local servers the shell starts at launch (lib/registry.js launchHosts,
-// main.js startBackgroundHosts): the clones' hosts, the folder host and the
+// main.js startBackgroundHosts): the clones' hosts, the folder host, the
 // servers that hold a Zotero link that is not detached (setZoteroHost, as
-// refreshKeeping last read their links), or every local server in
+// refreshKeeping last read their links) and those that hold a publication
+// (setPublishHost), or every local server in
 // background mode; an old profile's registry file, renamed once at init;
 // and the remotes' addresses and certificates: a typed address's scheme,
 // the addresses the links moved from, a remote seen over https, its pin
@@ -43,6 +44,16 @@ test('a server with a Zotero link that is not detached starts at launch, beside 
   registry.setZoteroHost(s.zotero.id, true);
   assert.equal(registry.get(s.zotero.id).zoteroHost, true);
   assert.deepEqual(names(registry.launchHosts()), ['Clone host', 'Folder host', 'Zotero']);
+});
+
+test('a server that holds a publication starts at launch too, though it keeps no copy', () => {
+  const s = servers();
+  registry.setPublishHost(s.idle.id, true);
+  assert.deepEqual(names(registry.launchHosts()), ['Clone host', 'Folder host', 'Idle']);
+  assert.deepEqual(registry.load().mirrors.map((m) => m.server), [s.clone.id], 'and no place in the clone map');
+  registry.setPublishHost(s.idle.id, false);
+  assert.equal('publishHost' in registry.get(s.idle.id), false);
+  assert.deepEqual(names(registry.launchHosts()), ['Clone host', 'Folder host']);
 });
 
 test('a server whose links all went or were detached no longer starts at launch', () => {

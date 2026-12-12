@@ -1994,6 +1994,46 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
+  // Each change of the query searches anew; an answer that comes after a
+  // newer query's is another query's, and its rows never show (useRefRows).
+  await step("notes: the [[ picker shows the newest query's blocks, never a late answer to an earlier one", async () => {
+    const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Picker race source" } });
+    await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "prlead", parent: src.id, position: "a0", content: "start" },
+      { op: "insert", id: "prlatch", parent: src.id, position: "a1", content: "Latchkey racing block" },
+      { op: "insert", id: "prlatte", parent: src.id, position: "a2", content: "Lattermost racing block" }] } });
+    const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
+    try {
+      // the answer to "latc" is held until the answer to "latte" shows
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      const search = (url) => url.pathname.endsWith("/api/block-search");
+      await p2.route(search, async (route) => {
+        if (blockSearchQuery(route.request()) === "latc") await held;
+        await route.fallback();
+      });
+      const asked = p2.waitForRequest((r) => search(new URL(r.url())) && blockSearchQuery(r) === "latc");
+      await editRow(p2, "start");
+      await p2.keyboard.type(" [[latc");
+      await asked;
+      await p2.keyboard.press("Backspace");
+      await p2.keyboard.type("te");
+      const picker = p2.locator('.refPopup[data-guide="editor.refSearch"]');
+      await picker.locator(".refPopupItem", { hasText: "Lattermost racing block" }).waitFor();
+      const late = p2.waitForResponse((r) => search(new URL(r.url())) && blockSearchQuery(r.request()) === "latc");
+      release();
+      await late;
+      await sleep(300); // the late answer's rows would land on the render after its body is read
+      assertEq(await picker.locator(".refPopupItem", { hasText: "Latchkey racing block" }).count(), 0, "the earlier query's late answer is dropped");
+      assert(await picker.locator(".refPopupItem", { hasText: "Lattermost racing block" }).isVisible(), "the newest query's blocks stay");
+      await p2.keyboard.press("Escape");
+      await closeEditor(p2);
+      assertNoProblems(p2);
+    } finally {
+      await p2.close();
+    }
+  });
+
   // [[id|words]] (docs/dev/mentions.md "Page links with words of their own"):
   // the chip shows the words, what it links to its hover title, in the
   // rendered view and the editor; a "|" ends the picker's query, and

@@ -5,11 +5,15 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import com.gammapdf.gamma.app.AppModel
+import com.gammapdf.gamma.app.Clones
 import com.gammapdf.gamma.app.FakeLocal
+import com.gammapdf.gamma.app.Keeping
+import com.gammapdf.gamma.app.LocalCalls
 import com.gammapdf.gamma.app.LocalState
 import com.gammapdf.gamma.app.MemoryPrefs
 import com.gammapdf.gamma.app.SavedServers
 import com.gammapdf.gamma.app.Server
+import com.gammapdf.gamma.app.TokenCalls
 import com.gammapdf.gamma.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +40,14 @@ private class RecordingHost : ChromeHost {
     override fun revealLog() { did += "revealLog" }
     override fun copy(text: String) { did += "copy $text" }
     override fun alert(message: String) { did += "alert $message" }
+}
+
+/** A clone's requests in a test that makes none. */
+private object NoRequests : LocalCalls, TokenCalls {
+    override suspend fun get(path: String, signIn: Boolean): Map<String, Any?> = error("no request expected")
+    override suspend fun post(path: String, body: Map<String, Any?>, signIn: Boolean): Map<String, Any?> = error("no request expected")
+    override suspend fun mint(origin: String, workspace: String, user: String, name: String): TokenCalls.Token = error("no token expected")
+    override suspend fun revoke(origin: String, workspace: String, user: String, id: String): Boolean = error("no token expected")
 }
 
 /**
@@ -181,6 +193,20 @@ class ChromeCallsTest {
         calls.toggleLauncher()
         assertNull(model.launcher)
         assertEquals(listOf("closeBarMenu", "closeBarMenu"), host.did)
+    }
+
+    @Test
+    fun aClonesFailureIsSaidInADialogAndThePagesPromiseRejectsWithIt() = runTest {
+        val prefs = MemoryPrefs()
+        SavedServers(Server.Remote(a), listOf(a)).save(prefs)
+        val keeping = Keeping(prefs, local, { Keeping.Rows.NONE }, scope)
+        val model = AppModel(prefs, local, { true }, scope, { 1_000_000L }, keeping)
+        val calls = ChromeCalls(model, host, Clones(model, keeping, NoRequests, NoRequests, scope, "t"))
+        assertEquals("Sign in to a.example first.", refused(calls, "keepOffline", "w1"))
+        assertEquals(listOf("alert Could not clone the workspace.\n\nSign in to a.example first."), host.did)
+        assertEquals("Gamma for Android cannot read this call to keepingAction.", refused(calls, "keepingAction", "clone", "local"))
+        assertEquals("a call that does not read is no failure of the clones'", 1, host.did.size)
+        assertEquals(Keeping.Rows.NONE.state, calls.call("keeping", emptyList()))
     }
 
     @Test

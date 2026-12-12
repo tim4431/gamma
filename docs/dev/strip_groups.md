@@ -62,7 +62,8 @@ measures and rules, read from Chromium's source, are in
   steps into, passes a collapsed one whole and leaves its own past its
   end. A row is greyed where its move cannot go (the strip's end, a pinned
   tab beside an unpinned one), in the pane the strip's drag reorders
-  (App's `stripStep` over `moveInStrip`).
+  (`stepTarget` over `moveInStrip`, `workspace/stripGroups.js`; App's
+  `stripStep` runs it).
 - **Panes.** A group lives in a pane's strip. A tab dropped into the
   other pane's strip joins the group it lands inside (both neighbours in
   it); *Move to the other pane*, a drop on the other pane's page and
@@ -145,7 +146,7 @@ holding a labelled dialog, its colours the palette's swatches, drawn
 once). It takes `stripOf(tabId)` (the tabs of the strip a tab is in),
 `closeTabs`, `otherPane` (null on a phone), `moveTabsToPane` and `step`
 (App's `stripStep(dragged, dir)`: the move a tab's or a group's *Move
-left* or *Move right* runs, or null where it cannot go). The
+left* or *Move right* runs, `stepTarget`'s, or null where it cannot go). The
 editor opens at the chip's `menuAnchor`; a new group's once its chip has
 risen into place (`arriving`). The name field takes focus a frame after
 the editor opens, as the editor is laid out hidden until it is placed.

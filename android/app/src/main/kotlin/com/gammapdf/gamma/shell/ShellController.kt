@@ -179,7 +179,7 @@ class ShellController(
         if (url != null && url != page.server) {
             page.open(url, landing)
         } else if (attempt != this.attempt) {
-            if (landing != null) page.openWorkspace(landing) else page.retry()
+            page.retry(landing)
         }
         this.attempt = attempt
     }

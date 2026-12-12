@@ -17,7 +17,6 @@
 
 const {
   plural, listed, clock, nameOf, originOf, hostOfUrl, upgradeOf, failureOf, failedState, count, clone, zotero, rowsOf, summarize,
-  actionSaid, isPublication,
 } = require('../ui/kept.js');
 
 const baseName = (p) => String(p || '').split(/[\\/]/).pop();
@@ -707,4 +706,4 @@ function roundSaid(item, status) {
 module.exports = { PUSH, pushWord, clone, zotero, vault, itemsOf, summarize, REMOTE_RULE, REMOTE_WORK_RULE, remoteWorkRefused, WHOLE_RULE, firstRound, removalAsk, farRemovalAsk, forceAsk,
   goOnAsk, roundSaid, AGENT_LABELS, agentAsk, agentSaid, runsAsk, runsSaid, personAsk, personSaid, placeName, dirSaid,
   computerLine, computerFailed, computerSaid, serverAsk, serverSignIn, serverPlaceAsk, linkAsksAsk, linkAsksSaid,
-  computerStranded, computerOtherAccount, upgradeOf, failureOf, plainAsk, moveAsk, moveSaid, actionSaid, isPublication };
+  computerStranded, computerOtherAccount, upgradeOf, failureOf, plainAsk, moveAsk, moveSaid };

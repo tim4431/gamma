@@ -161,6 +161,25 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
     } finally { await ctx.close(); }
   });
 
+  // A format tile of the import and export dialogs (DialogKit PictureChoices) picks on a double tap, as on a double-click.
+  await step("touch: a double tap on a format tile of the Import dialog picks it, as a double-click does", async () => {
+    const ctx = await alice.context(browser, TABLET);
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+      await page.waitForSelector(".folderNewBtn");
+      await page.getByRole("button", { name: "View", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Import…", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Import", exact: true });
+      await dialog.waitFor();
+      const chooser = page.waitForEvent("filechooser");
+      const at = await centre(dialog.getByRole("button", { name: "Markdown notes", exact: true }));
+      await page.touchscreen.tap(at.x, at.y);
+      await page.touchscreen.tap(at.x, at.y);
+      assertEq(await (await chooser).element().getAttribute("accept"), ".md,.markdown,.zip,text/markdown,application/zip");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   // Notes, first in the column, fold to a bar right where their grip was:
   // the second tap's click lands on it and must not open it again.
   await step("touch: two taps on the Notes grip fold them where the bar takes the grip's place, closing a note's editor open there", async () => {

@@ -1,25 +1,52 @@
 import Foundation
 
+/// This iPad's own API as the page's account there (LocalAPI). A refusal the
+/// server answered throws ServerRefused; any other error is a request that
+/// may or may not have reached it. `signIn`: a 401 signs in with the seeded
+/// account and asks again (a clone the person asked for), else it is a refusal.
+@MainActor
+protocol LocalCalls {
+    func get(_ path: String, signIn: Bool) async throws -> [String: Any]
+    func post(_ path: String, _ body: [String: Any], signIn: Bool) async throws -> [String: Any]
+}
+
+/// A remote's write tokens, with the page's own session there (RemoteTokens).
+@MainActor
+protocol TokenCalls {
+    func mint(origin: URL, workspace: String, user: String, name: String) async throws -> RemoteTokens.Token
+    /// Whether it went (false: not reached, refused, or the account had no such token).
+    func revoke(origin: URL, workspace: String, user: String, id: String) async -> Bool
+}
+
 /// What the bar does with This iPad's clones and Zotero links
 /// (docs/dev/ipad.md "Offline use: clones"), as desktop/main.js does with
 /// its local servers' (keepOffline, openCopy, openOriginal) and
 /// lib/syncPanel.js keepingAction does with a row; the twin of Android's
-/// app/Clones.kt, whose JVM tests drive the same steps.
+/// app/Clones.kt. Its requests go through LocalCalls and TokenCalls, so
+/// ClonesTests drives it over fakes, as Android's ClonesTest drives the twin.
 ///
 /// A clone (`keepOffline`): one at a time; the workspace's own copy opens
 /// instead when This iPad holds one, detached too, as last read and again
 /// once its server answers, before any token is made. Otherwise This
 /// iPad's server is started and waited for, a write token is minted on the
 /// remote with the page's session there, as the account the page showed
-/// (RemoteTokens), and the clone is made here as the page's account here
-/// (LocalAPI); the window then moves to it. A refusal of the clone takes the
+/// (TokenCalls), and the clone is made here as the page's account here,
+/// signed in with the seeded account when no one is (LocalCalls: only the
+/// clone's own calls sign in); the window then moves to it. A refusal of the clone takes the
 /// token back (no clone holds it), and a clone of that workspace made
 /// meanwhile opens instead; a request that got no answer keeps it while the
 /// clone is there, or while nothing says either way.
 @MainActor
 final class Clones {
     private unowned let model: AppModel
-    private let api: LocalAPI
+    private let keeping: Keeping
+    private let api: LocalCalls
+    private let tokens: TokenCalls
+    /// This iPad's server started and answering, and the window moved to one
+    /// of its workspaces: the app's own (`running`, AppModel.open) unless a
+    /// test passes its own, as This iPad's server never starts in a test.
+    private let started: (@MainActor () async throws -> Void)?
+    private let openLocal: (@MainActor (String) -> Void)?
     /// The rows with an action under way: one at a time each, so a second Resume never follows the first.
     private var acting: Set<String> = []
 
@@ -29,12 +56,15 @@ final class Clones {
     static let unknownWorkspace = "That workspace is not one of this server's for you."
     static let guest = "A guest account cannot clone a workspace."
 
-    init(model: AppModel, api: LocalAPI) {
+    init(model: AppModel, keeping: Keeping, api: LocalCalls, tokens: TokenCalls,
+         started: (@MainActor () async throws -> Void)? = nil, openLocal: (@MainActor (String) -> Void)? = nil) {
         self.model = model
+        self.keeping = keeping
         self.api = api
+        self.tokens = tokens
+        self.started = started
+        self.openLocal = openLocal
     }
-
-    private var keeping: Keeping { model.keeping }
 
     /// The chrome's `keeping`: a reading now while This iPad's server runs, else the rows as they are.
     func keptRows() async -> [String: Any] {
@@ -77,7 +107,7 @@ final class Clones {
         guard model.current == .local else { throw Refusal("Open the clone first.") }
         guard let clone = keeping.clones.first(where: { $0.workspace == ws }) else { throw Refusal("This workspace is not a clone.") }
         let followed = URL(string: clone.remoteUrl).flatMap { Origin($0) }
-        guard let origin = followed, let listed = model.remotes.first(where: { Origin($0) == origin }) else {
+        guard let listed = model.saved.remote(at: followed) else {
             throw Refusal("\(followed?.string ?? clone.remoteUrl) is not one of your servers.")
         }
         model.open(.remote(listed), workspace: clone.remoteWs)
@@ -101,15 +131,15 @@ final class Clones {
         case "open":
             open(id)
         case "pause":
-            _ = try await api.post(base + "/detach")
+            _ = try await api.post(base + "/detach", [:], signIn: false)
         case "resume":
-            _ = try await api.post(base + "/relink")
+            _ = try await api.post(base + "/relink", [:], signIn: false)
             keeping.hosting()
         case "sync":
-            _ = try await api.post(base + "/sync")
+            _ = try await api.post(base + "/sync", [:], signIn: false)
         case "open-server":
             let syncsWith = (row["remote_url"] as? String).flatMap { URL(string: $0) }.flatMap { Origin($0) }
-            guard let origin = syncsWith, let listed = model.remotes.first(where: { Origin($0) == origin }) else {
+            guard let listed = model.saved.remote(at: syncsWith) else {
                 throw Refusal("\(syncsWith?.string ?? "Its server") is not one of your servers.")
             }
             model.open(.remote(listed))
@@ -123,14 +153,15 @@ final class Clones {
         try await running()
         if let existing = try await cloneHeld(origin, ws) { return open(existing.workspace) }
         guard let remote = URL(string: origin.string) else { throw Refusal(Self.openARemote) }
-        let token = try await RemoteTokens.mint(origin: remote, workspace: ws, user: user, name: Self.tokenName)
+        let token = try await tokens.mint(origin: remote, workspace: ws, user: user, name: Self.tokenName)
         let made: [String: Any]
         do {
-            made = try await api.post("/api/mirrors", ["remote_url": origin.string, "token": token.token, "name": "\(name) (clone)"])
+            made = try await api.post("/api/mirrors", ["remote_url": origin.string, "token": token.token, "name": "\(name) (clone)"],
+                                      signIn: true)
         } catch let refused as ServerRefused {
             // The server answered: no clone holds this token. One made meanwhile (in Settings) opens instead.
             let there = try? await cloneHeld(origin, ws)
-            let revoked = await RemoteTokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
+            let revoked = await tokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
             if let there { return open(there.workspace) }
             throw Refusal(said(refused.message, revoked: revoked, origin: origin))
         } catch let lost {
@@ -143,7 +174,7 @@ final class Clones {
                     + leftWith(origin))
             }
             if let there { return open(there.workspace) }
-            let revoked = await RemoteTokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
+            let revoked = await tokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
             throw Refusal(said(lost.localizedDescription, revoked: revoked, origin: origin))
         }
         guard let clone = Kept.clones(of: [made]).first else { throw Refusal("This iPad's server answered with no clone.") }
@@ -151,14 +182,15 @@ final class Clones {
         open(clone.workspace)
     }
 
-    /// The clone This iPad's server holds of `ws` at `origin` now, detached ones too.
+    /// The clone This iPad's server holds of `ws` at `origin` now, detached ones too, signed in as for the clone.
     private func cloneHeld(_ origin: Origin, _ ws: String) async throws -> KeptClone? {
-        let rows = try await keeping.readNow()
+        let rows = try await keeping.readNow(signIn: true)
         return Kept.clone(in: Kept.clones(of: rows.mirrors), origin: origin, remoteWs: ws)
     }
 
     /// This iPad's server started, and answering.
     private func running() async throws {
+        if let started { return try await started() }
         let local = model.local
         switch local.state {
         case .stopped: local.start()
@@ -178,7 +210,7 @@ final class Clones {
     }
 
     private func open(_ workspace: String) {
-        model.open(.local, workspace: workspace)
+        if let openLocal { openLocal(workspace) } else { model.open(.local, workspace: workspace) }
     }
 
     /// Why no clone came, and of the token minted for it when it could not be taken back.

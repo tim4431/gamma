@@ -9,7 +9,7 @@ import Foundation
 /// account since is refused, 409), and follows no redirect. The twin of
 /// Android's shell/RemoteTokens.kt.
 @MainActor
-enum RemoteTokens {
+struct RemoteTokens: TokenCalls {
     struct Token {
         let id: String
         let token: String
@@ -22,10 +22,10 @@ enum RemoteTokens {
         "\(origin.absoluteString) answered with a redirect: Gamma does not send its tokens on to another address."
     }
 
-    static func mint(origin: URL, workspace: String, user: String, name: String) async throws -> Token {
-        let body: [String: Any] = ["name": name, "scope": "write", "expires_in_days": expiresInDays]
+    func mint(origin: URL, workspace: String, user: String, name: String) async throws -> Token {
+        let body: [String: Any] = ["name": name, "scope": "write", "expires_in_days": Self.expiresInDays]
         let answer = try await send(origin, "POST", "/api/integrations/tokens", workspace, user, body)
-        if (300..<400).contains(answer.status) { throw ServerRefused(status: answer.status, message: redirected(origin)) }
+        if (300..<400).contains(answer.status) { throw ServerRefused(status: answer.status, message: Self.redirected(origin)) }
         guard answer.ok else { throw ServerRefused(status: answer.status, message: answer.problem) }
         guard let id = answer.json["id"] as? String, !id.isEmpty, let token = answer.json["token"] as? String, !token.isEmpty else {
             throw ServerRefused(status: answer.status, message: "\(origin.absoluteString) answered with no token.")
@@ -35,14 +35,14 @@ enum RemoteTokens {
 
     /// Whether the token went: not when the server could not be reached,
     /// refused, or says it had no such token of the account.
-    static func revoke(origin: URL, workspace: String, user: String, id: String) async -> Bool {
+    func revoke(origin: URL, workspace: String, user: String, id: String) async -> Bool {
         let path = "/api/integrations/tokens/" + ShellAPI.pathPart(id)
         guard let answer = try? await send(origin, "DELETE", path, workspace, user, nil) else { return false }
         return answer.ok && (answer.json["revoked"] as? Bool) != false
     }
 
-    private static func send(_ origin: URL, _ method: String, _ path: String, _ workspace: String, _ user: String,
-                             _ body: [String: Any]?) async throws -> ShellAPI.Answer {
+    private func send(_ origin: URL, _ method: String, _ path: String, _ workspace: String, _ user: String,
+                      _ body: [String: Any]?) async throws -> ShellAPI.Answer {
         guard let url = URL(string: origin.absoluteString + path) else { throw URLError(.badURL) }
         var headers = ["X-Gamma-Workspace": workspace, "X-Gamma-User": user]
         if let cookie = await PageCookies.header(for: url) { headers["Cookie"] = cookie }

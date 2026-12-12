@@ -128,8 +128,7 @@ object ShellState {
                                           "workspace" to it.workspace, "running" to localRunning))
             } ?: w
             Server.Local -> clones.firstOrNull { it.workspace == id }?.let { clone ->
-                val origin = Origin.of(clone.remoteUrl)
-                origin?.let { o -> servers.remotes.firstOrNull { Origin.of(it) == o } }?.let { url ->
+                servers.remoteAt(Origin.of(clone.remoteUrl))?.let { url ->
                     val remote = Server.Remote(url)
                     w + ("original" to linkedMapOf("server" to remote.id, "serverName" to servers.name(remote),
                                                   "workspace" to clone.remoteWs, "name" to clone.remoteName))

@@ -1241,7 +1241,9 @@ drive them over fakes.
    (`LocalAPI`, `Server/LocalAPI.swift`): the web view's cookie for This
    iPad's address, and only when no one is signed in there, the seeded
    account's sign-in, whose cookie goes into the web view's store, so the
-   page has the same session.
+   page has the same session. Only the clone's own calls sign in (its
+   readings and its `POST`, `signIn`): any other answers a 401 with a
+   refusal, so a person who signed out of This iPad stays signed out.
 6. The window moves to the clone (`AppModel.open(.local, workspace:)`).
 
 A refusal of the clone takes the token back, and a clone of that
@@ -1259,15 +1261,20 @@ which opens the workspace it follows while its server is listed
 
 **The sync button and its panel** read This iPad's clones and Zotero
 links (`Keeping`, `App/Keeping.swift`): `GET /api/mirrors` and `GET
-/api/zotero/links` as the page's account (`LocalAPI`), while the server
-runs: as it starts running, every 15 s, every 2 s while a round runs or
-is asked for, when the panel opens and after a row's action. Only the
-newest reading applies; a failed one, or the server stopping, drops the
-rows, so the button says nothing it cannot know. The state carries the
+/api/zotero/links` as the page's account (`LocalAPI`, signing no one
+in), while the server runs: as it starts running, every 15 s, every 2 s
+while a round runs, as the desktop's button does, when the panel opens
+and after a row's action. Only the newest reading applies; a failed one,
+the server stopping or no one signed in drops the rows, so the button
+says nothing it cannot know. The state carries the
 rows as the server sent them (`kept`), and the bar words them with the
 desktop's own words (`desktop/ui/kept.js`, which the desktop's
 `lib/keeping.js` uses too), so a clone reads the same on both. A
-publication, a mirror with a page filter, is no clone and has no row. A
+publication, a mirror with a page filter, is no clone and has no row.
+What a row is (a publication, detached, a round running) is held
+together across the three shells by `tests/shared/kept.json`, which
+`desktop/test/keeping.test.js`, Android's `KeepingTest` and `KeptTests`
+read. A
 row's *pause*, *resume* and *sync* (`keepingAction`) are `POST
 /api/mirrors/<ws>/detach`, `/relink` and `/sync`
 (`/api/zotero/links/<ws>/…` for a Zotero link), one at a time per row,
@@ -1275,8 +1282,8 @@ and the bar says what each came to for 8 s. A failed row's fix opens the
 server it syncs with, while that server is listed.
 
 **At launch.** The clones of the last reading, and whether This iPad
-holds one or a Zotero link not detached, are kept in `UserDefaults`
-(`gamma.local.clones`, `gamma.local.hosts`). With one, This iPad's server
+holds a mirror (a clone or a publication) or a Zotero link not detached,
+are kept in `UserDefaults` (`gamma.local.clones`, `gamma.local.hosts`). With one, This iPad's server
 starts at launch whichever server is shown, as the desktop starts its
 hosts. A clone syncs only while that server runs, that is, while the app
 is open.
@@ -1399,22 +1406,29 @@ owner shares the file.
     origin not listed), `kept` as given, no `update` or `settings`,
     `barHideable` as given, and a full state valid JSON
   - what This iPad keeps (`KeptTests`, `KeepingTests`, in
-    `KeepingTests.swift`): a publication no clone and a detached clone
-    one, a clone found by its server's origin, a round running or asked
-    for reading sooner, rows of another shape none; a reading keeping the
-    clones and the launch start for the next launch, a failed one
+    `KeepingTests.swift`): `tests/shared/kept.json`'s rows (a
+    publication no clone, a detached clone one, a round running reading
+    sooner and one asked for not), a clone found by its server's origin,
+    rows of another shape none; a reading keeping the clones and the
+    launch start, a publication's too, for the next launch, a failed one
     dropping the rows and not the clones, a slower reading begun first
-    never undoing a newer one, and the server stopping dropping the rows
-    and a reading under way
+    never undoing a newer one, the server stopping dropping the rows and
+    a reading under way, and the loop's readings signing no one in
   - the cookie the shell's own requests send (`CookieJarTests`): a
     host-only cookie and a domain one, the path and its prefix rule,
     Secure over https only, an expired one left out, longer paths first
-  - the clones' refusals before any request (`ClonesTests`): not signed
-    in, the session another server's, a workspace not listed, one only
-    viewed, a clone itself, a guest, a second clone while one is made,
-    and no clone, no remote shown or no row for the cross-links and the
-    panel's actions, This iPad never started for any of them. The
-    requests themselves are the Android app's `ClonesTest`'s, over fakes
+  - the clones (`ClonesTests`): the refusals before any request (not
+    signed in, the session another server's, a workspace not listed, one
+    only viewed, a clone itself, a guest, a second clone while one is
+    made, and no clone, no remote shown or no row for the cross-links and
+    the panel's actions), then the requests over fakes of `LocalCalls`
+    and `TokenCalls`, as Android's `ClonesTest`: a clone made and the
+    window moved, only its own calls signing in; a copy the server holds
+    opened before any token; a refusal taking the token back and naming
+    one it could not; a clone made meanwhile opening; no answer keeping
+    the token of a clone made with it, taking it back when none came, and
+    saying nothing can tell when the rows cannot be read; the panel's
+    rows acting with no sign-in. This iPad's server is never started
   - opening and the launcher (`LauncherTests`, `AppModel`'s rules): the
     launcher at the first launch only, its toggle, opening the server
     shown closing it without a reload, a load error sent to the launcher

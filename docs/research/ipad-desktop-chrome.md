@@ -437,9 +437,10 @@ what differs from the plan above:
   which both load. So a clone reads the same everywhere, and the apps
   carry no copy of the words.
 - **The account is the page's**, not the seeded one: the shell's own
-  requests to the app's server go with the web view's cookie, and sign
-  in with the seeded account only when no one is signed in there, its
-  cookie then shared with the page. A clone the bar makes is the account
+  requests to the app's server go with the web view's cookie, and only
+  a clone's own calls sign in with the seeded account, when no one is
+  signed in there, its cookie then shared with the page: a reading never
+  signs back in a person who signed out. A clone the bar makes is the account
   the page shows. The token is minted with the page's cookie on the
   remote and names the account it showed (`X-Gamma-User`).
 - **Zotero links too**, since the panel lists them on the desktop; no
@@ -448,9 +449,11 @@ what differs from the plan above:
   request with no answer keeps it while the clone is there, and says so
   when nothing can tell. One clone at a time, and one action per row.
 - **The desktop changed too**: a mirror that publishes pages is no
-  clone in its map, a second Resume keeps a clone's mode (the server's
+  clone in its map, though its server still starts at launch
+  (`publishHost`), a second Resume keeps a clone's mode (the server's
   `relink_mirror`), and a clone paused for a version gap reads *Update
-  needed*.
+  needed*. A round only asked for no longer has the apps read sooner,
+  as the desktop never did.
 - **Left out**: the desktop's question before a token over plain http
   on the LAN, its *use https* and *trust* fixes, and clones of a server
   the app does not list.
@@ -458,5 +461,6 @@ what differs from the plan above:
 Tests: the bar's step in `frontend/tests/e2e/scenarios/android.mjs`
 under both apps' `gammaShell`; the Android app's JVM tests over fakes
 (`ClonesTest`, `KeepingTest`, `RemoteTokensTest`); XCTest's pure parts
-and refusals on the iPad. Device checks: [dev/ipad.md](../dev/ipad.md#device-checks)
+and the same request cases over fakes on the iPad (`ClonesTests`); the
+rows held together by `tests/shared/kept.json`. Device checks: [dev/ipad.md](../dev/ipad.md#device-checks)
 14, and the Android app's clone on a device.

@@ -1050,15 +1050,20 @@ the web app's settings. The pieces, in Kotlin:
   drive them with fakes.
 - `server/LocalApi.kt`: This device's API as the page's account, with the
   WebView's cookie (`CookieManager`), signing in with the seeded account
-  only on a 401.
+  on a 401 only for the clone's own calls (`signIn`): a reading or a
+  row's action answers it with a refusal, so a person who signed out
+  stays signed out.
 - `shell/RemoteTokens.kt`: the remote's write token, minted and taken
   back with the page's cookie there, `X-Gamma-User` and
   `X-Gamma-Workspace`, named "Gamma for Android offline copy";
   `shell/ShellApi.kt` sends them, following no redirect.
 - `app/Keeping.kt`: the readings, numbered, and the clones and the launch
   start kept in the app's preferences (`gamma.local.clones`,
-  `gamma.local.hosts`). With a clone or a Zotero link not detached, This
-  device's server starts at launch (`AppModel`).
+  `gamma.local.hosts`). With a mirror (a clone or a publication) or a
+  Zotero link not detached, This device's server starts at launch
+  (`AppModel`). What a row is (a publication, detached, a round running)
+  is held to `tests/shared/kept.json`, as the desktop's `ui/kept.js` and
+  the iPad's are.
 
 A clone syncs only while the local server runs: while the app's process
 lives.
@@ -1178,7 +1183,12 @@ the tests.
   (`PenCaptureTest`), the live line's settled and tail parts, widths and
   shade against the whole line frame by frame (`LiveLineTest`), the
   button clicks, the pose and the haptics; the port's framing and the
-  sends tied to their document (`HostWireTest`); the chrome's calls; the session's reading;
+  sends tied to their document (`HostWireTest`); the chrome's calls, a
+  clone's failure said in a dialog among them; the clones over fakes
+  (`ClonesTest`: only a clone's own calls sign in, the token's cleanup by
+  the answer, the panel's rows), the readings (`KeepingTest`, with
+  `tests/shared/kept.json`'s rows) and their requests against a fake
+  server (`RemoteTokensTest`, `LocalApi` among them); the session's reading;
   the shortcuts and Back; the failure sentences; the saves, the save
   names and the file types; the cloud sign-in's requests and the fetch
   against a fake HTTP server on a free loopback port, with what a save's
