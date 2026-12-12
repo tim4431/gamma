@@ -57,9 +57,15 @@ try {
   await bar.addInitScript((state) => {
     window.gammaShell = { platform: 'win32', state: async () => state, onState: () => {}, barExpand: () => {} };
   }, state);
-  const barHtml = readFileSync(path.join(root, '../desktop/ui/bar.html'), 'utf8');
-  await bar.route('**/*', (route) => route.fulfill({ contentType: route.request().url().endsWith('.css') ? 'text/css' : 'text/html',
-    body: route.request().url().endsWith('.css') ? '' : barHtml }));
+  const ui = path.join(root, '../desktop/ui');
+  const barHtml = readFileSync(path.join(ui, 'bar.html'), 'utf8');
+  // the bar's own scripts beside it (kept.js), its styles empty, the page for anything else
+  await bar.route('**/*', (route) => {
+    const file = path.basename(new URL(route.request().url()).pathname);
+    if (file.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: '' });
+    if (file.endsWith('.js')) return route.fulfill({ contentType: 'text/javascript', body: readFileSync(path.join(ui, file), 'utf8') });
+    return route.fulfill({ contentType: 'text/html', body: barHtml });
+  });
   await bar.goto('http://gamma-security.invalid/bar.html');
   await bar.waitForSelector('.wsItem', { state: 'attached' });
   assert.equal(await bar.locator('.wsItem .sub').textContent(), role);

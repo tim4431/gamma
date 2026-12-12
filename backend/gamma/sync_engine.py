@@ -770,7 +770,9 @@ def relink_mirror(ws: str, *, token: str = "", remote_url: str = "", adopt: str 
         raise ValueError("not a mirror")
     if adopt not in ADOPT:
         raise ValueError("adopt must be theirs or mine")
-    wanted = mirror["status"].get("detached_mode") or "two-way"
+    # A copy linked already (a second Resume, two windows) keeps its direction:
+    # the detached direction is gone once the first relink ran.
+    wanted = mirror["status"].get("detached_mode") or (mirror["mode"] if mirror["mode"] != "off" else "two-way")
     if wanted not in ("two-way", "pull"):
         wanted = "two-way"
     remote_url = (remote_url or mirror["remote_url"]).strip().rstrip("/")

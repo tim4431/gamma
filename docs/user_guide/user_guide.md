@@ -685,12 +685,12 @@ The **bell** in the top bar is your **Inbox** (on a phone, **More → Inbox**). 
 
 Your library lives on your server. For the train or a lab without Wi-Fi, keep an **offline copy**: a workspace on a Gamma on your own laptop that holds a full copy and keeps the two in step.
 
-- **Desktop app**: open the server, open the workspace switcher, point at the workspace's row and click the **clone** chip that shows; the app then opens the copy.
+- **Desktop app, iPad and Android apps**: open the server, open the workspace switcher, point at the workspace's row and click the **clone** chip that shows (on a touch screen it is there once you tap the switcher open); the app then opens the copy, on this computer or on the iPad or phone itself. A workspace you can only view offers none. Once there is a copy, the row reads **open clone**, and the copy's row has **origin**, which opens the workspace it follows.
 - Pages, highlights, ink, files, folders and labels travel, dated as on the server: the library's Modified and Added read the same in the copy. An edit made in the copy is dated when it reaches the server. Comments stay on each server, and chats, open tabs and reading positions on each device.
 - Edits made offline go with the next sync. Edits to the same words show a **merge chip**: pick local, remote or merged.
 - The **sync pill** in the page header shows the state and opens the log and settings.
 - **Update both sides.** When an update changes how Gamma stores a library, a copy and its server on different versions pause, and the sync pill says which one to update. Edits made meanwhile wait and go once both are updated.
-- **The sync button** at the right of the desktop app's title bar shows how your clones, Zotero links, synced folders and files stand, and its panel lists each with *pause* (then *resume*) and *sync*. Pausing a clone detaches it, and resuming merges what both sides did meanwhile.
+- **The sync button** at the right of the desktop app's title bar shows how your clones, Zotero links, synced folders and files stand, and its panel lists each with *pause* (then *resume*) and *sync*. Pausing a clone detaches it, and resuming merges what both sides did meanwhile. The iPad and Android apps have it at the right of their bar once they keep a clone or a Zotero link; they keep no synced folders. A copy on an iPad or a phone syncs while the app is open.
 - **Keep running in the background**: a switch in the launcher's settings and the tray. Gamma then stays in the tray when the window closes, so clones, Zotero links, synced folders and files keep syncing; *Start at login* starts it there.
 
 ### Synced folders and files

@@ -25,6 +25,9 @@
 // that is not detached (docs/dev/zotero_sync.md), as the shell last read
 // its `/api/zotero/links`. A link syncs only while its server runs, so
 // those servers start at launch like the clones' hosts (`launchHosts`).
+// `publishHost` likewise: it holds a publication (a mirror with a page
+// filter, which puts pages on a share host), as its `/api/mirrors` last
+// read; no copy, so not in `mirrors`, but synced only while it runs.
 //
 // `access` is the Mac App Store build's alone: the folders outside its
 // sandbox the user picked, as security-scoped bookmarks
@@ -455,15 +458,27 @@ function setZoteroHost(id, on) {
   save(state);
 }
 
+// Whether local server `id` holds a publication, as main.js reconcileMirrors
+// last read its mirrors; such a server starts at launch. Written only when it changes.
+function setPublishHost(id, on) {
+  const state = load();
+  const srv = state.servers.find((s) => s.id === id && s.type === 'local');
+  if (!srv || Boolean(srv.publishHost) === Boolean(on)) return;
+  if (on) srv.publishHost = true;
+  else delete srv.publishHost;
+  save(state);
+}
+
 // The local servers to run for as long as the app does (main.js
 // startBackgroundHosts): the hosts of clones, of synced vaults of remote
-// servers (`settings.folderHost`) and of Zotero links, which all sync only
-// while their server runs; in background mode, every local server.
+// servers (`settings.folderHost`), of Zotero links and of publications,
+// which all sync only while their server runs; in background mode, every
+// local server.
 function launchHosts(state = load()) {
   const hosts = new Set(state.mirrors.map((m) => m.server));
   if (state.settings.folderHost) hosts.add(state.settings.folderHost);
   const all = Boolean(state.settings.background);
-  return state.servers.filter((s) => s.type === 'local' && (all || hosts.has(s.id) || Boolean(s.zoteroHost)));
+  return state.servers.filter((s) => s.type === 'local' && (all || hosts.has(s.id) || Boolean(s.zoteroHost) || Boolean(s.publishHost)));
 }
 
 // Remember which server is open (reopened at next launch).
@@ -618,7 +633,7 @@ function dirSize(dir) {
 
 module.exports = {
   init, load, get, addLocal, addRemote, setRemoteUrl, moveKind, currentOrigin, movedAway, markHttpsSeen, withScheme,
-  parseServerUrl, rename, remove, setPort, setZoteroHost, launchHosts,
+  parseServerUrl, rename, remove, setPort, setZoteroHost, setPublishHost, launchHosts,
   markOpened, getLastOpened,
   getSettings, setSettings, getWindowBounds, setWindowBounds, getAccess, setAccess, dirSize,
   defaultDataRoot, dataRoot, localsUnderRoot, setDataRoot,

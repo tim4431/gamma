@@ -1967,6 +1967,73 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
+  // A tap or a click elsewhere in the note moves the caret with no edit: the
+  // picker goes, and a Return after it is the editor's, never a pick.
+  await step("notes: the [[ picker closes once the caret leaves its [[ with no edit, and stays closed; Enter is then the editor's", async () => {
+    const target = await alice2.api("/api/pages", { method: "POST", body: { title: "Quantum Caret Target" } });
+    const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Picker caret source" } });
+    await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "pcblock", parent: src.id, position: "a0", content: "lead" }] } });
+    const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
+    try {
+      await editRow(p2, "lead");
+      await p2.keyboard.type(" [[caret target");
+      const picker = p2.locator('.refPopup[data-guide="editor.refSearch"]');
+      await picker.locator(".refPopupItem.selected", { hasText: "Quantum Caret Target" }).waitFor();
+      await p2.keyboard.press("Home");
+      await picker.waitFor({ state: "detached" });
+      await p2.keyboard.press("End");
+      await p2.keyboard.press("Enter");
+      await closeEditor(p2);
+      await until(async () => (await tree(alice2, src.id)).some((b) => b.content.startsWith("lead [[caret target")), { what: "the typed text saved as typed" });
+      assert(!(await tree(alice2, src.id)).some((b) => b.content.includes(target.id)), "Enter linked nothing");
+      assertEq(await picker.count(), 0, "the picker stayed closed");
+      assertNoProblems(p2);
+    } finally {
+      await p2.close();
+    }
+  });
+
+  // Each change of the query searches anew; an answer that comes after a
+  // newer query's is another query's, and its rows never show (useRefRows).
+  await step("notes: the [[ picker shows the newest query's blocks, never a late answer to an earlier one", async () => {
+    const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Picker race source" } });
+    await alice2.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "prlead", parent: src.id, position: "a0", content: "start" },
+      { op: "insert", id: "prlatch", parent: src.id, position: "a1", content: "Latchkey racing block" },
+      { op: "insert", id: "prlatte", parent: src.id, position: "a2", content: "Lattermost racing block" }] } });
+    const p2 = await openPage(ctx, `${server.base}/?ws=${second.id}&page=${src.id}`);
+    try {
+      // the answer to "latc" is held until the answer to "latte" shows
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      const search = (url) => url.pathname.endsWith("/api/block-search");
+      await p2.route(search, async (route) => {
+        if (blockSearchQuery(route.request()) === "latc") await held;
+        await route.fallback();
+      });
+      const asked = p2.waitForRequest((r) => search(new URL(r.url())) && blockSearchQuery(r) === "latc");
+      await editRow(p2, "start");
+      await p2.keyboard.type(" [[latc");
+      await asked;
+      await p2.keyboard.press("Backspace");
+      await p2.keyboard.type("te");
+      const picker = p2.locator('.refPopup[data-guide="editor.refSearch"]');
+      await picker.locator(".refPopupItem", { hasText: "Lattermost racing block" }).waitFor();
+      const late = p2.waitForResponse((r) => search(new URL(r.url())) && blockSearchQuery(r.request()) === "latc");
+      release();
+      await late;
+      await sleep(300); // the late answer's rows would land on the render after its body is read
+      assertEq(await picker.locator(".refPopupItem", { hasText: "Latchkey racing block" }).count(), 0, "the earlier query's late answer is dropped");
+      assert(await picker.locator(".refPopupItem", { hasText: "Lattermost racing block" }).isVisible(), "the newest query's blocks stay");
+      await p2.keyboard.press("Escape");
+      await closeEditor(p2);
+      assertNoProblems(p2);
+    } finally {
+      await p2.close();
+    }
+  });
+
   // [[id|words]] (docs/dev/mentions.md "Page links with words of their own"):
   // the chip shows the words, what it links to its hover title, in the
   // rendered view and the editor; a "|" ends the picker's query, and

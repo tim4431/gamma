@@ -58,16 +58,19 @@ they differ; what is Android's alone is in [android.md](android.md).
    cannot be reached, or This iPad could not start, the launcher shows
    why, with *Try again*.
 5. For work away from the network, a workspace of another server is
-   cloned onto This iPad in the web app's settings
-   ([Offline use](#offline-use-clones)).
+   cloned onto This iPad with the *clone* chip on its row in the bar's
+   dropdown, as on the desktop, and opens there. The sync button at the
+   bar's right then says how the clones stand, and its panel pauses,
+   resumes and syncs each ([Offline use](#offline-use-clones)).
 6. A file shared to Gamma opens in the web app, as the same file picked
    there would. That covers the share sheet, Files' Open in and AirDrop.
    The files are a PDF, a Markdown note, a Notability `.note` or `.ntb`, a
    `.goodnotes`, a `.zip` and an image. An image becomes a picture on the
    page in view ([Opened files](#opened-files)).
 
-The Swift side holds no page, stroke, tool or token. The one secret it
-keeps is the local server's seeded password, and the one thing it
+The Swift side keeps no page, stroke, tool or token (a clone's token
+passes through it once, from the remote to This iPad's server). The one
+secret it keeps is the local server's seeded password, and the one thing it
 decides about the pen is that the pen has stayed still
 ([The pen](#the-pen), step 6). The session is the web view's cookie
 (the default data store keeps it across launches), and the library is
@@ -349,17 +352,21 @@ web view never gets any of it, and keeps loading server pages only
 - **What the iPad leaves out.** There are no capability flags: the pages
   ship in the same bundle as the Swift that answers them. What only the
   desktop does is hidden in two ways:
-  - by the state: the iPad's has no `keeping`, `update` or `settings`, so
-    the bar shows no sync button, no *clone* chip and no update pill, and
-    the launcher no Settings block (the section, its card and the
-    Advanced details);
+  - by the state: the iPad's has no `update` or `settings`, so the bar
+    shows no update pill, and the launcher no Settings block (the
+    section, its card and the Advanced details). In place of the
+    desktop's `keeping` it carries `kept`, This iPad's own rows, which
+    the bar words itself ([Offline use](#offline-use-clones)); its sync
+    button shows only while This iPad keeps something;
   - by the pages: each page puts `gammaShell.platform` on
     `body[data-platform]`, and its `SHELLS` table, which names the two
     touch shells (`ipad` and `android`), marks such a shell's
     `body[data-touch]`. One rule in `theme.css` hides a `.desktopOnly`
-    control under `data-touch`. Two carry it: *New local server*, and a
-    local card's Remove (This iPad, and the Android app's This device,
-    cannot be removed).
+    control under `data-touch`. It is on *New local server* and the
+    launcher's *Add a synced folder…*, a local card's Remove (This iPad,
+    and the Android app's This device, cannot be removed), and the sync
+    panel's *Add a synced folder…* and *Sync a folder of…*: the apps keep
+    no directories.
 
   The same attribute gives touch sizes. `theme.css` makes `.ctlBtn` 36 px
   square. `bar.html`'s own touch block makes the row 44 px and the mark,
@@ -413,13 +420,21 @@ sentence. The calls, answered as `desktop/main.js` answers them:
 | `revealData` | `id` | The Files app at This iPad's data folder (`shareddocuments://` and its path), made first if it is missing |
 | `revealLog` | `id` | The same for the folder that holds the server's log |
 | `copyAddress` | `id` | This iPad's address to the pasteboard, resolving with it; with nothing while it is not running |
+| `keeping` | | The rows This iPad keeps, `{mirrors, zotero}`: read now while its server runs, else as last read. The sync panel asks as it opens |
+| `keepOffline` | `ws` | A clone of the remote's workspace `ws` on This iPad, and the window on it ([Offline use](#offline-use-clones)) |
+| `openCopy` | `ws` | This iPad's clone of the remote's workspace `ws` |
+| `openOriginal` | `ws` | The workspace the clone `ws` follows, on its server, while that server is listed |
+| `keepingAction` | `kind, server, id, action` | A sync panel row's `open`, `pause`, `resume`, `sync` or `open-server`, for a `clone` or a `zotero` link of `local` |
 
 `revealData` and `revealLog` take no notice of the id: only This iPad has a
-data folder and a log, and only its card offers them. The desktop's other
-methods (`addLocal`, `keepOffline`, `keeping`, `folders`, the clone and
-folder calls, `setSettings`, `pickFolder`, `setDataRoot`, `updateCheck`,
-`updateInstall`) do not exist here; only controls the iPad hides call
-them.
+data folder and a log, and only its card offers them. A failure of
+`keepOffline`, `openCopy`, `openOriginal` or `keepingAction` also shows
+in an alert headed as the desktop's dialog is ("Could not clone the
+workspace.", "Could not open the clone.", "Could not open the origin.",
+"Could not do that."). The desktop's other methods (`addLocal`,
+`folders`, the folder and vault calls, `setSettings`, `pickFolder`,
+`setDataRoot`, `updateCheck`, `updateInstall`) do not exist here; only
+controls the iPad hides call them.
 
 #### The state
 
@@ -427,8 +442,8 @@ One pure function builds it, `ShellState.make` (`App/ShellState.swift`),
 over plain values, so the tests call it. It holds JSON values only, as
 WebKit hands them to the page, and only what the pages read. Swift pushes
 it to every chrome view (`Chrome.push`: `callAsyncJavaScript` calling
-`gammaShell._state`) from two places: when the model or the local server
-changes (`ShellView.updateUIViewController`), and when the page's session
+`gammaShell._state`) from two places: when the model, the local server or
+what it keeps changes (`ShellView.updateUIViewController`), and when the page's session
 or theme name changes (`WebShell.onChange`). A page not loaded yet has no
 listener, and asks for the state itself once it runs.
 
@@ -437,14 +452,15 @@ listener, and asks for the state itself once it runs.
   version,                             // CFBundleShortVersionString, for the launcher's footer
   theme,                               // the page's theme name; "" before any page reported one
   current: {id, name, type} | null,    // the server chosen, also while This iPad starts
-  busy: <string> | null,               // This iPad starting (below)
-  gamma: {user, current, list} | null, // the workspaces of the page's server
+  busy: <string> | null,               // a clone under way, else This iPad starting (below)
+  gamma: {user, guest, current, list} | null, // the workspaces of the page's server
   servers: [                           // This iPad first, then the remotes in the order added
     {id: "local", name, type: "local", url?, running, sizeBytes?, dataDir, adminUser, adminPassword},
     {id: <origin>, name, type: "remote", url, reachable?},
   ],
   lastOpened,                          // the current server's id; absent before the first
   barHideable,                         // the bar's hide chevron shows: the bar is not needed (AppModel.barNeeded)
+  kept: {mirrors, zotero},             // the rows This iPad's server keeps, as last read (Keeping)
 }
 ```
 
@@ -470,8 +486,18 @@ listener, and asks for the state itself once it runs.
 - **`gamma`** is null with no one signed in, and while the page is not on
   the chosen server's origin (a remote's page still showing while This
   iPad starts). Otherwise `user` and `list` are the session's, as the
-  server sent them, and `current` is the page's `?ws=`, else the
-  account's default workspace.
+  server sent them, `guest` its `is_guest`, and `current` is the page's
+  `?ws=`, else the account's default workspace. Each workspace of the
+  list carries the desktop's cross-link (`annotateWorkspace` in
+  `desktop/main.js`): `copy`, `{server, serverName, workspace, running}`,
+  on a remote's workspace This iPad holds a clone of, and `original`,
+  `{server, serverName, workspace, name}`, on a clone here whose server
+  is listed.
+- **`busy`** reads "Cloning <workspace>…" while a clone is made
+  (`AppModel.cloning`), before This iPad's start, which it waits for.
+- **`kept`** is `{mirrors, zotero}` as This iPad's server answered
+  `GET /api/mirrors` and `GET /api/zotero/links`, empty while it does not
+  run ([Offline use](#offline-use-clones)).
 - **This iPad's card.** `dataDir` is "On My iPad › Gamma › Gamma › local",
   the Files app's name for the data folder ([Where the data lives](#where-the-data-lives)).
   `adminUser` and `adminPassword` are the seeded account
@@ -483,8 +509,8 @@ listener, and asks for the state itself once it runs.
 
 #### Opening, failing and starting
 
-`AppModel.open`, which *Open*, a server row in the bar's dropdown and *Try
-again* call:
+`AppModel.open`, which *Open*, a server row in the bar's dropdown, *Try
+again* and the clones call:
 
 - The server already shown, with no load error and, for This iPad, its
   server running: the launcher closes, and nothing reloads.
@@ -495,6 +521,10 @@ again* call:
   nothing while one starts. The launcher stays up, its own status line
   saying "Starting This iPad…", until the server runs and it closes, or
   it reopens with the failure.
+- On a workspace (`open(_:workspace:)`, the clones' `openCopy` and the
+  like): the server's first load is its `?ws=` page, so the silent
+  sign-in's reload stays on it; the server shown loads that page. One
+  asked for while This iPad starts opens once it runs.
 
 `open` never adds a server: an address is listed with the launcher's *Add
 remote server…*. `AppModel.loadError` is set when the page's main-frame
@@ -531,9 +561,6 @@ server at launch* on.
 
 #### Not built
 
-- The clone chips on the workspace rows and the sync panel, the plan's
-  optional phase 4 ([research/ipad-desktop-chrome.md](../research/ipad-desktop-chrome.md)).
-  Clones are made in the web app ([Offline use](#offline-use-clones)).
 - *Reopen the last server at launch*: the iPad always reopens it, and the
   Settings block is hidden.
 - A *Done* button on the launcher, `can` flags, and a state fixture shared
@@ -1180,22 +1207,91 @@ file*).
 
 This iPad is a Gamma server like the desktop's local one. So the offline
 copies of another server's workspaces are Gamma's own clones (mirrors,
-[mirror.md](mirror.md)), made and resolved in the web app as the
-desktop's are ([desktop/docs/architecture.md](../../desktop/docs/architecture.md#clones)).
-The Swift side keeps no sync state.
+[mirror.md](mirror.md)), and the bar makes and lists them as the
+desktop's does ([desktop/docs/architecture.md "Clones"](../../desktop/docs/architecture.md#clones)).
+Any Gamma's way works too: Settings → Workspaces → New → *Clone a remote
+workspace…*, with a token made on the other server
+([mirror.md](mirror.md#making-one)). From then on the sync pill, the
+merge chips and the conflict cards are the web app's. The Swift side
+keeps no sync state and no token: the rows, the rounds and the stored
+token are This iPad's server's. The Android app's are the same steps in
+Kotlin ([android.md](android.md#offline-use-clones)), whose JVM tests
+drive them over fakes.
 
-The desktop makes a clone with one click on its switcher's *clone* chip.
-The iPad's switcher is the desktop's bar without its clone chips
-([The chrome](#not-built)), so a clone is made the way any Gamma makes
-one ([mirror.md](mirror.md#making-one)):
+**The *clone* chip** on a remote's workspace row (`keepOffline`,
+`App/Clones.swift`):
 
-1. On the other server, Settings → Integrations: a read-and-write token.
-2. On This iPad, Settings → Workspaces → New →
-   *Clone a remote workspace…*, with that server's address and the token.
+1. A guest, a workspace the account only views and a clone itself are
+   refused; the bar offers no chip for the first two. One clone runs at
+   a time (`AppModel.cloning`), and the bar's status says "Cloning
+   <workspace>…" meanwhile.
+2. A clone This iPad holds of that workspace, a detached one too, opens
+   instead: as last read, and again once its server answers, before any
+   token is made.
+3. This iPad's server is started, and waited for.
+4. A write token is minted on the remote (`RemoteTokens`, `POST
+   /api/integrations/tokens`, 365 days, named "Gamma for iPad offline
+   copy"). It goes with the page's own session there, the web view's
+   cookies for that origin as one Cookie header (`PageCookies`,
+   `Shell/ShellAPI.swift`), and with `X-Gamma-User`, the account the page
+   showed, so a switch of account meanwhile is refused (409). No redirect
+   is followed.
+5. The clone is made on This iPad (`POST /api/mirrors` with the address,
+   the token and "<name> (clone)") as the page's account there
+   (`LocalAPI`, `Server/LocalAPI.swift`): the web view's cookie for This
+   iPad's address, and only when no one is signed in there, the seeded
+   account's sign-in, whose cookie goes into the web view's store, so the
+   page has the same session. Only the clone's own calls sign in (its
+   readings and its `POST`, `signIn`): any other answers a 401 with a
+   refusal, so a person who signed out of This iPad stays signed out.
+6. The window moves to the clone (`AppModel.open(.local, workspace:)`).
 
-From then on the sync pill, the merge chips and the conflict cards are the
-web app's. A clone syncs only while the local server runs, that is, while
-the app is open and This iPad has been opened in that launch.
+A refusal of the clone takes the token back, and a clone of that
+workspace made meanwhile opens instead. A request that got no answer keeps
+the token while the clone is there, and says so when This iPad's rows
+cannot be read either. A token that could not be taken back is named in
+the alert, with where to remove it (the remote's Settings →
+Integrations).
+
+**The cross-links** are the state's `copy` and `original`
+([The state](#the-state)): a remote's row with a clone reads *open clone*
+and opens it (`openCopy`), and the clone's row on This iPad has *origin*,
+which opens the workspace it follows while its server is listed
+(`openOriginal`).
+
+**The sync button and its panel** read This iPad's clones and Zotero
+links (`Keeping`, `App/Keeping.swift`): `GET /api/mirrors` and `GET
+/api/zotero/links` as the page's account (`LocalAPI`, signing no one
+in), while the server runs: as it starts running, every 15 s, every 2 s
+while a round runs, as the desktop's button does, when the panel opens
+and after a row's action. Only the newest reading applies; a failed one,
+the server stopping or no one signed in drops the rows, so the button
+says nothing it cannot know. The state carries the
+rows as the server sent them (`kept`), and the bar words them with the
+desktop's own words (`desktop/ui/kept.js`, which the desktop's
+`lib/keeping.js` uses too), so a clone reads the same on both. A
+publication, a mirror with a page filter, is no clone and has no row.
+What a row is (a publication, detached, a round running) is held
+together across the three shells by `tests/shared/kept.json`, which
+`desktop/test/keeping.test.js`, Android's `KeepingTest` and `KeptTests`
+read. A
+row's *pause*, *resume* and *sync* (`keepingAction`) are `POST
+/api/mirrors/<ws>/detach`, `/relink` and `/sync`
+(`/api/zotero/links/<ws>/…` for a Zotero link), one at a time per row,
+and the bar says what each came to for 8 s. A failed row's fix opens the
+server it syncs with, while that server is listed.
+
+**At launch.** The clones of the last reading, and whether This iPad
+holds a mirror (a clone or a publication) or a Zotero link not detached,
+are kept in `UserDefaults` (`gamma.local.clones`, `gamma.local.hosts`). With one, This iPad's server
+starts at launch whichever server is shown, as the desktop starts its
+hosts. A clone syncs only while that server runs, that is, while the app
+is open.
+
+**Left out**: synced folders (the apps keep no directories); the
+desktop's question before a token goes over plain http on the LAN (the
+page's cookie already crosses in clear there) and its *use https* and
+*trust* fixes; clones of a server the list does not have.
 
 #### How the bundle is made
 
@@ -1303,18 +1399,46 @@ owner shares the file.
     server's page or none), the launcher's URL with a failure that
     survives the round trip (a `+` included), and both failures' JSON
   - the chrome's state (`ShellStateTests`): This iPad first, the ids, kept
-    and default names, `busy` while starting and when slow, `gamma` from a
-    session with and without `?ws=` and not from another origin, no
-    `keeping`, `update` or `settings`, `barHideable` as given, and a full
-    state valid JSON
+    and default names, `busy` while starting and when slow, and while a
+    clone is made, `gamma` from a session with and without `?ws=` and not
+    from another origin, its `guest`, the workspaces' `copy` and
+    `original` (not another server's workspace of the same id, nor an
+    origin not listed), `kept` as given, no `update` or `settings`,
+    `barHideable` as given, and a full state valid JSON
+  - what This iPad keeps (`KeptTests`, `KeepingTests`, in
+    `KeepingTests.swift`): `tests/shared/kept.json`'s rows (a
+    publication no clone, a detached clone one, a round running reading
+    sooner and one asked for not), a clone found by its server's origin,
+    rows of another shape none; a reading keeping the clones and the
+    launch start, a publication's too, for the next launch, a failed one
+    dropping the rows and not the clones, a slower reading begun first
+    never undoing a newer one, the server stopping dropping the rows and
+    a reading under way, and the loop's readings signing no one in
+  - the cookie the shell's own requests send (`CookieJarTests`): a
+    host-only cookie and a domain one, the path and its prefix rule,
+    Secure over https only, an expired one left out, longer paths first
+  - the clones (`ClonesTests`): the refusals before any request (not
+    signed in, the session another server's, a workspace not listed, one
+    only viewed, a clone itself, a guest, a second clone while one is
+    made, and no clone, no remote shown or no row for the cross-links and
+    the panel's actions), then the requests over fakes of `LocalCalls`
+    and `TokenCalls`, as Android's `ClonesTest`: a clone made and the
+    window moved, only its own calls signing in; a copy the server holds
+    opened before any token; a refusal taking the token back and naming
+    one it could not; a clone made meanwhile opening; no answer keeping
+    the token of a clone made with it, taking it back when none came, and
+    saying nothing can tell when the rows cannot be read; the panel's
+    rows acting with no sign-in. This iPad's server is never started
   - opening and the launcher (`LauncherTests`, `AppModel`'s rules): the
     launcher at the first launch only, its toggle, opening the server
     shown closing it without a reload, a load error sent to the launcher
     and opening retrying, a page arriving closing a launcher with an error
     and not one opened by hand, servers added at the end, names moved and
     dropped with their server, `open` never listing a server, removing
-    the server chosen unchoosing it, and a hidden bar kept across
-    launches and up while the launcher is
+    the server chosen unchoosing it, a hidden bar kept across
+    launches and up while the launcher is, and a server opened on a
+    workspace (`landing`), the server shown too, and opened again where
+    it is
   - the opened files' store (`OpenedFilesTests`): a file copied and
     listed with its name, size and type, read back whole over several
     chunks, an offset past the end and an unknown id refused, the copy
@@ -1609,7 +1733,11 @@ Only an iPad can show these, and none has been run yet:
 13. The data directory in Files, and a restore from an encrypted backup
     bringing the password back with the data.
 14. A clone on This iPad syncing with another server, and Gamma Cloud
-    sign-in on the local server.
+    sign-in on the local server. The bar's *clone* chip end to end: the
+    token minted with the page's cookie (WKHTTPCookieStore's), the clone
+    made as the page's account with This iPad signed out, the window on
+    the clone, *open clone* and *origin*, the sync panel's rows, a pause
+    and a resume, and the server started at the next launch.
 15. The hold under a real hand: a resting Pencil's jitter against the
     3 pt slop, the timer firing while WebKit's scroll view tracks, and
     how soon after the pen stops the shape shows.

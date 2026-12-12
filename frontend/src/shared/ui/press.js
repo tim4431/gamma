@@ -170,6 +170,13 @@ export function tipPress(run) {
 let tap = null;          // the last finger release: { el, t, x, y }
 let tapped = -Infinity;  // when a double tap last ran
 let counted = null;      // the release already counted, by the innermost element it reached
+// Whether the gesture being made has a second finger: a pinch or a
+// two-finger tap, whose releases are no taps. A second finger is never the
+// primary pointer, wherever it lands; the next gesture's first finger is.
+let crowded = false;
+if (typeof globalThis.window?.addEventListener === "function") {
+  window.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") crowded = !e.isPrimary; }, { capture: true, passive: true });
+}
 
 export function isDoubleTap(first, second) {
   return !!first && first.el === second.el && second.t - first.t < DOUBLE_MS
@@ -178,7 +185,8 @@ export function isDoubleTap(first, second) {
 
 // `run(event)` is the handler onDoubleClick had. A mouse keeps the browser's
 // dblclick and the system's double-click speed; a finger's two releases are
-// counted here.
+// counted here, two taps of one finger each: two fingers lifted together
+// are none.
 export function doublePress(run) {
   if (!run) return {};
   return {
@@ -190,6 +198,7 @@ export function doublePress(run) {
       const release = e.nativeEvent || e;
       if (e.pointerType === "mouse" || counted === release) return;
       counted = release;
+      if (e.pointerType === "touch" && (crowded || e.isPrimary === false)) { tap = null; return; }
       const next = { el: e.currentTarget, t: e.timeStamp, x: e.clientX, y: e.clientY };
       if (!isDoubleTap(tap, next)) { tap = next; return; }
       tap = null;

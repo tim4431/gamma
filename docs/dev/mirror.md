@@ -1108,6 +1108,8 @@ follows. The shell keeps a map of clones in its registry and starts the
 local servers that hold them when the app launches, so clones sync in the
 background whichever server the window shows
 ([desktop/docs/architecture.md](../../desktop/docs/architecture.md)).
+The iPad and Android apps' bar is the desktop's, and does the same on the
+server inside the app ([ipad.md](ipad.md#offline-use-clones)).
 
 ## Credentials
 
@@ -1485,8 +1487,9 @@ of `desktop/test/e2e.js`.
 
 ## Other consumers of the feed
 
-The iPad app keeps no copy of its own: it shows a server's web app, and
-the Gamma server it runs on the device keeps clones like any other
+The iPad and Android apps keep no copy of their own: they show a
+server's web app, and the Gamma server each runs on the device keeps
+clones like any other, made from their bar's *clone* chip or in Settings
 ([ipad.md](ipad.md#offline-use-clones)).
 
 A synced vault of the desktop app ([synced_vaults.md](synced_vaults.md))

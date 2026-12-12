@@ -33,8 +33,11 @@ class ShellStateTest {
         page: String? = null,
         barHideable: Boolean = true,
         sizeBytes: Long? = null,
+        kept: Map<String, Any?>? = null,
+        clones: List<Keeping.Clone> = emptyList(),
+        cloning: String? = null,
     ): Map<String, Any?> = ShellState.make("0.2.0", "gamma-dark", SavedServers(current, remotes, names), reachable, local,
-                                           slowStart, login, session, page, barHideable, sizeBytes)
+                                           slowStart, login, session, page, barHideable, sizeBytes, kept, clones, cloning)
 
     @Suppress("UNCHECKED_CAST")
     private fun servers(state: Map<String, Any?>) = state["servers"] as List<Map<String, Any?>>
@@ -127,9 +130,44 @@ class ShellStateTest {
     }
 
     @Test
+    fun theWorkspacesCarryTheirClonesCrossLinksAsTheDesktopsDo() {
+        val lab = Keeping.Clone("c2", "Lab (clone)", "$nas/", "w2", "Lab")
+        @Suppress("UNCHECKED_CAST")
+        fun list(state: Map<String, Any?>) = gamma(state)!!["list"] as List<Map<String, Any?>>
+        // on the remote: the workspace this device holds a clone of opens it
+        val there = list(state(current = Server.Remote(nas), remotes = listOf(nas), local = LocalState.Running(address), session = session,
+                               page = "$nas/?ws=w1", clones = listOf(lab)))
+        assertNull(there[0]["copy"])
+        assertEquals(mapOf("server" to "local", "serverName" to "This device", "workspace" to "c2", "running" to true), there[1]["copy"])
+        val stopped = list(state(current = Server.Remote(nas), remotes = listOf(nas), session = session, page = nas, clones = listOf(lab)))
+        assertEquals("its server not running yet", false, (stopped[1]["copy"] as Map<*, *>)["running"])
+        assertNull("another server's workspace of the same id", list(state(current = Server.Remote(a), remotes = listOf(a, nas), session = session,
+                                                                               page = a, clones = listOf(lab)))[1]["copy"])
+        // on this device: the clone's origin, while its server is listed
+        val clonesSession = mapOf("user" to "admin", "workspaces" to listOf(mapOf("id" to "c2", "name" to "Lab (clone)")))
+        val here = list(state(remotes = listOf(nas), names = mapOf(nas to "NAS"), local = LocalState.Running(address), session = clonesSession,
+                              page = address, clones = listOf(lab)))
+        assertEquals(mapOf("server" to nas, "serverName" to "NAS", "workspace" to "w2", "name" to "Lab"), here[0]["original"])
+        assertNull("its server not listed: no way there", list(state(local = LocalState.Running(address), session = clonesSession, page = address,
+                                                                    clones = listOf(lab)))[0]["original"])
+    }
+
+    @Test
+    fun theRowsThisDeviceKeepsTheCloneUnderWayAndAGuestReachTheBar() {
+        val kept = Keeping.Rows(listOf(mapOf("workspace_id" to "c2")), emptyList()).state
+        assertEquals(kept, state(kept = kept)["kept"])
+        assertEquals("Cloning Lab…", state(current = Server.Remote(a), remotes = listOf(a), cloning = "Lab")["busy"])
+        assertEquals("before its start's", "Cloning Lab…", state(local = LocalState.Starting, cloning = "Lab")["busy"])
+        val page = "$address/"
+        assertEquals(false, gamma(state(local = LocalState.Running(address), session = session, page = page))!!["guest"])
+        assertEquals(true, gamma(state(local = LocalState.Running(address), session = session + ("is_guest" to true), page = page))!!["guest"])
+    }
+
+    @Test
     fun onlyWhatTheAppHasAndAllOfItJson() {
-        assertEquals("no keeping, update or settings: the pages hide what reads them",
+        assertEquals("no update or settings: the pages hide what reads them",
                      setOf("version", "theme", "current", "busy", "gamma", "servers", "lastOpened", "barHideable"), state().keys)
+        assertEquals("and the rows this device keeps, once known", true, "kept" in state(kept = Keeping.Rows.NONE.state))
         assertEquals("the bar shows its hide button", true, state()["barHideable"])
         assertEquals("not while the bar is needed", false, state(barHideable = false)["barHideable"])
         val full = state(current = Server.Local, remotes = listOf(a, nas), names = mapOf("local" to "Studio"), reachable = mapOf(a to true),

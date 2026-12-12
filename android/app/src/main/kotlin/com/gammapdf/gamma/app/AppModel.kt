@@ -17,6 +17,10 @@ import com.gammapdf.gamma.shell.ShellFailure
  * follows it (ShellController): the page's address, the launcher, the bar
  * and the chrome's state. [probe] asks a server's /api/health (off the main
  * thread, inside it) on [scope]; [now] is the clock in milliseconds.
+ * [keeping] is what this device keeps of other servers (Keeping), read
+ * while its server runs, which also starts at launch when it holds a clone
+ * or a Zotero link, whichever server is shown, as the desktop starts its
+ * hosts.
  */
 class AppModel(
     private val prefs: Prefs,
@@ -24,6 +28,7 @@ class AppModel(
     probe: suspend (String) -> Boolean,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    val keeping: Keeping? = null,
 ) {
     /**
      * One showing of the launcher: each is a fresh page load, so a failure
@@ -71,6 +76,26 @@ class AppModel(
         private set
 
     /**
+     * The workspace the server shown next lands on (`?ws=`, [open]): the
+     * desktop's openGammaWorkspace after its openServer, in the first load,
+     * so the silent sign-in's reload stays on it. Null for the server's own.
+     */
+    var landing: String? = null
+        private set
+
+    /** The workspace this device opens on once it runs, asked for while it was not running. */
+    private var landingAfterStart: String? = null
+
+    /** The workspace being cloned onto this device (Clones), by its name: the bar says so. */
+    var cloning: String? = null
+        internal set(value) {
+            if (field != value) {
+                field = value
+                changed()
+            }
+        }
+
+    /**
      * The bar hidden by the person (its button, Ctrl+Shift+B, the page's
      * View menu), kept between launches. It still shows while it is needed.
      */
@@ -94,7 +119,8 @@ class AppModel(
         if (saved.current == null) launcher = Launcher()
         localSeen = local.state
         local.onChange = { localChanged() }
-        if (saved.current == Server.Local) local.start()
+        keeping?.onChange = { changed() }
+        if (saved.current == Server.Local || keeping?.hosts == true) local.start()
     }
 
     /** What is kept between launches, as it stands. */
@@ -114,25 +140,34 @@ class AppModel(
     private val localUrl: String? get() = (local.state as? LocalState.Running)?.url
 
     /**
-     * The server already shown, loaded and up, only closes the launcher. Any
-     * other is shown, the same one again too (a retry). This device not
-     * running is started, or started again after a failure, and the launcher
-     * stays up until it runs. Opening never lists a server.
+     * The server already shown, loaded and up, only closes the launcher, or
+     * shows [workspace] of it. Any other is shown, the same one again too (a
+     * retry), on [workspace] when one is named. This device not running is
+     * started, or started again after a failure, and the launcher stays up
+     * until it runs. Opening never lists a server.
      */
-    fun open(server: Server) {
+    fun open(server: Server, workspace: String? = null) {
         val running = server != Server.Local || localUrl != null
+        landingAfterStart = null
         if (server == current && loadError == null && running) {
             launcher = null
+            val url = shellUrl
+            if (workspace != null && url != null) show(url, workspace) else landing = null
             changed()
             return
         }
         current = server
         save()
         when (server) {
-            is Server.Remote -> show(server.url)
+            is Server.Remote -> show(server.url, workspace)
             Server.Local -> {
                 val url = localUrl
-                if (url != null) show(url) else local.restart()
+                if (url != null) {
+                    show(url, workspace)
+                } else {
+                    landingAfterStart = workspace
+                    local.restart()
+                }
             }
         }
         changed()
@@ -191,6 +226,7 @@ class AppModel(
         if (current == Server.Remote(old)) {
             current = Server.Remote(new)
             shellUrl = new
+            landing = null
         }
         save()
         probe(listOf(new), force = true)
@@ -257,10 +293,20 @@ class AppModel(
         val state = local.state
         if (state != localSeen) {
             localSeen = state
+            keeping?.localChanged()
             if (current == Server.Local) {
                 when (state) {
                     is LocalState.Running -> {
-                        shellUrl = state.url
+                        // a workspace asked for while it started is shown, at the address shown before too;
+                        // a restart of the server shown moves the page nowhere
+                        val workspace = landingAfterStart
+                        landingAfterStart = null
+                        if (workspace != null) {
+                            show(state.url, workspace)
+                        } else if (state.url != shellUrl) {
+                            shellUrl = state.url
+                            landing = null
+                        }
                         launcher = null
                     }
                     is LocalState.Failed ->
@@ -272,9 +318,10 @@ class AppModel(
         changed()
     }
 
-    private fun show(url: String) {
+    private fun show(url: String, workspace: String? = null) {
         launcher = null
         shellUrl = url
+        landing = workspace
         connects += 1
     }
 

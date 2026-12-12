@@ -601,8 +601,24 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
       await page.keyboard.press("ControlOrMeta+ArrowRight");
       await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
+      // and the editor's Move left and Move right, for a finger, which has neither the drag nor the keys
+      const move = (side) => editor.getByRole("button", { name: `Move ${side}`, exact: true });
+      await chip.click({ button: "right" });
+      await move("left").click();
+      await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
+      await chip.click({ button: "right" });
+      await move("right").click();
+      await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
       // a tab dragged past a tab outside the group leaves it; the tab menu puts it back, at the group's end
       await (await dragOver(page, tabIn(topbar, "Split paper"), tabIn(topbar, "Reading list"), { x: 0.5, y: 0.5 })).drop();
+      await shows(strip, "Split paper Reading list [Reading] Lecture notes*");
+      // a tab's menu moves it a place, as its drag over the tab beside it does (stripGroups.test's stepTarget has where it cannot)
+      const tabMove = (side) => page.getByRole("menuitem", { name: `Move ${side}`, exact: true });
+      await tabIn(topbar, "Split paper").click({ button: "right" });
+      await tabMove("right").click();
+      await shows(strip, "Reading list Split paper [Reading] Lecture notes*");
+      await tabIn(topbar, "Split paper").click({ button: "right" });
+      await tabMove("left").click();
       await shows(strip, "Split paper Reading list [Reading] Lecture notes*");
       await tabIn(topbar, "Split paper").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Add tab to group" }).click();

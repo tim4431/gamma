@@ -32,7 +32,8 @@
     _state(s) { for (const cb of listeners) cb(s); },
   };
   for (const m of ["state", "list", "open", "openWorkspace", "launcher", "reload", "barExpand", "hideBar",
-                   "addRemote", "rename", "setUrl", "remove", "revealData", "revealLog", "copyAddress"]) {
+                   "addRemote", "rename", "setUrl", "remove", "revealData", "revealLog", "copyAddress",
+                   "keeping", "keepOffline", "openCopy", "openOriginal", "keepingAction"]) {
     shell[m] = (...args) => post(m, args);
   }
   port.addEventListener("message", (event) => {

@@ -13,7 +13,9 @@ class SessionWireTest {
     @Test
     fun aSignedInSessionGivesTheSwitchersWorkspaces() {
         val session = SessionWire.session(200, """{"user":{"username":"tim"},"default_workspace":"w1","workspaces":[{"id":"w1"},{"id":"w2"}],"csrf":"x"}""")
-        assertEquals(listOf("user", "default_workspace", "workspaces"), session?.keys?.toList())
+        assertEquals(listOf("user", "is_guest", "default_workspace", "workspaces"), session?.keys?.toList())
+        assertEquals(false, session?.get("is_guest"))
+        assertEquals(true, SessionWire.session(200, """{"user":"g_1","is_guest":true}""")?.get("is_guest"))
         assertEquals(mapOf("username" to "tim"), session?.get("user"))
         assertEquals("w1", session?.get("default_workspace"))
         assertEquals(2, (session?.get("workspaces") as List<*>).size)

@@ -109,10 +109,9 @@
 .propsTable .metaVal > .uiTag:not(:first-child) { margin-left: var(--space-2); }
 .propsRowBtns { flex: none; display: flex; align-items: center; gap: var(--space-1); }
 .propsPopover :is(.propsDisclose, .propsRowBtns > *, .propsJsonToggle, .propsUrl, .propsChip):focus-visible { outline-offset: -2px; }
-@media (hover: hover) {
-  .propsRowBtns { opacity: 0; }
-  .propsRow:is(:hover, :focus-within) .propsRowBtns { opacity: 1; }
-}
+/* Where a pointer hovers (html[data-hover], shared/lib/pointer.js) they come with their row. */
+:where([data-hover=hover]) .propsRowBtns { opacity: 0; }
+:where([data-hover=hover]) .propsRow:is(:hover, :focus-within) .propsRowBtns { opacity: 1; }
 
 /* values */
 .propsMuted { color: var(--text-muted); }

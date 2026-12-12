@@ -34,6 +34,44 @@ test('a clone reads as the sync pill reads it, in the same order', () => {
   assert.equal(ok.key, 'clone:l1:w1');
 });
 
+test('a clone whose servers keep the workspace in different shapes is paused until the older is updated, as the pill says it', () => {
+  const here = clone({ status: { last_sync: now, version_gap: { here: 46, remote: 47 } }, conflicts_open: 2 });
+  assert.deepEqual([here.state, here.text], ['outdated', 'Paused · update Gamma'], 'before its conflicts');
+  assert.match(here.title, /^The remote runs a newer version of Gamma\./);
+  assert.equal(clone({ status: { version_gap: { here: 47, remote: 46 } } }).text, 'Paused · the remote needs an update');
+  assert.equal(clone({ mode: 'off', status: { version_gap: { here: 46, remote: 47 } } }).state, 'detached');
+  const sum = keeping.summarize([here, clone({ status: { last_sync: now } })]);
+  assert.deepEqual([sum.state, sum.text], ['outdated', 'Update needed']);
+});
+
+test('the rows any shell reads: a publication is no clone; the device that keeps them, named; what an action came to', () => {
+  const kept = { mirrors: [{ workspace_id: 'w1', name: 'Lab (clone)', remote_name: 'Lab', remote_url: 'http://nas.lan:9001', status: { last_sync: now } },
+    { workspace_id: 'w2', name: 'Notes', remote_url: 'https://share.example', page_filter: [], status: {} }], zotero: [] };
+  const rows = keeping.itemsOf(local, kept, servers);
+  assert.deepEqual(rows.map((i) => i.id), ['w1'], 'a page filter, an empty one too, publishes');
+  const words = require('../ui/kept.js');
+  assert.equal(keeping.summarize(rows).title, '1 clone on this computer: synced');
+  assert.equal(keeping.summarize(rows, 'this iPad').title, '1 clone on this iPad: synced');
+  assert.equal(keeping.summarize([], 'this device').title, 'Nothing syncs with this device yet');
+  assert.match(words.failureOf({ error_kind: 'blocked', blocked: 'signin' }, 'https://lab.example', servers, {}, 'this iPad').more, /let this iPad's requests to \/api\/ through it/);
+  assert.equal(words.actionSaid('clone', 'open', 'Lab (clone)'), '', 'an open says nothing');
+});
+
+// tests/shared/kept.json: the rows read as the Android app (KeepingTest) and the iPad (KeptTests) read them.
+test('the shared rows read as on every shell', () => {
+  const words = require('../ui/kept.js');
+  const { mirrors } = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'tests', 'shared', 'kept.json'), 'utf8'));
+  assert.ok(mirrors.length);
+  for (const c of mirrors) {
+    assert.equal(words.isPublication(c.row), c.publication, c.case);
+    const rows = words.rowsOf(local, { mirrors: [c.row] }, servers);
+    assert.equal(rows.length, c.publication ? 0 : 1, c.case);
+    if (c.publication) continue;
+    assert.equal(rows[0].paused, c.detached, c.case);
+    assert.equal(rows[0].state === 'busy', c.busy, c.case);
+  }
+});
+
 test('a vault of a directory: its name, its row\'s path ⇄ remote · folder, and its direction as words', () => {
   const v = folder({ status: { last_sync: now, folder_path: ['Papers', 'Quantum'] } });
   assert.deepEqual([v.kind, v.scope, v.key, v.name], ['vault', 'folder', 'vault:l1:f1', 'Quantum']);

@@ -80,7 +80,7 @@
   .syncBtn svg { width: 16px; height: 16px; stroke-width: 2.4; }
   .syncBtn .text:empty { display: none; }
   .syncBtn[data-state="error"] { color: var(--danger); }
-  .syncBtn[data-state="conflicts"], .syncBtn[data-state="pending"] { color: var(--warn); }
+  .syncBtn[data-state="conflicts"], .syncBtn[data-state="pending"], .syncBtn[data-state="outdated"] { color: var(--warn); }
 
   .menu {
     position: absolute; top: 36px; left: 34px; min-width: 280px; max-width: 380px;
@@ -158,15 +158,19 @@
   .item.vaultAct[aria-disabled="true"] { opacity: 0.45; cursor: default; background: transparent; }
   .item.vaultAct.danger { color: var(--danger); }
   .item.vaultAct.danger .ico { color: var(--danger); }
-  /* A workspace row's trailing chip: on a remote server "clone" (on hover)
-     or, once it has one, "open clone" (always shown — click opens the
-     clone); on a local clone "origin" (opens the workspace it follows). */
+  /* A workspace row's trailing chip: on a remote server "clone" or, once it
+     has one, "open clone" (always shown — click opens the clone); on a local
+     clone "origin" (opens the workspace it follows). "clone" (and the
+     chooser's "sync…") comes with its row where a pointer hovers
+     (html[data-hover], set below as Gamma's shared/lib/pointer.js sets it),
+     and is at rest where none does: a tablet, or a touch laptop whose last
+     press was a finger or a pen. */
   .item .rowAct {
-    display: none; align-items: center; gap: 4px; flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
     color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-full);
     padding: 1px 7px 1px 5px; margin-right: 2px; font-size: var(--fs-2xs); font-weight: 500; white-space: nowrap;
   }
-  .item:hover .rowAct, .item:focus-within .rowAct, .item .rowAct.on { display: inline-flex; }
+  :where([data-hover=hover]) .item:not(:hover, :focus-within) .rowAct:not(.on) { display: none; }
   .item .rowAct.on { color: var(--accent); background: var(--accent-bg-light); border-color: transparent; }
   .item .rowAct:hover { background: var(--accent-bg-light); color: var(--accent); border-color: var(--accent); }
   .item .rowAct svg { width: 14px; height: 14px; stroke-width: 2.74; }
@@ -250,6 +254,8 @@
   body[data-touch] .keepAct { width: 30px; height: 30px; }
   body[data-touch] .vaultBar .keepAct { width: 34px; height: 34px; }
   body[data-touch] .menu { top: calc(42px + var(--inset-top, 0px)); left: 44px; max-height: calc(100vh - 42px - var(--inset-top, 0px) - 16px); overflow-y: auto; }
+  /* the sync panel under its button, at the row's right end (placePanel), within a narrow window */
+  body[data-touch] .menu.right { left: auto; min-width: min(320px, calc(100vw - 16px)); max-width: min(420px, calc(100vw - 16px)); }
 </style>
 </head>
 <body>
@@ -291,6 +297,8 @@
 <div class="menu right" id="syncPanel" hidden></div>
 <div id="agentAskLayer" hidden></div>
 
+<!-- A clone's and a Zotero link's words, and the sync button's (window.gammaKept), for a touch shell's own rows. -->
+<script src="kept.js"></script>
 <script>
   // Gamma's theme on the chrome: tokens.css derives each theme's colours
   // with its scheme's recipe, so the scheme goes beside it (DARK_THEMES in
@@ -335,16 +343,31 @@
   // The shells besides the desktop's that show this page, by gammaShell's
   // platform: the iPad and Android apps, touch screens both
   // (body[data-touch], theme.css), each with its shortcuts as it writes them
-  // (the iPad's key commands, the Android app's for a hardware keyboard).
-  // Any other platform is the desktop's, with its menu's shortcuts.
+  // (the iPad's key commands, the Android app's for a hardware keyboard) and
+  // its words for the device its own server runs on. Any other platform is
+  // the desktop's, with its menu's shortcuts, on this computer.
   const SHELLS = {
-    ipad: { keys: { launcher: '⌘⇧L', reload: '⌘R', hideBar: '⌘⇧B' } },
-    android: { keys: { launcher: 'Ctrl+Shift+L', reload: 'Ctrl+R', hideBar: 'Ctrl+Shift+B' } },
+    ipad: { device: 'this iPad', keys: { launcher: '⌘⇧L', reload: '⌘R', hideBar: '⌘⇧B' } },
+    android: { device: 'this device', keys: { launcher: 'Ctrl+Shift+L', reload: 'Ctrl+R', hideBar: 'Ctrl+Shift+B' } },
   };
   const shell = SHELLS[gammaShell.platform] || null;
   document.body.dataset.platform = gammaShell.platform;
   if (shell) document.body.dataset.touch = '';
+  // Whether a pointer hovers now, as Gamma's shared/lib/pointer.js says it
+  // (html[data-hover]): "hover" where the device hovers and a mouse pressed
+  // or moved last, else "none". A touch laptop answers (hover: hover) for its
+  // trackpad while a finger presses, so no media query can say it.
+  const hoverQuery = matchMedia('(hover: hover)');
+  let hovering = true;
+  const markHover = () => { document.documentElement.dataset.hover = hoverQuery.matches && hovering ? 'hover' : 'none'; };
+  document.addEventListener('pointerdown', (e) => { hovering = (e.pointerType || 'mouse') === 'mouse'; markHover(); }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (!hovering && e.pointerType === 'mouse' && (e.movementX || e.movementY)) { hovering = true; markHover(); }
+  }, true);
+  hoverQuery.addEventListener('change', markHover);
+  markHover();
   const KEYS = shell ? shell.keys : { launcher: 'Ctrl+Shift+L', reload: 'Ctrl+R' };
+  const DEVICE = shell ? shell.device : 'this computer';
   $('btnHome').title = `All servers (${KEYS.launcher})`;
   $('btnReload').title = `Reload (${KEYS.reload})`;
   if (KEYS.hideBar) $('btnHideBar').title = `Hide this bar (${KEYS.hideBar})`;
@@ -365,6 +388,28 @@
   let answeredAsk = 0;
   let askPick = { pull: true, push: 'off' };
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  // A touch shell hands the rows its own server keeps, as that server
+  // answered them (`kept`: GET /api/mirrors' mirrors and GET
+  // /api/zotero/links' links), and the page words them as the desktop's
+  // main process words its own (kept.js); the desktop's state carries
+  // `keeping` itself.
+  function withKeeping(s) {
+    if (!s || !s.kept || !window.gammaKept) return s;
+    const items = gammaKept.rowsOf({ id: 'local' }, s.kept, s.servers || [], {}, DEVICE);
+    return { ...s, keeping: { items, summary: gammaKept.summarize(items, DEVICE) } };
+  }
+  // What a touch shell's pause, resume or sync came to, said by the page
+  // for 8 s (the desktop's main process sets `notice` itself).
+  let said = null;
+  let saidTimer = null;
+  function say(text) {
+    if (!text) return;
+    said = text;
+    clearTimeout(saidTimer);
+    saidTimer = setTimeout(() => { said = null; render(); }, 8000);
+    render();
+  }
 
   // Gamma's workspace the content view shows (null when not signed in / unknown).
   function currentWorkspace() {
@@ -405,8 +450,8 @@
       const s = document.createElement('span'); s.className = 'spin';
       st.appendChild(s);
       st.appendChild(document.createTextNode(state.busy));
-    } else if (state.notice) {
-      st.appendChild(document.createTextNode(state.notice));
+    } else if (state.notice || said) {
+      st.appendChild(document.createTextNode(state.notice || said));
     }
     renderSyncButton();
     renderMenu();
@@ -550,18 +595,19 @@
   }
 
   // The sync button: the worst state of everything kept, a word or two
-  // (lib/keeping.js summarize). Shown once a server is open, anything is
-  // kept or the vault dialog is up; never without state.keeping (the iPad
-  // and Android apps keep nothing).
+  // (kept.js summarize). Shown once a server is open, anything is kept or
+  // the vault dialog is up; never without state.keeping. A touch shell
+  // keeps no directories, so its panel adds nothing: there it shows while
+  // something is kept.
   function renderSyncButton() {
     const sum = (state.keeping && state.keeping.summary) || { state: 'none', text: '', title: '' };
     const b = $('syncBtn');
     b.dataset.state = sum.state;
     b.title = sum.state === 'none' ? 'Clones, Zotero links, synced folders and files on this computer: none yet' : sum.title;
     $('syncIco').innerHTML = sum.state === 'busy' ? '<span class="spin"></span>'
-      : sum.state === 'error' || sum.state === 'conflicts' || sum.state === 'held' ? ICONS.alert : ICONS.cloud;
+      : ['error', 'conflicts', 'held', 'outdated'].includes(sum.state) ? ICONS.alert : ICONS.cloud;
     $('syncText').textContent = sum.text;
-    b.hidden = !state.keeping || (!state.current && sum.state === 'none' && !state.vaultAsk);
+    b.hidden = !state.keeping || (!state.current && sum.state === 'none' && !state.vaultAsk) || Boolean(shell && sum.state === 'none');
   }
 
   // A vault's direction as two arrows, where its switches stand at a
@@ -587,7 +633,7 @@
   // switches and the rest are; the panel staying open on the new state
   // after each of these. A work folder whose files are not chosen yet has
   // "choose" in place of its pause: its tracking dialog, in Gamma.
-  const TONE = { ok: 'on', error: 'off', conflicts: 'warn', held: 'warn', pending: 'warn', waiting: 'warn', queued: 'busy', busy: 'busy' };
+  const TONE = { ok: 'on', error: 'off', conflicts: 'warn', held: 'warn', outdated: 'warn', pending: 'warn', waiting: 'warn', queued: 'busy', busy: 'busy' };
   const KEPT_ICON = { clone: 'local', zotero: 'library' };
   const FIX_ICON = { 'open-server': 'open', 'use-https': 'sync', 'trust-sync': 'check' };
   function keptRow(i) {
@@ -662,7 +708,9 @@
   const STAYS_OPEN = ['pause', 'resume', 'sync', 'pull-now', 'push-now', 'pull', 'push', 'library', 'show-computer', 'hide-computer'];
   function runKept(i, action, value) {
     if (!STAYS_OPEN.includes(action)) closeMenu();
-    gammaShell.keepingAction(i.kind, i.server, i.id, action, value).catch(() => {});
+    gammaShell.keepingAction(i.kind, i.server, i.id, action, value)
+      .then(() => { if (state.kept) say(gammaKept.actionSaid(i.kind, action, i.name)); })
+      .catch(() => {});
   }
 
   // The sync panel: the clones, the Zotero links and the synced vaults,
@@ -698,13 +746,15 @@
     if (!items.length) {
       const none = document.createElement('div');
       none.className = 'menuEmpty';
-      none.textContent = 'Nothing syncs with this computer yet.';
-      none.title = 'Clone a workspace from the workspace menu, link a Zotero library in Settings › Workspaces, add a synced folder below, or right-click a folder in the library and choose Sync with this computer.';
+      none.textContent = `Nothing syncs with ${DEVICE} yet.`;
+      none.title = shell ? 'Clone a workspace from the workspace menu, or link a Zotero library in Settings › Workspaces.'
+        : 'Clone a workspace from the workspace menu, link a Zotero library in Settings › Workspaces, add a synced folder below, or right-click a folder in the library and choose Sync with this computer.';
       panel.appendChild(none);
     }
-    const sep = document.createElement('div'); sep.className = 'sep'; panel.appendChild(sep);
+    // Synced folders: the desktop's alone (a touch shell keeps no directories).
+    const sep = document.createElement('div'); sep.className = 'sep desktopOnly'; panel.appendChild(sep);
     const add = document.createElement('button');
-    add.className = 'item';
+    add.className = 'item desktopOnly';
     add.id = 'addVaultBtn';
     add.innerHTML = `<span class="ico">${ICONS.plus}</span><span class="label">Add a synced folder…</span>`;
     add.title = 'A directory on this computer becomes a folder of Gamma, and you choose the files it tracks';
@@ -713,7 +763,7 @@
     const ws = currentWorkspace();
     if (ws && state.current) {
       const b = document.createElement('button');
-      b.className = 'item';
+      b.className = 'item desktopOnly';
       b.id = 'syncFolderBtn';
       b.innerHTML = `<span class="ico">${ICONS.disk}</span><span class="label"></span>`;
       b.querySelector('.label').textContent = `Sync a folder of ${ws.name}…`;
@@ -1050,13 +1100,16 @@
           : w.personal ? 'Your personal workspace' : `Shared · ${w.members} member${w.members === 1 ? '' : 's'} · you ${ROLE[w.role] || w.role}`;
         if (w.copy) b.title += ` · has a clone on ${w.copy.serverName}`;
         // The trailing chip (see .rowAct): open the clone / open the origin /
-        // clone, the last only with state.keeping (the iPad and Android apps make no clones).
+        // clone, the last only with state.keeping (a shell that makes clones: a
+        // touch shell's comes with its own server's rows, `kept`), never on a
+        // workspace the account only views nor for a guest (the remote refuses
+        // either a write token).
         const chip = w.copy
           ? `<span class="rowAct on" role="button" tabindex="0" data-act="copy" title="Open the clone on ${esc(w.copy.serverName)}${w.copy.running ? ' — syncing in the background' : ''}">${ICONS.local}open clone</span>`
           : w.original
           ? `<span class="rowAct on" role="button" tabindex="0" data-act="original" title="Open the origin: ${esc(w.original.name)} on ${esc(w.original.serverName)}">${ICONS.remote}origin</span>`
-          : state.keeping && state.current.type === 'remote' && !w.mirror_of
-          ? `<span class="rowAct" role="button" tabindex="0" data-act="keep" title="Clone ${esc(w.name)} onto this computer — opens without a connection, pulls and pushes changes">${ICONS.download}clone</span>`
+          : state.keeping && state.current.type === 'remote' && !w.mirror_of && w.role !== 'viewer' && !g.guest
+          ? `<span class="rowAct" role="button" tabindex="0" data-act="keep" title="Clone ${esc(w.name)} onto ${DEVICE} — opens without a connection, pulls and pushes changes">${ICONS.download}clone</span>`
           : '';
         b.innerHTML = `<span class="badge"></span><span class="label"></span><span class="sub"></span>` +
           chip + `<span class="check">${isCur ? ICONS.check : ''}</span>`;
@@ -1123,8 +1176,9 @@
     if (which === 'sync') placePanel();
     gammaShell.barExpand(true);
     // Fresh on every open: servers added and workspaces joined, or what is kept, since the last push.
-    if (which === 'menu') gammaShell.state().then((s) => { state = s; render(); });
-    else gammaShell.keeping().then((k) => { state = { ...state, keeping: k }; render(); });
+    // (a touch shell answers keeping() with its server's rows, as its state carries them)
+    if (which === 'menu') gammaShell.state().then((s) => { state = withKeeping(s); render(); });
+    else gammaShell.keeping().then((k) => { state = state.kept ? withKeeping({ ...state, kept: k }) : { ...state, keeping: k }; render(); });
   }
   // Closes whichever dropdown is open. The sync panel closed while it shows
   // the vault dialog cancels the dialog.
@@ -1165,7 +1219,7 @@
   // again should it have closed without an answer (main.js keeps the bar
   // expanded while it waits, so the two never part).
   function takeState(s) {
-    state = s;
+    state = withKeeping(s);
     const ask = s.vaultAsk;
     if (ask && ask.id !== answeredAsk && (ask.id !== shownAsk || openDrop !== 'sync')) {
       if (ask.id !== shownAsk) askPick = { pull: Boolean(ask.pull), push: ask.push || 'off' };

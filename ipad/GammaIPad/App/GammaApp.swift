@@ -15,7 +15,7 @@ struct GammaApp: App {
         WindowGroup {
             // Full-screen: the bar paints the strip under the status bar
             // itself, and the web view starts below it (ShellController).
-            ShellView(model: model, local: model.local)
+            ShellView(model: model, local: model.local, keeping: model.keeping)
                 .ignoresSafeArea()
                 // Back from the background: the local server may have lost its
                 // socket meanwhile (LocalServer.recheck).

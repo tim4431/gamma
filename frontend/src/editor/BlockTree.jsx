@@ -647,7 +647,7 @@ export const BlockMarkdown = React.memo(function BlockMarkdown({ content, blockI
           const f = diagramInfo[diagramIdx];
           return (
             <MdObject kind="diagram" idx={diagramIdx} editable={!!(f?.closed && !f.prefix.trim())} onAction={onObjectAction}>
-              <DiagramFigure {...diagram} idx={diagramIdx} onResize={onDiagramEdit} tools={<ObjectMenuButton />} />
+              <DiagramFigure {...diagram} idx={diagramIdx} onResize={onDiagramEdit} tools={<ObjectMenuButton />} selectable={!!onObjectAction} />
             </MdObject>
           );
         },
@@ -1991,6 +1991,7 @@ const BlockRow = React.memo(function BlockRow({
               onSelect={(e) => {
                 onCaret?.(block.id, e.target.selectionStart, e.target.selectionEnd);
                 updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
+                refPicker.follow(e.target);
                 setPasteMenu(null);
               }}
               onBlur={() => {

@@ -1,6 +1,8 @@
 package com.gammapdf.gamma.shell
 
+import kotlinx.coroutines.CancellationException
 import com.gammapdf.gamma.app.AppModel
+import com.gammapdf.gamma.app.Clones
 import com.gammapdf.gamma.app.LocalState
 import com.gammapdf.gamma.app.Server
 import com.gammapdf.gamma.app.ServerAddress
@@ -46,6 +48,9 @@ interface ChromeHost {
 
     /** Puts [text] on the clipboard. */
     fun copy(text: String)
+
+    /** A failure of the shell's own said in a dialog (the desktop's error box). */
+    fun alert(message: String)
 }
 
 /**
@@ -53,10 +58,12 @@ interface ChromeHost {
  * launcher.html over assets/shell/chrome.js), answered as desktop/main.js
  * answers them, with what the app has: ported from ShellController.call in
  * ipad/GammaIPad/Shell/ShellView.swift (docs/dev/android.md "The chrome").
- * The desktop's other methods (keeping, folders, settings, updates) do not
- * exist here; only controls the touch shells hide call them.
+ * The clones and the sync panel's rows go to [clones] (none in a test that
+ * leaves them out: then those methods do not exist either). The desktop's
+ * other methods (folders, vaults, settings, updates) do not exist here;
+ * only controls the touch shells hide call them.
  */
-class ChromeCalls(private val model: AppModel, private val host: ChromeHost) {
+class ChromeCalls(private val model: AppModel, private val host: ChromeHost, private val clones: Clones? = null) {
     /** The state the chrome pages render, with this device's data size when the launcher asked for it. */
     fun state(sizeBytes: Long? = null): Map<String, Any?> = ShellState.make(
         version = host.version,
@@ -70,6 +77,9 @@ class ChromeCalls(private val model: AppModel, private val host: ChromeHost) {
         page = host.address,
         barHideable = !model.barNeeded,
         sizeBytes = sizeBytes,
+        kept = model.keeping?.rows?.state,
+        clones = model.keeping?.clones.orEmpty(),
+        cloning = model.cloning,
     )
 
     /** The mark, *All servers…* and Ctrl+Shift+L: the bar's dropdown closes first. */
@@ -143,9 +153,45 @@ class ChromeCalls(private val model: AppModel, private val host: ChromeHost) {
                 host.copy(address)
                 return address
             }
+            // The rows this device's server keeps, read now: the panel opening.
+            "keeping" -> return (clones ?: throw Refusal("Gamma for Android has no $method.")).keeping()
+            "keepOffline" -> {
+                val ws = string(0)
+                said(method, "Could not clone the workspace.") { it.keepOffline(ws, host.session, host.address) }
+            }
+            "openCopy" -> {
+                val ws = string(0)
+                said(method, "Could not open the clone.") { it.openCopy(ws) }
+            }
+            "openOriginal" -> {
+                val ws = string(0)
+                said(method, "Could not open the origin.") { it.openOriginal(ws) }
+            }
+            "keepingAction" -> {
+                val (kind, server, id, action) = listOf(string(0), string(1), string(2), string(3))
+                said(method, "Could not do that.") { it.act(kind, server, id, action) }
+            }
             else -> throw Refusal("Gamma for Android has no $method.")
         }
         return null
+    }
+
+    /**
+     * One of [clones]' calls, whose failure is also said in a dialog headed
+     * [title], as the desktop's are (withDialog in desktop/main.js); the
+     * page's promise rejects with the same sentence.
+     */
+    private suspend fun said(method: String, title: String, run: suspend (Clones) -> Unit) {
+        val clones = clones ?: throw Refusal("Gamma for Android has no $method.")
+        try {
+            run(clones)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val why = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            host.alert("$title\n\n$why")
+            throw Refusal(why)
+        }
     }
 
     companion object {

@@ -528,3 +528,138 @@ Still open:
 - **Ink drafts** can still be lost when iOS kills the tab.
 - Every **device check** above, none of which has run, and the other
   findings not named here, which are as found.
+
+## Third survey: a touch-screen PC, the desktop shell, and what came since
+
+Survey from 2026-12-10, of `dev` at 12fa8747, on branch
+`touchscreen-compatible`. It started from a report from the desktop app:
+the workspace menu's *clone* chip shows when the mouse rests on a remote
+server's workspace row, and a touch screen never shows it. The question
+widened to what a touch screen still cannot do, now that the desktop app
+runs on touch laptops and the web app has grown since the second survey
+(tab groups, strip groups, flags, the Inbox, the code and picture viewers,
+recordings, the chat's agents).
+
+**Method.** A source audit of `desktop/ui` and `frontend/src` against the
+two surveys above and the conventions ratchet, with Playwright probes in
+Chromium. A touch laptop was stood in for by a context with no touch
+emulation, which answers `(hover: hover)` and `(pointer: fine)` as a
+laptop's trackpad does, and a finger sent through CDP's
+`Input.dispatchTouchEvent`, which reaches such a page as `pointerdown`
+with `pointerType: "touch"`, a `click`, and a sticky `:hover` on what it
+touched. A tablet is Playwright's `hasTouch` (with or without `isMobile`
+it answers `(hover: none)` and `(pointer: coarse)`). Nothing ran on a real
+touch laptop, Surface or iPad; **device check** marks what only one can
+settle. The plan for the fixes was reviewed by GPT-6 Astra; its findings
+are folded in below.
+
+### Findings
+
+- **A touch laptop is a hovering device under a finger.** Every reveal
+  the web app decided with `@media (hover: hover)` / `(hover: none)` hid
+  its control from a finger on a touch laptop, the device the desktop app
+  now meets: a row's or a card's ⋯, the recents ×, the pins and the flag
+  slot, a code block's and a chat code block's Copy, a chat message's Copy
+  and Edit, the Properties rows' buttons, a note row's comment control and
+  its ⋮⋮ at rest, the Inbox's actions, a recording card's menu, the ink
+  replay button, the translate button's stop glyph. A held finger kept its
+  text selection on `[data-press]`, and a (?) asked for its hover card.
+  The library's tap opens a page, so its row's ⋯ was out of reach there
+  but for the long press. `html[data-touch]`, which `main.jsx` set for
+  "hover-gated UI", had no reader (the second survey's note).
+- **The desktop bar had no touch rule for the desktop.** The *clone* chip
+  is `display: none` until `.item:hover`, and the bar's `body[data-touch]`
+  is the iPad's and the Android app's alone (their state has no
+  `keeping`, so no clone chip). A tap on the row switches workspace and
+  closes the menu (measured). A tap that happens to land where the chip
+  would appear does clone: the tap's own `:hover` brings the chip in
+  before the tap is hit-tested (measured), invisible as it was. The chip
+  was also offered on a workspace the account only views, whose write
+  token the remote refuses after the local server has been started.
+- **A chat reply's diagram**: its toolbar (Source, Copy source, Download
+  SVG) showed on hover, on focus, or with the note object frame's
+  selection, and no frame selects a reply's diagram, nor a read-only
+  note's (an inert frame). No touch device reached it.
+- **A tab and a strip group reorder by drag alone.** Both carry
+  `menuPress`, whose hold is their menu (press.js turns `draggable` off
+  for it), so a finger moves neither; a chip has Ctrl+← / →, a tab no key.
+- **The `[[` picker** stayed open after the caret left its `[[` with no
+  edit (the second survey's finding, still so): `onSelect` updated the
+  "/" and "@" menus only. A Return then did nothing, and with the caret
+  after another `[[` it would link there what the first query found. A
+  block search's late answer could replace a newer query's rows.
+- **Two fingers lifted together counted as a double tap.** `doublePress`
+  counted releases, not taps, so a two-finger tap or a quick pinch on a
+  dock grip folded it, and on a note picture opened its zoom.
+- **One double-click had no double tap**: a format tile of the import and
+  export dialogs (`PictureChoices`' `onConfirm`), the ratchet's last
+  double-click break.
+- **A finger draws on a touch laptop by default.** `inkPenOnly` and
+  `inkFingerUndo` default from `(pointer: coarse)`, false on a touch
+  laptop, though handwriting.md and the design pages say "the default on
+  touch screens" and Settings shows both rows on any touch screen. With a
+  pen tool armed a finger's swipe draws a stroke where it should scroll.
+  Not changed: `usePersistedState` stores the default on first read, so a
+  browser that has run Gamma holds the old one, indistinguishable from a
+  choice; and widening finger undo meets the next finding first.
+- **Finger chords reach past the page** (from the review, read in the
+  code): the undo chords' detector listens on the document and keeps the
+  last page surface touched as its host, so two fingers tapped twice in
+  Settings or a menu, after a touch on a page, undo a stroke behind it.
+  Pre-existing on the iPad, where *Undo with fingers* is on by default.
+  **Device check**, and not changed here.
+
+Still as the second survey left them: one host per window, the visible
+viewport for the chat composer, dialogs and Search, the Text tool and
+finger-draw swipe trap, a second chat passage without Ctrl (with the note
+text a Ctrl+drag attaches), undo reach beyond a deleted block, ink drafts
+across a killed tab. Selecting several notes stays mouse only, by design
+([dev/ui-design.md](../dev/ui-design.md#selecting-notes)), so their
+multi-note actions are a mouse's. Smaller: Ctrl+wheel text size has no
+gesture (Interface size in Settings is the way), Alt's non-uniform stretch
+of a picture and Alt's *Discard chat* have none either (New chat, then
+Delete in History, does the second), the guide's touch wording asks
+`(pointer: coarse)`, so a touch laptop reads the mouse's, and the group
+and flag editors focus their name field as they open, which raises an
+on-screen keyboard. The iPad's and the Android app's bars make no clones
+(phase 4 of [ipad-desktop-chrome.md](ipad-desktop-chrome.md)); their clones
+are made in Settings. Electron's window-drag region under a finger, and
+whether every touch laptop reports `(hover: hover)` (a detached Surface
+keyboard may not), are **device checks**.
+
+### Since
+
+Built on the branch, one rule for every surface
+([dev/ui-design.md](../dev/ui-design.md#sizes-and-reveals-css-asks-capability)):
+
+- **`html[data-hover]`.** `shared/lib/pointer.js` keeps it: `hover`
+  where the device hovers and a mouse pressed or moved last, `none`
+  elsewhere, a touch laptop's finger included. Every reveal reads it
+  under `:where()`, which keeps each rule's specificity; `@media
+  (hover: …)` keeps only the looks. The conventions ratchet counts a
+  reveal a media query decides, and a hidden control is gated only under
+  `[data-hover=hover]` or with `pointer-events: none`. The press's flip
+  reveals no more under the finger than the tap's sticky `:hover` did, and
+  a mouse that moves (not a layout change under it) hovers again.
+- **The desktop bar** keeps the same attribute by the same rule, so the
+  *clone* chip (and the chooser's *sync…*) is at rest once a finger has
+  pressed, and its tap clones; a viewer's row has no *clone* chip.
+- A diagram no frame selects has its toolbar at rest where nothing
+  hovers, in a row of its own over the drawing (`DiagramFigure`'s
+  `selectable`, from the frame's own `onObjectAction`).
+- A tab's menu has *Move left* and *Move right*, a strip group's editor
+  too, each the drag over the tab beside it.
+- The `[[` picker follows the caret within its own `[[query` and closes
+  once it leaves it; a search's late answer is dropped.
+- `doublePress` counts no release of a gesture with a second finger.
+- The format tiles take a double tap (`doublePress`).
+- Tests: the `touch` group's ⋯ step runs a touch laptop too (at rest after
+  a finger, a finger's tap opens the menu, a moved mouse hovers again), its
+  grip step a two-finger tap, and a step drives a reply's diagram by mouse
+  and by finger; the `android` group drives the desktop bar by mouse and by
+  finger; `notes` the picker's caret; `tab-groups` the moves;
+  `press.test.mjs` and `uiConventions.test.mjs` the rules.
+
+Still open from this survey: the finger defaults on a touch laptop and the
+chords' reach (above), with the second survey's items and the device
+checks.

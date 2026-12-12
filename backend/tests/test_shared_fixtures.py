@@ -45,19 +45,21 @@ ONE_SIDED = {
     "synctree.json": "the mirror's tree rules, which only the server runs",
     "textmerge.json": "the server's three-way text merge",
     "inkhold.json": "the held pen shape, drawn by the web, the iPad and Android; the server stores only the result",
-    "openwith.json": "what the desktop app registers with the operating system; its other reader is desktop/test/openWith.test.js, which this check does not scan",
+    "kept.json": "what a local server keeps, as every shell reads its rows (desktop/ui/kept.js, the Android and iPad apps' Keeping); the server only sends them",
 }
 
 
 def test_every_fixture_is_read_by_both_suites():
-    """A fixture's name as a string some frontend/tests/*.test.mjs and some
-    backend/tests/*.py read (in this module, a ``_load`` of it: the table
+    """A fixture's name as a string some frontend/tests/*.test.mjs or
+    desktop/test/*.test.js and some backend/tests/*.py read (in this module, a ``_load`` of it: the table
     above reads nothing), so a fixture added with one reader fails here. A
     name in prose, ``colors.json`` or tests/shared/colors.json's cases, is no
     reader: only a name closed by a quote counts, so a comment left behind
     when a reader goes does not hide it."""
     here = Path(__file__).resolve()
-    node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((SHARED.parents[1] / "frontend" / "tests").glob("*.test.mjs")))
+    repo = SHARED.parents[1]
+    node = "\n".join(p.read_text(encoding="utf-8") for p in sorted([*(repo / "frontend" / "tests").glob("*.test.mjs"),
+                                                                      *(repo / "desktop" / "test").glob("*.test.js")]))
     python = "\n".join([p.read_text(encoding="utf-8") for p in sorted(here.parent.glob("*.py")) if p != here]
                        + re.findall(r'_load\(("[^"]+")\)', here.read_text(encoding="utf-8")))
     names = sorted(p.name for p in SHARED.glob("*.json"))

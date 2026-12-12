@@ -48,7 +48,7 @@ Every picture below is clickable and opens the matching part of the [user guide]
 
 Your library lives on your server and opens from any browser: the office desktop, the iPad (with the Pencil), your phone. Reading position, open tabs and zoom follow your account from device to device.
 
-- **Offline copy** — keep a full copy of a workspace on your laptop with the desktop app (one click on the workspace's *clone* chip) or on any second Gamma. Read and write it on the train; it syncs itself when the connection returns — edits merge block by block, and the rare conflict is shown on its block with both versions rather than lost.
+- **Offline copy** — keep a full copy of a workspace on your laptop, iPad or Android device with the Gamma app (one click on the workspace's *clone* chip) or on any second Gamma. Read and write it on the train; it syncs itself when the connection returns — edits merge block by block, and the rare conflict is shown on its block with both versions rather than lost.
 - **Install it** — the [iPad app](https://testflight.apple.com/join/nTmSHDx6) (a TestFlight beta) or Safari → *Add to Home Screen* on the iPad, the [Android app](https://github.com/tim4431/Gamma/releases/latest) (an APK on each release), *Install Gamma* in Chrome or Edge, or the desktop app for Windows, macOS and Linux.
 
 → Guide: [Offline copies](./docs/user_guide/user_guide.md#offline-copies) · [Install as an app](./docs/user_guide/user_guide.md#install-as-an-app)

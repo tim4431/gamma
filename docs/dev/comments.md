@@ -692,7 +692,8 @@ whose comments the reader cannot read.
 with `MessageSquareIcon` after the row's body, beside the ×. It shows the
 block's open count in the accent while there is one. Otherwise it is
 revealed with the row (hover, the focused row, its own `:focus-visible`),
-takes no press while hidden, and is always there under `(hover: none)`.
+takes no press while hidden, and is always there where nothing hovers
+(`[data-hover=none]`, [ui-design.md](ui-design.md#sizes-and-reveals-css-asks-capability)).
 While its popover is open it stays shown (`.on`) with `aria-expanded`:
 `rowProps.commentOpenFor` names the block, and `BlockTree` hands each row
 its own boolean, as it does the count. It

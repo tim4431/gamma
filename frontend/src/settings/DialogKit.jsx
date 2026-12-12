@@ -11,7 +11,7 @@
 import React from "react";
 import { copyText } from "../shared/lib/utils";
 import { CheckIcon, CopyIcon, XIcon } from "../shared/ui/Icons";
-import { backdropPress } from "../shared/ui/press.js";
+import { backdropPress, doublePress } from "../shared/ui/press.js";
 import { tabbables } from "../shared/ui/listKeys.js";
 import { CHARS_MAX, CHARS_MIN, SLIDER_STEPS, charsOf, fromSlider, pageCount, toSlider } from "./charBudget.js";
 import { t, tn } from "../shared/i18n/i18n.js";
@@ -43,12 +43,14 @@ export function useSettingsDraft(key, dirty, discard, { label, save } = {}) {
 // Compact visual alternatives for a single preference. Previews are decorative;
 // labels, descriptions and the pressed state identify each choice accessibly.
 // An option's `title` is its tooltip when that says more than its hint.
+// `onConfirm(value)`: a double-click or a double tap on a choice picks it and
+// goes on (the import and export dialogs' formats: their Next).
 export function PictureChoices({ label, value, onChange, onConfirm, options, columns = 3 }) {
   return <div className="setPictureChoices" role="group" aria-label={label} style={{ "--picture-columns": columns }}>
     {options.map(({ value: id, label: name, hint, title, preview }) => (
       <button key={String(id)} type="button" className={`uiBtn setPictureChoice${value === id ? " on" : ""}`}
         aria-label={t(name)} aria-description={t(hint)} title={t(title || hint)} aria-pressed={value === id} onClick={() => onChange(id)}
-        onDoubleClick={onConfirm ? () => onConfirm(id) : undefined}>
+        {...doublePress(onConfirm ? () => onConfirm(id) : null)}>
         {preview}
         <span className="setPictureCaption">
           <span className="setPictureName">{t(name)}</span>

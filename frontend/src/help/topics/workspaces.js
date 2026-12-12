@@ -1,6 +1,7 @@
 // Help topic "Workspaces" (docs/dev/help.md "Topics"): an offline copy of a
-// workspace cloned onto this computer by the desktop app, which keeps
-// working without a connection and syncs when it is back (offline-copy),
+// workspace cloned onto this device by the desktop, iPad or Android app (the
+// `offlineCopy` fact), which keeps working without a connection and syncs
+// when it is back (offline-copy),
 // and switching between your workspaces from the account menu
 // (workspaces). Each step's beat is an index into its clip's data-beats.
 // Show me rings the account menu's switcher and, for a workspace with a
@@ -14,13 +15,14 @@ export default {
   ...TITLES["workspaces"],
   keywords: T("workspace, library, switch, personal, shared, team, lab, members, owner, editor, viewer, role, clone, offline, offline copy, copy, laptop, train, sync pill, mirror, duplicate, copy to workspace"),
   needs: [
-    { text: T("The Gamma desktop app, for an offline copy"), fact: "desktop", fix: { url: "https://gammapdf.com/#download" } },
+    { text: T("The Gamma app on a computer, an iPad or an Android device, for an offline copy"), fact: "offlineCopy",
+      fix: { url: "https://gammapdf.com/#download" } },
   ],
   parts: [
     { clip: "offline-copy", title: T("Offline copies"),
       steps: [
-        { beat: 0, text: T("In the desktop app, open the workspace menu in its top bar") },
-        { beat: 1, text: T("Press **clone** on a workspace: a full copy lands here") },
+        { beat: 0, text: T("In the Gamma app, open the workspace menu in its top bar") },
+        { beat: 1, text: T("Press **clone** on a workspace: a full copy lands on this device") },
         { beat: 3, text: T("Offline, keep working: your edits wait in the copy") },
         { beat: 4, text: T("Back online, they reach the server; the **sync pill** says so") },
       ] },

@@ -346,6 +346,9 @@ targets:
         buildPhase: resources
       - path: ../tests/shared/inkhold.json
         buildPhase: resources
+      # What a local server keeps, as every shell reads it (KeptTests).
+      - path: ../tests/shared/kept.json
+        buildPhase: resources
     dependencies:
       - target: GammaIPad
     settings:

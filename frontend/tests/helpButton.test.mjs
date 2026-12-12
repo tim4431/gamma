@@ -46,14 +46,11 @@ test("the card is built on the shared surface, placement and safe path, and play
   assert.ok(!imports.some((p) => /HelpPanel/.test(p)), "the card does not load the panel");
 });
 
-test("whether a pointer hovers is CSS's answer: the gate is set under (hover: hover) only", () => {
+test("whether a pointer hovers is CSS's answer: the card's gate is off by default and on for a pointer that hovers", () => {
   const css = read(HELP, "helpButton.css");
   const gates = [...css.matchAll(/--help-card:\s*([\w-]+)/g)].map((m) => m[1]);
+  // where it is on is the hover-reveal ratchet's (tools/uiConventions.mjs: under html[data-hover=hover])
   assert.deepEqual(gates, ["none", "hover"], "off by default, on for a pointer that hovers");
-  const at = css.indexOf("--help-card: hover");
-  const media = css.lastIndexOf("@media", at);
-  assert.ok(media >= 0 && /@media \(hover: hover\)\s*\{\s*\.helpBtn\s*\{\s*--help-card: hover;\s*\}\s*\}/.test(css.slice(media)),
-    "--help-card: hover sits in an @media (hover: hover) rule");
 });
 
 test("the card's clip is at least 300 px wide, so its labels read", () => {

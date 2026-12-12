@@ -798,9 +798,10 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   pointer-events: none;
   transition: opacity var(--dur-fast);
 }
-/* Where a pointer hovers, a hover crossfade: the language badge yields its
-   corner to the copy button. Where nothing hovers, both stay, the badge
-   beside the button. Look comes from .uiClose; this only positions it. */
+/* Where a pointer hovers (html[data-hover], shared/lib/pointer.js), a hover
+   crossfade: the language badge yields its corner to the copy button. Where
+   nothing hovers, both stay, the badge beside the button. Look comes from
+   .uiClose; this only positions it. */
 .codeCopyBtn {
   position: absolute;
   top: 3px;
@@ -808,14 +809,11 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   border-radius: var(--radius-sm);
   z-index: 1;
 }
-@media (hover: hover) {
-  .codeCopyBtn { opacity: 0; pointer-events: none; }
-  :is(.codeBlock, .cmCodeWidget):hover .codeCopyBtn, .codeCopyBtn:focus-visible { opacity: 1; pointer-events: auto; }
-  :is(.codeBlock, .cmCodeWidget):is(:hover, :has(.codeCopyBtn:focus-visible)) .codeLangBadge { opacity: 0; }
-}
-@media (hover: none) {
-  .codeLangBadge { right: calc(var(--ctl-close) + 9px); }
-}
+:where([data-hover=hover]) .codeCopyBtn { opacity: 0; pointer-events: none; }
+:where([data-hover=hover]) :is(.codeBlock, .cmCodeWidget):hover .codeCopyBtn,
+:where([data-hover=hover]) .codeCopyBtn:focus-visible { opacity: 1; pointer-events: auto; }
+:where([data-hover=hover]) :is(.codeBlock, .cmCodeWidget):is(:hover, :has(.codeCopyBtn:focus-visible)) .codeLangBadge { opacity: 0; }
+:where([data-hover=none]) .codeLangBadge { right: calc(var(--ctl-close) + 9px); }
 
 /* highlight.js token colors, theme-aware (dark: VSCode-ish, light: GitHub-ish).
    Applies to both the editor's code widget and the rendered view.
@@ -1116,9 +1114,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    table's cells stay text a mouse drag selects (the frame lets go of the
    drag while they are pressed: MdObject's textPress). A finger's long
    press stays the menu's ([data-press] below). */
-@media (hover: hover) {
-  .mdObject-table :is(th, td) { -webkit-user-select: text; user-select: text; }
-}
+:where([data-hover=hover]) .mdObject-table :is(th, td) { -webkit-user-select: text; user-select: text; }
 .mdObjectSelected { box-shadow: 0 0 0 2px var(--accent); }
 .mdObject.mdObject-diagram.mdObjectSelected .diagramCard { border-color: transparent; }
 /* Dropping an object inside a block: the line in the gap it lands in. */
@@ -2138,11 +2134,10 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   opacity: 1;
   pointer-events: auto;
 }
-/* Where nothing hovers, every row's ⋮⋮ stays, quiet, so its menu and drag
-   are in reach; the "+" still comes with the row being edited. */
-@media (hover: none) {
-  .rowHandles > .dragHandle { opacity: 0.4; pointer-events: auto; }
-}
+/* Where nothing hovers (html[data-hover]), every row's ⋮⋮ stays, quiet, so
+   its menu and drag are in reach; the "+" still comes with the row being
+   edited. */
+:where([data-hover=none]) .rowHandles > .dragHandle { opacity: 0.4; pointer-events: auto; }
 .rowHandles > .dragHandle:hover,
 .rowHandles > .addHandle:hover {
   background: var(--bg-subtle);
@@ -2249,22 +2244,19 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   background: var(--danger-bg);
 }
 /* A row's "⋯" (MenuButton in shared/ui/Menus.jsx): where a pointer hovers
-   it shows with its row (.rowMenuHost), under the keyboard's focus, and
-   while its menu is open; where nothing hovers it is always there. */
+   (html[data-hover]) it shows with its row (.rowMenuHost), under the
+   keyboard's focus, and while its menu is open; where nothing hovers it is
+   always there. */
 .rowMenuBtn { flex-shrink: 0; }
-@media (hover: hover) {
-  .rowMenuHost .rowMenuBtn { opacity: 0; }
-  .rowMenuHost:is(:hover, :focus-within) .rowMenuBtn,
-  .rowMenuHost .rowMenuBtn:focus-visible { opacity: 1; }
-}
+:where([data-hover=hover]) .rowMenuHost .rowMenuBtn { opacity: 0; }
+:where([data-hover=hover]) .rowMenuHost:is(:hover, :focus-within) .rowMenuBtn,
+:where([data-hover=hover]) .rowMenuHost .rowMenuBtn:focus-visible { opacity: 1; }
 /* What a held finger opens a menu on (menuPress in shared/ui/press.js)
    keeps the system's own long-press out: its link and image callout
    everywhere, and its text selection where a finger is the pointer. */
 [data-press] { -webkit-touch-callout: none; }
-@media (hover: none) {
-  [data-press] { -webkit-user-select: none; user-select: none; }
-  [data-press] :is(input, textarea, [contenteditable]) { -webkit-user-select: text; user-select: text; }
-}
+:where([data-hover=none]) [data-press] { -webkit-user-select: none; user-select: none; }
+:where([data-hover=none]) [data-press] :is(input, textarea, [contenteditable]) { -webkit-user-select: text; user-select: text; }
 .ctlBtnRow { display: flex; align-items: center; gap: 2px; }
 [data-scheme="light"] .pdfCtlBox {
   box-shadow: var(--shadow-2);
@@ -4630,8 +4622,8 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 }
 .chatBubble.ai pre code { background: none; border: none; padding: 0; }
 /* A code block or quote with its own Copy button, floating top-right
-   instead of taking a row of its own: on hover where a pointer hovers (no
-   press while hidden), always where none does. */
+   instead of taking a row of its own: on hover where a pointer hovers
+   (html[data-hover]; no press while hidden), always where none does. */
 .chatCopyBlock { position: relative; min-width: 0; margin: 4px 0 10px; }
 .chatCopyTools {
   position: absolute;
@@ -4641,9 +4633,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   user-select: none;
   transition: opacity var(--dur-fast);
 }
-@media (hover: hover) {
-  .chatCopyBlock:not(:hover, :focus-within) .chatCopyTools { opacity: 0; pointer-events: none; }
-}
+:where([data-hover=hover]) .chatCopyBlock:not(:hover, :focus-within) .chatCopyTools { opacity: 0; pointer-events: none; }
 .chatCopyButton {
   display: inline-flex;
   align-items: center;
@@ -5697,18 +5687,16 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .usageRing.warn .usageRingFill { stroke: var(--warn); }
 .usageRing.full .usageRingFill { stroke: var(--danger); }
 .chatUsageTotal .popoverHint { padding: 0; }
-/* A message's Copy and Edit: where a pointer hovers they come up with the
-   message and take no press while hidden; where none does they are there,
-   muted. The code-block Copy (.chatCopyTools) does the same. */
+/* A message's Copy and Edit: where a pointer hovers (html[data-hover]) they
+   come up with the message and take no press while hidden; where none does
+   they are there, muted. The code-block Copy (.chatCopyTools) does the same. */
 .chatMsgActions {
   display: flex;
   gap: 2px;
   padding: 2px 2px 0;
   transition: opacity var(--dur-fast);
 }
-@media (hover: hover) {
-  .chatBubbleRow:not(:hover, :focus-within) .chatMsgActions { opacity: 0; pointer-events: none; }
-}
+:where([data-hover=hover]) .chatBubbleRow:not(:hover, :focus-within) .chatMsgActions { opacity: 0; pointer-events: none; }
 .chatMsgActionBtn {
   background: none;
   border: none;
@@ -7076,14 +7064,12 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   transition: width var(--dur-fast) var(--ease-out);
 }
 .pdfTransBtn .pdfTransStop { display: none; }
-@media (hover: hover) {
-  .pdfTransBtn.running:is(:hover, :focus-visible) .pdfTransGlyph { display: none; }
-  .pdfTransBtn.running:is(:hover, :focus-visible) .pdfTransStop { display: block; }
-}
-@media (hover: none) {
-  .pdfTransBtn.running .pdfTransGlyph { display: none; }
-  .pdfTransBtn.running .pdfTransStop { display: block; }
-}
+/* While a job runs, the stop glyph: under the pointer where one hovers
+   (html[data-hover]), at all times where none does. */
+:where([data-hover=hover]) .pdfTransBtn.running:is(:hover, :focus-visible) .pdfTransGlyph { display: none; }
+:where([data-hover=hover]) .pdfTransBtn.running:is(:hover, :focus-visible) .pdfTransStop { display: block; }
+:where([data-hover=none]) .pdfTransBtn.running .pdfTransGlyph { display: none; }
+:where([data-hover=none]) .pdfTransBtn.running .pdfTransStop { display: block; }
 /* The text highlighter's button on the strip: its colour under the icon,
    as on the markup strip's highlighters. */
 .pdfCtlBox .stripInkBtn { position: relative; padding-bottom: 5px; }
@@ -8316,7 +8302,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 }
 .blockInkCardWrap .inkReplayBtn:hover { color: var(--text-primary); }
 .blockInkCardWrap:hover .inkReplayBtn, .blockInkCardWrap .inkReplayBtn:is(:focus-visible, [aria-pressed="true"]) { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .blockInkCardWrap .inkReplayBtn { opacity: 1; pointer-events: auto; } }
+:where([data-hover=none]) .blockInkCardWrap .inkReplayBtn { opacity: 1; pointer-events: auto; }
 /* The lasso selection: a dashed box the pointer drags to move. */
 .inkSelRect {
   fill: rgba(80, 140, 255, 0.06);

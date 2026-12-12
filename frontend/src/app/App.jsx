@@ -4,7 +4,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
 import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
-import { gatherPanes, landTab, moveInStrip, normalizeTabs, takeGroups } from "../workspace/stripGroups.js";
+import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
@@ -2712,6 +2712,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const strip = group && moveInStrip(groupTabs(group), dragged, target);
     if (strip) applyLayout(reorderGroup(tabLayoutRef.current, groupId, strip.map((tab) => tab.id)), { retab: (tabs) => takeGroups(tabs, strip) });
   };
+  // The tab menu's and the group editor's Move left and Move right, for a
+  // finger, whose hold on a tab or a chip is its menu (stepTarget), in the
+  // pane whose strip the drag reorders (the active one in the compact
+  // layout); null where it cannot go.
+  const stripStep = (dragged, dir) => {
+    const anyTab = openTabs.find((tab) => isDragged(tab, dragged))?.id;
+    const pane = anyTab && ((isPhone ? null : groupOf(tabLayoutRef.current, anyTab)) || activeGroup(tabLayoutRef.current));
+    const target = pane && stepTarget(groupTabs(pane), dragged, dir);
+    return target ? () => reorderGroupTabs(pane.id, dragged, target) : null;
+  };
   // Where a group's view of a page stands, kept where the page's opening
   // reads it (openBlock): its PDF's scroll (tabScrollRef), its notes' top
   // row (notesPlaceRef) and its zoom, the page's own (pageLayoutsRef), so
@@ -4588,7 +4598,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || focusedBlockId, closeTabs, moveTabsToPane: moveTabsToGroup,
-    otherPane: (id) => (isPhone ? null : otherPane(id)),
+    otherPane: (id) => (isPhone ? null : otherPane(id)), step: stripStep,
     stripOf: (id) => (isPhone ? openTabs : groupTabs(groupOf(tabLayoutRef.current, id) || activeGroup(tabLayoutRef.current))) });
   // The Comments window's first showing: the right-hand column, last, when
   // no slot holds it yet (a page's own saved layout may not).
@@ -9869,6 +9879,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       aiConfigured: aiInfo ? !!aiInfo.enabled && !!aiInfo.models?.length : undefined,
       guest: !!authUser?.is_guest, // no Zotero link, assistant or comments of their own
       desktop: IS_DESKTOP, // the desktop app: files on this computer
+      offlineCopy: IS_DESKTOP || !!nativeHost(), // an app whose bar clones a workspace onto its device (the desktop, iPad and Android apps)
       // no tip over Settings or Help
       guideAvailable: !settingsOpen && !help.isOpen,
       // the phone (compact) layout: Home is the bottom bar's Library tab

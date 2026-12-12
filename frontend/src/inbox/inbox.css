@@ -87,7 +87,7 @@
 .inboxWs::after { content: "·"; margin-left: var(--space-3); }
 .inboxActions { flex-shrink: 0; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
 .inboxRow:is(:hover, :focus-within) .inboxActions { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .inboxActions { opacity: 1; pointer-events: auto; } }
+:where([data-hover=none]) .inboxActions { opacity: 1; pointer-events: auto; } /* where nothing hovers (shared/lib/pointer.js) */
 .inboxDot {
   position: absolute;
   top: 13px;

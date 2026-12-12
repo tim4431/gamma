@@ -100,8 +100,10 @@ final class WebShell {
         }
     }
 
-    /// Shows `server`; nothing happens when it is the one shown.
-    func open(_ server: URL) {
+    /// Shows `server`, on `workspace` when one is named (its first load, so
+    /// the silent sign-in's reload stays there); nothing happens when it is
+    /// the one shown.
+    func open(_ server: URL, workspace: String? = nil) {
         guard server != self.server else { return }
         self.server = server
         let origin = Origin(server)
@@ -109,24 +111,31 @@ final class WebShell {
         navigation.server = origin
         loginDue = true
         session = nil
-        webView.load(URLRequest(url: server))
+        webView.load(URLRequest(url: workspace.flatMap { Self.page(of: server, workspace: $0) } ?? server))
     }
 
     /// The server's web app on one of its workspaces, as the desktop's
     /// switcher opens one (`?ws=`).
     func openWorkspace(_ id: String) {
-        guard let server, var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return }
-        parts.path = "/"
-        parts.queryItems = [URLQueryItem(name: "ws", value: id)]
-        guard let url = parts.url else { return }
+        guard let server, let url = Self.page(of: server, workspace: id) else { return }
         webView.load(URLRequest(url: url))
     }
 
-    /// After a failed load: the server's address again.
-    func retry() {
+    /// `server`'s web app on workspace `id`.
+    private static func page(of server: URL, workspace id: String) -> URL? {
+        guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
+        parts.path = "/"
+        parts.queryItems = [URLQueryItem(name: "ws", value: id)]
+        return parts.url
+    }
+
+    /// After a failed load, or the server shown opened again: the server's
+    /// address again, on `workspace` when one is named (AppModel.open), with
+    /// the silent sign-in due as for a first load.
+    func retry(on workspace: String? = nil) {
         guard let server else { return }
         loginDue = true
-        webView.load(URLRequest(url: server))
+        webView.load(URLRequest(url: workspace.flatMap { Self.page(of: server, workspace: $0) } ?? server))
     }
 
     /// The page again while it is on the shown server, else the server's
@@ -153,7 +162,8 @@ final class WebShell {
     const answer = await fetch("/api/session", { credentials: "same-origin", cache: "no-store" });
     const session = answer.ok ? await answer.json().catch(() => null) : null;
     if (!session || !session.user) return null;
-    return { user: session.user, default_workspace: session.default_workspace ?? null, workspaces: session.workspaces || [] };
+    return { user: session.user, is_guest: session.is_guest === true, default_workspace: session.default_workspace ?? null,
+             workspaces: session.workspaces || [] };
     """
 
     /// Reads the session while the page is on the shown server and not

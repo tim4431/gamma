@@ -68,7 +68,9 @@ the web's ink layer encodes and saves every stroke.
    page's history on the server shown, and otherwise puts the app in the
    background as it is.
 5. **Offline**, a workspace of another server is cloned onto This device
-   in the web app's settings ([Offline use: clones](#offline-use-clones)).
+   with the *clone* chip on its row in the bar's dropdown, as on the
+   desktop and the iPad, and the bar's sync button lists the clones
+   ([Offline use: clones](#offline-use-clones)).
 6. **Files from other apps.** Files' *Open with* and the share sheet hand
    Gamma a PDF, a Markdown note, a `.zip` or an image; the share sheet
    also hands it Notability's and GoodNotes' exports. Each opens in the
@@ -407,6 +409,7 @@ answered by `ChromeCalls`, with these differences:
 | `revealData` | The app's page in the system's Settings, which shows its storage: the data folder is in the app's private storage, which no file manager shows |
 | `revealLog` | The server's log, `server.log`, handed to the share sheet as text through the app's FileProvider (`${applicationId}.files`, `res/xml/file_paths.xml`); a toast when there is no log yet |
 | `copyAddress` | This device's address to the clipboard while it runs, resolving with it; nothing otherwise |
+| `keepOffline`, `keepingAction` | Run in the process's scope (`GammaApplication`), so an activity going away does not cut a clone or a row's action short; a failure is alerted as "<title>\n\n<why>" (`ChromeHost.alert`) |
 | `setUrl`, `remove` | Refused for This device: "This device's address is its own.", "This device cannot be removed." |
 | any other | "Gamma for Android has no <method>."; a call whose arguments do not read, "Gamma for Android cannot read this call to <method>." |
 
@@ -1037,10 +1040,33 @@ it from a computer is in [android/README.md](../../android/README.md#logs).
 
 This device is a Gamma server like the desktop's local one, so the
 offline copies of another server's workspaces are Gamma's own clones,
-made in the web app as on the iPad
-([ipad.md "Offline use: clones"](ipad.md#offline-use-clones)). A clone
-syncs only while the local server runs: while the app's process lives
-and This device has been opened in it.
+made by the bar's *clone* chip and listed by its sync button as on the
+iPad, step for step
+([ipad.md "Offline use: clones"](ipad.md#offline-use-clones)), or in
+the web app's settings. The pieces, in Kotlin:
+
+- `app/Clones.kt`: the chip, the cross-links and the panel's actions,
+  over two interfaces, `LocalCalls` and `TokenCalls`, so the JVM tests
+  drive them with fakes.
+- `server/LocalApi.kt`: This device's API as the page's account, with the
+  WebView's cookie (`CookieManager`), signing in with the seeded account
+  on a 401 only for the clone's own calls (`signIn`): a reading or a
+  row's action answers it with a refusal, so a person who signed out
+  stays signed out.
+- `shell/RemoteTokens.kt`: the remote's write token, minted and taken
+  back with the page's cookie there, `X-Gamma-User` and
+  `X-Gamma-Workspace`, named "Gamma for Android offline copy";
+  `shell/ShellApi.kt` sends them, following no redirect.
+- `app/Keeping.kt`: the readings, numbered, and the clones and the launch
+  start kept in the app's preferences (`gamma.local.clones`,
+  `gamma.local.hosts`). With a mirror (a clone or a publication) or a
+  Zotero link not detached, This device's server starts at launch
+  (`AppModel`). What a row is (a publication, detached, a round running)
+  is held to `tests/shared/kept.json`, as the desktop's `ui/kept.js` and
+  the iPad's are.
+
+A clone syncs only while the local server runs: while the app's process
+lives.
 
 ## Building
 
@@ -1157,7 +1183,12 @@ the tests.
   (`PenCaptureTest`), the live line's settled and tail parts, widths and
   shade against the whole line frame by frame (`LiveLineTest`), the
   button clicks, the pose and the haptics; the port's framing and the
-  sends tied to their document (`HostWireTest`); the chrome's calls; the session's reading;
+  sends tied to their document (`HostWireTest`); the chrome's calls, a
+  clone's failure said in a dialog among them; the clones over fakes
+  (`ClonesTest`: only a clone's own calls sign in, the token's cleanup by
+  the answer, the panel's rows), the readings (`KeepingTest`, with
+  `tests/shared/kept.json`'s rows) and their requests against a fake
+  server (`RemoteTokensTest`, `LocalApi` among them); the session's reading;
   the shortcuts and Back; the failure sentences; the saves, the save
   names and the file types; the cloud sign-in's requests and the fetch
   against a fake HTTP server on a free loopback port, with what a save's
@@ -1620,6 +1651,12 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
     it ends, the app sent to the background and brought back mid-run, and
     the time and memory a page takes on a mid-range phone and a tablet
     (`chrome://inspect`).
+27. **The bar's *clone* chip** end to end: the token minted with the
+    WebView's cookie on a remote, the clone made as the page's account
+    with This device signed out, the window on the clone, *open clone* and
+    *origin*, the sync panel's rows with a pause and a resume, a clone
+    still made with the activity recreated mid-way (a turn of the
+    screen), and This device started at the next launch.
 
 ## Not built yet
 
@@ -1640,8 +1677,6 @@ hardware (an S Pen tablet, a USI pen, a Wacom EMR device):
 - **A folder picked as a folder**: Android's pickers return files.
 - **The Photo Picker's backport** for Android 10 and 11 is not declared;
   androidx falls back to the document picker there.
-- **The clone chips** on the bar's workspace rows, as on the iPad
-  ([ipad.md "Not built"](ipad.md#not-built)).
 - **Moving data between servers**: nothing moves a library from This
   device to another server or back, beyond clones and the web app's
   per-workspace Export and Import.
