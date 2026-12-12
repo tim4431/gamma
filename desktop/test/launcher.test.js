@@ -71,7 +71,9 @@ const cleanup = (root) => fs.rmSync(path.dirname(root), { recursive: true, force
 
 test('starts the version `current` names, with the arguments as given and the working folder kept', { skip }, async () => {
   const root = install({ pointer: 'app-b\r\n' });
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-launcher-cwd-'));
+  // its long name, as install() takes the root's: a runner's TEMP is the 8.3
+  // short one (C:\Users\RUNNER~1\...), which the launcher passes on as given
+  const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-launcher-cwd-')));
   try {
     // Quotes, spaces, a closing backslash before a quote, an empty argument,
     // a switch and a non-ASCII name: the app must read them as typed.
@@ -79,7 +81,7 @@ test('starts the version `current` names, with the arguments as given and the wo
     assert.strictEqual(launch(root, tail, cwd), 0);
     const got = await recorded(root);
     assert.strictEqual(got.slot, 'app-b');
-    assert.strictEqual(got.cwd.toLowerCase(), fs.realpathSync.native(cwd).toLowerCase());
+    assert.strictEqual(got.cwd.toLowerCase(), cwd.toLowerCase());
     assert.strictEqual(got.line, `"${path.join(root, 'app-b', 'Gamma.exe')}" ${tail}`);
     assert.deepStrictEqual(got.arg, ['C:\\a folder\\', '--hidden', '', '论文.pdf', 'x "y" z']);
   } finally {
