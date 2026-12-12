@@ -37,7 +37,7 @@ final class LocalAPI: LocalCalls {
         if answer.status == 401 {
             guard signIn else { throw ServerRefused(status: 401, message: Self.notSignedIn) }
             guard let login = local.login else { throw ServerRefused(status: 401, message: Self.noPassword) }
-            try await signIn(server, login)
+            try await signInSeeded(server, login)
             answer = try await send(server, method, path, body)
         }
         guard answer.ok else { throw ServerRefused(status: answer.status, message: answer.problem) }
@@ -52,7 +52,7 @@ final class LocalAPI: LocalCalls {
     }
 
     /// The seeded account signed in, its session's cookie into the page's store.
-    private func signIn(_ server: URL, _ login: LocalLogin) async throws {
+    private func signInSeeded(_ server: URL, _ login: LocalLogin) async throws {
         guard let url = URL(string: server.absoluteString + "/api/login") else { return }
         let answer = try await ShellAPI.send(url, method: "POST", body: ["username": login.username, "password": login.password])
         guard answer.ok else { throw ServerRefused(status: answer.status, message: answer.problem) }
