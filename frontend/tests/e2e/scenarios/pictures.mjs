@@ -1138,16 +1138,22 @@ export async function pictureScenarios({ server, browser, alice, bob, makePdf, s
     await page.keyboard.press("Enter");
     const nbId = await until(async () => ((await account.api("/api/blocks/root/children")).children || [])
       .find((b) => b.content === "Picture notebook")?.id, { what: "the notebook in the library" });
+    // One listener for every press below: Playwright intercepts file choosers
+    // while a page has one, and turns that on and off without waiting, so a
+    // waitForEvent per press (each one's timeout taking it off again) let a
+    // key press reach the page before it was back on, its chooser lost.
+    let chooser = null;
+    const onChooser = (c) => { chooser = c; };
+    page.on("filechooser", onChooser);
     await page.click("button[aria-label='Handwriting tools']");
     await page.waitForSelector(".pdfInkBar");
     // The strip's key presses the Picture button; its keys listen from the
     // effect after the strip shows, so a press that comes first is pressed again.
-    let chooser = null;
     for (let i = 0; i < 5 && !chooser; i++) {
-      const opened = page.waitForEvent("filechooser", { timeout: 2000 }).catch(() => null);
       await page.keyboard.press("i");
-      chooser = await opened;
+      await until(() => chooser, { timeout: 2000, what: "the file picker" }).catch(() => null);
     }
+    page.off("filechooser", onChooser);
     assert(chooser, "I opens the file picker");
     await chooser.setFiles({ name: "sheet.png", mimeType: "image/png", buffer: png(100, 80) });
     await page.waitForSelector(".nbSheet .pagePicture.selected", { timeout: 10000 });
