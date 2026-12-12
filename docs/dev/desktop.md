@@ -141,10 +141,13 @@ also wear the shell's chrome: `desktop/ui/bar.html` and `launcher.html`
 are copied into each app and answered by a `gammaShell` of its own, in
 Swift and in Kotlin ([ipad.md](ipad.md#the-chrome)), so a change to
 either page is a change to all three shells. The apps hide what only the
-desktop does by their state (no `keeping`, `update` or `settings`) and by
-one rule in `ui/theme.css` (`body[data-touch] .desktopOnly`; each page's
-`SHELLS` table sets `data-touch` for the `ipad` and `android` platforms).
-The bar's hide chevron is the apps' alone, shown by a key only their
-state has (`barHideable`). The bar closes its menu on a press outside it
+desktop does by their state (no `update` or `settings`) and by one rule
+in `ui/theme.css` (`body[data-touch] .desktopOnly`; each page's `SHELLS`
+table sets `data-touch` for the `ipad` and `android` platforms), which
+takes away the synced folders' adders. The bar's hide chevron is the
+apps' alone, shown by a key only their state has (`barHideable`), and so
+is `kept`: the rows of the app's own server, which the bar words with
+`ui/kept.js` into the desktop's `keeping`, so its clone chips and sync
+panel work there too ([ipad.md "Offline use: clones"](ipad.md#offline-use-clones)). The bar closes its menu on a press outside it
 in every shell, since iOS sends no click for a tap on its see-through page
 ([architecture.md "Window"](../../desktop/docs/architecture.md#window)).

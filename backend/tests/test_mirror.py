@@ -1189,6 +1189,17 @@ def test_a_detach_during_a_round_is_kept_with_its_direction(monkeypatch):
     assert local.texts(page["id"]) == {"bd1": "one", "bd2": "two"} and other["id"] in local.pages()
 
 
+def test_a_second_relink_keeps_a_receive_only_clone_receiving():
+    """Resume pressed twice (the bar's panel, two windows): the second relink
+    finds the copy linked already and keeps its direction, rather than the
+    two-way a write token allows."""
+    remote, local, _ = _pair()
+    local.client.patch(f"/api/mirrors/{local.ws}", json={"mode": "pull"}).raise_for_status()
+    local.client.post(f"/api/mirrors/{local.ws}/detach").raise_for_status()
+    assert local.client.post(f"/api/mirrors/{local.ws}/relink", json={}).json()["mode"] == "pull"
+    assert local.client.post(f"/api/mirrors/{local.ws}/relink", json={}).json()["mode"] == "pull"
+
+
 def test_a_force_asked_for_during_a_round_runs_as_asked(monkeypatch):
     """A force push pressed while a round runs is not turned into a pull by
     that round's bookkeeping: it waits for the next round and replaces the

@@ -41,9 +41,9 @@ measures and rules, read from Chromium's source, are in
   screen here, or a pane's page, is never without its tab.
 - **The editor.** A right-click (or a held finger) on a chip opens it:
   the name, kept as it is typed (Enter or Esc closes), the nine colours,
-  *Ungroup* (the tabs stay, in no group), *Move group to the other pane*
-  (split) and *Close group*, which closes the group's tabs without asking
-  (a closed tab loses nothing).
+  *Ungroup* (the tabs stay, in no group), *Move left* and *Move right*,
+  *Move group to the other pane* (split) and *Close group*, which closes
+  the group's tabs without asking (a closed tab loses nothing).
 - **Dragging in a strip.** A dragged tab takes the place of the tab it
   passes over, as the strip always did, and that tab's group: over a tab of
   a group it joins the group, at either end of it too; over a tab in none
@@ -55,6 +55,14 @@ measures and rules, read from Chromium's source, are in
   group past a tab, or past another group whole, never into it; so does
   Ctrl+← / → (⌘ on a Mac) on a chip that has the keyboard's focus, as on
   Chrome's header. Pinned and unpinned tabs never trade places.
+- **Without a drag.** A finger has no drag of a tab or a chip, whose hold
+  is its menu, nor the chip's keys. A tab's menu has *Move left* and *Move
+  right*, a pinned tab's too, and the editor has them for the group: each
+  is the drag over the tab beside it, so a tab joins an open group it
+  steps into, passes a collapsed one whole and leaves its own past its
+  end. A row is greyed where its move cannot go (the strip's end, a pinned
+  tab beside an unpinned one), in the pane the strip's drag reorders
+  (App's `stripStep` over `moveInStrip`).
 - **Panes.** A group lives in a pane's strip. A tab dropped into the
   other pane's strip joins the group it lands inside (both neighbours in
   it); *Move to the other pane*, a drop on the other pane's page and
@@ -135,7 +143,9 @@ restores), and gives App the tab menu's rows
 (`workspace/StripGroupMenu.jsx`: a `ContextMenu` with `role="none"`
 holding a labelled dialog, its colours the palette's swatches, drawn
 once). It takes `stripOf(tabId)` (the tabs of the strip a tab is in),
-`closeTabs`, `otherPane` (null on a phone) and `moveTabsToPane`. The
+`closeTabs`, `otherPane` (null on a phone), `moveTabsToPane` and `step`
+(App's `stripStep(dragged, dir)`: the move a tab's or a group's *Move
+left* or *Move right* runs, or null where it cannot go). The
 editor opens at the chip's `menuAnchor`; a new group's once its chip has
 risen into place (`arriving`). The name field takes focus a frame after
 the editor opens, as the editor is laid out hidden until it is placed.
@@ -231,7 +241,9 @@ into it, finds it in a second browser of the account, drags over the
 strip's padding and finds nothing moved, reloads, collapses the group of
 the page on screen and finds the tab outside it opened, opens a grouped
 page with quick open and finds the group shown, drags the chip past a tab
-and back with Ctrl+← / →, drags a tab out and puts it back through the submenu, and closes the
+and back with Ctrl+← / → and with the editor's *Move left* and *Move
+right* (greyed at the strip's start), drags a tab out, moves it a place
+and back with its menu's rows, puts it back through the submenu, and closes the
 group of two tabs, the page on screen among them, to the page viewed
 before. The second moves a group to the other pane and finds the page on
 screen still on screen there, joins the panes, and collapses a group that

@@ -217,8 +217,15 @@ through `textContent` or `title` only, capped where they are read
 
 Any workspace of a remote server can be kept as a **mirror** on a local
 server — a *clone* of its *origin*, in the UI's git vocabulary: in the bar
-menu every such row shows a trailing *clone* chip on hover (`keepOffline`
-in `main.js`, `shell:keep-offline`). Everything goes
+menu every such row shows a trailing *clone* chip (`keepOffline` in
+`main.js`, `shell:keep-offline`), but a workspace the account only views,
+for which the remote refuses the write token. The chip comes with its row
+where a pointer hovers, and is at rest where none does: on a touch laptop
+once a finger or a pen has pressed, until the mouse moves. `bar.html` keeps
+`html[data-hover]` by the web app's rule (`shared/lib/pointer.js`,
+[ui-design.md](../../docs/dev/ui-design.md#device-questions-sharedlibpointerjs)),
+which no media query can say, since a touch laptop answers
+`(hover: hover)` for its trackpad. Everything goes
 through Gamma's public API with the content session's cookies — nothing is
 injected into any page: a write-scope integration token is minted on the
 remote for that workspace (`POST /api/integrations/tokens`), the first
@@ -240,7 +247,11 @@ session's workspace list — and its *origin* chip opens the workspace it
 follows on the registered remote, `shell:open-original`) and tells the
 shell which local servers to start at launch (`startBackgroundHosts`): a copy
 syncs only while its server runs, so those run for as long as the app does,
-whichever server the window shows.
+whichever server the window shows. A mirror that publishes pages (a
+`page_filter`, [docs/dev/mirror.md "Publishing"](../../docs/dev/mirror.md#publishing)) is no
+clone: it gets no cross-link, no row in the sync panel and no place in the
+map. The iPad and Android apps' bars offer the same chips and make a clone
+the same way, on their own server ("Window").
 
 ### Synced vaults
 
@@ -846,7 +857,12 @@ dropped: an action calls it right after changing something on a server,
 which that reading may have read before the change. A timer that comes due
 during a reading leaves it be. `lib/keeping.js` turns the rows into
 items and the button's summary, with no Electron in it
-(`test/keeping.test.js`, `npm test`). A clone and a Zotero link read as
+(`test/keeping.test.js`, `npm test`): a clone's and a Zotero link's
+words and the summary's are in `ui/kept.js`, which the iPad and Android
+apps' bar runs too, so a clone reads the same on every shell; a vault's
+are `lib/keeping.js`'s own. A clone or a link whose two sides need
+different versions (`version_gap`) reads *Paused · update Gamma* or
+*Paused · the remote needs an update*, and the button *Update needed*. A clone and a Zotero link read as
 Gamma's sync pill reads them (`mirrorState` in
 `frontend/src/collaboration/MirrorPopover.jsx`, a link's errors by
 `status.error_kind` and its waiting files as
@@ -973,11 +989,21 @@ device"), the product in the launcher's footer ("Gamma for iPad", "Gamma
 for Android") and the shortcut hints (⌘⇧L, ⌘R and ⌘⇧B; Ctrl+Shift+L,
 Ctrl+R and Ctrl+Shift+B). A platform the table does not name is the
 desktop's. What only the desktop does is hidden in the apps in two ways,
-neither of which changes the desktop. Their state has no `keeping`,
-`update` or `settings`, so the bar shows no sync button, *clone* chip or
-update pill, and the launcher no Settings block. And one rule in
-`theme.css`, `body[data-touch] .desktopOnly`, hides *New local server*
-and a local card's Remove. Under the same attribute `theme.css` and
+neither of which changes the desktop. Their state has no `update` or
+`settings`, so the bar shows no update pill, and the launcher no Settings
+block. And one rule in `theme.css`, `body[data-touch] .desktopOnly`,
+hides *New local server*, a local card's Remove, *Add a synced folder…*
+(the launcher's and the sync panel's) and the panel's *Sync a folder
+of…*: the apps keep no directories. The clones are the apps' as the desktop's: in place
+of `keeping`, their state carries `kept`, the rows their own server keeps
+as it answered them (`GET /api/mirrors`' and `GET /api/zotero/links`'),
+which the bar turns into the same items and summary with `ui/kept.js`
+(`withKeeping`, in the device's words: "this iPad", "this device"). So the
+*clone* chip, *open clone*, *origin*, the sync button and its panel work
+there, each through the app's own `keepOffline`, `openCopy`,
+`openOriginal`, `keeping` and `keepingAction`, and the bar says for 8 s
+what a row's action came to. The sync button shows there only while
+something is kept ([docs/dev/ipad.md "Offline use: clones"](../../docs/dev/ipad.md#offline-use-clones)). Under the same attribute `theme.css` and
 `bar.html` take touch sizes: a 44 px bar, 36 px targets, no 146 px
 reserve. Only the iPad's bar adds the status bar's inset above its row
 (`--inset-top`); the Android app places its views below the status bar.
@@ -2002,6 +2028,10 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
 - `ui/bar.html` — the shell bar. `ui/launcher.html` — the server picker.
   Both plain HTML, no build step, and the iPad and Android apps' chrome as
   well.
+- `ui/kept.js` — a clone's and a Zotero link's state in the sync panel's
+  words, and the sync button's summary: required by `lib/keeping.js`, and
+  `window.gammaKept` in `bar.html`, which words the apps' own rows with it;
+  no Electron, unit tested by `test/keeping.test.js`.
 - `lib/registry.js` — `servers.json` load/save, add/rename/remove,
   last-opened, settings, window bounds, data-dir size, the local servers
   started at launch (`launchHosts`), a typed address's scheme, the
@@ -2242,9 +2272,9 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   permissions "What a server's page may use" lists.
 - `ui/` is also the iPad and Android apps' chrome ("Window"). A page keeps
   working under an app's `gammaShell`, which has only the calls the app
-  answers and no `keeping`, `update` or `settings` in its state: a control
-  only the desktop answers either reads one of those keys or carries
-  `.desktopOnly`. The one only the apps answer, the bar's hide chevron,
+  answers, no `update` or `settings` in its state, and `kept` in place of
+  `keeping`: a control only the desktop answers either reads one of those
+  keys or carries `.desktopOnly`. The one only the apps answer, the bar's hide chevron,
   reads `barHideable`, which only their state has.
 - Local sidecars bind `127.0.0.1` only (the LAN-exposed use case is the
   existing server/Docker deployment, not the desktop app).

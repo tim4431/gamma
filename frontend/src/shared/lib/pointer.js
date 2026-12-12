@@ -1,11 +1,42 @@
 // What the person points with, asked in one place (docs/dev/ui-design.md,
 // "One behaviour for mouse and finger"). Feature code does not branch on a
 // device: a gesture goes through shared/ui/press.js and a size or a reveal
-// through CSS. These three answers are for what neither can decide.
+// through CSS. These three answers are for what neither can decide, and
+// html[data-hover] (below) is what a reveal in CSS reads.
 
 let last = "mouse";
+// Whether the pointer in use hovers: a mouse pressed or moved last, not a
+// finger or a pen.
+let hovering = true;
+const hoverQuery = typeof window !== "undefined" ? window.matchMedia?.("(hover: hover)") ?? null : null;
+
+// html[data-hover]: "hover" where the device hovers and the pointer in use
+// does, else "none" (a tablet, a phone, or a touch laptop whose last press
+// was a finger or a pen). No media query can say the last: a touch laptop
+// answers (hover: hover) for its trackpad while a finger presses. A control
+// hidden until its row is hovered is hidden under [data-hover=hover] and
+// shown at rest under [data-hover=none] (ui-design.md "Sizes and reveals").
+function markHover() {
+  if (typeof document === "undefined") return;
+  const value = hoverQuery?.matches && hovering ? "hover" : "none";
+  if (document.documentElement.dataset.hover !== value) document.documentElement.dataset.hover = value;
+}
+
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", (e) => { last = e.pointerType || "mouse"; }, { capture: true, passive: true });
+  window.addEventListener("pointerdown", (e) => {
+    last = e.pointerType || "mouse";
+    hovering = last === "mouse";
+    markHover();
+  }, { capture: true, passive: true });
+  // A mouse that moves hovers again, before any press. A layout change
+  // under a resting cursor moves nothing (no movementX or movementY).
+  window.addEventListener("pointermove", (e) => {
+    if (hovering || e.pointerType !== "mouse" || !(e.movementX || e.movementY)) return;
+    hovering = true;
+    markHover();
+  }, { capture: true, passive: true });
+  hoverQuery?.addEventListener?.("change", markHover);
+  markHover();
 }
 
 // The pointer of the last press: "mouse", "touch" or "pen". A `click` does

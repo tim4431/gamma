@@ -37,9 +37,6 @@
   "library/FileBrowser.jsx": {
     "icon-size": 1
   },
-  "main.jsx": {
-    "pointer-kind": 1
-  },
   "markup/PictureLayer.jsx": {
     "context-menu": 1,
     "pointer-kind": 2
@@ -56,9 +53,6 @@
   },
   "recording/PlayerBar.jsx": {
     "icon-size": 2
-  },
-  "settings/DialogKit.jsx": {
-    "double-click": 1
   },
   "settings/settingsDialog.css": {
     "field-focus": 1

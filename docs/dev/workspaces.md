@@ -672,8 +672,8 @@ workspace); a Duplicate is refused for a guest and past
 A personal workspace can be a **mirror** of a workspace on another Gamma
 server — a *clone* of its *origin* in the UI's git vocabulary: it holds a
 copy, edits made in it are pushed to the origin when it is reachable, and
-edits made there are pulled. The desktop app makes one from the switcher
-(the *clone* chip on a remote workspace's row); any Gamma makes one from
+edits made there are pulled. The desktop, iPad and Android apps make one
+from the switcher (the *clone* chip on a remote workspace's row); any Gamma makes one from
 Settings → Workspaces (the list's New → *Clone a remote workspace…*) with
 the server's address and a write-scope integration token made there. `GET /workspaces/mine` marks such a workspace
 with `mirror_of`; a workspace that publishes pages to Gamma Cloud (a

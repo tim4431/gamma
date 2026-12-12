@@ -35,6 +35,7 @@ private class RecordingHost : ChromeHost {
     override fun revealData() { did += "revealData" }
     override fun revealLog() { did += "revealLog" }
     override fun copy(text: String) { did += "copy $text" }
+    override fun alert(message: String) { did += "alert $message" }
 }
 
 /**
@@ -70,7 +71,8 @@ class ChromeCallsTest {
     fun anUnknownMethodOrArgumentIsRefused() = runTest {
         val (calls, _) = calls()
         assertEquals("Gamma for Android has no openPath.", refused(calls, "openPath", "/tmp"))
-        assertEquals("Gamma for Android has no keepOffline.", refused(calls, "keepOffline"))
+        assertEquals("Gamma for Android has no addVault.", refused(calls, "addVault"))
+        assertEquals("none without the clones'", "Gamma for Android has no keepOffline.", refused(calls, "keepOffline", "w1"))
         assertEquals("Gamma for Android cannot read this call to open.", refused(calls, "open"))
         assertEquals("Gamma for Android cannot read this call to open.", refused(calls, "open", 7))
         assertEquals("Gamma for Android cannot read this call to barExpand.", refused(calls, "barExpand", "yes"))

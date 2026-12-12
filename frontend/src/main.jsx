@@ -13,6 +13,9 @@ import "./settings/settings.css";
 import "./shared/styles/motion.css";
 import { holdMathForFonts, warmKatexFonts } from "./shared/lib/katexFonts.js";
 import { adoptAccountLook, languageSeen, startBootReads } from "./app/boot.js";
+// Whether a pointer hovers now (html[data-hover]), on the root before
+// anything that reveals on hover renders (shared/lib/pointer.js).
+import "./shared/lib/pointer.js";
 
 // The server's config and the session are asked for now, beside the code
 // (app/boot.js): the app takes their answers as it mounts.
@@ -24,12 +27,6 @@ const boot = startBootReads();
 // rather than piece by piece as its faces arrive (shared/lib/katexFonts.js).
 warmKatexFonts();
 holdMathForFonts();
-
-// iPadOS defaults to "Request Desktop Website", where Safari reports
-// (hover: hover) and (pointer: fine) exactly like a Mac — so no media query
-// can spot a touch device there. maxTouchPoints stays truthful in that mode,
-// so hover-gated UI keys off this attribute as well as the media query.
-if (navigator.maxTouchPoints > 0) document.documentElement.dataset.touch = "1";
 
 // The interface language (docs/dev/i18n.md): its catalog is loaded before the
 // app's modules are, so text in module-level constants (option lists, menu

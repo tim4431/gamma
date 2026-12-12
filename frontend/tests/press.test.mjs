@@ -32,6 +32,16 @@ test("a finger's second release runs the handler once; the browser's own dblclic
   up(6000, "mouse"); up(6100, "mouse"); assert.equal(runs, 2, "a mouse's releases are the browser's to count");
 });
 
+test("two fingers lifted together are no double tap; two taps after them are", () => {
+  let runs = 0;
+  const props = doublePress(() => { runs++; });
+  const up = (t, isPrimary) => props.onPointerUp({ pointerType: "touch", isPrimary, currentTarget: el, timeStamp: t, clientX: 5, clientY: 5 });
+  up(30000, true); up(30050, false);
+  assert.equal(runs, 0, "a two-finger tap");
+  up(30600, true); up(30800, true);
+  assert.equal(runs, 1, "then a double tap");
+});
+
 test("the stand-in press carries what a menu opener reads", () => {
   const e = pressAt(12, 34, el);
   assert.deepEqual([e.clientX, e.clientY, e.currentTarget], [12, 34, el]);

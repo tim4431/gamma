@@ -5,6 +5,11 @@
 .diagramTools { position: absolute; top: 6px; right: 6px; z-index: 1; display: inline-flex; align-items: center; gap: 1px; padding: 3px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
 .diagramCard:hover .diagramTools, .diagramCard.showingSource .diagramTools, .diagramTools:focus-within,
 .mdObjectSelected .diagramTools { opacity: 1; pointer-events: auto; }
+/* Where nothing hovers (html[data-hover], shared/lib/pointer.js) and no
+   object frame selects the diagram (a chat reply, a read-only note), the
+   toolbar is at rest, in a row of its own above what the card shows. */
+:where([data-hover=none]) .diagramCard.toolsAtRest { padding-top: calc(var(--ctl-icon-btn) * var(--ui-scale, 1) + var(--space-4)); }
+:where([data-hover=none]) .diagramCard.toolsAtRest .diagramTools { opacity: 1; pointer-events: auto; }
 .diagramPreview { padding: 12px; overflow: auto; max-height: 600px; }
 /* A ```svg drawing (an image, .diagramImg) assumes a white page (black
    strokes, no background of its own), like a picture: its preview is white

@@ -80,7 +80,7 @@ class ShellController(
     /** The page's WebView with the pen's live ink over it, which sees every touch the page gets. */
     val penLayer = PenLayer(activity)
 
-    private val calls = ChromeCalls(model, this)
+    private val calls = ChromeCalls(model, this, app.clones)
     private val saver = SavePresenter(activity, frame, app.scope)
     private val navigation = Navigation(activity, cloudSignIn, fileChooser, microphone, saver)
     private val chrome = ChromeViews(activity, scope) { method, args -> calls.call(method, args) }
@@ -168,17 +168,18 @@ class ShellController(
     private fun update() {
         val url = model.shellUrl
         page.login = model.login(url)
-        show(url, model.connects)
+        show(url, model.connects, model.landing)
         showLauncher(model.launcher)
         placeBar(model.barShown, model.barHidden)
         pushState()
     }
 
-    private fun show(url: String?, attempt: Int) {
+    /** The server at [url], on [landing] when the model names a workspace to land on (AppModel.open). */
+    private fun show(url: String?, attempt: Int, landing: String?) {
         if (url != null && url != page.server) {
-            page.open(url)
+            page.open(url, landing)
         } else if (attempt != this.attempt) {
-            page.retry()
+            if (landing != null) page.openWorkspace(landing) else page.retry()
         }
         this.attempt = attempt
     }
@@ -422,6 +423,8 @@ class ShellController(
         activity.getSystemService(ClipboardManager::class.java)
             ?.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.app_name), text))
     }
+
+    override fun alert(message: String) = navigation.alert(message)
 
     /**
      * A chrome page's renderer ended (with the page's: an app's WebViews

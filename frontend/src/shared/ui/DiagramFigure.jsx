@@ -124,8 +124,11 @@ function zoomedSrc(picture, svg) {
 // double-click restores the natural size. Without it (a chat reply, a
 // read-only note) a click on the drawing zooms it, like a read-only note
 // image; an editable note's click selects the object instead. `tools` end
-// the toolbar (a note's object menu, editor/MdObject.jsx).
-export function DiagramFigure({ kind, source, pending = false, width = null, idx, onResize, tools = null }) {
+// the toolbar (a note's object menu, editor/MdObject.jsx). `selectable`: a
+// note's object frame selects the diagram, and the selection shows the
+// toolbar where nothing hovers; without one (a chat reply, a read-only
+// note's inert frame) the toolbar is at rest there, in a row of its own.
+export function DiagramFigure({ kind, source, pending = false, width = null, idx, onResize, tools = null, selectable = false }) {
   const mermaid = useMermaid(kind === "mermaid" && !pending, source);
   const drawing = useSvg(kind === "svg" && !pending, source);
   const active = kind === "svg" ? drawing : mermaid.result;
@@ -171,7 +174,7 @@ export function DiagramFigure({ kind, source, pending = false, width = null, idx
   }
   const stop = (event) => event.stopPropagation();
   return (
-    <div className={`diagramCard${showSource ? " showingSource" : ""}`} data-diagram-kind={kind} data-diagram-source={source}
+    <div className={`diagramCard${showSource ? " showingSource" : ""}${selectable ? "" : " toolsAtRest"}`} data-diagram-kind={kind} data-diagram-source={source}
       data-diagram-theme={kind === "mermaid" ? mermaid.theme : undefined}>
       <div className="diagramTools" data-markdown-copy-ignore="" onMouseDown={stop} onClick={stop}>
         {/* First, so the strip's other buttons keep their place while the source hides it. */}

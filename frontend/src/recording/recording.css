@@ -78,7 +78,7 @@
 .recordingCard .recPlay { width: var(--ctl-icon-btn-xs); height: var(--ctl-icon-btn-xs); border-radius: var(--radius-full); }
 .recordingCard .recMenuBtn { opacity: 0; pointer-events: none; }
 .recordingCard:hover .recMenuBtn, .recordingCard .recMenuBtn:focus-visible, .recordingCard .recMenuBtn[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .recordingCard .recMenuBtn { opacity: 1; pointer-events: auto; } }
+:where([data-hover=none]) .recordingCard .recMenuBtn { opacity: 1; pointer-events: auto; } /* where nothing hovers (shared/lib/pointer.js) */
 .recordingMarker {
   display: inline-flex;
   align-items: center;
@@ -218,6 +218,6 @@
 }
 .blockRow:hover .replayGlyph, .replayGlyph:focus-visible { opacity: 1; pointer-events: auto; }
 .replayGlyph:hover { color: var(--text-primary); }
-@media (hover: none) { .replayGlyph { display: none; } }
+:where([data-hover=none]) .replayGlyph { display: none; }
 /* a text box not yet reached */
 .textBox.replayPending { opacity: 0.4; }

@@ -631,7 +631,7 @@ function refreshGamma() {
     .then((r) => (r.ok ? r.json() : null))
     .then(async (j) => {
       gamma = j && j.user
-        ? { user: j.user, current: currentWsId() || j.default_workspace || '', list: j.workspaces || [] }
+        ? { user: j.user, guest: Boolean(j.is_guest), current: currentWsId() || j.default_workspace || '', list: j.workspaces || [] }
         : null;
       if (gamma && server.type === 'local') await reconcileMirrors(server.id, origin, ses);
     })
@@ -651,7 +651,8 @@ async function reconcileMirrors(serverId, origin, ses) {
     const r = await ses.fetch(origin + '/api/mirrors', { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (!r.ok) return;
     const j = await r.json();
-    registry.setServerMirrors(serverId, (j.mirrors || []).map(mirrorEntry));
+    // (a publication, a mirror with a page filter, is no clone of a workspace)
+    registry.setServerMirrors(serverId, (j.mirrors || []).filter((m) => !keeping.isPublication(m)).map(mirrorEntry));
   } catch {}
 }
 

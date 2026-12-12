@@ -418,6 +418,45 @@ What differs from this note:
 - **Tests** are XCTest's pure parts (`ChromeTests.swift`); the simulator
   step that would click `#wsBtn` in the bar's view is not written.
 
-Not built: phase 4 (the clone chips and the sync panel). Every device
-check above is open; [dev/ipad.md](../dev/ipad.md#device-checks) lists
-them, from check 23.
+Phase 4 came later (below). Every device check above is open;
+[dev/ipad.md](../dev/ipad.md#device-checks) lists them, from check 23.
+
+## Phase 4 built (2026-12-10)
+
+The clone chips and the sync panel, built for the iPad and the Android
+app together, so both apps' bars clone, open a clone or its origin, and
+list, pause, resume and sync what their own server keeps, as the desktop
+does. The mechanics are in
+[dev/ipad.md "Offline use: clones"](../dev/ipad.md#offline-use-clones);
+what differs from the plan above:
+
+- **No `can` flags**, as in phases 1 to 3. The state carries `kept`, the
+  rows the app's server answered (`GET /api/mirrors` and `GET
+  /api/zotero/links`), and the bar words them itself with the desktop's
+  own words, moved out of `lib/keeping.js` into `desktop/ui/kept.js`,
+  which both load. So a clone reads the same everywhere, and the apps
+  carry no copy of the words.
+- **The account is the page's**, not the seeded one: the shell's own
+  requests to the app's server go with the web view's cookie, and sign
+  in with the seeded account only when no one is signed in there, its
+  cookie then shared with the page. A clone the bar makes is the account
+  the page shows. The token is minted with the page's cookie on the
+  remote and names the account it showed (`X-Gamma-User`).
+- **Zotero links too**, since the panel lists them on the desktop; no
+  synced folders, whose adders are `.desktopOnly`.
+- **The token's cleanup** follows the answer: a refusal takes it back; a
+  request with no answer keeps it while the clone is there, and says so
+  when nothing can tell. One clone at a time, and one action per row.
+- **The desktop changed too**: a mirror that publishes pages is no
+  clone in its map, a second Resume keeps a clone's mode (the server's
+  `relink_mirror`), and a clone paused for a version gap reads *Update
+  needed*.
+- **Left out**: the desktop's question before a token over plain http
+  on the LAN, its *use https* and *trust* fixes, and clones of a server
+  the app does not list.
+
+Tests: the bar's step in `frontend/tests/e2e/scenarios/android.mjs`
+under both apps' `gammaShell`; the Android app's JVM tests over fakes
+(`ClonesTest`, `KeepingTest`, `RemoteTokensTest`); XCTest's pure parts
+and refusals on the iPad. Device checks: [dev/ipad.md](../dev/ipad.md#device-checks)
+14, and the Android app's clone on a device.

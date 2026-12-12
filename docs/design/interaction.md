@@ -22,6 +22,18 @@ once, in the shared code.
   a right-click or a held finger opens.
 - **A control hidden until hover takes no taps while hidden**, so a stray
   tap never lands on something invisible.
+- **A laptop with a touch screen follows what is in use.** It hovers with
+  its trackpad, but once a finger or a pen has pressed, what a hover would
+  show is shown, as on a tablet, until the mouse moves again. The desktop
+  app's server bar does the same: a workspace's *clone* is there for a
+  finger.
+- **The iPad and Android apps' server bar is the desktop's.** Its
+  switcher, its *clone* chips and its sync button work as on a computer,
+  with the clone made on the device; only what needs a computer's disk
+  (synced folders) is left out.
+- **What a drag arranges, a menu arranges too**: a tab's menu and a tab
+  group's editor move them a place left or right, for a finger, whose hold
+  is their menu.
 - **A held finger opens Gamma's menu only**, never the system's callout
   for a link or a picture, and the lift that follows does not also open
   what was underneath.

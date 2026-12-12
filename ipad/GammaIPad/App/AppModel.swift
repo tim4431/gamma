@@ -30,7 +30,11 @@ enum Server: Hashable, Codable {
 /// the chrome lists (Chrome: the desktop's bar and launcher), as the
 /// desktop's registry has them (desktop/lib/registry.js), whether the
 /// launcher is up, and whether the bar is. The session is the web view's cookie and the library is
-/// the server's: the shell never holds a token (docs/dev/ipad.md).
+/// the server's: the shell never holds a token (docs/dev/ipad.md). What
+/// This iPad keeps of other servers (Keeping) is read while its server
+/// runs, which also starts at launch when it holds a clone or a Zotero link,
+/// whichever server is shown, as the desktop starts its hosts; the bar's
+/// clones are Clones'.
 @MainActor
 final class AppModel: ObservableObject {
     /// One showing of the launcher: each is a fresh page load, so a failure
@@ -65,8 +69,19 @@ final class AppModel: ObservableObject {
     /// menu), kept between launches. It still shows while it is needed
     /// (`barShown`).
     @Published private(set) var barHidden: Bool
+    /// The workspace the server shown next lands on (`?ws=`, `open`): the
+    /// desktop's openGammaWorkspace after its openServer, in the first load,
+    /// so the silent sign-in's reload stays on it. Nil for the server's own.
+    @Published private(set) var landing: String? = nil
+    /// The workspace being cloned onto This iPad (Clones), by its name: the bar says so.
+    @Published var cloning: String? = nil
+    /// The workspace This iPad opens on once it runs, asked for while it was not running.
+    private var landingAfterStart: String? = nil
 
     let local: LocalServer
+    let keeping: Keeping
+    private let api: LocalAPI
+    lazy var clones = Clones(model: self, api: api)
     /// The files the system opened in the app, held for the page (the shell
     /// answers its `files` messages from here, whichever server it shows).
     let opened: OpenedFiles
@@ -81,7 +96,16 @@ final class AppModel: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        local = LocalServer(defaults: defaults)
+        let local = LocalServer(defaults: defaults)
+        self.local = local
+        let api = LocalAPI(local: local)
+        self.api = api
+        keeping = Keeping(defaults: defaults) {
+            let mirrors = try await api.get("/api/mirrors")["mirrors"]
+            // (a list of Zotero links that does not come is none, as on the desktop)
+            let links = try? await api.get("/api/zotero/links")
+            return Kept.rows(mirrors: mirrors, links: links?["links"])
+        }
         opened = OpenedFiles()
         let saved = SavedServers.load(from: defaults)
         current = saved.current
@@ -91,8 +115,8 @@ final class AppModel: ObservableObject {
         if case let .remote(url) = saved.current { shellURL = url }
         // The first launch: the launcher, over an empty shell.
         if saved.current == nil { launcher = Launcher() }
-        self.local.onState = { [weak self] state in self?.localChanged(state) }
-        if saved.current == .local { self.local.start() }
+        local.onState = { [weak self] state in self?.localChanged(state) }
+        if saved.current == .local || keeping.hosts { local.start() }
     }
 
     /// What is kept between launches, as it stands.
@@ -100,25 +124,29 @@ final class AppModel: ObservableObject {
         SavedServers(current: current, remotes: remotes, names: names.isEmpty ? nil : names)
     }
 
-    /// The server already shown, loaded and up, only closes the launcher.
-    /// Any other is shown, the same one again too (a retry). This iPad not
-    /// running is started, or started again after a failure, and the
-    /// launcher stays up until it runs (localChanged).
-    func open(_ server: Server) {
+    /// The server already shown, loaded and up, only closes the launcher,
+    /// or shows `workspace` of it. Any other is shown, the same one again too
+    /// (a retry), on `workspace` when one is named. This iPad not running is
+    /// started, or started again after a failure, and the launcher stays up
+    /// until it runs (localChanged).
+    func open(_ server: Server, workspace: String? = nil) {
+        landingAfterStart = nil
         let running = server != .local || local.url != nil
         if server == current, loadError == nil, running {
             launcher = nil
+            if let workspace, let url = shellURL { show(url, workspace: workspace) } else { landing = nil }
             return
         }
         current = server
         save()
         switch server {
         case let .remote(url):
-            show(url)
+            show(url, workspace: workspace)
         case .local:
             if let url = local.url {
-                show(url)
+                show(url, workspace: workspace)
             } else {
+                landingAfterStart = workspace
                 local.restart()
             }
         }
@@ -187,6 +215,7 @@ final class AppModel: ObservableObject {
         if current == .remote(old) {
             current = .remote(new)
             shellURL = new
+            landing = nil
         }
         save()
         probe([new], force: true)
@@ -223,13 +252,23 @@ final class AppModel: ObservableObject {
     }
 
     /// This iPad, while it is the server chosen: shown once it runs, which
-    /// closes the launcher; a failed start goes to the launcher with the
-    /// end of its log.
+    /// closes the launcher, on the workspace asked for meanwhile; a failed
+    /// start goes to the launcher with the end of its log. What it keeps is
+    /// read while it runs, whichever server is chosen.
     private func localChanged(_ state: LocalServer.State) {
+        if case .running = state { keeping.localChanged(running: true) } else { keeping.localChanged(running: false) }
         guard current == .local else { return }
         switch state {
         case let .running(url):
-            shellURL = url
+            // a restart of the server shown moves the page nowhere
+            let workspace = landingAfterStart
+            landingAfterStart = nil
+            if let workspace {
+                show(url, workspace: workspace)
+            } else if url != shellURL {
+                shellURL = url
+                landing = nil
+            }
             launcher = nil
         case let .failed(message):
             launcher = Launcher(error: ShellFailure.localFailed(message, log: local.logTail()).json)
@@ -238,9 +277,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func show(_ url: URL) {
+    private func show(_ url: URL, workspace: String? = nil) {
         launcher = nil
         shellURL = url
+        landing = workspace
         connects += 1
     }
 

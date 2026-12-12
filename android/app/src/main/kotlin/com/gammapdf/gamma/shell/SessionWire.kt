@@ -17,10 +17,11 @@ object SessionWire {
 
     /**
      * What the bar's switcher reads of an /api/session answer: `{user,
-     * default_workspace, workspaces}`, or null when no one is signed in or
-     * the answer is not one (the iPad's sessionScript: a falsy user is no
-     * session, a missing default workspace is null, missing workspaces are
-     * none).
+     * is_guest, default_workspace, workspaces}`, or null when no one is
+     * signed in or the answer is not one (the iPad's sessionScript: a falsy
+     * user is no session, a guest is one the answer says is, a missing
+     * default workspace is null, missing workspaces are none). A guest's
+     * workspace offers no clone: its write token would be refused.
      */
     fun session(status: Int, body: String?): Map<String, Any?>? {
         if (status !in 200..299) return null
@@ -30,6 +31,7 @@ object SessionWire {
         val workspaces = answer["workspaces"]
         return linkedMapOf(
             "user" to user,
+            "is_guest" to (answer["is_guest"] == true),
             "default_workspace" to answer["default_workspace"],
             "workspaces" to if (truthy(workspaces)) workspaces else emptyList<Any?>(),
         )

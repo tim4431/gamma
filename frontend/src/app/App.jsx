@@ -2712,6 +2712,20 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const strip = group && moveInStrip(groupTabs(group), dragged, target);
     if (strip) applyLayout(reorderGroup(tabLayoutRef.current, groupId, strip.map((tab) => tab.id)), { retab: (tabs) => takeGroups(tabs, strip) });
   };
+  // A tab, or a strip group ({group}), a place left (dir -1) or right in
+  // its strip, as its drag over the tab beside it moves it: the tab menu's
+  // and the group editor's Move left and Move right, for a finger, whose
+  // hold on a tab or a chip is its menu. In the pane the strip's drag
+  // reorders (the active one in the compact layout); null where it cannot go.
+  const stripStep = (dragged, dir) => {
+    const of = (tab) => (typeof dragged === "string" ? tab.id === dragged : tab.group?.id === dragged.group);
+    const anyTab = openTabs.find(of)?.id;
+    const pane = anyTab && ((isPhone ? null : groupOf(tabLayoutRef.current, anyTab)) || activeGroup(tabLayoutRef.current));
+    const strip = pane ? groupTabs(pane) : [];
+    const first = strip.findIndex(of), last = strip.findLastIndex(of);
+    const beside = first < 0 ? null : strip[dir < 0 ? first - 1 : last + 1];
+    return beside && moveInStrip(strip, dragged, beside.id) ? () => reorderGroupTabs(pane.id, dragged, beside.id) : null;
+  };
   // Where a group's view of a page stands, kept where the page's opening
   // reads it (openBlock): its PDF's scroll (tabScrollRef), its notes' top
   // row (notesPlaceRef) and its zoom, the page's own (pageLayoutsRef), so
@@ -4588,7 +4602,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || focusedBlockId, closeTabs, moveTabsToPane: moveTabsToGroup,
-    otherPane: (id) => (isPhone ? null : otherPane(id)),
+    otherPane: (id) => (isPhone ? null : otherPane(id)), step: stripStep,
     stripOf: (id) => (isPhone ? openTabs : groupTabs(groupOf(tabLayoutRef.current, id) || activeGroup(tabLayoutRef.current))) });
   // The Comments window's first showing: the right-hand column, last, when
   // no slot holds it yet (a page's own saved layout may not).
@@ -9869,6 +9883,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       aiConfigured: aiInfo ? !!aiInfo.enabled && !!aiInfo.models?.length : undefined,
       guest: !!authUser?.is_guest, // no Zotero link, assistant or comments of their own
       desktop: IS_DESKTOP, // the desktop app: files on this computer
+      offlineCopy: IS_DESKTOP || !!nativeHost(), // an app whose bar clones a workspace onto its device (the desktop, iPad and Android apps)
       // no tip over Settings or Help
       guideAvailable: !settingsOpen && !help.isOpen,
       // the phone (compact) layout: Home is the bottom bar's Library tab
