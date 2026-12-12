@@ -229,6 +229,51 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     } finally { await ctx.close(); }
   });
 
+  await step("tab groups: with Open a note with: Double-click, a click on a note in a view selects and leaves its group as it is; a double-click opens that note's editor on the live page", async () => {
+    await noTabs();
+    const { value: profile } = await user.api("/api/prefs/profile");
+    await user.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
+    const ctx = await user.context(browser);
+    await ctx.addInitScript(() => { try { localStorage.setItem("gamma-double-click-edits", "1"); } catch {} });
+    try {
+      const page = await openBoth(ctx);
+      await tabIn(page.locator(".topbar"), "Split paper").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      // the paper made live: the notes left behind as a view
+      const pane = readGroup(page).locator(".pagePane");
+      await pane.locator('[data-page="1"] .textLayer span').first().waitFor({ timeout: 30000 });
+      const at = await pane.boundingBox();
+      await page.mouse.click(at.x + at.width * 0.6, at.y + at.height * 0.5);
+      await until(() => blockOf(page) === paper.id, { what: "the paper opens" });
+      const text = readGroup(page).locator(".pagePane .blockRow", { hasText: "Lecture notes body line" }).locator(".blockRendered");
+      await text.waitFor();
+      const tb = await text.boundingBox();
+      const x = tb.x + 30, y = tb.y + tb.height / 2;
+      // a click selects: the paper stays live, the notes a view, no editor
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(500);
+      assertEq(blockOf(page), paper.id, "a click on a note in the view leaves the paper live");
+      assertEq(await page.locator(".blockEditorCm").count(), 0, "and opens no editor");
+      // a double-click, at a hand's pace, hands the note over: the notes
+      // live, that note's editor open
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 1 });
+      await page.mouse.up({ clickCount: 1 });
+      await page.waitForTimeout(150);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await until(() => blockOf(page) === notes.id, { what: "the notes open" });
+      const editor = liveView(page).locator(".blockEditorCm .cm-content");
+      await editor.waitFor({ timeout: 10000 });
+      assertEq(await editor.textContent(), "Lecture notes body line", "the double-clicked note's editor is open");
+      await closeEditor(page);
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await user.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
+    }
+  });
+
   await step("tab groups: a live group edits as any notes: its + stands clear of the sash, Enter splits, Backspace joins, and an empty note reads as a gap", async () => {
     await noTabs();
     const edited = await user.api("/api/pages", { method: "POST", body: { title: "Group edits" } });
@@ -556,8 +601,24 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
       await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
       await page.keyboard.press("ControlOrMeta+ArrowRight");
       await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
+      // and the editor's Move left and Move right, for a finger, which has neither the drag nor the keys
+      const move = (side) => editor.getByRole("button", { name: `Move ${side}`, exact: true });
+      await chip.click({ button: "right" });
+      await move("left").click();
+      await shows(strip, "[Reading] Lecture notes* Split paper* Reading list");
+      await chip.click({ button: "right" });
+      await move("right").click();
+      await shows(strip, "Reading list [Reading] Lecture notes* Split paper*");
       // a tab dragged past a tab outside the group leaves it; the tab menu puts it back, at the group's end
       await (await dragOver(page, tabIn(topbar, "Split paper"), tabIn(topbar, "Reading list"), { x: 0.5, y: 0.5 })).drop();
+      await shows(strip, "Split paper Reading list [Reading] Lecture notes*");
+      // a tab's menu moves it a place, as its drag over the tab beside it does (stripGroups.test's stepTarget has where it cannot)
+      const tabMove = (side) => page.getByRole("menuitem", { name: `Move ${side}`, exact: true });
+      await tabIn(topbar, "Split paper").click({ button: "right" });
+      await tabMove("right").click();
+      await shows(strip, "Reading list Split paper [Reading] Lecture notes*");
+      await tabIn(topbar, "Split paper").click({ button: "right" });
+      await tabMove("left").click();
       await shows(strip, "Split paper Reading list [Reading] Lecture notes*");
       await tabIn(topbar, "Split paper").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Add tab to group" }).click();

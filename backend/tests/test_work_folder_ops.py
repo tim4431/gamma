@@ -10,6 +10,7 @@ the root), the library's bulk actions, Recently deleted, a folder's
 deletion, the agent's preview of one, ``get_or_create_doc_page`` on a file,
 the walks by name and the quiet stamps."""
 
+from unittest.mock import ANY
 import json
 import secrets
 from types import SimpleNamespace
@@ -371,7 +372,7 @@ def test_a_folder_of_a_work_folder_is_deleted_by_its_vault_alone(w):
 def test_a_person_s_new_page_in_a_work_folder(w):
     with _conn(w) as cx:
         note = create_page(cx, "a new note", {"folders": [w.D, w.L]}, actor=w.account)
-        assert note["properties"] == {"folders": [w.D], "work_folder": w.W}  # a note of W, which pulls
+        assert note["properties"] == {"folders": [w.D], "work_folder": w.W, "made": ANY}  # a note of W, which pulls
         for folders, doc in (([w.D], document(secrets.token_hex(12))), ([w.ND], None), ([w.L, w.D], None)):
             props = {"folders": folders, **({"doc": doc} if doc else {})}
             with pytest.raises(OpError) as e:
@@ -380,15 +381,15 @@ def test_a_person_s_new_page_in_a_work_folder(w):
             assert not cx.in_transaction  # the lock let go, nothing written
         stale = create_page(cx, "an import", {"work_folder": w.W, "library": True, "file_name": "x.md",
                                                "folders": [w.L]}, actor=w.account)
-        assert stale["properties"] == {"folders": [w.L]}  # a person's stamps are dropped
+        assert stale["properties"] == {"folders": [w.L], "made": ANY}  # a person's stamps are dropped
         made = create_page(cx, "the vault's", work_props(w.W, "made.md", directory=w.D2), actor=w.account,
                            client=DISK_CLIENT)
-        assert made["properties"] == work_props(w.W, "made.md", directory=w.D2)
+        assert made["properties"] == {**work_props(w.W, "made.md", directory=w.D2), "made": ANY}
         with pytest.raises(OpError):  # the vault is held to the shape
             create_page(cx, "bad", work_props(w.W, "bad.md", directory=w.L), actor=w.account, client=DISK_CLIENT)
         mirrored = create_page(cx, "the mirror's", {"work_folder": w.W, "folders": [w.L]}, actor=w.account,
                                client=SYNC_CLIENT)
-        assert mirrored["properties"] == {"work_folder": w.W, "folders": [w.L]}
+        assert mirrored["properties"] == {"work_folder": w.W, "folders": [w.L], "made": ANY}
 
 
 def test_a_person_s_note_in_a_work_folder_of_the_library(w):
@@ -396,7 +397,7 @@ def test_a_person_s_note_in_a_work_folder_of_the_library(w):
     mark_work_folder(w.owner, t.W, library=True)
     with _conn(w) as cx:
         note = create_page(cx, "in the library", {"folders": [t.D, w.L, w.L2]}, actor=w.account)
-        assert note["properties"] == {"folders": [t.D, w.L, w.L2], "work_folder": t.W, "library": True}
+        assert note["properties"] == {"folders": [t.D, w.L, w.L2], "work_folder": t.W, "library": True, "made": ANY}
 
 
 def test_insert_page_tree_holds_an_import_to_the_rule(w):

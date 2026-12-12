@@ -308,6 +308,86 @@ def test_the_folder_and_label_trees_travel_like_pages():
     assert names["folders"] == "Folders"
 
 
+def _stamps(side, ids):
+    """``{id: (created_at, updated_at)}`` of the blocks ``ids`` on ``side``, as stored."""
+    with connect_pages_db(side.ws) as conn:
+        rows = conn.execute("SELECT id, created_at, updated_at FROM unified_blocks WHERE id IN "
+                            "(SELECT value FROM json_each(?))", (json.dumps(ids),)).fetchall()
+    return {r[0]: (r[1], r[2]) for r in rows}
+
+
+def test_a_clone_lists_its_pages_with_the_origins_times():
+    """A clone's pages, notes and folders carry the origin's created_at and
+    updated_at (the library's Added and Modified, a note's Last edited),
+    not the times of the round that wrote them: after the first fill, a
+    change pulled, an edit sent (the time it landed there, on both sides),
+    an edit undone here before a round sent it, and for a page this clone
+    files at another place in the library."""
+    remote, local, _ = _pair()
+    page = remote.page("Times")["id"]
+    remote.insert(page, "tmA", "a note", position="a0")
+    remote.insert(page, "tmB", "another", position="a1")
+    remote.folder("tmFolder", "Dated")
+    ids = [page, "tmA", "tmB", "tmFolder"]
+    with connect_pages_db(remote.ws) as conn:  # an origin whose library is older than the clone
+        conn.executemany("UPDATE unified_blocks SET created_at = ?, updated_at = ? WHERE id = ?",
+                         [(f"2021-0{n + 1}-01T08:00:00.000000Z", f"2022-0{n + 1}-01T08:00:00.000000Z", bid)
+                          for n, bid in enumerate(ids)])
+        conn.commit()
+    _sync(local)
+    assert _stamps(local, ids) == _stamps(remote, ids)
+    assert _stamps(local, [page]) == {page: ("2021-01-01T08:00:00.000000Z", "2022-01-01T08:00:00.000000Z")}
+
+    # a change made there: the note and the page carry its time, the other note keeps its own
+    remote.ops(page, [{"op": "set", "id": "tmA", "content": "a note, edited there"}])
+    _sync(local)
+    assert _stamps(local, ids) == _stamps(remote, ids)
+    assert _stamps(local, ["tmB"])["tmB"] == ("2021-03-01T08:00:00.000000Z", "2022-03-01T08:00:00.000000Z")
+
+    # an edit made here carries the time it landed there
+    local.ops(page, [{"op": "set", "id": "tmB", "content": "another, edited here", "base": "another"}])
+    _sync(local)
+    assert remote.texts(page)["tmB"] == "another, edited here"
+    assert _stamps(local, ids) == _stamps(remote, ids)
+
+    # an edit undone here before a round sent it leaves the origin's times
+    there = _stamps(remote, ids)
+    local.ops(page, [{"op": "set", "id": "tmA", "content": "a typo", "base": "a note, edited there"}])
+    local.ops(page, [{"op": "set", "id": "tmA", "content": "a note, edited there", "base": "a typo"}])
+    _sync(local)
+    assert _stamps(local, ids) == _stamps(remote, ids) == there
+
+    # a page this clone files at another place in the library (a key taken here
+    # when it came) still takes the origin's Modified: a round never moves a page
+    with connect_pages_db(local.ws) as conn:
+        last = conn.execute("SELECT MAX(position) FROM unified_blocks WHERE parent_id = 'root'").fetchone()[0]
+        conn.execute("UPDATE unified_blocks SET position = ? WHERE id = ?", (generate_key_between(last, None), page))
+        conn.commit()
+    remote.ops(page, [{"op": "set", "id": "tmA", "content": "a note, edited there again"}])
+    _sync(local)
+    assert _stamps(local, ids) == _stamps(remote, ids)
+
+
+def test_a_page_made_here_reaches_the_origin_with_who_made_it():
+    """A page this clone makes is created there as the mirror's (its
+    request names the mirror's client: sync_engine._create_remote_page), so
+    its root keeps who made it and an agent's stamp from the first round
+    on, and the next round has nothing to send."""
+    remote, local, _ = _pair()
+    page = local.page("Made here")["id"]
+    made = {"by": "someone_here", "at": "2026-01-01T08:00:00.000000Z"}
+    stamp = {"id": "gamma", "name": "Gamma AI", "for": "someone_here"}
+    with connect_pages_db(local.ws) as conn:
+        props = json.loads(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (page,)).fetchone()[0])
+        conn.execute("UPDATE unified_blocks SET properties = ? WHERE id = ?",
+                     (json.dumps({**props, "made": made, "agent": stamp}), page))
+        conn.commit()
+    assert _sync(local)["pages_pushed"] == 1
+    there = remote.tree(page)["properties"]
+    assert (there.get("made"), there.get("agent")) == (made, stamp)
+    assert _sync(local)["pages_pushed"] == 0
+
+
 def test_files_travel_by_hash():
     remote, local, _ = _pair()
     up = remote.client.post("/api/uploads", files={"file": ("paper.pdf", io.BytesIO(PDF), "application/pdf")}).json()
@@ -1107,6 +1187,17 @@ def test_a_detach_during_a_round_is_kept_with_its_direction(monkeypatch):
     assert local.client.post(f"/api/mirrors/{local.ws}/relink", json={}).json()["mode"] == "pull"
     _sync(local)
     assert local.texts(page["id"]) == {"bd1": "one", "bd2": "two"} and other["id"] in local.pages()
+
+
+def test_a_second_relink_keeps_a_receive_only_clone_receiving():
+    """Resume pressed twice (the bar's panel, two windows): the second relink
+    finds the copy linked already and keeps its direction, rather than the
+    two-way a write token allows."""
+    remote, local, _ = _pair()
+    local.client.patch(f"/api/mirrors/{local.ws}", json={"mode": "pull"}).raise_for_status()
+    local.client.post(f"/api/mirrors/{local.ws}/detach").raise_for_status()
+    assert local.client.post(f"/api/mirrors/{local.ws}/relink", json={}).json()["mode"] == "pull"
+    assert local.client.post(f"/api/mirrors/{local.ws}/relink", json={}).json()["mode"] == "pull"
 
 
 def test_a_force_asked_for_during_a_round_runs_as_asked(monkeypatch):

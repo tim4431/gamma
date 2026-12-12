@@ -1,8 +1,8 @@
 // Chrome's tab groups in the strip (docs/dev/strip_groups.md): what App does
 // with them. The groups are on the synced tabs themselves (stripGroups.js);
 // this owner holds only which group's editor is open, and gives App:
-// - `tabMenuItems(tabId, close)`: a tab menu's rows, Add tab to (new) group and
-//   Remove from group;
+// - `tabMenuItems(tabId, close)`: a tab menu's rows, Move left and Move right,
+//   Add tab to (new) group and Remove from group;
 // - `strip`: what a strip's chips do, for OpenTabs;
 // - `editor`: the open editor (StripGroupMenu), drawn once by App.
 // A page picked while its tab is in a collapsed group opens the group.
@@ -10,10 +10,14 @@
 // `stripOf(tabId)`: the tabs of the strip a tab is in, as it shows them (a
 // group's other tabs are the ones in its strip); `closeTabs(ids)`;
 // `otherPane(tabId)`: the pane a tab is not in, while split, else null;
-// `moveTabsToPane(ids, paneId)`.
+// `moveTabsToPane(ids, paneId)`; `step(dragged, dir)`: a tab's id or a
+// group's {group} a place left (dir -1) or right in its strip, as its drag
+// over the tab beside it moves it: the move to run, or null where it cannot
+// go. A finger has the drag of neither (its hold is their menu), nor a
+// chip's Ctrl+←/→, so the menus move them a place at a time.
 import React, { useEffect, useRef, useState } from "react";
 import { MenuDivider, MenuItem, SubMenuItem } from "../shared/ui/Menus";
-import { PlusIcon, TabGroupIcon, UngroupIcon } from "../shared/ui/Icons";
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, TabGroupIcon, UngroupIcon } from "../shared/ui/Icons";
 import { menuAnchor } from "../shared/ui/placement.js";
 import { arriving } from "../shared/ui/motion.js";
 import { makeId } from "../shared/model/blockModel.js";
@@ -21,7 +25,7 @@ import { t } from "../shared/i18n/i18n.js";
 import { groupTab, groupsIn, joinGroup, leaveGroup, membersOf, setGroup, ungroup } from "./stripGroups.js";
 import { GROUP_DOTS, StripGroupMenu } from "./StripGroupMenu.jsx";
 
-export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, otherPane, moveTabsToPane }) {
+export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, otherPane, moveTabsToPane, step }) {
   const [editor, setEditor] = useState(null); // {groupId, anchor}: the chip's menuAnchor
   // Chrome opens a collapsed group whose tab is picked from elsewhere (the
   // all-tabs list, quick open, a link). A collapse moves off the group first,
@@ -45,9 +49,24 @@ export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, 
     if (chip.isConnected) openEditor(groupId, chip);
   });
 
+  // Move left and Move right, each greyed where the tab or group cannot go.
+  const moveRows = (dragged, close) => {
+    const left = step(dragged, -1), right = step(dragged, 1);
+    if (!left && !right) return null;
+    const run = (move) => () => { close(); move(); };
+    return (
+      <>
+        <MenuItem icon={ChevronLeftIcon} disabled={!left} onClick={left ? run(left) : undefined}>{t("Move left")}</MenuItem>
+        <MenuItem icon={ChevronRightIcon} disabled={!right} onClick={right ? run(right) : undefined}>{t("Move right")}</MenuItem>
+      </>
+    );
+  };
+
   const tabMenuItems = (tabId, close) => {
     const tab = tabs.find((t) => t.id === tabId);
-    if (!tab || tab.pinned) return null; // Chrome's rule: a pinned tab is in no group
+    if (!tab) return null;
+    const moves = moveRows(tab.id, close);
+    if (tab.pinned) return moves ? <><MenuDivider />{moves}</> : null; // Chrome's rule: a pinned tab is in no group
     const strip = stripOf(tab.id);
     const others = groupsIn(strip).filter((group) => group.id !== tab.group?.id);
     const make = () => {
@@ -59,6 +78,7 @@ export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, 
     return (
       <>
         <MenuDivider />
+        {moves}
         {others.length ? (
           <SubMenuItem id="strip-group" icon={TabGroupIcon} label={t("Add tab to group")}>
             <MenuItem icon={PlusIcon} onClick={make}>{t("New group")}</MenuItem>
@@ -96,7 +116,8 @@ export function useStripGroups({ tabs, updateTabs, shownId, stripOf, closeTabs, 
       onChange={(patch) => updateTabs((prev) => setGroup(prev, group.id, patch))}
       onUngroup={() => updateTabs((prev) => ungroup(prev, group.id))}
       onCloseTabs={() => closeTabs(members)}
-      onMoveToPane={pane ? () => moveTabsToPane(members, pane.id) : null} />
+      onMoveToPane={pane ? () => moveTabsToPane(members, pane.id) : null}
+      moves={moveRows({ group: group.id }, () => setEditor(null))} />
   ) : null;
 
   return { tabMenuItems, strip, editor: editorEl };

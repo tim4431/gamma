@@ -15,7 +15,7 @@ why Gamma's editor took the line model in
   `- [ ] - item`, `/h2` on `> text` dropped the quote, and `/callout` on an
   empty `> > ` gave `> [!note] > `.
 - Copying out of a quote always carries the marks: the rendered view writes
-  `> ` on every line (`fragmentToMarkdown` in `shared/ui/Widgets.jsx`) and
+  `> ` on every line (`fragmentToMarkdown` in `shared/lib/markdownCopy.js`) and
   the editor copies its source. Pasted onto a quoted line that adds a
   level, so a quote's own lines came back as a quote inside it.
 

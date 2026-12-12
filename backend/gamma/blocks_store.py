@@ -1211,11 +1211,17 @@ def create_page(conn, title: str, props: dict | None = None, *, actor: str, clie
     with parent ``root``, get_or_create_doc_page, the web clips, the seeded
     pages, a mirror's new page); an import that writes a page with its
     block tree in one of its own transactions uses ``insert_page_tree``."""
+    from . import authorship  # local: it reads auth, which imports this module
+
     block_id = block_id or new_block_id()
     title = (title or "").strip() or "Untitled"
     writer = work_filing.writer_of(client)
     props = page_root_props(props, block_id, writer=writer)
     now = page_now()
+    # who made the page (authorship.py): the mirror's as it brings it, else its writer's now
+    if writer != "mirror" or not isinstance(props.get("made"), dict):
+        made = authorship.made(authorship.writer_name(getattr(conn, "ws", ""), actor), now)
+        props = {**{k: v for k, v in props.items() if k != "made"}, **({"made": made} if made else {})}
     began = not conn.in_transaction
     write_lock(conn)  # the free key and the insert as one step
     try:

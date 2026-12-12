@@ -126,8 +126,13 @@ test("stylesheets: hover reveals, labels, motion, the font shorthand, fields", (
   const css = (text) => rules(text, "feature/thing.css");
   assert.deepEqual(css(`.row .btn { opacity: 0; }\n.row:hover .btn { opacity: 1; }`), ["hover-reveal"]);
   assert.deepEqual(css(`.row .btn { opacity: 0; pointer-events: none; }\n.row:hover .btn { opacity: 1; pointer-events: auto; }`), [], "it takes no press while hidden");
-  assert.deepEqual(css(`@media (hover: hover) { .row .btn { opacity: 0; } .row:hover .btn { opacity: 1; } }`), [], "only where a pointer hovers");
-  assert.deepEqual(css(`.row .btn { opacity: 0; }\n@media (hover: hover) { .row:hover .btn { opacity: 1; } }`), []);
+  assert.deepEqual(css(`:where([data-hover=hover]) .row .btn { opacity: 0; }\n.row:hover .btn { opacity: 1; }`), [], "only where a pointer hovers now");
+  assert.deepEqual(css(`:where([data-hover=none]) .row .btn { opacity: 1; pointer-events: auto; }`), [], "at rest where none does");
+  assert.deepEqual(css(`@media (hover: hover) { .row .btn { opacity: 0; } .row:hover .btn { opacity: 1; } }`), ["hover-reveal", "hover-reveal"],
+    "a touch laptop answers (hover: hover) while a finger presses");
+  assert.deepEqual(css(`@media (hover: none) { .row .btn { opacity: 1; pointer-events: auto; } }`), ["hover-reveal", "hover-reveal"]);
+  assert.deepEqual(css(`@media (hover: hover) { .tip { --card: hover; } }`), ["hover-reveal"], "a capability a script reads");
+  assert.deepEqual(css(`@media (hover: hover) { .row:hover { background: var(--bg-hover); } }`), [], "a hover's look");
   assert.deepEqual(css(`.btn { opacity: 0; }\n.btn:hover { opacity: 1; }`), [], "the control's own hover");
 
   assert.deepEqual(css(`.lab { text-transform: uppercase; }`), ["uppercase"]);

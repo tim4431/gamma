@@ -744,9 +744,13 @@ pasted math (`pastemath.json`: `gamma/paste_math.py` ↔
 `test_migrations.py`, the pasted math by `test_paste_math.py` and the
 slugs by `test_publish.py`. Add a case there when a rule changes; whichever
 side drifts fails. `test_every_fixture_is_read_by_both_suites` fails a
-fixture that no node test or no pytest module reads, except those in its
+fixture that no node test (`frontend/tests/*.test.mjs`,
+`desktop/test/*.test.js`) or no pytest module reads, except those in its
 `ONE_SIDED` table: the mirror's tree rules and the text merge, which only
-the server runs, and the held pen shape, which the server never draws. It
+the server runs, the held pen shape, which the server never draws, and
+what a local server keeps (`kept.json`), which every shell reads (the
+desktop's `ui/kept.js`, the Android and iPad apps' `Keeping`) and the
+server only sends. It
 counts a name only as a string a test opens (closed by a quote), so a
 comment that still names a fixture after its reader went does not hide the
 gap.

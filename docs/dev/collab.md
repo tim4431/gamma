@@ -57,7 +57,27 @@ writes the batch's page there; ops carry no `page_id` or `kind`, since the
 server keeps both ([user_db.md](user_db.md) "pages.db"). The page root may only be `set` (a share
 editor: its content, never its properties) and is never moved, deleted or
 inserted. `parent: "root"` is refused: ops never create pages. A bad op
-fails the whole batch and nothing is written. A page root's filing
+fails the whole batch and nothing is written. Who made a block is the
+server's to write: a new block gets `props.made` from the op's actor, an
+insert of a deleted block's id the record kept for it (`made_stamps`;
+none for a block made before records were), and `ops.client_ops` drops
+`made` (and an agent's `agent` stamp) from a person's insert and set at
+every route that takes or builds ops, a vault's plan and an AI change's
+revert as a request states it included (which keeps the reverter's own
+agent's stamp on a block it puts back); only the mirror's batch keeps
+them, and carries the origin's record or none ([block_centric.md](block_centric.md) "Who made a block").
+The writer's ack carries each insert as it was sent and what the server
+wrote on it apart, `stamps: {id: {made, agent?}}` (`routers/collab.py`
+`_acked`): a tab takes an insert echo that differs from what it sent for
+someone's change and lays the block again, which would undo what it did
+to its new block since, so the tab lands `stamps` as its own instead.
+A released build does not read `stamps`: its new blocks show who made
+them, and an agent's block it put back by an undo shows its stamp, once
+the page is loaded again.
+A write of an `ink_url` has its strokes' authors checked first; a `set`
+naming a file the workspace does not hold is refused with 503 (its upload
+is on its way), and an insert naming one stores an empty drawing (the
+file is lost) ([handwriting.md](handwriting.md#who-drew-a-stroke)). A page root's filing
 (`properties.folders` / `labels`) must be a list of block ids (400
 otherwise); it is stored as written, an id of a folder this copy does not
 have included (next section). A work folder's file, and the folders of a
@@ -472,8 +492,10 @@ and never twice. `tests/test_page_changes.py` names the writers, and every
 pages.db the suite writes is checked after each test (`page_changes_drift`:
 a page of the library has a `live` row no older than its stamp, a page in
 Recently deleted a `deleted` one, a tree with blocks a `live` one no older
-than its newest block). The trees are listed like pages (their ids are
-`folders` and `labels`); they are never deleted.
+than its newest block). A clone that gives its rows the origin's times
+moves the row's `at` with them and never its seq: times are no change the
+feed lists ([mirror.md](mirror.md) "What travels"). The trees are listed
+like pages (their ids are `folders` and `labels`); they are never deleted.
 
 `GET /api/sync/changes?since=&limit=` lists the rows with `seq > since` in
 seq order, at most `limit`: a live page with its latest op `seq` (`pages`),
@@ -1264,7 +1286,11 @@ cannot close another block's newly opened editor.
 The page has one undo stack (`editor/blockHistory.js`), derived from committed
 tree transitions; call sites do not opt individual edits into history.
 CodeMirror has no separate `history()`. Loads, remote transitions, undo/redo
-applications, and folding changes do not create entries. Rapid content edits
+applications, and folding changes do not create entries. Who made a block
+and an agent's stamp (`blockOps` `SERVER_WRITTEN`) are no edit either: a
+restore keeps the values the tree has now (`planRestore` →
+`withServerKeys`), so an entry pushed before a new block's ack never
+takes its `made` away. Rapid content edits
 of one block coalesce. An editor change records the pre-change selection:
 undo while editing restores it, while undo outside an editor opens none.
 The stack clears on page switches and fetched loads; cross-page moves are

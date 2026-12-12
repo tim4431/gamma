@@ -70,7 +70,10 @@ Writes on the remote carry the mirror's write-scope integration token
 (``Authorization: Bearer``), so they land under the account that made the
 mirror. Local writes go through ``commit_ops`` with client ``"sync"``, which
 is how the local change feed's re-listing of them costs nothing (they diff
-to no-op) and how the page's live viewers see them arrive.
+to no-op) and how the page's live viewers see them arrive. A clone's rows
+then take the remote's ``created_at`` and ``updated_at`` where they are as
+the remote has them (``_take_stamps``), so the clone lists its pages with
+the origin's times rather than those of the round that wrote them.
 """
 
 import http.client
@@ -90,10 +93,10 @@ from . import ink as inkmod
 from cryptography.fernet import InvalidToken
 from fractional_indexing import generate_key_between
 
-from .auth import MIRROR_ACTOR
+from .auth import CLIENT_HEADER, MIRROR_ACTOR
 from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_page, fetch_subtree, filing,
                            last_child_position, page_ancestors, page_descendants, page_parents, page_root_id,
-                           with_sub_pages)
+                           with_sub_pages, write_lock)
 from .db import connect_pages_db, connect_users_db, page_now
 from .documents import formats
 from .logbuf import log
@@ -105,7 +108,7 @@ from .routers.sync import changes as local_changes
 from .storage import find_upload_file, matches_name, put_upload
 from .upload_parts import PART_BYTES
 from .sync_tree import (ancestors, apply, children_of, diff, moved, snapshot_from_rows, snapshot_from_tree,
-                        subtree_ids, tree_order, upload_refs)
+                        stamps_from_tree, subtree_ids, tree_order, upload_refs)
 
 SYNC_LOG_KEEP = 500        # rows of sync_log kept per mirror
 CLIENT = SYNC_CLIENT       # the op-log client of every local write the engine makes (ops.SYNC_CLIENT)
@@ -232,8 +235,11 @@ class Remote:
         failure.__cause__ = named or e
         return failure
 
-    def request(self, method, path, *, body=None, content_type=None, ok=(200,)):
-        status, data = self.fetch(method, path, body, self._headers(content_type))
+    def request(self, method, path, *, body=None, content_type=None, ok=(200,), client=""):
+        headers = self._headers(content_type)
+        if client:  # the op client the route judges the write as (auth.writer_client)
+            headers[CLIENT_HEADER] = client
+        status, data = self.fetch(method, path, body, headers)
         if status not in ok:
             try:
                 detail = json.loads(data.decode("utf-8")).get("detail", "")
@@ -246,9 +252,9 @@ class Remote:
         _, data = self.request("GET", path)
         return json.loads(data) if data else None
 
-    def post(self, path, payload, ok=(200, 201)):
+    def post(self, path, payload, ok=(200, 201), client=""):
         _, data = self.request("POST", path, body=json.dumps(payload).encode("utf-8"),
-                               content_type="application/json", ok=ok)
+                               content_type="application/json", ok=ok, client=client)
         return json.loads(data) if data else None
 
     def delete(self, path, ok=(200, 404)):
@@ -764,7 +770,9 @@ def relink_mirror(ws: str, *, token: str = "", remote_url: str = "", adopt: str 
         raise ValueError("not a mirror")
     if adopt not in ADOPT:
         raise ValueError("adopt must be theirs or mine")
-    wanted = mirror["status"].get("detached_mode") or "two-way"
+    # A copy linked already (a second Resume, two windows) keeps its direction:
+    # the detached direction is gone once the first relink ran.
+    wanted = mirror["status"].get("detached_mode") or (mirror["mode"] if mirror["mode"] != "off" else "two-way")
     if wanted not in ("two-way", "pull"):
         wanted = "two-way"
     remote_url = (remote_url or mirror["remote_url"]).strip().rstrip("/")
@@ -1270,15 +1278,62 @@ def _drop_state(conn, page_id: str) -> None:
     conn.commit()
 
 
-def _remote_tree(remote: Remote, page_id: str) -> tuple[dict | None, int]:
-    """``(snapshot, seq)`` of the remote page, ``(None, 0)`` when it is gone."""
+def _remote_tree(remote: Remote, page_id: str) -> tuple[dict | None, int, dict]:
+    """``(snapshot, seq, stamps)`` of the remote page (``stamps_from_tree``:
+    its blocks' times, which ``_take_stamps`` gives a clone's rows),
+    ``(None, 0, {})`` when it is gone."""
     try:
         out = remote.get(f"/api/blocks/{page_id}/subtree")
     except RemoteError as e:
         if e.status == 404:
-            return None, 0
+            return None, 0, {}
         raise
-    return snapshot_from_tree(out["block"]), int(out.get("seq") or 0)
+    return snapshot_from_tree(out["block"]), int(out.get("seq") or 0), stamps_from_tree(out["block"])
+
+
+def _take_stamps(ws: str, page_id: str, remote_tree: dict, stamps: dict, report: dict) -> None:
+    """A clone's rows of the page take the remote's times where they are as
+    the remote's tree (``remote_tree``, read with ``stamps``) has them, so
+    the clone lists its pages with the origin's Modified and Added, not the
+    times of the round that wrote them: a block's ``created_at`` whenever
+    both sides hold it, its ``updated_at`` when its place, text and
+    properties are the remote's, and the page root's ``updated_at`` (the
+    page's last write, ``touch_page``) when the whole page is, the root's
+    own place in the library aside (each side keeps its own: a diff never
+    moves a root). A block edited here and not yet there keeps its time,
+    and the page its Modified, until the remote holds the edit. Written as
+    they are, not through the op path: no op-log row and no change-feed
+    entry, so no round follows (the notes index's trigger reads the text
+    only); the page's row of the change log keeps no older than its stamp
+    (its ``at``, never its seq). Under the write lock: an edit landing
+    meanwhile is read first, and keeps its time, or stamps over these.
+    Only a clone's round takes them (``report["stamps"]``): a
+    publication's page here is the original, the share host's the copy.
+    Called before the base that settles the remote's tree is saved, so a
+    round cut short after the save never leaves them out: the next one
+    does not read the page again."""
+    if not report.get("stamps") or not stamps:
+        return
+    with connect_pages_db(ws) as conn:
+        write_lock(conn)
+        rows = fetch_subtree(conn, page_id)
+        if not rows or not (rows[0][1] == "root" or (rows[0][1] is None and page_id in TREES)):
+            return
+        local = snapshot_from_rows(rows)
+        held = {r[0]: (r[5], r[6]) for r in rows}
+        whole = not diff(local, remote_tree, page_id)
+        out = []
+        for bid, (created, updated) in stamps.items():
+            if bid not in held or bid not in remote_tree:
+                continue
+            same = whole if bid == page_id else local[bid] == remote_tree[bid]
+            want = (created or held[bid][0], updated if same and updated else held[bid][1])
+            if want != held[bid]:
+                out.append((*want, bid))
+        if out:
+            conn.executemany("UPDATE unified_blocks SET created_at = ?, updated_at = ? WHERE id = ?", out)
+            newest = max(updated for _, updated, _ in out)
+            conn.execute("UPDATE page_changes SET at = ? WHERE page_id = ? AND at < ?", (newest, page_id, newest))
 
 
 def _relocated(ws: str, page_id: str, ops: list[dict], remote_tree: dict | None = None,
@@ -1602,7 +1657,7 @@ def _confirm_push(ws: str, remote: Remote, page_id: str, state: dict, *, resend:
     leaves the base with what landed; this copy's edits beyond it stay
     edits. Returns the state."""
     base = state["base"]
-    remote_tree, _ = _remote_tree(remote, page_id)
+    remote_tree, _, _ = _remote_tree(remote, page_id)
     landed = []
     for batch in state["pending"]["batches"] if remote_tree is not None else ():
         parts = [_unlanded(op, base, remote_tree) for op in batch["ops"]]
@@ -1860,13 +1915,15 @@ def _strays(back: list[dict], local: dict, edits: dict, touched: set, elsewhere:
             or held.get((op["parent"], op["position"]), op["id"]) in moving]
 
 
-def _pull_whole(ws: str, remote: Remote, page_id: str, remote_tree: dict, seq: int, report: dict, action: str) -> None:
+def _pull_whole(ws: str, remote: Remote, page_id: str, remote_tree: dict, seq: int, stamps: dict, report: dict,
+                action: str) -> None:
     """A page that comes here whole (new here, or restored): its files
     fetched first (the page never names a file this copy lacks), created
     under its id with the bare page as its base at once — a fill cut short
     goes on as a three-way merge, never as a page with no base — then the
-    remote tree laid in and the state saved. The page takes the remote's
-    place in the library when no page here holds that key."""
+    remote tree laid in, its times taken (``stamps``, ``_take_stamps``) and
+    the state saved. The page takes the remote's place in the library when
+    no page here holds that key."""
     _pull_files(ws, remote, upload_refs(remote_tree.values(), held=False), report)
     with connect_pages_db(ws) as conn:
         create_page(conn, remote_tree[page_id]["content"], remote_tree[page_id]["props"], actor=ACTOR, client=CLIENT,
@@ -1874,6 +1931,7 @@ def _pull_whole(ws: str, remote: Remote, page_id: str, remote_tree: dict, seq: i
         _save_state(conn, page_id, UNKNOWN_SEQ, {page_id: remote_tree[page_id]})
     _apply_local(ws, page_id, diff({page_id: remote_tree[page_id]}, remote_tree, page_id, with_base=False),
                  remote_tree)
+    _take_stamps(ws, page_id, remote_tree, stamps, report)
     with connect_pages_db(ws) as conn:
         _save_state(conn, page_id, seq, remote_tree)
     _note(ws, page_id, action, remote_tree[page_id]["content"], stats=_whole(remote_tree, "add"),
@@ -1919,7 +1977,9 @@ def _push_whole(ws: str, remote: Remote, page_id: str, local: dict, report: dict
                   _without_files(diff({page_id: local[page_id]}, local, page_id, with_base=False), refused, local))
     with connect_pages_db(ws) as conn:
         _save_state(conn, page_id, UNKNOWN_SEQ, after)
-    remote_after, seq = _remote_tree(remote, page_id)
+    remote_after, seq, stamps = _remote_tree(remote, page_id)
+    if remote_after is not None:
+        _take_stamps(ws, page_id, remote_after, stamps, report)
     with connect_pages_db(ws) as conn:
         _save_state(conn, page_id, seq, remote_after or local)
     _note(ws, page_id, action, local[page_id]["content"], stats=_whole(local, "add"),
@@ -2072,15 +2132,15 @@ def _keep_edited_inside(ws: str, remote: Remote, page_id: str, report: dict) -> 
     went = list(states)
     trees = {}
     for sub, state in states.items():  # in trash order: parents before the pages inside them
-        remote_tree, seq = _remote_tree(remote, sub)
+        remote_tree, seq, stamps = _remote_tree(remote, sub)
         if remote_tree is None or (not diff(state["base"], remote_tree, sub) if state["remote_seq"] < 0
                                    else seq == state["remote_seq"]):
             continue
-        trees[sub] = (remote_tree, seq)
+        trees[sub] = (remote_tree, seq, stamps)
     with connect_pages_db(ws) as conn:
         inside = {p for sub in trees for p in went_inside(conn, sub, page_id)}
     going = {page_id, *went} - set(trees) - inside
-    for sub, (remote_tree, seq) in trees.items():
+    for sub, (remote_tree, seq, stamps) in trees.items():
         parent = remote_tree[sub]["props"].get(PARENT_PAGE)
         alone = parent in going
         if alone:
@@ -2088,10 +2148,10 @@ def _keep_edited_inside(ws: str, remote: Remote, page_id: str, report: dict) -> 
                 patch = kept_out_of(conn, parent)
             remote.post(f"/api/pages/{sub}/ops", {"client": CLIENT, "ops": [
                 {"op": "set", "id": sub, "props": patch}]})
-            remote_tree, seq = _remote_tree(remote, sub)
+            remote_tree, seq, stamps = _remote_tree(remote, sub)
             if remote_tree is None:
                 continue
-        _pull_whole(ws, remote, sub, remote_tree, seq, report, "restored here")
+        _pull_whole(ws, remote, sub, remote_tree, seq, stamps, report, "restored here")
         if alone:
             _keep_published(ws, sub)
         with connect_pages_db(ws) as conn:
@@ -2231,7 +2291,7 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
     if local_gone and local is None and (state or remote_seq_hint is None):
         if not state:
             return  # never synced: nothing to undo on the other side
-        remote_tree, seq = _remote_tree(remote, page_id)
+        remote_tree, seq, stamps = _remote_tree(remote, page_id)
         if remote_tree is None:
             with connect_pages_db(ws) as conn:
                 _drop_state(conn, page_id)
@@ -2243,7 +2303,7 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
             _delete_there(ws, remote, page_id, remote_tree, report)
             return
         # the remote edited it since (or we may not delete there): it comes back here
-        _pull_whole(ws, remote, page_id, remote_tree, seq, report, "restored here")
+        _pull_whole(ws, remote, page_id, remote_tree, seq, stamps, report, "restored here")
         with connect_pages_db(ws) as conn:
             _conflict(conn, page_id, page_id, "page_restored_from_remote", theirs=remote_tree[page_id]["content"],
                       result="this page was deleted here but edited on the other side, so it came back")
@@ -2257,9 +2317,9 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
     # --- both exist (or the remote one is new here / the local one is new there)
     remote_changed = unsettled or (remote_seq_hint is not None and remote_seq_hint != state["remote_seq"])
     if remote_changed:
-        remote_tree, seq = _remote_tree(remote, page_id)
+        remote_tree, seq, stamps = _remote_tree(remote, page_id)
     else:
-        remote_tree, seq = base, state["remote_seq"]
+        remote_tree, seq, stamps = base, state["remote_seq"], {}
     if remote_tree is None or (tree and local is None):
         if tree:
             log.info(f"[mirror] {ws}: {page_id} is not on both sides; left as it is")
@@ -2292,14 +2352,15 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
         log.info(f"[mirror] {ws}: {page_id} went with its parent here but the remote keeps it; restored here")
     if local is None:
         # new here: create it and lay the remote tree in
-        _pull_whole(ws, remote, page_id, remote_tree, seq, report, "created here")
+        _pull_whole(ws, remote, page_id, remote_tree, seq, stamps, report, "created here")
         return
 
     if state is None and adopt:
         # both exist and were never reconciled, under a link's or a force's
         # policy: one side's version is taken whole, what the other had is
         # kept in conflicts
-        _adopt_page(ws, remote, page_id, local, remote_tree, seq, adopt if push_allowed else "theirs", report)
+        _adopt_page(ws, remote, page_id, local, remote_tree, seq, stamps, adopt if push_allowed else "theirs",
+                    report)
         return
     # (both exist without a base and no policy asks for one side — a round cut
     # short between a page's creation and its first base, say: nothing is
@@ -2319,6 +2380,9 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
         sent = {op["id"]: op for op in remote_ops if op["op"] == "set" and "content" in op}
         # (blocks moved here from another page bring what this copy changed in them into ``edits``)
         applied = _apply_local(ws, page_id, remote_ops, remote_tree, edits)
+        # before the base below: a push refused after it, or a round cut short, would
+        # never read this tree again for its times
+        _take_stamps(ws, page_id, remote_tree, stamps, report)
         with connect_pages_db(ws) as conn:
             for op in applied:
                 if op["op"] == "set" and "content" in op and op["id"] in sent \
@@ -2359,6 +2423,15 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
             touched = _touched(conn, page_id, head)
     push_ops = _split(diff(remote_tree, local_now, page_id), edits, touched) if push_allowed else []
     if not push_ops:
+        if strays:  # put back as the remote has them: the page may be in step only now
+            _take_stamps(ws, page_id, remote_tree, stamps, report)
+        elif not back and not remote_changed and push_allowed and report.get("stamps") \
+                and _written_here(ws, page_id):
+            # written here with nothing left to send (an edit undone): the
+            # times those writes left go back to the remote's, which did not move
+            fresh, fresh_seq, fresh_stamps = _remote_tree(remote, page_id)
+            if fresh is not None and fresh_seq == seq:
+                _take_stamps(ws, page_id, fresh, fresh_stamps, report)
         return
     files = upload_refs(push_ops, held=False)
     if unsettled:
@@ -2383,7 +2456,7 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
     with connect_pages_db(ws) as conn:
         # the push landed: the remote holds what was pushed until its answer is read
         _save_state(conn, page_id, UNKNOWN_SEQ, after)
-    remote_after, seq = _remote_tree(remote, page_id)
+    remote_after, seq, stamps = _remote_tree(remote, page_id)
     if remote_after is None:
         return
     # the remote's answer (re-keyed positions, its merges) lands here, merged
@@ -2391,6 +2464,8 @@ def _sync_page(ws: str, remote: Remote, page_id: str, *, remote_seq_hint: int | 
     settle = _without_files(diff(local_now, remote_after, page_id), refused, local_now)
     if settle:
         _apply_local(ws, page_id, settle, remote_after)
+    # what this copy sent carries the time it landed there, on both sides
+    _take_stamps(ws, page_id, remote_after, stamps, report)
     with connect_pages_db(ws) as conn:
         _save_state(conn, page_id, seq, remote_after)
     _note(ws, page_id, "pushed", local_now[page_id]["content"], stats=_stats(push_ops, remote_tree),
@@ -2407,7 +2482,15 @@ def _deferred_files(page_id: str, refused: set[str]) -> None:
         raise DrawingDeferred(f"{page_id}: the remote refused {', '.join(sorted(refused))}; pushed again next round")
 
 
-def _adopt_page(ws: str, remote: Remote, page_id: str, local: dict, remote_tree: dict, seq: int,
+def _written_here(ws: str, page_id: str) -> bool:
+    """Whether the page's last write here was someone's other than the
+    engine's (the actor on its row of the change log, ``touch_page``)."""
+    with connect_pages_db(ws) as conn:
+        row = conn.execute("SELECT actor FROM page_changes WHERE page_id = ?", (page_id,)).fetchone()
+    return bool(row) and row[0] != ACTOR
+
+
+def _adopt_page(ws: str, remote: Remote, page_id: str, local: dict, remote_tree: dict, seq: int, stamps: dict,
                 policy: str, report: dict) -> None:
     """A page both sides have but that was never reconciled, under a link's
     or a force's policy: ``policy``'s version (``theirs`` = the original's,
@@ -2417,8 +2500,11 @@ def _adopt_page(ws: str, remote: Remote, page_id: str, local: dict, remote_tree:
     work afterwards) and what only the other side had is a ``dropped`` one,
     both written before anything is replaced. A drawing the remote refused
     defers the page like ``_sync_page`` does (``_deferred_files``), so it
-    goes next round."""
+    goes next round. The page then takes the remote's times
+    (``_take_stamps``, a force pull's way to them for a clone made before
+    they travelled)."""
     if local == remote_tree:
+        _take_stamps(ws, page_id, remote_tree, stamps, report)
         with connect_pages_db(ws) as conn:
             _save_state(conn, page_id, seq, remote_tree)
         return
@@ -2436,7 +2522,9 @@ def _adopt_page(ws: str, remote: Remote, page_id: str, local: dict, remote_tree:
         after = _send(ws, remote, page_id, seq, remote_tree, push_ops)
         with connect_pages_db(ws) as conn:
             _save_state(conn, page_id, UNKNOWN_SEQ, after)  # landed: the base until the remote's answer is read
-        remote_after, seq = _remote_tree(remote, page_id)
+        remote_after, seq, stamps = _remote_tree(remote, page_id)
+        if remote_after is not None:
+            _take_stamps(ws, page_id, remote_after, stamps, report)
         with connect_pages_db(ws) as conn:
             _save_state(conn, page_id, seq, remote_after or local)
         _note(ws, page_id, "replaced there", local[page_id]["content"], stats=_stats(push_ops, remote_tree),
@@ -2448,6 +2536,7 @@ def _adopt_page(ws: str, remote: Remote, page_id: str, local: dict, remote_tree:
     _pull_files(ws, remote, upload_refs(remote_tree.values(), held=False), report)
     if ops_:
         _apply_local(ws, page_id, ops_, remote_tree, carry=False)
+    _take_stamps(ws, page_id, remote_tree, stamps, report)
     with connect_pages_db(ws) as conn:
         _save_state(conn, page_id, seq, remote_tree)
     _note(ws, page_id, "replaced here", remote_tree[page_id]["content"], stats=_stats(ops_, local),
@@ -2459,10 +2548,14 @@ def _create_remote_page(remote: Remote, page_id: str, local: dict) -> dict:
     """Create the page there under its id; its root as stored there (a
     snapshot entry). An id taken there already (the page appeared there
     meanwhile) leaves the page for the next round, which finds it on both
-    sides and keeps both."""
+    sides and keeps both. Made as the mirror (``sync``, which the route
+    takes from the token: auth.writer_client), so the root keeps what only
+    the mirror's write carries: who made the page, an agent's stamp, a work
+    folder's (blocks_store.create_page)."""
     root = local[page_id]
     try:
-        out = remote.post("/api/pages", {"id": page_id, "title": root["content"], "properties": root["props"]}) or {}
+        out = remote.post("/api/pages", {"id": page_id, "title": root["content"], "properties": root["props"]},
+                          client=CLIENT) or {}
     except RemoteError as e:
         if e.status == 409:
             raise PageDeferred(f"{page_id}: the page appeared on the remote meanwhile; reconciled next round") from e
@@ -2579,7 +2672,8 @@ def _round(ws: str, mirror: dict, fetch) -> dict:
     # before this write is this round's to answer
     _patch_status(ws, {"running": True, "started_at": page_now(), "progress": None},
                   drop=("interrupted", sync_clock.ASKED))
-    report = _blank_report(mirror["status"].get("adopt"), bool(mirror["status"].get("prune")))
+    report = _blank_report(mirror["status"].get("adopt"), bool(mirror["status"].get("prune")),
+                           stamps=mirror["page_filter"] is None)
     progress: dict = {}
     last_file_save = [0.0]
 
@@ -2667,7 +2761,7 @@ def _round(ws: str, mirror: dict, fetch) -> dict:
             now = get_mirror(ws)
             if now and now["remote_cursor"] == mirror["remote_cursor"] and now["local_cursor"] == mirror["local_cursor"]:
                 _save(ws, remote_cursor=remote_cursor, local_cursor=local_cursor)
-        report = {k: v for k, v in report.items() if k not in ("adopt", "prune", "progress")}
+        report = {k: v for k, v in report.items() if k not in ("adopt", "prune", "progress", "stamps")}
         errors = report.pop("errors")
         patch = {**report, "running": False, "last_sync": page_now(), "mode": mode,
                  "remote_role": role, "remote_user": me.get("user") if me else None,
@@ -2700,11 +2794,12 @@ def _round(ws: str, mirror: dict, fetch) -> dict:
     return status
 
 
-def _blank_report(adopt: str | None = None, prune: bool = False) -> dict:
-    """A round's counts before it starts, with the policy it runs under."""
+def _blank_report(adopt: str | None = None, prune: bool = False, *, stamps: bool = False) -> dict:
+    """A round's counts before it starts, with the policy it runs under:
+    ``stamps``, a clone's rows take the remote's times (``_take_stamps``)."""
     return {"pages_pulled": 0, "pages_pushed": 0, "pages_deleted": 0, "files_pulled": 0,
             "files_pushed": 0, "blocks_added": 0, "blocks_removed": 0, "blocks_changed": 0,
-            "errors": [], "adopt": adopt, "prune": prune}
+            "errors": [], "adopt": adopt, "prune": prune, "stamps": stamps}
 
 
 def _prune_filter(ws: str, mirror: dict) -> dict:
@@ -2764,7 +2859,7 @@ def _drop_unreached(ws: str, remote: Remote, stale: list[str], mirror: dict) -> 
         try:
             with connect_pages_db(ws) as conn:
                 state = _state(conn, page_id)
-            remote_tree, seq = _remote_tree(remote, page_id)
+            remote_tree, seq, _ = _remote_tree(remote, page_id)
             if remote_tree is not None and state and (
                     diff(state["base"], remote_tree, page_id) if state["remote_seq"] < 0
                     else seq != state["remote_seq"]):

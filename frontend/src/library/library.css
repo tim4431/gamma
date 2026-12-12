@@ -180,16 +180,16 @@
   background: var(--bg-card);
 }
 .pageCardMenu { position: absolute; top: 4px; left: 4px; background: var(--bg-card); }
-@media (hover: hover) {
-  :is(.pageCardClose, .tilePinBtn) { opacity: 0; }
-  .pageCard:hover .pageCardClose, .pageCardClose:focus-visible { opacity: 1; }
-  .pageCard:hover .tilePinBtn { opacity: 0.7; }
-  .tilePinBtn:hover, .tilePinBtn.pinned, .tilePinBtn:focus-visible { opacity: 1; }
-}
-@media (hover: none) {
-  .pageCardClose { opacity: 0.7; }
-  .tilePinBtn:not(.pinned) { display: none; }
-}
+/* Where a pointer hovers (html[data-hover], shared/lib/pointer.js) the × and
+   the pin come with their card; where none does the × stays at 70 % and only
+   a pinned pin is there (Pin is in the menu). */
+:where([data-hover=hover]) :is(.pageCardClose, .tilePinBtn) { opacity: 0; }
+:where([data-hover=hover]) .pageCard:hover .pageCardClose, :where([data-hover=hover]) .pageCardClose:focus-visible { opacity: 1; }
+:where([data-hover=hover]) .pageCard:hover .tilePinBtn { opacity: 0.7; }
+:where([data-hover=hover]) .tilePinBtn:hover, :where([data-hover=hover]) .tilePinBtn.pinned,
+:where([data-hover=hover]) .tilePinBtn:focus-visible { opacity: 1; }
+:where([data-hover=none]) .pageCardClose { opacity: 0.7; }
+:where([data-hover=none]) .tilePinBtn:not(.pinned) { display: none; }
 /* Select mode's check (SelectCheck in FileBrowser.jsx): in a row it stands
    in the glyph's place, on a card in its "⋯"'s, the cover's top-left corner. */
 .selectCheck {
@@ -558,18 +558,15 @@
 }
 .fileRowPin, .fileRowPinSlot { flex: 0 0 22px; width: 22px; }
 .fileRowPin { transition: opacity var(--dur-fast); }
-/* The pin shows with its row where a pointer hovers, or while the row holds
-   the focus: a library list row's and a folder view row's
-   (.fileTreeRow); where none hovers only a pinned one is there (Pin is in
-   the row's menu), its slot kept. */
-@media (hover: hover) {
-  .fileRowPin { opacity: 0; }
-  :is(.fileRow, .fileTreeRow):is(:hover, :focus-within) .fileRowPin { opacity: 0.6; }
-  .fileRowPin:hover, .fileRowPin.pinned, .fileRowPin:focus-visible { opacity: 1; }
-}
-@media (hover: none) {
-  .fileRowPin:not(.pinned) { visibility: hidden; }
-}
+/* The pin shows with its row where a pointer hovers (html[data-hover]), or
+   while the row holds the focus: a library list row's and a folder view
+   row's (.fileTreeRow); where none hovers only a pinned one is there (Pin is
+   in the row's menu), its slot kept. */
+:where([data-hover=hover]) .fileRowPin { opacity: 0; }
+:where([data-hover=hover]) :is(.fileRow, .fileTreeRow):is(:hover, :focus-within) .fileRowPin { opacity: 0.6; }
+:where([data-hover=hover]) .fileRowPin:hover, :where([data-hover=hover]) .fileRowPin.pinned,
+:where([data-hover=hover]) .fileRowPin:focus-visible { opacity: 1; }
+:where([data-hover=none]) .fileRowPin:not(.pinned) { visibility: hidden; }
 /* The "⋯" column (MenuButton): it takes the 20 px of the row's first line
    and overhangs the row's padding, rather than making the row taller; the
    slot keeps the column where there is no menu. */
@@ -739,14 +736,12 @@
 .pageCardCorner .flagSlotBtn { background: var(--bg-card); }
 .pageFlags { min-width: 0; }
 .pageFlags .flagSlotBtn { min-width: var(--ctl-icon-btn); min-height: var(--ctl-icon-btn); }
-@media (hover: hover) {
-  .flagSlotAdd { opacity: 0; transition: opacity var(--dur-fast); }
-  :is(.fileRow, .fileTreeRow, .pageCard):is(:hover, :focus-within) .flagSlotAdd { opacity: 0.7; }
-  .flagSlotAdd:hover, .flagSlotAdd:focus-visible { opacity: 1; }
-}
-@media (hover: none) {
-  .flagSlotAdd { visibility: hidden; }
-}
+/* An empty slot's outline: with its row where a pointer hovers
+   (html[data-hover]), not drawn where none does (Flag is in the menu). */
+:where([data-hover=hover]) .flagSlotAdd { opacity: 0; transition: opacity var(--dur-fast); }
+:where([data-hover=hover]) :is(.fileRow, .fileTreeRow, .pageCard):is(:hover, :focus-within) .flagSlotAdd { opacity: 0.7; }
+:where([data-hover=hover]) .flagSlotAdd:hover, :where([data-hover=hover]) .flagSlotAdd:focus-visible { opacity: 1; }
+:where([data-hover=none]) .flagSlotAdd { visibility: hidden; }
 .pageFlags .flagSlotAdd { visibility: visible; opacity: 0.6; }
 .pageFlags .flagSlotAdd:hover { opacity: 1; }
 /* The flag editor (Flags.jsx FlagEditor), the strip group editor's twin:

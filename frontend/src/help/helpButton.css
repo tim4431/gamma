@@ -16,13 +16,12 @@
   background: none;
   cursor: pointer;
   vertical-align: middle;
-  /* Whether this pointer hovers, which HelpButton reads before it asks
-     for the hover card: a finger's tap opens Help and shows no card. */
+  /* Whether this pointer hovers (html[data-hover], shared/lib/pointer.js),
+     which HelpButton reads before it asks for the hover card: a finger's
+     tap opens Help and shows no card. */
   --help-card: none;
 }
-@media (hover: hover) {
-  .helpBtn { --help-card: hover; }
-}
+:where([data-hover=hover]) .helpBtn { --help-card: hover; }
 .helpBtnDisc {
   display: inline-flex;
   align-items: center;

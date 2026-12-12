@@ -340,6 +340,39 @@ class AppModelTest {
     }
 
     @Test
+    fun thisDeviceStartsAtLaunchWhenItKeepsAClone() {
+        val local = FakeLocal()
+        val prefs = MemoryPrefs()
+        SavedServers(Server.Remote(a), listOf(a)).save(prefs)
+        AppModel(prefs, local, { true }, scope, { clock }, Keeping(prefs, local, { Keeping.Rows.NONE }, scope))
+        assertEquals("nothing kept: it waits to be opened", 0, local.starts)
+        prefs.putBool(Keeping.HOSTS_KEY, true)
+        val model = AppModel(prefs, local, { true }, scope, { clock }, Keeping(prefs, local, { Keeping.Rows.NONE }, scope))
+        assertEquals("whichever server is shown", 1, local.starts)
+        assertEquals(Server.Remote(a), model.current)
+        assertNull("and the page stays where it was", model.launcher)
+    }
+
+    @Test
+    fun aServerOpensOnTheWorkspaceItIsAskedFor() {
+        val local = FakeLocal()
+        val (model, _) = model(SavedServers(Server.Remote(a), listOf(a)), local = local)
+        model.open(Server.Remote(b), "w7")
+        assertEquals("w7", model.landing)
+        model.open(Server.Remote(b))
+        assertNull("the server shown, as it is", model.landing)
+        model.open(Server.Remote(b), "w8")
+        assertEquals("the workspace of the server shown", "w8", model.landing)
+        val connects = model.connects
+        model.open(Server.Local, "c1")
+        assertEquals("this device starts first", LocalState.Starting, local.state)
+        assertEquals(connects, model.connects)
+        local.state = LocalState.Running("http://127.0.0.1:8765")
+        assertEquals("http://127.0.0.1:8765", model.shellUrl)
+        assertEquals("and opens on it once it runs", "c1", model.landing)
+    }
+
+    @Test
     fun whatWasKeptIsReadBackAndWhatCannotBeReadIsNothing() {
         val prefs = MemoryPrefs()
         SavedServers(Server.Remote(b), listOf(a, b), mapOf("local" to "Studio", b to "Lab")).save(prefs)

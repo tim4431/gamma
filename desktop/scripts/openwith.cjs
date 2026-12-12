@@ -118,6 +118,16 @@ function forgetExtension(ext, progid) {
   ];
 }
 
+// What the install of the version that drops extensions deletes (`gone`,
+// `dropped` but in tests): each one's Open with entry, then its place in
+// the capabilities.
+function forgetDropped(gone) {
+  return gone.flatMap(({ ext, progid }) => [
+    ...forgetExtension(ext, progid),
+    { op: 'value', key: `${CAPABILITIES}\\FileAssociations`, name: ext },
+  ]);
+}
+
 /** The two parts: { files, folders }, each { value, write, remove }. */
 function parts() {
   const kinds = table();
@@ -278,11 +288,7 @@ function nsis(gone = dropped) {
     ...part('Gamma in Open with and Default apps: a ProgID per kind, each extension\'s Open with, the capabilities.', '$gammaFiles', files),
     ...part('Open with Gamma on a folder and on the background of an open one.', '$gammaFolders', folders),
     ...(gone.length
-      ? ['; Extensions an earlier version registered: gone with this update.',
-        ...gone.flatMap(({ ext, progid }) => [
-          ...forgetExtension(ext, progid),
-          { op: 'value', key: `${CAPABILITIES}\\FileAssociations`, name: ext },
-        ]).map(nsisLine)]
+      ? ['; Extensions an earlier version registered: gone with this update.', ...forgetDropped(gone).map(nsisLine)]
       : []),
     '; SHCNE_ASSOCCHANGED, SHCNF_FLUSH: Explorer rereads the associations',
     NOTIFY,
@@ -373,17 +379,18 @@ function installerDefines() {
  * installer's defines put in (the app's own name is package.json's, not
  * productName); $appExe stays, the app's path. An entry a line.
  */
-function runtime() {
+function runtime(gone = dropped) {
   const defines = installerDefines();
   const fill = (s) => (typeof s === 'string' ? s.replace(/\$\{(APP_ID|PRODUCT_NAME)\}/g, (d) => defines[d]) : s);
   const filled = (entries) => entries.map((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, fill(v)])));
   const p = parts();
   const text = JSON.stringify({
-    about: `${HEADER} The installer's registration in its two parts (scripts/openwith.cjs parts()), which the launcher's switches write and remove as the installer does (lib/openWith.js), and the file that hides the Store package's folder verb.`,
+    about: `${HEADER} The installer's registration in its two parts (scripts/openwith.cjs parts()), which the launcher's switches write and remove as the installer does (lib/openWith.js); the entries of the extensions dropped from the table, which an update the app unpacks itself deletes as the installer's would (gone); and the file that hides the Store package's folder verb.`,
     types: typesPhrase(),
     verb: folderVerb().replace(/&/g, ''),
     record: fill(APP_KEY),
     parts: Object.fromEntries(Object.entries(p).map(([name, { value, write, remove }]) => [name, { value, write: filled(write), remove: filled(remove) }])),
+    gone: filled(forgetDropped(gone)),
     storeOff: OPEN_WITH.off,
   }, null, 2);
   return `${text.replace(/\{\n\s+([^{}[\]]*?)\n\s+\}/g, (_, body) => `{ ${body.replace(/,\n\s+/g, ', ')} }`)}\n`;

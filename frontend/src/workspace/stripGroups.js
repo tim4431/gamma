@@ -174,6 +174,21 @@ export function collapseHeir(strip, groupId, activeId) {
 
 const sameStrip = (a, b) => a.length === b.length && a.every((tab, i) => tab.id === b[i].id && sameGroup(tab.group, b[i].group));
 
+// Whether `tab` is what `dragged` names (moveInStrip's): the tab itself,
+// or a tab of the group whose chip it is.
+export const isDragged = (tab, dragged) => (typeof dragged === "string" ? tab.id === dragged : groupIdOf(tab) === dragged?.group);
+
+// A menu's Move left or Move right (`dir` -1 or 1) of a tab or a group's
+// chip: the tab beside it, which a drag over it would move it past as
+// moveInStrip does; null at the strip's end, at the pinned tabs' edge and
+// wherever the move would change nothing.
+export function stepTarget(strip, dragged, dir) {
+  const first = strip.findIndex((tab) => isDragged(tab, dragged));
+  const last = strip.findLastIndex((tab) => isDragged(tab, dragged));
+  const beside = first < 0 ? null : strip[dir < 0 ? first - 1 : last + 1];
+  return beside && moveInStrip(strip, dragged, beside.id) ? beside.id : null;
+}
+
 // A drag in a strip. `dragged`: a tab id, or {group: id} for a chip.
 // `target`: the tab id it is over, {group: id} for a chip, null for the
 // strip's empty end. A tab takes the place of the tab it is over, as the

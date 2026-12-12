@@ -30,6 +30,7 @@ import { fmtClock } from "../replay/clock.js";
 import { fmtBytes } from "../shared/lib/format.js";
 import { isPdf, pageDocument, uploadUrl } from "../documents/pageDocument.js";
 import { stampLabel } from "../chat/agents.js";
+import { authorName } from "../collaboration/authors.js";
 
 // A table's own entry for a key: a stored key named like an Object
 // member ("constructor", "toString") is no entry.
@@ -197,6 +198,7 @@ export const CATALOG = {
   t0: { section: "timing", type: "time", label: T("Written"), hint: T("When this was written; replay and recordings line notes up by it.") },
   transcript: { section: "timing", type: "flag", label: T("Transcript"), hint: T("Written by a recording's transcription.") },
   agent: { section: "timing", type: "text", label: T("Made by"), hint: T("The agent that made it, and the person it acted for, whose block it is, when that is not you.") },
+  made: { section: "timing", type: "text", label: T("Made by"), hint: T("Who made it, and when; moves, edits and undo keep it, a copy is the copier's.") },
   collapsed: { section: "timing", type: "flag", label: T("Folded"), hint: T("Whether the page opens with this block folded; your own folding may differ.") },
   linked_highlight_id: { section: "timing", type: "block", label: T("Attached to"), hint: T("The highlight on the PDF this note is attached to.") },
   zotero_readonly: { section: "timing", type: "flag", label: T("Zotero"), hint: T("A Zotero link does not write this block back.") },
@@ -483,16 +485,18 @@ const entryOf = (parts) => ownEntry(CATALOG, parts.filter((p) => typeof p === "s
 // action "openPage", "openBlock", "jumpHighlight", "showOnPage", "openUrl",
 // "openFolder", "openLabel", "openPdf" or "copyLink"; `step` the id whose
 // properties ⟨{}⟩ steps into; `tags` [{text, tone}].
-function makeRow(section, path, { field = false, label, hint, type, value, display, nav, step, tags } = {}) {
-  const entry = field ? ownEntry(FIELDS, path[0]) : entryOf(path);
-  const key = field ? path[0] : keyPath(path, "");
+// `derived`: a row read from elsewhere than the block (its label and hint
+// given), which no key path or SQL path names.
+function makeRow(section, path, { field = false, derived = false, label, hint, type, value, display, nav, step, tags } = {}) {
+  const entry = derived ? null : field ? ownEntry(FIELDS, path[0]) : entryOf(path);
+  const key = field || derived ? path[0] : keyPath(path, "");
   const text = display?.text ?? "";
   const copy = value === undefined ? String(text) : typeof value === "string" ? value : jsonText(value);
   const leaf = [...path].reverse().find((p) => typeof p === "string") || key;
   return {
     id: `${section}:${key}`, path, field, key,
-    keyPath: field ? key : keyPath(path),
-    sqlPath: field ? (COLUMNS.has(key) ? key : null) : sqlPath(path),
+    keyPath: derived ? null : field ? key : keyPath(path),
+    sqlPath: derived ? null : field ? (COLUMNS.has(key) ? key : null) : sqlPath(path),
     label: label ?? t(entry?.label || key), hint: hint ?? (entry?.hint ? t(entry.hint) : ""),
     type, value, copy, copyJson: jsonText({ [leaf]: value === undefined ? text : value }),
     display: display || { text: "" },
@@ -733,6 +737,13 @@ function kindRows(kind, block, p, ctx, server) {
       const text = tn("{n} stroke", "{n} strokes", n) + (isNum(here) && here !== n ? ` ${t("(this tab: {n})", { n: here })}` : "");
       rows.push(makeRow(s, ["ink_strokes"], { type: "number", value: p.ink_strokes, display: plain(text) }));
     }
+    // who drew them: the strokes' own (their ink file's `by`), no key of the block
+    const authors = ctx.inkAuthors?.(block);
+    if (authors?.length) {
+      const text = authors.map((a) => t("{name} ({n})", { name: authorName(a.by), n: a.n })).join(", ");
+      rows.push(makeRow(s, ["drawn_by"], { derived: true, type: "text", display: plain(text), label: t("Drawn by"),
+        hint: t("Who drew the strokes, and how many each; Unknown for strokes from before Gamma kept who drew them.") }));
+    }
     const page = p.pdf_position?.pageNumber;
     if (page != null) {
       rows.push(makeRow(s, ["pdf_position", "pageNumber"], { type: "number", value: page, label: t("Area on PDF"),
@@ -919,7 +930,15 @@ function keyRow(section, key, value, ctx) {
     return makeRow(section, [key], { type: "flag", value, display: { text: value ? t("Folded") : t("Unfolded"), tone: null } });
   }
   if (key === "agent" && isRecord(value) && stampLabel(value)) {
-    return makeRow(section, [key], { type: "text", value, display: plain(stampLabel(value)) });
+    // the agent's row stands for who made it (the `made` row is left out): when, from that record
+    const time = timeDisplay(ctx.madeAt, ctx.now), label = stampLabel(value);
+    return makeRow(section, [key], { type: "text", value,
+      display: time ? plain(`${label} · ${time.date}`, { title: time.iso }) : plain(label) });
+  }
+  if (key === "made" && isRecord(value) && typeof value.by === "string" && value.by) {
+    const time = timeDisplay(value.at, ctx.now), name = authorName(value.by);
+    return makeRow(section, [key], { type: "text", value,
+      display: time ? plain(`${name} · ${time.date}`, { title: time.iso }) : plain(name) });
   }
   if (key === "transcript" && value === true) {
     return makeRow(section, [key], { type: "flag", value, display: { text: t("Transcript"), tone: null } });
@@ -1020,7 +1039,8 @@ const CLOSED = new Set(["imported", "zotero", "technical"]);
 // server's dict once fetched; `kind` the kind to show (effectiveKind).
 // ctx: {pages, libTree, lookupBlock, refCache, pageFileHash (the stem of
 // the stored PDF the open page shows, placeSummary's currentDocId), pageId,
-// pageTitle, tree, now, isOpenPage, inkStrokes(block), tabId}.
+// pageTitle, tree, now, isOpenPage, inkStrokes(block), inkAuthors(block)
+// (collaboration/authors.js strokeAuthors of the group's strokes), tabId}.
 export function propertySections(block, { kind, server = null, ctx = {} } = {}) {
   const c = { now: Date.now(), ...ctx };
   const shownKind = kind || effectiveKind(block, server);
@@ -1044,8 +1064,9 @@ export function propertySections(block, { kind, server = null, ctx = {} } = {}) 
       continue;
     }
     if (unset(value) && key !== "ink_url") continue;
+    if (key === "made" && isRecord(p.agent) && stampLabel(p.agent)) continue; // the agent's Made by row says who
     const section = entry.section === "kind" ? (key === "pdf_position" && layout === "note" ? "timing" : "technical") : entry.section;
-    out[section].push(keyRow(section, key, value, c));
+    out[section].push(keyRow(section, key, value, key === "agent" ? { ...c, madeAt: p.made?.at } : c));
   }
   for (const key of Object.keys(p)) {
     if (Object.hasOwn(CATALOG, key) || key === "doc") continue;

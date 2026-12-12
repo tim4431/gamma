@@ -36,8 +36,12 @@
 //   inline-style     a style={{…}} z-index over 9, written font size, radius
 //                    over 2, font family, transition of all, or popoverAnchor
 //   wheel-prevent    an onWheel that calls preventDefault
-//   hover-reveal     opacity: 0 outside (hover: hover) and without
-//                    pointer-events: none, undone by an ancestor's :hover
+//   hover-reveal     opacity: 0 outside :where([data-hover=hover]) and
+//                    without pointer-events: none, undone by an ancestor's
+//                    :hover; or a reveal (opacity, visibility, display,
+//                    pointer-events, user-select, a custom property) that
+//                    @media (hover: …) decides, which a touch laptop's
+//                    finger never meets (html[data-hover] is pointer.js's)
 //   uppercase        text-transform: uppercase
 //   transition-all   a transition or transition-property that lists all
 //   font-inherit     font: inherit with no font-size after it, off a field
@@ -94,7 +98,7 @@ export const RULES = {
   "account-field": { fix: "a username field has autoCapitalize=\"none\" and autoCorrect=\"off\"", doc: "#adding-a-control" },
   "inline-style": { fix: "a class with tokens, not an inline zIndex, fontSize, borderRadius, fontFamily or popoverAnchor", doc: "#scales" },
   "wheel-prevent": { fix: "React's onWheel is passive: preventDefault needs a native listener (useTextScale, viewerZoom.js)", doc: "#interface-size-and-text-size" },
-  "hover-reveal": { fix: "hide it under @media (hover: hover), or pair opacity: 0 with pointer-events: none", doc: "#sizes-and-reveals-css-asks-capability" },
+  "hover-reveal": { fix: "hide it under :where([data-hover=hover]), or pair opacity: 0 with pointer-events: none, and show it at rest under :where([data-hover=none]); never decide a reveal with @media (hover: …)", doc: "#sizes-and-reveals-css-asks-capability" },
   "uppercase": { fix: "a label keeps its own case: no text-transform: uppercase", doc: "#section-labels" },
   "transition-all": { fix: "a transition names the properties it animates, never all", doc: "#motion" },
   "font-inherit": { fix: "a control writes font-family: inherit (and weight; a line height a --lh-* token or unitless), not font: inherit", doc: "#interface-size-and-text-size" },
@@ -408,7 +412,14 @@ const selectors = (sel) => splitTop(sel, /,/);
 // A complex selector's compounds, the combinators dropped: ".a:hover > .b" → [".a:hover", ".b"].
 const compounds = (sel) => splitTop(sel.replace(/\s*([>~+])\s*/g, " "), /\s/);
 const classesOf = (compound) => [...compound.replace(/:(?:not|has|is|where)\([^)]*\)/g, "").matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
-const underHover = (media) => media.some((m) => /\(\s*hover\s*:\s*hover\s*\)/.test(m));
+// A rule that applies only where a pointer hovers now: each of its
+// selectors starts at html[data-hover=hover] (shared/lib/pointer.js).
+const HOVERS = /^:where\(\s*(?::root)?\[data-hover=(?:hover|"hover"|'hover')\]\s*\)/;
+const whereHovers = (selector) => selectors(selector).every((s) => HOVERS.test(s));
+// A media query on hover: a touch laptop answers (hover: hover) while a
+// finger presses, so what it reveals or hides never meets that finger.
+const HOVER_MEDIA = /\(\s*hover\s*:\s*(?:hover|none)\s*\)/;
+const REVEALS = new Set(["opacity", "visibility", "display", "pointer-events", "user-select", "-webkit-user-select"]);
 const inputLike = (sel) => { const last = compounds(sel).at(-1) || ""; return /(?:^|[^\w-])(?:input|textarea)\b/.test(last) || /\.[\w-]*(?:Input|Textarea)\b/.test(last); };
 
 function scanStyles(css, hit, file = "") {
@@ -425,6 +436,11 @@ function scanStyles(css, hit, file = "") {
       && !selectors(d.selector).every(inputLike)) hit("font-inherit", d.line, line(d), say(d));
     if (d.prop === "font-size" && /^inherit\b/.test(d.value) && !selectors(d.selector).every(inputLike)) hit("inherit-size", d.line, line(d), say(d));
   }
+  const onHover = (media) => media.find((m) => HOVER_MEDIA.test(m));
+  for (const d of decls) {
+    const media = onHover(d.media);
+    if (media && (REVEALS.has(d.prop) || d.prop.startsWith("--"))) hit("hover-reveal", d.line, line(d), `${say(d)} under ${media}`.slice(0, 160));
+  }
   // A control hidden at rest and shown by its row's :hover, where nothing
   // hovers too: hidden by opacity alone it still takes a tap.
   const rules = new Map();
@@ -437,8 +453,8 @@ function scanStyles(css, hit, file = "") {
   const hidden = new Map(); // class → [{ decl, ok }]
   for (const r of rules.values()) {
     const op = r.decls.findLast((d) => d.prop === "opacity");
-    if (!op || parseFloat(op.value) !== 0) continue;
-    const ok = underHover(r.media) || passThrough.has(`${r.media.join(" ")}|${r.selector}`);
+    if (!op || parseFloat(op.value) !== 0 || onHover(r.media)) continue; // a media query's: counted above
+    const ok = whereHovers(r.selector) || passThrough.has(`${r.media.join(" ")}|${r.selector}`);
     for (const s of selectors(r.selector)) {
       const last = compounds(s).at(-1) || "";
       if (/:(?:hover|focus)/.test(last)) continue;
@@ -448,7 +464,7 @@ function scanStyles(css, hit, file = "") {
   const reported = new Set();
   for (const r of rules.values()) {
     const op = r.decls.findLast((d) => d.prop === "opacity");
-    if (!op || !(parseFloat(op.value) > 0) || underHover(r.media)) continue;
+    if (!op || !(parseFloat(op.value) > 0) || whereHovers(r.selector) || onHover(r.media)) continue;
     for (const s of selectors(r.selector)) {
       const cs = compounds(s);
       if (cs.length < 2 || !cs.slice(0, -1).some((c) => /:hover\b/.test(c))) continue;

@@ -93,6 +93,7 @@ pictures), since a generated column has to be rebuilt to change.
 | `t0` | a block the web client makes, except an empty page's seed block and an ink group (its strokes carry their own) | wall-clock ms it was made, the replay's clock; `transcript: true` with `t0` on a recording's transcript paragraphs ([dev/recording.md](../dev/recording.md)) |
 | `collapsed` | any block | the fold a page opens with: a document property, while a reader's own folding is the `view` beside the tree (`blockModel.js`) |
 | `agent` | a block an agent made (Gamma AI's `create_block`, a connection's through MCP, a computer agent's highlight) | `{id, name, on?, for, owner?}`: who made it, the account it acted for, whose block it is, and the agent's owner for a co-author's turn ([dev/block_centric.md](../dev/block_centric.md) "Made by an agent") |
+| `made` | a block the server made for someone with a name (an op's insert, a new page, a tree written whole); none from Zotero, the server's own writers, or before Gamma kept it | `{by, at}`: who made it (a username, `link:<name>`) and when, written once by the server; a group's strokes carry their own `by` ([dev/block_centric.md](../dev/block_centric.md) "Who made a block") |
 | `zotero_readonly`, `zotero_author` | a block a Zotero link will not write back | `lossy` or `locked`, and whose it is ([dev/zotero_sync.md](../dev/zotero_sync.md)) |
 
 **The page row.** A page is a block whose properties are the record of the

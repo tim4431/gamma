@@ -32,7 +32,8 @@ final class Chrome: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// The calls the pages make on the iPad (ShellController.call): the
     /// desktop's gammaShell without what the iPad does not have, and with
-    /// `hideBar`, the bar's own hide button, which only the iPad offers.
+    /// `hideBar`, the bar's own hide button, which only the touch shells
+    /// offer. The last five are the clones' and the sync panel's (Clones).
     static let script = """
     (() => {
       const listeners = new Set();
@@ -43,7 +44,8 @@ final class Chrome: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         _state(s) { for (const cb of listeners) cb(s); },
       };
       for (const m of ["state", "list", "open", "openWorkspace", "launcher", "reload", "barExpand", "hideBar",
-                       "addRemote", "rename", "setUrl", "remove", "revealData", "revealLog", "copyAddress"]) {
+                       "addRemote", "rename", "setUrl", "remove", "revealData", "revealLog", "copyAddress",
+                       "keeping", "keepOffline", "openCopy", "openOriginal", "keepingAction"]) {
         shell[m] = (...args) => post(m, args);
       }
       window.gammaShell = shell;

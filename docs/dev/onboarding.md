@@ -747,7 +747,8 @@ through one `useGuide()` call:
   - the view: `view`, `hasPdf`, `onPage`, `editable`, `phone`, `touch` (a
     touch screen: `touchScreen()`), `notebookView`;
   - availability: `guideAvailable` (no offer over Settings or Help), `guest`,
-    `desktop`, `demo`;
+    `desktop`, `offlineCopy` (the desktop, iPad and Android apps, whose bar
+    clones a workspace onto the device), `demo`;
   - AI: `aiConfigured` (unknown until `/api/ai/models` answers);
   - the library: `emptyLibrary`, `welcomePage`, `unfiledLibrary`,
     `annotatedPage`, `highlightsToReview`, `unverifiedMeta`;

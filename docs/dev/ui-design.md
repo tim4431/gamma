@@ -483,7 +483,8 @@ only get better.
     `popover`, `settingRow`…), and a `role="menu"` outside Menus.jsx;
   - an inline z-index, font size, radius or font family, and an `onWheel`
     that calls `preventDefault`;
-  - in a stylesheet, a hover reveal that still takes a tap,
+  - in a stylesheet, a hover reveal that still takes a tap or that
+    `@media (hover: …)` decides,
     `text-transform: uppercase`, `transition: all`, `font: inherit` on a
     control, a `:focus` border and an `accent-color` off the root.
 
@@ -1378,7 +1379,8 @@ bar. Details is built from the metadata popover's parts: a `.popoverSection`
 label over a `.metaTable.propsTable` of rows, one per key. The label is the
 key's name, with the raw key path as its title. Copy is a `ctlBtn` that
 turns into a check in place (`IconSwap`, no toast). The row buttons show on
-hover and focus under `(hover: hover)` and stay shown on a touch screen;
+hover and focus where a pointer hovers (`[data-hover=hover]`) and stay
+shown where none does;
 each is named after its row. A row that names a page or block steps into
 its properties. A right-click, a held finger (`menuPress`) or the row's
 "⋯" `MenuButton` (the row is a `.rowMenuHost`) opens the row's menu: the key path as its label
@@ -1482,7 +1484,9 @@ never learns which gesture it was.
   system's double-click speed. A finger's or pen's two releases on the
   same element, within 400 ms and 30 px, are counted here, each once, by
   the innermost element it reaches. The browser's `dblclick` after a
-  counted double tap is ignored.
+  counted double tap is ignored. Two fingers lifted together (a pinch, a
+  two-finger tap) are no double tap: a second finger is never the primary
+  pointer, and a gesture that has one counts no release.
 - **`triggerPress(run)`**: a button whose menu opens on the press, as a
   native menu does, not on the click that follows. `useMenuTrigger`
   ([Menus and submenus](#menus-and-submenus)) is built on it.
@@ -1600,6 +1604,19 @@ reading `pointerType`, `matchMedia` or `navigator` itself:
   (`maxTouchPoints`), whatever is in use right now. The area-note toggle
   in the viewer's zoom column and the refusal of Safari's gesture events
   follow it.
+- **`html[data-hover]`**, what CSS asks: `hover` where the device hovers
+  (`(hover: hover)`) and the pointer in use does, a mouse having pressed
+  or moved last; `none` where it does not (a tablet, a phone) or a finger
+  or a pen pressed last. No media query can say the last: a touch laptop
+  answers `(hover: hover)` for its trackpad while a finger presses, as
+  iPadOS does under "Request Desktop Website". pointer.js writes it as it
+  loads (`main.jsx` imports it first, before anything that reveals on
+  hover renders), on each press, on a mouse move that moves (a layout
+  change under a resting cursor moves nothing) and on the media query's
+  change; the press's flip reveals no more under the finger than the
+  sticky `:hover` a tap leaves there already. It keeps its own state:
+  `lastPointer()` stays the last press's. The desktop shell's bar keeps
+  the same attribute by the same rule ([below](#sizes-and-reveals-css-asks-capability)).
 
 Where a pointer's kind is the point, the code reads it where it is: the ink
 layer, where a pen draws and a finger scrolls ([handwriting.md](handwriting.md));
@@ -1625,12 +1642,18 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   the text box's handles under `(pointer: coarse)` ([text_boxes.md](text_boxes.md)).
   `tests/designTokens.test.mjs` fails on any other `(pointer: coarse)`
   rule that sets a width or a height.
-- **Hover is a capability.** A rule that reveals a control on hover sits
-  under `@media (hover: hover)`, or pairs its `opacity: 0` with
-  `pointer-events: none`: a hidden control takes no press, so a stray tap
-  never lands on something invisible. Under `(hover: none)` the control
-  shows at rest, or by state (the focused row, a selected object's
-  `.mdObjectSelected`, `:focus-within`):
+- **Hover is what is in use now.** A rule that hides a control until its
+  row is hovered hides it under `:where([data-hover=hover])`
+  ([Device questions](#device-questions-sharedlibpointerjs)), or pairs its
+  `opacity: 0` with `pointer-events: none`: a hidden control takes no
+  press, so a stray tap never lands on something invisible. Under
+  `:where([data-hover=none])` the control shows at rest, or by state (the
+  focused row, a selected object's `.mdObjectSelected`, `:focus-within`).
+  `:where()` leaves the rule's specificity as it was. A reveal is never
+  decided by `@media (hover: …)`, which a touch laptop's finger never
+  meets; that media query stays for a hover's look alone (a row's fill, an
+  underline). So on a touch laptop the controls below are at rest once a
+  finger has pressed, and wait for their row again once the mouse moves:
   - A row's or a card's "⋯" is always there. A list row's, a folder view
     row's or a card's pin shows only when pinned (Pin is in the menu;
     where a pointer hovers it shows with its row, `.fileRow` or
@@ -1642,9 +1665,15 @@ card's PDF, the note's `/image` and the markup strip's Picture button. No
   - A code block's Copy sits beside its language badge. A chat message's
     Copy and Edit, and a chat code block's Copy, are always there.
   - A selected picture or diagram shows its toolbar, its grips and its
-    "⋯". A table's "+" strips and handles show while a cell is edited or
-    the table is selected, and a touch places the handles as a hover does
-    (`pointerover`).
+    "⋯". A diagram no object frame selects (a chat reply's, a read-only
+    note's: `DiagramFigure` without `selectable`) has its toolbar at rest,
+    in a row of its own over the drawing. A table's "+" strips and handles
+    show while a cell is edited or the table is selected, and a touch
+    places the handles as a hover does (`pointerover`).
+  - The desktop shell's bar ([desktop/docs/architecture.md](../../desktop/docs/architecture.md#clones)):
+    a remote workspace row's *clone* chip and the chooser's *sync…* chip.
+    `bar.html` cannot load the bundle, so it keeps `html[data-hover]` with
+    a few lines of its own, by pointer.js's rule.
 - **A held finger opens Gamma's menu only.** `[data-press]` turns off the
   system's link and image callout everywhere, and its text selection where
   nothing hovers; fields inside keep theirs.
@@ -1981,12 +2010,14 @@ page of a PDF viewer in all but rendering.
    `onDoubleClick` alone.
 4. No `pointerType`, `(pointer: coarse)` or `maxTouchPoints` in feature
    code: ask `pointer.js`.
-5. A control shown on hover: hide it under `@media (hover: hover)` or
-   with `pointer-events: none` beside its `opacity: 0`, add the
-   `:focus-visible` twin, and decide what shows it where nothing hovers.
+5. A control shown on hover: hide it under `:where([data-hover=hover])`
+   or with `pointer-events: none` beside its `opacity: 0`, add the
+   `:focus-visible` twin, and decide what shows it where nothing hovers
+   (`:where([data-hover=none])`), never with `@media (hover: …)`.
 6. Sizes from `--ctl-*`, and what sits around them by `calc()` of them.
 7. Drag alone is not enough: what a drag files or orders has a menu row
-   too (the folder menu's Move to, Move up, Move down), keys on its
+   too (the folder menu's Move to, Move up, Move down; a tab's menu and a
+   strip group's editor's Move left, Move right), keys on its
    grip (the chat's queue, `useDragOrder`'s `keyProps`), or a card with
    the same edits (Settings › Toolbars' selected chip: Show, its place,
    its Position with a button a place each way; a text highlighter's
@@ -2493,10 +2524,40 @@ committed sheet is stale.
 `editor/BlockTree.jsx` owns row interactions and the editor's popups;
 `editor/BlockCmEditor.jsx` supplies the CodeMirror facade. Opening rendered
 text maps the clicked character through `clickToSource.js` and keeps that
-line under the pointer. A drag that began on rendered text continues as a
-selection in the editor. A blur while the window is unfocused (Alt+Tab or
-a file dialog) must not close the editor: `document.hasFocus()` gates the
-blur callback, and the browser restores the active element on return.
+line under the pointer; a press on a formula keeps the formula's top where
+it was drawn ([latex_editing.md](latex_editing.md), "Selecting and copying
+formulas"). The editor can lay a note out taller than its rendered view
+above the pressed line, so the open may scroll the list; when the editor
+closes, the note's head goes back where the press found it
+(`editor/noteHead.js`), unless the list was scrolled while the editor was
+open or another note's editor took its place. A press in the same list that
+closes it (a blur) waits for its release before the list moves, so the
+click lands where it was pressed; one on a control (a link's role too), one
+of another button (its menu opens on what is under the pointer), one that
+turned into a drag, or one the list scrolled during leaves the list as it
+is. A press handed over from a tab group's view of the page measures the
+view's row; the live row takes its place. A drag that began on rendered text
+continues as a selection in the editor. A press on a scrollbar inside a
+note (a wide `$$` formula scrolls sideways) only scrolls it. A blur while
+the window is unfocused (Alt+Tab or a file dialog) must not close the
+editor: `document.hasFocus()` gates the blur callback, and the browser
+restores the active element on return.
+
+Settings → Reading & editing › Notes › **Open a note with: Double-click**
+(`doubleClickEdits`, `editor/notePress.js`) leaves a mouse press to the
+rendered text, as on any page: a click puts the caret there, a click on a
+formula selects it whole, a drag selects the rendered text (across notes
+too, below), and Ctrl+A selects the clicked note's text (a second Ctrl+A,
+every note). The second press of a double-click opens the editor at the
+character the first press mapped to, wherever that second press lands: the
+first press may close another note's editor, whose source is often taller
+than its rendered view, and move this note before the second press comes;
+the editor brings the recorded line back under the pointer. A highlight's
+note jumps the PDF on the first press only. The gap line between rendered
+blocks still opens on a click (it is a control), an embedded note's card
+opens on a double-click, and a finger's or a pen's tap opens on the first
+tap. In either mode a click that ends a selection of an embedded note's
+text opens nothing.
 
 A row draws what its block is. Plain text is a paragraph: no dot and no label,
 only the empty `.dotSlot`, which keeps paragraphs, headings and highlight text
@@ -2653,8 +2714,9 @@ Text across notes and whole notes are selected as in Notion
   labels out of it and hides the gap line.
 - A selection across notes holds each note's part (`noteTextParts`: the range
   cut to that note's rendered view, and whether it runs past either end).
-  A copy takes each part's Markdown (`selectionMarkdown`), with a blank line
-  between notes. A Ctrl+drag attaches one chat chip per note, each with its
+  A copy takes each part's Markdown (`selectionMarkdown`,
+  `shared/lib/markdownCopy.js`), with a blank line between notes; a formula
+  the selection starts or ends in is copied whole. A Ctrl+drag attaches one chat chip per note, each with its
   part's source range ([ai.md](ai.md#pointing-the-chat-at-notes)). A plain
   drag drops the Selection that the Cursor chip kept from the closed editor.
   Esc selects the notes the text runs across, as Esc in a note's editor
@@ -2885,7 +2947,7 @@ whole paste back as they were" drives it.
 | `editor/blockClipboard.js`, `shared/model/blockCopy.js` | notes copied whole on the clipboard (*Copying and pasting notes* above): the two flavours, the untrusted read of Gamma's own, where a paste lands; the one rule of what a copy keeps, for Duplicate and paste (`copyFor`, `COPIED`) |
 | `shared/lib/mdCode.js` | where Markdown source is code, the one reading a note's keys and paste, the editor's protected spans, inline-code mark and formulas and the chat's math share: `codeFences` (every fence as the renderer reads it, by a stack of the quotes, list items and footnotes around it, with `cont`, what a new line of its code starts with), `codeSpans` (CommonMark's backtick runs on a line, a two-backtick span with a backtick inside one span), `codeTest` (whether a position is code) and `mapProse` (a transform outside both); `paste_math._fences`, `_code_spans`, `_code_test` and `map_prose` are the backend's twins ([latex_editing.md](latex_editing.md)) |
 | `editor/slashCommands.js`, `editor/SlashMenu.jsx`, `editor/useSlashMenu.js` (their text-only insertions in `editor/slashInserts.js`) | the "/" command catalog and its matching (pure, `tests/slashCommands.test.mjs`): headings, to-do, lists, quote, callout, divider, equations, `/page` (a new library page, linked) and `/note` (a sheet of paper), table, code, mermaid, image, date, link, embed, highlight, and the `hidden` text/background color commands from `mdMarks.TEXT_COLORS` that show only when the query matches. The bare "/" list is the catalog in order under the `SLASH_GROUPS` titles (Text, Math, Insert, Link, Style); a typed query is one ranked list, by tier: the command's own name, a name it begins, a word of its label it begins, a keyword it begins, then a VS Code-style fuzzy match of the name or label (anchored on the first letter, jumping to word starts: `/cb` → Code block), like the `\command` completion's ([latex_editing.md](latex_editing.md)). A command that `needs` an ability (`newPage`, `sheet`, `image`, `embed`) is left out where the editor lacks it (`filterSlashCommands`' `can`: a share's editor makes no library page, a comment's field writes text only). `SlashMenuPopup` draws a row as an icon tile (`MENU_ICONS` by the item's `icon` key; the colors keep a tinted "A" `glyph`), the label over a one-line description, and the `/name` to type at the right, the matched letters marked with search's `mark.searchMark` in the name or the label, wherever they matched; a key-hint footer (Tab or Enter inserts). The same popup is the "Paste as" chooser shown after a URL paste (gamma block link → mention/synced block/URL, other URLs → URL/titled link), without names. `useSlashMenu.js` owns the menu's trigger (typed only, never inside math or a code fence), its keys and the run of a command, for a note row and a comment's field; BlockTree owns the "Paste as" chooser |
-| `editor/RefPicker.jsx`, `editor/refLists.js` | the `[[` link picker: a caret-anchored popup (the "/" menu's placement) with pages matched by title, then by their folder and label chips and a sub-page's path (`rankRefPages`, the library matcher) above note blocks from `/api/block-search`, each block one plain line under its page path (`refBlockText` / `refBlockPath`, search's `plainSnippet`); when that search stopped at the server's time budget (`partial`) the key-hint footer leads with a "stopped early" line; the typed text is marked with search's `MarkedText` and a page row says `pageKindLabel()` ("Page" / "PDF"), as Search, Quick Open and the library do. `pageByTitle` is the hand-typed rule: `[[title]]` closed by hand becomes `[[id]]` when exactly one page has that title, and `[[title|words]]` becomes `[[id|words]]` (the whole tried as a title first, since a title may hold a pipe), else it renders as a dashed `.unlinkedRef` chip, which shows the words when it has them; `refQueryAt`, `refInsertEdit` and `typedTitleLink` are the typed `[[query` (a pipe ends it: what follows is the link's words), a picked row's edit and the hand-typed rule's edit. `editor/useRefPicker.js` owns the trigger, the keys and the insertion, for a note row and a comment's field; its `useRefRows` (the rows a query names, the block search) and RefPicker's `RefRows` (their markup) are the link card's Link field's too |
+| `editor/RefPicker.jsx`, `editor/refLists.js` | the `[[` link picker: a caret-anchored popup (the "/" menu's placement) with pages matched by title, then by their folder and label chips and a sub-page's path (`rankRefPages`, the library matcher) above note blocks from `/api/block-search`, each block one plain line under its page path (`refBlockText` / `refBlockPath`, search's `plainSnippet`); when that search stopped at the server's time budget (`partial`) the key-hint footer leads with a "stopped early" line; the typed text is marked with search's `MarkedText` and a page row says `pageKindLabel()` ("Page" / "PDF"), as Search, Quick Open and the library do. `pageByTitle` is the hand-typed rule: `[[title]]` closed by hand becomes `[[id]]` when exactly one page has that title, and `[[title|words]]` becomes `[[id|words]]` (the whole tried as a title first, since a title may hold a pipe), else it renders as a dashed `.unlinkedRef` chip, which shows the words when it has them; `refQueryAt`, `refInsertEdit` and `typedTitleLink` are the typed `[[query` (a pipe ends it: what follows is the link's words), a picked row's edit and the hand-typed rule's edit. `editor/useRefPicker.js` owns the trigger, the keys and the insertion, for a note row and a comment's field; a caret moved with no edit (a tap or a click elsewhere, an arrow key) keeps the picker only inside its own `[[query` (`follow`), so a Return after it is the editor's and a pick never lands at another `[[`, and a block search's answer for an older query never shows; its `useRefRows` (the rows a query names, the block search) and RefPicker's `RefRows` (their markup) are the link card's Link field's too |
 | `editor/mentions.js`, `editor/MentionMenu.jsx`, `editor/useMentionMenu.js`, `app/useReminders.js`, `app/ReminderAlerts.jsx` | the `@` menu and mentions ([mentions.md](mentions.md)): the pure syntax, date words, rows and chip text (`mentions.js`); the menu's trigger, keys and insertion for a note row and a comment's field (`useMentionMenu.js`); the popup on the `[[` picker's surface and rows (`refPopup mentionMenu`; Date, People with a `PersonAvatar` each, Link to page with where the page is as the meta line (a sub-page's path, else its folder); a row's aside such as "(You)" muted in `.mentionAside`); the chip (`.mentionChip`, the ref chip's shape in the quiet fill, a reminder accent-coloured behind a masked alarm clock, red once due), drawn by the rendered view and the editor alike; the due reminders as `.reminderCard`s on the floating surface in the bottom right corner (Open a `uiBtn sm`, dismiss a `uiClose uiCloseSm`) |
 | `comments/ThreadPopover.jsx`, `comments/Thread.jsx`, `comments/CommentMargin.jsx`, `comments/CommentComposer.jsx`, `comments/CommentsPanel.jsx`, `comments/comments.css` | comments ([comments.md](comments.md) "In the app"): the row's `ctlBtn` control after the body (the open count in the accent, else revealed with the row like the ×), the thread popover (a portalled `.popover` placed by `useFloatingPosition` from its anchor, `ActorAvatar` + name + time (which never wraps: the agent's computer and person ellipsize first) over each comment rendered by `BlockMarkdown`, a `MenuButton` per comment, Resolve / Reopen as a `ctlBtn` icon on the first comment's author line), the composer (the note editor, `BlockCmEditor` with the `blockEditorCm` look in the comment's type, which grows to 40vh and then scrolls, inside a bordered `.commentBox` on the field surface that takes the focus ring while focused within; the chat's round `chatCircleBtn` send inside the box at the right, at `--ctl-icon-btn-xs` with a 12px arrow, on the text's line while it is one line and at its last line once it wraps; the note's `[[`, `@`, "/" and LaTeX popups over the popover), the PDF note badge's `.hasThread` accent, the PDF margin's cards (a `.commentCard` on `--bg-card` with a `--border` hairline, `--radius-md` and `--shadow-1`, lifted to `--shadow-2` while active, holding the popover's thread view; a card stands beside a highlight or an ink group, `data-card-for` naming it), and the Comments dock window (an Open / Resolved `Segmented` in its header, Notify me as its action ([Dock windows](#dock-windows)), a row per thread). An agent's comment reads under the token's name (`comments.js` `authorLabel`), the connection it wrote through in the avatar's title; while a turn of the reader's conversation of the thread is to end, a `.commentTurn` row under the comments (a `role="status"` live region that wraps in a narrow card, the tag's words ellipsizing with the whole in its title) carries its `StateTag` (`comments.js` `turnChip` drawn by `Thread.jsx` `TurnTag`, the glyph by its kind: Codex is working… with a spinner, Waiting for Codex with the clock while it is queued, Codex is waiting for you with the shield and an *Answer in the chat* `uiBtn` with the chat's sparkles while it asks, Waiting for you on TIM-PC with the shield; "for bob" after it for a co-author's turn), and a `ctlBtn` Stop; a send that started no turn keeps the row until the next send (`refusalChip`: Not sent to Codex in `warn` with the alert glyph, why as its `StateDetail`, a *Send again* `uiBtn sm`); the note a turn's end wrote shows that turn's `StateTag` in place of its text (`turnEnd`: Codex could not finish in `failed` with the alert glyph and the error under it, a stop or no reply neutral with the stop square); the newest agent reply in a thread the reader sent it has *Open in chat* as a `ctlBtn` with the sparkles beside Resolve, and each agent comment's "⋯" has it as a row; a composer that may send to an agent has a `.commentComposerBar` under its box with the *Send to Codex* tick (a native checkbox: it is chosen with this one comment and goes with it, not an on/off setting that takes effect when flipped, which is a `switch`; ticked, the send button is named *Send to Codex* and the placeholder is *Ask Codex…* or *Reply to Codex…*) and, when several agents may answer, a `ghost` `MenuSelect` of them, each with the bot glyph and named with its computer and whose it is, its hint (`.commentAgentHint`, `.agentProblem` for an agent that cannot answer) beside them ([comments.md](comments.md) "Sent to an agent"); under the first comment a muted `.commentThreadState` line says when its passage moved or was not found in the new version, or that the handwriting was drawn on an earlier version ([annotations.md](annotations.md)) |
 | `inbox/InboxButton.jsx`, `inbox/InboxPanel.jsx`, `inbox/inbox.css` | the Inbox ([comments.md](comments.md) "The Inbox"): the topbar bell, an `iconBtn` with an accent count badge (`.inboxBadge`, after `.navBackBadge`, "9+" past nine; inline as a More sheet row's `trailing`), and the header popover under it: a `popoverTitle` row with Mark all read as `uiBtn ghost sm`, an Unread / All / Archived `Segmented`, `popoverSection` day captions, and a row per item (`ActorAvatar`: an agent's item by its kind's avatar, the sentence in bold while unread with an accent dot, the snippet behind a left rule, muted meta, `ctlBtn` actions revealed on hover and focus) |

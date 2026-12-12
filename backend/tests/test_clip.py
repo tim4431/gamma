@@ -3,6 +3,7 @@ paper" ingest), /api/library/lookup + /preview + /folders (popup helpers), and
 /api/clip/note (clipped selections). Upstream fetches are faked — no network,
 and the metadata thread is stubbed out."""
 
+from unittest.mock import ANY
 import hashlib
 from conftest import account_of, doc_props, make_page, workspace_of, guest_name
 import io
@@ -339,7 +340,7 @@ def test_clip_dead_pdf_link_falls_back_to_web_page(guest, upstream, meta_calls):
                                       "pdf_url": "https://example.org/articles/dead-file", "title": "Dead"})
     assert r.status_code == 200, r.text
     _, props = _props(r.json()["block_id"])
-    assert props == {"web_url": "https://example.org/articles/dead"}
+    assert props == {"web_url": "https://example.org/articles/dead", "made": ANY}
     assert "PDF" in r.json()["note"]
     # Without a tab URL or title there is nothing to make a page from: still a 400.
     assert guest.post("/api/clip", json={"pdf_url": "https://example.org/articles/dead-file-2"}).status_code == 400

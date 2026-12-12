@@ -7,8 +7,9 @@ import Security
 /// (desktop/lib/sidecar.js, docs/dev/ipad.md "The local server"). It owns
 /// nothing the web app shows: it picks the port and the data directory,
 /// seeds the first account, starts the interpreter (PythonRuntime) and says
-/// when the server answers. Everything else, clones of remote workspaces
-/// included, is the web app's, as on the desktop.
+/// when the server answers. Everything else is the web app's, as on the
+/// desktop: the clones the bar makes and lists go through its API too
+/// (LocalAPI, Clones, Keeping).
 @MainActor
 final class LocalServer: ObservableObject {
     enum State: Equatable {

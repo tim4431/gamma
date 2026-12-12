@@ -78,6 +78,10 @@ _CH_RE = re.compile(r"^(?!.*(.).*\1)xy[a-z]*$")
 _COLOR_RE = re.compile(r"^(#[0-9a-fA-F]{6}|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(,\s*[0-9.]+\s*)?\))$")
 _EXTRA_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
 _UPLOAD_RE = re.compile(r"/api/uploads/([0-9a-f]{24}\.ink)$")
+_UPLOAD_URL_RE = re.compile(r"/api/uploads/([0-9a-f]{24}\.ink)")
+# A stroke's ``by``: a username (64 at most) or ``link:`` and a link
+# visitor's name (auth.LINK_NAME_MAX), with room to spare.
+AUTHOR_MAX = 80
 SHAPE_KINDS = ("line", "arrow", "rect", "ellipse", "triangle", "polygon", "curve")
 # The shapes with an inside: a stroke's ``fill`` is drawn only on a shape
 # record of these kinds (CLOSED_SHAPES in ink.js).
@@ -216,6 +220,8 @@ class Stroke(BaseModel):
     t0: int | None = Field(default=None, ge=0)
     band: Literal[0, 1] | None = None
     from_: str | None = Field(default=None, alias="from", min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    # who drew it, as gamma/authorship.py names a writer; absent: unknown
+    by: str | None = Field(default=None, min_length=1, max_length=AUTHOR_MAX)
     shape: Shape | None = None
     fill: Fill | None = None
     dash: Literal["dashed", "dotted"] | None = None
@@ -326,6 +332,14 @@ _cache: dict = {}
 _CACHE_MAX = 64
 
 
+def upload_name(url) -> str | None:
+    """The stored file an ``ink_url`` names: the whole value is
+    ``/api/uploads/<sha>.ink``, as every writer makes it and every reader
+    fetches it as it is; None for anything else, which names no file."""
+    m = _UPLOAD_URL_RE.fullmatch(url) if isinstance(url, str) else None
+    return m.group(1) if m else None
+
+
 def read_upload(stored, url: str) -> InkFile | None:
     """The parsed file a block's ``ink_url`` (``/api/uploads/<sha>.ink``)
     names, found through ``stored`` (``storage.files``), or None when the
@@ -334,8 +348,8 @@ def read_upload(stored, url: str) -> InkFile | None:
     keyed by path and stat (the name is the content's hash), so a page's
     exporters and merges parse each file once; callers never mutate what
     they get."""
-    m = _UPLOAD_RE.search(url or "")
-    path = stored(m.group(1)) if (m and stored) else None
+    name = upload_name(url)
+    path = stored(name) if (name and stored) else None
     if not path:
         return None
     try:

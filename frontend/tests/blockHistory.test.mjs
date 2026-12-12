@@ -168,10 +168,30 @@ function page(initial) {
     observeTree(p.s, next, p.o);
     origin.delete(next); // one transition's worth, as App's autosave drops it
   };
+  // our own batch's answer landed (the keys the server wrote on it): App
+  // folds no own batch into the entries
+  p.own = (next) => { origin.set(next, "remote"); p.tree = next; observeTree(p.s, next, p.o); origin.delete(next); };
   p.undo = (redo = false) => undoStep(p.s, p.o, redo);
   p.texts = () => p.tree.map((n) => n.content);
   return p;
 }
+
+test("who made a new block, landed by its ack after the typing's entry was pushed, stays through an undo and a redo and is never named", () => {
+  const made = { by: "alice", at: "2026-12-10 10:00:00" };
+  const p = page([N("a")]);
+  p.edit([N("a"), N("c", "")]); // Enter: a new block, which has no `made` until the ack
+  p.edit([N("a"), N("c", "h")]); // typed before the ack: this entry holds c without it
+  p.own([N("a"), N("c", "h", [], { properties: { made } })]);
+  p.edit([N("a"), N("c", "hello", [], { properties: { made } })]);
+  const r = p.undo();
+  assert.equal(r.description, "note text edit: “hello”");
+  assert.deepEqual([p.tree[1].content, p.tree[1].properties], ["", { made }]);
+  assert.equal(p.undo(true).description, "note text edit: “hello”");
+  assert.deepEqual([p.tree[1].content, p.tree[1].properties], ["hello", { made }]);
+  // an agent's stamp alike, and neither is an edit of its own
+  const agent = { id: "gamma", name: "Gamma AI" };
+  assert.equal(classifyTransition(p.tree, [p.tree[0], { ...p.tree[1], properties: { made, agent } }]), null);
+});
 
 test("undo takes out only our typing in a block someone else wrote in, and never deletes their text", () => {
   const p = page([N("e", "existing block")]);

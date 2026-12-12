@@ -26,7 +26,9 @@ import * as inkStore from "./inkStore";
 // account's Erases (the strip's eraser options). scheduleInk: the save
 // (useInkSave.js). liveRemoved(changes): live co-drawing's drops
 // (useInkLive.js). clearInkSelection(): the lasso's, which an undo
-// clears. boxUndo, undoBlocks(redo): the block history has the strip's
+// clears. inkStepped(changes): an undo's or redo's changes, told to the
+// clipboard (useInkSelection.js: a cut whose strokes a step puts back
+// pastes as a copy). boxUndo, undoBlocks(redo): the block history has the strip's
 // Undo (the Text tool or a text box), and its step (App's).
 // undoLinked(link, redo): the block history's step of a linked step's
 // block half (its pictures, or Convert to text's box;
@@ -35,7 +37,7 @@ import * as inkStore from "./inkStore";
 // setStatus: the status pill. setInkFingerUndo: this browser's
 // finger-undo preference, which the first chord's pill turns off.
 export function useInkDocument({ focusedBlockId, readOnly, reading = false, blocksRef, setBlocks, inkBySurface, inkPageNumber,
-  inkEraserFilter, scheduleInk, liveRemoved, clearInkSelection, boxUndo, undoBlocks, undoLinked, sayUndoable,
+  inkEraserFilter, scheduleInk, liveRemoved, clearInkSelection, inkStepped, boxUndo, undoBlocks, undoLinked, sayUndoable,
   setStatus, setInkFingerUndo }) {
   // Stroke-level history for the strip's Ctrl+Z and Undo/Redo buttons
   // (entries: {changes: [{id, page, before, after}], label} per action;
@@ -128,6 +130,7 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
     (redo ? h.undo : h.redo).push(entry);
     setInkHistoryState({ undo: h.undo.length, redo: h.redo.length });
     clearInkSelection();
+    inkStepped?.(changes);
     if (from) return entry;
     const stayed = picturesStayed(entry, linked);
     setStatus(undoMessage(entry, redo, kept, inkPageNumber((entry.changes[0] || entry.link).page), stayed));

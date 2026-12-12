@@ -27,12 +27,15 @@
 //   it must never be built with the Azure signing env present (the manifest
 //   publisher must stay the Partner Center GUID). The release workflow
 //   builds it as a separate artifact, never as a release download.
-// Linux: a Debian/Ubuntu .deb (x64). Nothing to sign — apt trusts
+// Linux: a Debian/Ubuntu .deb for the building machine's architecture, x64
+//   or arm64: the frozen backend inside it is that machine's (PyInstaller
+//   does not cross-compile), so the release builds each on its own runner.
+//   Nothing to sign — apt trusts
 //   repositories, not package files, and a downloaded .deb installs with
 //   `apt install ./file.deb` without any warning. The deb's postinst fixes
 //   chrome-sandbox permissions / the Ubuntu 24.04 AppArmor profile, which is
-//   why the unpacked dir under dist/linux-unpacked needs --no-sandbox to run
-//   (test/smoke.js and test/e2e.js add it).
+//   why the unpacked dir (dist/linux-unpacked, dist/linux-arm64-unpacked)
+//   needs --no-sandbox to run (test/smoke.js and test/e2e.js add it).
 //
 // Files and folders: every build registers Gamma for the file types of
 // tests/shared/openwith.json (PDF, Markdown, LaTeX, BibTeX, Typst; the Mac
@@ -74,12 +77,22 @@ module.exports = {
   directories: { output: 'dist', buildResources: 'assets' },
   files: ['main.js', 'preload.js', 'lib/**', 'ui/**', 'assets/icon.png', 'package.json'],
   extraResources: [{ from: 'dist-backend/gamma-server', to: 'gamma-server' }],
-  // macOS: ad-hoc signing without a real cert; the Store package: the folder
-  // verb's DLL (scripts/after-pack.cjs).
+  // Windows: the launcher, built before the app's files are copied
+  // (scripts/before-pack.cjs); macOS: ad-hoc signing without a real cert;
+  // the Store package: the folder verb's DLL (scripts/after-pack.cjs); the
+  // NSIS installer: the version's file list once its files are final
+  // (scripts/after-sign.cjs).
+  beforePack: 'scripts/before-pack.cjs',
   afterPack: 'scripts/after-pack.cjs',
+  afterSign: 'scripts/after-sign.cjs',
 
   win: {
     target: ['nsis'],
+    // The launcher the installer puts at $INSTDIR\Gamma.exe, in front of the
+    // two version folders (assets/installer.nsh gammaSlotLayout; built by
+    // scripts/before-pack.cjs). Here rather than copied in later so that a
+    // signed build signs it.
+    extraResources: [{ from: 'native/build/launcher.exe', to: 'launcher.exe' }],
     ...(azureSigning
       ? {
           azureSignOptions: {
@@ -147,7 +160,8 @@ module.exports = {
   },
 
   linux: {
-    target: [{ target: 'deb', arch: ['x64'] }],
+    // The machine's own architecture, as the frozen backend's (top of file).
+    target: [{ target: 'deb', arch: [process.arch === 'arm64' ? 'arm64' : 'x64'] }],
     // The binary and /usr/bin symlink (default would be the package name,
     // "gamma-desktop"); the install dir is /opt/Gamma (productName).
     executableName: 'gamma',

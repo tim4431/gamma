@@ -54,11 +54,16 @@ final class ShellStateTests: XCTestCase {
     private func state(current: Server? = .local, remotes: [URL] = [], names: [String: String]? = nil,
                        reachable: [URL: Bool] = [:], local: LocalServer.State = .stopped, slowStart: Bool = false,
                        login: LocalLogin? = nil, session: [String: Any]? = nil, page: URL? = nil,
-                       barHideable: Bool = true, sizeBytes: Int64? = nil) -> [String: Any] {
+                       barHideable: Bool = true, sizeBytes: Int64? = nil, kept: [String: Any]? = nil,
+                       clones: [KeptClone] = [], cloning: String? = nil) -> [String: Any] {
         ShellState.make(version: "0.2.0", theme: "gamma-dark",
                         servers: SavedServers(current: current, remotes: remotes, names: names), reachable: reachable,
                         local: local, slowStart: slowStart, login: login, session: session, page: page,
-                        barHideable: barHideable, sizeBytes: sizeBytes)
+                        barHideable: barHideable, sizeBytes: sizeBytes, kept: kept, clones: clones, cloning: cloning)
+    }
+
+    private func list(_ state: [String: Any]) throws -> [[String: Any]] {
+        try XCTUnwrap((state["gamma"] as? [String: Any])?["list"] as? [[String: Any]])
     }
 
     private func servers(_ state: [String: Any]) throws -> [[String: Any]] {
@@ -139,10 +144,55 @@ final class ShellStateTests: XCTestCase {
                       "nor on another server's")
     }
 
+    func testTheWorkspacesCarryTheirClonesCrossLinksAsTheDesktopsDo() throws {
+        let lab = KeptClone(workspace: "c2", name: "Lab (clone)", remoteUrl: "\(nas.absoluteString)/", remoteWs: "w2", remoteName: "Lab")
+        // on the remote: the workspace This iPad holds a clone of opens it
+        let onNas = try XCTUnwrap(URL(string: "http://nas.local:9001/?ws=w1"))
+        let there = try list(state(current: .remote(nas), remotes: [nas], local: .running(address), session: session,
+                                   page: onNas, clones: [lab]))
+        XCTAssertNil(there[0]["copy"])
+        let copy = try XCTUnwrap(there[1]["copy"] as? [String: Any])
+        XCTAssertEqual(copy["server"] as? String, "local")
+        XCTAssertEqual(copy["serverName"] as? String, "This iPad")
+        XCTAssertEqual(copy["workspace"] as? String, "c2")
+        XCTAssertEqual(copy["running"] as? Bool, true)
+        let stopped = try list(state(current: .remote(nas), remotes: [nas], session: session, page: nas, clones: [lab]))
+        XCTAssertEqual((stopped[1]["copy"] as? [String: Any])?["running"] as? Bool, false, "its server not running yet")
+        XCTAssertNil(try list(state(current: .remote(a), remotes: [a, nas], session: session, page: a, clones: [lab]))[1]["copy"],
+                     "another server's workspace of the same id")
+        // on This iPad: the clone's origin, while its server is listed
+        let clonesSession: [String: Any] = ["user": "admin", "workspaces": [["id": "c2", "name": "Lab (clone)"]]]
+        let here = try list(state(remotes: [nas], names: [nas.absoluteString: "NAS"], local: .running(address),
+                                  session: clonesSession, page: address, clones: [lab]))
+        let original = try XCTUnwrap(here[0]["original"] as? [String: Any])
+        XCTAssertEqual(original["server"] as? String, nas.absoluteString)
+        XCTAssertEqual(original["serverName"] as? String, "NAS")
+        XCTAssertEqual(original["workspace"] as? String, "w2")
+        XCTAssertEqual(original["name"] as? String, "Lab")
+        XCTAssertNil(try list(state(local: .running(address), session: clonesSession, page: address, clones: [lab]))[0]["original"],
+                     "its server not listed: no way there")
+    }
+
+    func testTheRowsThisIPadKeepsTheCloneUnderWayAndAGuestReachTheBar() throws {
+        let kept = KeptRows(mirrors: [["workspace_id": "c2"]], zotero: []).state
+        let carried = try XCTUnwrap(state(kept: kept)["kept"] as? [String: Any])
+        XCTAssertEqual((carried["mirrors"] as? [[String: Any]])?.first?["workspace_id"] as? String, "c2")
+        XCTAssertEqual(state(current: .remote(a), remotes: [a], cloning: "Lab")["busy"] as? String, "Cloning Lab…")
+        XCTAssertEqual(state(local: .starting, cloning: "Lab")["busy"] as? String, "Cloning Lab…", "before its start's")
+        let page = address.appendingPathComponent("p/abc")
+        let signedIn = try XCTUnwrap(state(local: .running(address), session: session, page: page)["gamma"] as? [String: Any])
+        XCTAssertEqual(signedIn["guest"] as? Bool, false)
+        var guest = session
+        guest["is_guest"] = true
+        let asGuest = try XCTUnwrap(state(local: .running(address), session: guest, page: page)["gamma"] as? [String: Any])
+        XCTAssertEqual(asGuest["guest"] as? Bool, true)
+    }
+
     func testOnlyWhatTheIPadHasAndAllOfItJSON() throws {
         let keys = Set(state().keys)
         XCTAssertEqual(keys, ["version", "theme", "current", "busy", "gamma", "servers", "lastOpened", "barHideable"],
-                       "no keeping, update or settings: the pages hide what reads them")
+                       "no update or settings: the pages hide what reads them")
+        XCTAssertTrue(state(kept: KeptRows.none.state).keys.contains("kept"), "and the rows This iPad keeps, once known")
         XCTAssertEqual(state()["barHideable"] as? Bool, true, "the bar shows its hide button")
         XCTAssertEqual(state(barHideable: false)["barHideable"] as? Bool, false, "not while the bar is needed")
         let full = state(current: .local, remotes: [a, nas], names: ["local": "Studio"], reachable: [a: true],
@@ -271,6 +321,25 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(model.barShown, "a failure in the launcher too")
         model.setBarHidden(false)
         XCTAssertFalse(AppModel(defaults: defaults).barHidden)
+    }
+
+    @MainActor
+    func testAServerOpensOnTheWorkspaceAskedFor() throws {
+        let (model, _) = try makeModel(SavedServers(current: .remote(a), remotes: [a, b]))
+        XCTAssertNil(model.landing)
+        model.open(.remote(b), workspace: "w2")
+        XCTAssertEqual(model.shellURL, b)
+        XCTAssertEqual(model.landing, "w2", "in its first load")
+        XCTAssertEqual(model.connects, 1)
+        model.open(.remote(b), workspace: "w3")
+        XCTAssertEqual(model.landing, "w3", "the server shown, on another of its workspaces")
+        XCTAssertEqual(model.connects, 2)
+        model.open(.remote(b))
+        XCTAssertNil(model.landing)
+        XCTAssertEqual(model.connects, 2, "the server shown, opened again, stays where it is")
+        model.open(.remote(a))
+        XCTAssertNil(model.landing, "the server's own workspace")
+        XCTAssertEqual(model.local.state, .stopped, "nothing kept: This iPad does not start")
     }
 
     @MainActor

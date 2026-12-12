@@ -8,6 +8,7 @@ text_position: its test, its span read defensively, its prev and closest,
 and its quote and context cut from the lines (tests/shared/textposition.json
 holds the client to the same, test_shared_fixtures.py)."""
 
+from unittest.mock import ANY
 import io
 
 import pytest
@@ -342,7 +343,7 @@ def test_a_pages_pdf_url_is_derived_from_its_doc_id(owner):
     a = {**stored, "hash": "a" * 24}
     made = owner.post("/api/pages", json={"title": "Made", "properties": {
         "doc": {**a, "at": "url", "url": f"/api/uploads/{'a' * 24}.pdf"}}})
-    assert made.status_code == 200 and made.json()["properties"] == {"doc": a}, made.text
+    assert made.status_code == 200 and made.json()["properties"] == {"doc": a, "made": ANY}, made.text
     own = make_page(owner, "Proxied", properties=doc_props("b" * 24, url="https://x.test/p.pdf"))
     assert owner.get(f"/api/blocks/{own['id']}").json()["properties"]["doc"]["url"] == "https://x.test/p.pdf"
 

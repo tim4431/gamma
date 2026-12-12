@@ -13,6 +13,7 @@
 // useInkDocument.js, useInkStrokes.js).
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { strokesByline } from "../collaboration/authors.js";
 import { ContextMenu, MenuDivider, MenuItem, useMenuTrigger } from "../shared/ui/Menus";
 import { IconSwap } from "../shared/ui/MotionWidgets";
 import {
@@ -2946,6 +2947,7 @@ function InkSelectionMenu({ surface, wrapRef, ignoreRef, box, width, strokes, ca
             onColor={(color) => onAction("style", { fill: { color } })} />
         </span> : null}
       </div> : null}
+      {inkless ? null : <div className="inkEditBy">{strokesByline(strokes)}</div>}
     </InkTooltips>
     {/* The brush menu and the Convert menu, outside the InkTooltips host
         (InkStylePicker.jsx); menus of this menu, so a press in one does not

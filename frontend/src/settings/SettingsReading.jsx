@@ -14,7 +14,7 @@ import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { PREFS } from "../app/prefDefs.js";
 import {
   ArrowUpDownIcon, BookIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
-  HistoryIcon, LinkIcon, MicIcon, MoveHorizontalIcon, MoveVerticalIcon, PagesIcon, PaperIcon, TextSearchIcon,
+  HistoryIcon, LinkIcon, MicIcon, MoveHorizontalIcon, MoveVerticalIcon, PagesIcon, PaperIcon, TextCursorIcon, TextSearchIcon,
 } from "../shared/ui/Icons";
 import "./reading.css";
 
@@ -165,6 +165,14 @@ export function ReadingPane({ value }) {
         <Segmented value={value.enterNewBlock ? "note" : "line"}
           onChange={(choice) => value.setEnterNewBlock(choice === "note")}
           options={[["note", T("New note")], ["line", T("New line")]]} />
+      </Row>
+      {/* What opens a note's editor with a mouse (editor/notePress.js); a
+          finger's or a pen's tap opens it either way. */}
+      <Row icon={TextCursorIcon} label={t("Open a note with")}
+        hint={value.doubleClickEdits ? t("A click or a drag selects its text; a tap still opens it") : t("A drag over a note selects its source")}>
+        <Segmented value={value.doubleClickEdits ? "double" : "click"}
+          onChange={(choice) => value.setDoubleClickEdits(choice === "double")}
+          options={[["click", T("Click")], ["double", T("Double-click")]]} />
       </Row>
       <Toggle
         icon={LinkIcon}

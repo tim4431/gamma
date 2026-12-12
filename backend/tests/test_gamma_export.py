@@ -3,6 +3,7 @@
 additively — pages with their whole block trees, the folders and labels they
 are filed under, referenced uploads, chats."""
 
+from unittest.mock import ANY
 import io
 import json
 import sqlite3
@@ -327,7 +328,7 @@ def test_a_pdf_read_in_place_travels_as_a_stored_one(gdonor):
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert f"uploads/{up['doc_id']}.pdf" in z.namelist()
     assert _rows(z)[page["id"]] == ({"doc": {"format": "pdf", "name": "here.pdf", "hash": up["doc_id"],
-                                             "ext": ".pdf", "at": "store"}}, up["doc_id"])
+                                             "ext": ".pdf", "at": "store"}, "made": ANY}, up["doc_id"])
 
 
 def test_an_export_from_before_page_documents_merges_in_the_new_shape(gdonor, greceiver):

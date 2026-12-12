@@ -136,6 +136,52 @@ crumbs. The Files window is a view of the folders, which stay the model
 with the labels: it lists a folder's top pages, not a page tree. A Logseq-style zoom-in on a
 block's subtree is another thing and is still open (below).
 
+**Who made a block.** Every block keeps who wrote it first and when:
+`properties.made = {by, at}` ([design/blocks.md](../design/blocks.md)
+"Who made a block"; `gamma/authorship.py`). `by` is a name, not an
+account id: the account's username, `link:<name>` for an edit link's
+visitor, or, in a clone its owner writes in (linked or detached), the
+name the origin knows them by (the mirror's `status.remote_user`,
+`authorship.writer_name`), so a block made in a clone reads the same on
+both sides. `at` is the op's time (`page_now`). The server writes it and
+nothing else does:
+
+- `_Batch.insert` sets it (`made_back`) from the op's actor, which
+  `_apply` passes on, and `create_page` sets a page's root's. The pages
+  seeded for a new account are its own, made at sign-up.
+  `PUT /blocks/{id}/children`, which saves a whole tree, gives every new
+  block it writes the writer's, and a block it held keeps its own
+  (`routers/blocks.py` `_made_here`).
+- `made` is write-once (`ops.WRITE_ONCE`): `client_ops` drops it from a
+  person's insert and set, whatever its value, at every route that takes
+  ops from a request (`POST /pages/{id}/ops` and `/plan`, `PUT
+  /blocks/{id}`, the bulk routes), and `client_props` from a page that
+  `POST /blocks` or `POST /pages` makes. An AI change's revert as its
+  request states it drops it too (`ops.made_out`). Only the mirror's batch
+  keeps it, since a round copies blocks whole, and the server's own writers
+  that build their batch themselves (an undo of an agent's change from its
+  journal, an import) may send one.
+- An op that deletes a block keeps its `made`, or that it had none, by
+  the block's id (pages.db `made_stamps`, beside `agent_stamps` in
+  `keep_stamps`, and swept with them after `STAMP_KEEP_DAYS`). An insert
+  of that id again takes it back whoever sends it, whatever its text: an
+  undo of the delete, or a move to another page by re-insertion, keeps who
+  made the block, and a block made before records were gets none. A copy
+  has a fresh id and is the copier's.
+- Zotero and the server's own writers are no one: their blocks carry no
+  `made`. Nor does a block made before this; Properties shows no *Made
+  by* row for one without it. The mirror makes none up: an insert it
+  sends with no record (a block from before, moved to another page) stays
+  without one.
+
+Every copy of the block itself keeps it as it keeps every property (the op
+log, a mirror's round, an export, a backup). The Properties popover shows
+it under *Made by* (`blockProps.js`), except on a block an agent made,
+whose row says more and shows the record's time. A group's strokes carry their own author
+([handwriting.md](handwriting.md#who-drew-a-stroke)): a Duplicate of the
+group, or of its page, shares the drawing's file, so the strokes keep
+their drawers while the copy is the copier's.
+
 **Made by an agent.** A block an agent makes carries who made it:
 `properties.agent = {id, name, on?, for, owner?}` (`gamma/agents.py`
 `stamp`; the ids are [comments.md](comments.md) "Who wrote a comment"'s),
@@ -151,23 +197,27 @@ connection through MCP (`mcp_server._writes`) and a computer agent's turn
 through its token.
 `clip_region` makes no block: its picture is an upload a note embeds.
 The key is the server's (`ops.SERVER_KEYS`): a client's op batch cannot
-set it (`ops.client_ops`, at `POST /pages/{id}/ops`, drops it from an
+set it (`ops.client_ops`, at `POST /pages/{id}/ops` and every other route
+that takes ops or a block's properties from a request, drops it from an
 insert's and a set's props), only the mirror's batch, which copies a
-block whole. An op that deletes an agent's block keeps its stamp by the
+block whole. `POST /api/ai/revert`, which plans from the record a request
+sends, keeps one on an insert only when it is for the person reverting
+(`ai_revert._as_sent`: their agent's block put back, past the week the
+server keeps a stamp), never on a set. An op that deletes an agent's block keeps its stamp by the
 block's id with its text then (pages.db `agent_stamps`, `_Batch.keep_stamps`,
 `ops.STAMP_KEEP_DAYS` long), and an insert of that id again with that text
 and no stamp sent (the server dropped the client's) gets it back from there
 (`_Batch.stamp_back`): so when the app undoes the delete of an agent's
 block, or moves one to another page by re-inserting it, the block comes back
-the agent's, its echo carrying the stamp, while no client can give a block
+the agent's, its ack carrying the stamp (`stamps`, [collab.md](collab.md)), while no client can give a block
 a stamp of its own choosing. The kept stamp goes with that insert; a block
 put back with other text is the person's.
 Every copy of the block itself keeps the key, as it keeps every property:
 the op log and a mirror's round, a Gamma export and a backup merge. A
 vault's file holds no property: its text is the block's while the lens
 keeps the block, and a block made from the file is the person's. A
-Duplicate, of blocks or of a page, drops it (`blockModel.js` `freshCopy`,
-App's `duplicatePage`): the copy is the copier's own. The app says it in a
+Duplicate, of blocks or of a page, drops it (`shared/model/blockCopy.js`
+`copyFor`, App's `duplicatePage`): the copy is the copier's own. The app says it in a
 highlight's tooltip on the PDF, *Highlighted by Codex on TIM-PC*
 (`blockModel.js` `blockAgent`, `chat/agents.js` `stampLabel`), and the
 Properties popover shows any block's under *Made by*. Both name the person

@@ -8,9 +8,9 @@
 # pins, the text recognition models (backend/tessdata/), the built web app
 # and the desktop app's chrome pages (desktop/ui/), so a change to the
 # server's dependencies, the models or those pages starts this workflow
-# too; the code itself is what the other checks test. The two ink
-# fixtures the Kotlin pen ports are held to (tests/shared/inkwidth.json,
-# inkhold.json) start it as well.
+# too; the code itself is what the other checks test. The shared fixtures
+# the Kotlin ports are held to (tests/shared/inkwidth.json, inkhold.json,
+# kept.json) start it as well.
 # Overview: docs/dev/github_actions.md.
 
 name: android
@@ -25,6 +25,7 @@ on:
       - "backend/tessdata/**"
       - "tests/shared/inkwidth.json"
       - "tests/shared/inkhold.json"
+      - "tests/shared/kept.json"
       - "desktop/ui/**"
       - "tools/build_frontend_if_needed.mjs"
       - ".github/workflows/android.yml"

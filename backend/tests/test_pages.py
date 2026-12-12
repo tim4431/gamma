@@ -4,6 +4,7 @@ detach a PDF, generic file uploads + serving, and the root listing's text previe
 import io
 import json
 from contextlib import closing
+from unittest.mock import ANY
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,18 +36,18 @@ def test_create_page_defaults_and_folder(guest):
     r = guest.post("/api/pages", json={})
     assert r.status_code == 200, r.text
     page = r.json()
-    assert page["parent_id"] == "root" and page["content"] == "Untitled" and page["properties"] == {}
+    assert page["parent_id"] == "root" and page["content"] == "Untitled" and page["properties"] == {"made": ANY}
 
     folder = make_folder(guest, "a/b")
     r = guest.post("/api/pages", json={"title": "  Reading list ", "folders": [folder, folder]})
     page = r.json()
-    assert page["content"] == "Reading list" and page["properties"] == {"folders": [folder]}
+    assert page["content"] == "Reading list" and page["properties"] == {"folders": [folder], "made": ANY}
     # a filing is stored as written, an id this copy has no folder for included
     # (a mirror's page); what is no list of ids is no filing
     kept = guest.post("/api/pages", json={"title": "Mirrored", "folders": ["notHereYet"]}).json()
-    assert kept["properties"] == {"folders": ["notHereYet"]}
+    assert kept["properties"] == {"folders": ["notHereYet"], "made": ANY}
     dropped = guest.post("/api/pages", json={"title": "Odd", "properties": {"folders": "a/b"}}).json()
-    assert dropped["properties"] == {}
+    assert dropped["properties"] == {"made": ANY}
     # it is a real root page: listed at root, no attachment
     ids = [b["id"] for b in guest.get("/api/blocks/root/children").json()["children"]]
     assert page["id"] in ids
@@ -239,9 +240,9 @@ def test_attach_and_detach_take_the_markdown_source_name_along(guest):
     page = guest.post("/api/pages", json={"title": "Reading", "properties": props}).json()
     assert page["properties"]["original_filename"] == "Reading.md"
     body = guest.delete(f"/api/pages/{page['id']}/attachment").json()
-    assert body["block"]["properties"] == {"markdown_import": "m" * 24}
+    assert body["block"]["properties"] == {"markdown_import": "m" * 24, "made": ANY}
     other = guest.post("/api/pages", json={"title": "Reading 2", "properties": {**props, "doc": None}}).json()
-    assert other["properties"] == {"original_filename": "Reading.md", "markdown_import": "m" * 24}
+    assert other["properties"] == {"original_filename": "Reading.md", "markdown_import": "m" * 24, "made": ANY}
     # (the first page let it go, so the PDF is no other page's)
     attached = guest.post(f"/api/pages/{other['id']}/attachment",
                           json={"doc_id": doc_id, "original_filename": "r.pdf"}).json()

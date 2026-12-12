@@ -526,8 +526,8 @@ export const loadedInk = (file) => (file?.format === FORMAT ? withDefaults(upgra
 // stroke keys and channel letters, or a newer file version — null when
 // nothing. The layer tells the user once (the strokes still draw plainly).
 const KNOWN_TOOLS = new Set(["pen", "highlighter"]);
-const KNOWN_KEYS = new Set(["id", "tool", "brush", "color", "size", "opacity", "pen", "t0", "band", "from", "shape", "fill",
-  "dash", "nib", "ch", "pts"]);
+const KNOWN_KEYS = new Set(["id", "tool", "brush", "color", "size", "opacity", "pen", "t0", "band", "from", "by", "shape",
+  "fill", "dash", "nib", "ch", "pts"]);
 export function inkFeatures(ink) {
   const tools = new Set(), brushes = new Set(), keys = new Set(), letters = new Set();
   for (const s of ink?.strokes || []) {
@@ -688,25 +688,34 @@ export function restyleStrokes(ink, ids, patch) {
   return changed ? { ...ink, strokes } : ink;
 }
 
-// Fresh-id copies of strokes (ids outside `used`), moved by (dx, dy)
-// points through the first sample's two absolutes, a shape record's params
-// with them, every key but `from` kept — t0, p, t, w, shape, extras: a copy
-// is not a piece of anything. The copy every paste and Duplicate is made of.
-export function cloneStrokes(strokes, dx = 0, dy = 0, used = new Set()) {
+// Strokes moved by (dx, dy) points through the first sample's two
+// absolutes, a shape record's params with them, every key kept: a cut's
+// paste, the strokes themselves somewhere else.
+export function shiftStrokes(strokes, dx = 0, dy = 0) {
   const ex = Math.round((dx || 0) * COORD_UNIT), ey = Math.round((dy || 0) * COORD_UNIT);
   const shift = ex || ey ? movedBy(ex, ey) : null;
-  return strokes.map(({ from, ...s }) => {
+  return strokes.map((s) => (s.pts.length < 2 || !shift ? { ...s, pts: [...s.pts] } : moveStroke(s, ex, ey, shift)));
+}
+
+// Fresh-id copies of strokes (ids outside `used`), moved as shiftStrokes
+// moves them, every key but `from` kept — p, t, w, shape, extras: a copy
+// is not a piece of anything. With `stamp` ({by, t0}, collaboration/
+// authors.js copyStamp) a copy is a new stroke, drawn by `by` (none when
+// null) at `t0`. The copy every paste and Duplicate is made of.
+export function cloneStrokes(strokes, dx = 0, dy = 0, used = new Set(), stamp = null) {
+  return shiftStrokes(strokes, dx, dy).map(({ from, by, ...s }) => {
     const id = freshId(used);
     used.add(id);
-    return s.pts.length < 2 || !shift ? { ...s, id, pts: [...s.pts] } : { ...moveStroke(s, ex, ey, shift), id };
+    const who = stamp ? stamp.by : by;
+    return { ...s, id, ...(stamp ? { t0: stamp.t0 } : {}), ...(who ? { by: who } : {}) };
   });
 }
 
-export function duplicateStrokes(ink, ids, dx, dy) {
+export function duplicateStrokes(ink, ids, dx, dy, stamp = null) {
   const selected = new Set(ids), used = new Set(ink.strokes.map((s) => s.id));
   const originals = ink.strokes.filter((s) => selected.has(s.id));
   if (!originals.length || ink.strokes.length + originals.length > MAX_STROKES) return { ink, ids: [] };
-  const copies = cloneStrokes(originals, dx, dy, used);
+  const copies = cloneStrokes(originals, dx, dy, used, stamp);
   return { ink: { ...ink, strokes: [...ink.strokes, ...copies] }, ids: copies.map((s) => s.id) };
 }
 

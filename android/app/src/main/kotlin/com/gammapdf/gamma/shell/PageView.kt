@@ -125,8 +125,12 @@ class PageView(
     /** The page's address now. */
     val url: String? get() = webView.url
 
-    /** Shows [server]; nothing happens when it is the one shown. */
-    fun open(server: String) {
+    /**
+     * Shows [server], on [workspace] when one is named (its first load, so
+     * the silent sign-in's reload stays there); nothing happens when it is
+     * the one shown.
+     */
+    fun open(server: String, workspace: String? = null) {
         if (server == this.server) return
         this.server = server
         val origin = Origin.of(server)
@@ -135,20 +139,26 @@ class PageView(
         loginDue = true
         session = null
         historyBefore = true
-        load(server)
+        load(if (workspace != null) onWorkspace(server, workspace) else server)
     }
 
     /** The server's web app on one of its workspaces, as the desktop's switcher opens one (`?ws=`). */
     fun openWorkspace(id: String) {
         val server = server ?: return
-        load(server.trimEnd('/') + "/?ws=" + percentEncode(id))
+        load(onWorkspace(server, id))
     }
 
-    /** After a failed load: the server's address again. */
-    fun retry() {
+    private fun onWorkspace(server: String, id: String) = server.trimEnd('/') + "/?ws=" + percentEncode(id)
+
+    /**
+     * After a failed load, or the server shown opened again: its address
+     * again, on [workspace] when one is named (AppModel.open), the silent
+     * sign-in due as for a first load (ipad/GammaIPad/Shell/WebShell.swift retry).
+     */
+    fun retry(workspace: String? = null) {
         val server = server ?: return
         loginDue = true
-        load(server)
+        load(if (workspace != null) onWorkspace(server, workspace) else server)
     }
 
     /** The page again while it is on the shown server, else the server's address (none has loaded, or a switch to it failed). */

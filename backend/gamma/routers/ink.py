@@ -4,6 +4,7 @@ stored like any upload (docs/dev/handwriting.md)."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from .. import authorship
 from ..auth import require_ws_writer
 from ..ink import InkError, InkFile, InkVersionError, bounding_box, parse_ink, pdf_position
 from ..storage import store_file
@@ -32,6 +33,8 @@ def _store_ink(request: Request, body: bytes) -> dict:
     ws = require_ws_writer(request)
     ink = parse_upload(body)
     filename, already_existed = store_file(ws, body, ".ink")
+    if not already_existed:  # for the block PUT that names it next
+        authorship.remember(ws, f"/api/uploads/{filename}", ink.strokes)
     return {
         "url": f"/api/uploads/{filename}",
         "size": len(body),

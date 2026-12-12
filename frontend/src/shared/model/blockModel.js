@@ -165,11 +165,13 @@ export function anchorOf(b, key = "pdf_position") {
   return pdfAnchorOf(b);
 }
 
-// A plain note: text and nothing else. A block's fold and the moment it was
-// made (`t0`) are bookkeeping, not content; any other property makes it
-// something more (a highlight, a box, a picture, a sheet, a Zotero note),
-// which the editor's text-only behaviour leaves alone.
-export const isPlainNote = (b) => Object.keys(b?.properties || {}).every((k) => k === "collapsed" || k === "t0");
+// A plain note: text and nothing else. A block's fold, the moment it was
+// written (`t0`) and who made it (`made`, the server's) are bookkeeping, not
+// content; any other property makes it something more (a highlight, a box,
+// a picture, a sheet, a Zotero note), which the editor's text-only
+// behaviour leaves alone.
+const BOOKKEEPING = new Set(["collapsed", "t0", "made"]);
+export const isPlainNote = (b) => Object.keys(b?.properties || {}).every((k) => BOOKKEEPING.has(k));
 
 // A highlight's colour as stored (#rrggbbaa, palette.js), the default for
 // a block without a readable one. An older rgba(…) string reads too.

@@ -4,6 +4,7 @@ log and its catch-up read, the writer a batch is made under
 server-side writers that must reach a page's room."""
 
 import json
+from unittest.mock import ANY
 
 import pytest
 from fractional_indexing import generate_key_between
@@ -55,7 +56,7 @@ def test_ops_batch_insert_set_move_delete(guest):
     r = _ops(guest, page["id"], [{"op": "set", "id": "opB", "content": "b2", "props": {"quote": None, "n": 1}}])
     assert r.status_code == 200 and r.json()["seq"] == 2
     b = guest.get("/api/blocks/opB").json()
-    assert b["content"] == "b2" and b["properties"] == {"color": "red", "n": 1}
+    assert b["content"] == "b2" and b["properties"] == {"color": "red", "n": 1, "made": {"by": guest_name(), "at": ANY}}
 
     # move: C under A, then delete A's subtree
     r = _ops(guest, page["id"], [{"op": "move", "id": "opC", "parent": "opA"}])
@@ -170,7 +171,7 @@ def test_ops_insert_retry_is_idempotent(guest):
     r = _ops(guest, page["id"], batch)  # the network ate the first response
     assert r.status_code == 200 and r.json()["seq"] == first.json()["seq"] + 1
     kids = _tree(guest, page["id"])
-    assert len(kids) == 1 and kids[0]["properties"] == {"k": 1}
+    assert len(kids) == 1 and kids[0]["properties"] == {"k": 1, "made": ANY}
 
 
 def _rows(client, *texts):

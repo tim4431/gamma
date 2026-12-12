@@ -19,6 +19,7 @@ const bundle = await build({
     const registerRef = (_, ref) => { window.editorRef = ref; };
     function Fixture() {
       const [text, setText] = useState('');
+      window.setExternal = setText; // the note changed elsewhere (a collaborator, another view)
       const block = {id:'test',content:text,children:[]};
       return <BlockTree blocks={[block]} rowProps={{focusedId:'test',setFocusedId:noop,view:{editingId:'test',folds:{}},
         onChangeText:(_,value)=>setText(value),onStartEdit:noop,registerRef,
@@ -149,6 +150,187 @@ try {
     assert(!(await value()).includes("\\right"), "prose and code fences stay untouched");
   }
   console.log("PASS: direct typing, nested pairs, deletion, overtyping, Tab/Shift+Tab, snippets, autocomplete, prose/code isolation");
+
+  // Selecting formulas (docs/dev/latex_editing.md "Selecting and copying formulas"): a
+  // selection that covers a formula keeps it drawn, so the line never
+  // reflows under a drag, and a press on one holds it until it is a click.
+  const prose = String.raw`定义：以$\boldsymbol{x}$为中心的空间微元$\mathrm{d}\boldsymbol{x}$内，速度在$\boldsymbol{\xi}$附近的分子数为$f\mathrm{d}\boldsymbol{x}\mathrm{d}\boldsymbol{\xi}$，其中的分布函数满足归一化条件。`;
+  const dx = { from: prose.indexOf(String.raw`$\mathrm{d}\boldsymbol{x}$`) };
+  dx.to = dx.from + String.raw`$\mathrm{d}\boldsymbol{x}$`.length;
+  const widgets = page.locator(".cm-content .cmMathWidget");
+  const selection = () => page.evaluate(() => {
+    const s = window.editorRef.current.view.state.selection.main;
+    return { anchor: s.anchor, head: s.head, from: s.from, to: s.to };
+  });
+  const coords = (pos) => page.evaluate((p) => window.editorRef.current.view.coordsAtPos(p), pos);
+  const dxBox = async () => {
+    await reset(prose, 0);
+    await widgets.nth(1).waitFor();
+    const b = await widgets.nth(1).boundingBox();
+    return { ...b, y: b.y + b.height / 2, right: b.x + b.width };
+  };
+  // a drag from the prose before it to past it: no formula turns to source
+  // on the way, and the selection holds the whole of it
+  let b = await dxBox();
+  const before = await coords(dx.from - 1);
+  await page.mouse.move(before.left + 1, (before.top + before.bottom) / 2);
+  await page.mouse.down();
+  for (let x = before.left + 6; x <= b.right + 25; x += 6) {
+    await page.mouse.move(x, b.y);
+    assert.equal(await widgets.count(), 4, `every formula drawn with the pointer at ${x}`);
+  }
+  await page.mouse.up();
+  let s = await selection();
+  assert(s.from <= dx.from - 1 && s.to >= dx.to, `the selection covers the formula: ${JSON.stringify(s)}`);
+  assert.equal(await widgets.nth(1).evaluate((el) => el.classList.contains("cmMathSelected")), true, "drawn as selected");
+  // a press on the formula and a drag selects from the edge the drag leaves
+  for (const dir of [1, -1]) {
+    b = await dxBox();
+    await page.mouse.move(b.x + b.width / 2, b.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + dir * 30, b.y, { steps: 4 });
+    await page.mouse.move(b.x + b.width / 2 + dir * 60, b.y, { steps: 4 });
+    assert.equal(await widgets.count(), 4, "the pressed formula stays drawn under the drag");
+    await page.mouse.up();
+    s = await selection();
+    if (dir > 0) assert(s.anchor === dx.from && s.head >= dx.to, `forward from its start: ${JSON.stringify(s)}`);
+    else assert(s.anchor === dx.to && s.head <= dx.from, `back from its end: ${JSON.stringify(s)}`);
+  }
+  // Shift+click on it extends the selection over it
+  b = await dxBox();
+  await page.keyboard.down("Shift");
+  await page.mouse.click(b.x + b.width / 2, b.y);
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await selection(), { anchor: 0, head: dx.to, from: 0, to: dx.to }, "Shift+click extends to its far edge");
+  // a double-click selects exactly the formula, `$` to `$`
+  b = await dxBox();
+  await page.mouse.dblclick(b.x + b.width / 2, b.y);
+  s = await selection();
+  assert.deepEqual([s.from, s.to], [dx.from, dx.to], "a double-click selects the whole formula");
+  // a click (no move) still opens its source, the caret just inside
+  b = await dxBox();
+  await page.mouse.click(b.x + b.width / 2, b.y);
+  s = await selection();
+  assert.deepEqual([s.anchor, s.head], [dx.from + 1, dx.from + 1], "a click puts the caret inside");
+  assert.equal(await widgets.count(), 3, "and shows the source");
+  // A press beside a formula leaves the caret at its edge and the formula
+  // drawn, and a drag from there over it never re-lays the line; a key
+  // that steps into it shows the source.
+  const bx = { from: prose.indexOf(String.raw`$\boldsymbol{x}$`) };
+  bx.to = bx.from + String.raw`$\boldsymbol{x}$`.length;
+  await dxBox();
+  const bxBox = await widgets.nth(0).boundingBox();
+  const beside = { x: bxBox.x - 2, y: bxBox.y + bxBox.height / 2 }; // the right half of 以
+  await page.mouse.click(beside.x, beside.y);
+  assert.deepEqual(await selection(), { anchor: bx.from, head: bx.from, from: bx.from, to: bx.from }, "a press beside it puts the caret at its edge");
+  assert.equal(await widgets.count(), 4, "and leaves it drawn");
+  // the caret set there again (a press handed over from a view of the page,
+  // as the page opens) and a change from elsewhere leave it drawn too
+  await page.evaluate((p) => window.editorRef.current.setSelectionRange(p, p), bx.from);
+  await page.evaluate((v) => window.setExternal(v), prose + "追加");
+  await page.waitForFunction(() => window.editorRef.current.value.endsWith("追加"));
+  assert.equal(await widgets.count(), 4, "a caret set again there and a change from elsewhere leave it drawn");
+  // Delete there would take the `$` it hides: the key shows the source, and
+  // the next one takes the `$` it now shows
+  await page.keyboard.press("Delete");
+  assert.equal(await value(), prose + "追加", "Delete beside a drawn formula deletes nothing");
+  assert.equal(await widgets.count(), 3, "and shows the formula's source");
+  await page.keyboard.press("Delete");
+  assert.equal(await value(), prose.slice(0, bx.from) + prose.slice(bx.from + 1) + "追加", "the next Delete takes the $ it shows");
+  // and Backspace after it
+  await dxBox();
+  await page.mouse.click(bxBox.x + bxBox.width + 2, beside.y); // the left half of 为
+  assert.deepEqual(await selection(), { anchor: bx.to, head: bx.to, from: bx.to, to: bx.to }, "a press after it puts the caret at its end");
+  assert.equal(await widgets.count(), 4, "and leaves it drawn");
+  await page.keyboard.press("Backspace");
+  assert.equal(await value(), prose, "Backspace beside a drawn formula deletes nothing");
+  assert.equal(await widgets.count(), 3, "and shows the formula's source");
+  await dxBox();
+  await page.mouse.click(beside.x, beside.y);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await widgets.count(), 3, "a key steps into it and shows its source");
+  // Ctrl+Backspace a space after a drawn formula would take the space and
+  // the `$` behind it: it selects them, which shows the formula's source,
+  // and the next takes the selection
+  await reset("a $x+y$ b", 8);
+  await widgets.nth(0).waitFor();
+  await page.keyboard.press("Control+Backspace");
+  assert.equal(await value(), "a $x+y$ b", "Ctrl+Backspace a space after a drawn formula deletes none of it");
+  assert.equal(await widgets.count(), 0, "and shows its source");
+  s = await selection();
+  assert.deepEqual([s.from, s.to], [6, 8], `the $ and the space it would take selected: ${JSON.stringify(s)}`);
+  await page.keyboard.press("Control+Backspace");
+  assert.equal(await value(), "a $x+yb", "the next takes them");
+  // Delete line across the ends of two $$ formulas shows both, then goes
+  const two = "前文\n$$\na+b\n$$ and $$\nc+d\n$$\n后文";
+  await reset(two, two.indexOf("and") + 1);
+  await widgets.nth(1).waitFor();
+  await page.keyboard.press("Control+Shift+K");
+  assert.equal(await value(), two, "Delete line across two drawn formulas deletes nothing yet");
+  assert.equal(await widgets.count(), 0, "and shows both");
+  await page.keyboard.press("Control+Shift+K");
+  assert.equal(await value(), "前文\n$$\na+b\nc+d\n$$\n后文", "the next deletes the line");
+  // a Delete that pulls a formula up to a press's caret shows its source
+  await reset("foo $x+y$ bar", 13);
+  await widgets.nth(0).waitFor();
+  const o = await coords(3);
+  await page.mouse.click(o.left - 1, (o.top + o.bottom) / 2);
+  assert.equal(await cursor(), 3, "a press after foo");
+  await page.keyboard.press("Delete");
+  assert.equal(await value(), "foo$x+y$ bar", "Delete takes the space");
+  assert.equal(await widgets.count(), 0, "and the formula now at the caret shows its source");
+  // math in a table shown as source is source already: Backspace after it
+  // takes the `$` on screen
+  const table = "| a | b |\n|---|---|\n| $x$ y | c |";
+  const cell = table.indexOf("$x$") + 3;
+  await reset(table, cell);
+  const c = await coords(cell);
+  await page.mouse.click(c.left - 1, (c.top + c.bottom) / 2);
+  assert.equal(await cursor(), cell, "a press after the cell's formula, the table shown as source");
+  await page.keyboard.press("Backspace");
+  assert.equal(await value(), table.slice(0, cell - 1) + table.slice(cell), "Backspace takes the $ shown in the table");
+  await dxBox();
+  await page.mouse.move(beside.x, beside.y);
+  await page.mouse.down();
+  for (let x = beside.x + 6; x <= bxBox.x + bxBox.width + 20; x += 6) {
+    await page.mouse.move(x, beside.y);
+    assert.equal(await widgets.count(), 4, `a drag from beside a formula keeps it drawn with the pointer at ${x}`);
+  }
+  await page.mouse.up();
+  s = await selection();
+  assert(s.from === bx.from && s.to >= bx.to, `the drag covers the formula: ${JSON.stringify(s)}`);
+  // A double-click on a display formula whose source is one line selects
+  // it, though the released press leaves less of the source than the
+  // formula drew, and none of it under a press low on the formula.
+  const sum = String.raw`$$\sum_{i=1}^n \frac{a_i}{b_i}$$`;
+  await reset("前文\n" + sum, 0);
+  await widgets.nth(0).waitFor();
+  const sb = await widgets.nth(0).boundingBox();
+  await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height * 0.85);
+  s = await selection();
+  assert.deepEqual([s.from, s.to], [3, 3 + sum.length], `a double-click low on a one-line $$ formula selects it: ${JSON.stringify(s)}`);
+  // A double-click on something else after a press on a formula selects
+  // nothing of the formula: the press before it was not the formula's.
+  await reset("$x$ and\n```\ncode\n```", 5);
+  await widgets.nth(0).waitFor();
+  const xb = await widgets.nth(0).boundingBox();
+  await page.mouse.click(xb.x + xb.width / 2, xb.y + xb.height / 2);
+  await page.keyboard.press("End");
+  const card = await page.locator(".cm-content .cmCodeWidget").first().boundingBox();
+  await page.mouse.dblclick(card.x + 20, card.y + card.height / 2);
+  s = await selection();
+  assert.notDeepEqual([s.from, s.to], [0, 3], `a double-click on a code card after a press on a formula: ${JSON.stringify(s)}`);
+  // Ctrl+A keeps every formula drawn: the note's height stays
+  await reset(prose, 0);
+  await widgets.nth(3).waitFor();
+  const tall0 = await page.locator(".cm-content").evaluate((el) => el.getBoundingClientRect().height);
+  await page.keyboard.press("ControlOrMeta+a");
+  s = await selection();
+  assert.deepEqual([s.from, s.to], [0, prose.length], "Ctrl+A selects the note");
+  assert.equal(await widgets.count(), 4);
+  const tall1 = await page.locator(".cm-content").evaluate((el) => el.getBoundingClientRect().height);
+  assert(Math.abs(tall1 - tall0) <= 1, `the note keeps its height: ${tall0} → ${tall1}`);
+  console.log("PASS: a drag across formulas keeps them drawn and whole; press, drag, Shift+click, double-click and click on a formula; a press beside one; a double-click on a one-line $$; a double-click after a formula's press; Ctrl+A keeps the height");
 
   await reset("", 0);
   const long = Array.from({ length: 100 }, (_, i) => `\\frac{x_${i}}{1+x_${i}^2}`).join("+");

@@ -2016,13 +2016,17 @@ export async function inkScenarios({ server, browser, alice, makePdf, step, unti
       assertNoProblems(tab);
       await tab.close();
       // The pagehide flush sends the block's PUT beside the upload, naming the file by its hash
-      // ("Fences"); a PUT that landed while the upload did not leaves the block naming a file the
-      // server lacks, which the entry's bytes are (inkStore lostUpload). That PUT, as it lands:
+      // ("Fences"). A server now waits for that file and refuses the PUT without it, but one
+      // before it took the PUT that landed while the upload did not, leaving the block naming a
+      // file the server lacks, which the entry's bytes are (inkStore lostUpload). That block, as
+      // such a server left it: the file named, then gone from the store.
       const lostPaper = await paperFor("Lost upload paper");
       const lostBytes = await unsavedVisit(lostPaper);
-      const lost = `/api/uploads/${createHash("sha256").update(lostBytes, "utf8").digest("hex").slice(0, 24)}.ink`;
+      const name = `${createHash("sha256").update(lostBytes, "utf8").digest("hex").slice(0, 24)}.ink`, lost = `/api/uploads/${name}`;
       const block = (await groups(lostPaper))[0];
+      assertEq((await account.api("/api/upload-ink", { method: "POST", body: JSON.parse(lostBytes) })).url, lost, "the entry's file, by its hash");
       await account.api(`/api/blocks/${block.id}`, { method: "PUT", body: { properties: { ...block.properties, ink_url: lost, ink_strokes: 1 } } });
+      fs.rmSync(path.join(server.dataDir, "workspaces", account.ws, "uploads", name));
       assert(!(await account.api(lost).then(() => true, () => false)), `the server lacks ${lost}`);
       const again = await restoredVisit(lostPaper, lostBytes);
       // Discard takes the restored stroke off again, and that is saved too

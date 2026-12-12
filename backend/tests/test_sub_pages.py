@@ -8,6 +8,7 @@ row writers' and the op path's rules for the key, POST /api/pages with
 share scope's reach, a duplicate, a work folder's file (never a sub-page,
 and no page is one of it), and migration step 47."""
 
+from unittest.mock import ANY
 import json
 import sqlite3
 from contextlib import closing
@@ -176,13 +177,13 @@ def test_the_op_path_checks_a_parent(owner):
 
     r = _set(owner, page, {"parent_page": d})  # a parent drops the page's own folders
     assert r.status_code == 200 and r.json()["ops"][0]["props"] == {"parent_page": d, "folders": None}
-    assert _props(page) == {"parent_page": d}
+    assert _props(page) == {"parent_page": d, "made": ANY}
     assert _set(owner, page, {"parent_page": None, "folders": [folder]}).status_code == 200  # Move to library
-    assert _props(page) == {"folders": [folder]}
+    assert _props(page) == {"folders": [folder], "made": ANY}
     assert _set(owner, page, {"parent_page": "notArrivedYet"}).status_code == 200  # dangling: stored
-    assert _props(page) == {"parent_page": "notArrivedYet"}
+    assert _props(page) == {"parent_page": "notArrivedYet", "made": ANY}
     assert _set(owner, page, {"parent_page": ""}).status_code == 200  # "" removes it too
-    assert _props(page) == {}
+    assert _props(page) == {"made": ANY}
 
 
 def test_a_share_editor_cannot_move_a_page(owner):
@@ -195,7 +196,7 @@ def test_a_share_editor_cannot_move_a_page(owner):
     r = anon.post(f"/api/pages/{b}/ops", params={"share": token}, json={"client": "t", "ops": [
         {"op": "insert", "id": "spShareNote", "parent": b, "content": "edited through the parent's link"}]})
     assert r.status_code == 200, r.text  # the page share of a reaches b
-    assert _props(b) == {"parent_page": a}
+    assert _props(b) == {"parent_page": a, "made": ANY}
 
 
 # ---- creating one --------------------------------------------------------------
@@ -205,7 +206,7 @@ def test_post_pages_makes_a_sub_page_of_a_live_page(owner):
     top = _page(owner, "create top", folders=[folder])
     r = owner.post("/api/pages", json={"title": "inside", "parent_page": top, "folders": [folder]})
     assert r.status_code == 200, r.text
-    assert r.json()["properties"] == {"parent_page": top}  # its folders are its top's
+    assert r.json()["properties"] == {"parent_page": top, "made": ANY}  # its folders are its top's
     gone = _page(owner, "create gone")
     owner.delete(f"/api/blocks/{gone}")
     note = owner.post("/api/blocks", json={"parent_id": top, "content": "a note"}).json()["id"]
@@ -214,9 +215,9 @@ def test_post_pages_makes_a_sub_page_of_a_live_page(owner):
         assert r.status_code == 400 and r.json()["detail"] == "parent_page names no page", (target, r.text)
     # the publishing mirror's path: the key inside properties, stored by its shape alone
     r = owner.post("/api/pages", json={"title": "mirrored", "properties": {"parent_page": "notArrivedYet"}})
-    assert r.status_code == 200 and r.json()["properties"] == {"parent_page": "notArrivedYet"}
+    assert r.status_code == 200 and r.json()["properties"] == {"parent_page": "notArrivedYet", "made": ANY}
     r = owner.post("/api/pages", json={"title": "mirrored", "id": "spSelf", "properties": {"parent_page": "spSelf"}})
-    assert r.status_code == 200 and r.json()["properties"] == {}
+    assert r.status_code == 200 and r.json()["properties"] == {"made": ANY}
 
 
 def test_a_duplicate_is_a_sibling_sub_page(owner):
@@ -363,7 +364,7 @@ def test_a_parent_in_recently_deleted_is_walked_too(owner):
     assert owner.delete(f"/api/blocks/{q}").status_code == 200  # q goes on its own (kid with it)
     r = _set(owner, p, {"parent_page": q})  # its restore would close the cycle
     assert r.status_code == 400 and r.json()["conflict"] == "cycle", r.text
-    assert _props(p) == {"folders": [folder]}
+    assert _props(p) == {"folders": [folder], "made": ANY}
     # a cycle stored past the op path (merged copies): the restore leaves the parent out
     _raw_parent(p, q)
     assert owner.post(f"/api/trash/{q}/restore").status_code == 200
@@ -400,7 +401,7 @@ def test_no_page_is_inside_a_work_folder_s_file_and_no_file_inside_a_page(owner)
                 create_page(cx, "inside a file", {"parent_page": file}, actor=account_of(USER), client=client)
             assert e.value.status == 403 and e.value.conflict == LOCKED
         assert create_page(cx, "the mirror's", {"parent_page": file}, actor=account_of(USER),
-                           client=SYNC_CLIENT)["properties"] == {"parent_page": file}
+                           client=SYNC_CLIENT)["properties"] == {"parent_page": file, "made": ANY}
     r = _set(owner, lib, {"parent_page": file})
     assert r.status_code == 403 and r.json()["conflict"] == LOCKED, r.text
     r = _set(owner, file, {"parent_page": lib})
@@ -466,7 +467,7 @@ def test_a_clip_files_a_sub_page_where_its_top_is(owner):
         out = clip._result(cx, block, True)
         assert out["folders"] == [reading, physics] and out["labels"] == [tag]
         assert sub in pages_in_folder(cx, physics)
-    assert _props(sub) == {"parent_page": top, "labels": [tag]}  # the folder went to the top
+    assert _props(sub) == {"parent_page": top, "labels": [tag], "made": ANY}  # the folder went to the top
     assert _props(top)["folders"] == [reading, physics]
 
 

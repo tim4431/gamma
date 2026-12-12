@@ -4,10 +4,11 @@ import WebKit
 
 /// The whole window, made once: the controller is kept, and a new server, a
 /// retry or the launcher reaches it here, which also hands the chrome its
-/// state whenever the model or the local server changes.
+/// state whenever the model, the local server or what it keeps changes.
 struct ShellView: UIViewControllerRepresentable {
     @ObservedObject var model: AppModel
     @ObservedObject var local: LocalServer
+    @ObservedObject var keeping: Keeping
 
     func makeUIViewController(context: Context) -> ShellController {
         let controller = ShellController(model: model)
@@ -17,7 +18,7 @@ struct ShellView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: ShellController, context: Context) {
         let server = model.shellURL
-        controller.show(server, login: server.flatMap { model.login(for: $0) }, attempt: model.connects)
+        controller.show(server, landing: model.landing, login: server.flatMap { model.login(for: $0) }, attempt: model.connects)
         controller.showLauncher(model.launcher)
         controller.placeBar(shown: model.barShown, hidden: model.barHidden)
         controller.pushState()
@@ -210,12 +211,14 @@ final class ShellController: UIViewController {
                       input: "b", modifierFlags: [.command, .shift])]
     }
 
-    func show(_ server: URL?, login: LocalLogin?, attempt: Int) {
+    /// The server at `server`, on `landing` when the model names a workspace
+    /// to land on (AppModel.open).
+    func show(_ server: URL?, landing: String?, login: LocalLogin?, attempt: Int) {
         shell.login = login
         if let server, server != shell.server {
-            shell.open(server)
+            shell.open(server, workspace: landing)
         } else if attempt != self.attempt {
-            shell.retry()
+            shell.retry(on: landing)
         }
         self.attempt = attempt
     }
@@ -248,9 +251,9 @@ final class ShellController: UIViewController {
         return page
     }
 
-    /// The state to every chrome page: when the model or the local server
-    /// changes (ShellView), and when the page's session or theme does
-    /// (WebShell).
+    /// The state to every chrome page: when the model, the local server or
+    /// what it keeps changes (ShellView), and when the page's session or
+    /// theme does (WebShell).
     func pushState() {
         let state = self.state()
         for page in [bar, launcherView].compactMap({ $0 }) { Chrome.push(state, to: page) }
@@ -260,7 +263,8 @@ final class ShellController: UIViewController {
         ShellState.make(version: HostInfo.current.version, theme: shell.themeName, servers: model.saved,
                         reachable: model.reachable, local: model.local.state, slowStart: model.local.slowStart,
                         login: model.local.login, session: shell.session, page: shell.webView.url,
-                        barHideable: !model.barNeeded, sizeBytes: sizeBytes)
+                        barHideable: !model.barNeeded, sizeBytes: sizeBytes, kept: model.keeping.rows.state,
+                        clones: model.keeping.clones, cloning: model.cloning)
     }
 
     /// The bar over the whole window while a dropdown is open, so its menu
@@ -410,10 +414,41 @@ final class ShellController: UIViewController {
             guard let address = model.local.url?.absoluteString else { return nil }
             UIPasteboard.general.string = address
             return address
+        // The rows This iPad's server keeps, read now: the sync panel opening.
+        case "keeping":
+            return await model.clones.keptRows()
+        case "keepOffline":
+            let ws: String = try arg(0)
+            let session = shell.session, page = shell.webView.url
+            try await said("Could not clone the workspace.") { try await self.model.clones.keepOffline(ws, session: session, page: page) }
+        case "openCopy":
+            let ws: String = try arg(0)
+            try await said("Could not open the clone.") { try self.model.clones.openCopy(ws) }
+        case "openOriginal":
+            let ws: String = try arg(0)
+            try await said("Could not open the origin.") { try self.model.clones.openOriginal(ws) }
+        case "keepingAction":
+            let kind: String = try arg(0), host: String = try arg(1), id: String = try arg(2), action: String = try arg(3)
+            try await said("Could not do that.") {
+                try await self.model.clones.act(kind: kind, server: host, id: id, action: action)
+            }
         default:
             throw Refusal("Gamma for iPad has no \(method).")
         }
         return nil
+    }
+
+    /// One of the clones' calls, whose failure is also said in an alert
+    /// headed `title`, as the desktop's are (withDialog in desktop/main.js);
+    /// the page's promise rejects with the same sentence.
+    private func said(_ title: String, _ run: @MainActor () async throws -> Void) async throws {
+        do {
+            try await run()
+        } catch {
+            let why = error.localizedDescription
+            shell.navigation.alert("\(title)\n\n\(why)")
+            throw Refusal(why)
+        }
     }
 
     /// A folder of This iPad's in the Files app, made first if it is missing.

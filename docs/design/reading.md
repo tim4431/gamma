@@ -96,6 +96,17 @@ Strokes on one page gather into a **group**: one block in the notes, with a
 picture of the strokes and a caption that search and the AI read. When two
 people change one group at once, the changes merge stroke by stroke.
 
+A stroke remembers who drew it. Select one and the menu says so under its
+buttons: *Drawn by alice · Dec 3, 2026, 14:05*, the time from the drawing
+device's clock. Several strokes list their authors (*Drawn by alice, you
+and Unknown*), and a reader, who cannot select, finds the same count under
+*Drawn by* in the note's properties. Moving, turning, recolouring or
+partly erasing a stroke keeps its author, and so do undo, New note, Merge
+into note and a cut's paste. A copy is a new stroke, drawn by whoever
+copied it when they did. A stroke drawn before Gamma kept this reads
+*Unknown*. The server checks every name a drawing claims, so no app can
+put someone else's name on a stroke.
+
 No open ink format is both good storage and something other apps
 exchange, so Gamma stores the raw points in a file of its own and exchanges
 through the PDF's own ink annotations and SVG. It never makes up a time it

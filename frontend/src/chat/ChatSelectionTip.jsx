@@ -8,7 +8,7 @@
 // and Create note ▸ As it is / Structured by AI.
 //
 // What every action takes is the selection's Markdown source
-// (shared/ui/Widgets.jsx selectionMarkdown), read when the popup or the
+// (shared/lib/markdownCopy.js selectionMarkdown), read when the popup or the
 // menu opens, so it acts on it even after the press took the selection
 // away. `box`: the transcript's scroll box (null while none); `onAsk(md)` quotes
 // it into the composer, `onCopy(md, html)` copies it (true once it has),
@@ -16,7 +16,7 @@
 // why the AI can't, make(md, structured)} — or null where no note can be made.
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { selectionMarkdown } from "../shared/ui/Widgets";
+import { selectionMarkdown } from "../shared/lib/markdownCopy.js";
 import { TipFrame } from "../shared/ui/TipFrame.jsx";
 import { TipCopy, TipDivider, TipTool } from "../shared/ui/SelectionTip.jsx";
 import { ContextMenu, MenuItem, SubMenuItem, menuGroups } from "../shared/ui/Menus";

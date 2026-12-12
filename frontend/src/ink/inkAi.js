@@ -8,6 +8,7 @@
 // does not know), and leaves alone what changed meanwhile. The hook
 // (useInkSelection.js) sends, waits and says what happened; nothing here
 // speaks to the user. frontend/tests/inkAi.test.mjs pins it.
+import { stamped } from "../collaboration/authors.js";
 import { DEFAULT_COLOR, LINE, PAD, normalizeTextBox } from "../markup/textBox.js";
 import { findBlock } from "../shared/model/blockModel.js";
 import { INK_COLORS, hexColor } from "../shared/model/palette.js";
@@ -188,8 +189,9 @@ export function redrawPlan(request, shapes, inkOf, makeStrokeId = strokeId) {
     if (found.some((f) => !f)) { skipped++; continue; }
     const { look, t0, span } = lookOf(found[0].s);
     const home = groupOf(found[0].ref.group);
-    const made = shapeStroke(shape.kind, shape.params, look, { t0, span, id: freshId(home.used, makeStrokeId) });
-    if (!made) continue;
+    const shaped = shapeStroke(shape.kind, shape.params, look, { t0, span, id: freshId(home.used, makeStrokeId) });
+    if (!shaped) continue;
+    const made = stamped(shaped);   // a new stroke, drawn by whoever asked for it (collaboration/authors.js)
     home.used.add(made.id);
     for (const [k, { ref }] of found.entries()) {
       const g = groupOf(ref.group), at = g.strokes.findIndex((q) => q.id === ref.id);

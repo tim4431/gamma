@@ -9,6 +9,7 @@ to a reader that came between two batches as well. A Zotero merge into an
 existing page is an op batch, so the page's open tabs and the workspace's
 mirrors see it."""
 
+from unittest.mock import ANY
 import io
 import sqlite3
 import zipfile
@@ -162,7 +163,7 @@ def test_zotero_merge_is_an_op_batch():
     kinds = [(o["op"], o.get("props")) for o in msg["ops"]]
     labels = next(props["labels"] for op, props in kinds if op == "set")
     assert [label_names(c)[i] for i in labels] == ["alpha", "beta"]  # the page's own label first
-    assert ("insert", {"zotero_note": "#n2"}) in kinds  # a note's key is its rdf:about
+    assert ("insert", {"zotero_note": "#n2", "made": ANY}) in kinds  # a note's key is its rdf:about
     feed = c.get("/api/sync/changes", params={"since": ""}).json()
     assert {"id": page_id, "seq": 1}.items() <= next(p for p in feed["pages"] if p["id"] == page_id).items()
     # nothing new: no batch at all

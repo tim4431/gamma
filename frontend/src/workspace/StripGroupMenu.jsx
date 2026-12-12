@@ -1,7 +1,8 @@
 // A strip group's editor (docs/dev/strip_groups.md), Chrome's bubble under
 // a group's chip: the group's name, kept as it is typed (Enter or Esc
 // closes), its colour, one of nine, and what may be done with the group:
-// Ungroup, Move group to the other pane (split), Close group. A small dialog
+// Ungroup, Move left and Move right (the chip's drag and Ctrl+←/→, for a
+// finger), Move group to the other pane (split), Close group. A small dialog
 // in a menu's surface, which is then no menu (role="none", ui-design.md
 // "Menus and submenus"), so its rows are plain buttons.
 import React, { useRef, useState } from "react";
@@ -30,8 +31,9 @@ export function GroupColorRow({ value, label, onPick }) {
   );
 }
 
-// `anchor`: where it opens, the chip's menuAnchor (placement.js).
-export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, onCloseTabs, onMoveToPane }) {
+// `anchor`: where it opens, the chip's menuAnchor (placement.js). `moves`:
+// the Move left and Move right rows (useStripGroups), or null.
+export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, onCloseTabs, onMoveToPane, moves = null }) {
   const [name, setName] = useState(group.title);
   const field = useRef(null);
   usePlacedFocus(field);
@@ -50,6 +52,7 @@ export function StripGroupMenu({ group, anchor, onClose, onChange, onUngroup, on
         <GroupColorRow value={group.color} label={t("Group color")} onPick={(color) => onChange({ color })} />
         <MenuDivider />
         <MenuItem icon={UngroupIcon} title={t("The tabs stay where they are, in no group")} onClick={act(onUngroup)}>{t("Ungroup")}</MenuItem>
+        {moves}
         {onMoveToPane ? (
           <MenuItem icon={SplitColumnsIcon} onClick={act(onMoveToPane)}>{t("Move group to the other pane")}</MenuItem>
         ) : null}

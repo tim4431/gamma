@@ -31,15 +31,19 @@ export function useRefRows(query, { excludeId, pages, rootId, near, lookupBlock,
 
   useEffect(() => {
     if (query == null) { setSearchResults([]); setSearchPartial(false); return; }
+    // An answer that comes after the query changed or the picker closed is
+    // another query's: its rows never show.
+    let live = true;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(withShare(`${API}/block-search?q=${encodeURIComponent(query)}&limit=12`));
         const data = await res.json();
+        if (!live) return;
         setSearchResults((data.blocks || []).filter((b) => b.id !== excludeId));
         setSearchPartial(!!data.partial);
-      } catch (_) { setSearchResults([]); setSearchPartial(false); }
+      } catch (_) { if (live) { setSearchResults([]); setSearchPartial(false); } }
     }, 120);
-    return () => clearTimeout(timer);
+    return () => { live = false; clearTimeout(timer); };
   }, [query, excludeId]);
   const rows = useMemo(() => {
     if (query == null) return [];
@@ -62,7 +66,8 @@ export function useRefRows(query, { excludeId, pages, rootId, near, lookupBlock,
 }
 
 export function useRefPicker({ editorRef, excludeId, pages, rootId, near, lookupBlock, refCache, onCacheRef, write }) {
-  // { query, anchor } while a "[[" is being typed.
+  // { query, anchor, start } while a "[[" is being typed: `start` is where
+  // its "[[" stands.
   const [refPopup, setRefPopup] = useState(null);
   const [refSelectedIdx, setRefSelectedIdx] = useState(0);
   const { rows, partial: searchPartial } = useRefRows(refPopup ? refPopup.query : null,
@@ -71,12 +76,33 @@ export function useRefPicker({ editorRef, excludeId, pages, rootId, near, lookup
   const selected = Math.min(refSelectedIdx, rows.length - 1);
   useEffect(() => { if (shown) guideEvents.emit("ref.search"); }, [shown]);
 
-  // Opens the picker with no query yet, at `anchor` (the "/" menu's "Link").
+  // The "[[query" before a collapsed caret: {query, start}, else null.
+  function triggerAt(ta) {
+    const cursor = ta.selectionStart;
+    if (cursor !== ta.selectionEnd) return null;
+    const query = refQueryAt(ta.value.slice(0, cursor));
+    return query == null ? null : { query, start: cursor - query.length - 2 };
+  }
+
+  // Opens the picker with no query yet, at `anchor` (the "/" menu's "Link",
+  // which has put its "[[" before the caret).
   function open(anchor) {
-    setRefPopup({ query: "", anchor });
+    const ta = editorRef.current;
+    setRefPopup({ query: "", anchor, start: ta ? triggerAt(ta)?.start ?? null : null });
     setRefSelectedIdx(0);
   }
   const close = () => setRefPopup(null);
+
+  // The caret moved with no edit (a tap or a click elsewhere, an arrow
+  // key): the picker follows its own "[[" while the caret stays in its
+  // query, and closes once it leaves it, for no "[[" or another one, so a
+  // Return there is the editor's again and a pick never lands elsewhere.
+  function follow(ta) {
+    if (!refPopup) return;
+    const at = triggerAt(ta);
+    if (!at || at.start !== refPopup.start) { setRefPopup(null); return; }
+    if (at.query !== refPopup.query) setRefPopup({ ...at, anchor: ta.caretCoords(at.start) });
+  }
 
   // The editor's change ({target, selectionBefore}): a "[[query" before the
   // caret opens or follows the picker, anything else closes it, and one "]"
@@ -87,7 +113,8 @@ export function useRefPicker({ editorRef, excludeId, pages, rootId, near, lookup
     const before = ta.value.slice(0, cursor);
     const query = refQueryAt(before);
     if (query != null) {
-      setRefPopup({ query, anchor: ta.caretCoords(cursor - query.length - 2) });
+      const start = cursor - query.length - 2;
+      setRefPopup({ query, anchor: ta.caretCoords(start), start });
       setRefSelectedIdx(0);
       return;
     }
@@ -137,5 +164,5 @@ export function useRefPicker({ editorRef, excludeId, pages, rootId, near, lookup
     return false;
   }
 
-  return { refPopup, rows, shown, selected, partial: searchPartial, open, close, onEdit, insert, keyDown };
+  return { refPopup, rows, shown, selected, partial: searchPartial, open, close, follow, onEdit, insert, keyDown };
 }

@@ -12,8 +12,8 @@ import {
   MAX_STROKES, boundsOf, encodeStroke, flipStrokes, newInk, restyleStrokes, strokeBounds, transformStrokes, unionBox,
 } from "../src/ink/ink.js";
 import {
-  actionEdit, centredOn, clipOf, clipStatus, duplicatePlan, editPictures, inkChips, mergePlan, pasteShift, pastePictures, removePictures,
-  selectAllItems, selectAllPictures, selectedPictures, selectedStrokes, selectionBox, selectionChanges, selectionStill, splitPlan,
+  actionEdit, centredOn, clipOf, clipStatus, cutMoves, duplicatePlan, editPictures, inkChips, mergePlan, onDocument, pasteShift, pastePictures,
+  removePictures, selectAllItems, selectAllPictures, selectedPictures, selectedStrokes, selectionBox, selectionChanges, selectionStill, splitPlan,
   transcribeGroups, wholeGroup,
 } from "../src/ink/selectionEdits.js";
 import { reshapeInk } from "../src/ink/shapes.js";
@@ -313,6 +313,35 @@ test("a copy's and a cut's pill say what they took", () => {
   assert.equal(clipStatus(clip(1, 0), true), "Cut 1 stroke.");
   assert.equal(clipStatus(clip(0, 1), false), "Copied 1 picture.");
   assert.equal(clipStatus(clip(2, 2), true), "Cut 2 strokes and 2 pictures.");
+});
+
+test("a cut's paste is a move until a step puts its strokes back, and one again once a step takes them off", () => {
+  const cut = [stroke("c1"), stroke("c2", 60)];
+  const without = page(stroke("k")), back = page(stroke("k"), stroke("c2", 60));
+  // the cut undone: one of its strokes is in a group's drawing after the step
+  assert.equal(cutMoves(true, cut, [{ id: "g", before: without, after: back }]), false);
+  // redone: off again
+  assert.equal(cutMoves(false, cut, [{ id: "g", before: back, after: without }]), true);
+  // a step of something else leaves it as it was
+  const other = [{ id: "h", before: page(stroke("x")), after: page() }];
+  assert.equal(cutMoves(true, cut, other), true);
+  assert.equal(cutMoves(false, cut, other), false);
+  // a group that comes back whole (its block deleted) or goes (no drawing)
+  assert.equal(cutMoves(true, cut, [{ id: "g", before: null, after: back }]), false);
+  assert.equal(cutMoves(false, cut, [{ id: "g", before: back, after: null }]), true);
+});
+
+test("a cut's strokes are on the document again in any ink group of the tree, nested or not, however they came back", () => {
+  const cut = [stroke("s"), stroke("t", 60)];
+  const tree = [
+    { id: "note", content: "", properties: {}, children: [{ id: "g", content: "", properties: { ink_url: "/api/uploads/a.ink" }, children: [] }] },
+    { id: "h", content: "", properties: { ink_url: "" }, children: [] },
+  ];
+  assert.equal(onDocument(cut, tree, groupsOf({ g: page(stroke("x")), h: page() })), false);
+  // someone's redo saved meanwhile put one back in a nested group
+  assert.equal(onDocument(cut, tree, groupsOf({ g: page(stroke("x"), stroke("t", 60)), h: page() })), true);
+  // a block that is no ink group is never read, nor a group gone from the tree
+  assert.equal(onDocument(cut, tree, groupsOf({ note: page(stroke("s")), gone: page(stroke("s")) })), false);
 });
 
 test("a paste's pictures: new blocks naming the same upload, shifted with the strokes, kept on the surface, over the surface's pictures in the order they stacked", () => {

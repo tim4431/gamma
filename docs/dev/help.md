@@ -538,9 +538,10 @@ When it opens:
 - No card while Help shows the (?)'s topic, and none after a press until
   the pointer has left the button.
 - Only a pointer that hovers asks. CSS answers: helpButton.css sets
-  `--help-card: hover` under `@media (hover: hover)`, `none` otherwise, and
-  the (?) reads it. There is no JS pointer-kind check. A finger's tap opens
-  Help with no card.
+  `--help-card: hover` where a pointer hovers now
+  (`:where([data-hover=hover])`, [ui-design.md](ui-design.md#device-questions-sharedlibpointerjs)),
+  `none` otherwise, and the (?) reads it. There is no JS pointer-kind
+  check. A finger's tap opens Help with no card, on a touch laptop too.
 
 Where it goes and how it moves:
 

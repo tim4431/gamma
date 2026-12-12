@@ -4,7 +4,7 @@
 
 ```bash
 python desktop/build_backend.py   # freeze backend (venv python, given the pinned PyInstaller; ~225 MB onedir on Windows)
-cd desktop && npm run pack        # unpacked app in dist/{win,linux}-unpacked or dist/mac* (fast test)
+cd desktop && npm run pack        # unpacked app in dist/{win,linux,linux-arm64}-unpacked or dist/mac* (fast test)
 npm run e2e:packaged              # the suite against the frozen bundle
 npm run dist                      # real installer (NSIS .exe / .dmg + .zip / .deb)
 ```
@@ -14,8 +14,8 @@ npm run dist                      # real installer (NSIS .exe / .dmg + .zip / .d
 `dist-backend/gamma-server` into `resources/gamma-server`; a packaged app is
 fully self-contained (no Python, no Node on the user's machine). Installers
 are named `Gamma-<version>-<os>-<arch>.<ext>`; next to them land the
-update-feed files (`latest.yml` / `latest-mac.yml` / `latest-linux.yml`,
-`*.blockmap`), see *Auto-update* below. Each OS builds its own installer
+update-feed files (`latest.yml` / `latest-mac.yml` / `latest-linux.yml` /
+`latest-linux-arm64.yml`, `*.blockmap`), see *Auto-update* below. Each OS builds its own installer
 (no cross-building: the frozen backend is platform-specific).
 
 The Windows installer lets the person choose the install folder, and holds
@@ -23,9 +23,10 @@ its path to 120 characters (`GAMMA_INSTDIR_MAX` in `assets/installer.nsh`,
 counting the `\Gamma` electron-builder adds to a folder that does not name
 it). Windows reaches no path longer than 259 characters while long paths
 are off, as they are by default, and the frozen server's deepest files sit
-about 120 characters below the folder (botocore's endpoint rules; the
-native modules, Tesseract's libraries and pydantic_core's extension, a
-little less). In a deeper folder such files are out of reach, whether or
+about 120 characters below the app's own folder (pypdfium2's licence
+files, botocore's endpoint rules; the native modules, Tesseract's
+libraries and pydantic_core's extension, a little less), which is `app-a`
+or `app-b` in the install folder ([architecture.md](architecture.md#in-app-updates)). In a deeper folder such files are out of reach, whether or
 not the installer manages to write them; pydantic_core's is the first the
 server needs at startup, and a server without it stops with the card *This
 copy of Gamma is missing one of its files* (`lib/startup.js`). Past the limit the directory
@@ -33,11 +34,14 @@ page turns Next off and its top text says why, in Chinese for a Simplified
 Chinese install and in English otherwise; an update or a silent install
 (`/D=`) keeps the folder it is given. `afterPack` measures the packed app
 (`scripts/install-depth.cjs`) and fails an NSIS build whose deepest file
-would not fit beneath a folder of that length, so the limit stays true as
-dependencies change.
+would not fit beneath a folder of that length and its version folder, so
+the limit stays true as dependencies change.
 
-Linux is a Debian/Ubuntu `.deb` for x64 (`linux` + `deb` blocks): it
-installs to `/opt/Gamma` with the binary `gamma` (also symlinked into
+Linux is a Debian/Ubuntu `.deb` for x64 and one for arm64 (`linux` + `deb`
+blocks), each for the architecture of the machine that builds it, as the
+frozen backend inside is that machine's; the release builds them on
+`ubuntu-latest` and `ubuntu-24.04-arm`. It installs to `/opt/Gamma` with
+the binary `gamma` (also symlinked into
 `/usr/bin`; `executableName` in the config — the default would have been
 the package name `gamma-desktop`) and a desktop entry in the *Office*
 category, `gamma.desktop`. Its icon is `assets/icons/` (16 to 512 px, from
@@ -48,9 +52,10 @@ whose name Electron gives the window (the Wayland app_id and the X11
 WM_CLASS `gamma`, matching `StartupWMClass=gamma`), so the dock files the
 running window under the entry's icon; the app's own name stays
 `gamma-desktop`, and with it the profile folder. The release job checks both
-on the installed package. `sudo apt install ./Gamma-<version>-linux-amd64.deb` pulls the
-runtime dependencies (GTK 3, NSS, …) that electron-builder lists in the
-package. The unpacked `dist/linux-unpacked` dir has no setuid
+on the installed package. `sudo apt install ./Gamma-<version>-linux-amd64.deb`
+(`-linux-arm64.deb` on arm64) pulls the runtime dependencies (GTK 3, NSS,
+…) that electron-builder lists in the package. The unpacked
+`dist/linux-unpacked` dir (`linux-arm64-unpacked` on arm64) has no setuid
 `chrome-sandbox` (the deb's postinst sets that up, plus an AppArmor profile
 on Ubuntu ≥ 24.04), so `test/smoke.js` and `test/e2e.js` start it with
 `--no-sandbox`; on a headless machine wrap them in `xvfb-run -a`.
@@ -131,9 +136,9 @@ an earlier version wrote. What each target registers:
 has no push trigger. The `release` skill dispatches it against whatever is
 on `main` (`gh workflow run desktop.yml --ref main`); a merge to `main`
 releases no app. Every run builds the web app once, then Windows + macOS +
-Linux (pin the version → take the built web app → backend freeze →
-frozen-server health and OCR check → electron-builder → signature verification →
-packaged `--smoke`; the Linux job additionally `apt install`s the `.deb` on
+Linux x64 + Linux arm64 (pin the version → take the built web app →
+backend freeze → frozen-server health and OCR check → electron-builder →
+signature verification → packaged `--smoke`; each Linux job additionally `apt install`s the `.deb` on
 the runner and runs the `--smoke` self-test from `/opt/Gamma/gamma`,
 sandbox on, under Xvfb), the Android app, the AI plugins and the browser
 extension, and, when all of them pass, publishes the GitHub Release
@@ -559,8 +564,8 @@ That does two things and nothing else (the workflow still runs
 1. `resources/app-update.yml` is baked into the app, telling
    `electron-updater` where to look.
 2. `latest.yml` (Windows) / `latest-mac.yml` (macOS) / `latest-linux.yml`
-   (Linux) and the installer `.blockmap`s are written next to the
-   installers; the workflow uploads them as release assets alongside the
+   (Linux x64) / `latest-linux-arm64.yml` (Linux arm64) and the installer
+   `.blockmap`s are written next to the installers; the workflow uploads them as release assets alongside the
    `.exe` / `.dmg` / `.zip` / `.deb`.
 
 At run time (`lib/updater.js`; behavior in
@@ -577,7 +582,19 @@ installer (differential via the blockmap when possible). Consequences:
   (electron-builder writes those names into the yml).
 - macOS reads `latest-mac.yml` and expects the `.zip` target (kept next to
   the `.dmg` for that reason).
-- Linux reads `latest-linux.yml`; the `.deb` target writes
+- Windows: the installer is also what an update runs. The app runs it
+  with `--gamma-extract` to unpack the version beside the running one, and
+  electron-updater's silent run (`--updated /S`, *Update now* in an
+  install for all users, the first update of a release before the two
+  folders) puts it in the same way; neither runs the old uninstaller
+  (`assets/installer.nsh`), except in an install folder longer than
+  `GAMMA_INSTDIR_MAX` (one chosen before the installer held the limit),
+  where the silent run installs as before, on *Update now* only. So a
+  release's installer has to keep both: an older Gamma hands it these
+  arguments.
+- Linux reads `latest-linux.yml`, or `latest-linux-arm64.yml` on arm64
+  (electron-updater adds the suffix by `process.arch`, as electron-builder
+  does when it writes the file); the `.deb` target writes
   `resources/package-type` = `deb`, which is how electron-updater picks its
   `DebUpdater` (installs via `pkexec dpkg -i`, then relaunches). Without
   that file it would assume an AppImage and fail.

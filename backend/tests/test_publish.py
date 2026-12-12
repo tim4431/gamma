@@ -151,6 +151,7 @@ def test_a_filtered_mirror_moves_only_its_pages():
     # the same id on both sides, outside the filter: neither side's deletion may travel
     twin = local.post("/api/pages", json={"title": "Twin"}).json()
     assert remote.post("/api/pages", json={"id": twin["id"], "title": "Twin there"}).status_code == 200
+    made = local.get(f"/api/blocks/{shown['id']}").json()["created_at"]
     token = create_token(account_of("pf_remote"), remote.headers["X-Gamma-Workspace"], "mirror", 30, scope="write")["token"]
     mirror = sync_engine.create_mirror(account_of("pf_local"), HOST, token, workspace_id=local_ws, adopt="mine",
                                        page_filter=[shown["id"]])
@@ -160,6 +161,9 @@ def test_a_filtered_mirror_moves_only_its_pages():
     sync(local_ws)
     remote_ws = remote.headers["X-Gamma-Workspace"]
     assert texts(remote, shown["id"]) == {"pf_a1": "published note"}
+    # the page here is the original: it keeps its own times, not the share host's
+    assert local.get(f"/api/blocks/{shown['id']}").json()["created_at"] == made
+    assert remote.get(f"/api/blocks/{shown['id']}").json()["created_at"] != made
     # the page's filing goes along as ids that name nothing there; nothing comes back unfiled
     assert remote.get(f"/api/blocks/{shown['id']}").json()["properties"]["folders"] == [filed]
     assert remote.get("/api/blocks/folders/subtree").json()["block"]["children"] == []

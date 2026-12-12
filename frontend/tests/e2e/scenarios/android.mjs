@@ -601,7 +601,8 @@ export async function androidScenarios(env) {
   // preload.js and Chrome.swift declare them.
   const CHROME = path.join(ROOT, "desktop", "ui");
   const CHROME_JS = fs.readFileSync(path.join(ROOT, "android/app/src/main/assets/shell/chrome.js"), "utf8");
-  const TYPES = { ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml" };
+  const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2", ".woff": "font/woff",
+    ".svg": "image/svg+xml" };
   function chromePort(state) {
     const listeners = new Set();
     window.e2eCalls = [];
@@ -609,8 +610,9 @@ export async function androidScenarios(env) {
       postMessage(data) {
         const m = JSON.parse(data);
         if (m.hello || m.id == null) return;
-        window.e2eCalls.push(m.method);
-        const value = m.method === "state" || m.method === "list" ? state : null;
+        window.e2eCalls.push([m.method, ...(m.args || []).filter((a) => a != null && typeof a !== "object")].join(" "));
+        // a touch shell answers keeping() with its own server's rows, as its state carries them
+        const value = m.method === "state" || m.method === "list" ? state : m.method === "keeping" ? state.kept ?? null : null;
         setTimeout(() => {
           const event = new MessageEvent("message", { data: JSON.stringify({ reply: m.id, value }) });
           for (const fn of listeners) fn(event);
@@ -619,11 +621,18 @@ export async function androidScenarios(env) {
       addEventListener(type, fn) { if (type === "message") listeners.add(fn); },
     };
   }
+  // Each call is recorded with its plain arguments ("keepOffline w1", "keepingAction clone local c1 pause").
   function plainShell([platform, state]) {
     window.e2eCalls = [];
-    const call = (method) => async () => { window.e2eCalls.push(method); return method === "state" || method === "list" ? state : null; };
+    const call = (method) => async (...args) => {
+      window.e2eCalls.push([method, ...args.filter((a) => a != null && typeof a !== "object")].join(" "));
+      return method === "state" || method === "list" ? state : method === "keeping" ? state.kept ?? state.keeping : null;
+    };
     window.gammaShell = { platform, onState: () => () => {} };
-    for (const m of ["state", "list", "open", "launcher", "reload", "barExpand", "hideBar", "rename", "remove"]) window.gammaShell[m] = call(m);
+    for (const m of ["state", "list", "open", "launcher", "reload", "barExpand", "hideBar", "rename", "remove", "keeping", "keepOffline",
+      "openWorkspace", "openCopy", "openOriginal", "keepingAction"]) {
+      window.gammaShell[m] = call(m);
+    }
   }
   const chromeState = (version) => ({
     servers: [
@@ -634,7 +643,7 @@ export async function androidScenarios(env) {
     current: { id: "local", type: "local", name: "This device" }, gamma: null, busy: null, theme: "", barHideable: true,
     lastOpened: "local", version, packaged: false,
   });
-  const chromePage = async (page, shell) => {
+  const chromePage = async (page, shell, given = null) => {
     const ctx = await browser.newContext({ hasTouch: shell !== "win32", viewport: { width: 1000, height: 700 } });
     await ctx.route("https://appassets.androidplatform.net/assets/chrome/**", (route) => {
       const name = decodeURIComponent(new URL(route.request().url()).pathname.replace("/assets/chrome/", ""));
@@ -642,7 +651,7 @@ export async function androidScenarios(env) {
       if (!file.startsWith(CHROME) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: "" });
       return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body: fs.readFileSync(file) });
     });
-    const state = chromeState(shell === "android" ? "0.1.0" : shell === "ipad" ? "0.2.0" : "1.0.0");
+    const state = given || chromeState(shell === "android" ? "0.1.0" : shell === "ipad" ? "0.2.0" : "1.0.0");
     if (shell === "android") {
       await ctx.addInitScript(chromePort, state);
       await ctx.addInitScript({ content: CHROME_JS });
@@ -709,5 +718,110 @@ export async function androidScenarios(env) {
       await until(async () => (await bars.android.page.evaluate(() => window.e2eCalls)).includes("hideBar"), { what: "hideBar reaches the app" });
       for (const { page } of Object.values(bars)) assertNoProblems(page);
     } finally { for (const ctx of contexts) await ctx.close(); }
+  });
+
+  // The desktop's bar on a touch laptop (docs/dev/ui-design.md "Sizes and
+  // reveals"): no touch emulation, so (hover: hover), and a finger through
+  // CDP, as a laptop's screen sends it.
+  if (browser.browserType().name() === "chromium") await step("desktop chrome: a remote workspace row's clone chip comes with its row under a mouse and is at rest once a finger has pressed, its tap cloning; a workspace the account only views offers none", async () => {
+    const state = { ...chromeState("1.0.0"), current: { id: "lab", type: "remote", name: "Lab" },
+      gamma: { user: "alice", current: "w3", list: [
+        { id: "w1", name: "Physics", personal: true, role: "owner" },
+        { id: "w2", name: "Seminar", personal: false, role: "viewer", members: 3 },
+        { id: "w3", name: "Daily", personal: true, role: "owner" }] },
+      keeping: { items: [], summary: { state: "none", text: "", title: "" } } };
+    const { ctx, page } = await chromePage("bar.html", "win32", state);
+    try {
+      const chip = (ws) => page.locator(`#menu .wsItem[data-ws="${ws}"] .rowAct[data-act="keep"]`);
+      const shown = (ws) => chip(ws).evaluate((el) => getComputedStyle(el).display !== "none");
+      await until(async () => (await page.locator("#wsName").textContent()) === "Lab", { what: "the bar shows the remote" });
+      // a mouse: the chip comes with its row
+      await page.locator("#wsBtn").click();
+      await page.locator('#menu .wsItem[data-ws="w1"]').waitFor();
+      assert(!(await shown("w1")), "under a mouse the chip waits for its row");
+      await page.locator('#menu .wsItem[data-ws="w1"]').hover();
+      await until(() => shown("w1"), { what: "the chip on hover" });
+      assertEq(await chip("w2").count(), 0, "a viewer's workspace offers no clone");
+      await page.keyboard.press("Escape");
+      await page.locator("#menu").waitFor({ state: "hidden" });
+      // a finger opens the menu: the chips are at rest, and a tap on one clones
+      const cdp = await ctx.newCDPSession(page);
+      const finger = async (locator) => {
+        const b = await locator.boundingBox();
+        const at = { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await finger(page.locator("#wsBtn"));
+      await page.locator('#menu .wsItem[data-ws="w1"]').waitFor();
+      assertEq(await page.evaluate(() => document.documentElement.dataset.hover), "none", "after a finger nothing hovers");
+      assert((await shown("w1")) && (await shown("w3")), "the chips at rest");
+      await finger(chip("w1"));
+      await until(async () => (await page.evaluate(() => window.e2eCalls)).includes("keepOffline w1"), { what: "the chip's tap clones Physics" });
+      assert(!(await page.evaluate(() => window.e2eCalls)).some((c) => c.startsWith("openWorkspace")), "and switches to no workspace");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  // The touch shells' clones (docs/dev/ipad.md "Offline use: clones"): the
+  // state carries the rows their own server keeps (`kept`, as it answered
+  // them) and the workspace rows' cross-links, and the page words the rows
+  // with the desktop's own words (desktop/ui/kept.js).
+  await step("touch chrome: on the iPad's and the Android app's bar a remote's rows offer clone, open clone and none for a viewer; the sync button and its panel read this device's clone in the desktop's words, its pause asks the app and says so; no synced folders are offered", async () => {
+    const synced = new Date().toISOString();
+    const kept = { mirrors: [{ workspace_id: "c1", name: "Physics (clone)", remote_url: "https://lab.example.org", remote_ws: "w1",
+      remote_name: "Physics", mode: "two-way", detached: false, conflicts_open: 0, pending_local: 0, on_change: true,
+      status: { last_sync: synced } }], zotero: [] };
+    for (const shell of ["ipad", "android"]) {
+      const device = shell === "ipad" ? "this iPad" : "this device";
+      const state = { ...chromeState("0.3.0"), current: { id: "lab", type: "remote", name: "Lab" }, kept,
+        gamma: { user: "alice", current: "w2", list: [
+          { id: "w1", name: "Physics", personal: true, role: "owner",
+            copy: { server: "local", serverName: "This device", workspace: "c1", running: true } },
+          { id: "w2", name: "Daily", personal: true, role: "owner" },
+          { id: "w3", name: "Seminar", personal: false, role: "viewer", members: 3 }] } };
+      const { ctx, page } = await chromePage("bar.html", shell, state);
+      try {
+        const calls = () => page.evaluate(() => window.e2eCalls);
+        const row = (ws) => page.locator(`#menu .wsItem[data-ws="${ws}"]`);
+        await until(async () => (await page.locator("#wsName").textContent()) === "Lab", { what: `${shell}: the bar shows the remote` });
+        // the sync button sums up what this device keeps
+        const sync = page.locator("#syncBtn");
+        await until(() => sync.isVisible(), { what: `${shell}: the sync button, once something is kept` });
+        assert((await sync.getAttribute("title")).includes(device), `${shell}: its title names the device`);
+        // the workspace menu's chips
+        await page.locator("#wsBtn").tap();
+        await row("w1").waitFor();
+        assertEq((await row("w1").locator('.rowAct.on[data-act="copy"]').textContent()).trim(), "open clone", `${shell}: a workspace with a clone opens it`);
+        assertEq(await row("w2").locator('.rowAct[data-act="keep"]').count(), 1, `${shell}: one without offers a clone`);
+        assert((await row("w2").locator('.rowAct[data-act="keep"]').getAttribute("title")).includes(`onto ${device}`), `${shell}: onto this device`);
+        assertEq(await row("w3").locator(".rowAct").count(), 0, `${shell}: a viewer's none`);
+        await row("w1").locator('.rowAct[data-act="copy"]').tap();
+        await until(async () => (await calls()).includes("openCopy w1"), { what: `${shell}: open clone asks the app` });
+        // the panel: the clone in the desktop's words, no synced folders
+        await sync.tap();
+        const panel = page.locator("#syncPanel");
+        await panel.locator(".menuLabel", { hasText: "Clones" }).waitFor();
+        const clone = panel.locator('.keepItem[data-kind="clone"]');
+        await clone.waitFor();
+        assert(!(await panel.locator("#addVaultBtn").isVisible()), `${shell}: no synced folder to add`);
+        const panelBox = await panel.boundingBox(), syncBox = await sync.boundingBox();
+        assert(Math.abs(panelBox.x + panelBox.width - (syncBox.x + syncBox.width)) <= 8, `${shell}: the panel hangs under its button`);
+        await clone.locator('[data-act="pause"]').tap();
+        await until(async () => (await calls()).includes("keepingAction clone local c1 pause"), { what: `${shell}: pause asks the app` });
+        await until(async () => ((await page.locator("#status").textContent()) || "").includes("Physics (clone)"),
+          { what: `${shell}: and the bar says so` });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    }
+    // the desktop's bar keeps its synced folders
+    const { ctx, page } = await chromePage("bar.html", "win32", { ...chromeState("1.0.0"),
+      keeping: { items: [], summary: { state: "none", text: "", title: "" } } });
+    try {
+      await page.locator("#syncBtn").waitFor();
+      await page.locator("#syncBtn").click();
+      await page.locator("#syncPanel #addVaultBtn").waitFor();
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
   });
 }

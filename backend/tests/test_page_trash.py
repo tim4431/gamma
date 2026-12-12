@@ -93,7 +93,7 @@ def test_trash_and_restore_round_trip(owner):
     restored = owner.post(f"/api/trash/{page['id']}/restore")
     assert restored.status_code == 200, restored.text
     back = restored.json()
-    assert back["parent_id"] == "root" and back["properties"] == filed
+    assert back["parent_id"] == "root" and back["properties"] == {**filed, "made": page["properties"]["made"]}
     assert page["id"] in _library(owner) and page["id"] not in _trashed(owner)
     tree = owner.get(f"/api/blocks/{page['id']}/subtree").json()["block"]
     assert [c["content"] for c in tree["children"]] == ["the note survives"]

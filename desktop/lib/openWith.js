@@ -11,8 +11,10 @@
 // install, HKLM for one for all users. The installer's page sets it, an
 // update reads it back, and a switch writes the part's entries or removes
 // them through reg.exe, then the record, so the next update keeps what the
-// person chose. A record without the values is an install from before the
-// page, which wrote both. An install for all users is shown, never
+// person chose. An update the app unpacks itself runs no installer: the
+// new version does what its installer would (refresh(), once a version:
+// OpenWithVersion in the record). A record without the values is an
+// install from before the page, which wrote both. An install for all users is shown, never
 // changed: its keys need an administrator, who runs the installer again.
 // Explorer reads the verbs and Open with when it shows them; Default apps
 // when it opens.
@@ -30,6 +32,8 @@ const { execFile } = require('child_process');
 const TABLE = require('./openwith.json');
 
 const PARTS = Object.keys(TABLE.parts);
+// The record's value: the version whose entries refresh() last wrote.
+const WRITTEN_BY = 'OpenWithVersion';
 
 const STORE_NOTE = 'While this file is here, Open with Gamma is left out of folders\' menus. Gamma\'s launcher, Settings, puts it back.\n';
 
@@ -54,11 +58,12 @@ function flag(listing, name) {
  * process.windowsStore; `exe`: the installed Gamma.exe, the table's $appExe
  * (its other names are the installer's, put in by the generator); `dataDir`:
  * the app's data directory (the Store's switch). `root` puts every key under
- * that one and `run` stands in for reg.exe (the tests).
+ * that one, `run` stands in for reg.exe and `gone` for the table's dropped
+ * extensions (the tests).
  */
 function create({
   platform = process.platform, installed = false, store = false,
-  exe = process.execPath, dataDir = '', root = '', run = reg,
+  exe = process.execPath, dataDir = '', root = '', run = reg, gone = TABLE.gone,
 } = {}) {
   const fill = (s) => String(s).replace(/\$appExe/g, exe);
   const key = (hive, k) => `${hive}\\${root ? `${root}\\` : ''}${fill(k)}`;
@@ -68,7 +73,10 @@ function create({
   async function record() {
     for (const hive of ['HKCU', 'HKLM']) {
       const { code, out } = await run(['query', key(hive, TABLE.record)]);
-      if (code === 0) return { hive, files: flag(out, TABLE.parts.files.value), folders: flag(out, TABLE.parts.folders.value) };
+      if (code === 0) {
+        const by = new RegExp(`^\\s+${WRITTEN_BY}\\s+REG_SZ\\s+(.+?)\\s*$`, 'im').exec(out);
+        return { hive, files: flag(out, TABLE.parts.files.value), folders: flag(out, TABLE.parts.folders.value), writtenBy: by ? by[1] : null };
+      }
     }
     return null;
   }
@@ -125,7 +133,27 @@ function create({
     return read();
   }
 
-  return { read, set };
+  /**
+   * After an update the app unpacked itself (lib/stage.js), which runs none
+   * of the installer's install: what `version`'s installer would leave, in
+   * an install for one person. The parts the record has on are written
+   * again (a file type the table gained) and the extensions it dropped are
+   * deleted (`gone`), once a version: the record keeps the version that
+   * last did. → whether anything was asked of the registry.
+   */
+  async function refresh(version) {
+    if (platform !== 'win32' || !installed || store) return false;
+    const r = await record();
+    if (!r || r.hive !== 'HKCU' || r.writtenBy === version) return false;
+    for (const part of PARTS) {
+      if (r[part]) await Promise.all(TABLE.parts[part].write.map((w) => write('HKCU', w)));
+    }
+    await remove('HKCU', gone);
+    await must(['add', key('HKCU', TABLE.record), '/v', WRITTEN_BY, '/t', 'REG_SZ', '/d', version, '/f']);
+    return true;
+  }
+
+  return { read, set, refresh };
 }
 
 module.exports = { create, flag, PARTS };

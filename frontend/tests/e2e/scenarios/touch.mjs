@@ -148,6 +148,34 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await until(async () => !(await chatFolded(page)), { what: "one tap on the folded header opens Chat" });
       await sleep(900); // the tap that opened it must not count as half of a fold
       assert(!(await chatFolded(page)), "Chat stays open after the opening tap");
+      if (browser.browserType().name() === "chromium") {
+        // Two fingers lifted together are a pinch or a two-finger tap, not two taps.
+        const cdp = await ctx.newCDPSession(page);
+        const grip = await centre(chatGrip(page));
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [grip, { x: grip.x + 12, y: grip.y }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await sleep(500); // past the double tap's window: nothing to wait for
+        assert(!(await chatFolded(page)), "a two-finger tap does not fold Chat");
+      }
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
+  // A format tile of the import and export dialogs (DialogKit PictureChoices) picks on a double tap, as on a double-click.
+  await step("touch: a double tap on a format tile of the Import dialog picks it, as a double-click does", async () => {
+    const ctx = await alice.context(browser, TABLET);
+    try {
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}`);
+      await page.waitForSelector(".folderNewBtn");
+      await page.getByRole("button", { name: "View", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Import…", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Import", exact: true });
+      await dialog.waitFor();
+      const chooser = page.waitForEvent("filechooser");
+      const at = await centre(dialog.getByRole("button", { name: "Markdown notes", exact: true }));
+      await page.touchscreen.tap(at.x, at.y);
+      await page.touchscreen.tap(at.x, at.y);
+      assertEq(await (await chooser).element().getAttribute("accept"), ".md,.markdown,.zip,text/markdown,application/zip");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -225,6 +253,27 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
         await page.locator(".sidebar .blockRowWrap", { hasText: typed }).waitFor();
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    }
+  });
+
+  await step("touch: with Open a note with: Double-click, a finger's tap still opens a note", async () => {
+    const { value: profile } = await alice.api("/api/prefs/profile");
+    await alice.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
+    const pg = await alice.api("/api/pages", { method: "POST", body: { title: "Tap to open" } });
+    await alice.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: "tapOpen", parent: pg.id, position: "a0", content: "A note a finger opens" }] } });
+    const ctx = await alice.context(browser, TABLET);
+    try {
+      await ctx.addInitScript(() => { try { localStorage.setItem("gamma-double-click-edits", "1"); } catch {} });
+      const page = await openPage(ctx, `${server.base}/?ws=${alice.ws}&page=${pg.id}`);
+      const body = page.locator('.blockRowWrap[data-block-id="tapOpen"] .blockBody');
+      await body.waitFor();
+      await body.tap();
+      await until(() => page.evaluate(() => !!document.activeElement?.closest(".blockEditorCm")), { what: "one tap opens the note's editor" });
+      assertNoProblems(page);
+    } finally {
+      await ctx.close();
+      await alice.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
     }
   });
 
@@ -475,6 +524,41 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await closeMenu(page);
       assertNoProblems(page);
     } finally { await tablet.close(); }
+
+    // A touch laptop: the pointer hovers (no touch emulation, so (hover:
+    // hover)) and a finger presses, through CDP as a laptop's screen sends
+    // it. Once a finger has pressed nothing hovers (html[data-hover]), and
+    // the ⋯ is at rest as on a tablet; a mouse that moves hovers again.
+    if (browser.browserType().name() !== "chromium") return;
+    const laptop = await alice.context(browser);
+    try {
+      const page = await openPage(laptop, libUrl);
+      const dots = fileRow(page, "Touch page two").locator(".rowMenuBtn");
+      await dots.waitFor();
+      await page.mouse.move(2, 600);
+      await until(async () => (await opacity(dots)) === "0", { what: "under the mouse the ⋯ waits for its row" });
+      const cdp = await laptop.newCDPSession(page);
+      const finger = async (locator) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await centre(locator)] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await finger(page.getByRole("button", { name: "List view", exact: true }));
+      await until(async () => (await page.evaluate(() => document.documentElement.dataset.hover)) === "none", { what: "after a finger nothing hovers" });
+      await until(async () => (await opacity(dots)) === "1", { what: "the ⋯ at rest after a finger" });
+      await finger(dots);
+      await menu(page).waitFor();
+      assert((await menuRows(page)).includes("Rename"), "a finger's tap on the ⋯ opens the page menu");
+      assert(notOpened(page), "and opens no page");
+      await closeMenu(page);
+      // (the menu gave its ⋯ the focus back, which keeps it shown: another row's says it)
+      const other = fileRow(page, "Touch page three").locator(".rowMenuBtn");
+      assertEq(await opacity(other), "1", "another row's ⋯ at rest too");
+      await page.mouse.move(4, 590);
+      await page.mouse.move(2, 600);
+      await until(async () => (await page.evaluate(() => document.documentElement.dataset.hover)) === "hover", { what: "a mouse that moves hovers again" });
+      await until(async () => (await opacity(other)) === "0", { what: "and a row's ⋯ waits for its row" });
+      assertNoProblems(page);
+    } finally { await laptop.close(); }
   });
 
   // --- 4. what a drag files, the folder menu does too -------------------------------
@@ -1118,6 +1202,39 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await pop.locator(".chatHistRow", { hasText: "A renamed talk" }).waitFor();
       assertNoProblems(page);
     } finally { await ctx.close(); }
+  });
+
+  // No object frame selects a reply's diagram, so where nothing hovers its
+  // toolbar is at rest, in a row of its own over the drawing.
+  await step("touch: a chat reply's diagram has its toolbar on hover with a mouse, at rest above the drawing with a finger, and Source answers a tap", async () => {
+    await alice.api(`/api/chats/${chatPage.id}`, { method: "PUT", body: { messages: [{ role: "user", text: "Draw the flow" },
+      { role: "ai", text: "```mermaid\nflowchart LR\n  A[Start] --> B[Finish]\n```" }] } });
+    try {
+      for (const finger of [false, true]) {
+        const { ctx } = await chatContext(finger ? TABLET : {});
+        try {
+          const page = await openPage(ctx, chatUrl);
+          const card = page.locator(".chatBubble.ai .diagramCard");
+          const tools = card.locator(".diagramTools");
+          await card.locator(".diagramSvg svg").waitFor();
+          if (!finger) {
+            await page.mouse.move(2, 600);
+            await until(async () => (await opacity(tools)) === "0", { what: "under the mouse the toolbar waits for the diagram" });
+            await card.hover();
+            await until(async () => (await opacity(tools)) === "1", { what: "the toolbar on hover" });
+          } else {
+            await until(async () => (await opacity(tools)) === "1", { what: "the toolbar at rest" });
+            const bar = await tools.boundingBox(), drawing = await card.locator(".diagramSvg").boundingBox();
+            assert(drawing.y >= bar.y + bar.height, `the drawing below the toolbar: ${drawing.y} vs ${bar.y + bar.height}`);
+            await tools.getByRole("button", { name: "Source", exact: true }).tap();
+            await card.locator("pre.diagramSource").waitFor();
+          }
+          assertNoProblems(page);
+        } finally { await ctx.close(); }
+      }
+    } finally {
+      await alice.api(`/api/chats/${chatPage.id}`, { method: "PUT", body: { messages: [] } });
+    }
   });
 
   // --- 12. one size set ---------------------------------------------------------------

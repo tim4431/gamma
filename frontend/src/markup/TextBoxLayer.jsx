@@ -38,6 +38,7 @@ import { ARROWS } from "./TransformHandles.jsx";
 import * as playback from "../replay/playback.js";
 import { useBlockFrame } from "../replay/useFrame.js";
 import { TEXT_BACKGROUNDS, TEXT_SIZES, moveBox, normalizeTextBox, placeBox, resizeBox, shownText } from "./textBox.js";
+import { handleMarkdownCopy } from "../shared/lib/markdownCopy.js";
 import "./markup.css";
 
 const DRAG = 6; // css px a press moves before it is a drag rather than a tap
@@ -306,7 +307,7 @@ const TextBox = React.memo(function TextBox({ block, width, height, readOnly, ar
               actions.onBoxLeave(block.id, true);
             }} />
         ) : (
-          <div className="textBoxText">
+          <div className="textBoxText" onCopy={handleMarkdownCopy}>
             <BlockMarkdown content={shownText(block.content || "", box)} blockId={`textbox:${block.id}`} refLabels={NO_LABELS} />
           </div>
         )}

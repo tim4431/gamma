@@ -80,6 +80,44 @@ the frontend changes: editing a mirror is editing a workspace.
   is one of those root properties, so a page inside a page arrives inside
   it; one that lands before its parent reads as a library page until the
   parent does, as a page naming a folder not there yet reads as unfiled.
+- **Times**: a clone's pages, notes, folders and labels carry the
+  origin's `created_at` and `updated_at`, not the times of the round that
+  wrote them, so the library's Added and Modified (and its sort) and a
+  note's Created and Last edited read as they do there
+  (`sync_engine._take_stamps`, with the stamps beside each tree a round
+  reads, `sync_tree.stamps_from_tree`; one that does not read as a time is
+  left as it is here).
+  - A block takes the origin's `created_at` whenever both sides hold it,
+    and its `updated_at` once its place, text and properties are the
+    origin's. The page root, whose stamp is the page's last write
+    (`touch_page`), takes it once the whole page is, the root's own place
+    in the library aside (a round never moves a root). So an edit made
+    here keeps its own time until it lands there, then takes the time it
+    landed, on both sides.
+  - They are taken before the base that settles the tree is saved: a push
+    refused after a pull, or a round cut short, never leaves a pulled
+    block at the time of the pull, since the next round does not read the
+    page again. A page written here with nothing left to send (an edit
+    undone before a round sent it) reads the origin's tree once for them.
+  - They are written as they are, not through the op path: no op-log row
+    and no feed entry, so no round follows. The page's row of the change
+    log keeps no older than its stamp (its `at` moves, never its seq).
+  - A publication takes none: the page here is the original, the share
+    host's the copy.
+- **Who made what**: a block's `made` ([block_centric.md](block_centric.md) "Who made a block")
+  is a property and a stroke's `by` ([handwriting.md](handwriting.md#who-drew-a-stroke))
+  is in its file, so both travel as they are, either way. The mirror's
+  batch is the one a client sends that keeps `made` (`ops.client_ops`),
+  and its ink files are taken unchecked (`authorship.record` only notes
+  their strokes' authors for a later move or undo): each side checked its
+  own writers. Names, not account ids, so they read the same on both
+  sides; a clone's owner writes under the name the origin knows them by
+  (`status.remote_user`, while the link stands, detached too), so what
+  they make here is theirs there too. The mirror makes no record up: an
+  insert it sends with none (a block from before records, moved to
+  another page) stays without one on the other side. The trust is the
+  integration token's, as for an agent's stamp: whoever holds one could
+  send any name.
 - **Folders and labels**: the two trees are pseudo-pages, `folders` and
   `labels` ([collab.md](collab.md) "The folder and label trees"), and travel
   as pages do. Both feeds list them. A round reconciles each three ways
@@ -1070,6 +1108,8 @@ follows. The shell keeps a map of clones in its registry and starts the
 local servers that hold them when the app launches, so clones sync in the
 background whichever server the window shows
 ([desktop/docs/architecture.md](../../desktop/docs/architecture.md)).
+The iPad and Android apps' bar is the desktop's, and does the same on the
+server inside the app ([ipad.md](ipad.md#offline-use-clones)).
 
 ## Credentials
 
@@ -1345,9 +1385,11 @@ fill, edits both ways, different-block and same-span merges with the
 conflict rows and their resolution, edit-versus-delete both ways, pages
 created and deleted on either side, the folder and label trees (a rename, a
 move, new folders on both sides, a page filed in a new folder, a folder
-deleted there), files by hash, pull-only, stopping. `test_publish.py`'s
-filtered mirror keeps a published page's filing on both sides without its
-trees.
+deleted there), files by hash, pull-only, stopping, and the origin's times
+(after the first fill, a change pulled, an edit sent, an edit undone here,
+a page filed at another place here). `test_publish.py`'s filtered mirror
+keeps a published page's filing on both sides without its trees, and its
+own times here.
 `test_sync_tree.py` pins the diff, `apply` and `moved`, and
 `test_shared_fixtures.py` the same rules' cases in `tests/shared/synctree.json`;
 `test_token_api.py` the bearer rules;
@@ -1445,8 +1487,9 @@ of `desktop/test/e2e.js`.
 
 ## Other consumers of the feed
 
-The iPad app keeps no copy of its own: it shows a server's web app, and
-the Gamma server it runs on the device keeps clones like any other
+The iPad and Android apps keep no copy of their own: they show a
+server's web app, and the Gamma server each runs on the device keeps
+clones like any other, made from their bar's *clone* chip or in Settings
 ([ipad.md](ipad.md#offline-use-clones)).
 
 A synced vault of the desktop app ([synced_vaults.md](synced_vaults.md))
@@ -1485,7 +1528,20 @@ pages, folders and labels to send to Zotero
   the pages written in between are missed until they move; a force pull
   (or push) after such a restore puts the copies right.
 - A mirror of a mirror works but doubles the delay; a workspace mirrored
-  from two servers into one copy is refused (one remote per copy).
+  from two servers into one copy is refused (one remote per copy). The
+  middle copy takes the origin's times a few milliseconds after its round
+  wrote a page, and no feed entry moves for times, so a copy of it whose
+  round reads the page in between keeps the middle copy's time of that
+  write until the page changes again.
+- An edit made in a clone reads, on both sides, as made when it reached
+  the origin: the origin stamps what it receives, and the clone takes
+  that once the page is in step. An edit made offline thus carries the
+  time of the next sync. Keeping the clone's own time would need `POST
+  /pages` and the op path to take a writer's time, with a rule for clocks
+  that disagree.
+- A clone made before the times travelled takes the origin's as its
+  pages change; a Force pull after a Sync takes them all at once, since
+  it reads every page's tree (`_adopt_page`).
 - Comments do not travel, nor do publications or the share host carry
   them: each server keeps its own threads ([comments.md](comments.md)).
   A comment's author is an account id of its server, which the other side

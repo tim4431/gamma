@@ -4,7 +4,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
 import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
-import { gatherPanes, landTab, moveInStrip, normalizeTabs, takeGroups } from "../workspace/stripGroups.js";
+import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
 import { preloadCodeHighlight } from "../editor/codeHighlight";
@@ -254,6 +254,7 @@ import { ShareAccessPill } from "../sharing/ShareAccess";
 import { moveExposure, moveExposureMessage } from "../sharing/shareReach.js";
 import { BrandMark, Splash } from "../shared/ui/BrandMark";
 import { cleanLinkName, loadLinkName, saveLinkName, LINK_NAME_MAX } from "../collaboration/linkName";
+import { useWriter } from "../collaboration/useWriter.js";
 import { modelList, useProviderEditor } from "../settings/providerEditor.js";
 import { useGuide } from "../guide/useGuide";
 import { guideEvents } from "../guide/events";
@@ -755,6 +756,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // Auth state: null=loading, false=logged out, {user, is_guest}=logged in
   const [authUser, setAuthUser] = useState(shareMode ? {user:"_public"} : null);
+  useWriter({ linkName, shareMode, viewer: shareInfo?.viewer, author: workspace?.author, user: authUser?.user });
   // Chats and the recents covers are the workspace's, and only its editors
   // and owners write them: a viewer's conversation stays in the tab (ChatDock
   // `canSave`), its covers in this browser. So does everyone's while the
@@ -2710,6 +2712,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const strip = group && moveInStrip(groupTabs(group), dragged, target);
     if (strip) applyLayout(reorderGroup(tabLayoutRef.current, groupId, strip.map((tab) => tab.id)), { retab: (tabs) => takeGroups(tabs, strip) });
   };
+  // The tab menu's and the group editor's Move left and Move right, for a
+  // finger, whose hold on a tab or a chip is its menu (stepTarget), in the
+  // pane whose strip the drag reorders (the active one in the compact
+  // layout); null where it cannot go.
+  const stripStep = (dragged, dir) => {
+    const anyTab = openTabs.find((tab) => isDragged(tab, dragged))?.id;
+    const pane = anyTab && ((isPhone ? null : groupOf(tabLayoutRef.current, anyTab)) || activeGroup(tabLayoutRef.current));
+    const target = pane && stepTarget(groupTabs(pane), dragged, dir);
+    return target ? () => reorderGroupTabs(pane.id, dragged, target) : null;
+  };
   // Where a group's view of a page stands, kept where the page's opening
   // reads it (openBlock): its PDF's scroll (tabScrollRef), its notes' top
   // row (notesPlaceRef) and its zoom, the page's own (pageLayoutsRef), so
@@ -3487,7 +3499,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     translateEffort, setTranslateEffort, translateParallel, setTranslateParallel,
     translateSpeed, setTranslateSpeed, translateKeep, setTranslateKeep,
     searchDetailsPaper, setSearchDetailsPaper,
-    enterNewBlock, setEnterNewBlock, backlinksVisible, setBacklinksVisible,
+    enterNewBlock, setEnterNewBlock, doubleClickEdits, setDoubleClickEdits, backlinksVisible, setBacklinksVisible,
     keybindings, setKeybindings,
     statusBarVisible, setStatusBarVisible, suggestTours, setSuggestTours, tourProgress, setTourProgress,
     helpSeenVersion, setHelpSeenVersion,
@@ -4586,7 +4598,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // Chrome's tab groups in the strips (workspace/useStripGroups.jsx): a phone's one
   // strip holds every tab, and offers no pane.
   const stripGroups = useStripGroups({ tabs: openTabs, updateTabs, shownId: tabPick || focusedBlockId, closeTabs, moveTabsToPane: moveTabsToGroup,
-    otherPane: (id) => (isPhone ? null : otherPane(id)),
+    otherPane: (id) => (isPhone ? null : otherPane(id)), step: stripStep,
     stripOf: (id) => (isPhone ? openTabs : groupTabs(groupOf(tabLayoutRef.current, id) || activeGroup(tabLayoutRef.current))) });
   // The Comments window's first showing: the right-hand column, last, when
   // no slot holds it yet (a page's own saved layout may not).
@@ -8472,7 +8484,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { inkHistoryState, inkOf, applyInk, inkUndo, undoableInkStatus, stripUndo, handleUndoGesture,
     handleInkEraseMany, handleInkEraseAlong } = useInkDocument({ focusedBlockId, readOnly, reading: readingHere, blocksRef, setBlocks,
     inkBySurface, inkPageNumber, inkEraserFilter, scheduleInk, liveRemoved,
-    clearInkSelection: () => clearInkSelection(), boxUndo, undoBlocks, undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
+    clearInkSelection: () => clearInkSelection(), inkStepped: (changes) => inkStepped(changes), boxUndo, undoBlocks,
+    undoLinked: blockHistory.undoLinked, sayUndoable, setStatus,
     setInkFingerUndo });
   // The strokes (ink/useInkStrokes.js): a stroke, or a paste's strokes,
   // into the surface's current group, and the pill a snapped stroke
@@ -8489,11 +8502,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // AI with the chat's model, a task row each, and which a shared page's
   // view cannot use; the page tools' ink.aiWork washes the handwriting
   // they are working on. The text boxes' onSelect and the document above
-  // reach clearInkSelection through an arrow, read only when they run. The
+  // reach clearInkSelection (and the history inkStepped) through an arrow, read only when they run. The
   // pictures the lasso takes, cut and pastes, and Convert to text's box,
   // are edited through stepBlocks.
-  const { inkSelection, inkClip, inkAiWork, clearInkSelection, restoreInkSelection, handleInkSelect, handleInkMoveSelection,
-    deleteInkSelection, selectionStill, handleInkAction, copyInkSelection, pasteInk, pasteAtCentre,
+  const { inkSelection, inkClip, inkAiWork, clearInkSelection, inkStepped, restoreInkSelection, handleInkSelect,
+    handleInkMoveSelection, deleteInkSelection, selectionStill, handleInkAction, copyInkSelection, pasteInk, pasteAtCentre,
     duplicateInkSelection, selectAllInk } = useInkSelection({ focusedBlockId, readOnly, inkUi, lassoPictures: inkLassoPictures, blocksRef, inkOf,
     applyInk, flushInk, handleInkStrokes, pickInkTool, revealInkStrip, inkBySurface, pasteTarget,
     onBoxDeselect: () => { textBoxes.actions.onBoxDeselect(); pictures.deselect(); }, showInNotes,
@@ -9866,6 +9879,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       aiConfigured: aiInfo ? !!aiInfo.enabled && !!aiInfo.models?.length : undefined,
       guest: !!authUser?.is_guest, // no Zotero link, assistant or comments of their own
       desktop: IS_DESKTOP, // the desktop app: files on this computer
+      offlineCopy: IS_DESKTOP || !!nativeHost(), // an app whose bar clones a workspace onto its device (the desktop, iPad and Android apps)
       // no tip over Settings or Help
       guideAvailable: !settingsOpen && !help.isOpen,
       // the phone (compact) layout: Home is the bottom bar's Library tab
@@ -10949,11 +10963,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const paneFnsRef = useRef(null);
   paneFnsRef.current = { onFetchRefs, onCacheRef };
   const paneShared = useMemo(() => ({
-    refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pages: pageBlocks,
+    refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pages: pageBlocks,
     textScaleStyle: notesTextScale.style, darkPage: pdfDarkShown, hideEmbeddedAnnots: embAnnots === "hide", pageFlow: pdfFlow,
     canWrite: !viewOnly, labels: !shareMode, review: viewOnly || shareMode ? null : "decide", pageHeader: pageHeaderLayout(pageHeader, pageExportButton),
     onFetchRefs: (...a) => paneFnsRef.current.onFetchRefs(...a), onCacheRef: (...a) => paneFnsRef.current.onCacheRef(...a),
-  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
+  }), [refCache, libTree, fileChipCtx, commentsOn, keybindings, enterNewBlock, doubleClickEdits, pageBlocks, notesTextScale.style, pdfDarkShown, embAnnots, pdfFlow, viewOnly, shareMode, pageHeader, pageExportButton]);
 
   // A share link that can't open yet: sign in (signed-in / specific-people
   // shares), or explain why not. "signin" is the blocked page's own sign-in,
@@ -12393,6 +12407,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onMergeOpen: setMergeOpen,
                   mergeNav,
                   enterNewBlock,
+                  doubleClickEdits,
                   // `above` inserts before `id` instead (the "+" handle with
                   // Alt held). None on a page whose notes are locked
                   // (vault/notesLock.js): the block made would be a note,
@@ -14972,6 +14987,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           pageExportButton,
           enterNewBlock, // Reading & editing › Notes › Enter makes
           setEnterNewBlock,
+          doubleClickEdits, // › Open a note with
+          setDoubleClickEdits,
           backlinksVisible,
           setBacklinksVisible,
           inboxSystemNotifications,

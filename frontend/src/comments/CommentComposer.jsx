@@ -245,7 +245,10 @@ export function CommentComposer({ initial = "", placeholder, submitLabel, autoFo
             slash.update(e.target, true);
             atPicker.update(e.target, true);
           }}
-          onSelect={(e) => { updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false); }}
+          onSelect={(e) => {
+            updateMathUi(e.target, false); slash.update(e.target, false); atPicker.update(e.target, false);
+            refPicker.follow(e.target);
+          }}
           onBlur={() => {
             setMathUi(null);
             slash.close();

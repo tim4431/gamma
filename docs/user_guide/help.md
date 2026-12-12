@@ -613,8 +613,8 @@ Separate libraries: your own, shared ones and offline copies.
 
 **Offline copies**
 
-1. In the desktop app, open the workspace menu in its top bar
-2. Press **clone** on a workspace: a full copy lands here
+1. In the Gamma app, open the workspace menu in its top bar
+2. Press **clone** on a workspace: a full copy lands on this device
 3. Offline, keep working: your edits wait in the copy
 4. Back online, they reach the server; the **sync pill** says so
 

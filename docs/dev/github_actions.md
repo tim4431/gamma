@@ -165,7 +165,13 @@ run the packaged app's `--smoke` self-test (under Xvfb on Linux), and
 upload `desktop-<name>`. Each platform's signing secrets reach only its
 own build step, and the signature check sees only whether they exist, so
 no other step (`npm ci`'s install scripts, a third-party action) can read
-them. Windows also builds the unsigned Microsoft Store MSIX
+them. Before its build, Windows builds and runs the launcher the installer
+puts in front of the two version folders (`desktop/native/launcher/`,
+compiled with the runner's MSVC; electron-builder's `beforePack` builds it
+again for the app) and the update staging, its lock and its wipe of a
+folder in use (`desktop/test/launcher.test.js`, `desktop/test/stage.test.js`;
+[desktop/docs/architecture.md](../../desktop/docs/architecture.md#in-app-updates)).
+Windows also builds the unsigned Microsoft Store MSIX
 (`store-windows` artifact); that step has none of the signing env, so
 electron-builder leaves it unsigned for the Store to sign. It first builds
 and tests the package's folder verb, a DLL compiled with the runner's MSVC
@@ -175,7 +181,11 @@ ad-hoc signed by `desktop/scripts/adhoc-sign.cjs` when no Developer ID is
 available (see
 [release.md](../../desktop/docs/release.md#code-signing-optional-secret-gated)).
 Linux additionally `apt install`s the `.deb` on the runner and runs the
-self-test from `/opt/Gamma/gamma` with the sandbox on.
+self-test from `/opt/Gamma/gamma` with the sandbox on. Linux has two legs
+with the same steps, `linux` on `ubuntu-latest` and `linux-arm64` on
+`ubuntu-24.04-arm` (GitHub's arm64 runner): the backend freezes only for
+the machine it runs on, and electron-builder makes the `.deb` for that
+machine's architecture.
 
 The macOS signature diagnostics must consume all `codesign` output: an early
 exit from `grep -q` or `head` can break the pipe and fail the release under
@@ -736,7 +746,7 @@ hold configuration that is not a credential:
   third-party actions included. A step `if` cannot read secrets, so a job
   turns their presence into a flag (`STORE_SUBMIT: ${{ secrets.X != '' }}`).
 - The Linux Electron steps need `xvfb-run`; the unpacked `linux-unpacked`
-  dir needs `--no-sandbox` (the `.deb` postinst fixes that for installs).
+  (`linux-arm64-unpacked`) dir needs `--no-sandbox` (the `.deb` postinst fixes that for installs).
 - Pin every action to a major that runs on the runner's current Node
   (Node 24 as of 2026-11: `actions/checkout@v7`, `setup-node@v7`,
   `setup-python@v7`, `setup-java@v6`, `cache@v6`, `upload-artifact@v7`,

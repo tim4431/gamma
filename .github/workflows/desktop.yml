@@ -1,8 +1,8 @@
 # The release: the desktop app (Windows installer, macOS dmg/zip, Debian/
-# Ubuntu deb), the Android app, the Gamma Connector browser extension and
-# the AI assistant plugins, as one GitHub Release `v<version>`. How it runs,
-# the version rule and what it starts: docs/dev/github_actions.md
-# "desktop.yml"; packaging, signing and the stores: desktop/docs/release.md.
+# Ubuntu debs for x64 and arm64), the Android app, the Gamma Connector
+# browser extension and the AI assistant plugins, as one GitHub Release
+# `v<version>`. How it runs, the version rule and what it starts:
+# docs/dev/github_actions.md "desktop.yml"; packaging, signing and the stores: desktop/docs/release.md.
 #
 # Trigger: manual dispatch only (`gh workflow run desktop.yml --ref main`,
 # what the `release` skill does); a merge to main releases no app. Nobody
@@ -171,6 +171,10 @@ jobs:
           - { os: windows-latest, name: windows }
           - { os: macos-latest, name: macos }
           - { os: ubuntu-latest, name: linux }
+          # The arm64 .deb: the backend freezes on the machine it runs on,
+          # so arm64 has a runner of its own (GitHub's, free for a public
+          # repository); every Linux step below is the same.
+          - { os: ubuntu-24.04-arm, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -238,6 +242,19 @@ jobs:
       # `npx electron-builder` to that file via PATHEXT and build nothing.
       # Each build step gets its own platform's signing secrets and no other
       # step sees them; empty ones mean an unsigned build.
+      # Windows: the launcher the installer puts in front of the two version
+      # folders (desktop/native/launcher/, built by the beforePack hook with
+      # the runner's MSVC) and the staging that updates them run for real
+      # first: Linux's check (check.yml) skips the launcher and the parts of
+      # the staging that need Windows (locks, programs in use, the registry).
+      - name: Test the launcher and the update staging (Windows)
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          node --test test/launcher.test.js test/stage.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Build desktop app (Windows)
         if: runner.os == 'Windows'
         working-directory: desktop
@@ -283,7 +300,8 @@ jobs:
           npm ci
           npx electron-builder --publish never
 
-      # Linux: the .deb (electron-builder.cjs `linux`); nothing to sign.
+      # Linux: the .deb for the runner's architecture, x64 or arm64
+      # (electron-builder.cjs `linux`); nothing to sign.
       - name: Build desktop app (Linux)
         if: runner.os == 'Linux'
         working-directory: desktop
@@ -598,7 +616,7 @@ jobs:
           base="https://github.com/$REPO/releases/download/$TAG"
           # asset <regex>: the first release file whose name matches.
           asset() { local f; for f in assets/*; do f=${f#assets/}; if [[ $f =~ $1 ]]; then echo "$f"; return; fi; done; }
-          exe=$(asset '\.exe$'); dmg=$(asset '\.dmg$'); zipmac=$(asset 'mac.*\.zip$|darwin.*\.zip$'); deb=$(asset '\.deb$'); apk=$(asset '\.apk$')
+          exe=$(asset '\.exe$'); dmg=$(asset '\.dmg$'); zipmac=$(asset 'mac.*\.zip$|darwin.*\.zip$'); deb=$(asset 'amd64\.deb$'); debarm=$(asset 'arm64\.deb$'); apk=$(asset '\.apk$')
           image="ghcr.io/${REPO,,}"
           # Download buttons are shields.io badges: btn <text> <color> <logo> <url>.
           # Simple Icons has no Windows or OpenAI logo, so those two are inline SVGs.
@@ -645,7 +663,9 @@ jobs:
             echo
             echo -n "Windows 10/11 x64 · macOS 13 or later on Apple Silicon"
             [ -n "$zipmac" ] && echo -n " ([also as .zip]($base/$zipmac))"
-            echo " · Debian / Ubuntu x64. The desktop app is self-contained — no Python or Node needed — and updates itself (Help → *Check for Updates…*)."
+            echo -n " · Debian / Ubuntu x64"
+            [ -n "$debarm" ] && echo -n " or [arm64]($base/$debarm)"
+            echo ". The desktop app is self-contained — no Python or Node needed — and updates itself (Help → *Check for Updates…*)."
             echo
             echo "<details><summary><b>First launch, install and updates</b></summary>"
             echo
@@ -662,7 +682,11 @@ jobs:
             else
               echo "- **macOS** — ad-hoc signed, not notarized. The first launch says *Apple could not verify Gamma*: close it, open *System Settings → Privacy & Security*, scroll to *Security* and click *Open Anyway* (once per download)."
             fi
-            [ -n "$deb" ] && echo "- **Linux** — \`sudo apt install ./$deb\` installs to \`/opt/Gamma\`; the command is \`gamma\`."
+            if [ -n "$deb" ]; then
+              echo -n "- **Linux** — \`sudo apt install ./$deb\`"
+              [ -n "$debarm" ] && echo -n " (on arm64 \`./$debarm\`)"
+              echo " installs to \`/opt/Gamma\`; the command is \`gamma\`."
+            fi
             echo "- **Updates** — Windows installs on restart, Linux asks for your password to run dpkg, macOS offers the download until builds are notarized. The \`latest*.yml\` and \`.blockmap\` assets are the update feed; there is no need to download them."
             echo
             echo "</details>"

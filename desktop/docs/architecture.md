@@ -217,8 +217,15 @@ through `textContent` or `title` only, capped where they are read
 
 Any workspace of a remote server can be kept as a **mirror** on a local
 server — a *clone* of its *origin*, in the UI's git vocabulary: in the bar
-menu every such row shows a trailing *clone* chip on hover (`keepOffline`
-in `main.js`, `shell:keep-offline`). Everything goes
+menu every such row shows a trailing *clone* chip (`keepOffline` in
+`main.js`, `shell:keep-offline`), but a workspace the account only views,
+for which the remote refuses the write token. The chip comes with its row
+where a pointer hovers, and is at rest where none does: on a touch laptop
+once a finger or a pen has pressed, until the mouse moves. `bar.html` keeps
+`html[data-hover]` by the web app's rule (`shared/lib/pointer.js`,
+[ui-design.md](../../docs/dev/ui-design.md#device-questions-sharedlibpointerjs)),
+which no media query can say, since a touch laptop answers
+`(hover: hover)` for its trackpad. Everything goes
 through Gamma's public API with the content session's cookies — nothing is
 injected into any page: a write-scope integration token is minted on the
 remote for that workspace (`POST /api/integrations/tokens`), the first
@@ -240,7 +247,12 @@ session's workspace list — and its *origin* chip opens the workspace it
 follows on the registered remote, `shell:open-original`) and tells the
 shell which local servers to start at launch (`startBackgroundHosts`): a copy
 syncs only while its server runs, so those run for as long as the app does,
-whichever server the window shows.
+whichever server the window shows. A mirror that publishes pages (a
+`page_filter`, [docs/dev/mirror.md "Publishing"](../../docs/dev/mirror.md#publishing)) is no
+clone: it gets no cross-link, no row in the sync panel and no place in the
+map, though its server still starts at launch (`publishHost`, set from the
+same reading, as `zoteroHost` is for a Zotero link). The iPad and Android apps' bars offer the same chips and make a clone
+the same way, on their own server ("Window").
 
 ### Synced vaults
 
@@ -846,7 +858,14 @@ dropped: an action calls it right after changing something on a server,
 which that reading may have read before the change. A timer that comes due
 during a reading leaves it be. `lib/keeping.js` turns the rows into
 items and the button's summary, with no Electron in it
-(`test/keeping.test.js`, `npm test`). A clone and a Zotero link read as
+(`test/keeping.test.js`, `npm test`): a clone's and a Zotero link's
+words and the summary's are in `ui/kept.js`, which the iPad and Android
+apps' bar runs too, so a clone reads the same on every shell; a vault's
+are `lib/keeping.js`'s own. What a row is (a publication, detached, a
+round running) is the apps' native code's too, and
+`tests/shared/kept.json` holds the three together. A clone or a link whose two sides need
+different versions (`version_gap`) reads *Paused · update Gamma* or
+*Paused · the remote needs an update*, and the button *Update needed*. A clone and a Zotero link read as
 Gamma's sync pill reads them (`mirrorState` in
 `frontend/src/collaboration/MirrorPopover.jsx`, a link's errors by
 `status.error_kind` and its waiting files as
@@ -973,11 +992,21 @@ device"), the product in the launcher's footer ("Gamma for iPad", "Gamma
 for Android") and the shortcut hints (⌘⇧L, ⌘R and ⌘⇧B; Ctrl+Shift+L,
 Ctrl+R and Ctrl+Shift+B). A platform the table does not name is the
 desktop's. What only the desktop does is hidden in the apps in two ways,
-neither of which changes the desktop. Their state has no `keeping`,
-`update` or `settings`, so the bar shows no sync button, *clone* chip or
-update pill, and the launcher no Settings block. And one rule in
-`theme.css`, `body[data-touch] .desktopOnly`, hides *New local server*
-and a local card's Remove. Under the same attribute `theme.css` and
+neither of which changes the desktop. Their state has no `update` or
+`settings`, so the bar shows no update pill, and the launcher no Settings
+block. And one rule in `theme.css`, `body[data-touch] .desktopOnly`,
+hides *New local server*, a local card's Remove, *Add a synced folder…*
+(the launcher's and the sync panel's) and the panel's *Sync a folder
+of…*: the apps keep no directories. The clones are the apps' as the desktop's: in place
+of `keeping`, their state carries `kept`, the rows their own server keeps
+as it answered them (`GET /api/mirrors`' and `GET /api/zotero/links`'),
+which the bar turns into the same items and summary with `ui/kept.js`
+(`withKeeping`, in the device's words: "this iPad", "this device"). So the
+*clone* chip, *open clone*, *origin*, the sync button and its panel work
+there, each through the app's own `keepOffline`, `openCopy`,
+`openOriginal`, `keeping` and `keepingAction`, and the bar says for 8 s
+what a row's action came to. The sync button shows there only while
+something is kept ([docs/dev/ipad.md "Offline use: clones"](../../docs/dev/ipad.md#offline-use-clones)). Under the same attribute `theme.css` and
 `bar.html` take touch sizes: a 44 px bar, 36 px targets, no 146 px
 reserve. Only the iPad's bar adds the status bar's inset above its row
 (`--inset-top`); the Android app places its views below the status bar.
@@ -1733,7 +1762,7 @@ moment a newer version is found one attention-seeking control — **Update
 now**, an icon in the accent colour in the shell bar (its title says the
 version and the download's progress), and the same action in the launcher's
 Updates row and Help → Check for Updates…'s dialog. Pressed once the
-download is done it restarts into the update (`quitAndInstall`); pressed
+download is done it restarts into the update; pressed
 while it still downloads it notes the press (`installing`: the icon turns
 to a spinner, the row says *Updating…*) and restarts as soon as the
 download is done, a failed download dropping the press
@@ -1745,22 +1774,115 @@ Updates…* is the only flow that answers with a dialog; under the test
 harness that dialog is only recorded (`ask`, the hook's `asked`) and takes
 its last button, *Later* or *OK*, which installs nothing. The feed is the
 GitHub Release (details and the signing caveat: [release.md](release.md)).
+Nothing installs on a quit, on any platform (`autoInstallOnAppQuit` off).
 
 State machine (`update` in the shell state): `idle` → `checking` →
 `up-to-date` | `downloading` (percent, `installing` once Update now was
-pressed) → `downloaded` | `error`;
+pressed; on Windows `preparing` while the download is unpacked) →
+`downloaded` (`staged` once it starts next) | `error`;
 `unsupported` in dev builds, under the test harness, in a Microsoft
 Store install (`process.windowsStore`; the Store delivers those updates,
 see [release.md](release.md#microsoft-store)) and in the Mac App Store
 build (`process.mas`, reason `mas`: App Review allows no other way to
-update, so it never even reads the feed, [release.md](release.md#mac-app-store)). On **Windows** the
-update installs on restart (`quitAndInstall`, silent NSIS run; unsigned
-builds are fine — electron-updater only verifies a publisher when one is
-configured). On **Linux** (the `.deb`) the same flow runs through
+update, so it never even reads the feed, [release.md](release.md#mac-app-store)).
+
+On **Windows** an update applies after close, as VS Code's and Chrome's
+do: it goes in beside the running version and starts the next time Gamma
+starts (`lib/stage.js`). The install folder holds a launcher and two
+versions:
+
+```
+Gamma.exe             the launcher (native/launcher): starts what `current` names
+current               "app-a" or "app-b"
+app-a\  app-b\        a whole Electron app each
+Uninstall Gamma.exe
+```
+
+Everything that starts Gamma points at the launcher: the shortcuts, the
+file types and the folder verb (`$appExe`), the login item, the taskbar's
+relaunch command (`setAppDetails`). A downloaded update is unpacked into
+the folder `current` does not name, by its own installer
+(`--gamma-extract`, the folder in `GAMMA_EXTRACT_DIR`; `assets/installer.nsh`
+`gammaExtractOnly`), checked against the version's file list
+(`resources/install-files.json`, `lib/installFiles.js`), flushed to the
+disk, its launcher and uninstaller put in the root, and only then named,
+a new `current` renamed over the old one; Apps & features then shows its
+version (`DisplayVersion`, `DisplayName`, in the entry whose
+`InstallLocation` is this folder). The running version is never touched,
+so a shutdown at any moment leaves `current` naming a whole version, and
+an unpacking cut off is wiped by the next try. One staging at a time:
+`stage.lock` held open without sharing, inherited by the unpacking
+installer. The row says *Gamma 0.5.1 is ready and opens the next time
+Gamma starts*, and whatever starts Gamma next (a quit and a start, a
+shutdown and the login item, *Update now*, which relaunches through the
+launcher) starts it. A version already named stays named until it has
+started: a newer download meanwhile waits for that start. That version, a
+minute on, deletes the one before (`cleanup`; never while it runs: Windows
+refuses to delete a running program, so the wipe deletes the programs
+first and stops at one in use), catches the root and Apps & features up if
+a shutdown cut the naming short, and writes File Explorer's entries as its
+installer would (`lib/openWith.js` `refresh`: a file type the table
+gained, one it dropped; once a version, kept as `OpenWithVersion` in the
+install's record). The cleanup and a staging take turns in the app, so a
+download done in that first minute waits for the cleanup rather than
+failing on its lock. In Windows Sandbox 0.5.1 was unpacked and named 3 s
+after its download, with 0.5.0 running.
+
+An install for all users (its registry in HKLM, wherever its folder is:
+`C:\Gamma` inherits its users' Modify) is its installer's alone, as is one
+whose folder this person cannot write: the app unpacks and cleans up
+nothing there, and *Update now* runs electron-updater's silent installer
+(`quitAndInstall`, `--updated /S --force-run`). Started without an
+administrator, it goes on to the stock install section, whose first step
+asks for one (UAC) and runs the installer again elevated; that run, or
+one an administrator started, puts the version into the other folder
+itself (`gammaStage`): it runs the new `Gamma.exe --gamma-commit` (the
+version checks and names itself), writes File Explorer's entries, starts
+Gamma again as the signed-in user, not as the administrator
+(`StdUtils.ExecShellAsUser`; the version before when the staging failed),
+and quits before the stock section's next step, the old version's
+uninstaller. Two notes beside the downloaded installer carry what the
+two sides cannot otherwise tell each other: `gamma-ran-from`, written by
+Gamma as it hands over, the folder it runs from, which the installer
+keeps (after the launcher's fallback that is not the one `current`
+names: `current` names it again before the other is replaced), and
+`gamma-update-failed`, `<version> <code>`, left by an installer that put
+nothing in (the other folder in use, by another person's Gamma or a
+server left behind, which keeps `current` as it was; the new `Gamma.exe`
+blocked), which the Gamma it starts again shows as the row's reason, and
+which Gamma clears as it hands the next run over. A declined prompt leaves Gamma
+closed, as electron-builder's installer always has. The same run takes an
+install from before the two folders across on its first update: the old
+version's install on quit runs the new installer, which puts in the
+version folder and the launcher and only then deletes the flat files. A full install,
+the installer run by hand, still uninstalls and copies the stock way, with
+its window open, and then turns the copy into `app-a` (`gammaSlotLayout`).
+An install folder too deep for the extra level (`GAMMA_INSTDIR_MAX`,
+[release.md](release.md)) stays flat and updates as before. The launcher
+starts the other folder when the one `current` names will not start (an
+antivirus holding the new `Gamma.exe`); started that way, the app unpacks
+nothing again until *Update now*, which unpacks the version anew over the
+one that would not start, the app itself or the installer it hands over to
+(`fellBack`, `again`, `gamma-ran-from`), never over the one that runs.
+
+The releases before installed on a quit: electron-updater's silent NSIS
+run first ran the old version's uninstaller, which moved every file of
+the folder away, and copied the new files in about half a minute later
+(≈45 s for 0.4.17's 3,658 files). People quit right before shutting down,
+and a shutdown in that gap left the folder empty and the Apps & features
+entry gone (a tester's report, reproduced in Windows Sandbox).
+Tests: `test/stage.test.js` (the staging, the lock, the wipe of a folder
+in use, `--gamma-commit`), `test/updaterStage.test.js`,
+`test/updaterWin.test.js`, `test/launcher.test.js` (the launcher, built
+and run), `test/installer.test.js`. Unsigned builds update too:
+electron-updater only verifies a publisher when one is configured.
+
+On **Linux** (the `.deb`) the same flow runs through
 electron-updater's `DebUpdater` (chosen from `resources/package-type`): the
 new `.deb` downloads in the background and *Update now* installs it
 with `dpkg -i` under `pkexec`, so the user gets a password prompt, then the
-app relaunches. On **macOS** an unsigned app cannot self-update (Squirrel.Mac
+app relaunches; a quit no longer asks for the password. On **macOS** an
+unsigned app cannot self-update (Squirrel.Mac
 requires a valid signature), so the shell reports `available` instead of
 downloading and the bar's icon / the row's button opens the release page; `IN_APP_INSTALL`
 in `lib/updater.js` is the switch to flip once the builds are signed.
@@ -1909,6 +2031,10 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
 - `ui/bar.html` — the shell bar. `ui/launcher.html` — the server picker.
   Both plain HTML, no build step, and the iPad and Android apps' chrome as
   well.
+- `ui/kept.js` — a clone's and a Zotero link's state in the sync panel's
+  words, and the sync button's summary: required by `lib/keeping.js`, and
+  `window.gammaKept` in `bar.html`, which words the apps' own rows with it;
+  no Electron, unit tested by `test/keeping.test.js`.
 - `lib/registry.js` — `servers.json` load/save, add/rename/remove,
   last-opened, settings, window bounds, data-dir size, the local servers
   started at launch (`launchHosts`), a typed address's scheme, the
@@ -2149,9 +2275,9 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   permissions "What a server's page may use" lists.
 - `ui/` is also the iPad and Android apps' chrome ("Window"). A page keeps
   working under an app's `gammaShell`, which has only the calls the app
-  answers and no `keeping`, `update` or `settings` in its state: a control
-  only the desktop answers either reads one of those keys or carries
-  `.desktopOnly`. The one only the apps answer, the bar's hide chevron,
+  answers, no `update` or `settings` in its state, and `kept` in place of
+  `keeping`: a control only the desktop answers either reads one of those
+  keys or carries `.desktopOnly`. The one only the apps answer, the bar's hide chevron,
   reads `barHideable`, which only their state has.
 - Local sidecars bind `127.0.0.1` only (the LAN-exposed use case is the
   existing server/Docker deployment, not the desktop app).

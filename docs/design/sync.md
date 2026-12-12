@@ -75,7 +75,8 @@ sequenceDiagram
 ```
 
 - **What travels**: pages and notes, folders and labels, files, deletions,
-  drawings, text boxes and pictures. **What stays**: preferences, AI chats,
+  drawings, text boxes and pictures, with the origin's times: when each was
+  made and last changed there. **What stays**: preferences, AI chats,
   comments, covers.
 - **An edit beats a delete**, for a page and for a note, and a move counts
   as an edit.

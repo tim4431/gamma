@@ -47,6 +47,12 @@ export const PLACED = {
   picture: { normalize: normalizePicture, merge: mergePicture },
 };
 
+// The properties only the server writes on a block (gamma/ops.py
+// SERVER_KEYS and WRITE_ONCE): an agent's stamp and who made it. No edit
+// here changes them: the live session takes them as the server sends them
+// (collabSession), and an undo leaves them as they are (blockHistory).
+export const SERVER_WRITTEN = ["agent", "made"];
+
 // The set.props patch turning `oldP` into `newP`: a value equal to the one
 // it replaces, whatever its keys' order, is no change.
 export function propsPatch(oldP, newP) {

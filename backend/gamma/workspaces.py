@@ -222,7 +222,7 @@ def list_for_user(user_id: str) -> list[dict]:
     non-guest account, every public workspace: ``[{id, name, kind, role,
     access, public_role, created_by, created_at, members, personal,
     default, mirror_of, mirror_detached, publishing, zotero_of,
-    zotero_detached, deleting}]``, personal ones first (the default at the top), then
+    zotero_detached, deleting, author}]``, personal ones first (the default at the top), then
     by name. ``members`` counts explicit members; ``mirror_of`` names the
     remote workspace a mirror follows ("" otherwise, and while it is
     detached); ``mirror_detached`` is true for a whole-workspace clone that
@@ -238,7 +238,10 @@ def list_for_user(user_id: str) -> list[dict]:
     step with (gamma/zotero_sync.py), "" when there is none or it is
     detached; ``zotero_detached`` is true for a detached one. ``deleting``
     is true while a delete holds it, when it takes no more changes
-    (``refuse_writes``)."""
+    (``refuse_writes``). ``author`` is the name the account's writes there
+    are credited to where it is not its username (gamma/authorship.py
+    ``writer_name``: the origin's name for it in a clone it owns, detached
+    or not), else ""."""
     with connect_users_db() as conn:
         me = conn.execute(
             "SELECT default_workspace, is_guest FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -253,10 +256,12 @@ def list_for_user(user_id: str) -> list[dict]:
             "(SELECT library_name FROM zotero_links z WHERE z.workspace_id = w.id AND z.mode != 'off'), "
             "EXISTS (SELECT 1 FROM zotero_links zd WHERE zd.workspace_id = w.id AND zd.mode = 'off'), "
             "EXISTS (SELECT 1 FROM mirrors md WHERE md.workspace_id = w.id AND md.mode = 'off' "
-            "AND md.page_filter IS NULL) "
+            "AND md.page_filter IS NULL), "
+            "(SELECT json_extract(ma.status, '$.remote_user') FROM mirrors ma WHERE ma.workspace_id = w.id "
+            "AND ma.owner = ? AND ma.page_filter IS NULL) "
             f"FROM {_FROM} WHERE w.access = 'public' "
             "OR EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id AND m.user_id = ?)",
-            (user_id, user_id)).fetchall()
+            (user_id, user_id, user_id)).fetchall()
     default, is_guest = (me[0], me[1]) if me else ("", 1)
     out = []
     for r in rows:
@@ -267,7 +272,8 @@ def list_for_user(user_id: str) -> list[dict]:
         out.append({**info, "role": role, "members": r[9], "personal": info["kind"] == "personal",
                     "default": info["id"] == default, "mirror_of": r[10] or "", "mirror_detached": bool(r[14]),
                     "publishing": bool(r[11]), "zotero_of": r[12] or "", "zotero_detached": bool(r[13]),
-                    "deleting": info["id"] in _deleting})
+                    "deleting": info["id"] in _deleting,
+                    "author": r[15] if isinstance(r[15], str) else ""})
     out.sort(key=lambda w: (not w["personal"], not w["default"], w["name"].lower()))
     return out
 
