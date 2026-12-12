@@ -1,5 +1,5 @@
 {
-  "about": "Written by scripts/openwith.cjs from tests/shared/openwith.json: edit those, then `npm run openwith`. The installer's registration in its two parts (scripts/openwith.cjs parts()), which the launcher's switches write and remove as the installer does (lib/openWith.js), and the file that hides the Store package's folder verb.",
+  "about": "Written by scripts/openwith.cjs from tests/shared/openwith.json: edit those, then `npm run openwith`. The installer's registration in its two parts (scripts/openwith.cjs parts()), which the launcher's switches write and remove as the installer does (lib/openWith.js); the entries of the extensions dropped from the table, which an update the app unpacks itself deletes as the installer's would (gone); and the file that hides the Store package's folder verb.",
   "types": "PDF, Markdown, LaTeX, BibTeX and Typst",
   "verb": "Open with Gamma",
   "record": "Software\\io.github.tim4431.gamma",
@@ -82,5 +82,6 @@
       ]
     }
   },
+  "gone": [],
   "storeOff": "folder-verb-off"
 }

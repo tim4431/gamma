@@ -165,7 +165,13 @@ run the packaged app's `--smoke` self-test (under Xvfb on Linux), and
 upload `desktop-<name>`. Each platform's signing secrets reach only its
 own build step, and the signature check sees only whether they exist, so
 no other step (`npm ci`'s install scripts, a third-party action) can read
-them. Windows also builds the unsigned Microsoft Store MSIX
+them. Before its build, Windows builds and runs the launcher the installer
+puts in front of the two version folders (`desktop/native/launcher/`,
+compiled with the runner's MSVC; electron-builder's `beforePack` builds it
+again for the app) and the update staging, its lock and its wipe of a
+folder in use (`desktop/test/launcher.test.js`, `desktop/test/stage.test.js`;
+[desktop/docs/architecture.md](../../desktop/docs/architecture.md#in-app-updates)).
+Windows also builds the unsigned Microsoft Store MSIX
 (`store-windows` artifact); that step has none of the signing env, so
 electron-builder leaves it unsigned for the Store to sign. It first builds
 and tests the package's folder verb, a DLL compiled with the runner's MSVC

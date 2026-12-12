@@ -1733,7 +1733,7 @@ moment a newer version is found one attention-seeking control — **Update
 now**, an icon in the accent colour in the shell bar (its title says the
 version and the download's progress), and the same action in the launcher's
 Updates row and Help → Check for Updates…'s dialog. Pressed once the
-download is done it restarts into the update (`quitAndInstall`); pressed
+download is done it restarts into the update; pressed
 while it still downloads it notes the press (`installing`: the icon turns
 to a spinner, the row says *Updating…*) and restarts as soon as the
 download is done, a failed download dropping the press
@@ -1745,32 +1745,115 @@ Updates…* is the only flow that answers with a dialog; under the test
 harness that dialog is only recorded (`ask`, the hook's `asked`) and takes
 its last button, *Later* or *OK*, which installs nothing. The feed is the
 GitHub Release (details and the signing caveat: [release.md](release.md)).
+Nothing installs on a quit, on any platform (`autoInstallOnAppQuit` off).
 
 State machine (`update` in the shell state): `idle` → `checking` →
 `up-to-date` | `downloading` (percent, `installing` once Update now was
-pressed) → `downloaded` | `error`;
+pressed; on Windows `preparing` while the download is unpacked) →
+`downloaded` (`staged` once it starts next) | `error`;
 `unsupported` in dev builds, under the test harness, in a Microsoft
 Store install (`process.windowsStore`; the Store delivers those updates,
 see [release.md](release.md#microsoft-store)) and in the Mac App Store
 build (`process.mas`, reason `mas`: App Review allows no other way to
-update, so it never even reads the feed, [release.md](release.md#mac-app-store)). On **Windows** the
-update installs only when *Update now* is pressed (`quitAndInstall`, silent
-NSIS run that relaunches Gamma; unsigned builds are fine — electron-updater
-only verifies a publisher when one is configured), never on a quit
-(`autoInstallOnAppQuit` off, `INSTALL_ON_QUIT`). The silent run has no
-window: it runs the old version's uninstaller, which moves every file of
-the install folder away and removes it, and copies the new files in about
-half a minute later (≈45 s in all for 0.4.17's 3,658 files). People quit
-right before shutting down, and a shutdown in that gap left the folder
-empty or partly filled and the Apps & features entry already gone. A
-shutdown while Gamma still runs starts no installer: Electron 45 ends the
-process on `WM_ENDSESSION` without emitting `quit`, with a window or from
-the tray alone, so a session-end guard would protect nothing.
-`test/updaterWin.test.js`. On **Linux** (the `.deb`) the same flow runs through
+update, so it never even reads the feed, [release.md](release.md#mac-app-store)).
+
+On **Windows** an update applies after close, as VS Code's and Chrome's
+do: it goes in beside the running version and starts the next time Gamma
+starts (`lib/stage.js`). The install folder holds a launcher and two
+versions:
+
+```
+Gamma.exe             the launcher (native/launcher): starts what `current` names
+current               "app-a" or "app-b"
+app-a\  app-b\        a whole Electron app each
+Uninstall Gamma.exe
+```
+
+Everything that starts Gamma points at the launcher: the shortcuts, the
+file types and the folder verb (`$appExe`), the login item, the taskbar's
+relaunch command (`setAppDetails`). A downloaded update is unpacked into
+the folder `current` does not name, by its own installer
+(`--gamma-extract`, the folder in `GAMMA_EXTRACT_DIR`; `assets/installer.nsh`
+`gammaExtractOnly`), checked against the version's file list
+(`resources/install-files.json`, `lib/installFiles.js`), flushed to the
+disk, its launcher and uninstaller put in the root, and only then named,
+a new `current` renamed over the old one; Apps & features then shows its
+version (`DisplayVersion`, `DisplayName`, in the entry whose
+`InstallLocation` is this folder). The running version is never touched,
+so a shutdown at any moment leaves `current` naming a whole version, and
+an unpacking cut off is wiped by the next try. One staging at a time:
+`stage.lock` held open without sharing, inherited by the unpacking
+installer. The row says *Gamma 0.5.1 is ready and opens the next time
+Gamma starts*, and whatever starts Gamma next (a quit and a start, a
+shutdown and the login item, *Update now*, which relaunches through the
+launcher) starts it. A version already named stays named until it has
+started: a newer download meanwhile waits for that start. That version, a
+minute on, deletes the one before (`cleanup`; never while it runs: Windows
+refuses to delete a running program, so the wipe deletes the programs
+first and stops at one in use), catches the root and Apps & features up if
+a shutdown cut the naming short, and writes File Explorer's entries as its
+installer would (`lib/openWith.js` `refresh`: a file type the table
+gained, one it dropped; once a version, kept as `OpenWithVersion` in the
+install's record). The cleanup and a staging take turns in the app, so a
+download done in that first minute waits for the cleanup rather than
+failing on its lock. In Windows Sandbox 0.5.1 was unpacked and named 3 s
+after its download, with 0.5.0 running.
+
+An install for all users (its registry in HKLM, wherever its folder is:
+`C:\Gamma` inherits its users' Modify) is its installer's alone, as is one
+whose folder this person cannot write: the app unpacks and cleans up
+nothing there, and *Update now* runs electron-updater's silent installer
+(`quitAndInstall`, `--updated /S --force-run`). Started without an
+administrator, it goes on to the stock install section, whose first step
+asks for one (UAC) and runs the installer again elevated; that run, or
+one an administrator started, puts the version into the other folder
+itself (`gammaStage`): it runs the new `Gamma.exe --gamma-commit` (the
+version checks and names itself), writes File Explorer's entries, starts
+Gamma again as the signed-in user, not as the administrator
+(`StdUtils.ExecShellAsUser`; the version before when the staging failed),
+and quits before the stock section's next step, the old version's
+uninstaller. Two notes beside the downloaded installer carry what the
+two sides cannot otherwise tell each other: `gamma-ran-from`, written by
+Gamma as it hands over, the folder it runs from, which the installer
+keeps (after the launcher's fallback that is not the one `current`
+names: `current` names it again before the other is replaced), and
+`gamma-update-failed`, `<version> <code>`, left by an installer that put
+nothing in (the other folder in use, by another person's Gamma or a
+server left behind, which keeps `current` as it was; the new `Gamma.exe`
+blocked), which the Gamma it starts again shows as the row's reason, and
+which Gamma clears as it hands the next run over. A declined prompt leaves Gamma
+closed, as electron-builder's installer always has. The same run takes an
+install from before the two folders across on its first update: the old
+version's install on quit runs the new installer, which puts in the
+version folder and the launcher and only then deletes the flat files. A full install,
+the installer run by hand, still uninstalls and copies the stock way, with
+its window open, and then turns the copy into `app-a` (`gammaSlotLayout`).
+An install folder too deep for the extra level (`GAMMA_INSTDIR_MAX`,
+[release.md](release.md)) stays flat and updates as before. The launcher
+starts the other folder when the one `current` names will not start (an
+antivirus holding the new `Gamma.exe`); started that way, the app unpacks
+nothing again until *Update now*, which unpacks the version anew over the
+one that would not start, the app itself or the installer it hands over to
+(`fellBack`, `again`, `gamma-ran-from`), never over the one that runs.
+
+The releases before installed on a quit: electron-updater's silent NSIS
+run first ran the old version's uninstaller, which moved every file of
+the folder away, and copied the new files in about half a minute later
+(≈45 s for 0.4.17's 3,658 files). People quit right before shutting down,
+and a shutdown in that gap left the folder empty and the Apps & features
+entry gone (a tester's report, reproduced in Windows Sandbox).
+Tests: `test/stage.test.js` (the staging, the lock, the wipe of a folder
+in use, `--gamma-commit`), `test/updaterStage.test.js`,
+`test/updaterWin.test.js`, `test/launcher.test.js` (the launcher, built
+and run), `test/installer.test.js`. Unsigned builds update too:
+electron-updater only verifies a publisher when one is configured.
+
+On **Linux** (the `.deb`) the same flow runs through
 electron-updater's `DebUpdater` (chosen from `resources/package-type`): the
 new `.deb` downloads in the background and *Update now* installs it
 with `dpkg -i` under `pkexec`, so the user gets a password prompt, then the
-app relaunches. On **macOS** an unsigned app cannot self-update (Squirrel.Mac
+app relaunches; a quit no longer asks for the password. On **macOS** an
+unsigned app cannot self-update (Squirrel.Mac
 requires a valid signature), so the shell reports `available` instead of
 downloading and the bar's icon / the row's button opens the release page; `IN_APP_INSTALL`
 in `lib/updater.js` is the switch to flip once the builds are signed.

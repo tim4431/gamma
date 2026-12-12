@@ -30,15 +30,20 @@ function deepestFile(root) {
   return deepest;
 }
 
-// → the deepest file and the room a `max`-character folder leaves it; throws
-// when the file does not fit.
+// The version folder the app's files sit in below the install folder
+// (assets/installer.nsh gammaSlotLayout: app-a or app-b), counted with its
+// separator.
+const SLOT = '\\app-a'.length;
+
+// → the deepest file and the room a `max`-character folder leaves it, below
+// its version folder; throws when the file does not fit.
 function checkInstallDepth(appOutDir, max = instdirMax()) {
   const deepest = deepestFile(appOutDir);
-  const room = PATH_MAX - max - 1;
+  const room = PATH_MAX - max - SLOT - 1;
   if (deepest.length > room) {
     throw new Error(`${deepest} is ${deepest.length} characters deep, past the ${room} that a ${max}-character install folder leaves under Windows' path limit (GAMMA_INSTDIR_MAX in assets/installer.nsh)`);
   }
   return { deepest, room };
 }
 
-module.exports = { PATH_MAX, instdirMax, deepestFile, checkInstallDepth };
+module.exports = { PATH_MAX, SLOT, instdirMax, deepestFile, checkInstallDepth };

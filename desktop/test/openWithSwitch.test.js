@@ -159,6 +159,47 @@ test('an install for all users is shown, never changed', async () => {
   assert.ok(reg.has('HKLM\\Software\\Classes\\Directory\\shell\\Gamma'));
 });
 
+test('after an update the app unpacked: the parts recorded on written again, the extensions dropped deleted, once a version; for all users and the Store nothing', async () => {
+  const openwith = require('../scripts/openwith.cjs');
+  const reg = fakeReg();
+  installed(reg);
+  await create(opts({ run: reg.run })).set('folders', false);
+  // A type this version's table has that the install before did not write,
+  // and one an earlier version wrote that the table dropped.
+  for (const k of [...reg.keys.keys()]) if (k.startsWith('hkcu\\software\\classes\\gamma.typst')) reg.keys.delete(k);
+  reg.ensure('HKCU\\Software\\Classes\\.ltx\\OpenWithProgids').values.set('gamma.latex', { name: 'Gamma.latex', type: 'REG_NONE', data: '' });
+  reg.ensure(`HKCU\\${RECORD}\\Capabilities\\FileAssociations`).values.set('.ltx', { name: '.ltx', type: 'REG_SZ', data: 'Gamma.latex' });
+  const gone = JSON.parse(openwith.runtime([{ ext: '.ltx', progid: 'Gamma.latex' }])).gone;
+  assert.equal(await create(opts({ run: reg.run, gone })).refresh('2.0.0'), true);
+  assert.strictEqual(reg.value('HKCU\\Software\\Classes\\Gamma.typst\\shell\\open\\command').data, `"${EXE}" "%1"`);
+  assert.ok(!reg.has('HKCU\\Software\\Classes\\.ltx'));
+  assert.strictEqual(reg.value(`HKCU\\${RECORD}\\Capabilities\\FileAssociations`, '.ltx'), undefined);
+  assert.ok(reg.value(`HKCU\\${RECORD}\\Capabilities\\FileAssociations`, '.md'), 'the table\'s own stay');
+  assert.ok(!reg.has('HKCU\\Software\\Classes\\Directory\\shell\\Gamma'), 'a part recorded off stays off');
+  assert.strictEqual(reg.value(`HKCU\\${RECORD}`, 'OpenWithFolders').data, '0x0');
+  assert.strictEqual(reg.value(`HKCU\\${RECORD}`, 'OpenWithVersion').data, '2.0.0');
+  // Every start asks; only a version not yet done writes.
+  const writes = () => reg.calls.filter((a) => a[0] !== 'query').length;
+  const before = writes();
+  assert.equal(await create(opts({ run: reg.run, gone })).refresh('2.0.0'), false);
+  assert.equal(writes(), before, 'nothing written for the same version');
+  assert.equal(await create(opts({ run: reg.run, gone })).refresh('2.1.0'), true);
+  assert.strictEqual(reg.value(`HKCU\\${RECORD}`, 'OpenWithVersion').data, '2.1.0');
+
+  const machine = fakeReg();
+  installed(machine, 'HKLM');
+  assert.equal(await create(opts({ run: machine.run })).refresh('2.0.0'), false);
+  assert.ok(machine.calls.every((a) => a[0] === 'query'), 'nothing written');
+  const none = fakeReg();
+  assert.equal(await create(opts({ run: none.run })).refresh('2.0.0'), false, 'no install record');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-ow-'));
+  try {
+    assert.equal(await create(opts({ store: true, dataDir, run: none.run })).refresh('2.0.0'), false);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('the Store package: no file types row; its folder verb hidden by the file the DLL looks for', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-openwith-'));
   try {

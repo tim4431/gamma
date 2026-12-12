@@ -1,9 +1,10 @@
 // lib/updater.js on Windows under plain Node, Electron and electron-updater
-// replaced by stand-ins: a downloaded update never installs on a quit, since
-// the silent NSIS run removes the old app before it copies the new one in and
-// a shutdown right after a quit left the install folder empty; Update now
-// still restarts into it. (updater.test.js runs as Linux, where a quit
-// installs.) `npm test` in desktop/.
+// replaced by stand-ins, in an install without version folders (this
+// process's own path is not one): a downloaded update never installs on a
+// quit, since the silent NSIS run of the releases before removed the old app
+// before it copied the new one in and a shutdown right after a quit left the
+// install folder empty; Update now still restarts into it. The staged path
+// is updaterStage.test.js's. `npm test` in desktop/.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

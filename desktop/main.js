@@ -71,6 +71,7 @@ const syncPanel = require('./lib/syncPanel');
 const agentAskBar = require('./lib/agentAskBar');
 const systemFiles = require('./lib/systemFiles');
 const openWithFor = require('./lib/openWith');
+const stage = require('./lib/stage');
 
 const BAR_H = 38;
 // The shell's word to its local servers on the routes that take a path on
@@ -86,6 +87,21 @@ const STORE_UPDATES_URL = 'ms-windows-store://downloadsandupdates';
 // and sidecars are never touched.
 if (process.env.GAMMA_SHELL_USER_DATA) app.setPath('userData', process.env.GAMMA_SHELL_USER_DATA);
 
+// Windows: the two-folder install this runs from (lib/stage.js), whose
+// launcher, the install folder's Gamma.exe, is what the login item, the
+// Explorer entries and a taskbar pin start; null for any other.
+const install = process.platform === 'win32' && app.isPackaged ? stage.layout() : null;
+const appExe = install ? install.launcher : process.execPath;
+
+// The installer, having unpacked this version into a version folder, has
+// it check and name itself (lib/stage.js commitSelf): only that, then it
+// exits.
+const committing = process.platform === 'win32' && app.isPackaged && process.argv.includes('--gamma-commit');
+if (committing) {
+  app.disableHardwareAcceleration();
+  stage.commitSelf().then((code) => app.exit(code));
+}
+
 // The files and folders this start names (lib/openFiles.js: the user's
 // arguments that exist, as absolute paths), read before the lock so that a
 // second start hands them over already parsed.
@@ -99,8 +115,8 @@ const handedOver = openFiles.openedPaths(openFiles.launchArgs(process.argv, proc
 // lock (the submitted build found Electron's unusable in the sandbox):
 // Launch Services already runs one copy of a store app, handing a PDF
 // opened from the Finder over as `open-file`.
-const primary = SMOKE || process.mas || app.requestSingleInstanceLock({ paths: handedOver });
-if (!primary) app.quit();
+const primary = !committing && (SMOKE || process.mas || app.requestSingleInstanceLock({ paths: handedOver }));
+if (!primary && !committing) app.quit();
 
 // The Mac App Store build's folders outside its sandbox (lib/folderAccess.js),
 // set up at launch; null in every other build.
@@ -310,6 +326,14 @@ function createWindow({ inactive = false } = {}) {
     win.minimize();
   } else if (saved && saved.maximized) win.maximize();
   if (inactive && !TEST_MINIMIZED) win.showInactive();
+  // A taskbar pin made from the window starts the launcher, not this
+  // version's folder, which a later update deletes.
+  if (install) {
+    win.setAppDetails({
+      appId: 'io.github.tim4431.gamma', appIconPath: appExe, appIconIndex: 0,
+      relaunchCommand: `"${appExe}"`, relaunchDisplayName: 'Gamma',
+    });
+  }
 
   const webPreferences = {
     preload: path.join(__dirname, 'preload.js'),
@@ -1229,7 +1253,7 @@ function applyLoginItem() {
     }
     return;
   }
-  app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+  app.setLoginItemSettings({ openAtLogin: on, path: appExe, args: ['--hidden'] });
 }
 
 // A clone or a synced vault stays in sync only while Gamma runs: when one
@@ -1948,6 +1972,7 @@ app.whenReady().then(async () => {
   openWith = openWithFor.create({
     installed: app.isPackaged && !process.env.GAMMA_SHELL_TEST,
     store: Boolean(process.windowsStore),
+    exe: appExe,
     dataDir: app.getPath('userData'),
   });
   readOpenWith();
@@ -1986,7 +2011,7 @@ app.whenReady().then(async () => {
   // The notifications of an agent's question carry the installer's id, so
   // Windows shows them (the Store's package has its own).
   if (process.platform === 'win32' && !process.windowsStore) app.setAppUserModelId('io.github.tim4431.gamma');
-  updater.init({ onChange: () => pushState(), openExternal });
+  updater.init({ onChange: () => pushState(), openExternal, afterUpdate: () => openWith.refresh(app.getVersion()).catch((e) => console.error(`[shell] Explorer entries: ${e.message || e}`)) });
   buildMenu();
   const settings = registry.getSettings();
   if (settings.background) ensureTray();
