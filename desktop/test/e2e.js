@@ -84,6 +84,7 @@ function packagedBinary() {
     path.join(dist, 'mac-arm64', 'Gamma.app', 'Contents', 'MacOS', 'Gamma'),
     path.join(dist, 'mac', 'Gamma.app', 'Contents', 'MacOS', 'Gamma'),
     path.join(dist, 'linux-unpacked', 'gamma'), // linux.executableName in electron-builder.cjs
+    path.join(dist, 'linux-arm64-unpacked', 'gamma'),
   ];
   const hit = candidates.find((p) => fs.existsSync(p));
   if (!hit) throw new Error(`no packaged app under ${dist} — run "npm run pack" first`);

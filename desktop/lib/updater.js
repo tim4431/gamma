@@ -18,7 +18,8 @@
 // Linux (.deb): resources/package-type says `deb`, so electron-updater uses
 // its DebUpdater — the new .deb downloads in the background and *Update
 // now* installs it with `dpkg -i` through pkexec (a password prompt),
-// then relaunches. Reads `latest-linux.yml`.
+// then relaunches. Reads `latest-linux.yml` (`latest-linux-arm64.yml` on
+// arm64).
 //
 // Nothing here runs in dev (`app.isPackaged` false: electron-updater needs
 // the packaged app-update.yml), under the test harness, or in a Microsoft

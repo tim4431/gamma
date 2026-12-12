@@ -27,12 +27,15 @@
 //   it must never be built with the Azure signing env present (the manifest
 //   publisher must stay the Partner Center GUID). The release workflow
 //   builds it as a separate artifact, never as a release download.
-// Linux: a Debian/Ubuntu .deb (x64). Nothing to sign — apt trusts
+// Linux: a Debian/Ubuntu .deb for the building machine's architecture, x64
+//   or arm64: the frozen backend inside it is that machine's (PyInstaller
+//   does not cross-compile), so the release builds each on its own runner.
+//   Nothing to sign — apt trusts
 //   repositories, not package files, and a downloaded .deb installs with
 //   `apt install ./file.deb` without any warning. The deb's postinst fixes
 //   chrome-sandbox permissions / the Ubuntu 24.04 AppArmor profile, which is
-//   why the unpacked dir under dist/linux-unpacked needs --no-sandbox to run
-//   (test/smoke.js and test/e2e.js add it).
+//   why the unpacked dir (dist/linux-unpacked, dist/linux-arm64-unpacked)
+//   needs --no-sandbox to run (test/smoke.js and test/e2e.js add it).
 //
 // Files and folders: every build registers Gamma for the file types of
 // tests/shared/openwith.json (PDF, Markdown, LaTeX, BibTeX, Typst; the Mac
@@ -147,7 +150,8 @@ module.exports = {
   },
 
   linux: {
-    target: [{ target: 'deb', arch: ['x64'] }],
+    // The machine's own architecture, as the frozen backend's (top of file).
+    target: [{ target: 'deb', arch: [process.arch === 'arm64' ? 'arm64' : 'x64'] }],
     // The binary and /usr/bin symlink (default would be the package name,
     // "gamma-desktop"); the install dir is /opt/Gamma (productName).
     executableName: 'gamma',

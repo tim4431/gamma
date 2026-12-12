@@ -51,6 +51,9 @@
     : mac ? 'macos'
     : /linux/.test(platform) || /Linux/.test(ua) ? 'linux'
     : null;
+  // 64-bit ARM Linux, for the arm64 .deb: navigator.platform says
+  // "Linux aarch64" there, Firefox's user agent too.
+  const arm = /aarch64|arm64/i.test(navigator.platform || '') || /aarch64/.test(ua);
   const label = { windows: 'Download for Windows', macos: 'Download for macOS', linux: 'Download for Linux', ipad: 'Get the iPad beta', android: 'Download for Android' };
   const name = () => document.querySelectorAll('[data-download-label]').forEach(el => { el.textContent = label[os]; });
   // Android is named only once a release carries its APK (below): until
@@ -292,12 +295,15 @@
           const links = {
             exe: assetFor(desktop, n => /\.exe$/i.test(n)),
             dmg: assetFor(desktop, n => /\.dmg$/i.test(n) && !/arm64/i.test(n)) || assetFor(desktop, n => /\.dmg$/i.test(n)),
-            deb: assetFor(desktop, n => /\.deb$/i.test(n)),
+            deb: assetFor(desktop, n => /amd64\.deb$/i.test(n)),
+            debArm: assetFor(desktop, n => /arm64\.deb$/i.test(n)),
           };
           for (const [kind, url] of Object.entries(links)) {
             if (url) document.querySelectorAll(`[data-asset="${kind}"]`).forEach(a => { a.href = url; });
           }
-          const mine = { macos: links.dmg, linux: links.deb }[os];
+          // A link to a file only some releases carry shows once this one does.
+          document.querySelectorAll('[data-asset-shown]').forEach(el => { el.hidden = !links[el.dataset.assetShown]; });
+          const mine = { macos: links.dmg, linux: (arm && links.debArm) || links.deb }[os];
           if (mine) document.querySelectorAll('[data-download]').forEach(a => { a.href = mine; });
         }
         // The Connector zip rides on the desktop release; older ones had their own extension-v* release.
