@@ -3,9 +3,12 @@
 // widget (editor/BlockCmEditor.jsx MathWidget), the composer's chips
 // (chat/ChipPreview.jsx), the LaTeX preview and the \command popup
 // (editor/LatexEditor.jsx). KaTeX's own HTML string, made once per formula
-// and kept in one cache, so the editor opening on a note its rendered view
-// already drew, the view drawn again when the editor closes, a page switched
-// back to and a block moved to another parent typeset nothing again.
+// and kept in one cache, so the view drawn again when the editor closes, a
+// page switched back to and a block moved to another parent typeset nothing
+// again. The cache is by the source exactly as given (whitespace at its ends
+// can be a token: a \verb delimiter, a macro's delimited argument), so a $$
+// block on lines of its own, which the editor's widget holds with its line
+// breaks, is typeset once more the first time the editor opens on it.
 //
 // The rendered views put the string in the page through one element
 // (shared/ui/Formula.js) rather than turning KaTeX's few dozen spans per
@@ -59,43 +62,66 @@ const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#x27);/g, (m) => ({ "&am
 // em of the `.katex-display`'s own font, so it holds at any text size: the
 // browser stands a formula away from the view at this height
 // (app.css .mathLazy) and the scroll height stays right. null for a formula
-// always drawn: KaTeX's error span, an empty formula, and one KaTeX numbers
+// always drawn: KaTeX's error span, an empty formula, one KaTeX numbers
 // itself (`equation`, `align`, `gather`: an `eqn-num`, counted by a CSS
 // counter across the page, which a skipped formula's style containment
-// would start again at (1) in each formula).
+// would start again at (1) in each formula), and one whose layout it does
+// not model: a \\ with a margin (\\[2em]) outside a fraction, radical, box
+// or array, a top-level one with a size or a colour, or a top-level piece
+// other than KaTeX's strut-led ones.
 //
 // `.katex-html` is one line box per top-level line (a top-level \\ is a
-// `newline` span). A line is as tall as the most any of its pieces reaches
+// `newline` span; one inside a group draws nothing, and a line with nothing
+// in it takes no room). A line is as tall as the most any of its pieces reaches
 // above the baseline plus the most any reaches below, and at least its own
 // strut: each top-level piece starts with KaTeX's strut, its height the
 // piece's height + depth and its vertical-align -depth; the line's own is
 // KaTeX_Main at line-height 1.2 (0.9155 above), reaching KaTeX_Math's
 // 0.3505 below (the italic letters nearly every formula has), scaled by a
-// top-level \Large…\Huge. All of it times .katex's 1.21 em; a \tag is
+// \Large…\Huge outside a fraction, radical, box or array. All of it times .katex's 1.21 em; a \tag is
 // positioned out of the line. Against the laid-out heights of the #194
 // page's 236 display formulas, in Chromium, WebKit and Firefox, it is within
 // 1.2 px (2.4 px at twice the text size); \smash, whose strut leaves out
 // what its boxes still take, and a horizontal scrollbar under a formula
 // wider than its column (KaTeX writes no widths) are what it misses.
 const SIZES = [0, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.44, 1.728, 2.074, 2.488];
-const TOKEN = /<span class="base"><span class="strut" style="height:([\d.]+)em;(?:vertical-align:(-?[\d.]+)em;)?"><\/span>|<span class="mspace newline">|<span class="tag">|sizing reset-size6 size(7|8|9|10|11)\b/g;
+const TOKEN = /<span class="base"><span class="strut" style="height:([\d.]+)em;(?:vertical-align:(-?[\d.]+)em;)?"><\/span>|<span class="mspace (?:mtight )?newline(">)?|<span class="tag">|sizing reset-size6 size(7|8|9|10|11)\b|<span\b( class="vlist-t)?|<\/span>/g;
 const ABOVE = 0.9155, BELOW = 0.3505, KATEX_EM = 1.21;
 function displayHeight(html) {
   if (!html.startsWith('<span class="katex-display') || html.includes('class="eqn-num"')) return null;
   const from = html.indexOf('<span class="katex-html"');
   if (from < 0) return null;
-  let total = 0, up = 0, down = 0, strut = 1, pieces = 0;
+  let total = 0, up = 0, down = 0, strut = 1, pieces = 0, line = 0, level = 0, vlist = 0;
+  // a line with nothing in it (a \\ first, last or doubled) takes no room
   const endLine = () => {
-    total += Math.max(up, ABOVE * strut) + Math.max(down, BELOW * strut);
+    if (pieces > line) total += Math.max(up, ABOVE * strut) + Math.max(down, BELOW * strut);
     up = down = 0;
     strut = 1;
+    line = pieces;
   };
   const tokens = new RegExp(TOKEN.source, "g");
   tokens.lastIndex = from;
   for (let m; (m = tokens.exec(html));) {
-    if (m[3]) { strut = Math.max(strut, SIZES[m[3]]); continue; }
+    // a size inside a vlist (a fraction, radical, box or array, whose
+    // height KaTeX fixes) does not reach the line
+    if (m[4]) { if (!vlist) strut = Math.max(strut, SIZES[m[4]]); continue; }
+    if (m[0] === "</span>") { if (level === vlist) vlist = 0; level -= 1; continue; }
+    level += 1; // .katex-html is 1, its own children 2
+    if (m[5] && !vlist) vlist = level;
     if (m[0] === '<span class="tag">') break;
-    if (m[0] === '<span class="mspace newline">') { endLine(); continue; }
+    if (m[0].startsWith('<span class="mspace ')) {
+      // a newline breaks the line only as .katex-html's own child (inside a
+      // group it draws nothing); one with a margin (\\[2em]) outside a vlist,
+      // or a top-level one with a size, a colour or a script style, is left
+      // to the browser
+      if (level === 2) {
+        if (!m[3]) return null;
+        endLine();
+      } else if (!vlist && !m[3] && html.slice(tokens.lastIndex, html.indexOf(">", tokens.lastIndex)).includes("margin-top")) return null;
+      continue;
+    }
+    // any other child of .katex-html is a form this does not know
+    if (m[1] == null) { if (level === 2) return null; continue; }
     const height = Number(m[1]), depth = m[2] ? -Number(m[2]) : 0;
     up = Math.max(up, height - depth);
     down = Math.max(down, depth);

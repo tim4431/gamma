@@ -7,7 +7,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import { remarkGfmParse as gfm, remarkMathParse as math } from "../src/shared/lib/markdown.js";
-import { FORMULA_TAG, rehypeFormulas } from "../src/shared/lib/mathRender.js";
+import { FORMULA_TAG, formula, rehypeFormulas } from "../src/shared/lib/mathRender.js";
 import { MarkdownFormula } from "../src/shared/ui/Formula.js";
 import { textOf } from "../src/shared/lib/textOf.js";
 
@@ -31,6 +31,26 @@ test("a formula KaTeX numbers itself is always drawn, so the page's numbers run 
   const html = render("$$\n\\begin{equation}a=b\\end{equation}\n$$\n\n$$\n\\begin{align*}x&=1\\end{align*}\n$$");
   assert.equal((html.match(/<span class="katex-display">/g) || []).length, 1);
   assert.equal((html.match(/<span class="katex-display mathLazy"/g) || []).length, 1);
+});
+
+test("a display formula's height counts its lines; a line break it does not model is always drawn", () => {
+  const one = formula("x", true).height, two = formula("x\\\\y", true).height;
+  assert.ok(Math.abs(two - 2 * one) < 1e-3);
+  // an empty line takes no room, and a \\ inside a group draws nothing
+  assert.equal(formula("a\\\\", true).height, formula("a", true).height);
+  assert.equal(formula("{x\\\\y}", true).height, one);
+  // a line break with a margin, or a top-level sized one, is left to the
+  // browser; a sized or coloured one inside a group still draws nothing
+  assert.equal(formula("x\\\\[2em]y", true).height, null);
+  assert.equal(formula("{x\\\\[2em]y}", true).height, null);
+  assert.equal(formula("\\Large x\\\\y", true).height, null);
+  assert.equal(formula("{\\color{blue}a\\\\b}", true).height, one);
+  assert.equal(formula("{\\scriptstyle a\\\\[2em]b}", true).height, null);
+  // a fraction's or a box's height is fixed: a margin inside takes no room
+  assert.equal(formula("\\frac{a\\\\[1em]b}{c}", true).height, formula("\\frac{ab}{c}", true).height);
+  // a size inside a box, a radical or a matrix does not raise the line:
+  // Chromium lays \boxed{\Huge x} out 31.8 px tall at 15 px
+  assert.ok(Math.abs(formula("\\boxed{\\Huge x}", true).height * 15 - 31.8) < 2);
 });
 
 test("a formula KaTeX cannot read draws as its source in KaTeX's error look", () => {

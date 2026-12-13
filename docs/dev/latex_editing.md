@@ -266,16 +266,18 @@ for the faces most formulas use (Main in three styles, Math italic, Size1 to
 Size4, AMS) once, at startup, so they load beside the app's own code and a
 formula shown the moment its page has drawn still draws whole.
 `holdMathForFonts` makes that so whatever the timing. A `MutationObserver`
-catches every `.katex` added to the page before its frame paints and forces
-a layout there, which makes the browser start the loads the formula needs
-and turns those faces' status to `loading`. While any KaTeX face loads, the
-new formulas are marked `data-fonts="loading"`, which `app.css` hides
-whole. The mark comes off once no face is loading (`document.fonts.ready`,
-checked again each frame), or after 3 s, the block period after which the
-browser draws a fallback anyway. The comments browser scenario checks the
-hold and the release on a thread with `\mathcal` and `\mathfrak`, faces
-outside the warmed set. A display formula the browser skipped while it was
-away from the view (below) asks for its faces only as it comes near, with
+catches every `.katex` added to the page, or given a new source, before
+its frame paints and forces a layout there, which makes the browser start
+the loads the formula needs and turns those faces' status to `loading`.
+While any KaTeX face loads, the new formulas are marked
+`data-fonts="loading"`, which `app.css` hides whole. Each frame checks
+again: the marks come off once no face is loading, and each formula's at
+the latest 3 s after it was marked, the block period after which the
+browser draws a fallback anyway. A face still loading after 3 s (a stalled
+fetch) holds nothing more. The comments browser scenario checks the hold
+and the release on a thread with `\mathcal` and `\mathfrak`, faces outside
+the warmed set. A display formula the browser skipped while it was away
+from the view (below) asks for its faces only as it comes near, with
 nothing added to the page, so the same check also runs on its
 `contentvisibilityautostatechange`.
 
@@ -290,9 +292,13 @@ composer's chips, the preview and the `\command` popup.
 most recently (6 M characters of HTML, a formula read again moving to the
 newest end). Anything KaTeX throws, a parse error or a `RangeError` from
 nesting too deep, draws as KaTeX's error look: the source in red, the reason
-in its tooltip. So the editor opening on a note its rendered view drew, the
-view drawn again when the editor closes, a page switched back to and a block
-moved to another parent typeset nothing again.
+in its tooltip. So the view drawn again when the editor closes, a page
+switched back to and a block moved to another parent typeset nothing again.
+The cache is by the source exactly as given, since whitespace at its ends
+can be a token (a `\verb` delimiter, a macro's delimited argument): a `$$`
+block on lines of its own, which the editor's widget holds with its line
+breaks, is typeset once more (about 0.2 ms) the first time the editor
+opens on it.
 
 The rendered views read Markdown with react-markdown. `rehypeFormulas`
 takes the place rehype-katex had in the note's, the diff's and the chat's
@@ -338,7 +344,10 @@ short of its scrollbar. Inline formulas are always drawn: their width
 cannot be known without layout, and so are the formulas KaTeX numbers
 itself (`equation`, `align`, `gather`): their numbers are a CSS counter
 across the page, which the style containment of a skipped formula would
-start again at (1) in each.
+start again at (1) in each. A line break the estimate does not model (one
+with a margin, `\\[2em]`, outside a fraction, radical, box or array, or a
+top-level one with a size, a colour or a script style) also keeps its
+formula drawn.
 
 The formulas drawn still cost every pointer move, wheel step and key:
 KaTeX makes about a dozen positioned boxes per formula, and Blink and

@@ -28,6 +28,7 @@ let loading = null;
 export function warmKatexFonts() {
   if (loading || typeof document === "undefined" || !document.fonts?.load) return loading;
   loading = Promise.all(FACES.map((face) => document.fonts.load(face).catch(() => null)));
+  facesLoading(); // dates the loads just started: a stalled one holds nothing past its 3 s
   return loading;
 }
 
@@ -35,46 +36,58 @@ export function warmKatexFonts() {
 // period, after which the browser draws a face's text in a fallback anyway.
 const HOLD_MS = 3000;
 
-// Whether a KaTeX face is loading.
+// A KaTeX face -> when it was first found loading.
+const loadingSince = new WeakMap();
+
+// Whether a KaTeX face is in its block period: loading, for less than
+// HOLD_MS since it was first found loading (the warmed faces as they are
+// asked for, the rest at the first formula that needs them). One loading
+// longer (a stalled fetch) is drawn in a fallback anyway, so it holds no
+// formula.
 const facesLoading = () => {
-  for (const face of document.fonts) if (face.status === "loading" && face.family.startsWith("KaTeX_")) return true;
-  return false;
+  const now = Date.now();
+  let loading = false;
+  for (const face of document.fonts) {
+    if (face.status !== "loading" || !face.family.startsWith("KaTeX_")) continue;
+    if (!loadingSince.has(face)) loadingSince.set(face, now);
+    if (now - loadingSince.get(face) < HOLD_MS) loading = true;
+  }
+  return loading;
 };
 
-// A formula added to the page (a `.katex`, shared/ui/Formula.js's in a note,
-// a chat reply or a comment, or the editor's in-place widget and the
-// preview's) is caught in a mutation callback: a microtask after the
-// change, before the frame paints. A layout forced there makes the browser
-// ask for the faces the formula needs, whose status turns "loading" at once
-// (Chromium, Firefox and WebKit set it as the load starts). While any KaTeX
-// face loads, the new formulas are marked `data-fonts="loading"`, which
-// app.css hides; the mark comes off once no face is loading (document.fonts
-// .ready, checked again each frame in case it settles early), or after
-// HOLD_MS. React and CodeMirror leave the attribute alone: neither set it.
-// A display formula the browser skipped while it was away from the view
-// (app.css .mathLazy) is laid out, and asks for its faces, only as it comes
-// near: the same check runs then, when its contentvisibilityautostatechange
-// says it is no longer skipped.
+// A formula added to the page or given a new source (a `.katex`,
+// shared/ui/Formula.js's in a note, a chat reply or a comment, or the
+// editor's in-place widget and the preview's) is caught in a mutation
+// callback: a microtask after the change, before the frame paints. A layout
+// forced there makes the browser ask for the faces the formula needs, whose
+// status turns "loading" at once (Chromium, Firefox and WebKit set it as the
+// load starts). While any KaTeX face is in its block period, the new
+// formulas are marked `data-fonts="loading"`, which app.css hides. Each
+// frame checks again: the marks all come off once no face is, and each
+// formula's at the latest HOLD_MS after it was marked. React and CodeMirror
+// leave the attribute alone: neither set it. A display formula the browser
+// skipped while it was away from the view (app.css .mathLazy) is laid out,
+// and asks for its faces, only as it comes near: the same check runs then,
+// when its contentvisibilityautostatechange says it is no longer skipped.
 export function holdMathForFonts() {
   if (typeof MutationObserver === "undefined" || typeof document === "undefined" || !document.fonts || !document.body) return;
-  let held = [];
-  let releasing = false;
-  const release = () => {
-    for (const el of held) el.removeAttribute("data-fonts");
-    held = [];
-    releasing = false;
+  const held = new Map(); // formula -> when its hold ends
+  const settle = () => {
+    const loading = facesLoading(), now = Date.now();
+    for (const [el, until] of held) {
+      if (loading && now < until) continue;
+      el.removeAttribute("data-fonts");
+      held.delete(el);
+    }
+    if (held.size) requestAnimationFrame(settle);
   };
   const hold = (formulas) => {
-    for (const el of formulas) el.setAttribute("data-fonts", "loading");
-    held.push(...formulas);
-    if (releasing) return;
-    releasing = true;
-    const deadline = Date.now() + HOLD_MS;
-    const settle = () => {
-      if (facesLoading() && Date.now() < deadline) requestAnimationFrame(settle);
-      else release();
-    };
-    document.fonts.ready.then(settle, settle);
+    const idle = !held.size, until = Date.now() + HOLD_MS;
+    for (const el of formulas) {
+      el.setAttribute("data-fonts", "loading");
+      held.set(el, until);
+    }
+    if (idle) requestAnimationFrame(settle);
   };
   const check = (formulas) => {
     if (!formulas.length) return;
@@ -84,6 +97,9 @@ export function holdMathForFonts() {
   const observer = new MutationObserver((records) => {
     const formulas = [];
     for (const record of records) {
+      // an inline formula (shared/ui/Formula.js) is the .katex itself: a new
+      // source replaces its children, so it is the record's target
+      if (record.addedNodes.length && record.target.classList?.contains("katex")) formulas.push(record.target);
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
         if (node.classList.contains("katex")) formulas.push(node);

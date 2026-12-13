@@ -62,7 +62,7 @@ walking formulas it does not show.
   one cache every surface shares. Fibers 17,798 → 6,937 with the DOM
   unchanged, so the copy, click-to-source and the font hold work as before.
   The switch back's ready time fell 236–256 → 127–141 ms with the chat open.
-- **Display formulas skipped away from the view (kept, Chromium-family only).**
+- **Display formulas skipped away from the view (kept in Chromium and Firefox, not WebKit).**
   `content-visibility: auto` with `contain-intrinsic-block-size` set to the
   formula's height, worked out from KaTeX's struts with no layout. The first
   rule tried, `max(strut, 1.2) × 1.21 em`, was 10 to 45 px off on formulas of
@@ -124,9 +124,11 @@ walking formulas it does not show.
   the notes below it: an open table cell's field growing down (its
   `z-index` now stayed inside its note, under the next one, and the clip
   cut its lower lines) and a refused Accept or Reject's card (its buttons
-  69 px under a one-line row, clipped and not pressable). A note showing
-  either drops the transform and the clip while it does (`:has()`); both
-  were checked in the browser, failing before and passing after.
+  69 px under a one-line row, clipped and not pressable), the note's own or
+  one on a notebook sheet drawn in the note. A note showing either drops the
+  transform and the clip while it does (`:has()`; a browser without `:has()`
+  takes neither); both were checked in the browser, failing before and
+  passing after.
 - **Quiet hover while the wheel scrolls (dropped).** Rows passing under a
   still pointer take and drop their hover looks, and the first measurement
   (before the containment above) put most of a wheel step's 45 ms in that
@@ -157,7 +159,7 @@ throttled four times, standing in for a slower machine.
 | React fibers after opening | 17,798 | 6,938 | | |
 | open: PDF, notes and chat drawn | 753–761 ms | 602–606 ms | 2,669–2,743 ms | 2,113–2,119 ms |
 | `elementFromPoint` over the PDF / notes / chat | 317–322 / 272–276 / 476–478 µs | 170–171 / 73–77 / 223–225 µs | 1,263–1,271 / 1,083–1,086 / 1,856–1,870 µs | 682–683 / 295–308 / 888–890 µs |
-| switch back: page ready | 218–233 ms | 135–149 ms | 811–827 ms | 455–490 ms |
+| switch back: press to the page drawn | 239–258 ms | 165–189 ms | 865–908 ms | 571–612 ms |
 | switch back: worst frame | 217–233 ms | 150–167 ms | 850–883 ms | 583–617 ms |
 | typing 40 keys | 602–632 ms | 499–520 ms | 1,488–1,522 ms | 1,240–1,241 ms |
 | typing: next frame after a key, p95 | 22.4–23.3 ms | 18.4–22.7 ms | 41.2–41.4 ms | 32.3–33.5 ms |
@@ -167,9 +169,15 @@ throttled four times, standing in for a slower machine.
 | block drag: worst frame | 17 ms | 17 ms | 67–83 ms | 67 ms |
 | chat scroll, 20 steps up | 137–152 ms | 188–196 ms | 375–450 ms | 583–639 ms |
 
-With the chat closed the gains are the same in kind: the switch back's
-ready time 176–197 → 100–127 ms (577–618 → 393–427 ms at 4×), a drag
-283–287 → 187–189 ms. The chat scroll is the one action that costs more:
+The switch back is timed from the press to the end of the frame that
+shows the page (its style, layout and paint included, read from that
+frame's long-animation-frame entry): about 30 % less at either speed, as
+its worst frame says. Timed to the start of that frame instead, the build
+looks better than it is, since lazy formulas move style and layout out of
+the script into the frame. With the chat closed the gains are the same in
+kind: the switch back to the start of its frame 176–197 → 100–127 ms
+(577–618 → 393–427 ms at 4×; that frame's own work is 9–14 ms at 1× there),
+a drag 283–287 → 187–189 ms. The chat scroll is the one action that costs more:
 the formulas a scroll brings near are drawn then rather than when the page
 opened; no frame of it went over 33 ms at either speed.
 
@@ -188,3 +196,39 @@ opened; no frame of it went over 33 ms at either speed.
   kept alive under `content-visibility: hidden` across a switch (re-show
   1.1–1.4 ms against 120–150 ms after `display: none`).
 - **Windowing the notes' rows** as the chat's are.
+
+### Where the time is left, by lever
+
+A second opinion (GPT-6.3 Astra, read-only over the tree) ranked these
+levers PDF windowing, page state out of App, a parsed-note cache, notes
+windowing, keeping the previous page alive, then MathML. Profiled on the
+built page (source-mapped CPU profiles, a React profiling build, and
+counterfactual builds compared two runs each), the order is different.
+Only the switch back still stalls: one 133–150 ms frame. Typing, both
+scrolls, the chat scroll and the drag stay at one frame (worst 17 ms).
+
+The switch's long task (122 ms profiled):
+
+| | ms | share |
+|---|--:|--:|
+| style and layout forced in `useHeaderFold`'s layout effect: the page's first layout, done early | 54.5 | 45 % |
+| React reconciling, DOM and commit | 27.9 | 23 % |
+| notes' Markdown parsed again (remark, rehype, sanitize) | ~14.5 | 12 % |
+| PDF viewer (layout effects, 261 pages mounting) | 8.0 | 7 % |
+| the rest (tree, chat, App, i18n) | ~11 | 9 % |
+| KaTeX | 0 | cache hits |
+
+What each lever removes:
+
+| lever | switch frame (153 ms) | elsewhere |
+|---|---|---|
+| keep the previous page alive | est. 80–120 ms, a tab switch only | nothing |
+| MathML instead of KaTeX's HTML (KaTeX's MathML output standing in for Temml) | −31 ms measured (−21 %) | chat scroll −84 %, notes scroll −25 %, PDF scroll −18 %, typing about −12 % |
+| windowing the notes | −6 ms measured on the browser's side; est. 10–15 % with React's | the `content-visibility` stand-in made the notes scroll 24 % slower |
+| a parsed-note cache across mounts | est. 13–15 ms | nothing |
+| PDF windowing (±3 pages; Astra's counts hold: 784 observers, 1,044 canvases) | −11 ms measured (−7 %) | −7 to −9 % per action; well under 1 ms a frame |
+| page state out of App | about 0 | ≤1.5 ms a key est.; the derived values it names cost 0.02 ms a key |
+
+Elements inside `.katex` are 70 % of the page's (11,132 of 15,835), which
+is why MathML moves every action; that stand-in says nothing of Temml's
+fidelity, CSS or font loading.

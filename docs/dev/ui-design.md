@@ -1130,8 +1130,10 @@ which makes each the containing block of a fixed or absolute descendant
 and a stacking context of its own, and a note row (`.blockList .blockRow`)
 clips what reaches more than 24 px past it. What hangs from a note over the
 notes below it (an open table cell growing down, a refused Accept or
-Reject's card) turns both off for its note while it shows (`:has()` in
-app.css); a new surface of that kind joins that rule, or is portaled.
+Reject's card, the note's own or one on a sheet drawn in it) turns both
+off for its note while it shows (`:has()` in app.css; a browser without
+`:has()` takes neither); a new surface of that kind joins that rule, or is
+portaled.
 
 ### Dialogs
 

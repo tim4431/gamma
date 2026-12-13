@@ -883,21 +883,30 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
    an open table cell growing down (.mdTableCellInput) or a change's refused
    Accept or Reject (.reviewRefusal), takes neither while it shows: the
    transform would keep it under the next note, the clip would cut it off. */
-.blockRendered,
 .chatBubble,
 .katex-display > .katex {
   transform: translate(0);
 }
-.blockRendered:has(.mdTableCellInput) {
-  transform: none;
-}
-@supports (overflow-clip-margin: 1px) {
-  .blockList .blockRow {
-    overflow: clip;
-    overflow-clip-margin: 24px;
+/* The note's transform and the row's clip take effect only with their
+   exceptions, which are :has(). The refusal is matched anywhere in the row:
+   a notebook sheet drawn in the note (notebook/NoteSheet.jsx) hangs its
+   frames' cards inside it; the rows under a note are its siblings, so
+   theirs never match. */
+@supports selector(:has(*)) {
+  .blockRendered {
+    transform: translate(0);
   }
-  .blockList .blockRow:has(.mdTableCellInput, > .reviewBtns > .reviewRefusal) {
-    overflow: visible;
+  .blockRendered:has(.mdTableCellInput) {
+    transform: none;
+  }
+  @supports (overflow-clip-margin: 1px) {
+    .blockList .blockRow {
+      overflow: clip;
+      overflow-clip-margin: 24px;
+    }
+    .blockList .blockRow:has(.mdTableCellInput, .reviewRefusal) {
+      overflow: visible;
+    }
   }
 }
 /* The hover line in the gap between two of the rendered view's blocks
