@@ -189,6 +189,20 @@ def test_consent_page(client):
     assert request_id_from(page)
 
 
+def test_portal_and_authorize_share_password_manager_fields(client):
+    _, challenge = pkce()
+    portal = client.get("/login")
+    authorize = client.get("/authorize", params=authorize_params(challenge))
+    for page in (portal, authorize):
+        assert page.status_code == 200
+        assert "<form id=login-form method=post>" in page.text
+        assert "<label for=login>" in page.text
+        assert "id=login name=login type=text autocomplete=username" in page.text
+        assert "<label for=password>" in page.text
+        assert "id=password name=password type=password autocomplete=current-password" in page.text
+        assert "bind('login-form'," in page.text
+
+
 def test_login_on_authorize_page(client):
     register(client)
     verify(client)

@@ -362,11 +362,13 @@ def _social(social: dict | None, verb: str = "continue", context: str = "signin"
             f"social({_js(opts)});")
 
 
-def _password_fields() -> str:
-    return ("<label>E-mail or username<input name=login autocomplete=username required autofocus></label>"
+def _password_form() -> str:
+    return ("<form id=login-form method=post>"
+            "<label for=login>E-mail or username<input id=login name=login type=text autocomplete=username "
+            "autocapitalize=none autocorrect=off spellcheck=false required autofocus></label>"
             "<div class=fieldhead><label for=password>Password</label><a href=/reset>Forgot password?</a></div>"
             "<input id=password name=password type=password autocomplete=current-password required>"
-            "<button type=submit class='btn btn--primary btn--block'>Sign in</button><div class=msg></div>")
+            "<button type=submit class='btn btn--primary btn--block'>Sign in</button><div class=msg></div></form>")
 
 
 def _to_register(next_url: str = "/") -> str:
@@ -416,8 +418,8 @@ TAKE_INVITE_JS = ("let carried = ''; try { carried = sessionStorage.getItem('gc_
 def login_page(social: dict | None = None) -> str:
     tiles, script = _social(social)
     next_url = (social or {}).get("next", "/")
-    inner = f"<form id=f>{_password_fields()}</form>{tiles}{_to_register(next_url)}{_terms()}"
-    script = f"bind('f', async d => {{ await api('/api/login', d); location.href = {_js(next_url)}; }});" + script
+    inner = f"{_password_form()}{tiles}{_to_register(next_url)}{_terms()}"
+    script = f"bind('login-form', async d => {{ await api('/api/login', d); location.href = {_js(next_url)}; }});" + script
     return auth("Sign in", "One account for the desktop app and every Gamma server.", inner, script)
 
 
@@ -1319,8 +1321,8 @@ def authorize_page(req: dict, account, verify_needed: bool = False, social: dict
     if account:
         return _consent_page(req, account)
     tiles, social_js = _social(social)
-    inner = f"<form id=f>{_password_fields()}</form>{tiles}{_to_register(back)}{_terms()}"
-    script = (f"bind('f', async d => {{ const r = await api('/authorize/login', {{request_id: {rid}, login: d.login, password: d.password}}); "
+    inner = f"{_password_form()}{tiles}{_to_register(back)}{_terms()}"
+    script = (f"bind('login-form', async d => {{ const r = await api('/authorize/login', {{request_id: {rid}, login: d.login, password: d.password}}); "
               f"if (r.verify_needed) location.reload(); else location.href = r.redirect; }});" + social_js)
     return auth(f"Sign in to {client['name']}", "Use your Gamma Cloud account.", inner, script)
 

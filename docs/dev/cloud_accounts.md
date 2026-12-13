@@ -194,6 +194,11 @@ header's **Sign in** and the `/login`, `/account`, `/signup` short links
 
 ## Registration and the portal
 
+The portal (`/login`) and the signed-out authorization page (`/authorize`)
+render the same `pages._password_form` on the account server. Password
+managers see the same labeled fields and autocomplete hints at both
+addresses. The Gamma server's own password form is for local accounts.
+
 Every sign-in and sign-up page ends with one line under its form
 (`pages._terms`): "By continuing you agree to the terms and the privacy
 policy", linking gammapdf.com/terms/ ([TERMS.md](../../TERMS.md), which
