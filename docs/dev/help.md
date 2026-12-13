@@ -229,8 +229,9 @@ renders only when the pane or the panes change. Help uses this to:
   replay the row through `goSettings` once the dialog reports itself up;
 - offer **Open Settings › {pane}** only for a pane this account may open,
   and not for the pane already beside Help. With Settings closed, Help
-  guesses the panes (`panesFor`): no admin panes, Local agents only in the
-  desktop app, no Integrations or Account for a guest.
+  uses `panesFor` and the computers known to the open page. Local agents
+  follows `showsLocalAgents`, admin panes stay hidden and a guest sees
+  neither Integrations nor Account.
 
 ### Home
 

@@ -14,7 +14,7 @@ import { SettingsNavContext, landOn } from "./settingsNav.js";
 import { nativeHost } from "../shared/lib/host.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { touchScreen } from "../shared/lib/pointer.js";
-import { showsLocalAgents } from "../chat/agents.js";
+import { agentSections, showsLocalAgents } from "../chat/agents.js";
 import { useLocalAgents } from "../chat/useLocalAgents.js";
 import { AppearanceSettings } from "./SettingsAppearance";
 import { ToolbarSettings } from "./SettingsToolbars";
@@ -213,9 +213,6 @@ export default function SettingsDialog({
   const syncState = useCloudSyncStatus(!!activePane, profileSync);
   // What the panes read, kept while the dialog is open (settingsReads.js).
   const reads = React.useMemo(() => createSettingsReads(), [!!activePane]); // eslint-disable-line react-hooks/exhaustive-deps
-  const who = React.useMemo(() => ({ admin: !!users?.isAdmin, signedIn: !!users?.me && !users.isGuest, desktop: IS_DESKTOP,
-    lang: papers?.translateLang }),
-    [users?.isAdmin, users?.me, users?.isGuest, papers?.translateLang]);
   const [query, setQuery] = React.useState("");
   // Help opened while Settings is open renders in Settings' own column
   // (help/HelpPanel.jsx portals into it, help/helpBus.js `docked`): inside
@@ -262,7 +259,8 @@ export default function SettingsDialog({
   // keeps what it offered at the last opening (nothing at the first), and
   // offers the pane when Settings opens on it; hidden, a request for it
   // opens Models.
-  const readsAgents = !!activePane && who.signedIn;
+  const signedIn = !!users?.me && !users.isGuest;
+  const readsAgents = !!activePane && signedIn;
   const { listing, error: listingError } = useLocalAgents(readsAgents, { withError: true });
   const computers = useSettingsRead(readsAgents ? "/computers" : null, { store: reads });
   // The account card's storage: the account's own, its personal workspaces
@@ -270,6 +268,9 @@ export default function SettingsDialog({
   // down), read each time the dialog opens; not /api/quota, which answers
   // for the open workspace's billing (a shared one has a quota of its own).
   const ownStorage = useSettingsRead(activePane && users ? "/workspaces/mine" : null, { store: reads }).data?.account;
+  const who = React.useMemo(() => ({
+    admin: !!users?.isAdmin, signedIn, agents: agentSections(listing, IS_DESKTOP), lang: papers?.translateLang,
+  }), [users?.isAdmin, signedIn, listing, papers?.translateLang]);
   const agentsShown = who.signedIn ? showsLocalAgents(listing ?? (listingError ? null : undefined),
     computers.data ?? (computers.error ? null : undefined)) : false;
   const agentsBefore = React.useRef(false);
@@ -402,7 +403,7 @@ export default function SettingsDialog({
   // assistive tech meanwhile): typing never unmounts a draft, so it never
   // asks; picking a result navigates, which does.
   const searching = !!query.trim();
-  const results = searching ? searchSettings(query, allowed.map(([id]) => id), { host: hostCaps(nativeHost()), desktop: IS_DESKTOP, touch: touchScreen() }) : [];
+  const results = searching ? searchSettings(query, allowed.map(([id]) => id), { host: hostCaps(nativeHost()), desktop: IS_DESKTOP, agents: who.agents, touch: touchScreen() }) : [];
 
   const aiValue = { ...ai, aiInfo: prompts.aiInfo };
   const dot = (id) => (notices?.panes?.[id]

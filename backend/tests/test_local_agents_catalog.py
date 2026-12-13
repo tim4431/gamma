@@ -56,11 +56,14 @@ def _counting(monkeypatch, delay: float = 0) -> list:
     ("1", "", "yes", "mas", False),
 ])
 def test_enabled(monkeypatch, links, secret, setting, updates, on):
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", links)
     monkeypatch.setenv("GAMMA_SHELL_SECRET", secret)
     monkeypatch.setenv("GAMMA_LOCAL_AGENTS", setting)
     monkeypatch.setattr(version, "UPDATES", updates)
     assert local_agents.enabled() is on
+    monkeypatch.delenv("GAMMA_DESKTOP_SERVER")
+    assert not local_agents.enabled()
 
 
 @pytest.mark.parametrize("value, setting", [("", None), ("1", True), ("On", True), ("0", False),

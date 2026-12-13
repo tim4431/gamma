@@ -6,8 +6,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ADVANCE_AT, ADVANCE_BY, ZOOM_LINE, ZOOM_MAG, ZOOM_MAGS, advance, clampWindow, magForWidth, moveTo, moveWindow, newLine,
-  nextLine, openWindow, prevLine, revealDelta, setLine, setMag, sized,
+  nextLine, openWindow, prevLine, revealDelta, setLine, setMag, sized, zoomFitsViewer,
 } from "../src/ink/zoomWindow.js";
+
+test("zoom needs writing width and page space even with the tallest panel", () => {
+  assert.equal(zoomFitsViewer(320, 480), true);
+  assert.equal(zoomFitsViewer(319, 800), false);
+  assert.equal(zoomFitsViewer(1280, 479), false);
+});
 
 const PAGE = { width: 612, height: 792 };
 const PANEL = { width: 600, height: 150 };   // the view: 200 × 50 pt at 3×

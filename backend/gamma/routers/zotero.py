@@ -29,7 +29,7 @@ so it connects the account that started only in a browser shown to be
 that person's; otherwise whoever started could pass the approval link to
 someone else and receive their key (OAuth 1.0's session fixation). A
 browser signed in to another account is refused; on the desktop app's own
-server (``_own_computer``) a round trip started from this machine on a
+server (``config.desktop_server``) a round trip started from this machine on a
 loopback base connects; any other start sets a cookie (``COOKIE``, a nonce
 whose sha256 the pending record keeps) and the browser carrying it
 connects; any other browser gets a page naming the Gamma account and
@@ -106,14 +106,6 @@ def oauth_base(request: Request) -> str:
 
 def _loopback(base: str) -> bool:
     return urlsplit(base).hostname in LOOPBACK_HOSTS
-
-
-def _own_computer() -> bool:
-    """Whether this server is the desktop app's own, run as the person on
-    their computer (``config.folder_links_enabled``: only the app's sidecar
-    sets it). Only there does a loopback peer stand for the person whose
-    browser it is."""
-    return config.folder_links_enabled()
 
 
 def _same_machine(request: Request) -> bool:
@@ -258,7 +250,7 @@ def oauth_start(request: Request):
     else:
         raise HTTPException(400, NO_SIGN_IN)
     response = JSONResponse({"state": state, "url": url}, headers={"Cache-Control": "no-store"})
-    if not (_own_computer() and _loopback(base) and _same_machine(request)):
+    if not (config.desktop_server() and _loopback(base) and _same_machine(request)):
         nonce = secrets.token_urlsafe(32)
         pending["browser"] = _digest(nonce)
         response.set_cookie(COOKIE, nonce, max_age=PENDING_TTL, path=CALLBACK_PATH, secure=_is_https(request),
@@ -320,7 +312,7 @@ def oauth_callback(request: Request, state: str = "", oauth_token: str = "", oau
     if who and who != pending["user_id"]:
         log.info("[zotero] a Zotero sign-in came back to a browser signed in to another account: refused")
         response = _conclude(state, pending, base, OTHER_ACCOUNT)
-    elif error or cookie or (_own_computer() and _loopback(base) and "browser" not in pending):
+    elif error or cookie or (config.desktop_server() and _loopback(base) and "browser" not in pending):
         response = _conclude(state, pending, base, _finish(pending, base, **answer))  # a session alone: never
     else:
         response = _confirmation(state, pending, base, answer)

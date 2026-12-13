@@ -94,8 +94,8 @@ import { backdropPress, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
 import { dispositionName, saveBlob } from "../shared/lib/saveFile.js";
-import { pickFiles } from "../shared/lib/pickFiles.js";
-import { canPickFolder, filesUpload, folderPick } from "../transfers/folderZip.js";
+import { canFilterExtensions, canPickFolder, pickFiles } from "../shared/lib/pickFiles.js";
+import { filesUpload, folderPick } from "../transfers/folderZip.js";
 import { reviewsImport } from "../transfers/importApi.js";
 import { doneWithOpenedFile, hostOpensFiles, listOpenedFiles, onFilesOpened, openedKind, placeOpenedFiles,
   readOpenedFile } from "../transfers/openedFiles.js";
@@ -8137,11 +8137,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       else if (o.pick === "folder") pickFiles({ directory: true }, (files) => review(folderPick(files, { filter: filterFolder })));
       else if (multiple) {
         // Notes picked together go up as one .zip named after the source.
-        // Safari on an iPhone or iPad and the Android app (no folder
-        // picker: canPickFolder) grey out a file whose extension they have
-        // no type for, a .note, .ntb or .goodnotes among them, so there the
-        // picker takes any file and the server says what it cannot read.
-        pickFiles({ accept: canPickFolder() ? accept : "", multiple: true },
+        // Some pickers cannot select unknown note formats through a filter.
+        pickFiles({ accept: canFilterExtensions() ? accept : "", multiple: true },
           (files) => review(files.length === 1 ? files[0] : filesUpload(files, t(label))));
       } else pickFiles({ accept }, ([file]) => review(file));
       return;
@@ -8527,11 +8524,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { inkRuler, toggleInkRuler, clearInkRuler, inkRulerOptions, stampRulerLine, onRuler } = useInkRuler({
     focusedBlockId, readOnly, inkStale, pdfHidden, notebook, inkUi, inkVisible, inkPen, setInkRulerUnits,
     pasteTarget, openRulerRow, closeRulerRow, handleInkStroke, undoableInkStatus });
-  // The zoom window (ink/useInkZoom.js): opened on the PDF page in view,
-  // its New line, the panel's and the layers' changes; another page, the
-  // PDF hidden, the notebook view or a phone's layout close it.
-  const { inkZoom, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
-    focusedBlockId, readOnly, isPhone, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
+  const { inkZoom, zoomFits, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
+    focusedBlockId, readOnly, stripOpen: inkUi.open, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
     pasteTarget, setStatus });
   // The strip closes (its ✕, Esc, the viewer's pen button): the tools
   // disarm, the ruler goes and the zoom window closes.
@@ -11184,8 +11178,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           if ("return" in patch) setInkEraserReturn(patch.return);
         }}
         onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
-        // the zoom window: on a PDF page in view, never on a phone
-        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
+        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} onToggleZoom={zoomFits ? toggleInkZoom : null}
         onClose={closeInkStrip}
       />
     </LazyBoundary>
@@ -13252,9 +13245,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             <MenuItem icon={UploadIcon} disabled={loading} data-guide="add.upload"
               onClick={() => pickFiles({ multiple: true }, (files) => { setOpenPopover(null); uploadFiles([...files]); })}>{t("Upload files…")}</MenuItem>
-            <MenuItem icon={FolderIcon} disabled={loading}
-              onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
-              title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            {canPickFolder() ? (
+              <MenuItem icon={FolderIcon} disabled={loading}
+                onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
+                title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            ) : null}
             <MenuItem icon={FilePlusIcon} data-guide="add.newPage" onClick={() => createPage()}>{t("New page")}</MenuItem>
             <MenuItem icon={NotebookIcon} data-guide="add.newNotebook" onClick={() => createNotebook()}
               title={t("A page of blank paper to write on, with pages added as you go")}>{t("New notebook")}</MenuItem>
@@ -14879,7 +14874,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onOpenFile={(row) => { files.remember(row); openPage(row.id); }}
       /></LazyBoundary> : null}
       {guideMounted ? <LazyBoundary><GuideOverlay guide={guide} keybindings={keybindings} /></LazyBoundary> : null}
-      {helpMounted ? <LazyBoundary><HelpPanel guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
+      {helpMounted ? <LazyBoundary><HelpPanel localAgents={localAgents} pageComputers={pageComputers} guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
         showTips={suggestTours} setShowTips={setSuggestTours} version={authUser?.build?.version}
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}

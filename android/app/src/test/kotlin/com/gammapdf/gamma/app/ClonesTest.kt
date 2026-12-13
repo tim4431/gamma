@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import com.gammapdf.gamma.json.Json
+import com.gammapdf.gamma.pen.SharedFixture
 import com.gammapdf.gamma.shell.Refusal
 import com.gammapdf.gamma.shell.ServerRefused
 import org.junit.Assert.assertEquals
@@ -21,6 +22,7 @@ private class FakeApi : LocalCalls {
     val calls = mutableListOf<String>()
     val signIns = mutableListOf<String>()
     var mirrors: List<Map<String, Any?>> = emptyList()
+    var unreadable = false
     var made: Map<String, Any?> = emptyMap()
 
     /** What making a mirror throws instead, and what happens on this device as it does. */
@@ -28,6 +30,7 @@ private class FakeApi : LocalCalls {
     var meanwhile: (() -> Unit)? = null
 
     override suspend fun get(path: String, signIn: Boolean): Map<String, Any?> {
+        if (unreadable) throw IOException("no list")
         calls += "GET $path"
         if (signIn) signIns += "GET $path"
         return when (path) {
@@ -177,29 +180,31 @@ class ClonesTest {
     }
 
     @Test
-    fun aCloneMadeMeanwhileOpensAndTheUnusedTokenGoes() = runTest {
-        val (model, _, clones) = setUp()
-        api.refusal = ServerRefused(400, "you already mirror that workspace")
-        api.meanwhile = { api.mirrors = listOf(mirror("c5", "w1")) }
-        clones.keepOffline("w1", session, lab)
-        assertEquals("revoke $lab w1 alice t1", tokens.calls.last())
-        assertEquals("c5", model.landing)
-    }
-
-    @Test
-    fun noAnswerKeepsTheTokenOfACloneMadeWithIt() = runTest {
-        val (model, _, clones) = setUp()
-        api.refusal = IOException("timeout")
-        api.meanwhile = { api.mirrors = listOf(mirror("c1", "w1")) }
-        clones.keepOffline("w1", session, lab)
-        assertFalse("the clone holds it", tokens.calls.any { it.startsWith("revoke") })
-        assertEquals("c1", model.landing)
-
-        api.mirrors = emptyList()
-        api.meanwhile = null
-        model.open(Server.Remote(lab))
-        assertEquals("timeout", refused { clones.keepOffline("w2", session, lab) })
-        assertEquals("no clone came of it: the token goes", "revoke $lab w2 alice t1", tokens.calls.last())
+    fun sharedCloneRecovery() = runTest {
+        @Suppress("UNCHECKED_CAST")
+        val cases = SharedFixture.load("kept")["recovery"] as List<Map<String, Any?>>
+        for (example in cases) {
+            val name = example["case"].toString()
+            val rig = ClonesTest()
+            val (model, _, clones) = rig.setUp()
+            rig.api.refusal = when (val status = (example["status"] as? Number)?.toInt()) {
+                null -> IOException("timeout")
+                200 -> null // the reply is an empty object
+                else -> ServerRefused(status, "refused")
+            }
+            rig.api.meanwhile = {
+                if (example["list"] == "copy") rig.api.mirrors = listOf(mirror("c1", "w1"))
+                rig.api.unreadable = example["list"] == "unavailable"
+            }
+            if (example["open"] == true) {
+                clones.keepOffline("w1", session, lab)
+                assertEquals(name, "c1", model.landing)
+            } else {
+                val why = refused { clones.keepOffline("w1", session, lab) }
+                if (example["revoke"] == false) assertTrue(name, "Integrations" in why)
+            }
+            assertEquals(name, example["revoke"], rig.tokens.calls.any { it.startsWith("revoke ") })
+        }
     }
 
     @Test

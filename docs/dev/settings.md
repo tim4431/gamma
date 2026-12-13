@@ -2386,11 +2386,13 @@ a setting only a native host shows (Handwriting › the pen section,
 Apple Pencil or Stylus, marked `hostOnly(flags, entry)`, a flag or a
 list), unless the host has every one of its flags as `hostCaps` reads
 them (the dialog passes `hostCaps(nativeHost())` as
-`searchSettings(query, panes, {host, desktop, touch})`). A setting only the
-desktop app reads or offers (Reading & editing › Opening & replacing PDFs › *Add opened PDFs to the
-library*, Local agents › Directories and Other servers using these agents, marked
-`desktopOnly(entry)`) is listed only with `desktop`
-(`IS_DESKTOP`). The results are a card of rows (a `Section`'s, as a
+`searchSettings(query, panes, {host, desktop, agents, touch})`). Reading's
+*Add opened PDFs to the library* requires `desktop` (`IS_DESKTOP`).
+The Local agents pane, prefetch and searches in Settings and Help use
+`agentSections` in `chat/agents.js`. A linked computer alone gives the pane
+no local sections. With `here`, the desktop app can manage servers and
+directories, and reads people for an enabled agent the account owns.
+Other windows can see existing directories. The results are a card of rows (a `Section`'s, as a
 pane's): each a button on a card row's lines, the pane's icon, the label
 with the query marked and the hint in the rows' type roles, and "Pane ›
 Section" ending on E1. Past six results they group into one section per

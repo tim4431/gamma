@@ -1,6 +1,7 @@
 // Settings search (settings/settingsSearch.js): every entry must jump to
 // something its pane really renders, or the jump finds nothing.
 import test from "node:test";
+import { agentSections } from "../src/chat/agents.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -210,7 +211,11 @@ test("Local agents is a pane of its own: its entries open it, and Models keeps t
   assert.deepEqual(codex, ["integrations/Integrations", "integrations/Connect an assistant"]);
   assert.ok(!SETTINGS_SEARCH.some((entry) => entry.pane === "ai" && /\bagents?\b|codex|claude/i.test(`${entry.label} ${entry.keywords}`)),
     "no agent's entry is left under Connections");
-  const desktop = (query) => searchSettings(query, all, { desktop: true }).map((r) => `${r.pane}/${r.label}`);
+  const remote = { desktop: true, agents: agentSections({ here: false }, true) };
+  assert.ok(!searchSettings("NAS", all, remote).some((r) => r.label === "Other servers using these agents"));
+  assert.ok(!searchSettings("directory", all, remote).some((r) => r.label === "Directories"));
+  assert.ok(searchSettings("directory", all, { agents: agentSections({ here: true, dirs: [{}] }, false) }).some((r) => r.label === "Directories"));
+  const desktop = (query) => searchSettings(query, all, { desktop: true, agents: agentSections({ here: true }, true) }).map((r) => `${r.pane}/${r.label}`);
   assert.ok(desktop("directory").includes("agents/Directories"));
   assert.ok(desktop("NAS").includes("agents/Other servers using these agents"));
   assert.ok(desktop("servers this computer answers").includes("agents/Other servers using these agents"), "found by its old name too");

@@ -59,7 +59,7 @@ helpBus.subscribe(() => {
 // a problem dialog. Optional: `showTips` / `setShowTips` (the
 // suggestTours preference: the foot's switch), `version` (the running
 // Gamma's, for New).
-export default function HelpPanel({ guide, isPhone = false, keybindings, openSettings, openSeeded, reportProblem,
+export default function HelpPanel({ localAgents, pageComputers, guide, isPhone = false, keybindings, openSettings, openSeeded, reportProblem,
   showTips, setShowTips, version }) {
   const state = useSyncExternalStore(helpBus.subscribe, helpBus.getSnapshot);
   const mode = isPhone ? "phone" : state.docked ? "docked" : "floating";
@@ -75,7 +75,7 @@ export default function HelpPanel({ guide, isPhone = false, keybindings, openSet
     if (isPhone) helpBus.close();
     openSettings?.(name);
   } : null;
-  const app = { openSettings: goSettings, openSeeded, reportProblem, showTips, setShowTips, version, meets, holds: guide?.holds,
+  const app = { localAgents, pageComputers, openSettings: goSettings, openSeeded, reportProblem, showTips, setShowTips, version, meets, holds: guide?.holds,
     enterNewBlock: !!meets?.({ enterNewBlock: true }), settingsPane: state.settingsPane, settingsPanes: state.settingsPanes };
   return createPortal(<Panel key={mode} state={state} mode={mode} guide={guide} keybindings={keybindings} app={app} />, host);
 }

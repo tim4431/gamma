@@ -68,7 +68,8 @@ files and every text written for an agent are English.
 ## Who turns it on
 
 `local_agents.enabled()` is true when all of these hold:
-`config.folder_links_enabled()` (the server keeps folders on disk);
+`config.desktop_server()` (`GAMMA_DESKTOP_SERVER=1` on a non-hosted server),
+`config.folder_links_enabled()` (the agent can use the vault tables),
 `version.UPDATES != "mas"` (a Mac App Store build may not run code it was
 not reviewed with); and either `config.shell_secret()` is set (the desktop
 app started this server) or `GAMMA_LOCAL_AGENTS` is on.
