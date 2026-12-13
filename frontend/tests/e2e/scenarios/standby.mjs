@@ -38,8 +38,8 @@ export async function standbyScenarios({ browser, step, openPage, assert, assert
       assertEq(await page.locator(".loginCard a.uiBtn.primary").getAttribute("href"), "itms-beta://",
         "the iPad's update button opens TestFlight");
       assert((await page.$$(".folderNewBtn")).length === 0, "no library behind it");
-      await page.fill("input[autocomplete=username]", "sb-owner");
-      await page.fill("input[autocomplete=current-password]", "sb-owner-pw");
+      await page.getByLabel("Username", { exact: true }).fill("sb-owner");
+      await page.getByLabel("Password", { exact: true }).fill("sb-owner-pw");
       await page.click("form button[type=submit]");
       await page.locator(".setRow", { hasText: "sb-owner" }).waitFor();
       await page.click("button[aria-label='Export all']");
