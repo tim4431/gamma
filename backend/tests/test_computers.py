@@ -453,6 +453,7 @@ def host(owner, tmp_path, monkeypatch):
     ``down`` makes it unreachable), polls held no time, the catalog's
     agents stood in for, and no thread unless a test starts one. What a test
     made goes with it."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setenv("GAMMA_SHELL_SECRET", SECRET)
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)

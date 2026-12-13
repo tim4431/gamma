@@ -148,6 +148,21 @@ export function showsLocalAgents(listing, computers) {
   return listing === undefined || computers === undefined ? null : false;
 }
 
+// Settings, its prefetch and both searches need the same sections. A
+// linked computer can make the pane visible without a local section.
+export function agentSections(listing, desktop) {
+  const here = listing?.here === true;
+  const servers = here && desktop;
+  return {
+    here, servers,
+    directories: here && (desktop || !!listing.dirs?.length),
+    people: servers && (listing.agents || []).some((found) => {
+      const agent = localAgent(found);
+      return agent.enabled && agent.owner && !agent.lentBy;
+    }),
+  };
+}
+
 // The chat's agents: Gamma AI, then the page's computers' agents that keep
 // its work folder, then the agents this computer runs that the account
 // turned on (`local`, GET /api/local-agents' answer, null while unread),

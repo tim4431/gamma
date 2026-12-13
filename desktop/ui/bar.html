@@ -238,7 +238,7 @@
   .askCard .askFoot { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); }
   .askCard .askFoot .stop { margin-right: auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* The iPad and Android apps (body[data-touch], SHELLS below): a 44 px row,
+  /* The iPad and Android apps (body[data-touch], shell.js): a 44 px row,
      no window controls to keep clear, touch-sized targets; the menu hangs
      under the row and stops 16 px short of the bottom, scrolling the rest.
      The iPad's view reaches the screen's top edge, so there the bar paints
@@ -298,6 +298,7 @@
 <div id="agentAskLayer" hidden></div>
 
 <!-- A clone's and a Zotero link's words, and the sync button's (window.gammaKept), for a touch shell's own rows. -->
+<script src="shell.js"></script>
 <script src="kept.js"></script>
 <script>
   // Gamma's theme on the chrome: tokens.css derives each theme's colours
@@ -340,19 +341,8 @@
   const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const ROLE = { owner: 'owner', editor: 'can edit', viewer: 'view only' };
   const $ = (id) => document.getElementById(id);
-  // The shells besides the desktop's that show this page, by gammaShell's
-  // platform: the iPad and Android apps, touch screens both
-  // (body[data-touch], theme.css), each with its shortcuts as it writes them
-  // (the iPad's key commands, the Android app's for a hardware keyboard) and
-  // its words for the device its own server runs on. Any other platform is
-  // the desktop's, with its menu's shortcuts, on this computer.
-  const SHELLS = {
-    ipad: { device: 'this iPad', keys: { launcher: '⌘⇧L', reload: '⌘R', hideBar: '⌘⇧B' } },
-    android: { device: 'this device', keys: { launcher: 'Ctrl+Shift+L', reload: 'Ctrl+R', hideBar: 'Ctrl+Shift+B' } },
-  };
-  const shell = SHELLS[gammaShell.platform] || null;
-  document.body.dataset.platform = gammaShell.platform;
-  if (shell) document.body.dataset.touch = '';
+  const { device: DEVICE, keys: KEYS } = window.gammaChrome;
+  const canAddVault = typeof gammaShell.addVault === 'function';
   // Whether a pointer hovers now, as Gamma's shared/lib/pointer.js says it
   // (html[data-hover]): "hover" where the device hovers and a mouse pressed
   // or moved last, else "none". A touch laptop answers (hover: hover) for its
@@ -366,11 +356,9 @@
   }, true);
   hoverQuery.addEventListener('change', markHover);
   markHover();
-  const KEYS = shell ? shell.keys : { launcher: 'Ctrl+Shift+L', reload: 'Ctrl+R' };
-  const DEVICE = shell ? shell.device : 'this computer';
   $('btnHome').title = `All servers (${KEYS.launcher})`;
   $('btnReload').title = `Reload (${KEYS.reload})`;
-  if (KEYS.hideBar) $('btnHideBar').title = `Hide this bar (${KEYS.hideBar})`;
+  if (typeof gammaShell.hideBar === 'function') $('btnHideBar').title = `Hide this bar (${KEYS.hideBar})`;
   let state = { servers: [], gamma: null, current: null, busy: null, theme: '' };
   // The bar's two dropdowns, one open at a time: the workspace menu under its
   // button and the sync panel under the sync button. While one is open the
@@ -596,9 +584,8 @@
 
   // The sync button: the worst state of everything kept, a word or two
   // (kept.js summarize). Shown once a server is open, anything is kept or
-  // the vault dialog is up; never without state.keeping. A touch shell
-  // keeps no directories, so its panel adds nothing: there it shows while
-  // something is kept.
+  // the vault dialog is up. A shell without addVault has no action in
+  // an empty panel, so only show it once something syncs.
   function renderSyncButton() {
     const sum = (state.keeping && state.keeping.summary) || { state: 'none', text: '', title: '' };
     const b = $('syncBtn');
@@ -607,7 +594,7 @@
     $('syncIco').innerHTML = sum.state === 'busy' ? '<span class="spin"></span>'
       : ['error', 'conflicts', 'held', 'outdated'].includes(sum.state) ? ICONS.alert : ICONS.cloud;
     $('syncText').textContent = sum.text;
-    b.hidden = !state.keeping || (!state.current && sum.state === 'none' && !state.vaultAsk) || Boolean(shell && sum.state === 'none');
+    b.hidden = !state.keeping || (!state.current && sum.state === 'none' && !state.vaultAsk) || Boolean(!canAddVault && sum.state === 'none');
   }
 
   // A vault's direction as two arrows, where its switches stand at a
@@ -747,14 +734,14 @@
       const none = document.createElement('div');
       none.className = 'menuEmpty';
       none.textContent = `Nothing syncs with ${DEVICE} yet.`;
-      none.title = shell ? 'Clone a workspace from the workspace menu, or link a Zotero library in Settings › Workspaces.'
+      none.title = !canAddVault ? 'Clone a workspace from the workspace menu, or link a Zotero library in Settings › Workspaces.'
         : 'Clone a workspace from the workspace menu, link a Zotero library in Settings › Workspaces, add a synced folder below, or right-click a folder in the library and choose Sync with this computer.';
       panel.appendChild(none);
     }
-    // Synced folders: the desktop's alone (a touch shell keeps no directories).
-    const sep = document.createElement('div'); sep.className = 'sep desktopOnly'; panel.appendChild(sep);
+    if (!canAddVault) return;
+    const sep = document.createElement('div'); sep.className = 'sep'; panel.appendChild(sep);
     const add = document.createElement('button');
-    add.className = 'item desktopOnly';
+    add.className = 'item';
     add.id = 'addVaultBtn';
     add.innerHTML = `<span class="ico">${ICONS.plus}</span><span class="label">Add a synced folder…</span>`;
     add.title = 'A directory on this computer becomes a folder of Gamma, and you choose the files it tracks';
@@ -763,7 +750,7 @@
     const ws = currentWorkspace();
     if (ws && state.current) {
       const b = document.createElement('button');
-      b.className = 'item desktopOnly';
+      b.className = 'item';
       b.id = 'syncFolderBtn';
       b.innerHTML = `<span class="ico">${ICONS.disk}</span><span class="label"></span>`;
       b.querySelector('.label').textContent = `Sync a folder of ${ws.name}…`;

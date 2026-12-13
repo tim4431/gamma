@@ -26,7 +26,7 @@ import { API, apiJson } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { askShellWatching } from "../vault/useVault.js";
 import { readComputers } from "../vault/vaultState.js";
-import { agentPeople, computerAgents, localAgent, showsLocalAgents } from "../chat/agents.js";
+import { agentPeople, agentSections, computerAgents, localAgent, showsLocalAgents } from "../chat/agents.js";
 import { readLocalAgents, useLocalAgents } from "../chat/useLocalAgents.js";
 import { useSettingsRead } from "./settingsReads.js";
 import { ADD_SERVER, linkRow } from "./answeredServers.js";
@@ -62,7 +62,8 @@ export function SettingsAgents({ signedIn, setStatus }) {
   const { listing, error } = useLocalAgents(signedIn, { withError: true });
   const computers = useSettingsRead(signedIn ? "/computers" : null);
   React.useEffect(() => { if (signedIn) readLocalAgents({ fresh: true }); }, [signedIn]);
-  const here = listing?.here === true;
+  const sections = agentSections(listing, IS_DESKTOP);
+  const { here } = sections;
   const listingRef = React.useRef(listing);
   listingRef.current = listing;
 
@@ -99,8 +100,8 @@ export function SettingsAgents({ signedIn, setStatus }) {
           <button type="button" className="uiBtn sm" onClick={() => readLocalAgents({ fresh: true })}>{t("Try again")}</button>
         </FormNotice>
       ) : null}
-      {here ? <ThisComputer listing={listing} desktop={IS_DESKTOP} ask={ask} change={change} /> : null}
-      {here && IS_DESKTOP ? <AnsweredServers ask={ask} /> : null}
+      {here ? <ThisComputer sections={sections} listing={listing} desktop={IS_DESKTOP} ask={ask} change={change} /> : null}
+      {sections.servers ? <AnsweredServers ask={ask} /> : null}
       <FarComputers computers={far.filter((c) => !c.lent_by)} title={here ? t("Your other computers") : t("Your computers")} />
       <FarComputers computers={far.filter((c) => c.lent_by)} title={t("Lent to you")} />
     </>
@@ -206,11 +207,10 @@ function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
 // This computer's agents and the directories it offers them, `desktop`
 // whether this window is the desktop app's (its controls ask the shell).
 // Elsewhere one notice says what this window can change.
-function ThisComputer({ listing, desktop, ask, change }) {
+function ThisComputer({ sections, listing, desktop, ask, change }) {
   const name = listing.computer || t("this computer");
   const agents = (listing.agents || []).map(localAgent);
-  const owned = agents.some((a) => a.enabled && a.owner && !a.lentBy);
-  const placesRead = useSettingsRead(desktop && owned ? "/local-agents/people" : null);
+  const placesRead = useSettingsRead(sections.people ? "/local-agents/people" : null);
   const places = placesRead.data?.places || [];
   const dirs = listing.dirs || [];
   const putDirs = (next) => change("/local-agents/dirs", {
@@ -231,7 +231,7 @@ function ThisComputer({ listing, desktop, ask, change }) {
     </Section>
     {/* Where an agent works from a chat whose page is in no synced folder:
         offered in the desktop app, listed read-only elsewhere. */}
-    {desktop || dirs.length ? (
+    {sections.directories ? (
       <Section title={t("Directories")} action={desktop ? (
         <button type="button" className="uiBtn sm" title={t("Where an agent can work from a chat whose page is in no synced folder.")}
           onClick={() => ask("agent-dirs", { dir: "new" })}><FolderPlusIcon size={14} />{t("Offer a directory…")}</button>

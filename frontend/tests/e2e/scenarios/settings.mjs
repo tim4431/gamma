@@ -2159,6 +2159,27 @@ export async function settingsScenarios(env) {
   // (.settingsNavList), the account card and Help in view.
   const labPc = { id: "lab-pc", name: "Lab PC", online: true,
     assistants: [{ name: "codex", label: "Codex", found: true, ready: true, enabled: true, version: "1.0.0" }] };
+  await step("settings: Electron visiting a remote server offers only the linked computer", async () => {
+    const ctx = await user.context(browser, { userAgent: "Mozilla/5.0 Chrome/138.0.0.0 Electron/38.0.0 Safari/537.36" });
+    try {
+      const localReads = [];
+      ctx.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/computer-links" || path === "/api/local-agents/people") localReads.push(path);
+      });
+      await ctx.route("**/api/computers", (r) => r.fulfill({ json: { computers: [labPc] } }));
+      await ctx.route("**/api/folder-links", (r) => r.fulfill({ json: { links: [] } }));
+      const page = await openPage(ctx, server.base + "/?settings=agents");
+      await row(page, "Lab PC").waitFor();
+      await page.getByRole("searchbox", { name: "Search settings" }).fill("agents");
+      const found = page.locator(".settingsSearchResult");
+      await found.getByText("Local agents", { exact: true }).first().waitFor();
+      assertEq(await found.filter({ hasText: "Other servers using these agents" }).count(), 0, "no hidden section");
+      assertEq(localReads.length, 0, "no reads for absent sections");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("settings: with a computer shown to the server, an admin's rail leads the AI group with Local agents, fits a full-height dialog, and on a short window scrolls its groups alone", async () => {
     await server.manage("set-admin", "settings-user", "on");
     try {

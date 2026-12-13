@@ -25,7 +25,7 @@ const NONE = Object.freeze({ data: undefined, error: "", at: 0 });
 // marked `later` goes out with the others but is not waited for: what is
 // far down the pane (the server log), shows only in a dialog (the account
 // pickers) or asks other servers (the people an agent may serve). `who`:
-// {admin, signedIn, desktop (the desktop app's window), lang (the
+// {admin, signedIn, agents (chat/agents.js agentSections), lang (the
 // translation's target language, whose glossary the translation pane shows
 // first; another language's is read when the glossary's menu picks it)}.
 export const LOG_START = "/admin/logs?after=0";
@@ -60,8 +60,8 @@ export const PANE_READS = {
   // to know whether to offer the pane: chat/agents.js showsLocalAgents),
   // the servers this computer answers, and whom an agent's owner may let
   // use it, which the desktop app's rows offer (its own server's links alone)
-  agents: ({ signedIn, desktop }) => [signedIn && "/computers", signedIn && desktop && "/computer-links",
-    signedIn && desktop && { path: "/local-agents/people", later: true }],
+  agents: ({ signedIn, agents }) => [signedIn && "/computers", signedIn && agents?.servers && "/computer-links",
+    signedIn && agents?.people && { path: "/local-agents/people", later: true }],
   translation: ({ lang }) => ["/translate/engines", "/translations/stats", termsOf(lang)],
   // AI → Models: the account's own list is App's (GET /api/ai/settings, read
   // as any AI pane opens); an admin's Shared with everyone reads the shared

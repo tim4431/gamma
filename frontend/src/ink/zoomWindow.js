@@ -22,6 +22,13 @@ export const ZOOM_LINE_STEP = 2;
 export const ZOOM_HEIGHT = 200;
 export const ZOOM_HEIGHT_MIN = 160;
 export const ZOOM_HEIGHT_MAX = 320;
+
+// Keep a 320 px writing strip and at least one minimum panel height of
+// page above it even when the grip is pulled all the way up.
+export function zoomFitsViewer(width, height) {
+  return width >= 320 && height >= ZOOM_HEIGHT_MAX + ZOOM_HEIGHT_MIN;
+}
+
 // What the panel's top border, grip and bar take of its height, css px
 // (app.css .inkZoomPanel): the view a window opened before the panel has
 // measured itself is assumed to have the rest (ink/ZoomWindow.jsx keeps w

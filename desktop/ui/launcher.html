@@ -127,10 +127,10 @@
 
   <div class="cards" id="cards"></div>
   <div class="adders">
-    <button class="uiBtn primary desktopOnly" id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
+    <button class="uiBtn primary" hidden id="btnAddLocal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New local server</button>
     <button class="uiBtn" id="btnAddRemote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg>Add remote server…</button>
     <!-- A directory on this computer becomes a folder of Gamma kept in step with it (lib/vaults.js addDirectoryVault); the dialog opens in the bar's sync panel. -->
-    <button class="uiBtn desktopOnly" id="btnAddVault" title="A directory on this computer becomes a folder of Gamma, its notes and PDFs kept in step with it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>Add a synced folder…</button>
+    <button class="uiBtn" hidden id="btnAddVault" title="A directory on this computer becomes a folder of Gamma, its notes and PDFs kept in step with it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>Add a synced folder…</button>
   </div>
   <div class="status" id="status"></div>
 
@@ -302,6 +302,7 @@
   </div>
 </dialog>
 
+<script src="shell.js"></script>
 <script>
   const ICONS = {
     local: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>',
@@ -314,20 +315,10 @@
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   };
   const $ = (id) => document.getElementById(id);
-  // The shells besides the desktop's that show this page, by gammaShell's
-  // platform: the iPad and Android apps, touch screens both
-  // (body[data-touch], theme.css), each with its words for the device its
-  // own server runs on and for itself. Any other platform is the desktop's.
-  const SHELLS = {
-    ipad: { device: 'this iPad', product: 'Gamma for iPad' },
-    android: { device: 'this device', product: 'Gamma for Android' },
-  };
-  const shell = SHELLS[gammaShell.platform] || null;
-  document.body.dataset.platform = gammaShell.platform;
-  if (shell) {
-    document.body.dataset.touch = '';
-    $('thisDevice').textContent = shell.device;
-  }
+  const { device, product } = window.gammaChrome;
+  $('thisDevice').textContent = device;
+  $('btnAddLocal').hidden = typeof gammaShell.addLocal !== 'function';
+  $('btnAddVault').hidden = typeof gammaShell.addVault !== 'function';
   const statusEl = $('status');
   let busy = false;
   let state = null;
@@ -462,8 +453,7 @@
         actions.appendChild(iconBtn('folder', 'Open data folder', () => gammaShell.revealData(ws.id)));
         actions.appendChild(iconBtn('log', 'Show server log', () => gammaShell.revealLog(ws.id)));
       }
-      // The iPad and Android apps' one local server (This iPad, This device) cannot be removed.
-      actions.appendChild(iconBtn('trash', 'Remove server', () => {
+      const remove = iconBtn('trash', 'Remove server', () => {
         $('removeTitle').textContent = `Remove "${ws.name}"?`;
         if (ws.type === 'local') {
           $('removeText').textContent = `"Delete everything" also erases its data folder (${fmtBytes(ws.sizeBytes)}: every workspace, note and PDF in it). "Keep files" only forgets the server; the folder stays on disk.`;
@@ -477,14 +467,16 @@
         $('btnRemoveKeep').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, {}); refresh(); };
         $('btnRemoveWipe').onclick = async () => { $('dlgRemove').close(); await gammaShell.remove(ws.id, { deleteData: ws.type === 'local' }); refresh(); };
         $('dlgRemove').showModal();
-      }, 'danger' + (ws.type === 'local' ? ' desktopOnly' : '')));
+      }, 'danger');
+      remove.hidden = ws.type === 'local' && !gammaShell.canRemoveLocal;
+      actions.appendChild(remove);
       card.appendChild(actions);
       cards.appendChild(card);
     }
 
     $('settingsBlock').hidden = !state.settings;
     if (state.settings) renderSettings();
-    $('version').textContent = shell ? `${shell.product} ${state.version}` : `Gamma desktop ${state.version}${state.packaged ? '' : ' (dev)'}`;
+    $('version').textContent = product ? `${product} ${state.version}` : `Gamma desktop ${state.version}${state.packaged ? '' : ' (dev)'}`;
     $('userData').textContent = state.userDataDir || '';
   }
 

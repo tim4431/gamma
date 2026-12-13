@@ -40,6 +40,8 @@ struct HostInfo: Encodable, Equatable {
     /// for the page to take: `files`, `fileData` and `fileDone`, with
     /// `filesOpened` when one comes.
     var openFiles = true
+    var pickFolder = false
+    var filterExtensions = false
     /// The bar above the page can be hidden, and the page offers it back:
     /// `shellBar` sets and asks the person's choice, and comes from the
     /// shell when it changes (the page's View menu, Server bar).

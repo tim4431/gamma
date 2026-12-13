@@ -412,42 +412,31 @@ final class ClonesTests: XCTestCase {
     }
 
     @MainActor
-    func testACloneMadeMeanwhileOpensAndTheUnusedTokenGoes() async throws {
-        let rig = try makeRig()
-        rig.api.refusal = ServerRefused(status: 400, message: "you already mirror that workspace")
-        let api = rig.api
-        api.meanwhile = { api.mirrors = [KeptTests.mirror("c5", "w1")] }
-        try await rig.clones.keepOffline("w1", session: session, page: lab)
-        XCTAssertEqual(rig.tokens.calls.last, "revoke https://lab.example w1 ana t1")
-        XCTAssertEqual(rig.opened.workspaces, ["c5"])
-    }
-
-    @MainActor
-    func testNoAnswerKeepsTheTokenOfACloneMadeWithIt() async throws {
-        let rig = try makeRig()
-        let api = rig.api
-        api.refusal = URLError(.timedOut)
-        api.meanwhile = { api.mirrors = [KeptTests.mirror("c1", "w1")] }
-        try await rig.clones.keepOffline("w1", session: session, page: lab)
-        XCTAssertFalse(rig.tokens.calls.contains { $0.hasPrefix("revoke") }, "the clone holds it")
-        XCTAssertEqual(rig.opened.workspaces, ["c1"])
-
-        api.meanwhile = nil
-        let said = await refusal { try await rig.clones.keepOffline("w4", session: self.session, page: self.lab) }
-        XCTAssertEqual(said, URLError(.timedOut).localizedDescription)
-        XCTAssertEqual(rig.tokens.calls.last, "revoke https://lab.example w4 ana t1", "no clone came of it: the token goes")
-    }
-
-    @MainActor
-    func testNoAnswerAndNoReadingSaysNothingCanTell() async throws {
-        let rig = try makeRig()
-        let api = rig.api
-        api.refusal = URLError(.timedOut)
-        api.meanwhile = { api.unreadable = true }
-        let answered = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
-        let said = try XCTUnwrap(answered)
-        XCTAssertTrue(said.contains("cannot tell whether the clone was made") && said.contains(Clones.tokenName), said)
-        XCTAssertFalse(rig.tokens.calls.contains { $0.hasPrefix("revoke") }, "a clone may hold it")
+    func testSharedCloneRecovery() async throws {
+        let url = try XCTUnwrap(Bundle(for: KeptTests.self).url(forResource: "kept", withExtension: "json"))
+        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for item in try XCTUnwrap(fixture["recovery"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(item["case"] as? String)
+            let rig = try makeRig()
+            let api = rig.api
+            if let status = item["status"] as? Int {
+                if status != 200 { api.refusal = ServerRefused(status: status, message: "refused") }
+            } else {
+                api.refusal = URLError(.timedOut)
+            }
+            let list = try XCTUnwrap(item["list"] as? String)
+            api.meanwhile = {
+                if list == "copy" { api.mirrors = [KeptTests.mirror("c1", "w1")] }
+                api.unreadable = list == "unavailable"
+            }
+            let said = await refusal { try await rig.clones.keepOffline("w1", session: self.session, page: self.lab) }
+            let opens = try XCTUnwrap(item["open"] as? Bool)
+            let revoke = try XCTUnwrap(item["revoke"] as? Bool)
+            XCTAssertEqual(said == nil, opens, name)
+            XCTAssertEqual(rig.opened.workspaces, opens ? ["c1"] : [], name)
+            XCTAssertEqual(rig.tokens.calls.contains { $0.hasPrefix("revoke ") }, revoke, name)
+            if !opens && !revoke { XCTAssertTrue(said?.contains(Clones.tokenName) == true, name) }
+        }
     }
 
     @MainActor

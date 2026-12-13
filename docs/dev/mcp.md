@@ -795,10 +795,13 @@ way and not the client's own prompt or a step-up sign-in:
   second, stateful manager (SSE, 30 minutes idle, at most 1,000 sessions)
   takes the `initialize` of a connection that edits somewhere whose client
   can show a form (`capabilities.elicitation` empty or with `form`:
-  `_opens_session`, reading the body once and handing it on). The session's
-  id is noted as that token's (`owners`, from the response's
-  `Mcp-Session-Id`); a request naming a session answers only the token that
-  opened it, else 404, which tells a client to open another.
+  `_opens_session`, reading the body once and handing it on). A client that
+  left before that body arrived still gets an answer, a 400 nobody reads:
+  the http middlewares around the route each need one, and without it
+  Starlette's `BaseHTTPMiddleware` logs "RuntimeError: No response
+  returned." The session's id is noted as that token's (`owners`, from the
+  response's `Mcp-Session-Id`); a request naming a session answers only the
+  token that opened it, else 404, which tells a client to open another.
 - **When it cannot ask.** A client on the stateless transport (it cannot
   show a question, or it connected before the connection could edit) gets
   `CANNOT_ASK`: nothing changed, and the steps to restart it or to turn

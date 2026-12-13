@@ -1,6 +1,7 @@
 // The Settings dialog's read store (src/settings/settingsReads.js): one
 // request per path however many sections ask, an answer older than a write
 // never shown, a pane's reads together with what they lead to.
+import { agentSections } from "../src/chat/agents.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { test } from "node:test";
@@ -89,9 +90,12 @@ test("a pane's reads go out together with what they lead to; a prefetch reads on
   assert.ok(destinations.every((read) => !PANE_READS.backups(who).includes(read)), "an account that is not an admin reads no backup destination");
   assert.ok(destinations.every((read) => PANE_READS.backups({ admin: true }).includes(read)), "an admin reads every one's state");
   assert.equal(PANE_READS.server().filter((path) => path === "/admin/settings").length, 1, "the Server pane reads its settings once");
+  const agentReads = (listing) => PANE_READS.agents({ signedIn: true, agents: agentSections(listing, true) }).filter(Boolean);
+  assert.deepEqual(agentReads({ here: false }), ["/computers"]);
+  assert.deepEqual(agentReads({ here: true, agents: [{ enabled: true, lent: { by: "other" } }] }), ["/computers", "/computer-links"]);
   const people = (w) => PANE_READS.agents(w).find((read) => read?.path === "/local-agents/people");
   assert.equal(people({ signedIn: true }), undefined, "a browser asks no other server whom an agent may serve");
-  assert.equal(people({ signedIn: true, desktop: true }).later, true, "the desktop app asks, without waiting for it");
+  assert.equal(people({ signedIn: true, agents: agentSections({ here: true, agents: [{ enabled: true, mine: true, name: "codex" }] }, true) }).later, true, "the desktop app asks, without waiting for it");
 });
 
 test("every path a section reads through the store is one of a pane's reads", async () => {
@@ -99,7 +103,7 @@ test("every path a section reads through the store is one of a pane's reads", as
   const path = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/settings");
-  const who = { admin: true, signedIn: true, desktop: true };
+  const who = { admin: true, signedIn: true, agents: agentSections({ here: true, agents: [{ enabled: true, mine: true, name: "codex" }] }, true) };
   const listed = new Set(Object.values(PANE_READS).flatMap((reads) => reads(who)).filter(Boolean)
     .map((read) => (typeof read === "string" ? read : read.path)));
   for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".jsx"))) {
@@ -117,7 +121,7 @@ test("every path a section reads through the store is one of a pane's reads", as
   assert.ok(!PANE_READS.agents({ signedIn: true, desktop: false }).some((read) => read?.path === "/local-agents/people"),
     "a window other than the desktop app's reads no people");
   // the links to other servers are kept by the desktop app's own server alone
-  assert.ok(PANE_READS.agents({ signedIn: true, desktop: true }).includes("/computer-links"));
+  assert.ok(PANE_READS.agents({ signedIn: true, agents: agentSections({ here: true, agents: [{ enabled: true, mine: true, name: "codex" }] }, true) }).includes("/computer-links"));
   assert.ok(!PANE_READS.agents({ signedIn: true, desktop: false }).includes("/computer-links"),
     "a window other than the desktop app's reads no links");
 });

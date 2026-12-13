@@ -5,13 +5,13 @@
 // the actions Home and a topic both have (a seeded page, Show me).
 import { useEffect, useState } from "react";
 import { T, t } from "../shared/i18n/i18n.js";
-import { IS_DESKTOP } from "../shared/lib/connector.js";
 import {
   ActivityIcon, BookIcon, BotIcon, BracesIcon, ClockIcon, CloudIcon, DatabaseIcon, ExportIcon, EyeIcon, FileTextIcon, FilePlusIcon,
   FoldersIcon, HighlightIcon, KeyIcon, KeyboardIcon, LabelIcon, LanguagesIcon, LayoutIcon, LinkIcon, MessageSquareIcon, MicIcon,
   NotebookIcon, PenIcon, PlayIcon, QuoteMarkIcon, SearchIcon, ShareIcon, ShieldIcon, SlashIcon, SparklesIcon, SyncedFolderIcon,
   TerminalIcon, UserIcon, UsersIcon,
 } from "../shared/ui/Icons";
+import { showsLocalAgents } from "../chat/agents.js";
 import { PANE_LABELS } from "../settings/settingsNavigation.js";
 import { WHATS_NEW, helpBus } from "./helpBus.js";
 
@@ -61,14 +61,13 @@ export function TopicRow({ topic, title, summary, go, result = false }) {
 const ADMIN_PANES = new Set(["users", "server"]);
 // The panes this account may open, for the search's Settings entries and a
 // topic's "Open Settings ›": the open dialog's rail, else Settings' rule
-// as far as Help can tell (no admin's panes; Local agents in the desktop
-// app, where Gamma finds the agents; no Integrations or Account for a
-// guest).
+// using the computers already known to the open page.
 export function panesFor(app) {
   if (Array.isArray(app.settingsPanes)) return app.settingsPanes;
   const guest = !!app.meets?.({ guest: true });
+  const agents = !guest && showsLocalAgents(app.localAgents, { computers: app.pageComputers });
   return Object.keys(PANE_LABELS).filter((id) => !ADMIN_PANES.has(id)
-    && !(id === "agents" && !IS_DESKTOP) && !((id === "integrations" || id === "account") && guest));
+    && (id !== "agents" || agents) && !((id === "integrations" || id === "account") && guest));
 }
 
 // The seeded pages Help opens (Start here's Practise on, a topic's Try it):

@@ -1,5 +1,5 @@
 import React from "react";
-import { FormNotice, PasswordInput, Row, Section } from "../settings/SettingsKit";
+import { FormNotice, Row, Section } from "../settings/SettingsKit";
 import { ArrowUpIcon, DatabaseIcon, DownloadIcon, ExportIcon, ShieldIcon, UserIcon, UsersIcon } from "../shared/ui/Icons";
 import { ActionMenu } from "../shared/ui/Menus";
 import { Chevron, Collapse } from "../shared/ui/MotionWidgets";
@@ -9,7 +9,7 @@ import { updateHowTo, updateLink } from "../shared/lib/updates.js";
 import { TaskBlock } from "../tasks/TasksTray";
 import { taskTitle } from "../tasks/taskKinds.js";
 import { T, t } from "../shared/i18n/i18n.js";
-import { AuthShell, LoginError, LoginNotice } from "./LoginPage";
+import { AuthShell, LoginError, LoginFields, LoginNotice } from "./LoginPage";
 
 // The page a server shows while it cannot open its data directory (backend
 // gamma/standby.py; docs/dev/migrations.md "When the server cannot open the
@@ -172,12 +172,10 @@ function SignIn({ primary, onSignedIn }) {
   const text = typeof error === "string" ? error : error?.text || "";
   const bad = error?.field === "password";
   return (
-    <form onSubmit={submit}>
+    <form id="login-form" method="post" onSubmit={submit}>
       <p className="standbyText">{t("Sign in to save a copy of each workspace as a backup file.")}</p>
-      <input type="text" className="loginInput" value={username} onChange={(e) => setUsername(e.target.value)}
-        placeholder={t("Username")} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" />
-      <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("Password")}
-        className={`loginInput${bad ? " invalid" : ""}`} aria-invalid={bad || undefined} autoComplete="current-password" />
+      <LoginFields username={username} password={password} onUsernameChange={setUsername}
+        onPasswordChange={setPassword} badPassword={bad} />
       {text ? <LoginError>{text}</LoginError> : null}
       <button type="submit" className={`uiBtn loginBtn${primary ? " primary" : ""}`} disabled={!username.trim() || !password}>
         {t("Log in")}

@@ -919,7 +919,12 @@ class GammaMCP:
         if request.method == "POST" and conn.editable:
             body, receive = await _buffered(receive, MAX_BODY)
             if body is None:
-                return  # the client left
+                # The client left before its body arrived. Nobody reads the
+                # answer, but the http middlewares around this route need
+                # one: without it each raises Starlette's "No response returned."
+                await JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request body incomplete"}},
+                                   status_code=400)(scope, receive, send)
+                return
             if _opens_session(body):
                 await sessions.handle_request(scope, receive, self._owning(send, conn.token_id))
                 return
@@ -941,12 +946,12 @@ class GammaMCP:
 
 async def _buffered(receive, limit: int):
     """A request's body, read up to ``limit`` bytes, and a ``receive`` that
-    hands it on as it came: ``(None, None)`` when the client left."""
+    hands it on as it came: ``(None, receive)`` when the client left."""
     chunks, size, more = [], 0, True
     while more and size <= limit:
         message = await receive()
         if message["type"] != "http.request":
-            return None, None
+            return None, receive
         chunks.append(message.get("body", b""))
         size += len(chunks[-1])
         more = message.get("more_body", False)

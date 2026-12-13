@@ -75,7 +75,7 @@ export async function httpsScenarios(env) {
   const disk = fs.mkdtempSync(path.join(os.tmpdir(), "gamma-e2e-https-"));
   const first = await certificate(disk, "first");
   const nas = new Server({ tls: first.tls });
-  const computer = new Server({ env: { GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: SECRET } });
+  const computer = new Server({ env: { GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: SECRET } });
   // the other server of the last steps: plain http, answering every request with `answer`
   const front = { seen: [], answer: null };
   const proxy = http.createServer((req, res) => {

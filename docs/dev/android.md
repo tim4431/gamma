@@ -375,11 +375,10 @@ The bar and the launcher are the desktop app's own pages,
   page that has said hello, when the model, the local server, the page's
   session or its theme changes; a page that loads later asks for it.
 - **What the pages show.** `bar.html` and `launcher.html` name the shell
-  from `gammaShell.platform` (their `SHELLS` table): "this device" and
-  "Gamma for Android", and the keys Ctrl+Shift+L, Ctrl+R and
-  Ctrl+Shift+B. Both set `body[data-touch]` for the touch sizes and to
-  hide the desktop's `.desktopOnly` controls (*New local server*, and the
-  local card's Remove). The Android bar has no safe-area padding: the
+  through `ui/shell.js`, which supplies "this device", "Gamma for Android",
+  Ctrl+Shift+L, Ctrl+R and Ctrl+Shift+B and sets `body[data-touch]` for
+  sizing. The launcher and bar check for `addLocal`, `canRemoveLocal`
+  and `addVault` on their bridge. The Android bar has no safe-area padding: the
   shell places it below the status bar and paints that strip itself.
 - **The bar** is the 44 dp strip of [The shell](#the-shell). While a
   dropdown is open (`barExpand(true)`) its view covers the whole content,
@@ -700,7 +699,7 @@ answers it.
 - `multiple` picks several. A folder input (`webkitdirectory`) is picked
   as several files, without their relative paths, since Android's
   pickers hand back no folder a page can read; the web app offers no
-  folder picker under Android (`canPickFolder` in `transfers/folderZip.js`).
+  folder picker under Android (`canPickFolder` in `shared/lib/pickFiles.js`).
 - Only `content:` URIs go back to the page: a file path from a picker
   could name the app's own files. The WebView's callback is always
   answered, with nothing when nothing was picked, since one left

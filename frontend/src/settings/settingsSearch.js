@@ -28,6 +28,7 @@ import { CHAT_KIND_TEXT, PERMISSION_TEXT } from "../chat/toolCatalog.js";
 const e = (pane, label, section, hint, keywords, target) => ({ pane, label, section, hint, keywords, target: target || label });
 const admin = (entry) => ({ ...entry, admin: true });
 const hostOnly = (flags, entry) => ({ ...entry, host: [].concat(flags) });
+const agentOnly = (section, entry) => ({ ...entry, agent: section });
 const desktopOnly = (entry) => ({ ...entry, desktop: true });
 const touchOnly = (entry) => ({ ...entry, touch: true });
 // What people call a proxy setting, shared by every row of Server › Network proxy.
@@ -146,9 +147,9 @@ const entries = [
   e("keyboard", t("Keyboard"), null, t("Every command's keys, rebindable"), "keyboard shortcuts keys hotkeys bindings rebind command palette VSCode filter press find clashes changed conflicts built-in fixed"),
   e("agents", t("Local agents"), null, t("Codex and Claude Code on your computers"),
     "agent agents codex claude computer computers local CLI sandbox run commands co-author people online offline lent"),
-  desktopOnly(e("agents", t("Directories"), null, t("Where an agent can work from a chat whose page is in no synced folder."),
+  agentOnly("directories", e("agents", t("Directories"), null, t("Where an agent can work from a chat whose page is in no synced folder."),
     "agent codex claude directory folder offer path working directory cwd rename move")),
-  desktopOnly(e("agents", t("Other servers using these agents"), null,
+  agentOnly("servers", e("agents", t("Other servers using these agents"), null,
     t("Its chats can then send work to the agents you turned on here, for your account there. No synced folder is needed."),
     "server servers this computer answers NAS link remote another add reconnect answer asks allow may answer what the agents ask")),
   e("ai", t("Connections"), null, t("AI services, their keys and subscription sign-ins"),
@@ -381,12 +382,13 @@ export function hostCaps(host) {
 // nativeHost()) that has every one of its flags; a `desktopOnly` one only in
 // the desktop app (`desktop`: IS_DESKTOP); a `touchOnly` one only on a touch
 // screen (`touch`: shared/lib/pointer.js touchScreen()).
-export function searchSettings(query, allowedPanes, { host = null, desktop = false, touch = false } = {}) {
+export function searchSettings(query, allowedPanes, { host = null, desktop = false, agents = null, touch = false } = {}) {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const has = (text) => words.every((word) => text.toLocaleLowerCase().includes(word));
   const isAdmin = allowedPanes.includes("server");
   const found = entries.filter((entry) => allowedPanes.includes(entry.pane) && (!entry.admin || isAdmin)
+    && (!entry.agent || agents?.[entry.agent])
     && (!entry.host || entry.host.every((flag) => !!host?.[flag])) && (!entry.desktop || desktop) && (!entry.touch || touch)
     && has(`${entry.label} ${entry.keywords} ${entry.hint || ""} ${entry.section || ""}`));
   return [...found.filter((entry) => has(entry.label)), ...found.filter((entry) => !has(entry.label))];

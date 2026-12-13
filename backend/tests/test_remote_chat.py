@@ -113,6 +113,7 @@ def nas(lab, tmp_path, monkeypatch):
     message written at most every 0.2 s, and this computer's in-process
     reads and writes of the NAS's workspace refused, its conversations'
     included (``far``)."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setenv("GAMMA_LOCAL_AGENTS", "1")
     monkeypatch.setenv("GAMMA_SHELL_SECRET", SECRET)
