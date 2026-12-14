@@ -131,7 +131,7 @@ export const shownMark = (change) => (change?.shown ? { [SHOWN_ATTR]: "" } : nul
 // add_text_box's `edit`, a picture moved place_picture's `props`.
 const NOTE_TOOLS = { edit_block: "edit", create_block: "create", move_block: "move", delete_block: "delete" };
 const OBJECT_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet", "highlight"]);
-// An agent on this computer's change of a work folder's text file
+// A change to a work folder's text file, from a local agent or another app
 // (gamma/file_changes.py): one hunk of its lines, which the code view draws
 // (documents/viewers/textDiff.js). No block holds it: it is a change of its
 // own, keyed by its change id (`fileKey`).
@@ -243,11 +243,10 @@ const byAt = (x, y) => (x.at > y.at ? 1 : x.at < y.at ? -1 : 0);
 // the step carries none), {stamp}.
 const authorOf = (row) => (row.source === "person" ? { person: String(row.author || "") }
   : { stamp: row.agent?.name ? row.agent : null });
-const authorKey = (author) => ("person" in author ? `person\n${author.person}` : `agent\n${JSON.stringify(author.stamp)}`);
-// A step's authors: a file change's the agents of the turns whose lines it
-// holds (its record's `turns`, a later turn folded in), any other's its
-// row's.
+// An external edit has no known author. For an agent's file change, name
+// every turn whose lines it holds (its record's `turns`).
 function authorsOf(row) {
+  if (row.source === "external") return [{ external: true }];
   const turns = row.tool === FILE_TOOL && Array.isArray(row.revert?.turns) ? row.revert.turns.filter((x) => x?.agent?.name) : [];
   return turns.length ? turns.map((x) => ({ stamp: x.agent })) : [authorOf(row)];
 }
@@ -260,7 +259,7 @@ function summed(change) {
   const authors = [], seen = new Set();
   for (const s of change.steps) {
     for (const author of authorsOf(s)) {
-      const key = authorKey(author);
+      const key = JSON.stringify(author);
       if (!seen.has(key)) { seen.add(key); authors.push(author); }
     }
   }
@@ -707,12 +706,13 @@ export const noteReview = {
   // Accept changes (by id): kept in the journal, no longer suggestions. One
   // the server did not keep (undone or kept elsewhere meanwhile) is what
   // the journal says: its state is read again, and its page with it.
+  // Returns false if the server skipped any of the requested ids.
   async accept(ids) {
     const list = [...new Set(ids)].filter(Boolean);
-    if (!list.length) return;
+    if (!list.length) return true;
     if (list.length === 1) {
-      await noteReview.decide(list[0], "keep");
-      return;
+      const answer = await noteReview.decide(list[0], "keep");
+      return !answer?.noop;
     }
     // in requests of at most MAX_IDS, the server's limit; what was kept
     // before one failed is settled, then the failure thrown
@@ -732,14 +732,28 @@ export const noteReview = {
     settle(rest);
     for (const pageId of reread) if (watching.has(pageId)) noteReview.load(pageId);
     if (failed) throw failed.err;
+    return !rest.length;
   },
-  // Keep, undo or redo one change (`decision` "keep", "undo" or "redo"):
-  // settles by the answer's state, resolves once done, throws the API's
-  // refusal (chat/aiRevert.js revertRefusal reads it).
+  // Reject is only for a suggestion. If another editor accepted it since
+  // it was shown, the server leaves it kept. An explicit Undo still works.
   async decide(id, decision, { force = false } = {}) {
-    const answer = await post(`/ai/changes/${encodeURIComponent(id)}`, { decision, force });
-    settle([id], answer?.state || (decision === "undo" ? UNDONE : KEPT));
+    const body = decision === "reject" ? { decision: "undo", open_only: true, force } : { decision, force };
+    const answer = await post(`/ai/changes/${encodeURIComponent(id)}`, body);
+    settle([id], answer?.state || (body.decision === "undo" ? UNDONE : KEPT));
     return answer;
+  },
+  // Decisions from the folder, a file or a block use the ids shown to
+  // the reviewer. Accept in batches, otherwise work newest first and
+  // stop at the first refusal. A skipped suggestion means the list changed.
+  async decideMany(ids, decision, { force = false, onStep } = {}) {
+    if (decision === "keep") return noteReview.accept(ids);
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const id = ids[i];
+      onStep?.(id, ids.length - i);
+      const answer = await noteReview.decide(id, decision, { force });
+      if (decision === "reject" && answer?.noop) return false;
+    }
+    return true;
   },
   // Accept a block's suggestion. Resolves to null, or to why it could not
   // (`failure`), which every surface drawing the block then shows by its
@@ -763,14 +777,12 @@ export const noteReview = {
     const change = snapshot.changes.get(blockId);
     if (!change) return null;
     noteReview.clearRefusal(blockId);
-    for (const id of [...change.ids].reverse()) {
-      try {
-        await noteReview.decide(id, "undo", { force });
-      } catch (err) {
-        return refuse(blockId, refused(err));
-      }
+    try {
+      await noteReview.decideMany(change.ids, change.state === OPEN ? "reject" : "undo", { force });
+      return null;
+    } catch (err) {
+      return refuse(blockId, refused(err));
     }
-    return null;
   },
   clearRefusal(blockId) {
     if (!snapshot.refusals.has(blockId)) return;

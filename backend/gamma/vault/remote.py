@@ -129,6 +129,7 @@ class Edit:
     level: bool = True
     deleted: list = field(default_factory=list)
     away: list = field(default_factory=list)
+    review_external: bool = False  # local Markdown merge only
 
 
 def set_page(remote, page_id: str, *, title=None, props=None) -> tuple[int, int]:

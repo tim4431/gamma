@@ -189,6 +189,7 @@ test("who made a suggestion: a person by username, the viewer as themselves, an 
   assert.equal(authorLabel({ stamp: { id: "tok1", name: "Claude Code", for: "bob" } }), "Claude Code, for bob", "bob's agent, to tim");
   assert.equal(authorLabel({ stamp: { id: GAMMA, name: "Gamma AI", for: "tim" } }), "Gamma AI", "tim's own");
   assert.equal(authorLabel({ stamp: null }), "Gamma AI", "a reply's change before the journal names it");
+  assert.equal(authorLabel({ external: true }), "another app", "a save by another program has no known author");
   assert.deepEqual([isYou({ person: "tim" }), isYou({ person: "alice" }), isYou({ stamp: { name: "tim", for: "tim" } }), isYou(null)],
     [true, false, false, false], "only the viewer as a person is \"you\"");
   setViewer("");
@@ -207,6 +208,7 @@ test("a suggestion's authors in one phrase: the viewer apart, the others joined 
   assert.deepEqual([ands(withYou.others), ["Gamma AI", "alice"].every((n) => withYou.others.includes(n)), withYou.others.includes("tim")],
     [0, true, false], "Gamma AI, alice — and you: one \"and\" in the sentence, each named once");
   assert.deepEqual(namedAuthors([{ person: "tim" }]), { you: true, others: "" }, "the viewer alone");
+  assert.deepEqual(namedAuthors([{ person: "tim" }, { external: true }]), { you: true, others: "another app" });
 });
 
 test("an agent another account lends: offered to the person it serves as theirs to use, its owner named", () => {

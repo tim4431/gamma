@@ -312,6 +312,7 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 1. With **Ask first** on, it asks on a card before it runs more
 2. Scroll a long command to its end: **Allow** waits until you've seen it all
 3. **Allow once**, **Allow in this chat**, or **Don't allow** with a note
+4. Open **Chat settings** to choose which Gamma tools this agent can use. Choose **Ask** to review each call.
 
 **Turn an agent on**
 
@@ -416,8 +417,8 @@ A library folder and a folder on your disk, kept in step.
 **Work in a project folder**
 
 1. **Open with Gamma** on a folder, then tick files in **Choose files**
-2. **Save**: each ticked file is a page in the folder's tree
-3. Open a file where it lies; nothing is copied
+2. On this computer, set **Track external file changes** to **While Reviewing** and press **Save**
+3. Open a file in the tree or pick **Review external changes…** from the folder menu
 4. Select lines and press the speech bubble to comment on them
 
 **Follow a LaTeX build**

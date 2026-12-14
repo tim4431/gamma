@@ -1,22 +1,21 @@
 // The zoom window (docs/dev/handwriting.md "Client", ink/zoomWindow.js
 // for its rules, ink/ZoomWindow.jsx for its panel): the window on one PDF
 // page, session state that goes with the strip, the page, the PDF, the
-// notebook view and a phone's layout; opening it on the page in view,
+// notebook view and available space; opening it on the page in view,
 // its New line, and the panel's and the layers' changes to it. App
 // composes it after the ruler.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { visiblePart } from "./useInkSurfaces.js";
-import { ZOOM_CHROME, moveTo, moveWindow, newLine, openWindow, setMag } from "./zoomWindow.js";   // the zoom window's rules
+import { ZOOM_CHROME, moveTo, moveWindow, newLine, openWindow, setMag, zoomFitsViewer } from "./zoomWindow.js";   // the zoom window's rules
 
 // focusedBlockId: the open page; another one closes the window.
-// readOnly: no window opens. isPhone: a phone's layout, where it never
-// opens. pdfHidden, notebook: the viewer shows no PDF page, or the
+// readOnly: no window opens. stripOpen: measure only while the strip is up. pdfHidden, notebook: the viewer shows no PDF page, or the
 // notebook view's sheets; either closes it. inkZoomHeight: this
 // browser's height of the panel in css px. viewerWrapRef: the viewer's
 // wrapper, read when the window opens. pasteTarget(): the surface in
 // view (useInkSurfaces.js). setStatus: the status pill.
-export function useInkZoom({ focusedBlockId, readOnly, isPhone, pdfHidden, notebook, inkZoomHeight,
+export function useInkZoom({ focusedBlockId, readOnly, stripOpen, pdfHidden, notebook, inkZoomHeight,
   viewerWrapRef, pasteTarget, setStatus }) {
   // The zoom window (ink/zoomWindow.js, docs/dev/handwriting.md "Zoom
   // window"): {page, x, y, w, h, mag, line, x0} in the PDF page's points
@@ -26,14 +25,27 @@ export function useInkZoom({ focusedBlockId, readOnly, isPhone, pdfHidden, noteb
   const inkZoomSizeRef = useRef(null);
   // The strip closes (App's closeInkStrip): the window closes.
   const clearInkZoom = useCallback(() => setInkZoom(null), []);
-  // The zoom window is a PDF page's, on a wide screen: another page, the
-  // PDF hidden, the notebook view or a phone's layout close it.
-  useEffect(() => { setInkZoom(null); }, [focusedBlockId, pdfHidden, notebook, isPhone]);
+  useEffect(() => { setInkZoom(null); }, [focusedBlockId, pdfHidden, notebook]);
+  // Measure the wrapper. The scroller itself shrinks as the panel opens.
+  const [zoomFits, setZoomFits] = useState(false);
+  useLayoutEffect(() => {
+    const wrap = viewerWrapRef.current;
+    if (!stripOpen || !wrap) { setZoomFits(false); return; }
+    function measure() {
+      const fits = zoomFitsViewer(wrap.clientWidth, wrap.clientHeight);
+      setZoomFits(fits);
+      if (!fits) setInkZoom(null);
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [stripOpen, viewerWrapRef, focusedBlockId, pdfHidden, notebook]);
   // The zoom window (More → Zoom window, Z): opened on the PDF page in view,
   // its middle at the middle of what shows of the page above where the panel
-  // will stand, or closed. Never on a phone; a sheet of paper says it cannot.
+  // will stand, or closed.
   function toggleInkZoom() {
-    if (isPhone || readOnly) return;
+    if (!zoomFits || readOnly) return;
     if (inkZoom) { setInkZoom(null); return; }
     const target = pasteTarget();
     if (!target || typeof target.page !== "number") { setStatus(t("The zoom window works on PDF pages.")); return; }
@@ -68,5 +80,5 @@ export function useInkZoom({ focusedBlockId, readOnly, isPhone, pdfHidden, noteb
       return "mag" in patch ? setMag(win, patch.mag, null, size) : moveWindow(win, patch, size);
     });
   }
-  return { inkZoom, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom };
+  return { inkZoom, zoomFits, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom };
 }

@@ -1147,7 +1147,11 @@ growing from its middle and leaves the same way ([Motion](#motion)). Confirm-sty
 shared `confirmBox`, the external-link prompt — add a `.confirmHead`: an icon
 chip (`.confirmIcon`, `.danger` for destructive) leading a title plus one
 line of explanation, the same shape as a settings `PaneHead`, over the
-right-aligned `.reportModalBtns` row. Escape closes them.
+right-aligned `.reportModalBtns` row. Long names wrap and the heading can
+scroll while the actions stay in view. Escape closes the dialog.
+`confirmBox` opens as an alert dialog with focus on Cancel. It shares
+`trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
+in the confirmation even when another dialog opened it.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on
@@ -1450,7 +1454,14 @@ account on this server" divider. On a Gamma Cloud server (`cloud.lead` in
 `GET /api/server-config`: a hosted container or the share host, where every
 account signs in through Gamma Cloud) the cloud button is the primary
 (`.loginCloudBtn.primary`) and the password form folds behind Admin sign-in,
-as a demo server folds it behind Try the demo. A failed sign-in says why (wrong password,
+as a demo server folds it behind Try the demo.
+
+The sign-in page and the standby page share `LoginFields`. Each field has
+a stable name and ID, a translated label (`.srOnly`) and the password
+manager hint `username` or `current-password`. Both forms specify POST so
+a native submission keeps credentials out of the URL.
+
+A failed sign-in says why (wrong password,
 too many attempts, server unreachable) in a `--danger`-tinted `.loginError`
 box, and a refused password also takes the focus and a red border. A
 sign-in's outcome that is no failure — a request to join sent, or still

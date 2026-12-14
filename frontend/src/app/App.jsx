@@ -95,8 +95,8 @@ import { backdropPress, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
 import { dispositionName, saveBlob } from "../shared/lib/saveFile.js";
-import { pickFiles } from "../shared/lib/pickFiles.js";
-import { canPickFolder, filesUpload, folderPick } from "../transfers/folderZip.js";
+import { canFilterExtensions, canPickFolder, pickFiles } from "../shared/lib/pickFiles.js";
+import { filesUpload, folderPick } from "../transfers/folderZip.js";
 import { reviewsImport } from "../transfers/importApi.js";
 import { doneWithOpenedFile, hostOpensFiles, listOpenedFiles, onFilesOpened, openedKind, placeOpenedFiles,
   readOpenedFile } from "../transfers/openedFiles.js";
@@ -356,6 +356,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
+import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
 import { preloadSvgSanitizer } from "../shared/ui/DiagramFigure";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
@@ -411,6 +412,7 @@ const FolderPickerDialog = lazySurface(() => import("../vault/FolderPickerDialog
 const TrackDialog = lazySurface(() => import("../explorer/TrackDialog"));
 // Detach of a synced folder (explorer/DetachDialog.jsx), while open.
 const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
+const FolderReviewDialog = lazySurface(() => import("../explorer/FolderReviewDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
 const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
@@ -8148,11 +8150,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       else if (o.pick === "folder") pickFiles({ directory: true }, (files) => review(folderPick(files, { filter: filterFolder })));
       else if (multiple) {
         // Notes picked together go up as one .zip named after the source.
-        // Safari on an iPhone or iPad and the Android app (no folder
-        // picker: canPickFolder) grey out a file whose extension they have
-        // no type for, a .note, .ntb or .goodnotes among them, so there the
-        // picker takes any file and the server says what it cannot read.
-        pickFiles({ accept: canPickFolder() ? accept : "", multiple: true },
+        // Some pickers cannot select unknown note formats through a filter.
+        pickFiles({ accept: canFilterExtensions() ? accept : "", multiple: true },
           (files) => review(files.length === 1 ? files[0] : filesUpload(files, t(label))));
       } else pickFiles({ accept }, ([file]) => review(file));
       return;
@@ -8538,11 +8537,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { inkRuler, toggleInkRuler, clearInkRuler, inkRulerOptions, stampRulerLine, onRuler } = useInkRuler({
     focusedBlockId, readOnly, inkStale, pdfHidden, notebook, inkUi, inkVisible, inkPen, setInkRulerUnits,
     pasteTarget, openRulerRow, closeRulerRow, handleInkStroke, undoableInkStatus });
-  // The zoom window (ink/useInkZoom.js): opened on the PDF page in view,
-  // its New line, the panel's and the layers' changes; another page, the
-  // PDF hidden, the notebook view or a phone's layout close it.
-  const { inkZoom, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
-    focusedBlockId, readOnly, isPhone, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
+  const { inkZoom, zoomFits, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
+    focusedBlockId, readOnly, stripOpen: inkUi.open, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
     pasteTarget, setStatus });
   // The strip closes (its ✕, Esc, the viewer's pen button): the tools
   // disarm, the ruler goes and the zoom window closes.
@@ -10143,6 +10139,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const work = useWorkFolderActions({
     tree: workTree, pages: pagesById, focusedId: focusedBlockId, focusedBlock, vault, setStatus, confirm: setConfirmBox, openPage, tasks,
     menuFolder: homeMenu?.kind === "folder" ? homeMenu.id : "", listing: libTree, signedIn: !shareMode && !!authUser?.user && !authUser?.is_guest,
+    canEdit: lib.organize,
     reload: async (ids) => {
       await fetchHomeBlocks();
       if (ids.includes(focusedBlockIdRef.current)) loadBlocksForBlock(focusedBlockIdRef.current);
@@ -11204,8 +11201,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           if ("return" in patch) setInkEraserReturn(patch.return);
         }}
         onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
-        // the zoom window: on a PDF page in view, never on a phone
-        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
+        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} onToggleZoom={zoomFits ? toggleInkZoom : null}
         onClose={closeInkStrip}
       />
     </LazyBoundary>
@@ -13268,9 +13264,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             <MenuItem icon={UploadIcon} disabled={loading} data-guide="add.upload"
               onClick={() => pickFiles({ multiple: true }, (files) => { setOpenPopover(null); uploadFiles([...files]); })}>{t("Upload files…")}</MenuItem>
-            <MenuItem icon={FolderIcon} disabled={loading}
-              onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
-              title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            {canPickFolder() ? (
+              <MenuItem icon={FolderIcon} disabled={loading}
+                onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
+                title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            ) : null}
             <MenuItem icon={FilePlusIcon} data-guide="add.newPage" onClick={() => createPage()}>{t("New page")}</MenuItem>
             <MenuItem icon={NotebookIcon} data-guide="add.newNotebook" onClick={() => createNotebook()}
               title={t("A page of blank paper to write on, with pages added as you go")}>{t("New notebook")}</MenuItem>
@@ -14668,17 +14666,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // data-popover keeps an open popover (e.g. search) alive while the dialog is up
         <DialogOverlay data-popover="confirm" {...backdropPress(cancelConfirm)}>
           <div
-            className="reportModal confirmModal"
+            className="reportModal confirmModal" role="alertdialog" aria-modal="true"
+            aria-labelledby="confirmTitle" aria-describedby="confirmMessage"
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); }
+              trapDialogTab(e);
+            }}
           >
             <div className="confirmHead">
               <span className={`confirmIcon ${confirmBox.danger ? "danger" : ""}`}>
                 {confirmBox.danger ? <AlertCircleIcon size={16} /> : <InfoIcon size={16} />}
               </span>
               <span className="settingText">
-                <span className="reportModalTitle">{t(confirmBox.title)}</span>
-                <span className="confirmMessage">{t(confirmBox.message)}</span>
+                <span id="confirmTitle" className="reportModalTitle">{t(confirmBox.title)}</span>
+                <span id="confirmMessage" className="confirmMessage">{t(confirmBox.message)}</span>
               </span>
             </div>
             <div className="reportModalBtns">
@@ -14775,13 +14777,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <DetachDialog {...work.detachDialog} />
         </LazyBoundary>
       ) : null}
+      {work.reviewDialog ? (
+        <LazyBoundary>
+          <FolderReviewDialog {...work.reviewDialog} />
+        </LazyBoundary>
+      ) : null}
       {vault.tracking ? (
         <LazyBoundary>
           <TrackDialog link={vault.tracking.link} fresh={vault.tracking.fresh} tick={vault.tracking.tick} setStatus={setStatus}
             onClose={vault.closeTracking}
-            onSaved={(ticked) => {
+            onSaved={(ticked, reviewOnly) => {
               const { link, tick } = vault.tracking;
               vault.closeTracking();
+              if (reviewOnly) {
+                vault.refreshLinks();
+                setStatus(t("Saved"));
+                return;
+              }
               // A file opened from this computer (?tick=) in a work folder of
               // this server: left unticked, said so; ticked, its page opens
               // once the round read it.
@@ -14895,7 +14907,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onOpenFile={(row) => { files.remember(row); openPage(row.id); }}
       /></LazyBoundary> : null}
       {guideMounted ? <LazyBoundary><GuideOverlay guide={guide} keybindings={keybindings} /></LazyBoundary> : null}
-      {helpMounted ? <LazyBoundary><HelpPanel guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
+      {helpMounted ? <LazyBoundary><HelpPanel localAgents={localAgents} pageComputers={pageComputers} guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
         showTips={suggestTours} setShowTips={setSuggestTours} version={authUser?.build?.version}
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
@@ -15520,6 +15532,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               const [up, down] = [folderNeighbour(libTree, id, -1), folderNeighbour(libTree, id, 1)];
               const stepping = lib.organize && homeMode && homeSort === "manual" && folders.length === 1 && !inWork;
               const choose = folders.length === 1 && lib.organizeIn(id).chooseFiles ? work.chooser(id) : null;
+              const review = folders.length === 1 ? work.reviewOf(id) : null;
               // A synced folder's root: Stop syncing with {computer}…, a
               // danger row, for its vault's maker and the workspace's owner
               // (its plan read ahead), disabled while that is read and, with
@@ -15538,6 +15551,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   choose && (
                     <MenuItem key="track" icon={SquareCheckIcon} title={t("Choose which files of its directory the synced folder tracks")}
                       onClick={() => { setHomeMenu(null); choose(); }}>{t("Choose files…")}</MenuItem>
+                  ),
+                  review && (
+                    <MenuItem key="review" icon={TextSearchIcon} onPointerEnter={FolderReviewDialog.preload}
+                      onClick={() => { setHomeMenu(null); review(); }}>{t("Review external changes…")}</MenuItem>
                   ),
                 ],
                 [

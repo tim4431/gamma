@@ -148,6 +148,7 @@ def set_agent(agent: str, enabled: bool, *, by: str, force: bool = False) -> boo
         if changed:
             conn.execute("DELETE FROM agent_dir_grants WHERE agent = ?", (agent,))
             conn.execute("DELETE FROM agent_people WHERE agent = ?", (agent,))
+            conn.execute("DELETE FROM agent_tool_permissions WHERE agent = ? AND conversation_id != ''", (agent,))
         return changed
 
 
@@ -162,6 +163,7 @@ def release_account(user_id: str) -> list[str]:
                      (user_id,))
         conn.executemany("DELETE FROM agent_dir_grants WHERE agent = ?", [(agent,) for agent in gone])
         conn.executemany("DELETE FROM agent_people WHERE agent = ?", [(agent,) for agent in gone])
+        conn.execute("DELETE FROM agent_tool_permissions WHERE account = ?", (user_id,))
     return gone
 
 
@@ -358,9 +360,10 @@ def grants_of(conversation_id: str, *, dir: str) -> list[dict]:
 
 
 def forget_grants(conversation_id: str) -> None:
-    """The conversation's grants taken back: each command asks again."""
+    """Take back both command and Gamma tool grants for this conversation."""
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM agent_dir_grants WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM agent_tool_permissions WHERE conversation_id = ?", (conversation_id,))
 
 
 # --- the chat's conversations and turns ------------------------------------------------------
@@ -415,6 +418,7 @@ def forget_conversation(conversation_id: str) -> None:
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM agent_conversations WHERE conversation_id = ?", (conversation_id,))
         conn.execute("DELETE FROM agent_dir_grants WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM agent_tool_permissions WHERE conversation_id = ?", (conversation_id,))
 
 
 def add_turn(turn_id: str, *, ws: str, link_id: str, conversation_id: str, page_id: str, agent: str) -> None:

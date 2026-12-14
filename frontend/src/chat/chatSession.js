@@ -177,7 +177,9 @@ export function createChatSession(save, { retryDelays = RETRY_DELAYS,
       inputs.set(key, messages);
       snapshot = {
         ...snapshot,
-        replies: new Map(snapshot.replies).set(key, { messages, title }),
+        // A concurrent save may prepend or append another tab's messages.
+        // Keep the prompt this reply is answering stable across that merge.
+        replies: new Map(snapshot.replies).set(key, { messages, title, prompt: messages.at(-1) }),
         active: new Set(snapshot.active).add(key),
       };
       emit();

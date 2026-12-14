@@ -254,7 +254,8 @@ class LocalRemote:
                 else:
                     edit = build(_page_in(conn, page_id), lambda ids: _held_in(conn, page_id, ids))
                 chunks = [(page_id, edit.ops[i:i + MAX_OPS]) for i in range(0, len(edit.ops), MAX_OPS)]
-                results = apply_batches(conn, chunks, actor=self.user_id, client=CLIENT, batch_id=token) if chunks else []
+                results = apply_batches(conn, chunks, actor=self.user_id, client=CLIENT, batch_id=token,
+                                        review_external=edit.review_external) if chunks else []
                 _conflict_rows(conn, page_id, edit.conflicts, edit.resolved)
                 seq = conn.execute("SELECT seq FROM page_changes WHERE page_id = ?", (page_id,)).fetchone()
                 conn.commit()
@@ -515,7 +516,7 @@ class LocalRemote:
         try:
             done = replace_attachment(self.ws, page_id, seen[0], "", filename, at="path", actor=self.user_id,
                                       client=CLIENT, owner=self.user_id, check_held=False, props=extra,
-                                      keep_old_days=gamma_sync.KEEP_OLD_DAYS, **shape)
+                                      keep_old_days=gamma_sync.KEEP_OLD_DAYS, settle_files=False, **shape)
         except OpError:
             self.unlink_doc(path, stored_name(seen[0], ext))
             raise

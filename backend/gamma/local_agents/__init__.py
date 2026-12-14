@@ -25,12 +25,12 @@ from .. import config, version
 
 
 def enabled() -> bool:
-    """Whether this server runs agents: it keeps folders on disk (the
-    desktop app's own server), it is not the Mac App Store build (which may
+    """Whether the desktop app's own server runs agents. It needs its
+    vault database, it is not the Mac App Store build (which may
     not run code it was not reviewed with), and either the desktop app
     started it (its shell secret is set) or GAMMA_LOCAL_AGENTS is on.
     GAMMA_LOCAL_AGENTS off turns it off always."""
     setting = config.local_agents_setting()
-    if setting is False or not config.folder_links_enabled() or version.UPDATES == "mas":
+    if setting is False or not config.desktop_server() or not config.folder_links_enabled() or version.UPDATES == "mas":
         return False
     return bool(config.shell_secret()) or setting is True

@@ -186,11 +186,11 @@ export function UnitInput({ value, onChange, onCommit, unit, placeholder, min, m
   // The draft stays on screen until the commit settles (an async save), then
   // the stored value shows — the parent never needs a `key` remount to reset
   // the box, which would drop a value typed while the save was landing. A
-  // value typed after this commit started stays: it is the next commit.
+  // draft has its own identity: in 1200 → blank → 1200 the first save
+  // must not clear the last edit just because its text matches.
   const commit = async () => {
     if (draft == null) return;
-    const sent = draft;
-    try { await onCommit(sent); } finally { setDraft((now) => (now === sent ? null : now)); }
+    try { await onCommit(draft.text); } finally { setDraft((now) => (now === draft ? null : now)); }
   };
   return (
     // A long unit ("M tokens") needs more room than "MB" before the digits
@@ -198,8 +198,8 @@ export function UnitInput({ value, onChange, onCommit, unit, placeholder, min, m
     <span className="unitInput" style={unit ? { "--unit-ch": String(unit).length } : undefined}>
       <input
         className="aiKeyInput" type="number" min={min} max={max} step={step} disabled={disabled} aria-label={label}
-        placeholder={placeholder} value={onCommit ? (draft ?? String(value ?? "")) : value}
-        onChange={(event) => (onCommit ? setDraft(event.target.value) : onChange(event.target.value))}
+        placeholder={placeholder} value={onCommit ? (draft?.text ?? String(value ?? "")) : value}
+        onChange={(event) => (onCommit ? setDraft({ text: event.target.value }) : onChange(event.target.value))}
         onBlur={onCommit ? commit : undefined}
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;

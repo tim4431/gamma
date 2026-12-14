@@ -12,8 +12,8 @@
 // one through the popup (TextTip.jsx) and reaches the chat, and their
 // comment cards stand in a column beside the text, or their badges at their
 // ends (TextOverlay.jsx); a new version of the file draws them where the
-// server placed them again, the client never placing one itself. An
-// agent's open changes to the file (a turn's hunks, chat/noteReview.js type
+// server placed them again, the client never placing one itself. Open
+// changes to the file (agent and external edits, chat/noteReview.js type
 // "file") are drawn as git draws them, each with its Accept and Reject
 // (textDiff.js, editor/ReviewButtons.jsx), where the server measured them
 // on the version shown; a jump to one (`mark` of kind "hunk") waits for it.

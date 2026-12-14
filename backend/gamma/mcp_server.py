@@ -31,6 +31,7 @@ list_annotations read them all (``_targets``)."""
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from difflib import SequenceMatcher
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -56,7 +57,8 @@ from .ai_tools.registry import (STORING_TOOLS, TRACKED_TOOLS, WRITING_TOOLS, age
                                 mcp_tools, run_agent_tool)
 from .agents import of_connection, stamp
 from . import hosted
-from .integrations import Connection, set_asks
+from .integrations import TURN, Connection, set_asks
+from .local_agents import permissions
 from .server_settings import mcp_allowed_hosts
 from .mcp_export import EXPORT_DESCRIPTION, EXPORT_SCHEMA, export_page
 from .mcp_links import LINK_SCHEMA, holders, resolve_link
@@ -777,6 +779,76 @@ def _read_link(connection: Connection, base: str, url: str) -> CallToolResult:
     return _answer(text, ref)
 
 
+def _local_access(conn: Connection):
+    """Bind approvals to the actual turn token. A far turn gets its own
+    server's tools, and a co-author's token reads the co-author's library."""
+    from . import agents, local_agents
+
+    if not local_agents.enabled():
+        return None, None
+    from .local_agents import runner
+
+    turn = runner.tool_turn(conn.token_id)
+    if turn is None:
+        # A request authenticated just before a local turn ended mustn't
+        # fall back to unrestricted MCP access.
+        if agents.parts(conn.name)[0] == agents.here_id():
+            return None, {}
+        return None, None
+    if turn.stop.is_set() or turn.timed_out or conn.user_id != turn.person:
+        return None, {}
+    return (None, None) if turn.lent else (turn, turn.tool_permissions())
+
+
+def _local_preview(conn, base, name, arguments):
+    """Use the same change preview and short arguments as Gamma AI."""
+    from .ai_agent import step_event
+
+    preview = {}
+    if name in WRITING_TOOLS:
+        found, refused = _writes(conn, base, name, dict(arguments))
+        if refused:
+            return refused
+        preview, answer = approval_preview(*found, name, arguments)
+        if answer is not None:
+            return _error(answer) if answer.startswith("error") else _answer(answer)
+    args = step_event(name, {"arguments": arguments})["args"]
+    return {"tool": name, "args": args, "preview": preview or {}}
+
+
+async def _local_call(conn, base, name, arguments, reviewing):
+    turn, rules = await run_in_threadpool(_local_access, conn)
+    if rules is None:
+        return None
+    state, key = permissions.decision(rules, name)
+    refused = "This tool is off in the agent's permissions."
+    if state == "off":
+        return _error(refused)
+    digest = ""
+    if state == "ask":
+        planned = await run_in_threadpool(_local_preview, conn, base, name, arguments)
+        if isinstance(planned, CallToolResult):
+            return planned
+        card = {**planned, "perm": key, "once": permissions.composite(name)}
+        waiting = await run_in_threadpool(turn.ask_tool, conn.token_id, card)
+        if not waiting:
+            return _error(UNANSWERED)
+        ask_id, result = waiting
+        try:
+            decision, note = await asyncio.shield(asyncio.wrap_future(result))
+        finally:
+            if not result.done():  # the client disconnected or cancelled the call
+                with anyio.CancelScope(shield=True):
+                    await run_in_threadpool(turn.withdraw_tool, ask_id, UNANSWERED)
+        if decision == "deny":
+            return _error(f"Declined: {note}" if note else DECLINED)
+        active, rules = await run_in_threadpool(_local_access, conn)
+        if active is not turn or permissions.decision(rules, name)[0] == "off":
+            return _error(refused)
+        digest = str(planned["preview"].get("digest") or "")
+    return await run_in_threadpool(_call, conn, base, name, dict(arguments), digest, reviewing)
+
+
 class GammaMCP:
     def __init__(self):
         self.server = Server("Gamma", version="1.5.0", instructions=INSTRUCTIONS, icons=ICONS)
@@ -803,6 +875,10 @@ class GammaMCP:
                                inputSchema=_with_workspace(s["parameters"], EDIT_WORKSPACE_ARG),
                                annotations=EDITING[s["name"]])
                           for s in agent_tools("folder", allowed_tools=DELETE_TOOLS)]
+            if conn.scope == TURN:
+                _, rules = await run_in_threadpool(_local_access, conn)
+                if rules is not None:
+                    tools = [tool for tool in tools if permissions.decision(rules, tool.name)[0] != "off"]
             return tools
 
         @self.server.list_resources()
@@ -835,6 +911,10 @@ class GammaMCP:
             # In Reviewing, a change Gamma draws where it lands asks nobody:
             # it is made at once, a suggestion (gamma/agent_changes.py).
             reviewing = name in TRACKED_TOOLS and await run_in_threadpool(agent_changes.reviewing, conn.user_id)
+            if conn.scope == TURN:
+                local = await _local_call(conn, request.state.gamma_base, name, arguments, reviewing)
+                if local is not None:
+                    return local
             if asks and not reviewing:
                 return await self._ask(conn, request, name, dict(arguments))
             return await run_in_threadpool(_call, conn, request.state.gamma_base, name, dict(arguments),
@@ -919,7 +999,12 @@ class GammaMCP:
         if request.method == "POST" and conn.editable:
             body, receive = await _buffered(receive, MAX_BODY)
             if body is None:
-                return  # the client left
+                # The client left before its body arrived. Nobody reads the
+                # answer, but the http middlewares around this route need
+                # one: without it each raises Starlette's "No response returned."
+                await JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request body incomplete"}},
+                                   status_code=400)(scope, receive, send)
+                return
             if _opens_session(body):
                 await sessions.handle_request(scope, receive, self._owning(send, conn.token_id))
                 return
@@ -941,12 +1026,12 @@ class GammaMCP:
 
 async def _buffered(receive, limit: int):
     """A request's body, read up to ``limit`` bytes, and a ``receive`` that
-    hands it on as it came: ``(None, None)`` when the client left."""
+    hands it on as it came: ``(None, receive)`` when the client left."""
     chunks, size, more = [], 0, True
     while more and size <= limit:
         message = await receive()
         if message["type"] != "http.request":
-            return None, None
+            return None, receive
         chunks.append(message.get("body", b""))
         size += len(chunks[-1])
         more = message.get("more_body", False)

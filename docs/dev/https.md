@@ -461,10 +461,11 @@ Fake-IP answers (Clash, sing-box) count as none. Answers are kept 60 s.
 
 ## Routes
 
-`routers/remote_servers.py`, the desktop app's own server only
-(`config.folder_links_enabled()`, else 404 for every route), a signed-in
-session; the shell calls them through `serverApi` (`redirect: 'error'`).
-"Strict shell" is `routers/shell.shell_strict`: the shell's word
+`routers/remote_servers.py` requires a signed-in session. Address checks
+and moves require `config.folder_links_enabled()`. Reading and replacing
+pins require `config.desktop_server()`, independent of synced folders.
+The shell calls these routes through `serverApi` (`redirect: 'error'`).
+"Strict shell" uses `routers/shell.require_shell_secret`: the shell's word
 (`X-Gamma-Shell`) is required, and a server started with no secret
 refuses (403) rather than passing.
 

@@ -12,8 +12,8 @@
 // `agent-person`), which asks its own question and acts with its word; the
 // page then reads the listing again until it changed. In any other window
 // what cannot change there is said as a tag, not a control, under one
-// notice saying what can: the owner may turn an agent off, or take a
-// person off it, with the account's session. In the desktop app any agent
+// notice. The owner can manage Gamma tools, narrow computer access,
+// turn the agent off or remove people with the account's session. In the desktop app any agent
 // on may be turned off, another account's too (the shell's word lets it), and the
 // other servers using these agents follow (AnsweredServers), which no other
 // window shows. On another
@@ -26,17 +26,18 @@ import { API, apiJson } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { askShellWatching } from "../vault/useVault.js";
 import { readComputers } from "../vault/vaultState.js";
-import { agentPeople, computerAgents, localAgent, showsLocalAgents } from "../chat/agents.js";
+import { agentPeople, agentSections, computerAgents, localAgent, showsLocalAgents } from "../chat/agents.js";
 import { readLocalAgents, useLocalAgents } from "../chat/useLocalAgents.js";
 import { useSettingsRead } from "./settingsReads.js";
 import { ADD_SERVER, linkRow } from "./answeredServers.js";
 import { dirLabel, farComputerRow, offeredByPlace, peopleRows } from "./localAgentRows.js";
-import { Empty, FormNotice, Row, Section, Segmented, Toggle } from "./SettingsKit";
+import LocalPermissions from "./LocalPermissions";
+import { Empty, FormNotice, Row, Section, Toggle } from "./SettingsKit";
 import { NameInput } from "./SettingsPaneKit";
 import { ActionMenu } from "../shared/ui/Menus";
 import { BotIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, MonitorIcon, MoreIcon, PencilIcon, PlusIcon, ServerIcon, ShieldIcon,
   Trash2Icon, UserIcon, UserPlusIcon, UsersIcon, XIcon } from "../shared/ui/Icons";
-import { T, t, tn } from "../shared/i18n/i18n.js";
+import { t, tn } from "../shared/i18n/i18n.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -49,10 +50,6 @@ function agentHint(agent) {
   return version && state ? <>{version} · {state}</> : version || state;
 }
 
-// What an agent may run, as the segment names it: within its sandbox
-// alone, or asking first for anything more (a command, a file outside).
-const RUNS = [["never", T("Sandbox only")], ["ask", T("Ask first")]];
-
 // A setting that cannot change in this window, said as it stands.
 const Fixed = ({ children }) => <span className="uiTag">{children}</span>;
 
@@ -62,7 +59,8 @@ export function SettingsAgents({ signedIn, setStatus }) {
   const { listing, error } = useLocalAgents(signedIn, { withError: true });
   const computers = useSettingsRead(signedIn ? "/computers" : null);
   React.useEffect(() => { if (signedIn) readLocalAgents({ fresh: true }); }, [signedIn]);
-  const here = listing?.here === true;
+  const sections = agentSections(listing, IS_DESKTOP);
+  const { here } = sections;
   const listingRef = React.useRef(listing);
   listingRef.current = listing;
 
@@ -99,8 +97,8 @@ export function SettingsAgents({ signedIn, setStatus }) {
           <button type="button" className="uiBtn sm" onClick={() => readLocalAgents({ fresh: true })}>{t("Try again")}</button>
         </FormNotice>
       ) : null}
-      {here ? <ThisComputer listing={listing} desktop={IS_DESKTOP} ask={ask} change={change} /> : null}
-      {here && IS_DESKTOP ? <AnsweredServers ask={ask} /> : null}
+      {here ? <ThisComputer sections={sections} listing={listing} desktop={IS_DESKTOP} ask={ask} change={change} /> : null}
+      {sections.servers ? <AnsweredServers ask={ask} /> : null}
       <FarComputers computers={far.filter((c) => !c.lent_by)} title={here ? t("Your other computers") : t("Your computers")} />
       <FarComputers computers={far.filter((c) => c.lent_by)} title={t("Lent to you")} />
     </>
@@ -165,7 +163,7 @@ function AgentPeople({ agent, places, placesRead, desktop, ask, change }) {
 // change it, how it stands as a tag; once it is on and the account's, its
 // own rows nested under it (what it may run, its people).
 function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
-  const mine = agent.enabled && agent.owner && !agent.lentBy;
+  const mine = agent.enabled && agent.mine;
   const others = agent.enabled && !mine;
   const hint = agent.lentBy ? t("{owner} lets you use it in this workspace", { owner: agent.lentBy })
     : others ? t("Turned on by another account on this computer") : agentHint(agent);
@@ -186,16 +184,7 @@ function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
       )}
       {mine ? (
         <div className="setSubRows">
-          <Row icon={ShieldIcon} label={t("What {agent} may run", { agent: agent.label })}
-            hint={agent.runs === "ask" ? t("Asks before a command or a file change outside its directory")
-              : t("Works in its directory, nothing outside its sandbox")}
-            title={agent.runs === "ask" ? t("It asks you before it runs a command or changes a file outside its directory.")
-              : t("It works in its directory and runs nothing outside its sandbox.")}>
-            {desktop ? (
-              <Segmented value={agent.runs} options={RUNS}
-                onChange={(runs) => ask("set-agent-runs", { agent: agent.name, ask: runs === "ask" })} />
-            ) : <Fixed>{t(RUNS.find(([value]) => value === agent.runs)[1])}</Fixed>}
-          </Row>
+          <LocalPermissions agent={agent} />
           <AgentPeople agent={agent} places={places} placesRead={placesRead} desktop={desktop} ask={ask} change={change} />
         </div>
       ) : null}
@@ -206,11 +195,10 @@ function ThisAgent({ agent, desktop, ask, change, places, placesRead }) {
 // This computer's agents and the directories it offers them, `desktop`
 // whether this window is the desktop app's (its controls ask the shell).
 // Elsewhere one notice says what this window can change.
-function ThisComputer({ listing, desktop, ask, change }) {
+function ThisComputer({ sections, listing, desktop, ask, change }) {
   const name = listing.computer || t("this computer");
   const agents = (listing.agents || []).map(localAgent);
-  const owned = agents.some((a) => a.enabled && a.owner && !a.lentBy);
-  const placesRead = useSettingsRead(desktop && owned ? "/local-agents/people" : null);
+  const placesRead = useSettingsRead(sections.people ? "/local-agents/people" : null);
   const places = placesRead.data?.places || [];
   const dirs = listing.dirs || [];
   const putDirs = (next) => change("/local-agents/dirs", {
@@ -221,7 +209,7 @@ function ThisComputer({ listing, desktop, ask, change }) {
       chip={{ short: t("This computer") }} guide="settings.localAgents">
       {desktop ? null : (
         <FormNotice tone="info">
-          {t("Here you can turn off an agent you turned on, or take a person off it. Change the rest in Gamma on {computer}.", { computer: name })}
+          {t("Here you can manage Gamma tools, turn off an agent or remove a person. Change the rest in Gamma on {computer}.", { computer: name })}
         </FormNotice>
       )}
       {agents.map((agent) => (
@@ -231,7 +219,7 @@ function ThisComputer({ listing, desktop, ask, change }) {
     </Section>
     {/* Where an agent works from a chat whose page is in no synced folder:
         offered in the desktop app, listed read-only elsewhere. */}
-    {desktop || dirs.length ? (
+    {sections.directories ? (
       <Section title={t("Directories")} action={desktop ? (
         <button type="button" className="uiBtn sm" title={t("Where an agent can work from a chat whose page is in no synced folder.")}
           onClick={() => ask("agent-dirs", { dir: "new" })}><FolderPlusIcon size={14} />{t("Offer a directory…")}</button>

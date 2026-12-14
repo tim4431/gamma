@@ -2159,6 +2159,27 @@ export async function settingsScenarios(env) {
   // (.settingsNavList), the account card and Help in view.
   const labPc = { id: "lab-pc", name: "Lab PC", online: true,
     assistants: [{ name: "codex", label: "Codex", found: true, ready: true, enabled: true, version: "1.0.0" }] };
+  await step("settings: Electron visiting a remote server offers only the linked computer", async () => {
+    const ctx = await user.context(browser, { userAgent: "Mozilla/5.0 Chrome/138.0.0.0 Electron/38.0.0 Safari/537.36" });
+    try {
+      const localReads = [];
+      ctx.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === "/api/computer-links" || path === "/api/local-agents/people") localReads.push(path);
+      });
+      await ctx.route("**/api/computers", (r) => r.fulfill({ json: { computers: [labPc] } }));
+      await ctx.route("**/api/folder-links", (r) => r.fulfill({ json: { links: [] } }));
+      const page = await openPage(ctx, server.base + "/?settings=agents");
+      await row(page, "Lab PC").waitFor();
+      await page.getByRole("searchbox", { name: "Search settings" }).fill("agents");
+      const found = page.locator(".settingsSearchResult");
+      await found.getByText("Local agents", { exact: true }).first().waitFor();
+      assertEq(await found.filter({ hasText: "Other servers using these agents" }).count(), 0, "no hidden section");
+      assertEq(localReads.length, 0, "no reads for absent sections");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("settings: with a computer shown to the server, an admin's rail leads the AI group with Local agents, fits a full-height dialog, and on a short window scrolls its groups alone", async () => {
     await server.manage("set-admin", "settings-user", "on");
     try {
@@ -3455,7 +3476,7 @@ export async function settingsScenarios(env) {
       await nav(page, "Tools & permissions").click();
       assertEq(await page.getByRole("checkbox", { name: "Assistant tools" }).isChecked(), false);
       // Off, one line stands where the chat kinds' access is.
-      await page.locator(".settingsPane").getByText("Off in every chat: the assistant answers from what you send it.", { exact: true }).waitFor();
+      await page.locator(".settingsPane").getByText("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.", { exact: true }).waitFor();
       assertEq(await page.locator('.settingsPane [data-setting="Folder chat"]').count(), 0, "no chat kind while tools are off");
       // A search result for a permission, not drawn while tools are off,
       // lands on the switch that stands between it and its row.
@@ -3738,7 +3759,7 @@ export async function settingsScenarios(env) {
 
         // Off, the columns and the table give way to one line; the choices stay.
         await master.uncheck();
-        await page.locator(".settingsPane").getByText("Off in every chat: the assistant answers from what you send it.", { exact: true }).waitFor();
+        await page.locator(".settingsPane").getByText("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.", { exact: true }).waitFor();
         assertEq(await matrix.count(), 0, "no table while tools are off");
         assertEq(await presets("Folder chat").count(), 0, "no presets while tools are off");
         await master.check();
@@ -4198,16 +4219,34 @@ export async function settingsScenarios(env) {
       assertEq(await page.locator('.settingsPane [data-setting="Default max upload"]').count(), 0); // no per-file cap
       const originalQuota = await quota.inputValue();
       assertEq(originalQuota, String((await user.api("/api/admin/settings")).quota_mb || ""), "the stored quota, or empty for none");
-      // the quota saves on commit, like every other setting
+      // Let both writes reach the server, but hold their replies until the
+      // next edit matches the first. Neither reply may clear that new edit.
+      const replies = [];
+      const settingsPath = "**/api/admin/settings";
+      await page.route(settingsPath, async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        const response = await route.fetch();
+        replies.push(() => route.fulfill({ response }));
+      });
       await quota.fill("1200");
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((s) => s.quota_mb === 1200), { what: "quota saved on Enter" });
+      await until(() => replies.length === 1, { what: "quota saved on Enter" });
+      assertEq((await user.api("/api/admin/settings")).quota_mb, 1200);
       await quota.fill(originalQuota);
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((s) => String(s.quota_mb || "") === originalQuota), { what: "quota restored" });
+      await until(() => replies.length === 2, { what: "quota restored" });
+      assertEq(String((await user.api("/api/admin/settings")).quota_mb || ""), originalQuota);
       await quota.fill("1200");
+      for (const reply of replies) {
+        // The rail refreshes its quota after each save has landed in the UI.
+        const refresh = page.waitForRequest("**/api/quota");
+        await reply();
+        await refresh;
+      }
+      await page.unroute(settingsPath);
+      assertEq(await quota.inputValue(), "1200", "the new edit survives both replies");
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((v) => v.quota_mb === 1200));
+      await until(() => user.api("/api/admin/settings").then((v) => v.quota_mb === 1200), { what: "the repeated quota saved" });
       await until(() => page.locator(".settingsPane .aiProvRow").count().then((n) => n > 1));
       // One row per account, your own first; its personal workspaces fold
       // under "N workspaces", and Manage… opens the workspace dialog in

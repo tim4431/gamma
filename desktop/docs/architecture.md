@@ -226,15 +226,19 @@ once a finger or a pen has pressed, until the mouse moves. `bar.html` keeps
 [ui-design.md](../../docs/dev/ui-design.md#device-questions-sharedlibpointerjs)),
 which no media query can say, since a touch laptop answers
 `(hover: hover)` for its trackpad. Everything goes
-through Gamma's public API with the content session's cookies — nothing is
-injected into any page: a write-scope integration token is minted on the
-remote for that workspace (`POST /api/integrations/tokens`), the first
-local server is started (made, when there is none) and signed into with its
-seeded admin credentials (`POST /api/login` through `session.fetch`, so the
-cookie lands in the same profile the content view uses), the mirror is
-created there (`POST /api/mirrors`) and the window moves to it. A failure
-on the way deletes the token again; a copy the local server already holds
-is opened instead of a second one. From then on the local server syncs on
+through Gamma's public API with the content session's cookies. The shell
+starts the first local server (creating one if needed), signs in and checks
+`GET /api/mirrors`. An existing clone opens immediately. Otherwise the
+shell mints a write token on the remote for the selected workspace and
+account, then creates the mirror locally with `POST /api/mirrors`.
+
+After a failed POST, the shell reads the list again and opens a matching
+clone. Only a definite refusal (4xx or the local API's 502 during remote
+validation) returns the unused token for revocation. A lost reply or a
+server error can follow a commit. Even an empty list can arrive before
+the POST finishes, so Gamma keeps the token and tells the person where
+to check if the clone is unconfirmed. The shells share these cases in
+`tests/shared/kept.json`. From then on the local server syncs on
 its own ([docs/dev/mirror.md](../../docs/dev/mirror.md)). The shell keeps
 no sync state and no token — only a **map** of copies in the registry
 (`mirrors`: local server + workspace ↔ remote origin + workspace, written
@@ -985,19 +989,13 @@ over it, with a `gammaShell` of its own, in Swift and in Kotlin
 ([docs/dev/ipad.md "The chrome"](../../docs/dev/ipad.md#the-chrome),
 [docs/dev/android.md](../../docs/dev/android.md)). A change to the bar or
 the launcher is a change to all three shells. Their `gammaShell.platform`
-is `ipad` or `android`, which each page puts on `body[data-platform]`, and
-each page's `SHELLS` table, which names those two, sets `body[data-touch]`
-for them and holds each one's words: the device ("this iPad", "this
-device"), the product in the launcher's footer ("Gamma for iPad", "Gamma
-for Android") and the shortcut hints (⌘⇧L, ⌘R and ⌘⇧B; Ctrl+Shift+L,
-Ctrl+R and Ctrl+Shift+B). A platform the table does not name is the
-desktop's. What only the desktop does is hidden in the apps in two ways,
-neither of which changes the desktop. Their state has no `update` or
-`settings`, so the bar shows no update pill, and the launcher no Settings
-block. And one rule in `theme.css`, `body[data-touch] .desktopOnly`,
-hides *New local server*, a local card's Remove, *Add a synced folder…*
-(the launcher's and the sync panel's) and the panel's *Sync a folder
-of…*: the apps keep no directories. The clones are the apps' as the desktop's: in place
+is `ipad` or `android`. `ui/shell.js` sets `body[data-platform]` and
+`body[data-touch]` for sizing and supplies device names, product names
+and shortcut hints. Electron's menu uses the same accelerators, which
+the bar displays as ⇧⌘L and ⌘R on macOS. The apps omit `update` and
+`settings` from state, and the pages check the bridge for `addLocal`,
+`canRemoveLocal` and `addVault` before offering those actions.
+The clones are the apps' as the desktop's: in place
 of `keeping`, their state carries `kept`, the rows their own server keeps
 as it answered them (`GET /api/mirrors`' and `GET /api/zotero/links`'),
 which the bar turns into the same items and summary with `ui/kept.js`
@@ -2026,7 +2024,7 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   size, radius and shadow from the tokens (`--fs-*`, `--radius-*`,
   `--shadow-*`, `--font-mono`), icons at Gamma's 14 / 16 / 20 px with its
   1.6 px stroke, and section labels in Gamma's sentence case; and the
-  iPad and Android apps' rules (`.desktopOnly`, touch sizes under
+  iPad and Android apps' rules (touch sizes under
   `body[data-touch]`; "Window").
 - `ui/bar.html` — the shell bar. `ui/launcher.html` — the server picker.
   Both plain HTML, no build step, and the iPad and Android apps' chrome as
@@ -2251,7 +2249,8 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   `mas` in the Mac App Store build (which also sets `GAMMA_UPDATE_CHECK=off`),
   so it says who installs a newer one,
   `GAMMA_CLOUD_DEFAULT_ISSUER` = Gamma Cloud, the account server until the
-  admin saves another, `GAMMA_FOLDER_LINKS` = this server keeps synced
+  admin saves another, `GAMMA_DESKTOP_SERVER=1` for the sidecar role,
+  `GAMMA_FOLDER_LINKS` = this server keeps synced
   vaults and reads PDFs where they are, anywhere the user picks, since the
   sidecar runs as the user, `GAMMA_SHELL_SECRET` = the shell's word for the
   routes that take a path, "Synced vaults"), `/api/health` and
@@ -2277,7 +2276,7 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   working under an app's `gammaShell`, which has only the calls the app
   answers, no `update` or `settings` in its state, and `kept` in place of
   `keeping`: a control only the desktop answers either reads one of those
-  keys or carries `.desktopOnly`. The one only the apps answer, the bar's hide chevron,
+  keys or checks the bridge for that action. The one only the apps answer, the bar's hide chevron,
   reads `barHideable`, which only their state has.
 - Local sidecars bind `127.0.0.1` only (the LAN-exposed use case is the
   existing server/Docker deployment, not the desktop app).

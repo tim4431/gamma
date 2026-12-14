@@ -79,9 +79,6 @@
   "transfers/BibliographyReview.jsx": {
     "icon-size": 1
   },
-  "transfers/folderZip.js": {
-    "pointer-kind": 1
-  },
   "transfers/importReview.css": {
     "uppercase": 1
   }

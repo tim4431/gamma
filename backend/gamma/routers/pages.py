@@ -705,7 +705,7 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                        actor: str, client: str = "", owner, check_held: bool = True, props: dict | None = None,
                        check=None, rows=None, check_zotero: bool = True,
                        keep_old_days: int | None = None, format: str = "pdf", ext: str | None = None,
-                       size: int | None = None, keep_format: bool = False) -> dict | None:
+                       size: int | None = None, keep_format: bool = False, settle_files: bool = True) -> dict | None:
     """Make the file ``hash`` / ``url`` named ``name``, of ``format`` with
     the stored extension ``ext`` and ``size`` bytes (a PDF's by default:
     the callers that name a PDF pass nothing), the page's document, in
@@ -871,7 +871,7 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                                             format="text")
         else:
             relocation, reason = _relocate_text(owner, ws, page["id"], incoming)
-    if swapped and texts:
+    if swapped and texts and settle_files:  # a local vault folds external saves before settling, after promotion
         file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
     return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
             "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,

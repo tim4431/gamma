@@ -73,6 +73,8 @@ export async function workFolderScenarios(env) {
     const iconOf = (row) => row.locator("svg[data-kind]").first().getAttribute("data-kind", { timeout: 10000 });
     const treeFile = (dialog, rel) => dialog.locator(`.importTreeFile[title="${rel}"]`);
     const treeBox = (dialog, rel) => treeFile(dialog, rel).locator("input[type=checkbox]");
+    const mode = (dialog, name) => dialog.getByRole("group", { name: "Track external file changes" })
+      .getByRole("button", { name, exact: true });
 
     // the paper directory
     const paperDir = path.join(disk, "Paper");
@@ -113,6 +115,8 @@ export async function workFolderScenarios(env) {
           assert((await treeFile(dialog, rel).innerText()).includes("git ignores it"), `${rel} says git ignores it`);
         }
         assert(!(await treeBox(dialog, "main.tex").isChecked()), "a LaTeX source is not in the preset");
+        assertEq(await mode(dialog, "While Reviewing").getAttribute("aria-pressed"), "true", "new folder default");
+        await mode(dialog, "Off").click();
         // build/, which git ignores, is a closed row read when it opens
         const build = dialog.locator("details", { has: page.locator("summary span:text-is('build')") });
         assertEq(await build.evaluate((d) => d.open), false, "build/ starts closed");
@@ -174,6 +178,98 @@ export async function workFolderScenarios(env) {
         assertEq((await fileRow(page, "notes.md").locator(".fileRowSize").innerText()).trim(), "—", "a note has no size");
         assertEq((await fileRow(page, "main.pdf").locator(".fileRowComments").innerText()).trim(), "", "no comment");
         assertEq(await page.locator(".homeViewToggle").count(), 0, "neither the view nor the kind toggle");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("work-folders: tracking edits from other apps, with a file choice and on its own", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, home);
+      try {
+        const dialog = page.getByRole("dialog", { name: "Choose files" });
+        const choose = async () => {
+          await pick(page, folderRow(page, "Paper"), "Choose files…");
+          await treeFile(dialog, "main.tex").waitFor({ timeout: 15000 });
+        };
+        const save = async () => {
+          await dialog.getByRole("button", { name: "Save", exact: true }).click();
+          await dialog.waitFor({ state: "detached", timeout: 15000 });
+        };
+        await choose();
+        assertEq(await mode(dialog, "Off").getAttribute("aria-pressed"), "true", "creation saved the chosen mode");
+        await treeBox(dialog, "main.tex").check();
+        await treeBox(dialog, "refs.bib").check();
+        await mode(dialog, "While Reviewing").click();
+        await save();
+        const tex = await until(() => fileNamed(link.folder_id, "main.tex"), { timeout: 30000, what: "main.tex tracked" });
+        await until(() => fileNamed(link.folder_id, "refs.bib"), { timeout: 30000, what: "refs.bib tracked" });
+        const mtime = fs.statSync(ignoreFile).mtimeMs;
+        await choose();
+        assertEq(await mode(dialog, "While Reviewing").getAttribute("aria-pressed"), "true", "mode saved with selection");
+        await mode(dialog, "Always").click();
+        await save();
+        assertEq(fs.statSync(ignoreFile).mtimeMs, mtime, "changing just the mode left .gammaignore alone");
+
+        // While in Editing, a change on disk now shows as a suggestion.
+        write(path.join(paperDir, "main.tex"), "\\documentclass{article}\n\\begin{document}Hello\\end{document}\n");
+        write(path.join(paperDir, "refs.bib"), "@article{a, title={B}}\n");
+        await sync(link);
+        await page.goto(at(tex.id));
+        const hunk = page.locator(".docTextView .docDiffHunk");
+        const accept = hunk.getByRole("button", { name: "Accept", exact: true });
+        await accept.waitFor({ timeout: 20000 });
+        await hunk.getByText("External edit", { exact: true }).waitFor();
+        assert((await accept.getAttribute("title")).includes("External edit"), "no author claimed for a disk save");
+        assert((await hunk.innerText()).includes("Hi"), "the replaced line");
+        await accept.click();
+        await hunk.waitFor({ state: "detached", timeout: 10000 });
+        assert(fs.readFileSync(path.join(paperDir, "main.tex"), "utf8").includes("Hello"), "the accepted edit stays");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("work-folders: a browser reviews the folder, accepts a file and rejects the remaining edits on disk", async () => {
+      const tex = path.join(paperDir, "main.tex"), refs = path.join(paperDir, "refs.bib");
+      const next = fs.readFileSync(tex, "utf8").replace("Hello", "Hello again");
+      write(tex, next);
+      await sync(link);
+      const ctx = await user.context(browser);
+      const page = await openPage(ctx, home);
+      try {
+        const dialog = page.getByRole("dialog", { name: "Review external changes" });
+        const review = () => pick(page, folderRow(page, "Paper"), "Review external changes…");
+        const file = (name) => dialog.getByRole("group", { name, exact: true });
+        const confirm = (label) => page.locator('[data-popover="confirm"]').getByRole("button", { name: label, exact: true }).click();
+        await review();
+        await file("main.tex").getByRole("button", { name: "main.tex" }).click();
+        await page.locator(".docTextView .docDiffHunk").first().waitFor({ timeout: 20000 });
+        await page.goto(home);
+        await review();
+        await file("main.tex").getByRole("button", { name: "Accept this file's suggestions" }).click();
+        await confirm("Accept");
+        await file("main.tex").waitFor({ state: "detached" });
+        await file("refs.bib").waitFor();
+        const reject = dialog.getByRole("button", { name: "Reject all", exact: true });
+        await page.setViewportSize({ width: 360, height: 700 });
+        await reject.click();
+        const prompt = page.getByRole("alertdialog", { name: /Reject 1 external change/ });
+        const focused = (target) => target.evaluate((el) => el === document.activeElement);
+        await prompt.waitFor();
+        await page.keyboard.press("Shift+Tab");
+        assert(await focused(prompt.getByRole("button", { name: "Reject" })), "focus wraps within the confirmation");
+        await page.keyboard.press("Tab");
+        assert(await focused(prompt.getByRole("button", { name: "Cancel" })), "Tab returns to Cancel");
+        await confirm("Cancel");
+        assert(await focused(reject), "Cancel returns focus to the folder action");
+        assert(fs.readFileSync(refs, "utf8").includes("title={B}"), "Cancel leaves the file alone");
+        await reject.click();
+        await confirm("Reject");
+        await dialog.getByText("No external changes to review.").waitFor();
+        assertEq(fs.readFileSync(tex, "utf8"), next, "Accept kept the file's edit");
+        assertEq(fs.readFileSync(refs, "utf8"), "@article{a, title={A}}\n", "Reject restored the original text");
+        await sync(link);
+        const after = await user.api(`/api/ai/changes?folder_id=${link.folder_id}`);
+        assertEq(after.changes.length, 0, "syncing the rejection did not create a new suggestion");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -434,7 +530,8 @@ export async function workFolderScenarios(env) {
       try {
         await page.locator(".titleText").waitFor({ timeout: 15000 });
         await page.reload();
-        const tab = page.locator(".tabStrip .tab", { hasText: main.content }).first();
+        // main.tex and main.pdf can both be open.
+        const tab = page.locator(".tabStrip .tab.active", { hasText: main.content });
         await tab.waitFor({ timeout: 15000 });
         // its kind by its file's name: the PDF sheet, once the file's row is known
         await tab.locator('svg.fileGlyph[data-kind="pdf"]').waitFor({ timeout: 10000 });

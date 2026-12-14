@@ -88,15 +88,17 @@ def test_the_settings_catalog_names_every_permission():
     if not source.exists():
         pytest.skip("no frontend checkout beside the backend")
     text = source.read_text(encoding="utf-8")
-    assert {key for key in re.findall(r'\["(\w+)", "(?:library|web|edit)"', text)} == (
-        {t["perm"] for t in TOOLS} | {"publisher_cookies"})
+    catalog = re.search(r"const CATALOG = \[(.*?)\];", text, re.S)
+    assert catalog, "CATALOG is no longer in chatSettings.js"
+    keys = set(re.findall(r'\["(\w+)", "(?:library|web|edit)"', catalog.group(1)))
+    assert keys == {t["perm"] for t in TOOLS} | {"publisher_cookies"}
+    assert re.search(r'const PERM_STATES = \[[^\]]*"allow"', text)
     states_of = re.search(r"const STATES_OF = \{(.*?)\};", text, re.S)
     assert states_of, "STATES_OF is no longer in chatSettings.js"
     ask_only = {key for key, states in re.findall(r'(\w+): \[([^\]]*)\]', states_of.group(1))
                 if '"allow"' not in states}
     assert not ask_only
-    assert all(ai_permissions.permission_state({key: "allow"}, key, True) == "allow"
-               for key in {t["perm"] for t in TOOLS})
+    assert all(ai_permissions.permission_state({key: "allow"}, key, True) == "allow" for key in keys)
 
 
 def test_agent_system_mentions_scope_and_armed_tools():

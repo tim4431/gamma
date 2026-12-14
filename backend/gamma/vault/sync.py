@@ -141,6 +141,10 @@ def _open(rnd) -> None:
             rnd.state[folder_links.LET_GO_THERE] = page_now()   # and never again: a mark there names no vault
             raise disk.Stopped(folder_links.MARK_GONE)
         rnd.work = takeover.write_mark(rnd.link, rnd.remote)
+    if rnd.work and not rnd.link["remote_url"]:
+        from .. import external_edits
+
+        rnd.review_external = external_edits.reviewing(rnd.link)
     rnd.rules = _read_rules(rnd)
     journal._recover(rnd)
     if not rnd.only:

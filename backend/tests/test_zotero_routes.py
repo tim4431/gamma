@@ -53,8 +53,8 @@ def _login(username, password, base_url=BASE, peer=HERE):
 @pytest.fixture(autouse=True)
 def sidecar(monkeypatch):
     """This server is the desktop app's own (``BASE``): the app's sidecar
-    sets GAMMA_FOLDER_LINKS. A test of another server on loopback unsets it."""
-    monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
+    sets GAMMA_DESKTOP_SERVER. A test of another server on loopback unsets it."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
 
 
 @pytest.fixture(scope="module")
@@ -641,7 +641,8 @@ def test_a_server_reached_on_loopback_that_is_not_the_desktop_apps_binds_the_bro
                                                                                                monkeypatch):
     # behind an SSH tunnel or a port forward every person's requests come from loopback at localhost: the
     # round trip is bound to the browser that started it, as anywhere else
-    monkeypatch.delenv("GAMMA_FOLDER_LINKS")
+    monkeypatch.delenv("GAMMA_DESKTOP_SERVER")
+    monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")  # disk support makes no claim about the browser
     alice = _login(USER, PASSWORD)
     r = alice.post("/api/zotero/oauth/start", json={})
     assert r.status_code == 200, r.text

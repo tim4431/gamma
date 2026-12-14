@@ -65,15 +65,17 @@ function ApprovalPreview({ tool, preview = {}, args = {} }) {
 
 // `answered`: the decision already given for it (chat/ChatDock.jsx keeps
 // them), which a card drawn again says as if just given.
-export default function ApprovalCard({ approval, kindLabel, titleOf, onDecide, answered = "" }) {
+export default function ApprovalCard({ approval, kindLabel, titleOf, onDecide, answered = "", agent = "" }) {
   const permission = permissionLabel(approval.perm);
   // The card is up: the hint that explains the four answers may show
   // beside it (guide/tours/hints.js). It goes again with the card.
-  useEffect(() => { guideEvents.emit("approval.shown", { tool: approval.tool }); }, [approval.id, approval.tool]);
+  useEffect(() => {
+    if (!approval.once) guideEvents.emit("approval.shown", { tool: approval.tool });
+  }, [approval.id, approval.tool, approval.once]);
   return (
     <ApprovalShell permission={permission} icon={permissionIcon(approval.perm)} guide="chat.approval"
       title={approvalTitle(approval, { titleOf, permission })}
-      answers={toolAnswers({ tool: approval.tool, permission, kind: kindLabel })} agent={t("Gamma AI")}
+      answers={toolAnswers({ tool: approval.tool, permission, kind: kindLabel, agent, once: approval.once })} agent={agent || t("Gamma AI")}
       onDecide={(decision, note) => onDecide(approval, decision, note)} answered={answered}>
       <ApprovalPreview tool={approval.tool} preview={approval.preview} args={approval.args} />
     </ApprovalShell>

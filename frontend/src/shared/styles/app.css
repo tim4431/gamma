@@ -1932,9 +1932,9 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .reviewBtns > .ctlBtn { width: var(--ctl-close-sm); height: 100%; border-radius: var(--radius-full); }
 .reviewBtns > .ctlBtn.reviewAccept { color: var(--ok); }
 .reviewBtns > .ctlBtn.reviewAccept:hover:not(:disabled) { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-/* Where the viewer reads the page and decides nothing (a page they set to
-   Reading), the pill says who made the change, quietly, in its place. */
-.reviewBtns.reviewWho {
+/* The code view labels the source beside its buttons. On a page set
+   to Reading, the label takes the place of the buttons. */
+.reviewBtns .reviewBy, .reviewBtns.reviewWho {
   display: inline-block;
   max-width: 16rem;
   line-height: calc(var(--ctl-icon-btn-xs) - 2px);
@@ -1946,6 +1946,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   text-overflow: ellipsis;
   cursor: default;
 }
+.reviewBtns .reviewBy { padding-inline: var(--space-4) var(--space-2); font-family: var(--font-sans); }
 /* In a note's row it gives way to the note: a part of the row at most,
    shortened with an ellipsis (its title says it whole), the text keeping
    the rest however narrow the pane. */
@@ -4206,6 +4207,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatSettingsPop .setSlider { width: 100%; }
 .chatSettingsPop .setRange { flex: 1; min-width: 0; }
 .chatSetSection .settingRow { padding: 0; }
+.chatGrantList { overflow-wrap: anywhere; max-height: 6em; overflow-y: auto; }
 /* Chat history popover (header clock): search box over the bucket's earlier
    conversations; the active one leads, highlighted. Layout only — rows are
    plain hover rows with a menu each ("⋯", .rowMenuHost), rename is an
@@ -5237,7 +5239,25 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 .chatQueue + .chatComposer { z-index: 1; }
 .chatQueueList { position: relative; display: flex; flex-direction: column; }
-.chatQueueNote { padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--fs-2xs); color: var(--text-dim); }
+.chatQueueNote {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+  font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary);
+}
+.chatQueueNote > span { margin-right: auto; }
+.chatQueueMessage { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.chatQueueMessage .chatQueueEdit { flex: none; }
+.chatFollowUps {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3);
+  padding-block: var(--space-1) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid var(--border-light);
+}
+.chatFollowUpReason { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.35; }
+.chatFollowUps .chatFollowUpReason { margin-right: auto; padding-inline-start: var(--space-2); }
+.chatFollowUps .uiBtn { flex: none; gap: var(--space-2); }
+.chatFollowUps kbd { font: inherit; font-size: var(--fs-2xs); opacity: 0.82; margin-inline-start: var(--space-1); }
+@container composer (max-width: 18rem) {
+  .chatFollowUps kbd { display: none; }
+}
 .chatQueueRow {
   display: flex;
   align-items: center;
@@ -5297,6 +5317,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
    model chip, mic). The box takes the field focus ring while anything inside
    has focus. */
 .chatComposer {
+  container: composer / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -7790,7 +7811,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* Same shape as a settings PaneHead: an icon chip leading a title + one line
    of explanation, over a right-aligned action row. */
 .confirmModal { width: min(420px, calc(100vw - 32px)); }
-.confirmHead { display: flex; align-items: flex-start; gap: 11px; }
+.confirmHead { display: flex; align-items: flex-start; gap: 11px; overflow-y: auto; overflow-wrap: anywhere; }
 .confirmIcon {
   display: inline-flex;
   align-items: center;

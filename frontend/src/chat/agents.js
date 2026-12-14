@@ -80,9 +80,10 @@ export function localAgent(found) {
   return {
     id: found.name, agentId: String(found.id || ""), kind: "computer", name: found.name, label, where: "", models,
     efforts: defaultModel(models)?.efforts || [], ...stateOf(found.code, found.ready, label, "", found.problem),
-    owner: !!found.mine || !!found.lent, lentBy: found.mine ? "" : String(found.lent?.by || ""),
+    mine: !!found.mine, owner: !!found.mine || !!found.lent, lentBy: found.mine ? "" : String(found.lent?.by || ""),
     code: found.code || "", version: String(found.version || ""), found: found.found,
     enabled: !!found.enabled, runs: found.runs === "ask" ? "ask" : "never", remote: false,
+    ...(found.mine && found.permissions ? { permissions: found.permissions } : {}),
     people: found.mine && Array.isArray(found.people) ? found.people : [],
   };
 }
@@ -146,6 +147,21 @@ export function farAgents(computers) {
 export function showsLocalAgents(listing, computers) {
   if (listing?.here === true || readComputers(computers).length) return true;
   return listing === undefined || computers === undefined ? null : false;
+}
+
+// Settings, its prefetch and both searches need the same sections. A
+// linked computer can make the pane visible without a local section.
+export function agentSections(listing, desktop) {
+  const here = listing?.here === true;
+  const servers = here && desktop;
+  return {
+    here, servers,
+    directories: here && (desktop || !!listing.dirs?.length),
+    people: servers && (listing.agents || []).some((found) => {
+      const agent = localAgent(found);
+      return agent.enabled && agent.mine;
+    }),
+  };
 }
 
 // The chat's agents: Gamma AI, then the page's computers' agents that keep
@@ -231,9 +247,11 @@ export const stampLabel = (stamp) => (typeof stamp?.name === "string" && stamp.n
 // ({stamp}: its stamp, null for none, which is Gamma AI's). `isYou`: the
 // person is the viewer, whom a change's words call "you" in sentences of
 // their own (editor/ReviewButtons.jsx); `authorLabel` names anyone else, a
-// person by username, an agent as stampLabel does.
+// person by username, an agent as stampLabel does. For an external edit,
+// only the origin of the change is known.
 export const isYou = (author) => !!author && "person" in author && isViewer(author.person);
-export const authorLabel = (author) => (author && "person" in author ? author.person || t("Someone")
+export const authorLabel = (author) => (author?.external ? t("another app")
+  : author && "person" in author ? author.person || t("Someone")
   : stampLabel(author?.stamp) || t("Gamma AI"));
 // A change's authors as its sentence names them: `you`, whether the viewer
 // is one, and `others`, everyone else's labels, each once, in one phrase
