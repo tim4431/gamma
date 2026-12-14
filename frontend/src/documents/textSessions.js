@@ -213,9 +213,11 @@ function createSession({ account, ws, pageId, key }) {
 
   // A malformed response has the same uncertainty as a lost one. A save
   // is never acknowledged without the version it wrote.
-  const request = async (method, body) => {
+  const request = async (method, body, signal) => {
     controller = new AbortController();
     const ctl = controller;
+    const cancel = () => ctl.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
     const timeout = env.setTimer(() => ctl.abort(), REQUEST_TIMEOUT_MS);
     try {
       const answer = await env.request(method, `/folder-links/page/${encodeURIComponent(pageId)}/text`, body, ctl.signal);
@@ -231,6 +233,7 @@ function createSession({ account, ws, pageId, key }) {
       if (known && !known.text.eq(text)) throw new Error(t("The server did not confirm the file version."));
       return { hash: answer.hash, text };
     } finally {
+      signal?.removeEventListener("abort", cancel);
       controller = null;
       env.clearTimer(timeout);
       // Composition can start after the request left. Applying a disk
@@ -508,6 +511,16 @@ function createSession({ account, ws, pageId, key }) {
       lines: overlap ? compareLines(mine, theirs) : null };
   };
 
+  // Undo or more typing can remove the overlap while a decision is
+  // paused. Show what accepting the merge would change in the buffer.
+  // If the buffer already contains the merge, show what it would write.
+  const preview = (offer) => {
+    const choice = compare(offer);
+    if (!choice || choice.overlap) return choice;
+    const theirs = !offer && choice.theirs.eq(doc) ? choice.other : choice.theirs;
+    return { ...choice, mine: doc, theirs, lines: compareLines(doc, theirs) };
+  };
+
   function restore(target) {
     // Another window may have recovered or discarded this offer since
     // we opened. Never reapply its stale text over the new revision.
@@ -529,8 +542,8 @@ function createSession({ account, ws, pageId, key }) {
 
   // The action is tied to the pair that was actually compared. The disk
   // read matters even for taking its version (which may issue no PUT).
-  const choose = async (choice, choices) => {
-    const current = () => state.editable && !input && here() && !disposed && doc === choice.doc && base?.hash === choice.hash &&
+  const choose = async (choice, choices, signal) => {
+    const current = () => !signal?.aborted && state.editable && !input && here() && !disposed && doc === choice.doc && base?.hash === choice.hash &&
       choice.source === (choice.draft ? offers[0] : conflict);
     if (!current()) return false;
     const target = typeof choices === "boolean" ? (choices ? choice.theirs : choice.mine)
@@ -543,7 +556,7 @@ function createSession({ account, ws, pageId, key }) {
     const accepted = await enqueue(async () => {
       if (!current()) return false;
       let snap;
-      try { snap = await request("GET"); }
+      try { snap = await request("GET", undefined, signal); }
       catch (err) {
         if (current()) emit({ note: t("Could not read the file: {message}", { message: refusalOf(err).text }) });
         return false;
@@ -630,7 +643,7 @@ function createSession({ account, ws, pageId, key }) {
     saveNow() {
       if (disposed || input || !here() || !state.editable) return;
       if (!conflict) { void session.flush(); return; }
-      const choice = compare();
+      const choice = preview();
       for (const sink of sinks) sink.review?.(choice);
     },
     // A flush can wait on a write in progress. An unresolved comparison,
@@ -654,15 +667,13 @@ function createSession({ account, ws, pageId, key }) {
       if (!base || !state.editable) return session.open();
       return pending() ? session.flush() : read();
     },
-    compare: () => compare(),
+    compare: () => preview(),
     choose,
     // A manual preview also shows changes that would restore cleanly,
     // comparing the buffer against the proposed result.
     previewDraft() {
       if (!state.editable || input || conflict || !offers.length) return null;
-      const choice = compare(offers[0]);
-      if (choice.overlap) return choice;
-      return { ...choice, mine: doc, lines: compareLines(doc, choice.theirs) };
+      return preview(offers[0]);
     },
     // A safe draft is applied as a local edit. If both sides touched the
     // same place, return a comparison without changing either version.

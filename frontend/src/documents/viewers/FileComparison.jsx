@@ -1,7 +1,7 @@
 // Compare complete candidate texts. Only one difference is drawn at a
 // time. Changes stay in this view until the session verifies the pair and
 // applies the choices, so no markers or preview edits enter the file.
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { t, tn } from "../../shared/i18n/i18n.js";
 import { ariaShortcut, chordLabel, composing } from "../../shared/lib/hotkeys.js";
 import { Icon, IconButton, TextButton, matchShortcut, number } from "./FileControls.jsx";
@@ -12,7 +12,19 @@ import { downloadText } from "./FileNotices.jsx";
 // disk revision resets the choices. Typing leaves comparison mode.
 export function useFileComparison(source, view, updates, name) {
   const id = useId();
-  const [choice, show] = useState(null);
+  const [choice, setChoice] = useState(null);
+  // Dismissing or replacing a comparison cancels its final read. Moving
+  // focus elsewhere leaves it alone, as does a save already accepted.
+  const pending = useRef(null);
+  const invalidate = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+  const show = useCallback((next) => {
+    invalidate();
+    setChoice(next);
+  }, [invalidate]);
+  useLayoutEffect(() => invalidate, [invalidate]);
   const { session, saving, editable } = source;
   const { conflict, restore, hash } = saving || {};
   useLayoutEffect(() => {
@@ -29,13 +41,20 @@ export function useFileComparison(source, view, updates, name) {
     const changed = (u) => { if (u.docChanged) show(null); };
     updates.add(changed);
     return () => { updates.delete(changed); };
-  }, [choice, conflict, restore, hash, editable, session, updates]);
+  }, [choice, conflict, restore, hash, editable, session, updates, show]);
 
   const close = () => show(null);
   const confirm = async (choices) => {
-    const ok = await session.choose(choice, choices);
-    if (ok) show((current) => current === choice ? null : current);
-    return ok;
+    invalidate();
+    const check = new AbortController();
+    pending.current = check;
+    try {
+      const ok = await session.choose(choice, choices, check.signal);
+      if (ok && !check.signal.aborted) setChoice(null);
+      return ok;
+    } finally {
+      if (pending.current === check) pending.current = null;
+    }
   };
   const restoreDraft = () => {
     const preview = session.restoreDraft();

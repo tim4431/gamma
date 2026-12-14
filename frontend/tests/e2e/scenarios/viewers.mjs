@@ -359,14 +359,19 @@ export async function viewerScenarios(env) {
     await step("viewers: editing, undo and download follow the live file while the display request stalls and fails", async () => {
       const ctx = await desktop();
       const upload = /\/api\/uploads\/[a-f0-9]+\.tex(?:\?|$)/;
-      let respond, allowEditor;
+      let respond, allowEditor, allowAccess;
       const gate = new Promise((resolve) => { respond = resolve; });
       const editorGate = new Promise((resolve) => { allowEditor = resolve; });
+      const access = new Promise((resolve) => { allowAccess = resolve; });
+      await ctx.route("**/api/folder-links/page/" + ids["main.tex"], async (r) => { await access; await r.continue(); });
       await ctx.route("**/api/folder-links/page/*/text*", async (r) => { await editorGate; await r.continue(); });
       await ctx.route(upload, async (r) => { allowEditor(); await gate; await r.fulfill({ status: 503 }); });
       const page = await openPage(ctx, at(ids["main.tex"]));
       try {
         const content = page.locator(".docTextContent[contenteditable=true]");
+        await page.locator(".docTextView .ec-status[data-kind=opening]").waitFor();
+        assertEq(await content.count(), 0, "a pending work folder check grants no edit access");
+        allowAccess();
         await content.waitFor({ timeout: 15000 });
         const meta = page.locator(".docTextMeta");
         const lines = files["main.tex"].split("\n").length;
@@ -389,7 +394,7 @@ export async function viewerScenarios(env) {
         }
         assertEq(await page.locator(".docTextSave").innerText(), "Saved", "undo to disk cancels the save");
         assertNoProblems(page, [/GET \/api\/uploads\/[0-9a-f]+\.tex.* -> 503$/]);
-      } finally { allowEditor(); respond(); await ctx.close(); }
+      } finally { allowAccess(); allowEditor(); respond(); await ctx.close(); }
     });
 
     await step("viewers: file and page drops stay out of the source, plain text still drops into it", async () => {
@@ -806,8 +811,10 @@ export async function viewerScenarios(env) {
     const texFile = path.join(dir, "main.tex");
     const diskText = () => fs.readFileSync(texFile, "utf8");
     const textApi = "**/api/folder-links/page/" + ids["main.tex"] + "/text*";
-    const editorPage = async (ctx) => {
-      const page = await openPage(ctx, at(ids["main.tex"]));
+    const editorPage = async (ctx, { clock = false } = {}) => {
+      const page = await openPage(ctx);
+      if (clock) await page.clock.install();
+      await page.goto(at(ids["main.tex"]));
       const view = page.locator(".docTextView");
       const input = view.locator(".docTextContent[contenteditable=true]");
       await input.waitFor({ timeout: 15000 });
@@ -824,7 +831,7 @@ export async function viewerScenarios(env) {
 
     await step("viewers: an input method can pause or cancel, and Save writes only the committed text", async () => {
       const ctx = await desktop();
-      const { page, view } = await editorPage(ctx);
+      const { page, view } = await editorPage(ctx, { clock: true });
       try {
         const initial = diskText(), writes = [];
         page.on("request", (r) => {
@@ -834,16 +841,14 @@ export async function viewerScenarios(env) {
         const compose = (text) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
         await compose("zhong");
         await until(async () => (await view.locator(".cm-activeLine").textContent()).startsWith("zhong"), { what: "the provisional word" });
-        await sleep(1800);
+        await page.clock.fastForward(2000);
         assertEq(writes.length, 0, "the idle timer did not publish the candidate");
         assertEq(diskText(), initial);
         await compose("");
         await view.locator(".ec-status[data-kind=saved]").waitFor();
         await compose("zhongwen");
         await cdp.send("Input.insertText", { text: "中文" });
-        const request = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/folder-links/page/"), { timeout: 1300 });
         await page.keyboard.press("ControlOrMeta+s");
-        await request;
         await until(() => diskText() === "中文" + initial, { what: "the explicit save" });
         await view.locator(".ec-status[data-kind=saved]").waitFor();
         assertEq(JSON.stringify(writes), JSON.stringify([diskText()]), "only the final input was sent");
@@ -854,15 +859,23 @@ export async function viewerScenarios(env) {
 
     await step("viewers: a disk conflict never overwrites a newer version, and comparison survives editing and Escape", async () => {
       const ctx = await desktop({ viewport: { width: 475, height: 780 } });
-      const assets = [];
-      ctx.on("request", (r) => { if (/\/api\/uploads\/[0-9a-f]+\.tex/.test(r.url())) assets.push(r.url()); });
       const { page, view, input } = await editorPage(ctx);
       const original = diskText();
-      let writes = 0;
+      let writes = 0, delayCheck = false, checking = false, unblock;
+      const gate = new Promise((release) => { unblock = release; });
       try {
-        assertEq(assets.length, 0, "reopening after a save never needs the previous upload");
+        assertEq(await view.locator(".cm-line").first().textContent(), original.split("\n")[0],
+          "the editor reopens on the saved revision even if an older preview was fetched");
         await page.route(textApi, async (route) => {
           if (route.request().method() === "PUT" && ++writes === 1) write(texFile, original.replace(/^[^\n]*/, "% on disk"));
+          if (delayCheck && route.request().method() === "GET") {
+            delayCheck = false;
+            const response = await route.fetch();
+            checking = true;
+            await gate;
+            await route.fulfill({ response });
+            return;
+          }
           await route.continue();
         });
         await replaceFirst(page, "% local version");
@@ -881,6 +894,16 @@ export async function viewerScenarios(env) {
         assertEq(writes, 1, "Save cannot bypass the comparison");
         const apply = button(panel, "Apply choices");
         assert(await apply.isDisabled(), "each difference needs a choice");
+        await panel.locator(".ec-cmp__hunk").focus();
+        await page.keyboard.press("2");
+        delayCheck = true;
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await until(() => checking, { what: "the choice of the disk version is being checked" });
+        await button(panel, "Close comparison").click();
+        await focused(input, "closing during Apply returns to the file");
+        await page.keyboard.press("ControlOrMeta+s");
+        await panel.locator(".ec-cmp__code", { hasText: "% local version!" }).waitFor();
+        unblock();
         write(texFile, original.replace(/^[^\n]*/, "% a newer disk version"));
         await button(panel, "Keep yours").click();
         await apply.click();
@@ -896,7 +919,7 @@ export async function viewerScenarios(env) {
         await focused(input, "a successful Apply returns the keyboard to the file");
         assertEq(writes, 2);
         assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
-      } finally { await ctx.close(); }
+      } finally { unblock(); await ctx.close(); }
     });
 
     await step("viewers: compare two conflicts in a short narrow window, including an emoji after column 900", async () => {

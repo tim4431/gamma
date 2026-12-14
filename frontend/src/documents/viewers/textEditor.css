@@ -15,7 +15,7 @@
   font: 400 var(--fs-sm) / 1.4 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
-.ec-root :is(.ec-iconbtn, .ec-btn, .ec-link, .ec-choice, .ec-status__action, .ec-cmp__expand):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ec-root :is(.ec-link, .ec-choice, .ec-status__action, .ec-cmp__expand):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Icons and buttons. */
 .ec-icon { display: block; flex: none; width: 16px; height: 16px; }
@@ -25,36 +25,21 @@
 .ec-icon--spinner { animation: ec-spin 0.9s linear infinite; }
 @keyframes ec-spin { to { transform: rotate(360deg); } }
 
-.ec-iconbtn {
-  position: relative; display: inline-grid; place-items: center; flex: none;
-  width: var(--ctl-close); height: var(--ctl-close); padding: 0;
-  border: 0; border-radius: var(--radius-xs);
-  background: transparent; color: var(--text-tertiary); cursor: pointer;
+/* The shared controls supply the appearance. Only the compact sizes and
+   states that keep a button in the tab order belong here. */
+.ec-root .ec-iconbtn {
+  flex: none; width: max(24px, var(--ctl-close)); height: max(24px, var(--ctl-close));
 }
-.ec-iconbtn:hover { background: var(--bg-hover); color: var(--text-primary); }
-.ec-iconbtn:active { background: var(--bg-active); }
-.ec-iconbtn[aria-pressed="true"] { background: var(--accent-bg-light); color: var(--accent-text); }
-.ec-iconbtn:disabled, .ec-iconbtn[aria-disabled="true"] { opacity: 0.4; cursor: default; background: transparent; }
-
-.ec-btn {
-  display: inline-flex; align-items: center; gap: var(--space-3); flex: none;
-  height: 24px; padding: 0 var(--space-4); white-space: nowrap;
-  border: 1px solid transparent; border-radius: var(--radius-xs);
-  background: transparent; color: var(--text-primary);
-  font: 500 var(--fs-sm) / 1 var(--font-sans); cursor: pointer;
+.ec-root .ec-btn {
+  flex: none; gap: var(--space-3); min-height: 24px; padding: 0 var(--space-4); white-space: nowrap;
 }
 .ec-btn .ec-icon { width: 14px; height: 14px; }
-.ec-btn--quiet { color: var(--text-tertiary); }
-.ec-btn--quiet:hover { background: var(--bg-hover); color: var(--text-primary); }
-.ec-btn--outline { border-color: var(--border-light); background: var(--bg-surface); }
-.ec-btn--outline:hover { background: var(--bg-hover); }
-.ec-btn--primary { background: var(--accent-fill); color: var(--on-accent); }
-.ec-btn--primary:hover { filter: brightness(0.94); }
-.ec-btn--danger { background: var(--danger); color: var(--bg-surface); }
-.ec-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; filter: none; }
+.ec-root .ec-iconbtn[aria-pressed="true"] { background: var(--accent-bg-light); color: var(--accent-text); }
+.ec-root :is(.ec-iconbtn, .ec-btn)[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 .ec-link {
-  padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font-family: inherit; font-size: inherit; font-weight: inherit; line-height: 1.4;
   color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px;
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
@@ -71,7 +56,6 @@
   min-height: var(--ctl-btn); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
   background: var(--bg-block); border-bottom: 1px solid var(--border);
 }
-.ec-header:has(> .ec-header__review:not(:empty)) { grid-template-areas: "id status actions" "review review review"; }
 .ec-header__id { grid-area: id; display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; overflow: hidden; }
 .ec-header__name { flex: 0 1 auto; min-width: 2ch; font-weight: 600; }
 .ec-header__name-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -84,7 +68,7 @@
 .ec-header__actions { grid-area: actions; display: flex; gap: 2px; }
 .ec-header__review:empty { display: none; }
 .ec-header__review {
-  grid-area: review; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
+  grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
   justify-content: flex-end; flex-wrap: wrap; row-gap: var(--space-2);
   padding-top: var(--space-2); border-top: 1px solid var(--border);
 }
@@ -94,9 +78,9 @@
 @container ec (width > 64em) {
   .ec-header:has(> .ec-header__review > :only-child) {
     grid-template-columns: minmax(14em, 1fr) auto auto auto;
-    grid-template-areas: "id status actions review";
   }
   .ec-header__review:has(> :only-child) {
+    grid-column: 4; grid-row: 1;
     padding: 0 0 0 var(--space-4);
     border-top: 0;
     border-left: 1px solid var(--border);

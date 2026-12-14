@@ -1489,8 +1489,11 @@ server's permission and revision checks.
   the common base is known. The person can choose a side for each
   differing run of lines. A decision belongs to the exact buffer
   and source revision compared. It rechecks the disk before applying
-  a conflict resolution, even when the choice needs no write. Later
-  typing or a newer disk version invalidates the decision. A write
+  a conflict resolution, even when the choice needs no write. Closing
+  or replacing the panel cancels the outstanding check. Moving focus to
+  Find leaves it running. Later typing or a newer disk version invalidates
+  the decision. If Undo removes the overlap, the comparison shows the
+  changes the merge would make to the buffer or to the file. A write
   still names the checked hash. No conflict markers enter the source.
   Explicit Save opens a pending comparison. Background flushes stop
   until a person resolves it.

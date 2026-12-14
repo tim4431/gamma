@@ -38,7 +38,7 @@ export const IconButton = forwardRef(function IconButton(
     <button
       ref={ref}
       type="button"
-      className={cx("ec-iconbtn", className)}
+      className={cx(icon === "close" ? "uiClose" : "ctlBtn", "ec-iconbtn", className)}
       aria-label={label}
       aria-pressed={pressed === undefined ? undefined : !!pressed}
       aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
@@ -51,9 +51,11 @@ export const IconButton = forwardRef(function IconButton(
   );
 });
 
+const HOST_VARIANT = { quiet: "ghost", outline: "", primary: "primary", danger: "primary danger" };
+
 export const TextButton = forwardRef(function TextButton({ variant = "quiet", className, children, ...rest }, ref) {
   return (
-    <button ref={ref} type="button" className={cx("ec-btn", `ec-btn--${variant}`, className)} {...rest}>
+    <button ref={ref} type="button" className={cx("uiBtn", "sm", HOST_VARIANT[variant], "ec-btn", className)} {...rest}>
       {children}
     </button>
   );

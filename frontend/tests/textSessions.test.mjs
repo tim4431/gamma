@@ -723,6 +723,33 @@ test("a timed-out or malformed save stays recoverable, including the last charac
   }
 });
 
+test("Undo during a timed-out save survives a busy recovery read and the late write", async () => {
+  const h = harness("old");
+  const { view, session } = await opened(h);
+  view.type(0, "sent", 3);
+  h.answer = (method, _body, signal) => {
+    if (method === "GET") throw refusal(503, { detail: "Save still running" });
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("timeout"))));
+  };
+  const done = session.flush();
+  await settle();
+  view.type(0, "old", 4);
+  await h.tick(30000);
+  assert.equal(await done, false);
+  await h.tick(3000);
+  assert.equal(session.hasPending(), true);
+  const draft = JSON.parse([...h.store.values()][0]);
+  assert.equal(draft.text, "old");
+  assert.equal(draft.sent, "sent");
+  h.external("sent");
+  h.answer = null;
+  await h.tick(6000);
+  assert.deepEqual(h.puts(), [{ hash: "h1", text: "sent" }, { hash: "h2", text: "old" }]);
+  assert.equal(h.disk.text, "old");
+  assert.equal(h.store.size, 0);
+  assert.equal(session.hasPending(), false);
+});
+
 test("a conflict that keeps moving backs off after one retry", async () => {
   const h = harness();
   const { session, view } = await opened(h);
@@ -955,6 +982,30 @@ test("a choice being checked must not replace typing made during the final read"
   assert.equal(session.getState().status, "conflict");
 });
 
+test("dismissing the comparison while Apply checks the disk cancels only that decision", async () => {
+  const h = harness("old");
+  const { session, view } = await opened(h);
+  view.type(0, "mine", 3);
+  h.external("theirs");
+  await session.refresh();
+  let finish;
+  // The response can still arrive after the caller has stopped waiting.
+  h.answer = () => new Promise((resolve) => { finish = () => resolve(h.disk); });
+  const check = new AbortController();
+  const action = session.choose(session.compare(), [true], check.signal);
+  await settle();
+  check.abort();
+  const reopened = session.compare();
+  finish();
+  assert.equal(await action, false);
+  assert.equal(view.doc.toString(), "mine");
+  assert.equal(session.getState().status, "conflict");
+  assert.equal(JSON.parse([...h.store.values()][0]).text, "mine");
+  h.answer = null;
+  assert.equal(await session.choose(reopened, [false]), true);
+  assert.deepEqual(h.puts(), [{ hash: "h2", text: "mine" }]);
+});
+
 test("a disk success after storage failure still frees the editor, a refused save warns on exit", async () => {
   const h = harness();
   h.storage.setItem = () => { throw new Error("storage disabled"); };
@@ -1098,6 +1149,15 @@ test("manual Save opens a paused comparison but background flush cannot pick a s
   assert.equal(session.getState().pending, true);
   assert.equal(await session.choose(shown[0], false), false);
   await h.tick(10000);
+  assert.equal(h.puts().length, 0);
+  requestFileSave(PAGE);
+  const updated = shown[1];
+  assert.equal(updated.mine.toString(), "old");
+  assert.equal(updated.theirs.toString(), "theirs");
+  assert.equal(updated.lines.runs.length, 1);
+  assert.equal(await session.choose(updated, [true]), true);
+  assert.equal(view.doc.toString(), "theirs");
+  assert.equal(session.hasPending(), false);
   assert.equal(h.puts().length, 0);
   detach();
 });
