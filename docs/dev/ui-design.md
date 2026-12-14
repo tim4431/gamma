@@ -2553,11 +2553,12 @@ character the first press mapped to, wherever that second press lands: the
 first press may close another note's editor, whose source is often taller
 than its rendered view, and move this note before the second press comes;
 the editor brings the recorded line back under the pointer. A highlight's
-note jumps the PDF on the first press only. The gap line between rendered
-blocks still opens on a click (it is a control), an embedded note's card
-opens on a double-click, and a finger's or a pen's tap opens on the first
-tap. In either mode a click that ends a selection of an embedded note's
-text opens nothing.
+note jumps the PDF on the first press only. The hover line between rendered
+blocks follows the same setting as the text. The first press records the
+gap before the line disappears. Only the second press opens the editor
+and inserts a blank line if needed. An embedded note's card also opens on
+a double-click. A finger's or a pen's tap opens on the first tap. In either
+mode a click that ends a selection of an embedded note's text opens nothing.
 
 A row draws what its block is. Plain text is a paragraph: no dot and no label,
 only the empty `.dotSlot`, which keeps paragraphs, headings and highlight text
