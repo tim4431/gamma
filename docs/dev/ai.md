@@ -3090,7 +3090,14 @@ visitor) is Editing.
   None for an integration token, a share link (`?share=`, its visitor
   signed in or not), no account and the clients `sync` and `disk`. The
   mirror, vault, Zotero, metadata, OCR, imports, clip, seed, agents
-  (`ai`) and revert (`revert`) never write as a person. A local work
+  (`ai`) and revert (`revert`) never write as a person. One vault
+  merge does: bytes a person saved from Gamma's file editor, which the
+  note's writer mark names, merge as `ops.Person(account, tracked)`
+  would, through `ops.Credit` (a page they set to Reading refuses the
+  save itself, not the merge). The same mark credits a local agent's
+  turn with the notes it changed: in Reviewing its steps are journaled
+  with `source` `computer`, the account and the agent's stamp, in
+  Editing they go through untracked as any agent's write. A local work
   folder can separately [review external edits](work_folders.md#reviewing-external-edits).
 - **What a batch captures.** `ops._Batch` collects a step per op while it
   holds each one's before and after, for a tracked person, outside the
@@ -3312,7 +3319,9 @@ turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
 The turn uses the account's mode independently of the folder's setting
-for external edits.
+for external edits. An external save
+([work_folders.md](work_folders.md#reviewing-external-edits)) and a
+person's save from Gamma's text editor (below) share the journal.
 
 - **The copy and the journal.** Before its agent starts, the turn copies
   the folder's tracked text files (`checkpoint`, held in the turn's memory)
@@ -3323,41 +3332,84 @@ for external edits.
   account the turn is for, `agent` the agent's stamp, `token_id` `""`. It
   is open when that account was Reviewing as the turn started, else kept.
   A file journals all its hunks or none (UTF-8 text, at most 1 MiB, no line
-  past the code view's 10,000 characters, at most 500 rows a turn).
+  of a hunk's own past the code view's 10,000 characters, at most 500 rows
+  a turn); a longer unchanged line beside a hunk only cuts its context.
+- **Files the copy left out** (past its 3 s or 64 MiB, a cloud
+  placeholder, past 1 MiB) keep their stat (`Copy.skipped`). One the agent
+  changed is journaled from its review base as the turn's when that base
+  is still the version the vault had as the copy left it out, and its
+  bytes are accounted for either way, so the round never takes the
+  agent's change for an external edit.
 - **Its record** (`revert`): `{path, hash, line, before, after, above,
   below, turns}`: the version it was measured on (the document's stem) and
   the line its `after` starts at there, the lines exactly (their ends
-  kept), up to three unchanged lines either side cut where the next hunk
-  begins, and the turns that made it (`[{turn, conversation, agent}]`).
-- **A later turn folds in.** A region of a file has one open suggestion
-  of an account: a turn's change of it extends that row (from the lines
-  before the first turn to those after the last), joins two, keeps a
-  split's first part on the row's id, and drops one the agent put back
-  (`folded`). Another account's suggestion a turn changes closes kept: the
-  turn took it as it stood, and its change is a suggestion of its own.
+  kept, `before` in the ends the file had when it was journaled), up to
+  three unchanged lines either side cut where the next hunk begins or
+  before a line past 10,000 characters, and the turns that made it
+  (`[{turn, conversation, agent}]`; `[]` for an external save, no key for
+  a person's). `unplaced: <hash>` marks a row the version `hash` of its
+  file could not be measured on (below).
+- **A later change folds in** (`folded`, its author an `Author`:
+  `(account, source)`, so a person's typing never joins their agent's
+  row). A region of a file has one open suggestion of an author: a turn's
+  change of it extends that row (from the lines before the first turn to
+  those after the last), joins two, keeps a split's first part on the
+  row's id, and drops one the agent put back. An external save's or a
+  person's changed suggestion gets a new id, so a decision made on a
+  stale view never takes back a change it did not see; one whose lines
+  changed only their ends keeps its id. Another author's suggestion a
+  change runs over closes kept: the change took it as it stood, and the
+  hunk is a suggestion of its own. A change beside it (a line added right
+  above or below, an edit next to its deletion) leaves it open, measured
+  where the diff says it moved (`Fold.moved`); two deletions that would
+  become seams at one place meet, so their lines never go back in either
+  order. A hand write (an external save, a person's) that puts another
+  author's lines back closes that row undone, with no suggestion of its
+  own for it, and the agent's next turn hears of it; a turn putting back
+  another author's suggestion keeps the rule above (its revert is the
+  turn's suggestion).
 - **The server measures, the client draws** (`place`, `settle`). On every
-  new version of the file (`routers/pages.replace_attachment`, the text
-  ranges' hook) the page's open rows are measured again, one place or
-  none (an empty side of a record's context is no constraint: the file's
-  edge, or a neighbouring suggestion's lines); a row whose lines were put
-  back closes undone, one whose lines were edited since closes kept (an
-  agent at work there: none closes). A turn's journal measures and closes
-  the page's rows on the version it left, in the transaction that writes
-  its own, before any round takes it. The code view draws a row only on
-  the version it was measured on ([documents.md](documents.md#viewers)).
+  new version of the file that a round verified is on disk
+  (`external_edits.synced`, whatever the folder's review mode;
+  `routers/pages.replace_attachment` for the rest) the page's open rows
+  are measured again, one place or none (an empty side of a record's
+  context is no constraint: the file's edge, or a neighbouring
+  suggestion's lines; of several places the context allows, the one it
+  matches most lines of, then the strictly nearest its old line); a row
+  whose lines were put back closes undone, one whose lines were edited
+  since closes kept (an agent at work there: none closes). A version
+  nothing measures on (past 1 MiB, not strict UTF-8) stamps each row
+  `unplaced` instead, its place kept, until a version it measures on. A
+  change's journal measures and closes the page's rows on the version it
+  left, in the transaction that writes its own, before any round takes
+  it. The code view draws a row only on the version it was measured on
+  ([documents.md](documents.md#viewers)).
 - **Accept** is the journal's keep. **Reject** of an open row and **Undo**
   of a kept one put its `before` back in the file, **Redo** its `after`
   (`file_changes.revert`, never `ai_revert`): at the one place the other
   side stands now, by the vault's atomic replace with the file's mode, the
-  bytes of the first of a burst of writes kept in the vault's history; a
-  save met between the read and the rename is written back and refuses
-  it. Refused (409, a conflict the client words, none forceable:
-  `file_changed`, `file_unreadable`, `agent_working`, `vault_paused`,
-  `vault_offline`, `vault_refused`) while an agent works in the vault (a
-  lock the turn's copy takes too), the vault is paused or choosing, its
-  maker no longer edits the workspace, its directory is not its own, or
-  the lines changed there since. An integration token decides no file row
-  (403): its undo and redo write the computer's disk.
+  lines given the ends the file uses there now (an editor that rewrote
+  them since gets no line of the old kind back), the bytes of the first
+  of a burst of writes kept in the vault's history; a save met between
+  the read and the rename is written back and refuses it. The round takes
+  the written bytes at once, without the wait for a file still being
+  written (`external_edits.wrote`). Refused (409, a conflict the client
+  words, none forceable: `file_changed`, `file_unreadable`,
+  `agent_working`, `vault_paused`, `vault_offline`, `vault_refused`) while
+  an agent works in the vault (a lock the turn's copy takes too), the
+  vault is paused or choosing, its maker no longer edits the workspace,
+  its directory is not its own, or the lines changed there since. An
+  integration token decides no file row (403): its undo and redo write
+  the computer's disk.
+- **A person's save from the text editor** (`file_changes.write_text`,
+  [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
+  own change, in their mode: in Reviewing each hunk is their suggestion
+  (`source` `person`, `account` the person, `agent` `{}`), drawn and
+  decided as an agent's; in Editing it makes no row, and the rows it
+  changed close (kept, or undone where it typed their lines back). A
+  Reviewing save whose suggestion could not be journaled is refused
+  before it writes. Decided person rows prune as notes' do
+  (`change_tracking.KEEP_PER_PERSON`).
 - **What the agent is told.** In Reviewing, that each of its changes is
   a suggestion the owner accepts or rejects; and, at the next turn of the
   conversation, where its changes were put back since, by place alone
@@ -3375,11 +3427,18 @@ for external edits.
 - [External edit tracking](work_folders.md#reviewing-external-edits)
   covers editors and agents run outside Gamma in local work folders.
   The source is `external`, with no author or agent. Markdown merges
-  produce note suggestions. Other eligible text saves share the file
-  journal and Reject path with agent edits. A turn and a decision update
-  the comparison copy so sync does not suggest the same change again.
-  A sync during a turn marks the file for another comparison when the
-  agent finishes, even if its timestamp stays the same.
+  produce note suggestions. A local agent's own Markdown edits and saves
+  from Gamma's file editor are no external edit: their writer mark
+  credits the merge to the agent or the person (a file-editor save on
+  top of another program's unmerged save takes none, and both are
+  reviewed as external), and an agent's note
+  suggestions are decided on the page, not on its chat card. Other eligible text saves share the file
+  journal and Reject path with agent edits; Gamma's text editor saves as
+  the person, never as an external edit. A turn, a decision and the
+  editor update the comparison copy so sync does not suggest the same
+  change again. A sync during a turn leaves the file to compare again, at
+  the next turn's copy or the next round, even if its timestamp stays the
+  same.
   These suggestions cover content edits to existing files. Pictures,
   file additions, deletions and renames, and folders of another server
   remain outside this review.
@@ -3441,9 +3500,11 @@ The store's rules:
     counts and steps through it once, and its buttons are on the top block.
   - A change keeps its steps' authors (`authors`, in the order they first
     acted): `{person: username}` for a person's row, `{stamp}` for an
-    agent's; a file's hunk names the agents of its record's `turns`.
+    agent's; a file's hunk names the agents of its record's `turns`, and
+    a person's file hunk (`source` `person`) the person.
   - A file's hunk (kind `file`) is a change of its own, of type `file`
-    (`{pageId, line, hash, path, before, after}`), keyed `file:<change id>`
+    (`{pageId, line, hash, path, before, after}`; its record's `unplaced`,
+    the version it could not be measured on, when set), keyed `file:<change id>`
     (`fileKey`) since no block holds it: it never chains with another, and
     the header counts it, steps to it after the page's notes by its line,
     and accepts and rejects it with them. `changeLanding` of one is

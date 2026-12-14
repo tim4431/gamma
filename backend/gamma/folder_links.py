@@ -144,6 +144,7 @@ HOT_S = 2              # how often the hot loop looks, and how long a page's las
 REMOTE_POLL_S = 60     # how often a link asks its remote server whether anything changed
 ASK_TIMEOUT_S = 15     # how long that question, or the check of a new link's token, may wait
 ROUND_WAIT_S = 30      # how long a request that needs a round's result waits for one already running
+NOTE_HASH_S = 3.0      # the longest ``note_hashes`` reads, as an agent's turn starts
 MAX_LINKS = 10         # folders per workspace
 MAX_FILE_LINKS = 50    # files followed per workspace
 RETRY_S = 300          # a link whose last round failed waits this long for the next try
@@ -2383,7 +2384,10 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
     first (``_halted``), ``conflicts`` the clashes the file won that are
     open; ``work_folder`` whether the vault is one, ``choosing`` whether its
     files wait to be chosen, ``library`` its library switch, ``mine``
-    whether ``user_id`` made the vault, and ``page``
+    whether ``user_id`` made the vault, ``text_editor`` that this server
+    reads and writes a work folder's text file for Gamma's text editor
+    (``GET``/``PUT /api/folder-links/page/{id}/text``, gamma/file_changes.py
+    ``read_text``, ``write_text``), and ``page``
     the page's own stamps: whether it is in the library, and its file's
     name. On a server that runs agents, ``agent`` too: the work folder's
     agent on this computer (``local_agents.info``: its run's detail for
@@ -2412,6 +2416,7 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
            "pull": bool(link["pull"]), "push": push_word(link["push"]), "problem": _halted(link) or problem,
            "conflicts": clashes, "paused": bool(link["status"].get(PAUSED)), "work_folder": work_folder_link(link),
            "choosing": choosing(link), "library": bool(link["library"]), "mine": link["created_by"] == user_id,
+           "text_editor": True,
            "page": {"library": props.get("library") is True, "file_name": str(props.get("file_name") or "")}}
     if local_agents.enabled():
         out["agent"] = agent_info.agent_info(link, can_act=shown)
@@ -2499,7 +2504,7 @@ def read_note(ws: str, page_id: str) -> dict | None:
     return {"text": text, "hash": vault_disk.sha(data), "path": str(target)}
 
 
-def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
+def write_note(ws: str, page_id: str, text: str, hash: str, person=None) -> dict | None:
     """The page's notes file written whole with ``text`` from Gamma's file
     editor, as a person's editor would save it, and its page's round
     marked: the file must still be the bytes ``hash`` names (NoteMoved with
@@ -2508,8 +2513,22 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     be a cloud placeholder (``not_in_the_cloud``), and the write is
     ``vault_disk.replace_note``, the bytes it replaced kept in the vault's
     history. Only a vault that pushes everything takes it: the file is then
-    what the page becomes. → ``{hash, path}``; None for a page with no notes
-    file."""
+    what the page becomes. Under the vault's round lock, refused while an
+    agent works there (``file_changes.Refused``, ``agent_working``), as
+    the text editor's save is: the turn's end marks each note it changed
+    as the agent's (``credit_notes``). ``person`` (``ops.Person``, the
+    session's account and whether it reviews): who saved, so that the
+    round's merge of these bytes is theirs (``_credit_write``) where the
+    file held only merged bytes or their own earlier save
+    (``_merged_or_own``); on top of another program's save no round has
+    merged yet the write is marked for no one (a mark there let go), so
+    the round merges both as the folder's rule for outside edits says.
+    A page they set to Reading refuses the save
+    (``page_reading.PageReading``), as it refuses their ops. → ``{hash,
+    path}``; None for a page with no notes file."""
+    from . import file_changes, page_reading
+    from .agent_changes import PERSON
+    from .local_agents import runner
     from .vault.pages import fits  # local: it imports this module
 
     found = page_file(ws, page_id)
@@ -2518,6 +2537,10 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     link, rel = found
     if link["push"] != PUSH_ALL:
         raise LinkError("This vault does not push notes, so its files are not edited from Gamma.")
+    if person is not None:
+        with connect_pages_db(ws) as conn:
+            if page_reading.reading(conn, person.account, page_id):
+                raise page_reading.PageReading(page_id)
     root, data = dest_of(link), text.encode("utf-8")
     doc = md_lens.parse(text)
     try:
@@ -2530,6 +2553,9 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     if not lock.acquire(timeout=ROUND_WAIT_S):
         raise LinkError("The vault is syncing: try again in a moment.")
     try:
+        if runner.at_work([link["id"]]):
+            raise file_changes.Refused(file_changes.AGENT_WORKING, "An agent is working in this synced folder "
+                                                                   "now: save when it is done.")
         not_in_the_cloud(root, rel)
         try:
             current = vault_disk.read(root, rel)
@@ -2537,6 +2563,7 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
             return None
         if vault_disk.sha(current) != hash:
             raise NoteMoved(vault_disk.sha(current))
+        own = person is not None and data != current and _merged_or_own(link, rel, current, person.account)
         try:
             written = vault_disk.replace_note(root, rel, data)
         except FileNotFoundError:
@@ -2545,10 +2572,113 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
             raise LinkError(f"Cannot write {root / rel}: {e}") from e
         if written.replaced is not None:     # always when it was not what the editor read: a save meanwhile
             vault_store.keep(link["id"], rel, written.replaced, always=vault_disk.sha(written.replaced) != hash)
+        if own:
+            _credit_write(link, rel, data, {"source": PERSON, "account": person.account, "agent": None},
+                          person.tracked)
+        elif data != current and (row := vault_store.get(link["id"], rel)) and row.get("writer"):
+            vault_store.clear_writer(link["id"], rel, row["writer"])   # it names bytes no longer there
     finally:
         _let_go(link["id"], lock)
     mark(ws, page_id, at_once=True)
     return {"hash": vault_disk.sha(data), "path": str(root / rel)}
+
+
+def _merged_or_own(link: dict, rel: str, data: bytes, account: str) -> bool:
+    """Whether the note ``rel``'s bytes ``data`` hold nothing but what its
+    page has merged and ``account``'s own saves from Gamma: they are the
+    row's base, or the bytes a writer mark of that person names (an
+    earlier save of theirs not merged yet). Bytes another program saved
+    and no round merged yet are not, so a save on top of them is marked
+    for no one and merges as the folder's rule says (``write_note``)."""
+    from .agent_changes import PERSON
+
+    row = vault_store.get(link["id"], rel)
+    if row is None:
+        return False
+    digest, writer = vault_disk.sha(data), row.get("writer")
+    if digest == row["hash"]:
+        return True
+    if not isinstance(writer, dict) or writer.get("hash") != digest:
+        return False
+    author = writer.get("author") or {}
+    return author.get("source") == PERSON and author.get("account") == account
+
+
+def _credit_write(link: dict, rel: str, data: bytes, author: dict, tracked: bool) -> bool:
+    """The writer mark of the note ``rel`` (gamma/vault/store.py): Gamma
+    wrote ``data`` there for ``author`` (``{source, account, agent}``),
+    a suggestion when ``tracked``, so the round that reads those bytes
+    merges them as that author's. Bytes the row's base holds already
+    merge nothing and are marked for no one, and so are a vault's of
+    another server, whose merges are written there. → whether it marked."""
+    if link["remote_url"]:
+        return False
+    digest, row = vault_disk.sha(data), vault_store.get(link["id"], rel)
+    return row is not None and row["hash"] != digest and vault_store.set_writer(
+        link["id"], rel, {"hash": digest, "author": author, "tracked": tracked})
+
+
+def note_hashes(link: dict, root: Path) -> dict:
+    """``{path: (size, mtime_ns, read_at, hash)}`` of the vault's notes
+    that have a page, as they are on disk as an agent's turn starts there
+    (gamma/local_agents/runner.py): a note whose stat is its row's takes
+    the row's hash, any other is read and hashed; a cloud placeholder is
+    left out, and so is what ``NOTE_HASH_S`` leaves no time for. Held in
+    memory for the turn, for ``credit_notes`` at its end."""
+    out, end = {}, time.monotonic() + NOTE_HASH_S
+    for path, row in vault_store.files(link["id"]).items():
+        if row["kind"] != "notes" or not row["page_id"] or time.monotonic() > end:
+            continue
+        try:
+            st = vault_disk.lstat(root, path)
+            if st is None or vault_disk._placeholder(st):
+                continue
+            read_at = time.time()
+            if (st.st_size, st.st_mtime_ns) == (row["size"], row["mtime_ns"]) and row["hash"] \
+                    and not vault_disk.racy(row["mtime_ns"], row["read_at"] or 0):
+                digest = row["hash"]
+            else:
+                digest = vault_disk.sha(vault_disk.read(root, path))
+        except OSError:  # vault_disk.Outside among them
+            continue
+        out[path] = (st.st_size, st.st_mtime_ns, read_at, digest)
+    return out
+
+
+def credit_notes(link: dict, root: Path, before: dict, author: dict, tracked: bool) -> list:
+    """At an agent's turn's end, while it still holds its folder's notes
+    (``vault.pages._agent_at_work``): each note of ``before``
+    (``note_hashes``) whose bytes changed marked as written by ``author``
+    (the turn's ``{source: computer, account, agent}``), a suggestion when
+    ``tracked`` (the account was Reviewing as the turn started), so the
+    next round merges the turn's change as the agent's. Under the vault's
+    round lock (waited for ``ROUND_WAIT_S``), as ``write_note``: a round
+    that read a note before the turn's last write finishes first, its
+    merge still held, and never lets the newer mark go. A lock not had in
+    time marks nothing, logged: the notes merge as the folder's rule says.
+    → the paths marked."""
+    lock = _lock(link["id"])
+    if not lock.acquire(timeout=ROUND_WAIT_S):
+        log.warning(f"[folders] {link['path']} kept syncing as a turn ended: its notes are not marked as "
+                    f"the agent's")
+        return []
+    marked = []
+    try:
+        for path, (size, mtime_ns, read_at, digest) in before.items():
+            try:
+                st = vault_disk.lstat(root, path)
+                if st is None or vault_disk._placeholder(st):
+                    continue
+                if (st.st_size, st.st_mtime_ns) == (size, mtime_ns) and not vault_disk.racy(mtime_ns, read_at):
+                    continue
+                data = vault_disk.read(root, path)
+            except OSError:
+                continue
+            if vault_disk.sha(data) != digest and _credit_write(link, path, data, author, tracked):
+                marked.append(path)
+    finally:
+        _let_go(link["id"], lock)
+    return marked
 
 
 def _vault_pages(link_id: str) -> set:

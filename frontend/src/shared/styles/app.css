@@ -1972,6 +1972,25 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 }
 .reviewRefusal > .chatApprovalDiff { margin-top: 0; }
 .reviewRefusalActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* A file hunk whose one side lacks the final break the other has (git's
+   rule) ends that side in this small tag, git's "No newline at end of
+   file" (fileHunks.js newlineChange), in
+   the chat card's diff (chat/FileReview.jsx) and the code view's
+   (documents/viewers/textDiff.js). No text of the file. */
+.diffEol {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--bg-active);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .aiDeletedWrap .rowToolStandIn { visibility: hidden; pointer-events: none; }
 /* The page header's Editing / Reviewing switch (editor/ReviewMode.jsx): a
    page action with its mode's name, in the accent while Reviewing; in its

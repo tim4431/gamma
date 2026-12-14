@@ -54,6 +54,9 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
   const latest = useRef(null);
   latest.current = { hash, cutLines, file, onAnchor, onHighlightAction, onChatSelection, armed: !!mark.armedId && !moveMode };
   useEffect(() => { setTip(null); }, [hash, view]);
+  // A popup opened before the text took typing not saved (the viewer then
+  // gives no `onAnchor`) goes, and does not come back as it is saved.
+  useEffect(() => { if (!onAnchor) setTip(null); }, [onAnchor]);
 
   useEffect(() => {
     if (!view) return undefined;

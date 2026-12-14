@@ -1696,7 +1696,13 @@ A clash the file won is a `sync_conflicts` row of kind `file_won`
 Gamma's space: `mine` Gamma's text, `theirs` the file's, `result` what the
 block took (the file's), `base`. The same open clash is not written twice
 for one block. No conflict copy is ever written into the vault: the file
-holds the file's text, Gamma's waits in the row.
+holds the file's text, Gamma's waits in the row. A merge that also
+journals its change of that block as a suggestion (an external edit the
+folder reviews, or a writer's in Reviewing: "Gamma's file editor") writes
+the row resolved instead, a record of what it replaced
+(`LocalRemote.apply`): the suggestion, whose `before` is Gamma's text and
+`after` the file's, is the one place to decide the clash, Reject being
+*mine* and Accept *theirs*.
 
 The vaults' rows are kept apart from a mirror's and a Zotero link's
 (`sync_engine.VAULT_KINDS`, `NOT_VAULT`): `list_conflicts` and
@@ -2158,10 +2164,49 @@ person's editor would (`folder_links.write_note`): only in a vault that
 pushes everything, the file still the bytes `hash` names (409 with what it
 holds now), the text one Gamma can hold (`md_lens.parse`, no block past
 `ops.MAX_CONTENT`), through `replace_note` with its history, under the
-vault's lock, then the page's round is marked to run at once. The page
-takes the file at that round, as it takes any edit made on disk. A notes
-file that is a cloud placeholder is neither read nor written: both answer
-400 (`not_in_the_cloud`), as a round leaves one alone.
+vault's lock, then the page's round is marked to run at once. While an
+agent works in the folder it refuses (409 `{detail, conflict:
+"agent_working"}`, `file_changes.Refused`) and writes nothing, as the
+text editor does, so the turn's end never marks a person's save as the
+agent's. A page the
+account set to Reading refuses the save (423, `page_reading.PageReading`)
+as it refuses their ops; else the round would merge it as theirs on a
+page that takes none of their writes. The save is the session's person's
+(`auth.person_of`): under the same lock, when the bytes are not the
+row's base and the bytes it replaced were the base or the person's own
+earlier save (a mark of theirs naming them; `_merged_or_own`), the note's
+`vault_files` row takes a **writer mark**
+(`vault_store.set_writer`, the column `writer`): `{hash, author: {source,
+account, agent}, tracked}`, the bytes written, `person` and the account,
+and whether that person was Reviewing. The round that next merges the
+note (`vault.pages._merge_into`) reads the mark again and, when the bytes
+it read are the ones it names, merges them as that author's
+(`ops.Credit`, through `remote.apply` and `_follow` to the pages a block
+moved to; the batches' actor is the author): in Reviewing the person's
+suggestion, in Editing untracked, closing what it makes moot, never an
+external edit. A save on top of another program's bytes no round has
+merged yet takes no mark (one there is let go), so the round merges both
+under the folder's [external rule](work_folders.md#reviewing-external-edits)
+and the other program's change is not taken as the person's. Then the
+mark goes (`clear_writer`, only while it is still the one read), and so
+does one naming bytes the disk no longer holds: a save on disk after
+Gamma's falls back to the folder's external rule. A mark naming bytes
+the disk holds now but the round did not read (written after its read)
+stays for the next round (`pages._newer`). The mark is a row's field, so
+a restart keeps it and a rename carries it. A local agent's turn marks
+the notes it changed the same way (`folder_links.note_hashes` as it
+starts, `credit_notes` at its end under the vault's round lock, so a
+round that read a note before the turn's last write finishes first, with
+`source` `computer`, the agent's stamp and the turn's `reviewing`; a
+lock not had in 30 s marks nothing, logged), and a round holds a note's
+merge while an agent works in the folder (`pages._agent_at_work`:
+`Waiting`, read again by the next round), so a half-written note never
+lands as anyone else's change. Bytes alone cannot tell the agent's write
+from another program's, so another program's save of a note during the
+turn is credited to the turn. A vault of another server takes no mark: its merge is written
+there, as its maker. A notes file that is a cloud placeholder is neither
+read nor written: both answer 400 (`not_in_the_cloud`), as a round leaves
+one alone.
 
 **A page's standing** (`GET /page/{id}`): `vault` is `{id, name, scope,
 path, pull, push, problem, conflicts, paused}` for a page a vault keeps

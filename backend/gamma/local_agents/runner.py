@@ -1226,6 +1226,7 @@ class _ChatTurn:
         self.changed = 0
         self.built = False
         self.copy = None                # its work folder's text files as it found them (file_changes.checkpoint)
+        self.notes = None               # (link id, its notes' hashes as it found them, folder_links.note_hashes)
         self.reviewing = False          # the account it is for was Reviewing as it started
         self.files: list[dict] = []     # what its journal wrote, for its card (file_changes.journal)
         self.tracked: set[str] = set()  # the vault's files, by path folded: what the vault's detail may name
@@ -1296,9 +1297,10 @@ class _ChatTurn:
 
     def _checkpoint(self, link: dict | None) -> None:
         """The copy of the work folder's text files the turn's changes are
-        journaled against (``file_changes.checkpoint``), taken before its
-        agent starts: a turn in a work folder of this server only. A copy
-        that fails journals nothing, and never fails the turn."""
+        journaled against (``file_changes.checkpoint``), and the hashes of
+        its notes (``folder_links.note_hashes``), taken before its agent
+        starts: a turn in a work folder of this server only. A copy that
+        fails journals nothing, and never fails the turn."""
         from .. import file_changes, folder_links  # local: folder_links imports this package's modules
 
         if link is None or self.home.remote or not folder_links.work_folder_link(link):
@@ -1307,28 +1309,49 @@ class _ChatTurn:
             self.copy = file_changes.checkpoint(self.ws, link, self.root, first=self.bucket)
         except Exception as e:  # noqa: BLE001 — the turn runs; its changes are listed, not reviewed
             log.warning(f"[agents] the copy of {link['id']}'s files for {self.turn_id}: {e}")
+        try:
+            self.notes = (link["id"], folder_links.note_hashes(link, self.root))
+        except Exception as e:  # noqa: BLE001 — the turn runs; its notes merge as the folder's rule says
+            log.warning(f"[agents] the notes of {link['id']} for {self.turn_id}: {e}")
 
     def _journal(self) -> None:
         """The turn's changes to the files of its copy journaled, once,
         however the turn ended (``file_changes.journal``): open rows when
         the account it is for was Reviewing as it started, else kept; what
-        it wrote goes on the turn's card (``files``). Nothing for a vault
-        that is gone meanwhile. Never raises: the turn's end is written
-        after it, and its changes are then listed as before."""
-        from .. import file_changes, folder_links
+        it wrote goes on the turn's card (``files``). Each note it changed
+        is marked as its own (``folder_links.credit_notes``), while the run
+        still holds the folder's notes, so the round after merges it as the
+        agent's: a suggestion in Reviewing, drawn in the note and not on
+        the card. Nothing for a vault that is gone meanwhile. Never raises:
+        the turn's end is written after it, and its changes are then listed
+        as before."""
+        from .. import agent_changes, file_changes, folder_links
 
         copy, self.copy = self.copy, None
-        if copy is None:
-            return
+        notes, self.notes = self.notes, None
+        link_id = copy.link_id if copy is not None else notes[0] if notes is not None else ""
         try:
-            if folder_links.get_link(copy.link_id) is None:
-                return
-            stamp = agents.stamp(agents.here(self.agent, self.person), self.person_name)
-            turn = file_changes.Turn(account=self.person, agent=stamp, turn=self.turn_id,
-                                     conversation=self.conversation_id, reviewing=self.reviewing)
-            self.files = file_changes.journal(self.ws, copy, turn)
+            link = folder_links.get_link(link_id) if link_id else None
+            stamp = agents.stamp(agents.here(self.agent, self.person), self.person_name) if link else None
         except Exception as e:  # noqa: BLE001 — the turn ends; its changes are listed, not reviewed
             log.warning(f"[agents] journaling what {self.turn_id} changed: {e}")
+            return
+        if link is None:
+            return
+        if copy is not None:
+            try:
+                turn = file_changes.Turn(account=self.person, agent=stamp, turn=self.turn_id,
+                                         conversation=self.conversation_id, reviewing=self.reviewing)
+                self.files = file_changes.journal(self.ws, copy, turn)
+            except Exception as e:  # noqa: BLE001 — the turn ends; its changes are listed, not reviewed
+                log.warning(f"[agents] journaling what {self.turn_id} changed: {e}")
+        if notes is not None:
+            try:
+                folder_links.credit_notes(link, self.root, notes[1], {"source": agent_changes.COMPUTER,
+                                                                      "account": self.person, "agent": stamp},
+                                          self.reviewing)
+            except Exception as e:  # noqa: BLE001 — the turn ends; its notes merge as the folder's rule says
+                log.warning(f"[agents] marking the notes {self.turn_id} changed: {e}")
 
     def _review(self, link: dict | None, context: dict) -> dict | None:
         """What the prompt says of the review of the turn's changes, in a

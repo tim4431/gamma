@@ -18,6 +18,7 @@ from ..auth import DISK_CLIENT
 from ..blocks_store import folder_subtree_ids
 from ..db import connect_pages_db
 from ..folder_sync import ROOT
+from ..ops import Credit
 from ..work_folders.library import work_folder_of
 
 CLIENT = DISK_CLIENT       # what a vault's writes are logged as: no Inbox item, no hot round of their own
@@ -121,7 +122,10 @@ class Edit:
     ``resolved`` for a force); the ids of the file's blocks it gives
     (``ids``), whether the page then says what the file says (``level``), the
     blocks the file dropped (``deleted``), and the file's changes of blocks
-    Gamma moved to other pages (``away``, ``merge.Merged.away``)."""
+    Gamma moved to other pages (``away``, ``merge.Merged.away``). A local
+    Markdown merge journals its steps as an external edit
+    (``review_external``) or as the writer's of the bytes, when Gamma
+    wrote them itself (``credit``, an ``ops.Credit``)."""
     ops: list
     conflicts: list = field(default_factory=list)
     resolved: bool = False
@@ -130,6 +134,7 @@ class Edit:
     deleted: list = field(default_factory=list)
     away: list = field(default_factory=list)
     review_external: bool = False  # local Markdown merge only
+    credit: Credit | None = None   # local Markdown merge only
 
 
 def set_page(remote, page_id: str, *, title=None, props=None) -> tuple[int, int]:

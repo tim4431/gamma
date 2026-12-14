@@ -133,17 +133,18 @@ def new_id() -> str:
     return secrets.token_urlsafe(9)
 
 
-def prune(conn, account: str, source: str, token_id: str, now: datetime) -> None:
+def prune(conn, account: str, source: str, token_id: str, now: datetime, *, keep: int | None = None) -> None:
     """Of the decided changes, those older than ``KEEP_DAYS`` dropped, and of
     ``account``'s from ``source`` through ``token_id`` all but the newest
-    ``KEEP_PER_CONNECTION``; inside the caller's transaction. A suggestion
-    stays until it is decided."""
+    ``keep`` (``KEEP_PER_CONNECTION``; a person's file rows
+    change_tracking's ``KEEP_PER_PERSON``); inside the caller's
+    transaction. A suggestion stays until it is decided."""
     conn.execute(f"DELETE FROM agent_changes WHERE at < ? AND NOT ({_UNDECIDED})",
                  (format_stamp(now - timedelta(days=KEEP_DAYS)),))
     conn.execute(f"DELETE FROM agent_changes WHERE account = ? AND source = ? AND token_id = ? AND NOT "
                  f"({_UNDECIDED}) AND id NOT IN (SELECT id FROM agent_changes WHERE account = ? AND source = ? "
                  "AND token_id = ? ORDER BY at DESC LIMIT ?)",
-                 (account, source, token_id, account, source, token_id, KEEP_PER_CONNECTION))
+                 (account, source, token_id, account, source, token_id, keep or KEEP_PER_CONNECTION))
 
 
 def record(ws: str, *, account: str, source: str, token_id: str, agent: dict, tool: str, action: dict,
@@ -233,24 +234,46 @@ def suggested_on(ws: str, page_id: str) -> list[dict]:
     return [_change(r) for r in rows]
 
 
-def external_in(ws: str, folder_id: str) -> list[dict]:
-    """Open external edits on live pages of one work folder, without the
-    contents of the changes. Use today's filing, including any renames."""
+# The most decided external edits a folder's list names (``external_in``).
+DECIDED_MAX = 200
+
+
+def external_in(ws: str, folder_id: str, *, decided: bool = False) -> list[dict]:
+    """Open external edits on live pages of one work folder, oldest first,
+    without the contents of the changes. Use today's filing, including any
+    renames. With ``decided``, each says its ``state``, and the folder's
+    external edits decided in the last ``KEEP_DAYS`` follow, newest
+    decision first, at most ``DECIDED_MAX``, each with its state and
+    ``decided_at``: what *Review external changes…* offers to Undo (a kept
+    one) or Redo (an undone one); each with ``line`` too, where a file's
+    hunk starts (its record's, None for a note's), which tells one hunk of
+    a file from another."""
     from .work_folders import marks, paths
 
+    live = ("FROM agent_changes c JOIN unified_blocks p ON p.id = c.page_id "
+            "WHERE p.work_folder = ? AND p.parent_id = 'root' AND c.source = ?")
+    columns = ("c.id, c.page_id, c.block_id, c.kind, c.at, p.properties, p.content, c.kept_at, c.undone_at, "
+               "json_extract(c.revert, '$.line')")
     with connect_pages_db(ws) as conn:
         tree = marks.Tree.read(conn)
-        rows = conn.execute(
-            "SELECT c.id, c.page_id, c.block_id, c.kind, c.at, p.properties, p.content "
-            "FROM agent_changes c JOIN unified_blocks p ON p.id = c.page_id "
-            "WHERE p.work_folder = ? AND p.parent_id = 'root' AND c.source = ? "
-            "AND c.kept_at = '' AND c.undone_at = '' ORDER BY c.at, c.id", (folder_id, EXTERNAL)).fetchall()
+        rows = conn.execute(f"SELECT {columns} {live} AND c.kept_at = '' AND c.undone_at = '' ORDER BY c.at, c.id",
+                            (folder_id, EXTERNAL)).fetchall()
+        if decided:
+            since = format_stamp(datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS))
+            when = "CASE WHEN c.undone_at != '' THEN c.undone_at ELSE c.kept_at END"
+            rows += conn.execute(f"SELECT {columns} {live} AND NOT (c.kept_at = '' AND c.undone_at = '') "
+                                 f"AND {when} >= ? ORDER BY {when} DESC, c.id LIMIT ?",
+                                 (folder_id, EXTERNAL, since, DECIDED_MAX)).fetchall()
     names, out = {}, []
-    for change_id, page, block, kind, at, props, title in rows:
+    for change_id, page, block, kind, at, props, title, kept_at, undone_at, line in rows:
         if page not in names:
             names[page] = paths.page_path(tree, json.loads(props), title=title)
-        out.append({"id": change_id, "page_id": page, "block_id": block, "kind": kind,
-                    "at": at, "path": names[page]})
+        row = {"id": change_id, "page_id": page, "block_id": block, "kind": kind, "at": at, "path": names[page]}
+        if decided:
+            row["state"], row["line"] = _state(undone_at, kept_at), line
+            if row["state"] != OPEN:
+                row["decided_at"] = undone_at or kept_at
+        out.append(row)
     return out
 
 

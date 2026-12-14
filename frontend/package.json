@@ -13,6 +13,7 @@
     "test:perf": "node --expose-gc --no-concurrent-sweeping --test --test-concurrency=1 --test-reporter=spec tests/perf/*.perf.mjs",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:latex": "node tests/e2e/latexEditor.mjs",
+    "e2e:hunks": "node tests/e2e/hunkLayout.mjs",
     "i18n": "node tools/i18n.mjs",
     "i18n:audit": "node tools/i18n-audit.mjs",
     "copy-tokens": "node tools/copy-tokens.mjs",

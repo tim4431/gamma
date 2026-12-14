@@ -41,7 +41,7 @@ import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } f
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
-import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
+import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -58,6 +58,7 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { configureTextSessions, fileHasPending, flushFile, stepFileHistory } from "../documents/textSessions.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
@@ -617,6 +618,12 @@ function captureViewerSnapshot(root) {
 // for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
 pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
+// The code view's save owners (documents/textSessions.js) likewise, each
+// sending only while the tab is still its account's and workspace's.
+configureTextSessions({
+  request: (method, path, body) => apiJson(`${API}${path}`, jsonInit(method, body)),
+  identity: () => ({ account: getExpectedUser() || "", ws: getCurrentWorkspace() }),
+});
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
 window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
@@ -4759,13 +4766,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its parent and the parent's folded ones unfolded for it, and flashes
   // (the scroll effect below). A hunk of the page's file (an agent's change,
   // `where.file`) is the code view's to land on once it draws it: a
-  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx). The
+  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx), the
+  // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
   const landOnChange = (where) => {
     if (!where?.blockId) return;
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -5609,9 +5619,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
-    if (where.file) { // a hunk of its file: the code view lands on it once it draws it
+    if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -8553,7 +8565,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // tidy a table), the text box and the picture let go, the lasso cleared
   // and the ink tools put down, at once (flushSync: what they leave is
   // queued before the flush), a note's or a highlight's wait for a press
-  // ended, then the page's queued edits and the handwriting sent. A save
+  // ended, then the page's queued edits, the handwriting and the typing in
+  // its file's code view sent (documents/textSessions.js). A save
   // that does not get through leaves the page as it was, and says so
   // (ReviewMode's status), as a recording running on the page does: its
   // writes go on until it is stopped.
@@ -8570,7 +8583,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       });
       await collabRef.current.flush();
       await flushInk();
-      if (collabRef.current.hasPending(pageId) || inkPending()) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      await flushFile(pageId);
+      if (collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
     }
     await pageReading.setReading(pageId, true);
   }
@@ -9614,7 +9628,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     undo: (redo) => {
       const active = document.activeElement;
-      const inEditor = !!active?.closest?.(".cm-editor");
+      // The code view's own history while its text has the focus
+      // (`.docTextContent`, or a hunk's buttons drawn in it): the file's
+      // typing (documents/textSessions.js stepFileHistory), never the
+      // notes'; a read-only code view has nothing to undo. Find's field
+      // and a comment's editor beside the text keep their own undo, and
+      // the rest of the view (its bar, the cards' buttons) is the notes'.
+      const codeView = active?.closest?.(".docTextView");
+      if (active?.closest?.(".cm-content")?.classList.contains("docTextContent")) {
+        if (!stepFileHistory(active, redo)) setStatus(redo ? t("Nothing to redo in this file.") : t("Nothing to undo in this file."));
+        return true;
+      }
+      if (codeView && isTextField(active)) return false;
+      const inEditor = !codeView && !!active?.closest?.(".cm-editor");
       if (!inEditor && isTextField(active)) return false;
       const applied = stepBlockHistory(redo, inEditor);
       if (applied || inEditor || !active || active === document.body) reportUndo(applied, redo);
@@ -10732,10 +10758,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone).
+  // the desktop alone). The code view edits a work folder's text file where
+  // this computer's server keeps the folder, unpaused and done choosing,
+  // and offers the editor (`vault.text_editor`, useVault: the desktop app),
+  // for an editor of the workspace on a page not set to Reading.
+  const textVault = vault.state?.vault;
+  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
+    && textVault.text_editor === true;
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, scale: pdfScale,
+    review, writable: fileWritable, scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,

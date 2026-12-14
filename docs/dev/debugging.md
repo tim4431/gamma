@@ -797,9 +797,12 @@ pure exports. A few tests render React itself. The markdown ones
 `textBoxShown`) render to static markup, and `leave` and `inert` mount a
 React root in jsdom. Node runs React's development build, so StrictMode's
 double ref attach shows there, as it does in `npm run dev`. Other React
-rendering and interactions are exercised by the browser suite below, plus one standalone
-browser regression: `npm run e2e:latex` bundles the block
-editor with esbuild over an in-memory fixture ([latex_editing.md](latex_editing.md)).
+rendering and interactions are exercised by the browser suite below, plus two standalone
+browser regressions that bundle real components with esbuild over an
+in-memory fixture: `npm run e2e:latex`, the block editor
+([latex_editing.md](latex_editing.md)), and `npm run e2e:hunks`, the code
+view's file hunks, their pills and the review strip
+([ui-design.md](ui-design.md#the-code-view)).
 
 ### Order and timing
 

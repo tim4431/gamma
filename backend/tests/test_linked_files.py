@@ -2334,7 +2334,7 @@ def test_the_desktop_server_keeps_vaults_db_with_the_other_databases(data_dir, m
     assert columns == {
         "linked_files": ["ws", "name", "path", "size", "mtime_ns", "file_id", "page_id", "actor", "relocation_error"],
         "vault_files": ["link_id", "path", "page_id", "kind", "hash", "size", "mtime_ns", "file_id", "read_at", "text", "nodes",
-                        "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending"],
+                        "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending", "writer"],
         "vault_dirs": ["link_id", "path", "folder_id", "file_id"],
         "vault_history": ["id", "link_id", "path", "at", "data"]}
     assert vaults in integrity.db_files()

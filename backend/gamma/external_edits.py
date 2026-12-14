@@ -6,8 +6,18 @@ save the previous version is gone. Keep one compressed copy per page in
 vaults.db, never in a workspace export. A sync, an agent and a decision
 advance the same copy under the file lock. The journal's open suggestions
 supply the difference from that copy back to the last accepted version.
+
+Two small sets in memory go with them. A round that installs a version
+while an agent works in the folder defers its comparison and leaves the
+page to compare again (``compare_again``), which the next turn's copy or
+the next round does. And Gamma's own writes (a decision's, the text
+editor's) leave the digest they wrote for the path (``wrote``), so the
+round takes those bytes at once, without waiting for a file still being
+written (``written_by_gamma``). A restart loses both: a page is then
+compared at its next round as always, and a write waits as any other.
 """
 
+import threading
 from pathlib import Path
 
 from . import agent_changes, file_changes, folder_links
@@ -76,6 +86,50 @@ def remember(link_id: str, page: str, path: str, data: bytes) -> None:
         store.set_review_base(link["id"], page, data if len(data) <= file_changes.FILE_MAX else None)
 
 
+_again: set[tuple[str, str]] = set()   # (link, page) a round deferred while an agent worked
+_written: dict[tuple[str, str], str] = {}   # (link, path) → the digest Gamma itself last wrote there
+_written_guard = threading.Lock()
+
+
+def compare_again(link_id: str, page: str) -> bool:
+    """Whether a round left ``page`` to compare again (``synced``), the mark
+    taken: under file_changes.lock, as the round set it."""
+    if (link_id, page) in _again:
+        _again.discard((link_id, page))
+        return True
+    return False
+
+
+def wrote(link_id: str, path: str, data: bytes) -> None:
+    """Gamma itself wrote ``data`` at ``path`` of the vault (a decision's
+    revert, the text editor's save): the round may take those bytes at
+    once (``written_by_gamma``)."""
+    with _written_guard:
+        _written[(link_id, path)] = content_digest(data)
+
+
+def last_written(link_id: str, path: str) -> str:
+    """The digest Gamma itself last wrote at ``path`` of the vault ("" for
+    none since the server started)."""
+    with _written_guard:
+        return _written.get((link_id, path), "")
+
+
+def written_by_gamma(link_id: str, path: str, target: Path) -> bool:
+    """Whether the file at ``target`` (``path`` of the vault) holds the bytes
+    Gamma itself last wrote there (``wrote``): whole, since Gamma writes by
+    an atomic replace, so the round need not wait for its writer."""
+    digest = last_written(link_id, path)
+    if not digest:
+        return False
+    try:
+        with target.open("rb") as f:
+            data = f.read(file_changes.FILE_MAX + 1)
+    except OSError:
+        return False
+    return len(data) <= file_changes.FILE_MAX and content_digest(data) == digest
+
+
 def pending(link: dict, page: str, data: bytes) -> bool:
     """A decision must not advance over an external save still to be reviewed."""
     if not reviewing(link):
@@ -86,7 +140,10 @@ def pending(link: dict, page: str, data: bytes) -> bool:
 
 def observe(link: dict, page: str, path: str, data: bytes, *, track: bool) -> None:
     """A verified version under file_changes.lock. A missing base starts
-    tracking without a suggestion. Even in Editing the baseline advances."""
+    tracking without a suggestion. Even in Editing the baseline advances.
+    A tracked save that changed the text but could not be journaled (a
+    line or a suggestion past the limits, the page's rows moving) is
+    logged with its file: it stands, with nothing to decide."""
     base = store.review_base(link["id"], page)
     if base == data:
         return
@@ -97,32 +154,43 @@ def observe(link: dict, page: str, path: str, data: bytes, *, track: bool) -> No
     if track and base is not None:
         old = file_changes.strict(base)
         if old is not None:
-            file_changes.journal_file(link["workspace_id"], page, path,
-                                      file_changes.Text.of(old[0], content_digest(base)),
-                                      file_changes.Text.of(new[0], content_digest(data)),
-                                      turn=None, left=file_changes.TURN_MAX)
+            written = file_changes.journal_file(link["workspace_id"], page, path,
+                                                file_changes.Text.of(old[0], content_digest(base)),
+                                                file_changes.Text.of(new[0], content_digest(data)),
+                                                file_changes.Author.external(), file_changes.TURN_MAX)
+            if written.why and written.why != file_changes.NO_CHANGE:
+                log.warning(f"[external-edits] {path}: a save in folder {link['id']} could not be kept as a "
+                            f"suggestion ({written.why}); it stands as saved")
     store.set_review_base(link["id"], page, data)
 
 
 def synced(link: dict, path: str, row: dict, *, is_text: bool, track: bool) -> bool:
     """The vault has installed this version. Verify it is still on disk
-    under the same lock as a turn and Reject. Never compare a turn's
-    intermediate writes. Fold before settling the existing suggestions.
+    under the same lock as a turn and Reject, whatever the review mode,
+    before the page's file rows are measured on it (a round that read an
+    older version settles nothing). Never compare a turn's intermediate
+    writes: while an agent works, the page is left to compare again
+    (``compare_again``). Fold before settling the existing suggestions.
     False requests another look even if the stat stays the same."""
     from .local_agents import runner
 
     ws, page = link["workspace_id"], row["page_id"]
     try:
         with file_changes.lock(link["id"]):
-            if folder_links.external_review(link) != "off":
-                if not is_text or not _eligible(path) or not row["hash"] or row["size"] > file_changes.FILE_MAX:
-                    store.set_review_base(link["id"], page, None)
-                elif runner.at_work([link["id"]]):
+            review = folder_links.external_review(link) != "off"
+            measurable = is_text and bool(row["hash"]) and row["size"] <= file_changes.FILE_MAX
+            eligible = measurable and _eligible(path)
+            if review and not eligible:
+                store.set_review_base(link["id"], page, None)
+            if review and eligible and runner.at_work([link["id"]]):
+                _again.add((link["id"], page))
+                return False
+            if measurable:
+                data = _read(folder_links.dest_of(link), path)
+                if data is None or content_digest(data) != row["hash"]:
                     return False
-                else:
-                    data = _read(folder_links.dest_of(link), path)
-                    if data is None or content_digest(data) != row["hash"]:
-                        return False
+                if review and eligible:
+                    _again.discard((link["id"], page))
                     observe(link, page, path, data, track=track)
             if is_text:
                 file_changes.settle(ws, page)

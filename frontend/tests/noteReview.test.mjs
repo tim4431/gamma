@@ -215,9 +215,20 @@ test("Reject all goes newest first and stops at the first that stops", async () 
     return { state: "undone" };
   });
   await noteReview.load("p");
-  assert.equal(await noteReview.rejectPage("p"), "old");
+  const stopped = await noteReview.rejectPage("p");
+  assert.deepEqual([stopped.change.blockId, stopped.why.text], ["old", "Moved since."], "the change it stopped at, and why");
   assert.deepEqual([...snap().changes.keys()], ["old"], "the newer ones went, the deletion first");
   assert.equal(snap().refusals.get("old").text, "Moved since.");
+  noteReview.drop("p");
+});
+
+test("Reject all of the changes a filter holds leaves the others", async () => {
+  const asked = server((path) => (path.startsWith("/ai/changes?page_id=")
+    ? { changes: [row("n1", edit("note", "x", "y")), row("n2", edit("other", "p", "q"))] } : { state: "undone" }));
+  await noteReview.load("p");
+  assert.equal(await noteReview.rejectPage("p", { only: (c) => c.blockId === "other" }), null);
+  assert.deepEqual(asked.filter(([path]) => !path.includes("?")).map(([path]) => path), ["/ai/changes/n2"]);
+  assert.deepEqual([...snap().changes.keys()], ["note"]);
   noteReview.drop("p");
 });
 
@@ -233,6 +244,13 @@ test("an external file suggestion carries its origin without crediting Gamma AI 
   const change = withChange(new Map(), saved).get(fileKey("disk"));
   assert.deepEqual(change.authors, [{ external: true }]);
   assert.deepEqual([change.type, change.line, change.before, change.after], ["file", 2, "old\n", "new\n"]);
+});
+
+test("a hunk the server could not measure on the file's version names that version, for the code view's strip to list", () => {
+  const stranded = hunk(4, "a\n", "A\n");
+  stranded.revert = { ...stranded.revert, unplaced: "v3" };
+  assert.equal(withChange(new Map(), row("u", stranded)).get(fileKey("u")).unplaced, "v3");
+  assert.equal(withChange(new Map(), row("p", hunk(4, "a\n", "A\n"))).get(fileKey("p")).unplaced, "", "a placed one names none");
 });
 
 test("a hunk of a file is a change of its own: counted with the page's, landed on, accepted and rejected", async () => {
@@ -257,6 +275,67 @@ test("a hunk of a file is a change of its own: counted with the page's, landed o
   assert.deepEqual(asked.at(-1), ["/ai/changes/h1", { decision: "keep", force: false }]);
   assert.equal(snap().changes.size, 0);
   noteReview.drop("f");
+});
+
+test("a decision waits for the file saves it needs: its hunk's page stops it, another page's failure does not", async () => {
+  const asked = server((path) => (path.startsWith("/ai/changes?page_id=") ? { changes: [row("h1", hunk(3, "a\n", "A\n"))] } : { state: "kept" }));
+  await noteReview.load("f");
+  const flushed = [];
+  const cannot = (page) => async () => { flushed.push(page); throw new Error(`not saved: ${page}`); };
+  const off = [noteReview.registerFileFlush("f", cannot("f")), noteReview.registerFileFlush("g", cannot("g"))];
+  try {
+    await assert.rejects(noteReview.decide("h1", "keep"), /not saved: f/, "the hunk's own page could not save");
+    assert.deepEqual(flushed, ["f"], "only its page");
+    assert.equal(asked.filter(([path]) => path === "/ai/changes/h1").length, 0, "nothing decided");
+    flushed.length = 0;
+    // a card's change on a page off screen: every page is tried, none stops it
+    await noteReview.decide("elsewhere", "keep");
+    assert.deepEqual(flushed, ["f", "g"]);
+    assert.deepEqual(asked.at(-1)[0], "/ai/changes/elsewhere");
+  } finally {
+    for (const fn of off) fn();
+    noteReview.drop("f");
+  }
+});
+
+test("a Reject, Undo or Redo that wrote the file reads it again; an Accept or a noop does not", async () => {
+  let answer = { page_id: "f", state: "undone" };
+  server(() => answer);
+  const reread = [];
+  const off = noteReview.registerFileFlush("f", async () => false, () => reread.push("f"));
+  try {
+    await noteReview.decide("c1", "reject");
+    assert.deepEqual(reread, ["f"]);
+    await noteReview.decide("c1", "redo");
+    assert.equal(reread.length, 2);
+    answer = { page_id: "f", state: "kept" };
+    await noteReview.decide("c1", "keep");
+    answer = { page_id: "f", noop: true, state: "undone" };
+    await noteReview.decide("c1", "undo");
+    assert.equal(reread.length, 2, "nothing was written");
+  } finally {
+    off();
+  }
+});
+
+test("a decision on a hunk whose typing the flush saved, refused as gone, says so by the hunk that came in its place", async () => {
+  let rows = [row("h1", hunk(3, "a\n", "A\n"))];
+  server((path) => {
+    if (path.startsWith("/ai/changes?page_id=")) return { changes: rows };
+    throw Object.assign(new Error("That change is gone."), { status: 409, data: { conflict: "file_changed" } });
+  });
+  await noteReview.load("f");
+  // the save folds the typing into the person's suggestion, which comes back under a new id
+  const off = noteReview.registerFileFlush("f", async () => { rows = [row("h2", hunk(3, "a\n", "AB\n"))]; return true; });
+  try {
+    const why = await noteReview.rejectBlock(fileKey("h1"));
+    assert.equal(why.text, "This suggestion changed with your typing: decide it again.");
+    assert.equal(snap().refusals.get(fileKey("h2"))?.text, why.text, "shown by the new hunk's buttons");
+    assert.equal(snap().changes.has(fileKey("h1")), false, "the page read again");
+  } finally {
+    off();
+    noteReview.drop("f");
+  }
 });
 
 test("an Accept of more ids than one request takes goes in parts", async () => {

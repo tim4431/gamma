@@ -2,15 +2,18 @@
 // textMarks.js): a placed range's mark, clamped to its lines; a lost one's
 // tag at its old first line, at the last line when that is past the end,
 // and no mark over the text there now; the line cue on every line of
-// every range; the classes markSpec gives; the field rebuilt when the text
-// changes; the range a press lands on; and the popup's and the column's
+// every range; the classes markSpec gives; the field's ranges moving with
+// their text as it changes, a range measured on another version kept where
+// it was drawn; the range a press lands on; and the popup's and the column's
 // pure parts (inCode, hasRoom, standingLine).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
 import {
-  MARGIN_W, MIN_TEXT_W, hasRoom, highlightAt, highlightDecorations, highlightField, inCode, setHighlights, standingLine,
+  MARGIN_W, MIN_TEXT_W, hasRoom, highlightAt, highlightDecorations, highlightField, highlightPlaces, inCode, setHighlights,
+  standingLine,
 } from "../src/documents/viewers/textMarks.js";
+import { changesBetween } from "../src/documents/viewers/textEdit.js";
 import { CARD_W, COLUMN_GAP, EDGE } from "../src/comments/marginLayout.js";
 
 const TEXT = ["\\section{Intro}", "Weight decay is the oldest remedy.", "", "It helps.", "\\end{document}"].join("\n");
@@ -76,7 +79,7 @@ test("the classes: to check, pending on another version, commented, a link, the 
   assert.equal(approxCue.class, "docHlLine approx");
 });
 
-test("the field draws what setHighlights says, again on the new text when the text changes", () => {
+test("the field draws what setHighlights says, and its ranges move with their text as the text changes", () => {
   let state = EditorState.create({ doc: TEXT, extensions: [highlightField] });
   assert.equal(state.field(highlightField).deco.size, 0);
   state = state.update({ effects: setHighlights.of({ highlights: [hl("a", pos(4, 0, 4, 2))], fileHash: "v1" }) }).state;
@@ -86,12 +89,50 @@ test("the field draws what setHighlights says, again on the new text when the te
     return found;
   };
   assert.deepEqual(markAt(state), [state.doc.line(4).from, state.doc.line(4).from + 2]);
-  // a new version of the file, read with three lines more above: the range
-  // stays on the line its position names until the server places it again
-  state = state.update({ changes: { from: 0, to: state.doc.length, insert: `% a\n% b\n% c\n${TEXT}` } }).state;
-  assert.deepEqual(markAt(state), [state.doc.line(4).from, state.doc.line(4).from + 2]);
+  // a new version of the file with three lines more above, applied as the
+  // change from the text shown: the range moves with its text
+  state = state.update({ changes: changesBetween(state.doc, `% a\n% b\n% c\n${TEXT}`) }).state;
+  assert.deepEqual(markAt(state), [state.doc.line(7).from, state.doc.line(7).from + 2]);
+  assert.equal(highlightPlaces(state).get("a").line, 7, "its card and its jumps follow it");
+  // the view now shows "v2": the range, still measured on "v1", keeps where
+  // it was drawn (a new look, the active card's, on it) until the server
+  // places it on "v2", which then draws it where it says
+  const v1 = hl("a", pos(4, 0, 4, 2));
+  state = state.update({ effects: setHighlights.of({ highlights: [v1], fileHash: "v2", active: "a" }) }).state;
+  assert.deepEqual(markAt(state), [state.doc.line(7).from, state.doc.line(7).from + 2]);
+  assert.match(list(state.field(highlightField).deco).find((d) => d.kind === "mark").class, /docHlActive/);
+  state = state.update({ effects: setHighlights.of({ highlights: [hl("a", pos(7, 1, 7, 2, { hash: "v2" }))], fileHash: "v2" }) }).state;
+  assert.deepEqual(markAt(state), [state.doc.line(7).from + 1, state.doc.line(7).from + 2]);
   state = state.update({ effects: setHighlights.of(null) }).state;
   assert.equal(state.field(highlightField).deco.size, 0);
+});
+
+test("while typing is not saved, the ranges are measured on the saved text and moved through the typing", () => {
+  let state = EditorState.create({ doc: TEXT, extensions: [highlightField] });
+  const base = state.doc;
+  // two lines typed above line 4, not saved yet
+  const typing = changesBetween(base, TEXT.replace("It helps.", "New.\nNewer.\nIt helps."));
+  state = state.update({ changes: typing }).state;
+  state = state.update({ effects: setHighlights.of({ highlights: [hl("a", pos(4, 0, 4, 2))], fileHash: "v1", base, local: typing }) }).state;
+  assert.equal(highlightPlaces(state).get("a").line, 6, "the saved version's line 4 is line 6 of the text shown");
+});
+
+test("a lost range's tag keeps where the typing moved it once a save makes the typing the version shown", () => {
+  let state = EditorState.create({ doc: TEXT, extensions: [highlightField] });
+  const base = state.doc;
+  const lost = hl("l", pos(4, 0, 4, 2, { lost: true }));
+  const typing = changesBetween(base, TEXT.replace("Weight", "New.\nNewer.\nWeight"));
+  state = state.update({ changes: typing }).state;
+  state = state.update({ effects: setHighlights.of({ highlights: [lost], fileHash: "v1", base, local: typing }) }).state;
+  assert.equal(highlightPlaces(state).get("l").line, 6, "moved with the typing");
+  // the save is acknowledged: the text shown is the new version, no typing left
+  state = state.update({ effects: setHighlights.of({ highlights: [lost], fileHash: "v2" }) }).state;
+  assert.equal(highlightPlaces(state).get("l").line, 6, "not back at its old line number");
+  state = state.update({ effects: setHighlights.of({ highlights: [lost], fileHash: "v2", active: "l" }) }).state;
+  assert.equal(highlightPlaces(state).get("l").line, 6, "nor on a later redraw");
+  // the server measures it on the version shown: drawn where it says
+  state = state.update({ effects: setHighlights.of({ highlights: [hl("l", pos(2, 0, 2, 2, { lost: true, hash: "v2" }))], fileHash: "v2" }) }).state;
+  assert.equal(highlightPlaces(state).get("l").line, 2);
 });
 
 test("a press finds the innermost range at its offset", () => {
