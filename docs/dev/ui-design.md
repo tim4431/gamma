@@ -1810,6 +1810,13 @@ on the right, Files first on the left, which is empty by default).
   (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
   coarse pointer reached over half a window header, grip and close button
   included.
+- **Scrollbars.** The Library and Notes share a full-width `.blockList`.
+  Its scrollbar sits at the pane edge like the PDF viewer's, even after
+  resizing. The list pads its content by 12 px on each side and reserves
+  the scrollbar gutter so the rows stay put as the list grows. The title
+  has its own 12 px side margins. The notes follow the pane's width even
+  in a narrow tab group. Page actions wrap below the title when the two
+  no longer fit together, and row tools can wrap below the text.
 - **The compact shell** neither drags nor folds a window: without
   `onGrip` the title is a plain label, with no "⠿".
 - **Tab groups.** Pages stand side by side in the dock's middle, two
@@ -2663,8 +2670,8 @@ row's height, on its first line and level with its text at any text size, a
 heading's taller line included (`--row-line`); on a tall block that is its top.
 The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
-clear of the parent's guide line; at the top level, over the pane's padding,
-which `.blockList` reaches into so the "+" is not clipped, and clear of the
+clear of the parent's guide line. At the top level it sits over the left
+padding of `.blockList`, which keeps the "+" visible and clear of the
 6 px hit margin of the sash beside the pane, which would take the press. A
 row's text therefore stands 12 px further right than the drag/menu handle alone
 needed. A read-only row has no gutter. `onBlockDragOver` counts in the same

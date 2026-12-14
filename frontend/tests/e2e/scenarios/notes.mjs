@@ -131,7 +131,20 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
   await step("notes: New page, title, first block, reload persists (non-default workspace)", async () => {
     ctx = await alice2.context(browser);
     page = await openPage(ctx, `${server.base}/?ws=${second.id}`);
+    // The scrollbar belongs at the pane edge even when the browser hides it.
+    // Only the toolbar and rows sit in from that edge.
+    const checkList = async (selector) => {
+      const { gap, left, right } = await page.locator(selector).first().evaluate((row) => {
+        const list = row.closest(".blockList");
+        const box = list.getBoundingClientRect(), content = row.getBoundingClientRect();
+        return { gap: list.closest(".sidebar").getBoundingClientRect().right - box.right,
+          left: content.left - box.left, right: box.left + list.clientWidth - content.right };
+      });
+      assert(Math.abs(gap) < 1, `${selector} scroller ends at the pane edge (gap ${gap}px)`);
+      assert(left > 0 && Math.abs(left - right) < 1, `${selector} keeps equal space inside the scroller (${left}px, ${right}px)`);
+    };
     await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
+    await checkList(".homeListBar");
     await page.click(".folderNewBtn");
     await page.waitForSelector(".titleEdit");
     await page.keyboard.type("Reading list");
@@ -149,6 +162,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
     await page.reload();
     await page.waitForSelector(".blockRow", { timeout: 15000 });
+    await checkList(".sortableBlockWrap");
     await until(async () => (await page.textContent("body")).includes("first"), { what: "content after reload" });
     assert((await page.textContent("body")).includes("Reading list"), "title after reload");
     // Opening a page is a passive landing: no row is focused (so the chat

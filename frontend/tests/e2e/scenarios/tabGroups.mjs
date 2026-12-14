@@ -274,6 +274,50 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
     }
   });
 
+  await step("tab groups: narrow notes keep their scrollbar, title, actions and text inside the pane while reading and editing", async () => {
+    await noTabs();
+    const narrow = await user.api("/api/pages", { method: "POST", body: { title: "Observations" } });
+    await user.api("/api/blocks", { method: "POST", body: { parent_id: narrow.id, content: "Electromagnetism and light. ".repeat(24).trim() } });
+    const ctx = await user.context(browser);
+    const page = await openPage(ctx, `${server.base}/?page=${narrow.id}&ws=${user.ws}`);
+    try {
+      await page.locator(".blockRendered").first().waitFor();
+      await openNotes(page);
+      await tabIn(page.locator(".topbar"), "Observations").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).click();
+      const text = readGroup(page).locator(".blockRendered");
+      await text.waitFor();
+      const sash = await page.locator(".tabSplit > .sash").first().boundingBox();
+      const right = await readGroup(page).boundingBox();
+      await page.mouse.move(sash.x + sash.width / 2, sash.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(right.x + right.width - 200, sash.y + 100, { steps: 10 });
+      await page.mouse.up();
+
+      const check = async (body) => {
+        const layout = await body.evaluate((el) => {
+          const pane = el.closest(".tabLiveHost, .tabGroupBody");
+          const list = el.closest(".blockList");
+          const title = pane.querySelector(".titleText");
+          const actions = pane.querySelector(".pageActionCol");
+          const box = pane.getBoundingClientRect(), t = title.getBoundingClientRect(), a = actions.getBoundingClientRect();
+          return {
+            width: box.width, gap: box.right - list.getBoundingClientRect().right, scrolls: list.scrollHeight > list.clientHeight,
+            headerFits: title.scrollWidth <= title.clientWidth + 1 && (t.right <= a.left || t.bottom <= a.top)
+              && a.right <= box.right && actions.scrollWidth <= actions.clientWidth + 1,
+            textFits: el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= box.right,
+          };
+        });
+        assert(layout.width < 220 && layout.scrolls && Math.abs(layout.gap) < 1 && layout.headerFits && layout.textFits,
+          `the narrow pane holds the whole header, text and scrollbar: ${JSON.stringify(layout)}`);
+      };
+      await check(text);
+      await text.click({ position: { x: 8, y: 8 } });
+      await check(liveView(page).locator(".blockEditorCm .cm-line").first());
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("tab groups: a live group edits as any notes: its + stands clear of the sash, Enter splits, Backspace joins, and an empty note reads as a gap", async () => {
     await noTabs();
     const edited = await user.api("/api/pages", { method: "POST", body: { title: "Group edits" } });
