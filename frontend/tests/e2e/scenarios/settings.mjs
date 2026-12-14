@@ -4219,16 +4219,34 @@ export async function settingsScenarios(env) {
       assertEq(await page.locator('.settingsPane [data-setting="Default max upload"]').count(), 0); // no per-file cap
       const originalQuota = await quota.inputValue();
       assertEq(originalQuota, String((await user.api("/api/admin/settings")).quota_mb || ""), "the stored quota, or empty for none");
-      // the quota saves on commit, like every other setting
+      // Let both writes reach the server, but hold their replies until the
+      // next edit matches the first. Neither reply may clear that new edit.
+      const replies = [];
+      const settingsPath = "**/api/admin/settings";
+      await page.route(settingsPath, async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        const response = await route.fetch();
+        replies.push(() => route.fulfill({ response }));
+      });
       await quota.fill("1200");
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((s) => s.quota_mb === 1200), { what: "quota saved on Enter" });
+      await until(() => replies.length === 1, { what: "quota saved on Enter" });
+      assertEq((await user.api("/api/admin/settings")).quota_mb, 1200);
       await quota.fill(originalQuota);
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((s) => String(s.quota_mb || "") === originalQuota), { what: "quota restored" });
+      await until(() => replies.length === 2, { what: "quota restored" });
+      assertEq(String((await user.api("/api/admin/settings")).quota_mb || ""), originalQuota);
       await quota.fill("1200");
+      for (const reply of replies) {
+        // The rail refreshes its quota after each save has landed in the UI.
+        const refresh = page.waitForRequest("**/api/quota");
+        await reply();
+        await refresh;
+      }
+      await page.unroute(settingsPath);
+      assertEq(await quota.inputValue(), "1200", "the new edit survives both replies");
       await quota.press("Enter");
-      await until(() => user.api("/api/admin/settings").then((v) => v.quota_mb === 1200));
+      await until(() => user.api("/api/admin/settings").then((v) => v.quota_mb === 1200), { what: "the repeated quota saved" });
       await until(() => page.locator(".settingsPane .aiProvRow").count().then((n) => n > 1));
       // One row per account, your own first; its personal workspaces fold
       // under "N workspaces", and Manage… opens the workspace dialog in

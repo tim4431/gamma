@@ -3229,6 +3229,10 @@ Test button's answer (testing, ✓ what was found or ✗ why it failed; the
 message may be an element, as Network proxy's lines with their route tag
 are; `live={false}` drops its own `role` for lines inside a status region
 of the pane's).
+When a `UnitInput` saves on Enter or blur, the reply clears only the
+edit that started that save. If someone types 1200, clears the box and
+types 1200 again, the last edit survives even a late reply to the first.
+
 An irreversible action sits in the pane's or dialog's Danger zone
 (`Section tone="danger"`; the rules are in [ui-design.md](ui-design.md)
 "Dialogs"). Editor dialogs share one layout. A `SubDialog`'s title row
