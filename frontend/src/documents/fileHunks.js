@@ -4,7 +4,7 @@
 // and the words it changed. The code view draws it in the file
 // (documents/viewers/textDiff.js) and the turn's card in the chat as a
 // small unified diff (chat/FileReview.jsx). No DOM, no CodeMirror.
-import { diffIndices, tokens } from "../shared/lib/wordDiff.js";
+import { characters, diffRuns, refineChange, tokens } from "../shared/lib/wordDiff.js";
 import { t } from "../shared/i18n/i18n.js";
 
 // Past this many words a hunk's changed words are not marked: its lines are.
@@ -18,29 +18,51 @@ export function linesOf(text) {
   return lines;
 }
 
-// The words a hunk changed, as offsets in its two sides' lines joined by
-// "\n": {gone: [[from, to]], came: [[from, to]]}, whitespace left out;
-// none where a side is empty (its lines are all gone or all new) or past
-// WORDS_MAX words.
+// What a hunk changed, as offsets in its two sides' lines joined by "\n":
+// {gone: [[from, to]], came: [[from, to]]}; none where a side is empty
+// (its lines are all gone or all new) or past WORDS_MAX words. The words
+// are compared first, then each change letter by letter where only some
+// of its letters changed (wordDiff.js refineChange), as Overleaf marks an
+// edit: "Light" to "Liasdght" marks "asd", "via a \x" to "via\x" marks the
+// " a " that went, spaces and all. A change that reads better whole marks
+// its words, whitespace left out. Line breaks are never marked.
 export function changedWords(before, after) {
   if (!before || !after) return { gone: [], came: [] };
   const A = tokens(before), B = tokens(after);
   if (A.length + B.length > WORDS_MAX) return { gone: [], came: [] };
   const starts = (list) => {
-    const out = [];
-    let at = 0;
-    for (const word of list) { out.push(at); at += word.length; }
+    const out = [0];
+    for (const piece of list) out.push(out[out.length - 1] + piece.length);
     return out;
   };
   const sa = starts(A), sb = starts(B);
   const gone = [], came = [];
-  const mark = (into, from, to) => {
-    const last = into[into.length - 1];
-    if (last && last[1] === from) last[1] = to; else into.push([from, to]);
+  const mark = (into, text, from, to) => {
+    for (const m of text.slice(from, to).matchAll(/[^\r\n]+/g)) {
+      const at = from + m.index, end = at + m[0].length;
+      const last = into[into.length - 1];
+      if (last && last[1] === at) last[1] = end; else into.push([at, end]);
+    }
   };
-  for (const [kind, i, j] of diffIndices(A, B)) {
-    if (kind === "del" && /\S/.test(A[i])) mark(gone, sa[i], sa[i] + A[i].length);
-    else if (kind === "add" && /\S/.test(B[j])) mark(came, sb[j], sb[j] + B[j].length);
+  const words = (into, text, list, at, [from, to]) => {
+    for (let k = from; k < to; k++) if (/\S/.test(list[k])) mark(into, text, at[k], at[k + 1]);
+  };
+  for (const run of diffRuns(A, B)) {
+    if (run.same) continue;
+    const was = before.slice(sa[run.a[0]], sa[run.a[1]]), now = after.slice(sb[run.b[0]], sb[run.b[1]]);
+    const ca = characters(was), cb = characters(now);
+    const fine = /\S/.test(was) && /\S/.test(now) ? refineChange(ca, cb) : null;
+    if (!fine) {
+      words(gone, before, A, sa, run.a);
+      words(came, after, B, sb, run.b);
+      continue;
+    }
+    const oa = starts(ca).map((o) => o + sa[run.a[0]]), ob = starts(cb).map((o) => o + sb[run.b[0]]);
+    for (const r of fine) {
+      if (r.same) continue;
+      mark(gone, before, oa[r.a[0]], oa[r.a[1]]);
+      mark(came, after, ob[r.b[0]], ob[r.b[1]]);
+    }
   }
   return { gone, came };
 }

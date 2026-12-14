@@ -1,8 +1,10 @@
 // A word diff of two texts, git's --word-diff: the conflict cards of a
 // clone (collaboration/MergeResolver.jsx) and the review card of a
-// highlight placed after its PDF was replaced (pdf/highlightReview.js);
-// `diffIndices` is the step under the tracked changes a note shows of an
-// AI's edit (editor/mdDiff.js). Pure, so node tests it through its users.
+// highlight placed after its PDF was replaced (pdf/highlightReview.js).
+// The tracked changes, a note's (editor/mdDiff.js) and a file's
+// (documents/fileHunks.js), compare words with `diffRuns`, then look at
+// each change letter by letter (`refineChange`), as Overleaf marks an edit.
+// Pure, so node tests it through its users.
 
 // Word-level tokens: runs of non-space and runs of space, so a diff never
 // splits a word and the coloured spans keep their spacing.
@@ -76,4 +78,85 @@ export function diffIndices(A, B) {
   for (; j < b.length; j++) ops.push(["add", -1, head + j]);
   for (let k = 0; k < tail; k++) ops.push(["same", n - tail + k, m - tail + k]);
   return ops;
+}
+
+// diffIndices' ops as runs, in order: {same, a: [from, to], b: [from, to]},
+// a stretch both kept (A's range is B's) or a change, what went from A and
+// what came from B (one side may be empty).
+export function diffRuns(A, B) {
+  const runs = [];
+  let i = 0, j = 0;
+  for (const [tag] of diffIndices(A, B)) {
+    const same = tag === "same";
+    let run = runs[runs.length - 1];
+    if (!run || run.same !== same) runs.push(run = { same, a: [i, i], b: [j, j] });
+    if (tag !== "add") run.a[1] = ++i;
+    if (tag !== "del") run.b[1] = ++j;
+  }
+  return runs;
+}
+
+const joined = (x, y) => ({ same: false, a: [x.a[0], y.a[1]], b: [x.b[0], y.b[1]] });
+
+// Each kept run between two changes folded into them, the three one change,
+// where `folds(kept, left, right)` holds: a rewritten phrase reads as one
+// change, not word by word. A fold can make the kept run before it fold too.
+export function foldKept(runs, folds) {
+  for (let k = 1; k + 1 < runs.length;) {
+    if (!runs[k].same || !folds(runs[k], runs[k - 1], runs[k + 1])) { k++; continue; }
+    runs.splice(k - 1, 3, joined(runs[k - 1], runs[k + 1]));
+    k = Math.max(1, k - 2);
+  }
+  return runs;
+}
+
+// The characters of a text as a reader counts them, an accented letter or
+// an emoji one, so that no mark falls inside one.
+const GRAPHEMES = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+export const characters = (s) => (GRAPHEMES ? Array.from(GRAPHEMES.segment(s), (g) => g.segment) : Array.from(s));
+
+// Past this many cells a change is not compared letter by letter.
+const REFINE_MAX = 250_000;
+const WORDISH = /^[\p{L}\p{N}\p{M}]+$/u;
+
+// A change of a word diff compared character by character, as Overleaf's
+// review marks an edit where it was made: "Light" to "Liasdght" is "asd"
+// added, "colour" to "color" its "u" gone. `a` and `b` are the units of
+// what went and what came (characters, and whatever is compared whole),
+// and the answer is their runs (diffRuns'), or null where the change reads
+// better whole. Letters in common by chance do not split it: a kept
+// stretch between two changes folds into them when it is no longer than
+// the changes on either side (diff-match-patch's semantic cleanup: "sat"
+// to "ran" is one change, not its "a" kept), and a kept head or tail whose
+// part of the replaced word is shorter than the replacement folds in too
+// ("Lorem" to "Lapis", "once." to "twice." are the word replaced; "has" to
+// "had" keeps "ha", "foo(x)" to "bar(x)" its "(x)"). Null when nothing kept
+// is left, a side is empty, or the change is past REFINE_MAX.
+export function refineChange(a, b) {
+  if (!a.length || !b.length || a.length * b.length > REFINE_MAX) return null;
+  const len = (units, [from, to]) => {
+    let n = 0;
+    for (let k = from; k < to; k++) n += units[k].length;
+    return n;
+  };
+  const widest = (run) => Math.max(len(a, run.a), len(b, run.b));
+  const fold = (runs) => foldKept(runs, (kept, left, right) => len(a, kept.a) <= Math.min(widest(left), widest(right)));
+  // A kept edge whose letters next to the replacement beside it, the rest
+  // of the word it changed, are fewer than the replacement's.
+  const narrow = (kept, change, step) => {
+    if (!kept?.same || !change || change.same || !len(a, change.a) || !len(b, change.b)) return false;
+    let word = 0;
+    for (let k = step > 0 ? kept.a[0] : kept.a[1] - 1; k >= kept.a[0] && k < kept.a[1] && WORDISH.test(a[k]); k += step) {
+      word += a[k].length;
+    }
+    return word > 0 && word < widest(change);
+  };
+  let runs = fold(diffRuns(a, b));
+  const head = narrow(runs[0], runs[1], -1);
+  if (head) runs.splice(0, 2, joined(runs[0], runs[1]));
+  const n = runs.length;
+  const tail = narrow(runs[n - 1], runs[n - 2], 1);
+  if (tail) runs.splice(n - 2, 2, joined(runs[n - 2], runs[n - 1]));
+  if (head || tail) runs = fold(runs);
+  return runs.some((r) => r.same) ? runs : null;
 }

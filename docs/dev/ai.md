@@ -3567,7 +3567,17 @@ instead, and null (a viewer, a share link) draws nothing.
   block says what its author wrote.
   - `editor/mdDiff.js` merges the two texts into one Markdown source with
     marks around what changed. It compares lines first, then the words of
-    two lines of the same shape.
+    two lines of the same shape, then each changed stretch letter by
+    letter, as Overleaf marks an edit: "Light" to "Liasdght" marks the
+    "asd" added, not the word (`shared/lib/wordDiff.js` `refineChange`).
+    Letters in common by chance leave the word whole: a kept stretch
+    between two changes no longer than either folds in (diff-match-patch's
+    semantic cleanup), and so does a kept end of a word shorter than the
+    replacement beside it ("best" to "worst", "teh" to "the").
+  - Only a plain word's letters and its emphasis runs are compared so. A
+    line keeps its letter marks only where every emphasis run in it opens
+    and closes as in the new text (`emphasis`, micromark's flanking rules);
+    elsewhere that change is marked whole.
   - A code fence, a formula across lines and a table are one unit. A
     formula, code span, link, picture, ref, mention or HTML tag is one word.
     So each construct renders whole and the new text's structure stands.

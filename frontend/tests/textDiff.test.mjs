@@ -36,7 +36,7 @@ test("a hunk is a widget above the lines it added, those lines tinted and their 
   assert.deepEqual(got.filter((d) => d.kind === "widget").map((d) => [d.key, d.from]), [["file:a", at(2)]]);
   assert.deepEqual(got.filter((d) => d.kind === "line").map((d) => [d.from, d.class]), [[at(2), "docDiffAdd"]]);
   const words = got.filter((d) => d.kind === "mark").map((d) => doc.sliceString(d.from, d.to));
-  assert.deepEqual(words, ["helps."]);
+  assert.deepEqual(words, ["helps"], "the period both sides end in stays unmarked");
 });
 
 test("a deletion stands at its seam, and one at the end of the file after its last line", () => {
@@ -137,9 +137,9 @@ test("a hunk that takes the final line break away tags its last added line, whet
 test("the words a hunk changed, and its rows as a unified diff", () => {
   assert.deepEqual(changedWords("", "new line"), { gone: [], came: [] }, "a side all new marks no words");
   const { gone, came } = changedWords("the old remedy", "the oldest remedy");
-  assert.deepEqual([gone, came], [[[4, 7]], [[4, 10]]]);
+  assert.deepEqual([gone, came], [[], [[7, 10]]], "the letters added, as Overleaf marks them");
   assert.deepEqual(linesOf("a\r\nb\rc\n"), ["a", "b", "c"]);
   const rows = hunkRows({ above: "before\n", before: "the old remedy\n", after: "the oldest remedy\n", below: "after\n" });
   assert.deepEqual(rows.map((r) => r.kind), ["ctx", "del", "ins", "ctx"]);
-  assert.deepEqual(rows[2].runs, [["the ", false], ["oldest", true], [" remedy", false]]);
+  assert.deepEqual(rows[2].runs, [["the old", false], ["est", true], [" remedy", false]]);
 });

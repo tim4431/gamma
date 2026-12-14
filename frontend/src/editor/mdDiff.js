@@ -18,11 +18,16 @@
 // item, a heading with a heading of its level) is compared word by word,
 // each formula, code span, link, picture, [[ref]], mention and HTML tag one
 // word, and each CJK character one, as the approval card's diff reads them
-// (ai_tools.text_diff). The merged source keeps the new text's structure.
-// A word that went goes in without the emphasis marks at its ends or its
-// HTML tags, its other Markdown punctuation escaped, so it can neither
-// close what the new text opened nor open anything of its own; a line or a
-// unit that went stands whole where it stood.
+// (ai_tools.text_diff). Each change is then compared letter by letter
+// where only some of its letters changed, as Overleaf marks an edit
+// ("Li⸂asd⸃ght", wordDiff.js refineChange): a plain word's letters and
+// emphasis runs, and only where the line's emphasis still opens and
+// closes as the new text's does. The merged source keeps the new text's
+// structure. A word that went goes in without the
+// emphasis marks at its ends or its HTML tags, its other Markdown
+// punctuation escaped, so it can neither close what the new text opened
+// nor open anything of its own; a line or a unit that went stands whole
+// where it stood.
 //
 // The marks are four characters of the Supplemental Punctuation block,
 // which no note holds (any one is dropped from both texts first). Being
@@ -31,7 +36,7 @@
 // a callout's type, a heading's hashes), only inside a formula's dollars
 // and a fence's code, so every construct parses as it does without them.
 import { codeFences, codeSpans } from "../shared/lib/mdCode.js";
-import { diffIndices } from "../shared/lib/wordDiff.js";
+import { characters, diffIndices, diffRuns, foldKept, refineChange } from "../shared/lib/wordDiff.js";
 import { scanMathSpans, scanTables } from "./mdScan.js";
 import { scanMentions } from "./mentions.js";
 
@@ -233,41 +238,133 @@ function markWords(words, kind, inline = false) {
 }
 
 const size = (words) => words.reduce((n, w) => n + w.t.length, 0);
+const text = (words) => words.map((w) => w.t).join("");
+const spaceOnly = (words) => words.every((w) => w.k === "space");
 
-// Two lines that pair, word by word. A stretch both kept between two
-// changes is folded into them when it is only space or no longer than the
-// changes on either side, so a rewritten phrase reads as one change
-// ("⸄The cat sat⸅⸂A dog ran⸃", not each word apart).
-function mergeLine(a, b) {
-  const groups = [];
-  for (const [tag, i, j] of diffIndices(a.map((w) => w.t), b.map((w) => w.t))) {
-    const same = tag === "same";
-    let g = groups[groups.length - 1];
-    if (!g || g.same !== same) groups.push(g = same ? { same, words: [] } : { same, del: [], ins: [] });
-    if (same) g.words.push(b[j]);
-    else if (tag === "del") g.del.push(a[i]);
-    else g.ins.push(b[j]);
+// A change in a line, its words as they are: what went, plain and struck
+// out, then what came.
+function changed(del, ins) {
+  // Space alone that went leaves nothing to show.
+  const gone = spaceOnly(del) ? "" : markWords(del, "del", true);
+  const came = markWords(ins, "ins");
+  // A formula that went right before one that came: "$a$$b$" would read
+  // as one "$$".
+  return gone + (gone.endsWith("$") && came.startsWith("$") ? " " : "") + came;
+}
+
+// What a word needs to be compared letter by letter: none of the Markdown
+// punctuation a word can hold but emphasis runs, and no web address (GFM
+// links one whole).
+const LITERAL = /^[^\\`$<>[\]&|@^]+$/;
+const ADDRESS = /:\/\/|^www\./i;
+const RUN = /^[*_~=]+$/;
+
+// The units `words[from, to)` are compared in letter by letter: each letter
+// of a plain word and each of its emphasis runs, each space, and anything
+// else whole.
+function letters(words, from, to) {
+  const out = [];
+  for (const w of words.slice(from, to)) {
+    if (w.k === "space") for (const t of w.t) out.push({ t, k: "space" });
+    else if (w.k !== "word" || !LITERAL.test(w.t) || ADDRESS.test(w.t)) out.push(w);
+    else {
+      for (const piece of w.t.split(/([*_~=]+)/)) {
+        for (const t of RUN.test(piece) ? [piece] : characters(piece)) out.push({ t, k: "letter" });
+      }
+    }
   }
-  for (let k = 1; k + 1 < groups.length;) {
-    const [left, kept, right] = [groups[k - 1], groups[k], groups[k + 1]];
-    const length = kept.same ? size(kept.words) : 0;
-    const fold = kept.same && !left.same && !right.same && (kept.words.every((w) => w.k === "space")
-      || (length <= Math.max(size(left.del), size(left.ins)) && length <= Math.max(size(right.del), size(right.ins))));
-    if (!fold) { k++; continue; }
-    groups.splice(k - 1, 3, {
-      same: false, del: [...left.del, ...kept.words, ...right.del], ins: [...left.ins, ...kept.words, ...right.ins],
-    });
-    k = Math.max(1, k - 1);
+  return out;
+}
+
+// Letters back into words, for markWords: each stretch of letters one word.
+function rejoin(units) {
+  const out = [];
+  for (const u of units) {
+    const prev = out[out.length - 1];
+    if (u.k !== "letter") out.push(u);
+    else if (prev?.letters) prev.t += u.t;
+    else out.push({ t: u.t, k: "word", letters: true });
   }
-  return groups.map((g) => {
-    if (g.same) return g.words.map((w) => w.t).join("");
-    // Space alone that went leaves nothing to show.
-    const del = g.del.some((w) => w.k !== "space") ? markWords(g.del, "del", true) : "";
-    const ins = markWords(g.ins, "ins");
-    // A formula that went right before one that came: "$a$$b$" would read
-    // as one "$$".
-    return del + (del.endsWith("$") && ins.startsWith("$") ? " " : "") + ins;
+  return out;
+}
+
+// A change in a line compared letter by letter (wordDiff.js refineChange),
+// as Overleaf marks an edit: "Light" to "Liasdght" marks "asd" alone; null
+// where the change reads better whole, only adds or drops emphasis ("word"
+// to "**word**", which would mark nothing a reader sees), or is space alone.
+function refined(a, b, run) {
+  const del = a.slice(...run.a), ins = b.slice(...run.b);
+  if (spaceOnly(del) && spaceOnly(ins)) return null;
+  const ua = letters(a, ...run.a), ub = letters(b, ...run.b);
+  const runs = refineChange(ua.map((u) => u.t), ub.map((u) => u.t));
+  const seen = (units) => units.some((u) => !RUN.test(u.t));
+  if (!runs?.every((r) => r.same || seen(ua.slice(...r.a)) || seen(ub.slice(...r.b)))) return null;
+  return runs.map((r) => {
+    if (r.same) return text(ub.slice(...r.b));
+    const gone = rejoin(ua.slice(...r.a)), came = rejoin(ub.slice(...r.b));
+    // Space alone inside a word ("foo bar" to "foobar") is the change: marked.
+    if (gone.length && spaceOnly(gone)) return DEL + text(gone) + DEL_END + changed([], came);
+    if (came.length && spaceOnly(came)) return changed(gone, []) + INS + text(came) + INS_END;
+    return changed(gone, came);
   }).join("");
+}
+
+// How a character beside an emphasis run reads to micromark: 1 a space or
+// the line's edge, 2 punctuation (the marks too), 0 anything else.
+const PUNCT = /[\p{P}\p{S}]/u;
+const sideOf = (ch) => (ch === undefined || /\s/.test(ch) ? 1 : PUNCT.test(ch) ? 2 : 0);
+
+// A line's emphasis runs as micromark's attention step reads them, as a
+// string to compare: each run's character, its length and whether it may
+// open and close (CommonMark's flanking rules, "_"'s stricter ones; "=="
+// is our own and counts by its length). Escaped ones, those in code and
+// formulas, and in a merged line those in what went, are left out. A
+// merged line with the same runs as the new text renders its emphasis as
+// the new text does, whatever its marks stand beside.
+function emphasis(line) {
+  const inert = [...codeSpans(line), ...scanMathSpans(line).map((m) => [m.from, m.to])];
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "\\") i++;
+    else if (ch === DEL) i = line.includes(DEL_END, i) ? line.indexOf(DEL_END, i) : line.length;
+    else if ("*_~=".includes(ch) && !inert.some(([from, to]) => i >= from && i < to)) {
+      let j = i;
+      while (line[j + 1] === ch) j++;
+      const before = sideOf(line[i - 1]), after = sideOf(line[j + 1]);
+      let open = !after || (after === 2 && !!before), close = !before || (before === 2 && !!after);
+      if (ch === "_") [open, close] = [open && (!!before || !close), close && (!!after || !open)];
+      out += `${ch}${j - i + 1}${ch === "=" ? "" : `${+open}${+close}`} `;
+      i = j;
+    }
+  }
+  return out;
+}
+
+// Two lines that pair, word by word, then each change letter by letter
+// (`refined`). A stretch both kept between two changes is folded into them
+// when it is only space or no longer than the changes on either side, so a
+// rewritten phrase reads as one change ("⸄The cat sat⸅⸂A dog ran⸃", not
+// each word apart). A change whose letter marks would make the line's
+// emphasis read otherwise than the new text's (`emphasis`: a mark between
+// "word" and its closing "**" with a letter after it) is marked whole.
+function mergeLine(a, b) {
+  const widest = (run) => Math.max(size(a.slice(...run.a)), size(b.slice(...run.b)));
+  const runs = foldKept(diffRuns(a.map((w) => w.t), b.map((w) => w.t)), (kept, left, right) => {
+    const stretch = b.slice(...kept.b);
+    return spaceOnly(stretch) || size(stretch) <= Math.min(widest(left), widest(right));
+  });
+  const whole = runs.map((run) => (run.same ? text(b.slice(...run.b)) : changed(a.slice(...run.a), b.slice(...run.b))));
+  const fine = runs.map((run, k) => (run.same ? whole[k] : refined(a, b, run) ?? whole[k]));
+  const want = emphasis(text(b));
+  const reads = (parts) => emphasis(parts.join("")) === want;
+  if (reads(fine)) return fine.join("");
+  for (let k = 0; k < runs.length; k++) {
+    if (fine[k] === whole[k]) continue;
+    const parts = fine.map((part, i) => (i === k ? whole[i] : part));
+    if (reads(parts)) return parts.join("");
+  }
+  return whole.join("");
 }
 
 // A unit that went or came, with its marks inside: in a fence, on its

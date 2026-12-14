@@ -2222,10 +2222,12 @@ export async function chatNavigationScenarios(env) {
       assertEq(await page.locator(`${row} .reviewBtns`).count(), 0, "nothing left to decide");
       const change = page.locator(".chatChanges", { hasText: "Changed in your notes" }).locator(".chatChange");
       assertEq(await change.locator(".chatChangeTag").count(), 0, "it stands: no suggestion");
-      // Its row shows it where it landed: struck where the old word stood, the new one tinted; × hides it.
+      // Its row shows it where it landed, as Overleaf marks an edit: the letter that went struck, the one
+      // that came tinted beside it ("has" to "had"); × hides it.
       await change.locator(".chatChangeLink").click();
-      await page.locator(`${row} .mdDiffView del.mdDiff`, { hasText: "has" }).waitFor();
-      assertEq(await page.locator(`${row} .mdDiffView ins.mdDiff`).innerText(), "had");
+      await page.locator(`${row} .mdDiffView del.mdDiff`).waitFor();
+      assertEq(JSON.stringify([await page.locator(`${row} .mdDiffView del.mdDiff`).innerText(),
+        await page.locator(`${row} .mdDiffView ins.mdDiff`).innerText()]), JSON.stringify(["s", "d"]));
       if (flags.keep) await page.locator(".blockList").screenshot({ path: `${server.dir}/shown-change.png`, animations: "disabled" });
       await page.locator(row).getByRole("button", { name: "Hide the change", exact: true }).click();
       await until(async () => !(await diff.count()), { what: "× hides it" });
@@ -2298,8 +2300,9 @@ export async function chatNavigationScenarios(env) {
       ], "Tidied them.");
       await chat.answered("Tidied them.");
       assertEq(await page.locator(".chatApproval").count(), 0, "nothing asked");
-      await row(a).locator(".mdDiffView del.mdDiff", { hasText: "has" }).waitFor();
-      assertEq(await row(a).locator(".mdDiffView ins.mdDiff").innerText(), "had");
+      await row(a).locator(".mdDiffView del.mdDiff").waitFor();
+      assertEq(JSON.stringify([await row(a).locator(".mdDiffView del.mdDiff").innerText(), await row(a).locator(".mdDiffView ins.mdDiff").innerText()]),
+        JSON.stringify(["s", "d"]));
       await inserted(b, "tidied").waitFor();
       await struck.waitFor();
       assertEq((await struck.locator(".aiDeletedText").innerText()).trim(), "Gamma note to drop.");
@@ -2320,7 +2323,7 @@ export async function chatNavigationScenarios(env) {
       //    the page's order, each row it lands on flashing; the deleted note under the folded one is reached, its
       //    parent unfolded for it.
       await page.reload();
-      await inserted(a, "had").waitFor();
+      await inserted(a, /^d$/).waitFor();
       await inserted(b, "tidied").waitFor();
       await struck.waitFor();
       assertEq(await struckUnder.count(), 0, "folded again after the reload");

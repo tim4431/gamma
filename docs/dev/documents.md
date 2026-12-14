@@ -1385,13 +1385,16 @@ text; the strip lists it (below).
   decoration names its hunk, `spec.hunk`); while typing is not saved the
   hunks are drawn on the saved version's text and mapped through the
   typing, as the ranges are. A hunk's added lines are
-  tinted, a bar at the gutter's edge (`docDiffAdd`), their changed words
+  tinted, a bar at the gutter's edge (`docDiffAdd`), what changed in them
   marked; above them a block widget holds the hunk's head and the lines it
-  removed, struck where its words went (`docDiffDel`); a deletion's widget
-  stands at its seam, the end of the file's after its last line. The words
+  removed, struck where its text went (`docDiffDel`); a deletion's widget
+  stands at its seam, the end of the file's after its last line. The marks
   come from `documents/fileHunks.js`, the hunk's text model the chat's card
-  shares (`linesOf`, `changedWords` over `wordDiff.diffIndices`,
-  `markedLines`), and the tints are the diff tokens (`tokens.css`
+  shares (`linesOf`, `changedWords`, `markedLines`): words compared first
+  (`wordDiff.diffRuns`), then each change letter by letter as Overleaf
+  marks an edit (`refineChange`: "Light" to "Liasdght" marks "asd", "via a
+  \ripa" to "via\ripa" the " a " that went), a change sharing only chance
+  letters marked by its words. The tints are the diff tokens (`tokens.css`
   `--diff-*`). The widget compares by what it draws, so the store's new
   objects after an update keep its DOM and the buttons in it, and a
   jump's flash only toggles its class on the DOM drawn (`updateDOM`), so
