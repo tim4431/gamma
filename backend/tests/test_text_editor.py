@@ -13,15 +13,17 @@ mark and line ends kept, no echo after the round, and an external save
 not synced yet keeping its own credit."""
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from conftest import doc_props, fresh_client, make_page, token_for
-from gamma import agent_changes, file_changes, page_reading, storage
+from gamma import agent_changes, file_changes, folder_links, page_reading, storage
 from gamma.documents.model import stored_name
 from gamma.local_agents import runner
 from gamma.storage import content_digest
-from gamma.vault import disk as vault_disk
+from gamma.vault import disk as vault_disk, store as vault_store
 from test_external_edits import _folder
 from test_file_changes_disk import MAIN, OWNER, _agent, _decide, _doc_hash, _open, _text, lab  # noqa: F401
 from test_local_agents_runner import disk  # noqa: F401
@@ -272,7 +274,38 @@ def test_editor_checks_again_after_the_temporary_file_is_flushed(lab, disk, monk
             target.chmod(0o644)
 
 
-@pytest.mark.parametrize("another_save", [False, True])
+def test_recovery_cannot_acknowledge_the_old_bytes_while_a_save_is_still_running(lab, disk, monkeypatch):
+    w = _folder(lab, disk, mode="off")
+    before = _read(lab.owner, w.page)
+    writing, resume = threading.Event(), threading.Event()
+    replace = vault_disk.replace_note
+
+    def paused(*args, **kwargs):
+        writing.set()
+        assert resume.wait(10)
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(vault_disk, "replace_note", paused)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        save = pool.submit(_write, lab.owner, w.page, "sent\n", before["hash"])
+        try:
+            assert writing.wait(10)
+            # A client can lose the response and undo to the original
+            # while the worker still owns this save. Expire the read's
+            # wait immediately instead of sleeping through its deadline.
+            with monkeypatch.context() as m:
+                m.setattr(folder_links, "ROUND_WAIT_S", 0)
+                _read(lab.editor, w.page, status=503)
+        finally:
+            resume.set()
+        sent = save.result()
+    recovered = _read(lab.editor, w.page)
+    assert recovered["text"] == "sent\n" and recovered["hash"] == sent["hash"]
+    _write(lab.owner, w.page, before["text"], base=recovered["hash"])
+    assert (w.root / "main.tex").read_bytes() == MAIN.encode()
+
+
+@pytest.mark.parametrize("another_save", ["none", "after", "during_restore", "every_time"])
 def test_final_rename_race_preserves_the_latest_external_save(lab, disk, monkeypatch, another_save):
     w = _folder(lab, disk, mode="off")
     target = w.root / "main.tex"
@@ -280,17 +313,22 @@ def test_final_rename_race_preserves_the_latest_external_save(lab, disk, monkeyp
     met = []
 
     def racing(tmp, path):
-        if path != target or met:
+        if path != target:
             return original(tmp, path)
-        met.append(path)
-        path.write_bytes(b"before rename\n")
+        if not met or another_save == "every_time" or (len(met) == 1 and another_save == "during_restore"):
+            assert len(met) < 5, "stop trying to restore a file another editor keeps saving"
+            met.append(f"external edit {len(met)}\n".encode())
+            path.write_bytes(met[-1])
         original(tmp, path)
-        if another_save:
+        if another_save == "after":
             path.write_bytes(b"after rename\n")
 
     monkeypatch.setattr(os, "replace", racing)
     assert _write(lab.owner, w.page, "my version\n", status=409)["conflict"] == "file_changed"
-    assert target.read_bytes() == (b"after rename\n" if another_save else b"before rename\n")
+    history = [entry["data"] for entry in vault_store.history(w.id, "main.tex")]
+    assert met and all(data in history for data in met)
+    if another_save != "every_time":
+        assert target.read_bytes() == (b"after rename\n" if another_save == "after" else met[-1])
     assert not [p for p in target.parent.iterdir() if vault_disk.temporary(p.name)]
 
 

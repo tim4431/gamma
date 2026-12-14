@@ -1163,12 +1163,12 @@ def _check_writable(target: Path) -> None:
         raise Refused(FILE_UNREADABLE, "The file is read-only on disk. Check its write permissions.")
 
 
-def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes, after: bytes) -> bytes | None:
+def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes, after: bytes) -> None:
     """Check the bytes and write access after the temporary file is flushed.
 
     A directory may allow replacing a read-only file. Respect the file's
-    own permissions as well. A rename is not a compare-and-swap, so the
-    caller still handles a later change in the bytes actually replaced.
+    own permissions as well. A rename is not a compare-and-swap. Preserve
+    any unexpected bytes it displaced, including during restoration.
     """
     from . import folder_links
     from .vault import disk as vault_disk, store as vault_store
@@ -1188,7 +1188,26 @@ def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes,
                           hash=content_digest(current) if len(current) <= limit else "")
         _check_writable(target)
 
-    return vault_disk.replace_note(root, rel, after, verify=check).replaced
+    # The first attempt publishes the edit. Only restore over bytes we
+    # wrote ourselves. If another save races that restoration, give the
+    # newer bytes one chance too, then leave them safely in history.
+    for attempt in range(3):
+        try:
+            replaced = vault_disk.replace_note(root, rel, after, verify=check).replaced
+        except (OSError, Refused) as e:
+            if not attempt or (isinstance(e, Refused) and e.conflict == FILE_CHANGED):
+                raise
+            log.warning(f"[file-changes] {rel}: the concurrent save is in the vault's history: {e}")
+            break
+        if replaced is None or replaced == before:
+            if not attempt:
+                return
+            raise Refused(FILE_CHANGED, "The file changed as it was written.", hash=content_digest(after))
+        vault_store.keep(link["id"], rel, replaced, always=True)
+        if not attempt:
+            folder_links.mark(ws, page_id, at_once=True)
+        before, after = after, replaced
+    raise Refused(FILE_CHANGED, "The file kept changing as it was written. Check the vault's history.")
 
 
 def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False) -> dict:
@@ -1257,19 +1276,11 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_
         if external:
             vault_store.keep(link["id"], rel, data, always=True)
         try:
-            replaced = _replace_checked(ws, page_id, link, rel, data, written)
+            _replace_checked(ws, page_id, link, rel, data, written)
         except PermissionError as e:
             raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
         except OSError as e:
             raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-        if replaced is not None and replaced != data:   # a save between the read and the rename: it stands
-            vault_store.keep(link["id"], rel, replaced, always=True)   # first: kept whatever comes next
-            try:
-                _replace_checked(ws, page_id, link, rel, written, replaced)
-            except (OSError, Refused) as e:
-                log.warning(f"[file-changes] {rel}: a save met by a Reject is in the vault's history, not "
-                            f"written back: {e}")
-            raise Refused(FILE_CHANGED, "The file changed as it was written; nothing was put back.")
         if not external:
             vault_store.keep(link["id"], rel, data)
         external_edits.remember(link["id"], page_id, rel, written)
@@ -1508,22 +1519,13 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
                                                "Editing to save it.")
             vault_store.keep(link_id, rel, data, always=external_edits.last_written(link_id, rel) != digest)
             try:
-                replaced = _replace_checked(ws, page_id, link, rel, data, written)
+                _replace_checked(ws, page_id, link, rel, data, written)
             except FileNotFoundError as e:
                 raise Refused(FILE_UNREADABLE, "The file is not there now.") from e
             except PermissionError as e:
                 raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
             except OSError as e:
                 raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-            if replaced is not None and replaced != data:   # a save between the read and the rename: it stands
-                vault_store.keep(link_id, rel, replaced, always=True)
-                try:
-                    _replace_checked(ws, page_id, link, rel, written, replaced)
-                except (OSError, Refused) as e:
-                    log.warning(f"[file-changes] {rel}: a save met by the text editor is in the vault's history, "
-                                f"not written back: {e}")
-                folder_links.mark(ws, page_id, at_once=True)
-                raise Refused(FILE_CHANGED, "The file changed as it was written.", hash=content_digest(replaced))
             journaled = journal_file(ws, page_id, rel, old, new, by, TURN_MAX)
             if journaled.why and journaled.why != NO_CHANGE:
                 log.warning(f"[file-changes] {rel}: a save from the text editor is not journaled ({journaled.why})")

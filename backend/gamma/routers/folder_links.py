@@ -19,6 +19,9 @@ answer the page. A work folder's tracking dialog names the vault by its id
 and its files by their paths in it, the vault maker's alone (``_chooser``:
 the listing names files Gamma never reads)."""
 
+import threading
+from collections import Counter
+from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -578,6 +581,29 @@ def write_page_file(page_id: str, payload: NoteText, request: Request):
     return written
 
 
+# A disconnected PUT keeps running in its worker. A recovery GET must
+# include its outcome, even if the save is still waiting for a vault
+# round. Track all writers for this page, without blocking other files
+# or holding the condition during disk access.
+_text_writers: Counter[tuple[str, str]] = Counter()
+_text_idle = threading.Condition()
+
+
+@contextmanager
+def _saving_text(ws: str, page_id: str):
+    key = ws, page_id
+    with _text_idle:
+        _text_writers[key] += 1
+    try:
+        yield
+    finally:
+        with _text_idle:
+            _text_writers[key] -= 1
+            if not _text_writers[key]:
+                del _text_writers[key]
+                _text_idle.notify_all()
+
+
 @router.get("/page/{page_id}/text")
 def page_text(page_id: str, request: Request):
     """The page's text file in its local work folder, as it is on disk, for
@@ -586,9 +612,13 @@ def page_text(page_id: str, request: Request):
     names. An editor's. 404 for a page with no text file of a work folder
     here; 400 ``{detail, reason}`` for one the editor does not edit,
     ``reason`` one of ``not_utf8``, ``too_large``, ``long_line``,
-    ``placeholder``, ``binary``."""
+    ``placeholder``, ``binary``. 503 if a previous save is still running
+    after the wait."""
     _account(request)
     ws = require_ws(request, write=True)
+    with _text_idle:
+        if not _text_idle.wait_for(lambda: (ws, page_id) not in _text_writers, timeout=folder_links.ROUND_WAIT_S):
+            raise HTTPException(status_code=503, detail="A save is still in progress. Try again in a moment.")
     try:
         found = file_changes.read_text(ws, page_id)
     except file_changes.NotEditable as e:
@@ -617,8 +647,9 @@ def write_page_text(page_id: str, payload: FileText, request: Request):
     user_id = _account(request)
     ws = require_ws(request, write=True)
     try:
-        written = file_changes.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
-                                          reviewing=agent_changes.reviewing(user_id))
+        with _saving_text(ws, page_id):
+            written = file_changes.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
+                                              reviewing=agent_changes.reviewing(user_id))
     except file_changes.Refused as e:
         return JSONResponse(e.body(), status_code=e.status)
     except file_changes.NotEditable as e:

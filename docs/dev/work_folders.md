@@ -1012,7 +1012,10 @@ can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
 
 - `GET /api/folder-links/page/{id}/text` answers `{text, hash, path}`:
   one bounded read of the disk, `hash` the bytes' `content_digest`, the
-  base a save names, `text` without the byte-order mark. A file is
+  base a save names, `text` without the byte-order mark. The read waits
+  for any earlier save of this page still running on the desktop server,
+  including one whose caller disconnected. After 30 seconds it returns
+  503 so recovery can retry without acknowledging stale bytes. A file is
   edited when it is UTF-8 text of at most 1 MiB with no NUL, no line past
   10,000 Unicode code points (the code view's cut) and not a cloud placeholder;
   otherwise 400 with a `reason` (`not_utf8`, `too_large`, `long_line`,
@@ -1045,8 +1048,10 @@ can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
 - The filesystem does not combine the comparison and rename into one
   operation. If the backup reveals a concurrent change in that final
   interval, Gamma keeps it in history and tries to restore it only
-  while the target still matches the bytes Gamma wrote. A further
-  change stops that restoration. A hard link to the old file cannot
+  while the target still matches the bytes Gamma wrote. If another
+  edit slips between verification and restoration, Gamma keeps that
+  version too and tries to restore it once. Further races go to vault
+  history and stop the write. A hard link to the old file cannot
   reveal another atomic replacement in this last interval.
 - An external save still to be reviewed is journaled first, so it keeps
   its own credit. Then the save is journaled as the person's
