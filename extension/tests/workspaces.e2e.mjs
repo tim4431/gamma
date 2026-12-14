@@ -76,7 +76,11 @@ try {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
-  await worker.evaluate((server) => chrome.storage.sync.set({ server }), origin);
+  // The test paper shares Gamma's origin. Open saves in a new tab so that
+  // Open in Gamma leaves the paper in place for the next popup.
+  await worker.evaluate((server) => chrome.storage.sync.set({
+    server, serverNames: { [server]: "NAS" }, reuseAppTab: false,
+  }), origin);
   const sync = () => worker.evaluate(() => chrome.storage.sync.get(["workspaces", "defaultFolders"]));
   const id = new URL(worker.url()).host;
   const errors = [];
@@ -162,6 +166,7 @@ try {
   };
   let popup = await openPopup();
   await popup.locator("#existing").waitFor();
+  assert.equal(await popup.locator("#foot").textContent(), "NAS · alice");
   assert.equal(await popup.locator("#existing-where").textContent(), "Already in Lab",
     "the library holding it is named once there is more than one");
   assert.equal(await popup.locator("#workspace-row").isVisible(), true,
@@ -214,8 +219,10 @@ try {
   assert.deepEqual({ ws: clips.at(-1).ws, folder: clips.at(-1).folder }, { ws: "w-lab", folder: "f-lab" });
   // The saved notice names that library, and the link back opens it.
   assert.equal(await popup.locator("#existing-where").textContent(), "Saved to Lab");
+  assert.equal(await popup.locator("#foot").textContent(), "NAS · alice");
+  const opening = context.waitForEvent("page");
   await popup.locator("#open-existing").click();
-  const opened = await context.waitForEvent("page");
+  const opened = await opening;
   await opened.waitForLoadState("domcontentloaded");
   assert.equal(new URL(opened.url()).searchParams.get("ws"), "w-lab");
   await opened.close();

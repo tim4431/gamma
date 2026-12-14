@@ -133,29 +133,58 @@ try {
   await mainTrigger.click();
   await popup.locator('#server-list [aria-pressed="true"]').waitFor({ state: "visible" });
   assert.equal(await popup.locator('#server-list [aria-pressed="true"]').textContent(), b.origin);
+  // Renaming a saved address keeps the current library and the open switcher.
+  const renameButton = (origin) => page.getByRole("button", { name: `Rename ${origin}`, exact: true });
+  const nameInput = page.getByRole("textbox", { name: "Server name" });
+  async function rename(origin, name) {
+    await renameButton(origin).click();
+    assert.equal(await page.locator("#rename-address").textContent(), origin);
+    await nameInput.fill(name);
+    await nameInput.press("Enter");
+    await page.locator("#rename-server").waitFor({ state: "hidden" });
+  }
+  const pick = (origin) => popup.getByRole("button", { name: `NAS ${origin}`, exact: true });
+  await rename(b.origin, " NAS ");
+  await popup.waitForFunction(() => document.getElementById("foot").textContent === "NAS · bob");
+  await rename(a.origin, "NAS");
+  await pick(a.origin).waitFor({ state: "visible" });
+  assert.equal(await pick(b.origin).getAttribute("aria-pressed"), "true");
+  assert.equal(await popup.evaluate(() => document.activeElement.dataset.origin), b.origin);
+  assert.equal((await getState()).result.hit.block_id, "bob-paper");
+  await page.reload();
+  await ready("bob");
+  await renameButton(a.origin).click();
+  assert.equal(await nameInput.inputValue(), "NAS");
+  await nameInput.fill("Cancelled");
+  await nameInput.press("Escape");
+  assert.equal(await page.locator("#saved-servers .serverNickname").first().textContent(), "NAS");
   await popup.keyboard.press("Home");
   assert.equal(await popup.evaluate(() => document.activeElement.dataset.origin), a.origin);
   await popup.keyboard.press("Escape");
   assert.equal(await mainTrigger.getAttribute("aria-expanded"), "false");
   assert.equal(await mainTrigger.evaluate((el) => el === document.activeElement), true);
   await mainTrigger.click();
-  await popup.getByRole("button", { name: a.origin, exact: true }).click();
-  await popup.waitForFunction(() => document.getElementById("foot").textContent.includes("alice"));
+  await pick(a.origin).click();
+  await popup.waitForFunction(() => document.getElementById("foot").textContent === "NAS · alice");
   await ready("alice"); // The open options page also follows the popup's selection.
   assert.equal(await popup.locator("#server-menu").isVisible(), false);
+  await rename(a.origin, "");
+  await popup.waitForFunction((host) => document.getElementById("foot").textContent === `${host} · alice`, new URL(a.origin).host);
   b.state.user = null;
   await mainTrigger.click();
-  await popup.getByRole("button", { name: b.origin, exact: true }).click();
+  await pick(b.origin).click();
   const loginTrigger = popup.locator("#view-login [data-server-switch]");
   await loginTrigger.waitFor({ state: "visible" });
+  assert.equal(await loginTrigger.textContent(), "NAS");
   await loginTrigger.click();
   await popup.getByRole("button", { name: a.origin, exact: true }).click();
   await mainTrigger.waitFor({ state: "visible" });
   b.state.offline = true;
   await mainTrigger.click();
-  await popup.getByRole("button", { name: b.origin, exact: true }).click();
+  await pick(b.origin).click();
   const offlineTrigger = popup.locator("#view-offline [data-server-switch]");
   await offlineTrigger.waitFor({ state: "visible" });
+  assert.equal(await offlineTrigger.textContent(), "NAS");
   await offlineTrigger.click();
   await popup.getByRole("button", { name: a.origin, exact: true }).click();
   await mainTrigger.waitFor({ state: "visible" });
@@ -164,6 +193,7 @@ try {
   // Each row's remove action leaves the other addresses and session intact.
   await page.getByRole("button", { name: `Remove ${b.origin}`, exact: true }).click();
   await ready("alice");
+  assert.deepEqual((await worker.evaluate(() => chrome.storage.sync.get("serverNames"))).serverNames, {});
   assert.equal(await page.locator("#saved-servers .serverPick").count(), 1);
   await page.reload();
   await ready("alice");
@@ -187,6 +217,8 @@ try {
     await page.waitForFunction(() => !document.getElementById("connect").disabled);
     await page.getByRole("button", { name: a.origin, exact: true }).click();
     await ready("alice");
+    await rename(a.origin, "Local");
+    await rename(b.origin, "NAS");
     await page.setViewportSize({ width: 520, height: 820 });
     await page.screenshot({ path: "tmp/connector-server-rows.png" });
     await popup.setViewportSize({ width: 360, height: 650 });
@@ -194,7 +226,7 @@ try {
     await popup.screenshot({ path: "tmp/connector-footer-switcher.png" });
   }
   assert.deepEqual(errors, []);
-  console.log("PASS: server rows, footer switching, keyboard access, removal/reconnect, account/offline states, library and in-flight save isolation.");
+  console.log("PASS: server names, footer switching, keyboard access, removal/reconnect, account/offline states, library and in-flight save isolation.");
 } finally {
   releasePdf?.();
   await context?.close();
