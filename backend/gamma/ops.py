@@ -474,7 +474,8 @@ class _Batch:
     """One apply_ops call: the page, the timestamp, an ancestry cache."""
 
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
-                 merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = ""):
+                 merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = "",
+                 review_external: bool = False):
         self.conn = conn
         self.actor = actor
         self._author: list = []  # the writer's name (``author``), once read
@@ -510,7 +511,7 @@ class _Batch:
         # whose text it changed, for the suggestions that makes moot (every
         # other batch closes those its deletions and inserts make moot).
         self.person = person
-        self.tracked = bool(person and person.tracked and not self.tree)
+        self.tracked = not self.tree and (review_external or bool(person and person.tracked))
         self.steps: list[dict] = []
         self.typed: set[str] = set()
         self.index = 0  # the op being applied
@@ -1388,7 +1389,7 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
 
 
 def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, client: str = "",
-                  batch_id: str = "") -> list[dict]:
+                  batch_id: str = "", review_external: bool = False) -> list[dict]:
     """Several batches, ``[(page_id, ops), …]`` — each its own page's, each
     logged on its page — in the caller's transaction: what one request
     changes across pages as one step (a folder deleted together with the
@@ -1404,7 +1405,8 @@ def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, cl
         ops = _checked(ops)
         if not is_op_page(conn, page_id):
             raise OpError(404, "page not found")
-        results.append(_apply(conn, page_id, ops, actor=actor, client=client, batch_id=batch_id if k == 0 else ""))
+        results.append(_apply(conn, page_id, ops, actor=actor, client=client, batch_id=batch_id if k == 0 else "",
+                              review_external=review_external))
     return results
 
 
@@ -1440,7 +1442,7 @@ def _checked(ops: list[dict]) -> list[dict]:
 
 def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
            share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
-           merges: dict | None = None, person: Person | None = None) -> dict:
+           merges: dict | None = None, person: Person | None = None, review_external: bool = False) -> dict:
     """One checked batch on ``page_id`` inside the caller's transaction,
     under its write lock: the ops applied, the person's changes journaled,
     the page touched, the batch logged (under ``batch_id``, with the caret
@@ -1450,7 +1452,8 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
             and not all(_reading_allows(op, page_id) for op in ops):
         raise page_reading.PageReading(page_id)
     now = page_now()
-    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person, actor=actor)
+    batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person, actor=actor,
+                   review_external=review_external)
     for i, op in enumerate(ops):
         kind = op.get("op")
         batch.index = i
@@ -1505,7 +1508,13 @@ def _journal(conn, batch: _Batch, now: str, client: str) -> dict:
     from . import change_tracking  # local: change_tracking builds on this module and on the journal's
 
     if batch.tracked:
-        return change_tracking.track(conn, person=batch.person, page_id=batch.page_id, steps=batch.steps, now=now)
+        try:
+            return change_tracking.track(conn, person=batch.person, page_id=batch.page_id, steps=batch.steps, now=now)
+        except OpError as e:
+            # A disk save already happened. An oversized suggestion must
+            # not block the merge. flush checks sizes before any writes.
+            if batch.person or e.conflict != UNTRACKABLE:
+                raise
     return change_tracking.settle(conn, person=batch.person, page_id=batch.page_id, typed=batch.typed,
                                   deleted=() if client == AGENT_CLIENT else batch.deleted, inserted=batch.inserted,
                                   joined=batch.joined, now=now)

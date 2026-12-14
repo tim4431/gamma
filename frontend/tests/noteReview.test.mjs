@@ -228,6 +228,13 @@ const hunk = (line, before, after, turns = [{ turn: "t1", agent: { id: "computer
   kind: "file", tool: "edit_file", block_id: "f", page_id: "f", summary: "Edited a line of main.tex",
   revert: { path: "main.tex", hash: "v2", line, before, after, above: "", below: "", turns } });
 
+test("an external file suggestion carries its origin without crediting Gamma AI or the folder's owner", () => {
+  const saved = { ...row("disk", hunk(2, "old\n", "new\n", [])), source: "external", author: "", agent: {} };
+  const change = withChange(new Map(), saved).get(fileKey("disk"));
+  assert.deepEqual(change.authors, [{ external: true }]);
+  assert.deepEqual([change.type, change.line, change.before, change.after], ["file", 2, "old\n", "new\n"]);
+});
+
 test("a hunk of a file is a change of its own: counted with the page's, landed on, accepted and rejected", async () => {
   const asked = server((path) => {
     if (path.startsWith("/ai/changes?page_id=")) {
@@ -245,7 +252,7 @@ test("a hunk of a file is a change of its own: counted with the page's, landed o
   const landing = changeLanding(one);
   assert.deepEqual([landing.pageId, landing.file], ["f", fileKey("h1")], "the code view's jump to it");
   assert.equal(await noteReview.rejectBlock(fileKey("h2")), null);
-  assert.deepEqual(asked.at(-1), ["/ai/changes/h2", { decision: "undo", force: false }]);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/h2", { decision: "undo", open_only: true, force: false }]);
   assert.equal(await noteReview.acceptBlock(fileKey("h1")), null);
   assert.deepEqual(asked.at(-1), ["/ai/changes/h1", { decision: "keep", force: false }]);
   assert.equal(snap().changes.size, 0);

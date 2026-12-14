@@ -295,6 +295,7 @@ class Round:
         self.buried = set()         # pages whose file a tombstone keeps this round: a scan reads it back, or it is left
         self.parents = {}           # a new note -> the ``parent`` its front matter names (``pages._sub_page``)
         self.work = None            # the mark of the vault's folder, {pull, library}: a work folder's round
+        self.review_external = False  # set once at open, for both Markdown and text files
         self.rules = None           # what the vault tracks (its .gammaignore, else the default), read in ``sync._open``
         self.relabelled = False     # the labels tree changed since the last round: a note's tags may be stale
         self.layout = None
@@ -518,7 +519,21 @@ class Round:
         else:
             self.state.pop("placing", None)
 
-    def _promoted(self, path: str) -> None:
+    def _review_file(self, path: str, row: dict, read: Read | None) -> None:
+        """Review after installing the file. Recovery has no Read and
+        asks the page which format was installed."""
+        if row["kind"] != kinds.FILE.name or not row["page_id"] or self.link["remote_url"] or not self._tracked(path):
+            return
+        from .. import external_edits, file_changes
+
+        is_text = read.format == "text" if read else bool(file_changes.text_pages(
+            self.link["workspace_id"], [row["page_id"]]))
+        if not external_edits.synced(self.link, path, row, is_text=is_text, track=self.review_external):
+            # Force disk.racy on the next pass, as journal._landed does.
+            # A turn can finish without writing this particular file.
+            self._put(path, row, read_at=row["mtime_ns"] / 1e9)
+
+    def _promoted(self, path: str, read: Read | None = None) -> None:
         """A file's new base in the rows, one read in place, and in a work
         folder any file that is a page, in the links' context too (a note
         read later this round may link it); its page hears that its file
@@ -527,6 +542,7 @@ class Round:
         if row and not row["was"]:
             self.rows[path] = row
             cls = kinds.by_kind(row["kind"])
+            self._review_file(path, row, read)
             if self._ctx is not None and self.work and row["page_id"] and cls is not kinds.NOTES:
                 self._ctx.add_page_file(path, row["page_id"])
             if self._ctx is not None and cls.in_place and (name := cls.link_name(path, row)):

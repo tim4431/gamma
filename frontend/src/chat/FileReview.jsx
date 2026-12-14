@@ -50,11 +50,7 @@ function stateWords(counts) {
 // refusal stops it. Resolves to that refusal's words, or "".
 async function decided(action, ids) {
   try {
-    if (action === "keep") {
-      await noteReview.accept(ids);
-      return "";
-    }
-    for (const id of [...ids].reverse()) await noteReview.decide(id, action);
+    await noteReview.decideMany(ids, action);
     return "";
   } catch (err) {
     return refusalCopy(revertRefusal(err), action === "redo").text;
@@ -106,7 +102,7 @@ function HunkButtons({ state, busy, why = null, onDecide, file = false }) {
         title={why || accept} aria-label={accept}>
         <CheckIcon size={14} />
       </button>
-      <button type="button" className="ctlBtn chatChangeRevert danger" disabled={held} onClick={() => onDecide("undo")}
+      <button type="button" className="ctlBtn chatChangeRevert danger" disabled={held} onClick={() => onDecide("reject")}
         title={why || reject} aria-label={reject}>
         <XIcon size={14} />
       </button>

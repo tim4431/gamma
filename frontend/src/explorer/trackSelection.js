@@ -164,3 +164,13 @@ export function boxOf(state, node, entriesByPath) {
 
 // The request's selection (the preview's and the Save's `selection`).
 export const body = (state) => ({ base: state.base, changes: state.changes.map((change) => ({ ...change })) });
+
+// A change of review mode alone must not rewrite .gammaignore, confirm a
+// sync or resume a paused folder. With a selection Save, send the mode in
+// the same request only if changed: another window may have set it since.
+export function savePlan(link, { selection, library, externalReview, tick }) {
+  const files = selection.changes.length > 0 || library !== !!link.library;
+  const review = externalReview !== link.external_review;
+  const reviewOnly = review && !files && selection.base === "file" && !tick;
+  return { changed: files || review, reviewOnly, settings: review ? { external_review: externalReview } : {} };
+}

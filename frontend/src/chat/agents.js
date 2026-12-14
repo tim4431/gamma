@@ -246,9 +246,11 @@ export const stampLabel = (stamp) => (typeof stamp?.name === "string" && stamp.n
 // ({stamp}: its stamp, null for none, which is Gamma AI's). `isYou`: the
 // person is the viewer, whom a change's words call "you" in sentences of
 // their own (editor/ReviewButtons.jsx); `authorLabel` names anyone else, a
-// person by username, an agent as stampLabel does.
+// person by username, an agent as stampLabel does. For an external edit,
+// only the origin of the change is known.
 export const isYou = (author) => !!author && "person" in author && isViewer(author.person);
-export const authorLabel = (author) => (author && "person" in author ? author.person || t("Someone")
+export const authorLabel = (author) => (author?.external ? t("another app")
+  : author && "person" in author ? author.person || t("Someone")
   : stampLabel(author?.stamp) || t("Gamma AI"));
 // A change's authors as its sentence names them: `you`, whether the viewer
 // is one, and `others`, everyone else's labels, each once, in one phrase

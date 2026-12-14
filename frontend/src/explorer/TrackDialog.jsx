@@ -18,7 +18,8 @@
 // folders down to it are read and opened, its row is shown and marked
 // (ImportTree's `link`, one row lit), and it is ticked (trackSelection.js
 // tickChange), a line over the tree saying so or why it cannot be.
-// `onSaved(ticked)` follows a Save, whose round runs in the background:
+// `onSaved(ticked, reviewOnly)` follows a Save, whose round runs in the
+// background unless only the folder's external review setting changed:
 // `ticked` whether the tick's row was ticked at the Save, null for no tick
 // or one that cannot be tracked or is gone. A vault
 // of another server (`link.remote_url`) uploads every file ticked to that
@@ -28,18 +29,18 @@
 // back to it (the page ask `tracked` {link, cancelled}, `cancelled` once the
 // vault is removed) in place of `onSaved` and `onCancelled`.
 import React from "react";
-import { t, tn } from "../shared/i18n/i18n.js";
+import { T, t, tn } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { fmtBytes } from "../shared/lib/format.js";
-import { FormNotice, Toggle } from "../settings/SettingsKit";
+import { FormNotice, Row, Segmented, Toggle } from "../settings/SettingsKit";
 import { SubDialog } from "../settings/DialogKit";
 import ImportTree from "../transfers/ImportTree.jsx";
 import { firstRow } from "../transfers/importReview";
 import { formatLabel } from "../library/libraryUtils";
 import { askShell } from "../vault/useVault.js";
 import { guideEvents } from "../guide/events.js";
-import { body, boxOf, initial, isSelected, ofFormat, tickChange, toggle, toggleAll, toggleFormat } from "./trackSelection.js";
+import { body, boxOf, initial, isSelected, ofFormat, savePlan, tickChange, toggle, toggleAll, toggleFormat } from "./trackSelection.js";
 import { handsBack, secretsWarning, uploadsText } from "./trackRemote.js";
 import "../transfers/importReview.css";
 import "./explorer.css";
@@ -53,6 +54,12 @@ const FILTERS = [
   ["image", () => t("Pictures")],
 ];
 const PREVIEW_MS = 400;
+const REVIEW = [["off", T("Off")], ["reviewing", T("While Reviewing")], ["always", T("Always")]];
+const REVIEW_HINT = {
+  off: T("Sync edits from other apps without adding suggestions. Existing suggestions stay open."),
+  reviewing: T("Show edits from other apps as suggestions if you’re in Reviewing mode when the folder syncs."),
+  always: T("Show edits from other apps as suggestions in tracked notes and text files, even in Editing mode."),
+};
 
 const dirKey = (path) => String(path || "").replace(/\/+$/, "");
 const leaf = (path) => dirKey(path).split("/").pop();
@@ -113,6 +120,8 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
   const [reading, setReading] = React.useState(() => new Set());
   const [preview, setPreview] = React.useState(null);
   const [library, setLibrary] = React.useState(fresh ? false : !!link.library);
+  // Only a local work folder's maker gets this field. Older servers omit it.
+  const [externalReview, setExternalReview] = React.useState(link.external_review);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState(null); // {text, again?}
   const url = `${API}/folder-links/${encodeURIComponent(link.id)}`;
@@ -183,8 +192,8 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
     setTicked({ path: file, why: step.why, never: step.entry?.never || "", n: 1 });
   }, [read, tick, ticked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const changed = state.changes.length > 0 || (!fresh && library !== !!link.library);
   const selection = body(state);
+  const { changed, reviewOnly, settings } = savePlan(link, { selection, library, externalReview, tick });
   const selectionKey = JSON.stringify(selection);
   // The preview pending or in flight: stopped before a fresh vault's Cancel
   // removes the link it would ask about.
@@ -246,15 +255,15 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
     setSaving(true);
     setProblem(null);
     try {
-      await apiJson(`${url}/selection`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selection, base_hash: read.rules.hash || "", library }),
+      await apiJson(reviewOnly ? url : `${url}/selection`, {
+        method: reviewOnly ? "PATCH" : "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reviewOnly ? settings : { selection, base_hash: read.rules.hash || "", library, ...settings }),
       });
       guideEvents.emit("track.saved", { fresh: !!fresh });
       if (handBack) tracked(false);
-      else onSaved(tickRow ? !!box(tickRow).checked : null);
+      else onSaved(tickRow ? !!box(tickRow).checked : null, reviewOnly);
     } catch (err) {
-      if (err?.status === 409) setProblem({ text: t("The .gammaignore changed on disk since it was read."), again: true });
+      if (!reviewOnly && err?.status === 409) setProblem({ text: t("The .gammaignore changed on disk since it was read."), again: true });
       else setProblem({ text: err.message || String(err) });
     } finally {
       setSaving(false);
@@ -279,7 +288,7 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
   const close = fresh ? cancelFresh : leave;
   const guard = fresh ? { question: t("Cancel making this synced folder?"), keep: t("Keep choosing"), leave: t("Cancel it"), cancel: true }
     : changed ? { question: t("Leave without saving?"), keep: t("Keep choosing"), leave: t("Leave") } : null;
-  const draft = fresh ? undefined : { changes: state.changes, library };
+  const draft = fresh ? undefined : { changes: state.changes, library, externalReview };
   const name = link.dest ? leaf(link.dest.replace(/\\/g, "/")) : link.path ? leaf(link.path.replace(/\\/g, "/")) : "";
   const leaving = current?.leaving || [];
   const kept = leaving.filter((p) => p.notes || p.open_comments);
@@ -348,14 +357,20 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
               <FormNotice tone="warn">{secrets.text}</FormNotice>
               <ul>{secrets.files.map((path) => <li key={path}><strong>{path}</strong></li>)}</ul>
             </> : null}
-            {current.over_cap ? <FormNotice tone="warn">{t("A synced folder tracks at most {cap} files: untick some to save.", { cap: current.cap })}</FormNotice> : null}
-            {read.rules.exists && !current.rules_ours ? <p>{t("Your .gammaignore will be rewritten.")}</p> : null}
+            {!reviewOnly && current.over_cap ? <FormNotice tone="warn">{t("A synced folder tracks at most {cap} files: untick some to save.", { cap: current.cap })}</FormNotice> : null}
+            {!reviewOnly && read.rules.exists && !current.rules_ours ? <p>{t("Your .gammaignore will be rewritten.")}</p> : null}
           </> : preview?.error && preview.key === selectionKey ? <FormNotice>{preview.error}</FormNotice> : <p>{t("Counting…")}</p>}
         </div>
         <div className="trackLibrary">
           <Toggle label={t("Add its PDFs and notes to the library")}
             hint={t("Each new file's page joins the library too; files already tracked keep their place")}
             checked={library} onChange={setLibrary} />
+          {REVIEW.some(([mode]) => mode === link.external_review) ? (
+            <Row label={t("Track external file changes")} role="group" aria-label={t("Track external file changes")}
+              hint={t(REVIEW_HINT[externalReview])}>
+              <Segmented options={REVIEW} value={externalReview} onChange={setExternalReview} disabled={saving} />
+            </Row>
+          ) : null}
         </div>
         <p className="reportModalHint">{t("The AI chat sends a tracked file's text to the model provider when the file is in its context, as it sends a PDF's.")}</p>
       </> : null}
@@ -366,8 +381,8 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
       ) : null}
       <div className="reportModalBtns importReviewFooter">
         <button type="button" className="uiBtn" onClick={close}>{t("Cancel")}</button>
-        <button type="button" className="uiBtn primary" disabled={!read?.entries || !current || saving || !!current.over_cap}
-          title={!current && read?.entries ? t("Save once the summary says what this choice comes to") : undefined}
+        <button type="button" className="uiBtn primary" disabled={!read?.entries || saving || (!reviewOnly && (!current || !!current.over_cap))}
+          title={!reviewOnly && !current && read?.entries ? t("Save once the summary says what this choice comes to") : undefined}
           onClick={save}>{t("Save")}</button>
       </div>
     </SubDialog>

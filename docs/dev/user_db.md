@@ -299,6 +299,9 @@ All state is SQLite + files on disk under a data directory (env
     missed it (`missing_since`), why it could not be written (`problem`)
     and the journal `pending` (JSON `{token, ...}`)
     ([synced_vaults.md](synced_vaults.md#a-round));
+  - `vault_review` holds a zlib-compressed copy of each eligible text
+    file by link and page for [external review](work_folders.md#reviewing-external-edits).
+    Switching tracking off or removing the link clears these copies.
   - `vault_dirs` — a vault's directories, their folders and file ids;
   - `vault_history` — the bytes a write replaced, zlib-compressed, kept a
     few days.
@@ -532,7 +535,8 @@ All state is SQLite + files on disk under a data directory (env
     from their own session, with what drawing it as a suggestion and
     taking it back need ([ai.md](ai.md#reviewing-changes), [mcp.md](mcp.md)
     "Undoing a change"): the account it was made by or for (`account`),
-    `source` (`chat`, `mcp` or `person`), the connection (`token_id`, ''
+    `source` (`chat`, `mcp`, `person`, `computer` or `external`, with an empty
+    account for external edits), the connection (`token_id`, ''
     for a person's chat and a person's own change), its stamp then
     (`agent`, `{}` for a person), `at`, `tool`, `kind`, `block_id`,
     `page_id`, `summary`, the revert record (`revert`), `kept_at` and

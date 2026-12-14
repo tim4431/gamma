@@ -1,8 +1,8 @@
 """What this computer knows of its synced vaults, in vaults.db
 (``db.connect_vaults_db``; docs/research/vaults.md "Where everything lives"):
 each vault's files as its last round left them (``vault_files``), its
-directories (``vault_dirs``) and the bytes its writes replaced
-(``vault_history``), only where links are kept
+directories (``vault_dirs``), external review baselines (``vault_review``)
+and the bytes its writes replaced (``vault_history``), only where links are kept
 (``config.folder_links_enabled``). The rounds (gamma/vault/sync.py) write
 them; besides, gamma/folder_links.py reads a page's rows for its chip and its
 file editor, keeps the history of a write from that editor, makes the row of
@@ -106,9 +106,56 @@ def put(link_id: str, path: str, **fields) -> None:
                          (link_id, path, *values))
 
 
+def review_base(link_id: str, page_id: str) -> bytes | None:
+    """Last observed bytes, including a turn or decision ahead of the next sync."""
+    with connect_vaults_db() as conn:
+        row = conn.execute("SELECT data FROM vault_review WHERE link_id = ? AND page_id = ?",
+                           (link_id, page_id)).fetchone()
+    return zlib.decompress(row[0]) if row else None
+
+
+def set_review_base(link_id: str, page_id: str, data: bytes | None) -> None:
+    """Replace a single baseline. Its page id follows a rename."""
+    if data is None:
+        with connect_vaults_db() as conn:
+            conn.execute("DELETE FROM vault_review WHERE link_id = ? AND page_id = ?", (link_id, page_id))
+    else:
+        set_review_bases(link_id, [(page_id, data)])
+
+
+def set_review_bases(link_id: str, files) -> None:
+    """Seed from (page, bytes) pairs. Read and compress outside the write
+    transaction, with a bounded batch even when enabling a large folder."""
+    batch = []
+    for page, data in files:
+        batch.append((link_id, page, zlib.compress(data, 1)))
+        if len(batch) == 16:
+            _write_bases(batch)
+            batch.clear()
+    if batch:
+        _write_bases(batch)
+
+
+def _write_bases(batch) -> None:
+    with connect_vaults_db() as conn:
+        conn.executemany("INSERT OR REPLACE INTO vault_review (link_id, page_id, data) VALUES (?, ?, ?)", batch)
+
+
+def clear_review(link_id: str) -> None:
+    with connect_vaults_db() as conn:
+        conn.execute("DELETE FROM vault_review WHERE link_id = ?", (link_id,))
+
+
+def _forget_base(conn, link_id, path):
+    conn.execute("DELETE FROM vault_review WHERE link_id = ? AND page_id = "
+                 "(SELECT page_id FROM vault_files WHERE link_id = ? AND path = ? AND kind = 'file')",
+                 (link_id, link_id, path))
+
+
 def forget(link_id: str, path: str) -> None:
     """A row no longer kept: its file and its page are both gone for good."""
     with connect_vaults_db() as conn:
+        _forget_base(conn, link_id, path)
         conn.execute("DELETE FROM vault_files WHERE link_id = ? AND path = ?", (link_id, path))
 
 
@@ -117,6 +164,8 @@ def forget_kind(link_id: str, kind: str) -> None:
     a work folder let go forgets its ``file`` rows, whose pages keep their
     documents (gamma/work_folders/takeover.py ``release``)."""
     with connect_vaults_db() as conn:
+        if kind == "file":
+            conn.execute("DELETE FROM vault_review WHERE link_id = ?", (link_id,))
         conn.execute("DELETE FROM vault_files WHERE link_id = ? AND kind = ?", (link_id, kind))
 
 
@@ -128,7 +177,7 @@ def forget_link(link_id: str) -> None:
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM agent_dir_grants WHERE conversation_id IN "
                      "(SELECT conversation_id FROM agent_conversations WHERE link_id = ?)", (link_id,))
-        for table in ("vault_files", "vault_dirs", "vault_history", "agent_conversations"):
+        for table in ("vault_files", "vault_dirs", "vault_history", "vault_review", "agent_conversations"):
             conn.execute(f"DELETE FROM {table} WHERE link_id = ?", (link_id,))
         conn.execute("DELETE FROM agent_turns WHERE link_id = ? AND ended_at IS NOT NULL", (link_id,))
 
@@ -232,6 +281,7 @@ def bury(link_id: str, path: str, trash: str) -> None:
     trash holds the file (or would: one removed on disk is not there), ``was``
     where it lived. Written before the file moves."""
     with connect_vaults_db() as conn:
+        _forget_base(conn, link_id, path)
         conn.execute("UPDATE vault_files SET path = ?, was = ?, missing_since = 0 WHERE link_id = ? AND path = ?",
                      (trash, path, link_id, path))
 
@@ -242,6 +292,7 @@ def bury_in_place(link_id: str, path: str) -> None:
     moves, so a round that dies leaves nothing to finish. An older one of
     that path, a page made of the file since, goes."""
     with connect_vaults_db() as conn:
+        _forget_base(conn, link_id, path)
         conn.execute("DELETE FROM vault_files WHERE link_id = ? AND path = ?", (link_id, KEPT + path))
         conn.execute("UPDATE vault_files SET path = ?, was = ?, missing_since = 0 WHERE link_id = ? AND path = ?",
                      (KEPT + path, path, link_id, path))

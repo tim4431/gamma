@@ -35,6 +35,7 @@ from dataclasses import replace
 from .. import md_lens
 from ..blocks_store import FOLDERS, LABELS, PARENT_PAGE, new_block_id
 from ..documents.model import document, stored_name
+from ..documents.text import is_secret
 from ..markdown_import import block_class
 from ..ops import CYCLE, MAX_CONTENT, OpError
 from . import disk, journal, kinds, links, merge, store
@@ -147,6 +148,9 @@ def _push_file(rnd, path: str, found) -> None:
         cls = kinds.by_kind(read.kind)
         if cls.in_place and read.hash and row["page_id"]:
             rnd.remote.restat_doc(str(rnd.root / path), read.seen, cls.link_name(path, row))
+        # A reselected file needs a fresh baseline. A turn or a Reject
+        # can also have advanced it past the last sync's hash.
+        rnd._review_file(path, row, read)
         return
     kinds.by_kind(read.kind).change(rnd, path, read, row)
 
@@ -189,7 +193,7 @@ def _push_doc(rnd, path: str, read: Read, row: dict) -> None:
                 rnd._put(path, row, **read.stat(), problem=_why(e))     # refused: not again until it changes
         raise
     store.promote(rnd.id, path, token, **fields)
-    rnd._promoted(path)
+    rnd._promoted(path, read)
     rnd.counts["sent"] += 1
 
 
@@ -319,9 +323,14 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
             return Edit(merged.ops + fm_ops(now, doc, base, labels), merged.conflicts, False, merged.ids, merged.level,
                         merged.deleted, merged.away)
         expected = plan(page, lambda ids: rnd.remote.held(page_id, ids))
+        # Only an existing note with a known base. A force, an import and
+        # the vault's own housekeeping never create review suggestions.
+        if (rnd.review_external and base and not force and row["hash"] != read.hash
+                and rnd._tracked(path) and not is_secret(path)):
+            expected.review_external = True
         try:
             for moved in expected.away:
-                _follow(rnd, moved)
+                _follow(rnd, moved, review_external=expected.review_external)
         except Gone:
             continue          # that page went to Recently deleted meanwhile: planned again
         nodes = None if folded else [{"id": block_id, **entry} for block_id, entry in zip(expected.ids, entries)]
@@ -421,7 +430,7 @@ def _settled(rnd, page_id: str, path: str, text: str, doc: md_lens.Doc, seq: int
         rnd.rows[path]["seq"] = seq
 
 
-def _follow(rnd, moved: dict) -> None:
+def _follow(rnd, moved: dict, *, review_external: bool) -> None:
     """A block Gamma moved to another page whose text the file changed
     (``Merged.away``): the change goes to that page, merged into what it
     holds there (``merge.file_wins``; a clash the file wins, Gamma's
@@ -443,7 +452,8 @@ def _follow(rnd, moved: dict) -> None:
             return Edit([])
         conflicts = [] if clean else [{"block_id": moved["block_id"], "mine": block["content"], "theirs": text,
                                        "result": text, "base": moved["base"]}]
-        return Edit([{"op": "set", "id": moved["block_id"], "content": text}], conflicts)
+        return Edit([{"op": "set", "id": moved["block_id"], "content": text}], conflicts,
+                    review_external=review_external)
     rnd.remote.apply(page_id, plan)
 
 
@@ -832,7 +842,7 @@ def _create(rnd, path: str, read: Read, page_id: str, title: str, props: dict, l
     for at, (r, _text_) in files.items():
         store.promote(rnd.id, at, token, **{**r.stat(), **stamp, "seq": seq,
                                                  "problem": problem if kinds.by_kind(r.kind) is kinds.NOTES else ""})
-        rnd._promoted(at)
+        rnd._promoted(at, r)
     if note is not None:
         rnd._known_note(note[0], page_id, nodes)
         if any(isinstance(e["g"], dict) for e in nodes):

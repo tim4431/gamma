@@ -37,6 +37,7 @@ stays until it is decided.
 
 import json
 import secrets
+import threading
 from datetime import datetime, timedelta, timezone
 
 from . import ai_revert, collab, page_reading
@@ -45,9 +46,8 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
-# ``file``: a hunk of a work folder's text file a turn of an agent on this
-# computer changed (gamma/file_changes.py), taken back on the disk, never
-# by ai_revert.
+# A hunk of a work folder's text file changed by an agent or another
+# program. file_changes.revert puts it back on disk.
 FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a
@@ -58,6 +58,7 @@ OPEN, KEPT, UNDONE = "open", "kept", "undone"
 # ``mcp``; ``computer`` an agent on this computer's change of a file.
 PERSON = "person"
 COMPUTER = "computer"
+EXTERNAL = "external"  # observed on disk, no known author or agent
 # What the model reads after a change made as a suggestion (Reviewing), in
 # the chat and over MCP alike (ai_tools/registry.py run_agent_tool).
 SUGGESTED = ("It is made, as a suggestion: the user or a collaborator reviews it in Gamma and accepts or "
@@ -232,6 +233,27 @@ def suggested_on(ws: str, page_id: str) -> list[dict]:
     return [_change(r) for r in rows]
 
 
+def external_in(ws: str, folder_id: str) -> list[dict]:
+    """Open external edits on live pages of one work folder, without the
+    contents of the changes. Use today's filing, including any renames."""
+    from .work_folders import marks, paths
+
+    with connect_pages_db(ws) as conn:
+        tree = marks.Tree.read(conn)
+        rows = conn.execute(
+            "SELECT c.id, c.page_id, c.block_id, c.kind, c.at, p.properties, p.content "
+            "FROM agent_changes c JOIN unified_blocks p ON p.id = c.page_id "
+            "WHERE p.work_folder = ? AND p.parent_id = 'root' AND c.source = ? "
+            "AND c.kept_at = '' AND c.undone_at = '' ORDER BY c.at, c.id", (folder_id, EXTERNAL)).fetchall()
+    names, out = {}, []
+    for change_id, page, block, kind, at, props, title in rows:
+        if page not in names:
+            names[page] = paths.page_path(tree, json.loads(props), title=title)
+        out.append({"id": change_id, "page_id": page, "block_id": block, "kind": kind,
+                    "at": at, "path": names[page]})
+    return out
+
+
 def _wanted(ids) -> list[str]:
     """The change ids a call names, once each and at most MAX_IDS."""
     return [i for i in dict.fromkeys(ids) if isinstance(i, str) and i][:MAX_IDS]
@@ -255,6 +277,17 @@ def find(ws: str, change_id: str) -> dict | None:
     return _change(row) if row else None
 
 
+_decisions: dict[str, threading.Lock] = {}
+_decisions_guard = threading.Lock()
+
+
+def decision_lock(ws: str) -> threading.Lock:
+    """Serialize Accept with the read, disk write and commit of a file
+    rejection. A pages.db write lock cannot span a vaults.db operation."""
+    with _decisions_guard:
+        return _decisions.setdefault(ws, threading.Lock())
+
+
 def keep(ws: str, ids, *, by: str) -> list[str]:
     """Accept the suggestions among ``ids``, whoever made them, as ``by``
     (users.id), and tell the tabs of each page they are on and their
@@ -267,8 +300,8 @@ def keep(ws: str, ids, *, by: str) -> list[str]:
     wanted = _wanted(ids)
     if not wanted:
         return []
-    with connect_pages_db(ws) as conn:
-        write_lock(conn)  # an undo in another tab lands before the read or after the write
+    with decision_lock(ws), connect_pages_db(ws) as conn:
+        write_lock(conn)  # a note undo in another tab lands before the read or after the write
         rows = conn.execute(f"SELECT id, page_id, account, kind, revert FROM agent_changes WHERE {_UNDECIDED} "
                             f"AND id IN ({', '.join('?' * len(wanted))}) AND page_id NOT IN "
                             "(SELECT page_id FROM page_reading WHERE user_id = ?)", (*wanted, by)).fetchall()
@@ -322,7 +355,8 @@ class _Decided(Exception):
         self.state = state
 
 
-def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool = False, reader: str = "") -> dict:
+def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool = False, reader: str = "",
+         open_only: bool = False) -> dict:
     """Take ``change`` back (one ``find`` answered), or with ``redo`` put an
     undone one back, written as ``actor``: ``ai_revert.revert_change``'s
     answer with the change's ``state`` after it, undone or kept. The change
@@ -341,7 +375,7 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     if change["kind"] == FILE:
         from . import file_changes  # local: it builds on this module
 
-        return file_changes.revert(ws, change, redo=redo, reader=reader)
+        return file_changes.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
     fresh = {}
 
     def prepare(conn):
@@ -354,7 +388,7 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
         if locked:
             raise page_reading.PageReading(locked, status=403)
         state = _state(row[5], row[4])
-        if noop(state, redo):
+        if noop(state, redo) or (open_only and state != OPEN):
             raise _Decided(state)
         if redo:
             conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?",
