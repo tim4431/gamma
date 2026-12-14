@@ -1,7 +1,7 @@
 import {
   api, currentWorkspace, defaultFolder, getSettings, login, normalizeServer, originPattern, removeServer, setSettings,
 } from "./api.js";
-import { renderServerList } from "./serverList.js";
+import { renderServerList, updateServerNames } from "./serverList.js";
 import { connectPublisher, describeSession, publisherHost, publisherRoot } from "./publisherSessions.js";
 import { chipField, folderChipField, icon, workspacePicker } from "./ui.js";
 
@@ -22,6 +22,7 @@ let pub = null;                            // publisher sessions: the worker's `
 let cookieTimer = 0;                       // the cookie button's "done" flash
 let serverBusy = false;
 let serverTrigger = null;
+let serverNames = {};
 
 function closeServerMenu(focus = false) {
   show("server-menu", false);
@@ -91,6 +92,16 @@ function hostOf(origin) {
   try { return new URL(origin).host; } catch { return origin; }
 }
 
+function renderServerFooter(st) {
+  if (!st?.origin) return;
+  const foot = $(st.auth === null ? "offline-foot" : st.auth ? "foot" : "login-foot");
+  const name = serverNames[st.origin] || hostOf(st.origin);
+  foot.textContent = st.auth ? `${name} · ${st.user}` : name;
+  const trigger = foot.closest("[data-server-switch]");
+  trigger.title = st.origin;
+  trigger.setAttribute("aria-label", `Switch server, current server ${foot.textContent}`);
+}
+
 function openPath(path) {
   send({ type: "open", path }).then(() => window.close());
 }
@@ -116,20 +127,20 @@ function showOffline(st) {
   $("offline-server").textContent = st.origin;
   // st.error already reads "Can't reach <origin> (…)" (api.js).
   $("offline-msg").textContent = `${st.error || `Can't reach ${st.origin}`}. Is the server running, and the address right?`;
-  $("offline-foot").textContent = hostOf(st.origin);
+  renderServerFooter(st);
 }
 
 function showLogin(st) {
   view("view-login");
   $("login-server").textContent = st.origin;
-  $("login-foot").textContent = hostOf(st.origin);
+  renderServerFooter(st);
   $("login-user").focus();
 }
 
 async function showMain(st) {
   view("view-main");
   const c = st.candidate || { kind: "none" };
-  $("foot").textContent = `${hostOf(st.origin)} · ${st.user}`;
+  renderServerFooter(st);
   setConn("ok", `Connected to ${st.origin} — signed in as ${st.user}`);
 
   renderHead(st);
@@ -684,6 +695,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("pub-auto").addEventListener("change", () => setSettings({ autoRefreshSessions: $("pub-auto").checked }));
   // Progress written by the worker while a save runs (even if this popup was reopened).
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "sync" && changes.serverNames) {
+      serverNames = changes.serverNames.newValue || {};
+      updateServerNames($("server-list"), serverNames);
+      renderServerFooter(state);
+    }
     if (area === "sync" && (changes.server || changes.servers) && !serverBusy) {
       closeServerMenu();
       closeDrawer();
@@ -708,6 +724,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   try {
     const settings = await getSettings();
+    serverNames = settings.serverNames;
     if (settings.server) $("setup-server").value = settings.server;
     // Force a fresh session check so the footer's connection dot is truthful.
     await refresh(true);

@@ -331,6 +331,14 @@ code, kbd { font-family: var(--font-mono); }
 .serverRow.current { background: var(--accent-bg); }
 .serverPick { flex: 1; min-width: 0; border-radius: var(--radius-sm); padding: 9px 8px; }
 .serverRow.current .serverPick { color: var(--accent-bright); }
+.serverNickname:empty { display: none; }
+.serverNickname:not(:empty) { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.serverNickname:not(:empty) + .serverAddress { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
+.serverRename { padding: 6px; }
+#rename-server { width: 320px; padding: 16px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+#rename-server::backdrop { background: rgb(0 0 0 / 30%); }
+#rename-address { overflow-wrap: anywhere; }
+#rename-server .inline { justify-content: flex-end; margin-top: 12px; }
 .serverCheck { visibility: hidden; }
 .serverRow.current .serverCheck { visibility: visible; color: inherit; }
 .serverRemove:hover:not(:disabled) { color: var(--danger); background: var(--danger-bg); }

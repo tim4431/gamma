@@ -8,6 +8,7 @@
 export const DEFAULTS = {
   server: "",          // e.g. "http://gamma.local:9001"
   servers: [],         // remembered origins for the options-page switcher
+  serverNames: {},     // optional display names by origin, never used to route a save
   workspaces: {},      // the workspace saves go to, per server: {origin: workspace id}
   defaultFolders: {},  // default folder for saves, per server and workspace (folderKey)
   folder: "",          // the default as a path, stored before folders had ids (defaultFolder)
@@ -42,13 +43,25 @@ export async function setSettings(patch) {
   await chrome.storage.sync.set(patch);
 }
 
+export async function setServerName(origin, name) {
+  const { servers, serverNames } = await getSettings();
+  if (!servers.includes(origin)) throw new Error("This server is no longer saved.");
+  const names = { ...serverNames };
+  if (name.trim()) names[origin] = name.trim();
+  else delete names[origin];
+  await setSettings({ serverNames: names });
+}
+
 // Forgetting an active address disconnects, without logging out or selecting
 // another destination for saves. Write both keys together to avoid re-adding it.
 export async function removeServer(origin) {
   const settings = await getSettings();
+  const serverNames = { ...settings.serverNames };
+  delete serverNames[origin];
   await chrome.storage.sync.set({
     server: settings.server === origin ? "" : settings.server,
     servers: settings.servers.filter((server) => server !== origin),
+    serverNames,
   });
 }
 

@@ -47,8 +47,11 @@ Edge and other Chromium browsers load it the same way. Firefox needs a
 
 ## Use
 
-- In options, enter an address and **Connect** to remember it. Each saved
-  server has its own row: click the address to switch or **×** to forget it.
+- In options, enter an address and **Connect** to remember it. Use **Rename**
+  beside any saved server to give it a name like *Local* or *NAS* in the
+  Connector. The popup footer shows the name, and both lists show the
+  address below it. Clear the name to go back to the address.
+  Click a server to switch or **×** to forget it and its name.
   Click the server name in the popup's footer for the same switcher, including
   when signed out or offline. The current server has a checkmark; removing it
   disconnects the Connector until you choose another address. Switching or

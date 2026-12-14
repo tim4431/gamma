@@ -1,9 +1,9 @@
 import {
   api, checkedWorkspace, currentWorkspace, defaultFolder, getSettings, login, logout, normalizeServer, originPattern,
-  rememberFolder, removeServer, setSettings, whoAmI, writableWorkspaces,
+  rememberFolder, removeServer, setServerName, setSettings, whoAmI, writableWorkspaces,
 } from "./api.js";
 import { RECENT_KEY } from "./saveLog.js";
-import { renderServerList } from "./serverList.js";
+import { renderServerList, updateServerNames } from "./serverList.js";
 import { folderChipField, workspacePicker } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,8 +18,25 @@ function setBusy(value) {
 }
 
 function renderServers(settings) {
-  renderServerList($("saved-servers"), settings, { select: connect, remove: forgetServer, busy });
+  renderServerList($("saved-servers"), settings, { select: connect, remove: forgetServer, rename: renameServer, busy });
   $("saved-servers").classList.toggle("hidden", !settings.servers.length);
+}
+
+function renameServer(origin, name) {
+  $("rename-address").textContent = origin;
+  $("server-name").value = name;
+  $("rename-error").textContent = "";
+  $("rename-server").showModal();
+  $("server-name").select();
+  $("rename-form").onsubmit = async (event) => {
+    event.preventDefault();
+    $("rename-save").disabled = true;
+    try {
+      await setServerName(origin, $("server-name").value);
+      $("rename-server").close();
+    } catch (err) { $("rename-error").textContent = err.message; }
+    finally { $("rename-save").disabled = false; }
+  };
 }
 
 async function forgetServer(origin) {
@@ -191,6 +208,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("reuse-tab").checked = s.reuseAppTab !== false;
   $("auto-sessions").checked = s.autoRefreshSessions !== false;
   $("connect").onclick = () => connect();
+  $("rename-cancel").onclick = () => $("rename-server").close();
   $("server").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
   $("login-form").addEventListener("submit", doLogin);
   $("login").onclick = doLogin;
@@ -199,6 +217,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   for (const id of ["labels", "allow-oa", "save-copy", "reuse-tab", "auto-sessions"]) $(id).addEventListener("change", saveDefaults);
   chrome.storage.onChanged.addListener(async (changes, area) => {
     if (area !== "sync") return;
+    if (changes.serverNames) updateServerNames($("saved-servers"), changes.serverNames.newValue || {});
     // The popup chose another library, whose folders this page must show: one
     // named here would be made there. That doesn't wait for a refill under way.
     const moved = changes.workspaces && currentWorkspace(await getSettings()) !== workspaceSelect.value;
