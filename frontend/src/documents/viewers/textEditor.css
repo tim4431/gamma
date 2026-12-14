@@ -39,7 +39,7 @@
 
 .ec-link {
   padding: 0; border: 0; background: none; cursor: pointer;
-  font-family: inherit; font-size: inherit; font-weight: inherit; line-height: 1.4;
+  font-family: inherit; font-weight: inherit; line-height: 1.4;
   color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px;
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
