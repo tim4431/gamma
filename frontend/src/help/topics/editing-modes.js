@@ -32,5 +32,5 @@ export default {
     ],
   },
   guide: "editing-reviewing-and-reading",
-  related: ["library-agent", "assistants", "sharing"],
+  related: ["synced-folders", "library-agent", "assistants", "sharing"],
 };

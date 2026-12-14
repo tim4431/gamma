@@ -1342,7 +1342,10 @@ on). In the code view:
 that changed a work folder's text file journals each changed run of its
 lines, a hunk, as a row of the review journal, a suggestion in Reviewing
 ([ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
-file"). The code view reads the page's open hunks
+file"). When a work folder tracks [external edits](work_folders.md#reviewing-external-edits),
+sync records them in the same journal. The viewer labels them **External
+edit** because a save on disk does not identify its author.
+The code view reads the page's open hunks
 (`chat/noteReview.js` `useFileChanges`, by the surface's `pageId`, the
 page watched while `review` is set) and draws those the server measured
 on the version it shows (their record's `hash` the text's); one measured
@@ -1512,8 +1515,9 @@ rest:
   for a PDF alone (`docId` is a PDF's); the chat's context and `read_block`
   draw a PDF's area pictures, not a region's; a region exports as a note in
   the readable exports; a text file is read, never edited in Gamma (a
-  Reject of an agent's change puts that change's own lines back, no more:
-  [ai.md](ai.md#reviewing-changes)); carrying an
+  Reject of an [agent's change](ai.md#reviewing-changes) or an
+  [external edit](work_folders.md#reviewing-external-edits) restores
+  only the affected lines). Carrying an
   *Opened files* page to another server is for a PDF alone (the page
   itself takes every format with a viewer); a listed file's head is not shown as text; the keep limit is
   an environment setting ([work_folders.md](work_folders.md) "Known gaps").

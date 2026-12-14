@@ -72,21 +72,26 @@ def _edits(request: Request) -> bool:
 
 
 @router.get("/ai/changes")
-def ai_changes(request: Request, page_id: str = "", ids: str = ""):
+def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: str = ""):
     """The workspace's changes (gamma/agent_changes.py): with ``page_id``,
     the suggestions on that page, oldest first, whoever made them
     (``{changes}``, each ``open`` and naming its ``author``: what the page
     draws until someone accepts or rejects it), for a member who edits; []
-    for a viewer and through a share link, whose view draws none. With
+    for a viewer and through a share link, whose view draws none.
+    With ``folder_id``, a summary of open external edits in that work
+    folder for its editors, oldest first. With
     ``ids`` (comma-separated), the states of those changes, for any member
     (``{states: {id: open|kept|undone}}``: a reply's rows, a shared chat's
     included)."""
     if request.query_params.get("share"):  # a share link's view draws no suggestion
-        return {"changes": []} if page_id else {"states": {}}
+        return {"changes": []} if page_id or folder_id else {"states": {}}
     ws = require_ws(request)
     if page_id:
         return {"changes": agent_changes.wire_rows(agent_changes.suggested_on(ws, page_id)) if _edits(request)
                 else []}
+    if folder_id:
+        _person_reviews(request)
+        return {"changes": agent_changes.external_in(ws, folder_id) if _edits(request) else []}
     return {"states": agent_changes.states(ws, ids.split(","))}
 
 
@@ -146,6 +151,7 @@ def ai_changes_keep(payload: AIChangesMany, request: Request):
 
 class AIChangeDecision(BaseModel):
     decision: Literal["keep", "undo", "redo"]
+    open_only: bool = False  # Reject a suggestion only if it is still open.
     force: bool = False
 
 
@@ -179,7 +185,7 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     if payload.decision != "keep":
         try:
             return agent_changes.undo(ws, change, actor=actor_of(request), force=payload.force,
-                                      redo=payload.decision == "redo", reader=user_id)
+                                      redo=payload.decision == "redo", reader=user_id, open_only=payload.open_only)
         except ai_revert.RevertError as e:
             return JSONResponse(status_code=e.status, content=e.body())
     with connect_pages_db(ws) as conn:

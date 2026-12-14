@@ -1,7 +1,7 @@
 .reportModal.importReviewModal { width: min(1120px, calc(100vw - 32px)); max-width: 1120px; max-height: calc(100dvh - 48px); }
 /* A row scrolled into view stops above the sticky footer (its padding and
    button), not under it. */
-.importReviewModal .settingsDialogContent { min-height: 0; overflow-y: auto; scroll-padding-bottom: calc(var(--ctl-btn) * var(--ui-scale, 1) + 24px); }
+:is(.importReviewModal, .trackDialog) .settingsDialogContent { min-height: 0; overflow-y: auto; scroll-padding-bottom: calc(var(--ctl-btn) * var(--ui-scale, 1) + 24px); }
 .importReviewHeader { margin: 8px 0 16px; }
 .importReviewHeader strong { overflow-wrap: anywhere; }
 .importReviewHeader p, .importDestination { color: var(--text-muted); font-size: var(--fs-sm); margin: 6px 0; }

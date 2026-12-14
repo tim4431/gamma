@@ -355,6 +355,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
+import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
 import { preloadSvgSanitizer } from "../shared/ui/DiagramFigure";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
@@ -410,6 +411,7 @@ const FolderPickerDialog = lazySurface(() => import("../vault/FolderPickerDialog
 const TrackDialog = lazySurface(() => import("../explorer/TrackDialog"));
 // Detach of a synced folder (explorer/DetachDialog.jsx), while open.
 const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
+const FolderReviewDialog = lazySurface(() => import("../explorer/FolderReviewDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
 const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
@@ -10120,6 +10122,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const work = useWorkFolderActions({
     tree: workTree, pages: pagesById, focusedId: focusedBlockId, focusedBlock, vault, setStatus, confirm: setConfirmBox, openPage, tasks,
     menuFolder: homeMenu?.kind === "folder" ? homeMenu.id : "", listing: libTree, signedIn: !shareMode && !!authUser?.user && !authUser?.is_guest,
+    canEdit: lib.organize,
     reload: async (ids) => {
       await fetchHomeBlocks();
       if (ids.includes(focusedBlockIdRef.current)) loadBlocksForBlock(focusedBlockIdRef.current);
@@ -14647,17 +14650,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // data-popover keeps an open popover (e.g. search) alive while the dialog is up
         <DialogOverlay data-popover="confirm" {...backdropPress(cancelConfirm)}>
           <div
-            className="reportModal confirmModal"
+            className="reportModal confirmModal" role="alertdialog" aria-modal="true"
+            aria-labelledby="confirmTitle" aria-describedby="confirmMessage"
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); }
+              trapDialogTab(e);
+            }}
           >
             <div className="confirmHead">
               <span className={`confirmIcon ${confirmBox.danger ? "danger" : ""}`}>
                 {confirmBox.danger ? <AlertCircleIcon size={16} /> : <InfoIcon size={16} />}
               </span>
               <span className="settingText">
-                <span className="reportModalTitle">{t(confirmBox.title)}</span>
-                <span className="confirmMessage">{t(confirmBox.message)}</span>
+                <span id="confirmTitle" className="reportModalTitle">{t(confirmBox.title)}</span>
+                <span id="confirmMessage" className="confirmMessage">{t(confirmBox.message)}</span>
               </span>
             </div>
             <div className="reportModalBtns">
@@ -14754,13 +14761,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <DetachDialog {...work.detachDialog} />
         </LazyBoundary>
       ) : null}
+      {work.reviewDialog ? (
+        <LazyBoundary>
+          <FolderReviewDialog {...work.reviewDialog} />
+        </LazyBoundary>
+      ) : null}
       {vault.tracking ? (
         <LazyBoundary>
           <TrackDialog link={vault.tracking.link} fresh={vault.tracking.fresh} tick={vault.tracking.tick} setStatus={setStatus}
             onClose={vault.closeTracking}
-            onSaved={(ticked) => {
+            onSaved={(ticked, reviewOnly) => {
               const { link, tick } = vault.tracking;
               vault.closeTracking();
+              if (reviewOnly) {
+                vault.refreshLinks();
+                setStatus(t("Saved"));
+                return;
+              }
               // A file opened from this computer (?tick=) in a work folder of
               // this server: left unticked, said so; ticked, its page opens
               // once the round read it.
@@ -15499,6 +15516,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               const [up, down] = [folderNeighbour(libTree, id, -1), folderNeighbour(libTree, id, 1)];
               const stepping = lib.organize && homeMode && homeSort === "manual" && folders.length === 1 && !inWork;
               const choose = folders.length === 1 && lib.organizeIn(id).chooseFiles ? work.chooser(id) : null;
+              const review = folders.length === 1 ? work.reviewOf(id) : null;
               // A synced folder's root: Stop syncing with {computer}…, a
               // danger row, for its vault's maker and the workspace's owner
               // (its plan read ahead), disabled while that is read and, with
@@ -15517,6 +15535,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   choose && (
                     <MenuItem key="track" icon={SquareCheckIcon} title={t("Choose which files of its directory the synced folder tracks")}
                       onClick={() => { setHomeMenu(null); choose(); }}>{t("Choose files…")}</MenuItem>
+                  ),
+                  review && (
+                    <MenuItem key="review" icon={TextSearchIcon} onPointerEnter={FolderReviewDialog.preload}
+                      onClick={() => { setHomeMenu(null); review(); }}>{t("Review external changes…")}</MenuItem>
                   ),
                 ],
                 [

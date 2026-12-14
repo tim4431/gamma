@@ -36,7 +36,7 @@ import { markOf, refusalText, treeOf } from "./workFolders.js";
 // computers that keep the synced folders are read again while `signedIn`
 // (an account's own session).
 export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vault, setStatus, confirm, openPage, tasks, reload,
-  menuFolder = "", listing, signedIn = false }) {
+  menuFolder = "", listing, signedIn = false, canEdit = false }) {
   const open = openFile(pages.get(focusedId), focusedBlock, tree);
 
   // An action on pages that names a work folder's file the rule refuses
@@ -175,6 +175,15 @@ export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vau
     },
   } : null;
 
+  // An editor can review the folder's pending suggestions from any window,
+  // even after tracking is switched off. Only the root carries the mark.
+  const [reviewingFolder, setReviewingFolder] = useState("");
+  const mayReview = (folderId) => signedIn && canEdit && folderId && markOf(tree, folderId);
+  const reviewOf = (folderId) => mayReview(folderId) ? () => setReviewingFolder(folderId) : null;
+  const reviewDialog = mayReview(reviewingFolder) ? {
+    folderId: reviewingFolder, name: name(reviewingFolder), confirm, onClose: () => setReviewingFolder(""),
+  } : null;
+
   // The vault chip's rows for the open page: Add to library… (a file's, or
   // an opened PDF's), and for a file Remove from library, Save a copy to
   // library…, Choose files… and Stop syncing with {computer}… of its work
@@ -211,5 +220,5 @@ export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vau
     }
   }, [tree, signedIn, commands]);
   useEffect(() => { commands.lookDetach(menuFolder); }, [menuFolder, commands]);
-  return { ...commands, open, chip, addDialog, detachOf, detachDialog, keeperOf };
+  return { ...commands, open, chip, addDialog, detachOf, detachDialog, keeperOf, reviewOf, reviewDialog };
 }

@@ -1878,9 +1878,9 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .reviewBtns > .ctlBtn { width: var(--ctl-close-sm); height: 100%; border-radius: var(--radius-full); }
 .reviewBtns > .ctlBtn.reviewAccept { color: var(--ok); }
 .reviewBtns > .ctlBtn.reviewAccept:hover:not(:disabled) { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-/* Where the viewer reads the page and decides nothing (a page they set to
-   Reading), the pill says who made the change, quietly, in its place. */
-.reviewBtns.reviewWho {
+/* The code view labels the source beside its buttons. On a page set
+   to Reading, the label takes the place of the buttons. */
+.reviewBtns .reviewBy, .reviewBtns.reviewWho {
   display: inline-block;
   max-width: 16rem;
   line-height: calc(var(--ctl-icon-btn-xs) - 2px);
@@ -1892,6 +1892,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   text-overflow: ellipsis;
   cursor: default;
 }
+.reviewBtns .reviewBy { padding-inline: var(--space-4) var(--space-2); font-family: var(--font-sans); }
 /* In a note's row it gives way to the note: a part of the row at most,
    shortened with an ellipsis (its title says it whole), the text keeping
    the rest however narrow the pane. */
@@ -7736,7 +7737,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* Same shape as a settings PaneHead: an icon chip leading a title + one line
    of explanation, over a right-aligned action row. */
 .confirmModal { width: min(420px, calc(100vw - 32px)); }
-.confirmHead { display: flex; align-items: flex-start; gap: 11px; }
+.confirmHead { display: flex; align-items: flex-start; gap: 11px; overflow-y: auto; overflow-wrap: anywhere; }
 .confirmIcon {
   display: inline-flex;
   align-items: center;

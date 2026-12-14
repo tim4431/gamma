@@ -1133,7 +1133,11 @@ growing from its middle and leaves the same way ([Motion](#motion)). Confirm-sty
 shared `confirmBox`, the external-link prompt — add a `.confirmHead`: an icon
 chip (`.confirmIcon`, `.danger` for destructive) leading a title plus one
 line of explanation, the same shape as a settings `PaneHead`, over the
-right-aligned `.reportModalBtns` row. Escape closes them.
+right-aligned `.reportModalBtns` row. Long names wrap and the heading can
+scroll while the actions stay in view. Escape closes the dialog.
+`confirmBox` opens as an alert dialog with focus on Cancel. It shares
+`trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
+in the confirmation even when another dialog opened it.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on
