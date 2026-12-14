@@ -183,13 +183,18 @@ opened; no frame of it went over 33 ms at either speed.
 
 ## Left open
 
-- **Native MathML through Temml**, with Latin Modern Math bundled. No
-  positioned boxes at all, so hit testing costs what it does with no
-  formulas, a third of the elements and half the build time; Temml read all
-  714 of the page's formulas. Chromium draws them correctly; WebKit has
-  placement gaps (accents, `\overbrace`, boxes) the iPad app would show, and
-  inline formulas do not wrap. `mathRender.js` is now the one place to swap
-  the engine; it needs a device check on the iPad first.
+- **Native MathML through Temml for the chat (tried, halted).** Built on
+  the branch `halted/chat-mathml`, which is kept and not merged; its
+  research note has the measurements and what still differs. On this page
+  the chat's elements fell from 6,067 to 1,877 and a chat scroll's main
+  thread from 163–187 to 83–85 ms, but no frame of that scroll had gone
+  over 33 ms before, typing, the other scrolls and drags stayed within
+  noise, and the page opened about 5 % later for the bundled face. The
+  browsers' MathML does not lay out as TeX does (operator spacing from a
+  dictionary, no break inside an inline `<math>`, sized delimiters, signs),
+  and matching KaTeX took some 1,300 lines of rewriting Temml's exact output
+  and still left differences. Worth reopening only if a chat's formulas
+  stall a frame.
 - **Lazy formulas on WebKit**, with an IntersectionObserver of a wider
   margin switching near formulas to `content-visibility: visible`.
 - **The page tree out of App** into a store the rows subscribe to, and a page
