@@ -116,7 +116,7 @@ const passages = (selections) =>
 // What a message posts (POST /api/local-agents/chat/turns): the id the
 // client minted (the same on a retry, so the turn is made once), the
 // bucket, the text trimmed, the PDF passages selected, and what was chosen
-// for the conversation (`choice`: {agent, model, effort, speed, dir}): the
+// for the conversation (`choice`: {agent, conversation, model, effort, speed, dir}): the
 // agent picked, the model, effort and speed, none sent when it is the
 // agent's default, and where a conversation that begins works (`dir`: an
 // offered directory's id, "" for one of its own; null, not sent, for the
@@ -127,6 +127,8 @@ export function turnBody(id, bucket, text, selections = [], choice = null, skill
     id, bucket, text: String(text || "").trim(), selections: passages(selections),
     ...(skills?.length ? { skills } : {}),
     ...(choice?.agent ? { agent: choice.agent } : {}),
+    // A different tab may have replaced the active chat since we read it.
+    ...(choice?.conversation ? { expected_conversation: choice.conversation } : {}),
     ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}),
     ...(choice?.speed ? { speed: choice.speed } : {}),
     ...(choice?.dir != null ? { dir: choice.dir } : {}),

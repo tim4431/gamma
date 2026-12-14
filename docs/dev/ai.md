@@ -1787,50 +1787,46 @@ a press keeps an on-screen keyboard up.
 
 ### Queue and Steer
 
-Codex's follow-ups, for Gamma AI and a computer's agent alike. While a
-reply runs, Send (Enter, or the circle button, which reads Send instead of
-Stop while the box holds a message) puts the message in the
-conversation's queue (`chat/chatQueue.js`) with what goes with it: Gamma
-AI's pictures, files, PDF passages, note chips and the cursor's block, a
-computer agent's passages. A dictation goes the same way: its ↑ (stop
-and send) queues the transcript while a reply runs, deciding when the
-transcript comes back, and its ■ puts it in the box. The queue is drawn
-above the composer (`chat/ChatQueue.jsx`), one row a message in the order they go: its grip
-(drag, or the arrow keys, through `shared/ui/useDragOrder.js`), its first
-picture, its text on one line, **Steer**, Delete, and ⋯ with Edit (in the
-row: Enter keeps, Escape leaves it) and Move up / down.
+Gamma AI and computer agents use the same follow-up controls
+(`chat/ChatQueue.jsx`). While a reply runs, typing shows **Steer** and
+**Queue** above the toolbar. **Stop** stays available and leaves the draft
+in the box. Enter uses the highlighted action, normally Steer. Ctrl+Enter
+(⌘+Enter on a Mac) uses the other one. Settings → AI → Chat → Sending
+sets the default (`chatFollowUpMode`, `enterKey.js` `followUpSteers`).
+Dictation's send button uses that default when the transcript arrives.
 
-- **The next one goes when the reply ends on its own**, a reply cut off at
-  a limit included: ChatDock sends the queue's first message as an
-  ordinary one, with its own parts. A reply that was stopped or failed
-  pauses the queue ("Paused: the reply did not finish"): each row offers
-  Send instead of Steer, and any message sent resumes it. Gamma AI's reply
-  says how it ended (`chatQueue.ended`, from `sendChat`); a computer agent's
-  turn by its message's state (`lastTurnState`).
-- **The queue is the conversation's for the tab's life**, kept apart from
-  the dock (Gamma AI's by the bucket, a computer agent's by the bucket and
-  the agent). A reply that ends while the dock shows another bucket leaves
-  its queue for when the dock comes back, and the next message goes then.
-  A reload loses it, as Codex's.
-- **Steer** hands a queued message to the reply under way. What a message
-  sent while a reply runs does is the account's **follow-up** preference
-  (`chatFollowUpMode`, Settings → AI → Chat › Sending, Codex's "Follow-up behavior"):
-  Steer, the default, which queues and steers at once, or Queue. Enter, the
-  send button and a dictation's ↑ do what it says, Ctrl/⌘+Enter
-  (`enterKey.js` `othersOnEnter`) the other (`followUpSteers`), as in
-  Codex; the box's placeholder ("Steer the reply…", "Queue a follow-up…")
-  and the button's title say which. A message that cannot steer stays
-  queued. Its key, `gamma-chat-follow-up-mode`, is not the older
-  Queue-by-default preference's: a first load stores a preference's default,
-  so a stored "queue" there said nothing of a choice.
-  The stream's head ends with `{"steer": id}` (`gamma/ai_steer.py`: an
-  inbox per streamed reply, in memory, bound to its account, closed when
-  the stream ends). `POST /api/ai/chat/steer/{id}` carries the text, the
-  passages it quotes in full and its pictures (`steerBody`); a message
-  with files, attached blocks or handwriting cannot steer and says so on
-  its button. The row reads "Steering…" at the queue's front until the
-  reply takes it in, and can then be neither moved nor deleted, since the
-  agent has it.
+- **Queue** keeps the message above the composer. Both agents keep its
+  quotes, PDF selections and skills. Gamma AI also keeps the page selection,
+  notes switch, PDF switch, files, pictures, note chips and cursor block.
+  Reorder a waiting row with the grip, arrow keys or ⋯ menu. Edit it in
+  place with ⋯ → Edit. Enter saves the edit and Escape cancels it.
+- **Sending in order.** When a reply finishes on its own, including at a
+  limit, ChatDock sends the first waiting row as a new message. Stop or a
+  failure pauses the queue (`chatQueue.ended`, `lastTurnState`). Sending a
+  new prompt or retrying leaves it paused. **Resume queue** releases the
+  rows in order. **Send** on a row puts it first and resumes the rest.
+  **Clear** asks for confirmation and removes only the rows waiting
+  when the dialog opened. Any steer already in progress stays until the reply acknowledges
+  it or ends.
+- **Conversation scope.** `chat/chatQueue.js` keys the tab's queues by
+  bucket, agent and conversation. Gamma AI uses the first message id
+  (updated when editing or retrying turn one), a computer agent its
+  conversation id. A queue waits while another chat is on screen. New
+  chat leaves it with the archived conversation, which can be reopened
+  from History. Discard drops it. Reloading the tab loses pending rows.
+- **Steer** hands a message to the current reply. A waiting row can also
+  be steered later. When the reply cannot take the message, the composer
+  offers Queue and explains why. Skills, files, attached blocks, handwriting
+  and changes to the running reply's page, notes or PDF settings require a
+  new turn. Gamma AI also queues messages over 32,000 characters including
+  quotes. A message queued before the reply is ready stays queued unless
+  the user chooses Steer.
+  Gamma AI announces `{"steer": id}` in the stream (`gamma/ai_steer.py`,
+  an inbox bound to the account and closed when the stream ends).
+  `POST /api/ai/chat/steer/{id}` carries the complete text, quoted passages
+  and pictures (`steerBody`). The row reads "Steering…" at the front until
+  the reply accepts it. While the agent has it, moving and deleting the
+  row are disabled.
 - **Where the reply takes it in**, at once, as Codex's instant interrupt
   (its `instant_interrupt` feature, on by default) does. The message's
   arrival ends the read of the provider turn under way (`AgentLoop._round`,
@@ -2665,8 +2661,8 @@ The two grants:
   first message id, the 100 most recent conversations. It is sent as
   `granted` with every request of that conversation, and the composer shows
   an **Allowed in this chat** chip (a shield; its tooltip lists the grants);
-  clicking it makes the chat ask again. A
-  new chat, or another conversation opened from history, asks again.
+  **Ask again** removes these tool grants and keeps the separate choice
+  about waiting for blocked papers. Each chat has its own grants.
 - **Always allow** sets the permission to Allow for the chat's kind in the
   account preference, the same change as in Settings.
 

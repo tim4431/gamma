@@ -40,6 +40,8 @@ test("a message posts its id, the bucket, the text trimmed and the passages with
     selections: [{ text: "a passage", page: 3, box: [0.1, 0.2, 0.3, 0.4] }, { text: "b", page: null, box: null }],
   });
   assert.deepEqual(turnBody("t1", "p1", "x").selections, []);
+  assert.equal(turnBody("t1", "p1", "x", [], { conversation: "c1" }).expected_conversation, "c1");
+  assert.equal("expected_conversation" in turnBody("t1", "p1", "x"), false);
 });
 
 test("a turn still to end is the conversation's last agent message, queued or running", () => {

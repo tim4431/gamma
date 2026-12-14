@@ -1000,7 +1000,8 @@ def test_a_follow_up_resumes_the_session_here_and_a_lost_one_takes_the_earlier_m
     conversation_id = _say(lab.owner, f.page, "Shorten the title.")["conversation"]["id"]
     f.turn.once()
     assert runner.wait_idle(60)
-    _say(lab.owner, f.page, "And the abstract.")
+    _say(lab.owner, f.page, "For another chat.", expected_conversation="anotherChat", status=409)
+    _say(lab.owner, f.page, "And the abstract.", expected_conversation=conversation_id)
     f.turn.once()
     assert runner.wait_idle(60)
     assert [p["threadId"] for p in _sent(nas.log, "thread/resume")] == [THREAD]

@@ -287,7 +287,10 @@ export function withoutPaperWait(store, user, conversation, now = Date.now()) {
 
 export function withoutGrants(store, user, conversation) {
   const next = { ...(store || {}) };
-  delete next[slot(user, conversation)];
+  const key = slot(user, conversation);
+  const { perms: _perms, ...other } = next[key] || {};
+  if (other.noWait) next[key] = other;
+  else delete next[key];
   return next;
 }
 

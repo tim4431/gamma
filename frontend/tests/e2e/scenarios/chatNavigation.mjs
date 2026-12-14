@@ -338,7 +338,7 @@ export async function chatNavigationScenarios(env) {
   });
 
   await step("chat navigation: with the follow-up preference on Queue, a message sent while the reply runs waits in the queue; Steer hands it to the reply where it lands, the next goes when the reply ends, Stop pauses the queue until Send, and a dictation queues as a typed message does", async () => {
-    await alice.api("/api/chats/home", { method: "PUT", body: { messages: [] } });
+    await alice.api("/api/chats/home", { method: "PUT", body: { messages: [], title: "Summarize my library" } });
     // The account's follow-up preference on Queue, as Settings → AI → Chat saves it.
     await alice.api("/api/prefs/profile", { method: "PATCH", body: { set: { chatFollowUpMode: "queue" } } });
     const ctx = await alice.context(browser);
@@ -395,6 +395,11 @@ export async function chatNavigationScenarios(env) {
       await push({ step: { id: "t1", tool: "list_pages", args: {} } });
       // Enter while it runs queues, in order, and clears the box.
       await input.fill("Then group them by year");
+      const choices = page.locator(".chatFollowUps");
+      const stop = page.getByRole("button", { name: "Stop generating", exact: true });
+      await choices.getByRole("button", { name: "Steer the reply" }).waitFor();
+      assertEq(await choices.locator(".primary").getAttribute("aria-label"), "Queue the message");
+      assert(await stop.isVisible(), "Stop is available while typing");
       await input.press("Enter");
       await input.fill("Flag error correction");
       await input.press("Enter");
@@ -457,6 +462,43 @@ export async function chatNavigationScenarios(env) {
         return stored.at(-1)?.text === "Noted." && !stored.at(-1).partial;
       });
       assertEq(stored.map((m) => `${m.role}${m.steered ? "*" : ""}`).join(" "), "user ai user* ai user ai user ai user ai");
+
+      // Before the next reply accepts steers, only Queue is offered.
+      await input.fill("Draft a new abstract");
+      await input.press("Enter");
+      await page.waitForFunction(() => window.chatStreams.length === 5);
+      await push({ delta: "Writing…" });
+      await input.fill("Only for this chat");
+      await choices.locator(".chatFollowUpReason").waitFor();
+      assertEq(await choices.locator("button").count(), 1);
+      await choices.getByRole("button", { name: "Queue the message" }).click();
+      await rows.first().waitFor();
+      await input.fill("Change direction");
+      await stop.click();
+      const resume = page.getByRole("button", { name: "Resume queue" });
+      await resume.waitFor();
+      assertEq(await input.inputValue(), "Change direction", "Stop keeps the new draft");
+      await input.press("Enter");
+      await page.waitForFunction(() => window.chatStreams.length === 6);
+      await push({ delta: "Done." });
+      await page.evaluate(() => window.chatStreams[5].finish());
+      await stop.waitFor({ state: "hidden" });
+      assert(await resume.isVisible(), "a new prompt leaves the old queue paused");
+      assertEq(await page.evaluate(() => window.chatStreams.length), 6);
+
+      // A paused queue belongs to the archived chat, not the new one.
+      await page.getByRole("button", { name: "New chat", exact: true }).click();
+      await transcript.first().waitFor({ state: "hidden" });
+      assertEq(await rows.count(), 0);
+      await page.getByRole("button", { name: "Chat history", exact: true }).click();
+      await page.locator(".chatHistRow:not(.active)").first().click();
+      await rows.filter({ hasText: "Only for this chat" }).waitFor();
+      await resume.click();
+      await page.waitForFunction(() => window.chatStreams.length === 7);
+      assertEq(await page.evaluate(() => window.chatStreams[6].body.prompt), "Only for this chat");
+      await push({ delta: "Resumed." });
+      await page.evaluate(() => window.chatStreams[6].finish());
+      await stop.waitFor({ state: "hidden" });
       assertNoProblems(page);
     } finally {
       await ctx.close();
@@ -505,9 +547,12 @@ export async function chatNavigationScenarios(env) {
       await page.waitForFunction(() => window.chatStreams.length === 1);
       await push({ steer: "reply-1" });
       await push({ step: { id: "t1", tool: "list_pages", args: {} } });
-      assertEq(await input.getAttribute("placeholder"), "Steer the reply…", "the box says what Enter does");
+      await until(async () => (await input.getAttribute("placeholder")) === "Steer the reply…", { what: "the box says what Enter does" });
       // Enter steers the message into the reply under way.
       await input.fill("Group them by year");
+      const choices = page.locator(".chatFollowUps");
+      assertEq(await choices.locator(".primary").getAttribute("aria-label"), "Steer the reply");
+      assert(await choices.getByRole("button", { name: "Queue the message" }).isVisible(), "Queue is also available by click");
       await input.press("Enter");
       await page.waitForFunction(() => window.steers.length === 1);
       const steer = await page.evaluate(() => window.steers[0]);
@@ -874,10 +919,11 @@ export async function chatNavigationScenarios(env) {
           // 1st: the provider refused the key (the server's classified 502);
           // 2nd (Retry): an answer that breaks off with an overloaded error.
           if (window.chatCalls === 1) {
-            return Promise.resolve(new Response(JSON.stringify({
+            const refused = new Response(JSON.stringify({
               detail: "AI call failed: upstream 401: Incorrect API key provided: sk-t***123",
               kind: "auth", status: 401, provider_name: "OpenAI", provider_id: "nope", provider_auth: "key",
-            }), { status: 502, headers: { "Content-Type": "application/json" } }));
+            }), { status: 502, headers: { "Content-Type": "application/json" } });
+            return new Promise((resolve) => { window.refuseChat = () => resolve(refused); });
           }
           return Promise.resolve(lines([{ delta: "Half an answer" },
             { error: "AI call failed: upstream 529: Overloaded", kind: "overloaded", status: 529, provider_name: "OpenAI" }]));
@@ -892,8 +938,15 @@ export async function chatNavigationScenarios(env) {
       await page.waitForLoadState("networkidle");
       await input.fill("Summarize this");
       await input.press("Enter");
+      await page.waitForFunction(() => window.chatCalls === 1);
+      await input.fill("Then compare the methods");
+      await input.press("ControlOrMeta+Enter");
+      const pending = page.locator(".chatQueueRow", { hasText: "Then compare the methods" });
+      await pending.waitFor();
+      await page.evaluate(() => window.refuseChat());
       const card = page.locator(".chatErrorCard");
       await card.filter({ hasText: "OpenAI rejected the API key" }).waitFor();
+      await page.locator(".chatQueueNote").waitFor();
       await card.getByRole("button", { name: "Update key", exact: true }).waitFor();
       // The provider's own words are folded away under Details.
       assertEq(await card.locator("details:not([open]) summary", { hasText: "Details from the provider" }).count(), 1);
@@ -903,6 +956,11 @@ export async function chatNavigationScenarios(env) {
       await page.locator(".chatErrorCard.compact", { hasText: "OpenAI is overloaded" }).waitFor();
       assert((await page.locator(".chatBubble.ai").innerText()).includes("Half an answer"), "the partial answer stays");
       assertEq(await page.locator(".chatErrorCard").count(), 1, "the refused request was replaced, not kept");
+      assert(await pending.isVisible(), "retrying the first turn keeps its pending messages");
+      await page.locator(".chatQueueNote").getByRole("button", { name: "Clear" }).click();
+      await page.locator(".confirmModal").getByRole("button", { name: "Clear" }).click();
+      await pending.waitFor({ state: "hidden" });
+      assertEq(await page.evaluate(() => window.chatCalls), 2, "no follow-up was sent");
       let saved;
       await until(async () => {
         saved = await alice.api(`/api/chats/${pdf.id}`);

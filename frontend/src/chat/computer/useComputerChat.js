@@ -17,15 +17,19 @@ import { t } from "../../shared/i18n/i18n.js";
 import { askShellWatching } from "../../vault/useVault.js";
 import { permissionText } from "../toolCatalog.js";
 import { stripFacts } from "../agents.js";
+import { messageText } from "../chatQueue.js";
 import { readLocalAgents } from "../useLocalAgents.js";
 import { refreshSkills } from "../useSkills.js";
 import { fastChoice } from "../modelPrefs.js";
 import { keepEach } from "../../shared/lib/keepIfSame.js";
 import { noteDirUsed, usedDirs } from "./usedDirs.js";
 import {
-  AWAY_POLL_MS, POLL_MS, SOURCES_MAX, TEXT_MAX, answerBody, askPath, awayFrom, canSend, chatPath, emptyLine, isRemote,
+  AWAY_POLL_MS, POLL_MS, SOURCES_MAX, answerBody, askPath, awayFrom, canSend, chatPath, emptyLine, isRemote,
   lastEnded, liveTurn, modelChoice, retryOf, shownMessages, sourcesBody, steeringTurn, turnBody, workPlace,
 } from "./computerChat.js";
+
+// A stalled request must eventually give way to the next poll.
+const CHAT_READ_TIMEOUT_MS = 30_000;
 
 // A bucket with the agent picked for it and the conversation it shows in
 // place of its own (`shown`: a comment thread's, a co-author's; null for
@@ -141,9 +145,14 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   open.current = seat;
   const status = useRef(setStatus);
   status.current = setStatus;
-  // Each read is numbered: only the newest asked lands, and an action's
-  // own answer outranks a read already on its way.
-  const asked = useRef(0);
+  // Only an explicit refresh (an action, a focus or another chat) may
+  // replace a pending read. A timer that did so could suppress every
+  // answer on a connection slower than the poll interval.
+  const pending = useRef(null);
+  const cancelRead = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
   // The id of the turn being sent, minted at the first attempt and kept
   // until the server made it.
   const turnId = useRef("");
@@ -151,36 +160,45 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   const load = useCallback(async () => {
     const key = open.current;
     if (!key) return;
-    const n = ++asked.current;
+    cancelRead();
+    const read = new AbortController();
+    pending.current = read;
+    const giveUp = setTimeout(() => read.abort(), CHAT_READ_TIMEOUT_MS);
     const now = heldRef.current.seat === key ? heldRef.current : null;
     const mine = now?.conversation || null;
     try {
-      const answer = await apiJson(`${API}${chatPath(bucketOf(key), mine ? mine.version : null, agentOf(key), shownOf(key))}`);
-      if (n !== asked.current) return;
+      const path = chatPath(bucketOf(key), mine ? mine.version : null, agentOf(key), shownOf(key));
+      const answer = await apiJson(`${API}${path}`, { signal: read.signal });
+      if (pending.current !== read || open.current !== key) return;
       setHeld((prev) => ({
         seat: key, computer: answer.computer || null, read: true, error: "",
         conversation: answer.same && prev.seat === key ? prev.conversation : answer.conversation || null,
       }));
     } catch (err) {
-      if (n !== asked.current) return;
+      if (pending.current !== read || open.current !== key) return;
       // A poll that fails keeps what was read, and is tried again; a
       // conversation never read says why where it would be.
       const error = t("Could not load chat: {message}", { message: err.message });
       setHeld((prev) => (prev.seat === key && prev.read && !prev.error ? prev
         : { seat: key, computer: prev.seat === key ? prev.computer : null, conversation: null, read: true, error }));
+    } finally {
+      clearTimeout(giveUp);
+      if (pending.current === read) pending.current = null;
     }
-  }, []);
+  }, [cancelRead]);
 
   // What an action's answer says of the conversation, kept at once.
   const keep = useCallback((key, conversation) => {
-    asked.current++;
+    if (open.current !== key) return;
+    cancelRead();
     setHeld((prev) => ({ ...(prev.seat === key ? prev : { computer: null }), seat: key, conversation, read: true, error: "" }));
-  }, []);
+  }, [cancelRead]);
 
   useEffect(() => {
     turnId.current = "";
     load();
-  }, [seat, load]);
+    return cancelRead;
+  }, [seat, load, cancelRead]);
 
   // Another computer coming back or going away, or its agent getting ready
   // or not, as the page's computers say it once read again on the
@@ -201,7 +219,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   const every = awayFrom(state.computer) ? AWAY_POLL_MS : POLL_MS;
   useEffect(() => {
     if (!live) return undefined;
-    const timer = setInterval(load, every);
+    const timer = setInterval(() => { if (!pending.current) load(); }, every);
     return () => clearInterval(timer);
   }, [live, every, load]);
   useEffect(() => {
@@ -264,7 +282,8 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   // step; throws the server's refusal (409: the turn takes none now, and the
   // queue sends it as the next turn).
   const steer = useCallback((id, item) => apiJson(`${API}/local-agents/chat/turns/${encodeURIComponent(id)}/steer`,
-    jsonInit("POST", { id: item.id, text: String(item.text).slice(0, TEXT_MAX), selections: item.parts?.selections || [] })), []);
+    jsonInit("POST", { id: item.id, text: messageText(item.text, item.parts),
+      selections: item.parts?.selections || [] })), []);
 
   const stop = useCallback((id) => act(async () => {
     await apiJson(`${API}/local-agents/chat/turns/${encodeURIComponent(id)}/stop`, jsonInit("POST", {}));
@@ -377,7 +396,7 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
     places.set(bucket, dir);
     redraw((n) => n + 1);
   };
-  const how = () => ({ ...choice, ...(place?.pick ? { dir: place.value } : {}) });
+  const how = () => ({ ...choice, conversation: conversation?.id, ...(place?.pick ? { dir: place.value } : {}) });
   const remote = isRemote(info);
   // Add folder…: the shell's folder dialog offers the directory picked to
   // the agents (`agent-dirs`, its question and its word), and the listing
@@ -408,9 +427,9 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
   // composer's, which a sent message takes off it.
   async function send(text, passages = null, skills = []) {
     if (!ready(text)) return false;
-    const sent = await chat.send(String(text || "").slice(0, TEXT_MAX), passages || pdfSelections, how(), skills);
+    const sent = await chat.send(text, passages || pdfSelections, how(), skills);
     if (sent) {
-      if (!passages) setPdfSelections([]);
+      if (!passages) setPdfSelections((current) => current === pdfSelections ? [] : current);
       // A first turn's picks are its conversation's now: a new chat starts
       // from the agent's default, in the folder this one began in.
       if (!conversation) {

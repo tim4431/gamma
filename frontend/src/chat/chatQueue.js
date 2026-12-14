@@ -2,8 +2,8 @@
 // Steer"). What the user sends while a reply runs in a conversation waits
 // here, in order, drawn above the composer (ChatQueue.jsx), and goes as the
 // next message once the reply ends on its own. A reply that was stopped or
-// failed pauses the queue: nothing goes until the user sends again (a
-// message, or a queued one's Send). Steer hands a queued message to the
+// failed pauses the queue until Resume or Send on a queued row. A fresh
+// prompt leaves it paused. Steer hands a queued message to the
 // running reply instead (Gamma AI's: POST /api/ai/chat/steer/{reply},
 // gamma/ai_steer.py; a computer agent's turn: POST
 // /api/local-agents/chat/turns/{turn}/steer), which takes it at its next
@@ -24,28 +24,39 @@
 // as it was queued, and never are again: an edit of the row says what it
 // runs now (edit).
 import { useCallback, useSyncExternalStore } from "react";
+import { charCount } from "./passageBudget.js";
 import { quoteMarkdown, withChatQuotes } from "./chatQuotes.js";
 
 const EMPTY = Object.freeze({ items: Object.freeze([]), paused: false, reply: "" });
 const queues = new Map(); // key -> {items, paused, reply}: `reply` the running reply's steer id, "" for none
 const heard = new Set();
 
+// A page can have several conversations, including archived ones reopened
+// in this tab. A first send establishes the id before accepting follow-ups.
+export const keyFor = (bucket, agent, conversation) =>
+  conversation ? JSON.stringify([bucket, agent, conversation]) : "";
+
 export const queueOf = (key) => queues.get(key) || EMPTY;
 
 function change(key, edit) {
+  if (!key) return;
   const before = queueOf(key);
   const after = edit(before);
   if (after === before) return;
-  if (!after.items.length && !after.paused && !after.reply) queues.delete(key);
+  if (!after.items.length && !after.reply) queues.delete(key);
   else queues.set(key, after);
   for (const listener of heard) listener();
 }
 
-const withItems = (q, items) => ({ ...q, items });
+const withItems = (q, items) => ({ ...q, items, paused: q.paused && items.length > 0 });
 
 // A message sent while the reply runs, at the end of the queue.
 export function enqueue(key, { id, text, parts = {} }) {
   change(key, (q) => withItems(q, [...q.items, { id, text, parts, state: "queued" }]));
+}
+
+export function discard(key) {
+  change(key, () => EMPTY);
 }
 
 export function remove(key, id) {
@@ -106,10 +117,25 @@ export function landed(key, ids) {
   return taken;
 }
 
-// A reply started in the conversation: whatever the user sent resumes a
-// paused queue.
-export function started(key) {
-  change(key, (q) => (q.paused || q.reply ? { ...q, paused: false, reply: "" } : q));
+// Only an explicit action on the queue resumes it. Typing a correction
+// after Stop must not release instructions for the abandoned reply.
+export function resume(key) {
+  change(key, (q) => q.paused ? { ...q, paused: false } : q);
+}
+
+// Clear just the selected waiting rows. A message already handed to the
+// agent stays until the reply acknowledges it or ends.
+export function clearQueued(key, ids) {
+  change(key, (q) => withItems(q, q.items.filter((m) => m.state !== "queued" || !ids.includes(m.id))));
+}
+
+// Editing or retrying the very first message replaces Gamma AI's first
+// message id in place. Its paused drafts still belong to this chat.
+export function replaceFirst(key, nextKey) {
+  const q = queueOf(key);
+  if (!q.paused || key === nextKey || !nextKey) return;
+  queues.delete(key);
+  change(nextKey, () => q);
 }
 
 // The running reply takes steered messages under `reply` (the stream's
@@ -123,8 +149,9 @@ export function steerTo(key, reply) {
 export function ended(key, ok) {
   change(key, (q) => {
     const steering = q.items.some((m) => m.state === "steering");
-    if (!steering && q.paused === !ok && !q.reply) return q;
-    return { items: steering ? q.items.map((m) => ({ ...m, state: "queued" })) : q.items, paused: !ok, reply: "" };
+    const paused = q.paused || !ok;
+    if (!steering && q.paused === paused && !q.reply) return q;
+    return { items: steering ? q.items.map((m) => ({ ...m, state: "queued" })) : q.items, paused, reply: "" };
   });
 }
 
@@ -141,7 +168,7 @@ export function next(key) {
 // --- what a message carries ---------------------------------------------
 
 const SHOWN_QUOTE = 280;    // characters of the quoted passages a sent message's bubble shows
-const STEER_MAX = 30_000;   // characters a steered message carries (gamma/ai_steer.py MAX_TEXT)
+const STEER_MAX = 32_000;   // characters a steered message carries (gamma/ai_steer.py MAX_TEXT)
 
 // The passages a message quotes: PDF selections, the selection in the note
 // the cursor is in, the notes attached (their text).
@@ -161,14 +188,27 @@ export function quotedText(text, quotes) {
 // (chat/chatQuotes.js), then what the user wrote.
 export const messageText = (text, parts = {}) => withChatQuotes(String(text || "").trim(), parts?.quotes);
 
-
-// Whether Steer can carry the message: its text, pictures and quoted
-// passages go into the reply; files, attached blocks, handwriting and a
-// skill to run only go with a message of their own.
-export function canSteer(item) {
-  const parts = item?.parts || {};
-  return !parts.skills?.length && !parts.files?.length && (parts.notes || []).every((n) => n.kind === "note");
+// A queued message keeps the page selection and PDF switch it was sent
+// with. Only a fresh request can change a running reply's document context.
+function contextChanged(user, { pages, includeNotes, attachPdf }) {
+  const previous = user?.contextPages || [];
+  return pages.length !== previous.length || pages.some((id, i) => id !== previous[i].id)
+    || !!user?.includeNotes !== includeNotes || !!user?.pdfDocs?.length !== attachPdf;
 }
+
+// A steer can add text, pictures and quotes. An attached file, a skill
+// or a change to which documents to read needs a new request. A local
+// turn accepts PDF selections separately and checks its own text limit.
+export function steerLimit(item, local = false, user) {
+  const parts = item.parts || {};
+  if (parts.skills?.length) return "skills";
+  if (parts.context && contextChanged(user, parts.context)) return "context";
+  if (parts.files?.length || parts.notes?.some((n) => n.kind !== "note")) return "attachments";
+  if (!local && charCount(steerBody(item).text) > STEER_MAX) return "length";
+  return "";
+}
+
+export const canSteer = (item, local = false, user) => !!item && !steerLimit(item, local, user);
 
 // The steer request's body (POST /api/ai/chat/steer/{reply}): the text with
 // the passages it quotes in full, and its pictures.
@@ -176,7 +216,7 @@ export function steerBody(item) {
   const quoted = quotesOf(item.parts).map((q) => q.split("\n").map((line) => `> ${line}`).join("\n")).join("\n\n---\n\n");
   const said = messageText(item.text, item.parts);
   const text = quoted ? `${said}\n\n${quoted}` : said;
-  return { id: item.id, text: text.slice(0, STEER_MAX), images: item.parts?.images || [] };
+  return { id: item.id, text, images: item.parts?.images || [] };
 }
 
 // The user's message the transcript shows where the reply took steered

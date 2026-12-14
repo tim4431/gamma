@@ -317,6 +317,31 @@ def test_a_follow_up_resumes_the_session(lab, disk, monkeypatch):
     assert store.conversation_of(first["conversation"]["id"])["session"] == "019a0000-fake-thread"
 
 
+def test_a_follow_up_waits_for_its_own_conversation(lab, disk):
+    f = _folder(lab, disk)
+    original = _say(lab.owner, f.page, "First.")["conversation"]["id"]
+    assert runner.wait_idle(60)
+    follow = {"id": "follow123", "expected_conversation": original}
+    # Another tab starts over, first with an empty chat, then a different one.
+    lab.owner.post("/api/local-agents/chat/new", json={"bucket": f.page}).raise_for_status()
+    _say(lab.owner, f.page, "Second.", status=409, **follow)
+    assert _chat(lab.owner, f.page)["conversation"] is None
+    _say(lab.owner, f.page, "Unrelated.")
+    assert runner.wait_idle(60)
+    other = _chat(lab.owner, f.page)["conversation"]
+    _say(lab.owner, f.page, "Second.", status=409, **follow)
+    assert _chat(lab.owner, f.page)["conversation"] == other
+
+    # Reopening the original allows this message, once even if its POST is retried.
+    lab.owner.post(f"/api/local-agents/chat/history/{original}/open").raise_for_status()
+    made = _say(lab.owner, f.page, "Second.", **follow)
+    again = _say(lab.owner, f.page, "Second.", **follow)
+    assert made["conversation"]["id"] == original and again["turn"]["id"] == made["turn"]["id"]
+    assert runner.wait_idle(60)
+    messages = _chat(lab.owner, f.page)["conversation"]["messages"]
+    assert [m["text"] for m in messages if m["role"] == "user"] == ["First.", "Second."]
+
+
 def test_codex_could_not_resume_and_says_so(lab, disk, monkeypatch):
     script_agent(monkeypatch, disk.log, distinct=True)
     f = _folder(lab, disk)
@@ -875,6 +900,9 @@ def test_an_offered_directory_and_another_one(lab, disk, monkeypatch, tmp_path):
     again = _say(lab.owner, "home", "And the notes.")
     assert again["conversation"]["id"] == made["conversation"]["id"]
     assert runner.wait_idle(60)
+    # A follow-up cannot silently start a new conversation in another directory.
+    _say(lab.owner, "home", "Stay here.", dir="", expected_conversation=made["conversation"]["id"], status=409)
+    assert _chat(lab.owner, "home")["conversation"]["id"] == made["conversation"]["id"]
     elsewhere = _say(lab.owner, "home", "Somewhere else.", dir="")
     assert elsewhere["conversation"]["id"] != made["conversation"]["id"]
     assert runner.wait_idle(60)

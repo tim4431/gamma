@@ -477,6 +477,8 @@ def set_dirs(body: list[DirEntry], request: Request):
 
 class TurnBody(BaseModel):
     bucket: str
+    # A follow-up belongs to the conversation the sender saw when composing it.
+    expected_conversation: str = Field(default="", max_length=64)
     text: str = ""
     selections: list | None = None
     id: str = ""
@@ -833,7 +835,9 @@ def start_turn(body: TurnBody, request: Request):
     state}}``, the turn's agent the one picked (``agent``, an agent the
     account turned on here), else the account's first (``_agent_of``); an
     active conversation of another agent is archived and a new one begun. A
-    repeated ``id`` (the person's message's) answers the turn it made. A
+    repeated ``id`` (the person's message's) answers the turn it made.
+    With ``expected_conversation`` a follow-up must continue that conversation
+    or gets 409, even if another tab changed the active chat meanwhile. A
     message may run skills of the account's (``skills``, ``[{id, name,
     args}]``, ``text`` keeping their mentions: ``_skills_of``), kept on the
     person's message; their instructions are read at the turn's start
@@ -892,7 +896,8 @@ def start_turn(body: TurnBody, request: Request):
                                                link_id=link["id"] if link is not None else "", agent=name,
                                                label=label, text=text, selections=chats.selections_of(body.selections),
                                                message_id=body.id, model=model, effort=effort, speed=speed,
-                                               owner=row["set_by"], skills_run=ran)
+                                               owner=row["set_by"], skills_run=ran,
+                                               expected_conversation=body.expected_conversation)
     except chats.ChatError as e:
         raise _refused(e) from None
     if new:
@@ -957,7 +962,8 @@ def _far_turn_started(ws: str, user_id: str, far: dict, body: TurnBody, text: st
                                                agent=name, label=label, text=text,
                                                selections=chats.selections_of(body.selections), message_id=body.id,
                                                model=model, effort=effort, speed=speed, remote=True, computer=computer,
-                                               computer_id=far["computer_id"], owner=far["user_id"], skills_run=ran)
+                                               computer_id=far["computer_id"], owner=far["user_id"], skills_run=ran,
+                                               expected_conversation=body.expected_conversation)
     except chats.ChatError as e:
         raise _refused(e) from None
     if new:

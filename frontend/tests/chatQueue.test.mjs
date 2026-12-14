@@ -7,19 +7,84 @@ const fresh = () => `conversation-${++n}`;
 const texts = (key) => q.queueOf(key).items.map((m) => `${m.text}${m.state === "steering" ? "*" : ""}`);
 const queued = (key, ...words) => words.forEach((text) => q.enqueue(key, { id: text, text }));
 
-test("the queue goes on after a reply that ended on its own, and waits after Stop until the user sends", () => {
+test("New chat and History on the same page keep each conversation's pending follow-ups separate", () => {
+  const first = q.keyFor("paper", "gamma", "turn1");
+  const next = q.keyFor("paper", "gamma", "turn2");
+  queued(first, "use the earlier passage");
+  q.ended(first, false);
+  q.ended(next, true);
+  assert.equal(q.next(next), null);
+  assert.equal(q.next(q.keyFor("paper", "codex", "turn1")), null);
+  assert.equal(q.next(q.keyFor("other", "gamma", "turn1")), null);
+  assert.equal(q.queueOf(q.keyFor("paper", "gamma", "turn1")).paused, true);
+  assert.deepEqual(texts(first), ["use the earlier passage"]);
+  q.discard(first);
+  assert.deepEqual(texts(first), []);
+  assert.equal(q.keyFor("paper", "codex", null), "");
+});
+
+test("the queue goes on after a reply that ended on its own, and waits after Stop until an explicit resume", () => {
   const key = fresh();
   queued(key, "a", "b");
   q.ended(key, true);
   assert.equal(q.next(key).text, "a");
-  q.started(key);
   q.ended(key, false); // stopped
   assert.equal(q.next(key), null);
   assert.equal(q.queueOf(key).paused, true);
-  q.started(key); // a message sent, from the composer or a row's Send
-  q.ended(key, true);
+  q.ended(key, true); // a later prompt succeeded
+  assert.equal(q.next(key), null);
+  q.resume(key);
   assert.equal(q.next(key).text, "b");
   assert.equal(q.next(key), null);
+});
+
+test("retrying the first turn keeps its queue paused under the replacement id", () => {
+  const first = fresh();
+  const retry = fresh();
+  queued(first, "a");
+  q.ended(first, false);
+  q.replaceFirst(first, retry);
+  q.ended(retry, true);
+  assert.deepEqual(texts(first), []);
+  assert.deepEqual(texts(retry), ["a"]);
+  assert.equal(q.next(retry), null);
+  q.discard(retry);
+});
+
+test("Clear only discards confirmed waiting rows, preserving steers and new drafts", () => {
+  const key = fresh();
+  queued(key, "a", "b");
+  q.ended(key, false);
+  q.steerTo(key, "reply");
+  q.steer(key, "b");
+  queued(key, "c");
+  q.clearQueued(key, ["a", "b"]);
+  assert.deepEqual(texts(key), ["b*", "c"]);
+  assert.equal(q.queueOf(key).paused, true);
+  q.landed(key, ["b"]);
+  q.remove(key, "c");
+  assert.equal(q.queueOf(key).reply, "reply");
+  assert.equal(q.queueOf(key).paused, false);
+  q.ended(key, true);
+});
+
+test("Steer compares the queued page, notes and PDF settings against each new reply", () => {
+  const context = { pages: ["x"], includeNotes: true, attachPdf: true };
+  const item = { text: "Read its appendix", parts: { context } };
+  const same = { contextPages: [{ id: "x" }], includeNotes: true, pdfDocs: ["file"] };
+  assert.equal(q.canSteer(item, false, same), true);
+  for (const changes of [{ contextPages: [{ id: "y" }] }, { includeNotes: false }, { pdfDocs: [] }]) {
+    assert.equal(q.steerLimit(item, false, { ...same, ...changes }), "context");
+  }
+  assert.equal(q.canSteer(item, false, same), true);
+});
+
+test("Steer checks the complete prompt and quotes without cutting off text or counting surrogate pairs twice", () => {
+  const item = { text: "😀".repeat(32000), parts: {} };
+  assert.equal(q.canSteer(item), true);
+  item.parts.quotes = ["Excerpt"];
+  assert.equal(q.steerLimit(item), "length");
+  assert.equal(q.steerBody(item).text, "> Excerpt\n\n" + item.text);
 });
 
 test("a message being steered in goes first, keeps its place, and is queued again when the reply ends without it", () => {

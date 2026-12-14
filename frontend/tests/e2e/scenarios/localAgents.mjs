@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { POLL_MS } from "../../../src/chat/computer/computerChat.js";
 import { marginLeft } from "../../../src/comments/marginLayout.js";
 import { Account, PYTHON, ROOT, Server, guideProgress, wanted } from "../harness.mjs";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
@@ -795,8 +796,17 @@ export async function localAgentScenarios(env) {
         dock = await codexSide(page);
         await dock.locator(".chatBubble.user", { hasText: "and the next one too" }).waitFor();
         await dock.locator(".chatSteps.live").waitFor({ timeout: 10000 });
+        // Every poll takes longer than a tick. The next tick must let it
+        // finish or the running turn never shows its reply.
+        let slowReads = 0;
+        await page.route(/\/api\/local-agents\/chat\?/, async (route) => {
+          slowReads++;
+          await sleep(POLL_MS + 300);
+          await route.continue();
+        });
         await until(async () => (await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).count()) === 2,
           { timeout: 40000, what: "the second reply, seen in the new tab" });
+        assert(slowReads > 0, "the new tab received the reply over a slow connection");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const since = heard().slice(before);
@@ -823,6 +833,13 @@ export async function localAgentScenarios(env) {
         // widens that.
         await until(() => heard().some((e) => e.in?.method === "turn/start" && JSON.stringify(e.in.params.input).includes(STEER_ASK)),
           { timeout: 15000, what: "Codex began its turn" });
+        // Quote the original instruction as part of the follow-up.
+        const instruction = dock.locator(".chatUserText", { hasText: STEER_ASK });
+        await instruction.click({ clickCount: 3 });
+        const rect = await instruction.boundingBox();
+        await page.mouse.move(rect.x + rect.width / 2 + 12, rect.y + rect.height + 12);
+        await page.locator(".chatSelTip").getByRole("button", { name: "Ask about this" }).click();
+        await dock.locator(".chatSelChip.isQuote", { hasText: STEER_ASK }).waitFor();
         await box.fill(STEER);
         await box.press("ControlOrMeta+Enter"); // queued: Enter would steer it at once
         const row = dock.locator(".chatQueueRow", { hasText: STEER });
@@ -832,11 +849,12 @@ export async function localAgentScenarios(env) {
         assert((await steered.innerText()).includes("Steered"), "the message says it was steered in");
         await until(async () => !(await dock.locator(".chatQueueRow").count()), { what: "it left the queue" });
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 40000, what: "the turn ends" });
-        await dock.locator(".chatBubble.ai", { hasText: `${STEER_REPLY}; ${STEER}` }).waitFor({ timeout: 20000 });
+        await steered.locator(".chatUserQuote", { hasText: STEER_ASK }).waitFor();
+        await dock.locator(".chatBubble.ai", { hasText: STEER_REPLY }).filter({ hasText: STEER }).waitFor({ timeout: 20000 });
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const turn = (await conversation()).messages.at(-1);
-      assertEq((turn.steers || []).map((s) => s.text).join(), STEER, "stored with its turn");
+      assertEq((turn.steers || []).map((s) => s.text).join(), `> ${STEER_ASK}\n\n${STEER}`, "the quote and follow-up were stored together");
       assert(heard().some((e) => e.in?.method === "turn/steer" && e.in.params.clientUserMessageId === turn.steers[0].id),
         "Codex heard it under its id");
     });
@@ -961,18 +979,35 @@ export async function localAgentScenarios(env) {
       try {
         await waitForPdf(page, 1);
         const dock = await codexSide(page);
-        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill("rewrite the whole method");
+        const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        await box.fill("rewrite the whole method");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
-        await dock.getByRole("button", { name: "Stop Codex", exact: true }).click({ timeout: 10000 });
+        const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
+        await stop.waitFor({ timeout: 10000 });
+        for (const question of [GUIDE_ASK, GUIDE_ASK_2]) {
+          await box.fill(question);
+          await dock.getByRole("button", { name: "Queue the message" }).click();
+        }
+        await box.fill("Change direction");
+        await stop.click();
         await dock.locator(".chatBubble.ai", { hasText: "(stopped)" }).waitFor({ timeout: 20000 });
-        await dock.getByRole("button", { name: "Send", exact: true }).waitFor();
+        const resume = dock.getByRole("button", { name: "Resume queue" });
+        await resume.waitFor();
+        assertEq(await box.inputValue(), "Change direction", "a local Stop preserves the draft");
         assertEq((await conversation()).messages.at(-1).state, "stopped", "stored as stopped");
         await dock.getByRole("button", { name: "New chat", exact: true }).click();
         await dock.locator(".chatEmpty", { hasText: "Ask Codex about this file" }).waitFor();
+        assertEq(await dock.locator(".chatQueueRow").count(), 0, "the queue stays with the archived conversation");
         await dock.getByRole("button", { name: "Chat history", exact: true }).click();
         const row = page.locator(".chatHistoryPop .chatHistRow", { hasText: "tighten this sentence" });
         await row.click();
         await dock.locator(".chatBubble.user", { hasText: "rewrite the whole method" }).waitFor();
+        await resume.waitFor();
+        assertEq(await dock.locator(".chatQueueRow").count(), 2);
+        await resume.click();
+        await dock.locator(".chatBubble.ai", { hasText: GUIDE_REPLY_2 }).waitFor({ timeout: 20000 });
+        assertEq((await conversation()).messages.slice(-4).map((m) => m.text).join("|"),
+          [GUIDE_ASK, GUIDE_REPLY, GUIDE_ASK_2, GUIDE_REPLY_2].join("|"), "both follow-ups ran in order");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       assert(await user.api("/api/local-agents/chat/history?bucket=" + main.id).then((h) => h.conversations.length === 0),
