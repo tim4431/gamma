@@ -81,7 +81,8 @@ whole: a reply that finished here after another tab's New chat starts the
 new conversation with its question. The session shows the merge and saves
 it against the stored version; a reply still streaming is rebased onto it
 on its next update. A tab that comes back into focus (`focus`,
-`visibilitychange`) reads the stored conversation again and shows it when
+`visibilitychange`, one read for the pair: `shared/lib/wake.js`) reads the
+stored conversation again and shows it when
 its version is not the tab's, as long as the tab's copy is saved and no
 reply streams there; the composer's draft stays. Messages carry
 a client-minted `id`, so the versions of one streamed reply are one message;

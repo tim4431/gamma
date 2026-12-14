@@ -80,9 +80,10 @@ export function localAgent(found) {
   return {
     id: found.name, agentId: String(found.id || ""), kind: "computer", name: found.name, label, where: "", models,
     efforts: defaultModel(models)?.efforts || [], ...stateOf(found.code, found.ready, label, "", found.problem),
-    owner: !!found.mine || !!found.lent, lentBy: found.mine ? "" : String(found.lent?.by || ""),
+    mine: !!found.mine, owner: !!found.mine || !!found.lent, lentBy: found.mine ? "" : String(found.lent?.by || ""),
     code: found.code || "", version: String(found.version || ""), found: found.found,
     enabled: !!found.enabled, runs: found.runs === "ask" ? "ask" : "never", remote: false,
+    ...(found.mine && found.permissions ? { permissions: found.permissions } : {}),
     people: found.mine && Array.isArray(found.people) ? found.people : [],
   };
 }
@@ -158,7 +159,7 @@ export function agentSections(listing, desktop) {
     directories: here && (desktop || !!listing.dirs?.length),
     people: servers && (listing.agents || []).some((found) => {
       const agent = localAgent(found);
-      return agent.enabled && agent.owner && !agent.lentBy;
+      return agent.enabled && agent.mine;
     }),
   };
 }

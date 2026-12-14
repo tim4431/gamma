@@ -550,7 +550,7 @@ are, and they stop being W's once the mark goes):
 | Key or action | A person | |
 |---|---|---|
 | R1 `work_folder`, `file_name` | refused | the vault's; a patch that repeats the value passes |
-| R2 `doc` | refused | a file is read-only in Gamma. The vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. Reject or Undo of an [agent's](ai.md#reviewing-changes) or [external](#reviewing-external-edits) text edit puts the affected lines back on disk. The next round updates the page's document. |
+| R2 `doc` | refused | the page's document is the disk's. The vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. Gamma writes the file on disk, never the document: Reject or Undo of an [agent's](ai.md#reviewing-changes) or [external](#reviewing-external-edits) text edit puts the affected lines back, and [the text editor](#editing-a-text-file) saves a local work folder's text file. The next round updates the page's document. |
 | R3 `folders[0]` | only when P follows and the new one is in W | pull moves the note |
 | R4 `folders[1:]` | while P is in the library, library folders only | |
 | R5 the title | while P is in the library (before or after the write), or follows | asked only when the title changes |
@@ -909,11 +909,34 @@ the account's mode when its turn starts.
 - For a tracked Markdown note, `vault.pages._merge_into` compares the
   file to its last synced content. An unsynced save made before enabling
   review can therefore appear at the next merge. Changes that reach the
-  note through this merge become block suggestions. This includes
-  Markdown files written on disk by a local agent, since the agent's
-  own file review covers only non-note text files. Reject updates the
+  note through this merge become block suggestions. Reject updates the
   note in Gamma. Where pull is enabled, the next sync writes that version
-  back to the Markdown file.
+  back to the Markdown file. A note Gamma wrote itself is no external
+  edit: its row in `vaults.db` carries a writer mark
+  ([synced vaults](synced_vaults.md#the-routes) "Gamma's file editor"),
+  and the merge of those bytes is the writer's, whatever this setting
+  says. A save from Gamma's file editor is the person's (their
+  suggestion in Reviewing, untracked in Editing) when the file held only
+  merged bytes or their own earlier save; saved on top of another
+  program's change no round has merged yet, it is marked for no one, and
+  both merge under this setting, so the other program's change is still
+  reviewed. The file editor refuses to save while an agent works in the
+  folder (409 `agent_working`). A local agent's turn
+  holds the folder's note merges while it works and marks each note it
+  changed at its end, so the merge is the agent's: a suggestion *Edited
+  by Codex* in the note and the page header when the account the turn
+  was for was Reviewing as it started, untracked otherwise. Bytes alone
+  cannot tell the agent's write from another program's, so another
+  program's save of a note during the turn is credited to the turn too.
+  The turn's chat card lists only its other text files' hunks; its notes
+  are decided on their pages. A save on disk after Gamma's (bytes the
+  mark does not name) falls back to this setting. When a merge both makes
+  a suggestion of a block and keeps Gamma's text as a `file_won` conflict
+  on it, the conflict is written resolved: the suggestion is the one
+  place to decide that clash (Reject keeps Gamma's text, Accept the
+  file's). A change folded into an open suggestion that was already
+  there (the person's own earlier one) leaves the conflict open, since
+  that suggestion's Reject puts back its own older text, not Gamma's.
 - For other tracked text files, `gamma/external_edits.py` keeps a
   compressed copy in `vaults.db` under `vault_review(link_id, page_id)`.
   A new file's first sync establishes the baseline. Switching on review
@@ -923,15 +946,38 @@ the account's mode when its turn starts.
   link clears the copies. Eligible files are UTF-8 text up to 1 MiB.
   Build outputs (`local_agents.runner.BUILD_OUTPUTS`), secrets
   (`documents.text.is_secret`) and cloud placeholders are skipped.
-  Line and suggestion size limits match [agent file review](ai.md#reviewing-changes).
-  Reject restores just the affected lines on disk. A new save can
-  prevent the write and require another sync.
+  A round compares only the version it verified is on disk under the
+  review lock (`external_edits.synced`, whatever this setting: it
+  measures the page's suggestions on no other). One that installs a
+  version while a local agent works there leaves the page to compare
+  again (`compare_again`, in memory), and the next turn's copy compares
+  it before the agent starts (`file_changes.checkpoint`, also for a save
+  no round took yet: a suggestion where the folder tracks now, else the
+  copy advanced), or the next round does. Line and suggestion size limits
+  match [agent file review](ai.md#reviewing-changes): a line past 10,000
+  characters only cuts a suggestion's context unless the change's own
+  lines hold one. A save that cannot be a suggestion (a line of its own
+  too long, a suggestion past the limit) stands as saved, and the server
+  log names its file. Reject restores just the affected lines on disk,
+  in the line ends the file uses now. A new save can prevent the write
+  and require another sync. A file Gamma itself just wrote (a decision,
+  the text editor) is taken by the next round without the wait for a
+  file still being written: the writer leaves the digest it wrote
+  (`external_edits.wrote`, in memory), and a restart only loses that
+  shortcut.
 
 These suggestions carry `source: "external"` and no known author.
 Successive edits to the same text fold into the outstanding suggestion.
 When its contents change it gets a new id, so an action on the previous
-version cannot decide the new one. File creation, deletion and renaming
-remain ordinary sync operations.
+version cannot decide the new one; a save that changed only its lines'
+ends keeps it. A save beside another author's suggestion (a line added
+right above or below it) leaves that one open; a save over it closes it
+kept, and a save that puts its lines back closes it undone, with no
+suggestion for the revert ([agent file review](ai.md#reviewing-changes)
+"A later change folds in"). A suggestion whose file is saved past 1 MiB
+or not as UTF-8 stays open, marked `unplaced` on that version, until a
+version it measures on. File creation, deletion and renaming remain
+ordinary sync operations.
 
 **Review external changes…** on the work folder's menu lists open
 external suggestions for workspace editors. `explorer/FolderReviewDialog.jsx`
@@ -943,6 +989,62 @@ first with `open_only: true` and shows progress. It stops if a change is
 stale or refused. When resolving a conflict requires a preview, the
 message names the file to open. The dialog refreshes the remaining list
 after a decision, including a partially completed one.
+It asks with `&decided=1`, so each row says its `state`, and after the
+open ones the answer lists the folder's external edits decided in the
+last `KEEP_DAYS` (newest decision first, at most 200, each with its
+`state`, `kept` or `undone`, and `decided_at`;
+`agent_changes.external_in`).
+Under *Recently decided* each stands as its file's name, its hunk's line,
+what was decided and when, with Undo for a kept one and Redo for an undone one (one at a
+time, no question asked, as a chat card's; disabled on a page set to
+Reading). A kept external edit is on no chat card, so this is where it can
+be taken back. A server that does not know `decided` answers without it and
+the section is not drawn.
+
+## Editing a text file
+
+The code view of a local work folder's text file is an editor in the
+desktop app ([documents.md](documents.md#viewers)): Gamma reads the file
+and writes it whole on this computer, as the person's own change
+(`gamma/file_changes.py` `read_text`, `write_text`). The server says it
+can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
+`vault`).
+
+- `GET /api/folder-links/page/{id}/text` answers `{text, hash, path}`:
+  one bounded read of the disk, `hash` the bytes' `content_digest`, the
+  base a save names, `text` without the byte-order mark. A file is
+  edited when it is UTF-8 text of at most 1 MiB with no NUL, no line past
+  10,000 UTF-16 units (the code view's cut) and not a cloud placeholder;
+  otherwise 400 with a `reason` (`not_utf8`, `too_large`, `long_line`,
+  `binary`, `placeholder`) and the view stays read-only. 404 for a page
+  with no text file of a local work folder.
+- `PUT …/text` `{text, hash}` answers `{hash, noop}`. It takes the
+  vault's round lock (waited for as the file editor's, 30 s), then the
+  review lock, then the decision lock, and checks the vault again inside.
+  It refuses with 409 `{detail, conflict, hash?}`: `file_changed` when
+  the disk holds other bytes than `hash` (with their digest; the page's
+  round is marked), `agent_working`, `vault_paused`, `vault_offline`
+  (also while a round holds the vault past the wait), `vault_refused`,
+  `file_unreadable`; 423 on a page the account set to Reading (the op
+  route's answer, with `conflict: "reading"`); 400 `{detail, reason}`
+  for a text a file here cannot be (`too_large`, `long_line`, `binary`)
+  and for a Reviewing save whose suggestion could not be journaled
+  (`untrackable`), both before anything is written.
+- The bytes keep the file's byte-order mark and line ends: a file whose
+  lines end one way gets every line ended so; in a mixed one each
+  unchanged line keeps its bytes (an exact line correspondence), any
+  other line gets the most common end; the last line keeps the editor's
+  choice of a final newline. The vault's history keeps the bytes
+  replaced (always, unless they are Gamma's own last write there, so a
+  burst of saves keeps its first), and a save met between the read and
+  the rename is written back and refuses the write, as a decision's.
+- An external save still to be reviewed is journaled first, so it keeps
+  its own credit. Then the save is journaled as the person's
+  (`Author.person`): in Reviewing their suggestions (`source` `person`),
+  folded per region, a changed one under a new id; in Editing no row, the
+  rows it changed closed (kept, or undone where it typed their lines
+  back). The comparison copy and the round's shortcut are updated, so the
+  round takes the bytes at once and suggests nothing again.
 
 ## The folder view
 

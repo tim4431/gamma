@@ -10,8 +10,8 @@ import { png } from "./pictures.mjs";
 // each a page showing its file in the pane its format gets. The vaults
 // recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user agent), the
 // keep limit lowered to 4 MB so one file is listed without its bytes. The
-// pages and their formats; the code view (read-only, coloured by a grammar
-// fetched for it alone, CodeMirror's Find under Ctrl+F, Select all and
+// pages and their formats; the code view (editable, the work folder's
+// file being the person's to edit, coloured by a grammar fetched for it alone, CodeMirror's Find under Ctrl+F, Select all and
 // Copy, a large file's head and Show all); the picture (the fit, the zoom
 // at the pointer, a region drawn and commented on and a thread on the page,
 // both in .gamma/annotations/open.json with their pictures within seconds,
@@ -191,7 +191,7 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("viewers: main.tex opens in the code view, read-only and coloured once its grammar comes, with no note seeded; the library alone fetches no viewer chunk", async () => {
+    await step("viewers: main.tex opens in the code view, editable and coloured once its grammar comes, with no note seeded; the library alone fetches no viewer chunk", async () => {
       const ctx = await desktop();
       const chunks = [];
       ctx.on("request", (r) => { const u = r.url(); if (/\.js(\?|$)/.test(u)) chunks.push(u.split("/").pop()); });
@@ -203,7 +203,10 @@ export async function viewerScenarios(env) {
         await page.goto(at(ids["main.tex"]));
         const content = code(page);
         await content.waitFor({ timeout: 20000 });
-        assertEq(await content.getAttribute("contenteditable"), "false", "read-only");
+        // a work folder's text file is its editor's to type in (typing and
+        // saving: workFolders.mjs); this step leaves the file as it is
+        await until(async () => (await content.getAttribute("contenteditable")) === "true",
+          { timeout: 15000, what: "editable once the file's text is read to edit" });
         await until(async () => (await page.locator(".docTextView .cm-lineNumbers .cm-gutterElement").count()) > 10, { what: "line numbers" });
         await until(async () => (await page.locator(".docTextView .cm-content .hljs-name, .docTextView .cm-content .hljs-keyword").count()) > 0,
           { timeout: 20000, what: "the grammar's colours" });
@@ -211,11 +214,9 @@ export async function viewerScenarios(env) {
         assert(chunks.some((c) => /stex/i.test(c)), `the LaTeX grammar's chunk: ${chunks.join(", ")}`);
         assert(!chunks.some((c) => /python/i.test(c)), "nothing for Python");
         assertEq((await page.locator(".docTextLang").innerText()).trim(), "LaTeX", "the bar names the language");
-        // typing changes nothing, and no note editor took the focus
+        // a press in the text opens no note editor
         await content.click({ position: { x: 40, y: 10 } });
-        await page.keyboard.type("xyz");
         await sleep(200);
-        assert(!(await content.innerText()).includes("xyz"), "nothing typed lands in the file");
         assertEq(await page.locator(".blockEditorCm").count(), 0, "no note editor opened");
         assertEq((await childrenOf(ids["main.tex"])).length, 0, "no block seeded");
         await page.locator(".dockWindow.collapsed", { hasText: "Notes" }).waitFor({ timeout: 5000 });
@@ -282,7 +283,11 @@ export async function viewerScenarios(env) {
         await foot.getByRole("button", { name: "Show all", exact: true }).click();
         await foot.waitFor({ state: "detached", timeout: 30000 });
         await until(async () => (await lines()) === logLines, { timeout: 15000, what: `every line (${logLines})` });
-        assertNoProblems(page);
+        // past 1 MiB a work folder's file is not edited in Gamma: read-only,
+        // the line under the bar saying why (the editor's read answers 400)
+        await page.locator(".docTextNote", { hasText: "Read-only here: The file is larger than Gamma edits" }).waitFor({ timeout: 15000 });
+        assertEq(await code(page).getAttribute("contenteditable"), "false", "read-only");
+        assertNoProblems(page, [/GET \/api\/folder-links\/page\/[^/]+\/text -> 400$/]);
       } finally { await ctx.close(); }
     });
 

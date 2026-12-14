@@ -14,7 +14,7 @@ import { useSettingsNav } from "./settingsNav.js";
 import { SECTION_PREFS } from "./sectionPrefs.js";
 import { ToolAccess } from "./ToolAccess.jsx";
 import { OnlineSearchSettings } from "./OnlineSearch";
-import { BookIcon, CloudDownloadIcon, RefreshIcon, SlidersIcon, SparklesIcon } from "../shared/ui/Icons";
+import { BookIcon, BotIcon, CloudDownloadIcon, RefreshIcon, SlidersIcon, SparklesIcon } from "../shared/ui/Icons";
 import "./settingsTools.css";
 
 // One row for the round limit: the number, then the switch that lifts it,
@@ -55,18 +55,23 @@ export function ToolsPane({ value, connections = null }) {
     <PaneHead icon={SlidersIcon} title={t("Tools & permissions")} help="library-agent" />
     <Section title={t("Tools")} scope="account" prefs={SECTION_PREFS.tools["Tools"]}>
       <Toggle icon={SparklesIcon} label={t("Assistant tools")}
-        hint={t("Read, search and change your library")}
-        title={t("The master switch for tools in every chat, here and in the chat's settings. Off keeps each chat's choices below for when you turn it on again.")}
+        hint={t("Let Gamma AI read, search and change your library")}
+        title={t("Turning tools off keeps your Gamma AI permissions for when you turn them back on.")}
         checked={value.agentEnabled} onChange={value.setAgentEnabled} />
       {unconnected ? (
         <FormNotice tone="info">
-          {t("Tools work once you add a connection.")}{" "}
+          {t("Gamma AI tools work once you add a connection.")}{" "}
           {connections.can_edit && nav?.has("ai") ? (
             <button type="button" className="uiBtn sm" onClick={() => nav.go("ai", t("Connections"))}>{t("Add a connection")}</button>
           ) : null}
         </FormNotice>
       ) : null}
       <ToolAccess enabled={value.agentEnabled} perms={value.agentPerms} setPerms={value.setAgentPerms} />
+      {nav?.has("agents") ? (
+        <Row icon={BotIcon} label={t("Local agents")} hint={t("Codex and Claude Code on your computers")}>
+          <button type="button" className="uiBtn sm" onClick={() => nav.go("agents")}>{t("Manage agents…")}</button>
+        </Row>
+      ) : null}
     </Section>
     {/* The search services are the account's on the server (OnlineSearch.jsx);
         the tag holds the one profile setting, the fetch. */}

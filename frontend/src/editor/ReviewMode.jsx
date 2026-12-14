@@ -24,8 +24,9 @@
 // set to Reading shows the suggestions with Previous and Next alone.
 // Reject all stops at the first
 // suggestion whose Reject stops: the menu lands on it, and its buttons say
-// why. The mode is read as the button mounts and as its menu opens, so a
-// switch in another tab or on another device shows. It watches the page
+// why (a hunk of the file the code view cannot draw on the version it
+// shows says it through `onStatus` as well). The mode is read as the
+// button mounts and as its menu opens, so a switch in another tab or on another device shows. It watches the page
 // while it shows (noteReview.watch), as the page's PDF and pages of paper
 // do, so a suggestion made in another tab, on another device or by an
 // assistant over MCP is drawn in the notes too.
@@ -149,9 +150,15 @@ export function ReviewMode({ pageId, blocks, onLand, onReading, onStatus }) {
     if (reading) await pageReading.setReading(pageId, false);
     if ((value === "reviewing") !== reviewing) await noteReview.setReviewing(value === "reviewing");
   });
+  // A suggestion whose Reject stopped is landed on, its buttons saying why;
+  // a hunk of the page's file the server could not measure on the file's
+  // version now (`unplaced`) is drawn nowhere in the text, so why it
+  // stopped is said here too (the code view's strip lists it).
   const rejectAll = () => run(async () => {
     const stopped = await noteReview.rejectPage(pageId, { refused: refusedOnBar });
-    if (stopped) land(stopped);
+    if (!stopped) return;
+    if (stopped.change.unplaced) onStatus?.(stopped.why.text);
+    land(stopped.change.blockId);
   });
   return (
     <>

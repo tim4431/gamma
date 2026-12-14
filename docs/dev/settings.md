@@ -279,7 +279,9 @@ and integration tokens get an empty list. The sources:
 Warnings in the log are deliberately not a notice (too noisy for a dot).
 
 The frontend: `app/useNotices.js` (one instance in App.jsx) polls every
-five minutes and on window focus, and `app/notices.js` (pure,
+five minutes and when the window comes back, once per wake and not within
+15 s of a read that came back (`shared/lib/wake.js`), keeping the list
+while it reads the same, and `app/notices.js` (pure,
 `tests/notices.test.mjs`) folds the list into the strongest `tone`, the
 strongest tone per `pane`, and `firstPane`. The `.noticeDot` (red; accent
 for an `info` notice) sits on the account button, after the account menu's
@@ -1039,9 +1041,12 @@ AI:
   this computer's own sentence), its switch (SettingsKit's `Toggle`), and once it is on and the
   account's, its own rows nested under the switch (`.setSubRows`, a
   layout-only indent by the icon's column): **What Codex may run**
-  (*Sandbox only* or *Ask first*, a `Segmented`) and the people it lets use it (co-authors,
-  [local_agents.md](local_agents.md) "A co-author's turn"): one row per
-  person (an account of one server), *May use Codex in 2 workspaces*, with
+  (*Sandbox only* or *Ask first*, with *No commands* as Claude Code's
+  limited option), **Gamma tools for Codex** and the people it lets use it.
+  **Customize** opens the same [tool presets and individual permissions](local_agents.md#tool-permissions-for-a-local-chat)
+  as Chat settings. **Tools & permissions → Manage agents…** leads here
+  whenever the Local agents pane is available. Co-authors appear in
+  [a list](local_agents.md#a-co-authors-turn) with one row per person (an account of one server), *May use Codex in 2 workspaces*, with
   a chip per workspace ("Lab", "Group on https://nas.example") whose ×
   takes them off there with the session (`DELETE
   /api/local-agents/codex/people`, in any window), and in the desktop app
@@ -1071,12 +1076,11 @@ AI:
   until it changed (`askShellWatching`, which the chat's folder chip's
   *Add folder…* uses too). An agent another account turned on says so,
   and in the desktop app its switch still turns it off (the shell's
-  word). In any other window one notice says what can change there ("Here
-  you can turn off an agent you turned on, or take a person off it. Change
-  the rest in Gamma on TIM-PC."), and what cannot is said as it stands, a
-  tag in place of the control (*On* or *Off*, *Sandbox only* or *Ask
-  first*): only the owner's switch is drawn, which turns the agent off
-  with the session (`PATCH` `{enabled: false}`). The rows' words are
+  word). In a browser on this server the owner can turn off the agent,
+  remove people, narrow command access and change Gamma tool permissions.
+  Enabling an agent or letting it ask for computer access still requires
+  the desktop app. A tag shows the current state for read-only rows.
+  The rows' words are
   `settings/localAgentRows.js`'s, pure (`tests/localAgentRows.test.mjs`).
   In the desktop app alone, below it, **Other servers using these
   agents** (`AnsweredServers`, `GET /api/computer-links`, a read of the

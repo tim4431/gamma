@@ -1121,6 +1121,20 @@ its rect. `growFrom(x, y, pos)` is the transform-origin that makes it
 grow from the point it opens from, also when it took the other side or
 was kept inside the window.
 
+A surface opened from inside a rendered note, a chat message or a formula
+is portaled to `<body>`, or drawn beside the row as the "/", `[[`, `@` and
+merge popups are (children of `.blockRowWrap`). Those boxes carry an
+identity transform (`.blockRendered`, `.chatBubble`, `.katex-display > .katex`
+in app.css; it lets hit testing skip them, [latex_editing.md](latex_editing.md#how-formulas-are-drawn)),
+which makes each the containing block of a fixed or absolute descendant
+and a stacking context of its own, and a note row (`.blockList .blockRow`)
+clips what reaches more than 24 px past it. What hangs from a note over the
+notes below it (an open table cell growing down, a refused Accept or
+Reject's card, the note's own or one on a sheet drawn in it) turns both
+off for its note while it shows (`:has()` in app.css; a browser without
+`:has()` takes neither); a new surface of that kind joins that rule, or is
+portaled.
+
 ### Dialogs
 
 `.reportOverlay` › `.reportModal` is the one dialog surface (settingsKit's
@@ -1894,12 +1908,15 @@ on the right, Files first on the left, which is empty by default).
 ### The code view
 
 A text document's pane (`documents/viewers/TextViewer.jsx`,
-[documents.md](documents.md) "Viewers"): a read-only CodeMirror view in
-its own chunk.
+[documents.md](documents.md) "Viewers"): a CodeMirror view in its own
+chunk, read-only, or editable for a work folder's text file in the
+desktop app ([documents.md](documents.md) "Editing a work folder's text
+file").
 
 - **Read-only, not disabled.** `EditorState.readOnly` and
-  `EditorView.editable.of(false)`, never a contenteditable with `readOnly`:
-  a tap would raise the virtual keyboard. The content carries `tabindex="0"`
+  `EditorView.editable.of(false)` (one compartment, which editing swaps),
+  never a contenteditable with `readOnly`: a tap would raise the virtual
+  keyboard. The content carries `tabindex="0"`
   and an `aria-label`, so it takes the focus for Ctrl+F, Ctrl+A and copy;
   the selection is the browser's own (no `drawSelection`), as in the block
   editor, so it takes the theme's `--selection` as every selection does
@@ -1938,6 +1955,18 @@ its own chunk.
   pane.
 - **The bar's word** is the Format column's (`formatLabel`: MATLAB, INI),
   not the grammar's name.
+- **Editing.** Where the file can be edited the view simply is: a caret,
+  CodeMirror's default keys and Tab to indent (Escape then Tab leaves the
+  text, CodeMirror's rule), Find as before, no Save button. The bar says
+  *Saved* or *Saving…* after the file's size (`.docTextMeta`, a polite
+  live region); why a save waits (an agent at work) or was refused, and
+  why a file the reader may edit is read-only here, is a `.docTextNote`
+  line under the bar, as is the offer to restore typing an earlier session
+  did not save (*Restore unsaved edits*, *Discard*). Undo and Redo are the
+  app's commands, which act on the file's own history while focus is in
+  the view. While the text holds typing not saved, a selection gets no
+  popup and is not sent to the chat, and is not tinted for the armed
+  highlighter: its lines would not be the saved file's.
 - **Place.** The top line (`{line}`) is what the view reports and opens at,
   so a tab group's pane and the live page stand at the same line; a closed
   pane opens again at the line it showed, and Back scrolls to the line the
@@ -1974,6 +2003,48 @@ its own chunk.
   in a band the scroller leaves it (a long line never runs under the
   cards), and the badges ride at the ranges' ends ([comments.md](comments.md)
   "The code view's column").
+- **A file's suggestions** ([ai.md](ai.md#reviewing-changes): an agent's
+  turn, an external save) are drawn in the text as a diff: each hunk is a
+  widget over its lines (`viewers/textDiff.js`), the removed lines struck
+  on `--danger-bg`, the added ones on the inserted tint. Its head is one
+  line of the code tall, in the interface's font with ordinary wrapping
+  (it holds no text of the file), and holds the note rows' pill
+  (`ReviewButtons`, portaled in). Unwrapped, the head is as wide as the
+  longest line, so the pill is `position: sticky` at the pane's right edge
+  in view, whatever the horizontal scroll, Wrap or the comment column; its
+  z-index is 1 over the positioned lines, and `--z-float` while it holds a
+  refusal card (`:has(> .reviewRefusal)`), so the card lies over the next
+  hunks' pills and the highlighted lines. Where one side of a hunk lacks
+  the last line's break the other has (git's rule: a final newline added
+  on save, or a line appended to a file without one), that line reads the
+  same on both sides, so the side without the break ends in a small muted
+  tag, git's "No newline at end of file" (`.diffEol`, `fileHunks.js`
+  `newlineChange`), in the chat card's diff too.
+- **The review strip** (`viewers/FileReviewStrip.jsx`), in the bar after
+  the file's size while the file has open suggestions: "{n} suggestions",
+  Previous and Next as `ctlBtn` chevrons (they step in line order
+  through the hunks the viewer draws, those measured on an earlier version
+  still drawn where they were included, and land on each as the header's
+  do), and, where the reader decides, Accept all and Reject all
+  (`uiBtn sm`, Reject danger) for this file's suggestions alone, as
+  Overleaf's review panel has them; Reject all is the page's
+  (`noteReview.rejectPage`, kept to file hunks): newest first, stopping at
+  the first that stops, landing on it. A suggestion the server could not
+  place on the version shown (past 1 MiB, or not UTF-8) is counted in a
+  ghost toggle, "{n} not shown on this version", which opens a list at the
+  bar's foot (`.docReviewList`, `--bg-raised`, scrolling past 40vh so the
+  code keeps the rest of the pane): each with its place (`hunkPlace`, the
+  chat card's wording), its pill and the chat card's diff. A pill's
+  refusal card there hangs from the item's head, no wider than it, so the
+  scroller never clips it, and Reject all scrolls to the one it stopped
+  at. What the strip says when it stops is a line there too
+  (`.docReviewNote`, with Dismiss). `npm run e2e:hunks`
+  (`tests/e2e/hunkLayout.mjs`) lays all of this out in Chromium: the pill
+  in view and pressable with Wrap off and on, beside the comment column,
+  on a narrow pane; the refusal card on top and wrapping in the sans font;
+  the strip's counts, steps (while the version shown moves ahead of the
+  rows too), list and Reject all, and a long list's cap with its refusal
+  card in view.
 
 ### The image view
 

@@ -4,7 +4,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import raw from "rehype-raw";
-import katex from "rehype-katex";
+import { FORMULA_TAG, rehypeFormulas } from "../src/shared/lib/mathRender.js";
+import { MarkdownFormula } from "../src/shared/ui/Formula.js";
 import { remarkGfmParse as gfm, remarkMathParse as math } from "../src/shared/lib/markdown.js";
 import { rehypeNoteSanitize } from "../src/editor/noteSanitize.js";
 import { remarkCallouts } from "../src/editor/callouts.js";
@@ -12,7 +13,8 @@ import { remarkDiagrams } from "../src/shared/lib/diagramMarkdown.js";
 
 const render = (text) => renderToStaticMarkup(React.createElement(Markdown, {
   remarkPlugins: [gfm, math, remarkCallouts, remarkDiagrams],
-  rehypePlugins: [raw, rehypeNoteSanitize, katex],
+  rehypePlugins: [raw, rehypeNoteSanitize, rehypeFormulas],
+  components: { [FORMULA_TAG]: MarkdownFormula },
   urlTransform: (url) => /^(blockref|blockembed|unlinked|mention):/.test(url) ? url : defaultUrlTransform(url),
 }, text));
 

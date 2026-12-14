@@ -8,20 +8,27 @@
 // (chat/noteReview.js states: a hunk the journal no longer holds, decided
 // and pruned or joined into another, has none), and acts on the hunks it
 // names: Accept and Reject while some wait, else Undo of the kept ones, else
-// Redo of the undone ones; why one stopped stands under it. Show the
-// changes unfolds its hunks as a small unified diff, each with its place
-// (a press lands on a suggestion in the file) and its own decision. On a
+// Redo of the undone ones; why one stopped stands under it, and so does a
+// decision that stopped because one of them was decided elsewhere
+// meanwhile. Show the changes unfolds its hunks as a small unified diff,
+// each with its place (a press lands on a suggestion in the file) and its
+// own decision. A later turn that changed the same lines again folds into
+// the same suggestion (docs/dev/ai.md "A later turn folds in"): where the
+// journal's live row no longer says what this card's record does, the
+// hunk says *Changed by a later turn* and shows the live row's diff, which
+// is what its buttons act on. On a
 // page the account set to Reading (editor/pageReading.js) the buttons are
 // disabled and say why, as a note change's are (AgentChanges.jsx
 // ChangeRow); where the reader decides nothing (a viewer, a share link)
 // there are none.
-import React, { useContext, useState, useSyncExternalStore } from "react";
+import React, { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { GammaNavContext } from "../shared/ui/Widgets";
 import { CheckIcon, PencilIcon, RedoIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
 import { t, tn } from "../shared/i18n/i18n.js";
-import { hunkRows, linesOf } from "../documents/fileHunks.js";
+import { API, apiJson } from "../shared/lib/utils";
+import { hunkPlace, hunkRows, sameEdit } from "../documents/fileHunks.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
-import { CHANGE_STATES, fileKey, noteReview } from "./noteReview.js";
+import { CHANGE_STATES, fileKey, noteReview, useNoteChange } from "./noteReview.js";
 import { useReading } from "../editor/pageReading.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
@@ -47,24 +54,71 @@ function stateWords(counts) {
 // What a decision does to `ids` in turn: Accept keeps them at once; Reject
 // and Undo take them back newest first (the file's last hunk first, so the
 // lines above never move), Redo puts them back the same way; the first
-// refusal stops it. Resolves to that refusal's words, or "".
+// refusal stops it, as does a suggestion decided elsewhere meanwhile (the
+// folder dialog's sentence then: the store has read its state again).
+// Resolves to why it stopped, or "".
 async function decided(action, ids) {
   try {
-    await noteReview.decideMany(ids, action);
-    return "";
+    if (await noteReview.decideMany(ids, action)) return "";
+    return t("Some suggestions changed or were already decided. Review the remaining changes.");
   } catch (err) {
     return refusalCopy(revertRefusal(err), action === "redo").text;
   }
 }
 
+// A hunk's rows as a small unified diff (fileHunks.js hunkRows: its
+// context muted, what went struck, what came added, their changed words
+// marked, and the side without the final line break tagged): the card's,
+// and the code view's list of hunks not drawn on the version it shows
+// (documents/viewers/FileReviewStrip.jsx).
+export function HunkRows({ hunk }) {
+  return (
+    <div className="chatHunkRows">
+      {hunkRows(hunk).map((row, i) => (
+        <div key={i} className={`chatHunkRow ${row.kind}`}>
+          {row.runs.length ? row.runs.map(([piece, marked], k) => (marked
+            ? (row.kind === "del" ? <del key={k}>{piece}</del> : <ins key={k}>{piece}</ins>)
+            : <span key={k}>{piece}</span>)) : row.eol ? null : <br />}
+          {row.eol ? <span className="diffEol">{t("↵ No newline at end of file")}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The journal's live record of a hunk ({line, before, after, above,
+// below}), once `on` (its diff unfolded): the store's while its page is
+// watched, else read once (GET /api/ai/changes/<id>) while `canRead`, and
+// again when its state changes; null until known, or when the journal no
+// longer holds it.
+function useLiveHunk(id, state, on, canRead) {
+  const stored = useNoteChange(fileKey(id));
+  const [read, setRead] = useState(null);
+  const fetchIt = on && canRead && !stored;
+  useEffect(() => {
+    if (!fetchIt) return undefined;
+    let live = true;
+    apiJson(`${API}/ai/changes/${encodeURIComponent(id)}`).then((answer) => {
+      const rec = answer?.change?.revert;
+      if (live) setRead(typeof rec?.before === "string" && typeof rec?.after === "string" ? rec : null);
+    }, () => { if (live) setRead(null); });
+    return () => { live = false; };
+  }, [id, state, fetchIt]);
+  if (stored?.type === "file") return { ...(stored.steps?.[stored.steps.length - 1]?.revert || {}), line: stored.line, before: stored.before, after: stored.after };
+  return fetchIt ? read : null;
+}
+
 // One hunk in the unfolded diff: its place, its rows, its own decision
-// (`onDecide`; none where the reader decides nothing here).
-function Hunk({ hunk, pageId, state, busy, why, onDecide }) {
+// (`onDecide`; none where the reader decides nothing here). `on`: the diff
+// is unfolded, so its live record is worth reading.
+function Hunk({ hunk, pageId, state, busy, why, onDecide, on }) {
   const nav = useContext(GammaNavContext);
+  const live = useLiveHunk(hunk.id, state, on, !!onDecide);
+  const later = !!live && !sameEdit(live, hunk);
+  const shown = later ? { ...hunk, ...live, line: Number(live.line) || hunk.line } : hunk;
   const key = fileKey(hunk.id);
-  const count = linesOf(hunk.after).length;
-  const place = count > 1 ? t("Lines {from}–{to}", { from: hunk.line, to: hunk.line + count - 1 })
-    : t("Line {line}", { line: hunk.line });
+  const place = hunkPlace(shown);
+  const tag = state === OPEN ? t("Suggestion") : state === UNDONE ? t("Undone") : state === KEPT ? t("Kept") : "";
   return (
     <div className={`chatHunk${state === UNDONE ? " reverted" : ""}`}>
       <div className="chatHunkHead">
@@ -73,18 +127,10 @@ function Hunk({ hunk, pageId, state, busy, why, onDecide }) {
             {place}
           </button>
         ) : <span>{place}</span>}
-        <span className="chatChangeTag">{state === OPEN ? t("Suggestion") : state === UNDONE ? t("Undone") : state === KEPT ? t("Kept") : ""}</span>
+        <span className="chatChangeTag">{later ? [tag, t("Changed by a later turn")].filter(Boolean).join(" · ") : tag}</span>
         {onDecide ? <HunkButtons state={state} busy={busy} why={why} onDecide={onDecide} /> : null}
       </div>
-      <div className="chatHunkRows">
-        {hunkRows(hunk).map((row, i) => (
-          <div key={i} className={`chatHunkRow ${row.kind}`}>
-            {row.runs.length ? row.runs.map(([piece, marked], k) => (marked
-              ? (row.kind === "del" ? <del key={k}>{piece}</del> : <ins key={k}>{piece}</ins>)
-              : <span key={k}>{piece}</span>)) : <br />}
-          </div>
-        ))}
-      </div>
+      <HunkRows hunk={shown} />
     </div>
   );
 }
@@ -130,6 +176,7 @@ export default function FileReview({ file, link, canAct }) {
   const reading = useReading(file.page_id) ? t("This page is set to Reading") : null;
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
+  const [unfolded, setUnfolded] = useState(false);
   const of = (state) => file.ids.filter((id) => states.get(id) === state);
   const counts = { open: of(OPEN).length, kept: of(KEPT).length, undone: of(UNDONE).length };
   // the file's own decision: on its waiting hunks, else its kept ones, else its undone ones
@@ -158,11 +205,11 @@ export default function FileReview({ file, link, canAct }) {
         </div>
       ) : null}
       {file.hunks?.length ? (
-        <details className="chatChangeItems chatFileHunks">
+        <details className="chatChangeItems chatFileHunks" onToggle={(e) => setUnfolded(e.currentTarget.open)}>
           <summary>{t("Show the changes")}</summary>
           {file.hunks.map((hunk) => (
             <Hunk key={hunk.id} hunk={hunk} pageId={file.page_id} state={states.get(hunk.id) || ""} busy={busy} why={reading}
-              onDecide={canAct ? (action) => decide(action, [hunk.id]) : null} />
+              on={unfolded} onDecide={canAct ? (action) => decide(action, [hunk.id]) : null} />
           ))}
           {file.more ? <div className="chatHunkMore">{tn("and {n} more change in the file", "and {n} more changes in the file", file.more)}</div> : null}
         </details>

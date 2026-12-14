@@ -1,14 +1,15 @@
 // An AI's change drawn in its note as tracked changes (editor/mdDiff.js):
 // the merged source, and what the note's own renderer makes of it with
-// rehypeDiffMarks and rehypePictureDiffs between the sanitizer and KaTeX, as
-// BlockMarkdown runs them.
+// rehypeDiffMarks and rehypePictureDiffs between the sanitizer and the
+// formulas, as BlockMarkdown runs them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import raw from "rehype-raw";
-import katex from "rehype-katex";
+import { FORMULA_TAG, rehypeFormulas } from "../src/shared/lib/mathRender.js";
+import { MarkdownFormula } from "../src/shared/ui/Formula.js";
 import breaks from "remark-breaks";
 import { remarkGfmParse as gfm, remarkMathParse as math } from "../src/shared/lib/markdown.js";
 import {
@@ -23,7 +24,8 @@ const shown = (s) => s.replaceAll(INS, "{+").replaceAll(INS_END, "+}").replaceAl
 const merged = (a, b) => shown(diffMarkdown(a, b));
 const render = (text, options = {}) => renderToStaticMarkup(React.createElement(Markdown, {
   remarkPlugins: [gfm, math, remarkCallouts, breaks, remarkDiagrams],
-  rehypePlugins: [raw, rehypeNoteSanitize, rehypeDiffMarks, rehypePictureDiffs, katex],
+  rehypePlugins: [raw, rehypeNoteSanitize, rehypeDiffMarks, rehypePictureDiffs, rehypeFormulas],
+  components: { [FORMULA_TAG]: MarkdownFormula },
   ...options,
 }, text));
 const drawn = (a, b) => render(diffMarkdown(a, b));
@@ -167,8 +169,8 @@ test("a code block, a display formula and a table change as one unit, marked who
   assert.equal(merged("Intro\n\n$$\nx^2\n$$\n\nEnd", "Intro\n\n$$\ny^2\n$$\n\nEnd"),
     "Intro\n\n$$\n[-x^2-]\n$$\n$$\n{+y^2+}\n$$\n\nEnd");
   const display = drawn("Intro\n\n$$\nx^2\n$$\n\nEnd", "Intro\n\n$$\ny^2\n$$\n\nEnd");
-  assert.match(display, /<div class="mdDiffBlock del"><span class="katex-display">/);
-  assert.match(display, /<div class="mdDiffBlock ins"><span class="katex-display">/);
+  assert.match(display, /<div class="mdDiffBlock del"><span class="katex-display[ "]/);
+  assert.match(display, /<div class="mdDiffBlock ins"><span class="katex-display[ "]/);
   assert.match(display, /<p>End<\/p>$/);
   assert.match(drawn("> quote\n> $$\n> a\n> $$", "> quote\n> $$\n> b\n> $$"), /^<blockquote>\n<p>quote<\/p>\n<div class="mdDiffBlock del">/);
   // Two tables stay two, each cell of the one that went struck out.

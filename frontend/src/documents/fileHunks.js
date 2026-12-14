@@ -3,8 +3,9 @@
 // below}, each side its lines exactly): its lines as the viewer counts them
 // and the words it changed. The code view draws it in the file
 // (documents/viewers/textDiff.js) and the turn's card in the chat as a
-// small unified diff (chat/FileReview.jsx). Pure: no DOM, no CodeMirror.
+// small unified diff (chat/FileReview.jsx). No DOM, no CodeMirror.
 import { diffIndices, tokens } from "../shared/lib/wordDiff.js";
+import { t } from "../shared/i18n/i18n.js";
 
 // Past this many words a hunk's changed words are not marked: its lines are.
 const WORDS_MAX = 2000;
@@ -65,17 +66,60 @@ export function markedLines(lines, marks) {
   });
 }
 
-// A hunk as a unified diff's rows: [{kind: "ctx" | "del" | "ins", runs}],
-// its context above, the lines it removed and those it added (their
-// changed words marked), its context below.
+const ENDS_LINE = /(\r\n|\r|\n)$/;
+
+// Which side of a hunk lacks the file's last line break while the other
+// has it, git's rule: "added" when `before` has lines and no final break
+// and `after` ends with one (an editor's "insert final newline" on save, or
+// a line appended to a file without one), "removed" for the reverse; else
+// null. A side can only lack it where the hunk holds the file's last line,
+// which then reads the same on both sides however else the hunk changed
+// it, so the side without the break carries a tag saying so, as git's
+// "\ No newline at end of file" (`hunkRows`' `eol`; the code view's
+// widget, textDiff.js).
+export function newlineChange(before, after) {
+  const a = String(before || ""), b = String(after || "");
+  const had = ENDS_LINE.test(a), has = ENDS_LINE.test(b);
+  if (a && !had && has) return "added";
+  if (b && !has && had) return "removed";
+  return null;
+}
+
+// A hunk's place as the chat card and the review strip word it: its line,
+// or its lines (those of `after`, from `line`).
+export function hunkPlace(change) {
+  const line = Number(change.line) || 0;
+  const count = linesOf(change.after).length;
+  return count > 1 ? t("Lines {from}–{to}", { from: line, to: line + count - 1 }) : t("Line {line}", { line });
+}
+
+// Whether two records of a hunk change the same lines the same way: line
+// ends aside (a write may convert them), the last line's break counted.
+// A chat card's hunk whose live row no longer does was changed again
+// since (chat/FileReview.jsx).
+export function sameEdit(a, b) {
+  const norm = (text) => String(text || "").replace(/\r\n?/g, "\n");
+  return norm(a?.before) === norm(b?.before) && norm(a?.after) === norm(b?.after);
+}
+
+// A hunk as a unified diff's rows: [{kind: "ctx" | "del" | "ins", runs,
+// eol?}], its context above, the lines it removed and those it added
+// (their changed words marked), its context below. Where one side lacks
+// the final line break the other has (`newlineChange`), its last row says
+// so (`eol: true`).
 export function hunkRows(hunk) {
   const before = linesOf(hunk.before), after = linesOf(hunk.after);
   const { gone, came } = changedWords(before.join("\n"), after.join("\n"));
   const plain = (kind) => (line) => ({ kind, runs: [[line, false]] });
+  const del = markedLines(before, gone).map((runs) => ({ kind: "del", runs }));
+  const ins = markedLines(after, came).map((runs) => ({ kind: "ins", runs }));
+  const eol = newlineChange(hunk.before, hunk.after);
+  const lacking = eol === "added" ? del : eol === "removed" ? ins : [];
+  if (lacking.length) lacking[lacking.length - 1].eol = true;
   return [
     ...linesOf(hunk.above).map(plain("ctx")),
-    ...markedLines(before, gone).map((runs) => ({ kind: "del", runs })),
-    ...markedLines(after, came).map((runs) => ({ kind: "ins", runs })),
+    ...del,
+    ...ins,
     ...linesOf(hunk.below).map(plain("ctx")),
   ];
 }

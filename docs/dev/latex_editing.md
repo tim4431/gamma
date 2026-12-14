@@ -266,15 +266,104 @@ for the faces most formulas use (Main in three styles, Math italic, Size1 to
 Size4, AMS) once, at startup, so they load beside the app's own code and a
 formula shown the moment its page has drawn still draws whole.
 `holdMathForFonts` makes that so whatever the timing. A `MutationObserver`
-catches every `.katex` added to the page before its frame paints and forces
-a layout there, which makes the browser start the loads the formula needs
-and turns those faces' status to `loading`. While any KaTeX face loads, the
-new formulas are marked `data-fonts="loading"`, which `app.css` hides
-whole. The mark comes off once no face is loading (`document.fonts.ready`,
-checked again each frame), or after 3 s, the block period after which the
-browser draws a fallback anyway. The comments browser scenario checks the
-hold and the release on a thread with `\mathcal` and `\mathfrak`, faces
-outside the warmed set.
+catches every `.katex` added to the page, or given a new source, before
+its frame paints and forces a layout there, which makes the browser start
+the loads the formula needs and turns those faces' status to `loading`.
+While any KaTeX face loads, the new formulas are marked
+`data-fonts="loading"`, which `app.css` hides whole. Each frame checks
+again: the marks come off once no face is loading, and each formula's at
+the latest 3 s after it was marked, the block period after which the
+browser draws a fallback anyway. A face still loading after 3 s (a stalled
+fetch) holds nothing more. The comments browser scenario checks the hold
+and the release on a thread with `\mathcal` and `\mathfrak`, faces outside
+the warmed set. A display formula the browser skipped while it was away
+from the view (below) asks for its faces only as it comes near, with
+nothing added to the page, so the same check also runs on its
+`contentvisibilityautostatechange`.
+
+## How formulas are drawn
+
+One renderer draws every formula: a note's rendered view, a chat reply, a
+comment, a text box, the backlinks, the editor's in-place widget, the
+composer's chips, the preview and the `\command` popup.
+`shared/lib/mathRender.js` `formula(tex, display)` is KaTeX's
+`renderToString` with one set of options (`throwOnError: false`,
+`strict: "ignore"`, HTML and MathML), kept in one cache of the formulas drawn
+most recently (6 M characters of HTML, a formula read again moving to the
+newest end). Anything KaTeX throws, a parse error or a `RangeError` from
+nesting too deep, draws as KaTeX's error look: the source in red, the reason
+in its tooltip. So the view drawn again when the editor closes, a page
+switched back to and a block moved to another parent typeset nothing again.
+The cache is by the source exactly as given, since whitespace at its ends
+can be a token (a `\verb` delimiter, a macro's delimited argument): a `$$`
+block on lines of its own, which the editor's widget holds with its line
+breaks, is typeset once more (about 0.2 ms) the first time the editor
+opens on it.
+
+The rendered views read Markdown with react-markdown. `rehypeFormulas`
+takes the place rehype-katex had in the note's, the diff's and the chat's
+plugin lists (after the sanitizer and the diff marks): each formula
+remark-math read (`$…$`, a `$$` block, a ` ```math ` fence) becomes one
+`<gamma-formula>` holding its source and mode, which `components` map to
+`shared/ui/Formula.js` `MarkdownFormula`. That draws KaTeX's own outer
+element (`.katex`, `.katex-display` or `.katex-error`) with the rest of the
+string as its inner HTML, memoized on the source and mode. rehype-katex parsed
+each formula's string back into a syntax tree and react-markdown made a React
+element of every node, about sixty fibers a formula, rebuilt on every parse;
+now it is one, and the DOM is the same, so the copy, the press that opens the
+editor on a formula and the font hold read it as before. `textOf` reads a
+formula element as its source between dollars, for a link whose words are a
+formula. The editor's `MathWidget` sets the same string as its widget's HTML;
+a formula entering or leaving the selection keeps its DOM (`updateDOM`).
+
+A display formula in a note or a chat reply is `.mathLazy`: the browser
+skips its style, layout, paint and hit testing while it is away from the
+view (`content-visibility: auto`), standing it at its height, worked out
+from KaTeX's string with no layout (`displayHeight`: per line, the most any
+top-level piece reaches above the baseline plus the most any reaches below,
+from the struts KaTeX writes, at least the line's own strut, at `.katex`'s
+1.21 em; within 1.2 px of the laid-out height on the #194 page in Chromium,
+WebKit and Firefox). The height is in em, not remembered in pixels
+(`contain-intrinsic-block-size` without `auto`), so it holds when the text
+size changes. Display formulas are most of a formula-heavy page's elements
+(59 % of the notes' on the #194 page, 78 % of its chat's). The page is
+marked for it (`data-lazy-math`, `skipsFormulasAway`) only where the browser
+anchors scrolling, so a formula above the view that comes out off its
+estimate (a horizontal scrollbar under a formula wider than its column is
+the 10 px it cannot know) moves nothing shown, and not in WebKit, which
+looks for a skipped element only as it enters the view and would show it
+blank for a frame while scrolling. A formula in view when it is added or
+shown again is drawn in the first frame in every engine; a jump of more
+than about a view and a half after a frame painted (the End key, a thumb
+dragged fast) shows the formulas it lands on blank for one frame in
+Chromium. The notes land where a page opens before the frame paints
+(App's landing, a layout effect), and the chat, while it follows its end,
+keeps it again as each formula there is first drawn
+(`contentvisibilityautostatechange`, ChatDock), in case the formula stood
+short of its scrollbar. Inline formulas are always drawn: their width
+cannot be known without layout, and so are the formulas KaTeX numbers
+itself (`equation`, `align`, `gather`): their numbers are a CSS counter
+across the page, which the style containment of a skipped formula would
+start again at (1) in each. A line break the estimate does not model (one
+with a margin, `\\[2em]`, outside a fraction, radical, box or array, or a
+top-level one with a size, a colour or a script style) also keeps its
+formula drawn.
+
+The formulas drawn still cost every pointer move, wheel step and key:
+KaTeX makes about a dozen positioned boxes per formula, and Blink and
+WebKit hit-test every positioned box on the page with no bounds check,
+except under a transformed one, so a point over the PDF walked every
+formula in the notes and the chat. Each rendered note, chat message and
+display formula carries an identity transform (`.blockRendered`,
+`.chatBubble`, `.katex-display > .katex`; not composited, no layer added),
+so a point outside the pane that clips it skips it, and each note row
+clips (`overflow: clip` with a 24 px `overflow-clip-margin`, enough for a
+focus ring, a table's handles and a collaborator's caret label), so a
+point in the notes tests its own row only. On the #194 page an
+`elementFromPoint` costs half over the PDF and a quarter over the notes,
+with the same pixels. A popup drawn inside one of these boxes is portaled
+([ui-design.md](ui-design.md#menus-and-popups-open-in-place)).
+[Research note](../research/formula-rendering.md).
 
 Validation (from `frontend`):
 

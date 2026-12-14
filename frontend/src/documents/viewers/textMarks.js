@@ -5,9 +5,11 @@
 // start of its old first line (the file's last line when it is past the
 // end), never a mark over that other text; and every range, placed or lost,
 // puts the line cue on each of its lines. One state field holds them, fed
-// by `setHighlights` and rebuilt from what it was last fed whenever the
-// text changes (Show all, a new version of the file): the server places the
-// ranges again, the client only draws them where they say (TextViewer.jsx).
+// by `setHighlights`: the server places the ranges, the client draws them
+// where they say (TextViewer.jsx), and maps the drawing through every
+// change of the text (a new version applied as a change set, the person's
+// typing), as textDiff.js maps the hunks; the cards and the jumps read the
+// mapped places (`highlightPlaces`).
 // Beside them, the pure parts of the popup (inCode: TextTip.jsx) and of the
 // layers beside the text (hasRoom, standingLine: TextOverlay.jsx). No React
 // here: tests/textMarks.test.mjs runs it in node.
@@ -15,7 +17,8 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { lineCueSpec, markSpec, rangeOf } from "./textAnchors.js";
 import { CARD_W, COLUMN_GAP, EDGE, marginLeft } from "../../comments/marginLayout.js";
-import { textSpan } from "../../shared/model/blockModel.js";
+import { rangePending, textSpan } from "../../shared/model/blockModel.js";
+import { onBase } from "./textEdit.js";
 import { t } from "../../shared/i18n/i18n.js";
 
 // {highlights, active, flash, fileHash}: the page's ranges (app/treeDerived.js
@@ -57,45 +60,143 @@ class LostTag extends WidgetType {
   }
 }
 
+// Where a range stands on `doc`: {mark: [from, to] or null, tag (a lost
+// range's tag's offset) or null, first, last (its lines, 1-based)}; null
+// for a malformed position, and for a placed range past the file's end
+// (measured on another version and not placed again yet).
+function placeOn(doc, h) {
+  const at = rangeOf(doc, h.position);
+  if (!at) return null;
+  if (h.position.lost) {
+    const first = Math.min(h.position.line, doc.lines);
+    return { mark: null, tag: doc.line(first).from, first, last: Math.max(first, Math.min(h.position.end, doc.lines)) };
+  }
+  if (at.past) return null;
+  return { mark: at.to > at.from ? [at.from, at.to] : null, tag: null, first: doc.lineAt(at.from).number, last: doc.lineAt(at.to).number };
+}
+
 // The decorations of `highlights` on `doc` (a CodeMirror Text): a mark per
 // placed range (none for one past the file's end, measured on another
 // version and not placed again yet), a tag per lost one, a line cue per
-// line of each. Sorted, as a DecorationSet.
-export function highlightDecorations(doc, { highlights = [], active = null, flash = null, fileHash = "" } = {}) {
+// line of each; each names its range (`hl`). `placed`: id → where a range
+// stands already (the field's mapped places), else where its position
+// says. Sorted, as a DecorationSet.
+export function highlightDecorations(doc, { highlights = [], active = null, flash = null, fileHash = "" } = {}, placed = null) {
   const ranges = [];
   for (const h of highlights) {
-    const at = rangeOf(doc, h.position);
-    if (!at) continue;
+    const place = placed?.get(h.id) || placeOn(doc, h);
+    if (!place) continue;
     const spec = markSpec(h, { active: !!active && h.id === active, flash: !!flash && h.id === flash, fileHash });
-    let first, last;
-    if (spec.kind === "lost") {
-      first = Math.min(h.position.line, doc.lines);
-      last = Math.max(first, Math.min(h.position.end, doc.lines));
-      ranges.push(Decoration.widget({ widget: new LostTag(spec), side: -1 }).range(doc.line(first).from));
-    } else {
-      if (at.past) continue;
-      if (at.to > at.from) ranges.push(Decoration.mark({ class: spec.class, attributes: spec.attributes }).range(at.from, at.to));
-      first = doc.lineAt(at.from).number;
-      last = doc.lineAt(at.to).number;
+    if (place.tag != null) {
+      ranges.push(Decoration.widget({ widget: new LostTag(spec), side: -1, hl: h.id }).range(place.tag));
+    } else if (place.mark) {
+      ranges.push(Decoration.mark({ class: spec.class, attributes: spec.attributes, hl: h.id }).range(place.mark[0], place.mark[1]));
     }
     const cue = lineCueSpec(h);
-    const line = Decoration.line({ class: cue.class, attributes: cue.attributes });
-    for (let n = first; n <= last; n++) ranges.push(line.range(doc.line(n).from));
+    const line = Decoration.line({ class: cue.class, attributes: cue.attributes, hl: h.id });
+    const last = Math.min(place.last, doc.lines);
+    for (let n = Math.max(1, place.first); n <= last; n++) ranges.push(line.range(doc.line(n).from));
   }
   return Decoration.set(ranges, true);
 }
 
-// The field: {input, deco}, `input` what setHighlights last said.
+// Where each range is drawn in the decorations `set` on `doc`: id →
+// {mark, tag, first, last}, as placeOn says them, a placed range's lines
+// those of its mark, a lost one's from its tag down to its last cue.
+function placesIn(set, doc) {
+  const out = new Map();
+  const of = (id) => {
+    if (!out.has(id)) out.set(id, { mark: null, tag: null, first: 0, last: 0 });
+    return out.get(id);
+  };
+  set.between(0, doc.length, (from, to, value) => {
+    const id = value.spec.hl;
+    if (!id) return;
+    const p = of(id);
+    if (value.spec.widget instanceof LostTag) p.tag = from;
+    else if (from < to) p.mark = [from, to];
+    else p.last = Math.max(p.last, doc.lineAt(from).number); // a cue
+  });
+  for (const [id, p] of out) {
+    if (p.mark) {
+      p.first = doc.lineAt(p.mark[0]).number;
+      p.last = doc.lineAt(p.mark[1]).number;
+    } else if (p.tag != null) {
+      p.first = doc.lineAt(p.tag).number;
+      p.last = Math.max(p.first, p.last);
+    } else {
+      out.delete(id);
+    }
+  }
+  return out;
+}
+
+// What the field draws for `input` on `doc`, `was` its drawing before,
+// mapped onto `doc` (textDiff.js redrawDiff's rule), `wasHash` the version
+// it was drawn on: a range measured on the version shown drawn anew where
+// its position says (on `input.base`, mapped through `input.local`, while
+// typing is not saved); one measured on another version where it was
+// drawn, in its new look (the active card's, a flash), until the server
+// places it on the version shown; one no longer said gone. A lost range's
+// tag stands by its old line number, which says nothing on another
+// version: one measured on another version than the one shown now (by
+// its hash; without one, drawn on another: the session's own save, a new
+// version read) keeps where it was drawn too, moved with the text, rather
+// than going back to that number.
+export function redrawHighlights(doc, input, was = Decoration.none, wasHash = "") {
+  const all = input.highlights || [];
+  const drawn = placesIn(was, doc);
+  const kept = new Map();
+  const lostElsewhere = (pos) => (typeof pos.hash === "string" && pos.hash ? pos.hash !== input.fileHash
+    : !!wasHash && wasHash !== input.fileHash);
+  const keeps = (pos) => rangePending(pos, input.fileHash) || (!!pos?.lost && !!input.fileHash && lostElsewhere(pos));
+  for (const h of all) if (drawn.has(h.id) && keeps(h.position)) kept.set(h.id, drawn.get(h.id));
+  const base = onBase(doc, input);
+  let deco = highlightDecorations(base, { ...input, highlights: all.filter((h) => !kept.has(h.id)) });
+  if (base !== doc) deco = moved(doc, input, deco.map(input.local));
+  if (!kept.size) return deco;
+  const add = [];
+  highlightDecorations(doc, { ...input, highlights: all.filter((h) => kept.has(h.id)) }, kept)
+    .between(0, doc.length, (from, to, value) => { add.push(value.range(from, to)); });
+  return deco.update({ add, sort: true });
+}
+
+// The decorations `set`, mapped onto `doc`, drawn again where they went:
+// each range's cues on the lines its mark or tag stands on now (a line
+// decoration alone stays where a line was broken before it).
+function moved(doc, input, set) {
+  const places = placesIn(set, doc);
+  return highlightDecorations(doc, { ...input, highlights: (input.highlights || []).filter((h) => places.has(h.id)) }, places);
+}
+
+// The field: {input, deco}, `input` what setHighlights last said; the
+// decorations mapped through every change of the text.
 export const highlightField = StateField.define({
   create: () => ({ input: NOTHING, deco: Decoration.none }),
   update(value, tr) {
     let input = value.input;
     for (const e of tr.effects) if (e.is(setHighlights)) input = e.value || NOTHING;
-    if (input === value.input && !tr.docChanged) return value;
-    return { input, deco: highlightDecorations(tr.state.doc, input) };
+    const mapped = tr.docChanged ? value.deco.map(tr.changes) : value.deco;
+    if (input === value.input) return tr.docChanged ? { input, deco: moved(tr.state.doc, input, mapped) } : value;
+    return { input, deco: redrawHighlights(tr.state.doc, input, mapped, value.input.fileHash) };
   },
   provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
 });
+
+// Where each range is drawn in `state` now, wherever the typing or a new
+// version moved it: id → {from, to, line} (a lost range's tag at `from` =
+// `to`; `line` its first line, 1-based). Its comment card stands there
+// (TextOverlay.jsx), and a jump to it lands there (TextViewer.jsx).
+export function highlightPlaces(state) {
+  const field = state.field(highlightField, false);
+  const out = new Map();
+  if (!field) return out;
+  for (const [id, p] of placesIn(field.deco, state.doc)) {
+    const [from, to] = p.mark || [p.tag, p.tag];
+    out.set(id, { from, to, line: p.first });
+  }
+  return out;
+}
 
 // The id of the range drawn over the character on `side` of `pos` in
 // `state` (1 the one after it, -1 the one before): its mark, the innermost

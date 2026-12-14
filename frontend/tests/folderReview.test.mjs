@@ -17,7 +17,22 @@ test("the folder lists each file once by path and decides editable changes in jo
   assert.deepEqual(ids, ["old", "note", "new"]);
   assert.equal(files[0].landing.blockId, "b");
   assert.equal(files[2].landing.file, "file:old");
-  assert.deepEqual(folderReview([], new Set()), { files: [], ids: [] });
+  assert.deepEqual(folderReview([], new Set()), { files: [], ids: [], recent: [] });
+});
+
+test("edits decided lately are listed apart, newest first as the server sends them, and never decided by the folder's buttons", () => {
+  const rows = [
+    { page_id: "z", path: "main.tex", id: "open", kind: "file", state: "open" },
+    { page_id: "z", path: "main.tex", id: "kept", kind: "file", state: "kept", at: "2026-12-13T09:00:00Z", decided_at: "2026-12-13T11:00:00Z", line: 40 },
+    { page_id: "read", path: "old.tex", id: "undone", kind: "file", state: "undone", at: "2026-12-12T09:00:00Z" },
+  ];
+  const { files, ids, recent } = folderReview(rows, new Set(["read"]));
+  assert.deepEqual(files.map((f) => [f.path, f.ids]), [["main.tex", ["open"]]]);
+  assert.deepEqual(ids, ["open"]);
+  assert.deepEqual(recent, [
+    { id: "kept", pageId: "z", path: "main.tex", line: 40, state: "kept", at: "2026-12-13T11:00:00Z", reading: false },
+    { id: "undone", pageId: "read", path: "old.tex", line: 0, state: "undone", at: "2026-12-12T09:00:00Z", reading: true },
+  ]);
 });
 
 test("Reject all stops when another editor accepts one of the suggestions", async () => {

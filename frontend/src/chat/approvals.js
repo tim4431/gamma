@@ -23,13 +23,16 @@ export const isDeletion = (tool) => /^delete_/.test(tool || "");
 // adds Don't allow): Allow once, red for a deletion, then Allow in this
 // chat and Always allow, titled with the permission's label and the kind of
 // chat.
-export function toolAnswers({ tool = "", permission = "", kind = "" } = {}) {
+export function toolAnswers({ tool = "", permission = "", kind = "", agent = "", once = false } = {}) {
+  const single = { decision: "once", label: t("Allow once"), primary: true, danger: isDeletion(tool) };
+  if (once) return [single];
   return [
-    { decision: "once", label: t("Allow once"), primary: true, danger: isDeletion(tool) },
+    single,
     { decision: "chat", label: t("Allow in this chat"),
       title: t("Don't ask again for “{permission}” in this conversation", { permission }) },
     { decision: "always", label: t("Always allow"),
-      title: t("Set “{permission}” to Allow for all chats of this kind ({kind}). You can change it in Settings → AI → Tools & permissions.", { permission, kind }) },
+      title: agent ? t("Allow “{permission}” in your {agent} chats on this computer.", { permission, agent })
+        : t("Set “{permission}” to Allow for all chats of this kind ({kind}). You can change it in Settings → AI → Tools & permissions.", { permission, kind }) },
   ];
 }
 
@@ -117,6 +120,9 @@ export function approvalTitle(approval, { titleOf = () => "", permission = "" } 
     case "list_pages": case "list_folders": return t("List your pages and folders");
     case "list_deleted": return t("List Recently deleted");
     case "read_page": return t("Read “{title}”", { title });
+    case "read_gamma_link": return t("Read a Gamma link");
+    case "export_page": return t("Export “{title}”", { title });
+    case "list_workspaces": return t("List workspaces");
     case "read_block": return t("Read notes of “{title}”", { title: args.block_id ? titleOf(args.block_id) || t("a page") : title });
     case "read_chats": return t("Read an earlier AI chat");
     case "list_annotations": return t("List the highlights and comments");
@@ -281,7 +287,10 @@ export function withoutPaperWait(store, user, conversation, now = Date.now()) {
 
 export function withoutGrants(store, user, conversation) {
   const next = { ...(store || {}) };
-  delete next[slot(user, conversation)];
+  const key = slot(user, conversation);
+  const { perms: _perms, ...other } = next[key] || {};
+  if (other.noWait) next[key] = other;
+  else delete next[key];
   return next;
 }
 

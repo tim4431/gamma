@@ -868,6 +868,47 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   cursor: text;
   position: relative;
 }
+/* Hit testing and repaint skip what a point or a change does not reach
+   (issue #194). KaTeX makes about a dozen positioned boxes per formula, and
+   Blink and WebKit test every positioned box on the page for every pointer
+   move, wheel step and key, with no bounds check except under a transformed
+   box. An identity transform (not composited: no layer is added) on each
+   rendered note, chat message and display formula lets a point outside the
+   pane that clips it skip that box, and repaints it as one unit. The clip on
+   each note row lets a point inside the notes skip every other row; its
+   margin keeps what reaches past a row drawn (focus rings, a table's handles,
+   a collaborator's caret label). A transform makes the box the containing
+   block of a fixed descendant, so a popup drawn inside one of these boxes is
+   portaled to <body>. A note showing what hangs over the notes below it,
+   an open table cell growing down (.mdTableCellInput) or a change's refused
+   Accept or Reject (.reviewRefusal), takes neither while it shows: the
+   transform would keep it under the next note, the clip would cut it off. */
+.chatBubble,
+.katex-display > .katex {
+  transform: translate(0);
+}
+/* The note's transform and the row's clip take effect only with their
+   exceptions, which are :has(). The refusal is matched anywhere in the row:
+   a notebook sheet drawn in the note (notebook/NoteSheet.jsx) hangs its
+   frames' cards inside it; the rows under a note are its siblings, so
+   theirs never match. */
+@supports selector(:has(*)) {
+  .blockRendered {
+    transform: translate(0);
+  }
+  .blockRendered:has(.mdTableCellInput) {
+    transform: none;
+  }
+  @supports (overflow-clip-margin: 1px) {
+    .blockList .blockRow {
+      overflow: clip;
+      overflow-clip-margin: 24px;
+    }
+    .blockList .blockRow:has(.mdTableCellInput, .reviewRefusal) {
+      overflow: visible;
+    }
+  }
+}
 /* The hover line in the gap between two of the rendered view's blocks
    (BlockTree's gapLine): the whole gap is its hit area, the line its middle;
    clicking it opens the editor on a line between the two. */
@@ -1244,6 +1285,19 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 }
 .lightboxCaption { margin-top: 10px; font-size: var(--fs-sm); color: #ddd; }
 .blockRendered .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+/* A display formula away from the view is not rendered: the browser skips
+   its style, layout, paint and hit testing, standing it at the height
+   KaTeX's struts give (--math-h, in em, so it holds at any text size;
+   shared/lib/mathRender.js displayHeight). Not `auto`: a height remembered
+   in pixels would go stale when the text size changes. Only where the
+   formula is as wide as the column (in a box that shrinks to its content,
+   a text box or a tooltip, a skipped one would be as wide as nothing), and
+   only where the page is marked for it (data-lazy-math,
+   mathRender.js skipsFormulasAway). */
+[data-lazy-math] :is(.blockRendered, .chatBubble.ai) .katex-display.mathLazy {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--math-h);
+}
 /* GFM task items: hide the list bullet, the checkbox is the marker. */
 .blockRendered li:has(> .mdTaskCheckbox) { list-style: none; margin-left: -18px; }
 .mdTaskCheckbox {
@@ -1918,6 +1972,25 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 }
 .reviewRefusal > .chatApprovalDiff { margin-top: 0; }
 .reviewRefusalActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* A file hunk whose one side lacks the final break the other has (git's
+   rule) ends that side in this small tag, git's "No newline at end of
+   file" (fileHunks.js newlineChange), in
+   the chat card's diff (chat/FileReview.jsx) and the code view's
+   (documents/viewers/textDiff.js). No text of the file. */
+.diffEol {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--bg-active);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .aiDeletedWrap .rowToolStandIn { visibility: hidden; pointer-events: none; }
 /* The page header's Editing / Reviewing switch (editor/ReviewMode.jsx): a
    page action with its mode's name, in the accent while Reviewing; in its
@@ -4153,6 +4226,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatSettingsPop .setSlider { width: 100%; }
 .chatSettingsPop .setRange { flex: 1; min-width: 0; }
 .chatSetSection .settingRow { padding: 0; }
+.chatGrantList { overflow-wrap: anywhere; max-height: 6em; overflow-y: auto; }
 /* Chat history popover (header clock): search box over the bucket's earlier
    conversations; the active one leads, highlighted. Layout only — rows are
    plain hover rows with a menu each ("⋯", .rowMenuHost), rename is an
@@ -5184,7 +5258,25 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 .chatQueue + .chatComposer { z-index: 1; }
 .chatQueueList { position: relative; display: flex; flex-direction: column; }
-.chatQueueNote { padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--fs-2xs); color: var(--text-dim); }
+.chatQueueNote {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+  font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary);
+}
+.chatQueueNote > span { margin-right: auto; }
+.chatQueueMessage { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.chatQueueMessage .chatQueueEdit { flex: none; }
+.chatFollowUps {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3);
+  padding-block: var(--space-1) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid var(--border-light);
+}
+.chatFollowUpReason { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.35; }
+.chatFollowUps .chatFollowUpReason { margin-right: auto; padding-inline-start: var(--space-2); }
+.chatFollowUps .uiBtn { flex: none; gap: var(--space-2); }
+.chatFollowUps kbd { font: inherit; font-size: var(--fs-2xs); opacity: 0.82; margin-inline-start: var(--space-1); }
+@container composer (max-width: 18rem) {
+  .chatFollowUps kbd { display: none; }
+}
 .chatQueueRow {
   display: flex;
   align-items: center;
@@ -5244,6 +5336,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
    model chip, mic). The box takes the field focus ring while anything inside
    has focus. */
 .chatComposer {
+  container: composer / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;

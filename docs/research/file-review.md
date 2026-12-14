@@ -288,11 +288,23 @@ the copy (section 4).
   meets was put back by the agent itself, and is dropped: it changes
   nothing now. A row the copy does not place is left as it is, for
   `settle`.
-- **Another account's suggestion** that a hunk meets is closed kept: the
-  turn took it as it stood, and its change, the hunk's `before` being that
-  suggestion's lines, is a suggestion of its own, so a Reject never takes
-  another account's work with it (`change_tracking._Journal._foldable`'s
-  rule for a person's rows).
+- **Another author's suggestion** that a hunk runs over is closed kept:
+  the turn took it as it stood, and its change, the hunk's `before` being
+  that suggestion's lines, is a suggestion of its own, so a Reject never
+  takes another author's work with it (`change_tracking._Journal._foldable`'s
+  rule for a person's rows). The meet for another author's row is
+  stricter than for the account's own (`_takes`, not `_meet`): two runs
+  of lines must overlap, an insertion must fall strictly inside the row,
+  and a row that is a seam is met strictly inside the hunk, or where the
+  two would be seams at one place (both insertions there, or a deletion
+  reaching it, else Reject would put their lines back in either order).
+  A hunk beside another author's row leaves it open, and the fold says
+  where it moved (`Fold.moved`), so `settle` need not place it by context
+  again. An author is `(account, source)`, so a person's typing in
+  Gamma's text editor never joins their agent's row. A hand write (an
+  external save, a person's save) that puts another author's row back
+  closes it undone: the hunks of a base with that row put back too leave
+  its lines alone. A turn putting it back keeps the rule above.
 - **In Editing** a hunk that meets an open row still folds into it, which
   stays a suggestion until it is decided, as the notes' do; one that meets
   none is kept. A kept row never folds: its Undo stays the change it was.
@@ -311,7 +323,8 @@ two places a rule allows are no place.
    checked.
 2. Else its lines exactly (an empty side: the seam between `above`'s last
    line and `below`'s first) where `above` or `below` stands whole beside
-   them, once in the file.
+   them; of several places, the one whose context matches the most lines,
+   then the one strictly nearest `line` (two as near are none).
 3. Else its lines alone (a side with lines), once within `NEAR` (50) lines
    of `line`.
 4. Else nowhere.
@@ -501,7 +514,8 @@ Backend:
   start, a change of line ends alone; the context cut where the next hunk
   begins; `place`'s ladder (the version it was measured on, lines moved
   down, one side's context changed, both changed with the lines standing
-  once near, the lines gone, two copies with their context: nowhere); the
+  once near, the lines gone, two copies with their context: the one its
+  context matches most, then the nearer, two as near nowhere); the
   fold (a second turn extending a suggestion, a region put back by the
   agent dropped, a change joining two suggestions, a change splitting one,
   a co-author's turn on a suggestion closing it kept, an Editing turn on
@@ -628,9 +642,12 @@ by comparing successive synced versions, including in folders without Git.
   opens.
 - Markdown notes, pictures and other files, files added, deleted or
   renamed, another server's work folders (steps 4 to 7). Files that are
-  not UTF-8, over 1 MiB, past the copy's limits, or changed on a line past
-  10,000 characters. A file's ACLs and extended attributes, which the
-  atomic replace does not carry (its mode it does).
+  not UTF-8, over 1 MiB, or changed on a line past 10,000 characters (a
+  long unchanged line beside a change only cuts its context). A file past
+  the copy's limits is the turn's only where its review base still is
+  the version the copy left out (external review on); otherwise its change
+  is accounted for unreviewed. A file's ACLs and extended attributes,
+  which the atomic replace does not carry (its mode it does).
 
 ## Risks
 

@@ -146,7 +146,7 @@ const entries = [
     "add remove delete citation style CSL repository zotero download file .csl journal custom filter"),
   e("keyboard", t("Keyboard"), null, t("Every command's keys, rebindable"), "keyboard shortcuts keys hotkeys bindings rebind command palette VSCode filter press find clashes changed conflicts built-in fixed"),
   e("agents", t("Local agents"), null, t("Codex and Claude Code on your computers"),
-    "agent agents codex claude computer computers local CLI sandbox run commands co-author people online offline lent"),
+    "agent agents codex claude computer computers local CLI sandbox run commands tools permissions access ask co-author people online offline lent"),
   agentOnly("directories", e("agents", t("Directories"), null, t("Where an agent can work from a chat whose page is in no synced folder."),
     "agent codex claude directory folder offer path working directory cwd rename move")),
   agentOnly("servers", e("agents", t("Other servers using these agents"), null,
@@ -202,7 +202,7 @@ const entries = [
   // Tools & permissions: Tools (the master switch, the chat kinds, Each
   // tool; a row per permission is added last, below), Web, Replies.
   e("tools", t("Tools & permissions"), null, t("What chats may do, where they search and how far they go"), "tool usage agent tools permissions access control online search limits"),
-  e("tools", t("Assistant tools"), t("Tools"), t("Read, search and change your library"), "allow master switch permissions agent access on off"),
+  e("tools", t("Assistant tools"), t("Tools"), t("Let Gamma AI read, search and change your library"), "allow master switch permissions agent access on off"),
   ...CHAT_KIND_TEXT.map((kind) => e("tools", t(kind.label), t("Tools"), t(kind.hint),
     "permissions tools access preset read library search ask before changes allow all custom")),
   e("tools", t("Each tool"), t("Tools"), t("Allow, Ask or Off for every tool in each kind of chat"),

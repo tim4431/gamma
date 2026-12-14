@@ -691,7 +691,8 @@ USERS_SCHEMA = [
 # the blocks the file dropped [{id, hash, anchor, props, at}]; the title and
 # first filing this base recorded, the page's change-log seq it is level
 # with, whether pull made the file, when a scan first missed it, why it could
-# not be written, and the journal ``pending``, JSON {token, ...});
+# not be written, the journal ``pending``, JSON {token, ...}, and a note's
+# ``writer`` mark, JSON {hash, author, tracked}, gamma/vault/store.py);
 # vault_review = one compressed UTF-8 baseline per tracked text file for
 # external review, kept here so a scan need not load it with every file row;
 # vault_dirs = a vault's directories, their folders and file ids;
@@ -764,6 +765,7 @@ VAULTS_SCHEMA = [
         missing_since REAL NOT NULL DEFAULT 0,
         problem TEXT NOT NULL DEFAULT '',
         pending TEXT,
+        writer TEXT,
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
@@ -885,6 +887,18 @@ VAULTS_SCHEMA = [
         at TEXT NOT NULL,
         PRIMARY KEY (conversation_id, dir, command, cwd, host)
     )""",
+    """CREATE TABLE IF NOT EXISTS agent_tool_permissions (
+        agent TEXT NOT NULL,
+        account TEXT NOT NULL,
+        conversation_id TEXT NOT NULL DEFAULT '',
+        permission TEXT NOT NULL,
+        state TEXT NOT NULL,
+        PRIMARY KEY (agent, account, conversation_id, permission)
+    )""",
+    """CREATE TRIGGER IF NOT EXISTS forget_agent_tool_grants AFTER DELETE ON agent_conversations
+       BEGIN
+         DELETE FROM agent_tool_permissions WHERE conversation_id = OLD.conversation_id;
+       END""",
     """CREATE TABLE IF NOT EXISTS agent_people (
         server TEXT NOT NULL,
         workspace_id TEXT NOT NULL,
@@ -2093,6 +2107,25 @@ def connect_vaults_db() -> Connection:
     return _cached(str(VAULTS_DB), "", _open_vaults_db)
 
 
+# The columns vaults.db's tables gained after a file was made with them,
+# ``(table, column, declaration)``: each added where its table lacks it, as
+# a connection opens, the one change its statements make that ``IF NOT
+# EXISTS`` cannot say. vault_files.writer: who wrote a note's bytes from
+# this computer (gamma/vault/store.py ``set_writer``).
+VAULTS_COLUMNS = [("vault_files", "writer", "TEXT")]
+
+
+def _added_vault_columns(conn) -> None:
+    for table, column, declaration in VAULTS_COLUMNS:
+        if column in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        except sqlite3.OperationalError as e:      # another connection added it meanwhile
+            if "duplicate column" not in str(e):
+                raise
+
+
 def _open_vaults_db(path: str, ws: str) -> Connection:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = _new_connection(path, ws)
@@ -2100,6 +2133,7 @@ def _open_vaults_db(path: str, ws: str) -> Connection:
         _settle(conn)
         for stmt in VAULTS_SCHEMA:
             conn.execute(stmt)
+        _added_vault_columns(conn)
         conn.commit()
         return _opened(conn)
     except BaseException:

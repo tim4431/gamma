@@ -1,6 +1,7 @@
 // The account's reminders (docs/dev/mentions.md): GET /api/reminders on
-// load, every few minutes and when the window comes back, and a timer for
-// the next one due (app/reminders.js reminderState). A reminder due and not
+// load, every few minutes and when the window comes back (at most every
+// 15 s), and a timer for the next one due (app/reminders.js
+// reminderState). A reminder due and not
 // dismissed is a card (app/ReminderAlerts.jsx) and, once per browser and
 // while it is fresh, a system notification when the browser allows them —
 // asked the first time "Remind me" is picked, the gesture a permission
@@ -9,8 +10,9 @@
 // One instance, in App.jsx; off in share views (`enabled`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, apiJson } from "../shared/lib/utils";
+import { onWake, WAKE_READ_MS } from "../shared/lib/wake.js";
 import { t } from "../shared/i18n/i18n.js";
-import { reminderState, reminderText, ringsNow } from "./reminders";
+import { reminderState, reminderText, ringsNow, sameMinute } from "./reminders";
 
 const POLL_MS = 5 * 60 * 1000;
 const RUNG_KEY = "gamma-reminders-rung"; // the keys this browser has notified, the latest kept
@@ -26,23 +28,32 @@ export function useReminders(enabled, { labelOf, onOpen } = {}) {
   const [now, setNow] = useState(() => new Date());
   const cb = useRef({});
   cb.current = { labelOf, onOpen };
+  const readAt = useRef(0); // when a read last came back
+  // A read that brings what is held keeps it, and the clock moves only to
+  // another minute: the chips' clock (MentionClock) is a context every
+  // note's chips read, and a wake changes neither.
   const refresh = useCallback(async () => {
     if (!enabled) return;
     try {
       const got = await apiJson(`${API}/reminders`);
-      setData({ reminders: got.reminders || [], done: got.done || [] });
-      setNow(new Date());
+      readAt.current = Date.now();
+      const next = { reminders: got.reminders || [], done: got.done || [] };
+      setData((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      const at = new Date();
+      setNow((prev) => (sameMinute(prev, at) ? prev : at));
     } catch {
-      // stays as it was: the next poll tries again
+      // stays as it was: the next poll or wake tries again
     }
   }, [enabled]);
   useEffect(() => {
     if (!enabled) { setData({ reminders: [], done: [] }); return undefined; }
     refresh();
     const timer = setInterval(refresh, POLL_MS);
-    const onFocus = () => { if (document.visibilityState !== "hidden") refresh(); };
-    window.addEventListener("focus", onFocus);
-    return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); };
+    // Back in the window (shared/lib/wake.js): once per wake, and not within
+    // WAKE_READ_MS of a read that came back. "Remind me" and a dismiss that
+    // failed read again without asking.
+    const stop = onWake(() => { if (Date.now() - readAt.current >= WAKE_READ_MS) refresh(); });
+    return () => { clearInterval(timer); stop(); };
   }, [enabled, refresh]);
 
   const { due, wake } = useMemo(() => reminderState(data.reminders, data.done, now), [data, now]);

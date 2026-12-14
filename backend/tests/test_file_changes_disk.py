@@ -9,7 +9,9 @@ and Reject all, Undo and Redo, a byte-order mark and CRLF kept, two Rejects
 at once one write, a save met in the moment between kept, an executable
 kept executable, and the refusals (an agent at work, a paused vault, a
 maker who cannot write, the lines changed since, a token, a page set to
-Reading). Then real turns of the stand-in Codex: one in Reviewing, its
+Reading); a hunk beside a long line, a deletion a later turn passes by,
+line ends an editor rewrote, a version nothing measures on, the round
+taking a Reject's bytes at once, a file the copy left out. Then real turns of the stand-in Codex: one in Reviewing, its
 card's files and what its next turn is told; one Gamma's closing stops,
 whose change is journaled. Last, a backup restored over the workspace. The
 pure parts are test_file_changes.py's."""
@@ -25,7 +27,7 @@ import pytest
 
 from conftest import account_of, fresh_client, login, make_user, token_for
 from fake_agents import requests_in, script_agent
-from gamma import agent_changes, file_changes, folder_links, page_reading, workspaces
+from gamma import agent_changes, file_changes, folder_links, gamma_sync, page_reading, workspaces
 from gamma.db import connect_pages_db
 from gamma.local_agents import runner, store
 from gamma.storage import content_digest
@@ -297,6 +299,101 @@ def test_a_rejected_script_stays_executable(lab, disk):
     (row,) = _open(lab.owner, page)
     _decide(lab.owner, row["id"], "undo")
     assert stat.S_IMODE(os.stat(w.root / "build.sh").st_mode) == 0o755
+
+
+def test_a_hunk_beside_a_long_unchanged_line_is_still_a_suggestion(lab, disk):
+    long = "A soft-wrapped paragraph " * 420 + "\n"     # past LINE_MAX, unchanged by the turn
+    main = MAIN.replace("Text of part 2.\n", "Text of part 2.\n" + long)
+    w = _work(lab, disk, main=main)
+    edited = main.replace(long + "\\section{Part 3}", long + "\\section{Part three}").replace("part 6.", "part six.")
+    (card,) = _agent(lab, w, edited)
+    rows = _open(lab.owner, w.page)
+    assert len(card["ids"]) == 2 and len(rows) == 2, "the far hunk too"
+    assert rows[0]["revert"]["above"] == "", "the context stops before the long line"
+
+
+def test_a_later_turn_two_lines_below_a_deletion_leaves_it_where_it_moved(lab, disk):
+    # a deletion is placed by its context alone, and the block above it stands twice in the file
+    repeat = "\\begin{figure}\n\\centering\n\\end{figure}\nX\nY\nW\n\\begin{figure}\n\\centering\n\\end{figure}\nY\nQ\n"
+    w = _work(lab, disk, **{"fig.tex": repeat})
+    page = _page_of(folder_links.get_link(w.id), "fig.tex")
+    once = repeat.replace("X\n", "", 1)
+    _agent(lab, w, once, path="fig.tex")
+    _sync(lab.owner, w.id)
+    (first,) = _open(lab.owner, page)
+    _agent(lab, w, once.replace("W\n", "W2\n"), path="fig.tex", turn="t2")
+    assert agent_changes.states(lab.ws, [first["id"]]) == {first["id"]: "open"}
+    _sync(lab.owner, w.id)
+    for row in sorted(_open(lab.owner, page), key=lambda r: r["at"], reverse=True):
+        _decide(lab.owner, row["id"], "undo")
+    assert _text(w, "fig.tex") == repeat
+
+
+def test_reject_and_redo_write_the_line_ends_an_editor_gave_the_file_since(lab, disk):
+    w = _work(lab, disk)
+    edited = MAIN.replace("Text of part 2.", "Text of part two.")
+    _agent(lab, w, edited)
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    _put(w.root / "main.tex", edited.replace("\n", "\r\n"), age=1)   # an editor saved it with Windows line ends
+    _sync(lab.owner, w.id)
+    assert [r["id"] for r in _open(lab.owner, w.page)] == [row["id"]], "line ends alone: it stands"
+    _decide(lab.owner, row["id"], "undo")
+    assert (w.root / "main.tex").read_bytes() == MAIN.replace("\n", "\r\n").encode()
+    _decide(lab.owner, row["id"], "redo")
+    assert (w.root / "main.tex").read_bytes() == edited.replace("\n", "\r\n").encode()
+
+
+def test_a_suggestion_on_a_version_nothing_measures_says_so_and_is_still_decided(lab, disk):
+    w = _work(lab, disk)
+    edited = MAIN.replace("Text of part 2.", "Text of part two.")
+    _agent(lab, w, edited)
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    latin = edited.encode() + b"caf\xe9\n"       # a Latin-1 save
+    _put(w.root / "main.tex", latin, age=1)
+    _sync(lab.owner, w.id)
+    (stale,) = _open(lab.owner, w.page)
+    assert stale["revert"]["unplaced"] == _doc_hash(lab, w.page) == content_digest(latin)
+    assert stale["revert"]["hash"] == row["revert"]["hash"], "its place on the last version it stood on, kept"
+    assert _decide(lab.owner, row["id"], "undo", status=409)["conflict"] == "file_unreadable"
+    _put(w.root / "main.tex", edited.replace("Text of part 6.", "Text of part six."), age=1)
+    _sync(lab.owner, w.id)
+    (back,) = _open(lab.owner, w.page)
+    assert "unplaced" not in back["revert"] and back["revert"]["hash"] == _doc_hash(lab, w.page)
+    big = edited + "%" * (file_changes.FILE_MAX + 16) + "\n"
+    _put(w.root / "main.tex", big, age=1)
+    _sync(lab.owner, w.id)
+    (again,) = _open(lab.owner, w.page)
+    assert again["revert"]["unplaced"] == _doc_hash(lab, w.page)
+    assert _decide(lab.owner, row["id"], "keep")["state"] == "kept", "Accept reads no file"
+
+
+def test_the_round_takes_a_rejects_bytes_at_once(lab, disk, monkeypatch):
+    w = _work(lab, disk)
+    _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
+    _sync(lab.owner, w.id)
+    (row,) = _open(lab.owner, w.page)
+    monkeypatch.setattr(gamma_sync, "SETTLE_S", 60)   # a file written since is still being written, as on a desktop
+    _decide(lab.owner, row["id"], "undo")
+    _sync(lab.owner, w.id)      # written a moment ago, but by Gamma: no wait for its writer
+    assert _doc_hash(lab, w.page) == content_digest(MAIN.encode())
+    _put(w.root / "main.tex", MAIN.replace("Text of part 3.", "Saved by another program."), age=0)
+    _sync(lab.owner, w.id)
+    assert _doc_hash(lab, w.page) == content_digest(MAIN.encode()), "another program's save waits"
+
+
+def test_a_file_left_out_of_the_copy_that_the_agent_changed_is_the_turns(lab, disk, monkeypatch):
+    w = _work(lab, disk)
+    lab.owner.patch(f"/api/folder-links/{w.id}", json={"external_review": "always"})
+    monkeypatch.setattr(file_changes, "COPY_MAX", 0)
+    edited = MAIN.replace("Text of part 4.", "Text of part four.")
+    (card,) = _agent(lab, w, edited, reviewing=False)
+    (row_id,) = card["ids"]
+    assert agent_changes.states(lab.ws, [row_id]) == {row_id: "kept"}, "the turn's, kept in Editing"
+    _sync(lab.owner, w.id)
+    assert _open(lab.owner, w.page) == [], "no external edit"
+    assert _decide(lab.owner, row_id, "undo")["state"] == "undone" and _text(w) == MAIN
 
 
 def _told(disk) -> str:

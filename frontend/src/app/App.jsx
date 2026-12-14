@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
-import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
+import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
@@ -41,7 +41,7 @@ import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } f
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
-import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
+import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -55,8 +55,10 @@ import {
 } from "../shared/ui/Widgets";
 import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
+import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { configureTextSessions, fileHasPending, flushFile, stepFileHistory } from "../documents/textSessions.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
@@ -205,7 +207,7 @@ import { useBlockHistory } from "../editor/blockHistory.js";
 import { useMarks } from "../markup/MarkupLayers";
 import { PageToolsContext } from "../markup/PageTools";
 import { makeStableActions, useStableActions } from "../shared/lib/stableActions.js";
-import { keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
+import { keepEach, keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
 import { blocksById, commentAnchors, pageHighlights, recordingList, sheetNumbersOf, stampedList } from "./treeDerived.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";
 import { useTextBoxes } from "../markup/useTextBoxes";
@@ -616,6 +618,12 @@ function captureViewerSnapshot(root) {
 // for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
 pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
+// The code view's save owners (documents/textSessions.js) likewise, each
+// sending only while the tab is still its account's and workspace's.
+configureTextSessions({
+  request: (method, path, body) => apiJson(`${API}${path}`, jsonInit(method, body)),
+  identity: () => ({ account: getExpectedUser() || "", ws: getCurrentWorkspace() }),
+});
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
 window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
@@ -630,6 +638,10 @@ function CardCarousel({ label, children, className, guide }) {
     </div>
   );
 }
+
+// The drop line over the notes, the one reader of its store
+// (editor/blockDrop.js): a dragover that moves the line renders this alone.
+const BlockDropLine = () => <BlockDropIndicator target={useBlockDrop()} />;
 
 // The share popover's invite box: the account directory as a picker, fetched
 // only while the popover is open (the box mounts with it).
@@ -2668,10 +2680,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (focusedBlockId) goHome(true, true);
     }
   }
-  // A group's tabs as its strip shows them: the list's, in its order, which
-  // the arrangement follows (reconcile) and a strip must not wait for: a
-  // strip group's change reorders the list in one render.
-  const groupTabs = (group) => openTabs.filter((tab) => group.tabs.includes(tab.id));
+  // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
+  // list's, in its order, so a strip group's change reorders the list in
+  // one render, and the same array while they read the same.
+  const keptStripTabs = useMemo(stripTabs, []);
+  const groupTabs = (group) => keptStripTabs(openTabs, group);
   const activateTabGroup = (groupId, tabId, target) => applyLayout(activateGroupIn(tabLayoutRef.current, groupId, tabId), { target });
   // A tab moved into another pane lands in the strip group it is dropped
   // inside, or keeps or leaves its own (landTab).
@@ -4499,8 +4512,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // with how many files each work folder's directory holds (folderMeta)
         // and which were written lately (the Files window's reads again)
         libTreeRef.current = { ...libraryTree(data), workCounts: data.work_counts || {}, workChanges: data.work_changes || null };
-        if (still) for (const read of [children, libTreeRef.current]) homeReadRef.current.add(read);
-        setHomeBlocks(children);
+        if (still) homeReadRef.current.add(libTreeRef.current);
+        // A row that reads the same keeps its object, and the list itself
+        // when they all do (keepEach): a wake that brings nothing new
+        // renders no row that takes the pages.
+        setHomeBlocks((prev) => { const kept = keepEach(prev, children); if (still) homeReadRef.current.add(kept); return kept; });
         setLibTree(libTreeRef.current);
         setHomeLoaded(true);
         setHomeFailed(false);
@@ -4550,12 +4566,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // Phase B2a: drop indicator state
-  const [dropTarget, setDropTarget] = useState(null); // { targetId, above, rect }
-  const dragLeaveTimer = useRef(null);
-
+  // The drop line over the notes: editor/blockDrop.js's store, which only
+  // the line reads (BlockDropLine), and BlockTree.jsx's rows and editor
+  // reach through window._gammaSetDropTarget.
   useEffect(() => {
-    window._gammaSetDropTarget = (dt) => { clearTimeout(dragLeaveTimer.current); setDropTarget(dt); };
+    window._gammaSetDropTarget = blockDrop.show;
     // The indicator is fixed to the viewport, so a drag end the rows miss (a
     // row re-rendered under the pointer, the dragend of a handle the move
     // detached) would leave a line hanging over the notes (#88). Every drag
@@ -4567,9 +4582,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       _dragState.draggingIds = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
-      setDropTarget(null);
+      blockDrop.show(null);
     };
-    const hide = () => setDropTarget(null);
+    const hide = () => blockDrop.show(null);
     window.addEventListener("dragstart", reset, true);
     window.addEventListener("dragend", reset, true);
     window.addEventListener("drop", hide, true);
@@ -4751,13 +4766,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its parent and the parent's folded ones unfolded for it, and flashes
   // (the scroll effect below). A hunk of the page's file (an agent's change,
   // `where.file`) is the code view's to land on once it draws it: a
-  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx). The
+  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx), the
+  // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
   const landOnChange = (where) => {
     if (!where?.blockId) return;
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -5113,7 +5131,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     act: (action, ids, data) => blockSelectionAction(action, ids, data),
   });
-  useEffect(() => {
+  // Before the frame paints: a page opened draws its notes where they land,
+  // never a frame at their top (nor, at the landing place, a frame of
+  // display formulas the browser had skipped there, app.css .mathLazy).
+  useLayoutEffect(() => {
     const land = landingRef.current;
     if (!land) return;
     landingRef.current = null;
@@ -5598,9 +5619,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
-    if (where.file) { // a hunk of its file: the code view lands on it once it draws it
+    if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -8542,7 +8565,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // tidy a table), the text box and the picture let go, the lasso cleared
   // and the ink tools put down, at once (flushSync: what they leave is
   // queued before the flush), a note's or a highlight's wait for a press
-  // ended, then the page's queued edits and the handwriting sent. A save
+  // ended, then the page's queued edits, the handwriting and the typing in
+  // its file's code view sent (documents/textSessions.js). A save
   // that does not get through leaves the page as it was, and says so
   // (ReviewMode's status), as a recording running on the page does: its
   // writes go on until it is stopped.
@@ -8559,7 +8583,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       });
       await collabRef.current.flush();
       await flushInk();
-      if (collabRef.current.hasPending(pageId) || inkPending()) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      await flushFile(pageId);
+      if (collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
     }
     await pageReading.setReading(pageId, true);
   }
@@ -9222,8 +9247,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // rows get one stable wrapper per name that calls the latest one
   // (shared/lib/stableActions.js), so a memoized row re-renders only when
   // one of its data props changed; a name that is null or undefined (a
-  // feature the row gates on) stays so.
+  // feature the row gates on) stays so. The notes' sheets take their
+  // context the same way (noteSheetCtx, made after the early returns).
   const stableRowProps = useMemo(makeStableActions, []);
+  const stableSheetCtx = useMemo(makeStableActions, []);
   useEffect(() => { if (!notebook) setPaperMenu(false); }, [notebook]);
   // Turning scribble-to-erase on explains the gesture, once a session.
   const scribbleHintRef = useRef(true);
@@ -9601,7 +9628,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     undo: (redo) => {
       const active = document.activeElement;
-      const inEditor = !!active?.closest?.(".cm-editor");
+      // The code view's own history while its text has the focus
+      // (`.docTextContent`, or a hunk's buttons drawn in it): the file's
+      // typing (documents/textSessions.js stepFileHistory), never the
+      // notes'; a read-only code view has nothing to undo. Find's field
+      // and a comment's editor beside the text keep their own undo, and
+      // the rest of the view (its bar, the cards' buttons) is the notes'.
+      const codeView = active?.closest?.(".docTextView");
+      if (active?.closest?.(".cm-content")?.classList.contains("docTextContent")) {
+        if (!stepFileHistory(active, redo)) setStatus(redo ? t("Nothing to redo in this file.") : t("Nothing to undo in this file."));
+        return true;
+      }
+      if (codeView && isTextField(active)) return false;
+      const inEditor = !codeView && !!active?.closest?.(".cm-editor");
       if (!inEditor && isTextField(active)) return false;
       const applied = stepBlockHistory(redo, inEditor);
       if (applied || inEditor || !active || active === document.body) reportUndo(applied, redo);
@@ -10084,8 +10123,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => { setPhonePanel(null); }, [focusedBlockId, homeMode]);
   // what each page is filed in (a sub-page in its top's folders), where it
   // is, how many pages it holds and whether it reads a file on this computer
-  // (libraryUtils.pageBlocksOf)
-  const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
+  // (libraryUtils.pageBlocksOf). Each listing read makes a new tree, which
+  // also tells the summaries to read again (useSummaries' `version`), so
+  // the rows are kept here instead (keepEach): a read that changed nothing
+  // hands the notes' rows, the link cards and the pickers the same list.
+  const pageBlocksPrev = useRef(null);
+  const pageBlocks = useMemo(() => (pageBlocksPrev.current = keepEach(pageBlocksPrev.current, pageBlocksOf(knownBlocks, libTree))), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
   // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
   // "Flags"): the marks every row, card, tab and the open page draw, and
@@ -10715,10 +10758,16 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone).
+  // the desktop alone). The code view edits a work folder's text file where
+  // this computer's server keeps the folder, unpaused and done choosing,
+  // and offers the editor (`vault.text_editor`, useVault: the desktop app),
+  // for an editor of the workspace on a page not set to Reading.
+  const textVault = vault.state?.vault;
+  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
+    && textVault.text_editor === true;
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, scale: pdfScale,
+    review, writable: fileWritable, scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
@@ -11146,11 +11195,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     textHighlighter.off();
     openInkStrip();
   };
-  const noteSheetCtx = notebook ? null : {
+  // The same object while the marks, the strip's state and whether there
+  // are sheets read the same, so its provider around BlockTree changes
+  // nothing for a key typed elsewhere.
+  const noteSheetCtx = notebook ? null : stableSheetCtx({
     marks, inkOpen: inkUi.open,
     onPen: openInkTools, onPenPreload: MarkupToolbar.preload, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
     onNotebookView: hasSheets ? (sheetId) => setNotebookView(focusedBlockId, true, { id: sheetId, fy: 0 }) : undefined,
-  };
+  });
   const markupToolbar = (
     <LazyBoundary>
       <MarkupToolbar
@@ -12619,10 +12671,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onBlockDragOver: (e, block) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
-                    clearTimeout(dragLeaveTimer.current);
                     // Only a block's ⋮⋮ drag or an object frame's drag shows
                     // where it lands: a link or text selection dragged over
                     // the notes has no dragend to take the line away again.
+                    // A line moves only when the target, side, depth or
+                    // rectangle changed (blockDrop.show), so a dragover that
+                    // changes none of them renders nothing.
                     const frag = _dragState.fragment;
                     if (!_dragState.draggingId && !frag) return;
                     const wrap = e.currentTarget.closest(".sortableBlockWrap");
@@ -12641,7 +12695,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                           const rr = rendered.getBoundingClientRect();
                           const dt = { targetId: block.id, inside: true, offset: gap.offset, rect: { top: gap.y, left: rr.left, width: rr.width } };
                           _dragState.dropTarget = dt;
-                          setDropTarget(dt);
+                          blockDrop.show(dt);
                           return;
                         }
                       }
@@ -12651,23 +12705,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const nested = (px - r.left) > 62;
                     const dt = { targetId: block.id, above, depth: nested ? td + 1 : td, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom } };
                     _dragState.dropTarget = dt;
-                    setDropTarget(dt);
+                    blockDrop.show(dt);
                   },
-                  // Hides the line, deferred: a dragleave is followed by
-                  // the next row's dragover within a frame when the pointer
-                  // just crossed rows (and in some engines its relatedTarget
-                  // is null, which would read as "left the notes"). The
+                  // Hides the line, deferred (blockDrop.hideSoon). The
                   // computed target stays — a drop right after a leave still
                   // lands where the line was; a drop elsewhere goes through
                   // the window's drop/dragend reset instead.
-                  onBlockDragLeave: () => {
-                    clearTimeout(dragLeaveTimer.current);
-                    dragLeaveTimer.current = setTimeout(() => setDropTarget(null), 80);
-                  },
+                  onBlockDragLeave: () => blockDrop.hideSoon(),
                   onBlockDrop: (e, block) => {
                     e.preventDefault();
                     const dt = _dragState.dropTarget;
-                    setDropTarget(null);
+                    blockDrop.show(null);
                     _dragState.dropTarget = null;
                     _dragState.draggingId = null;
                     const frag = _dragState.fragment;
@@ -12743,7 +12791,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {notesTail}
                     </ListMotion>
                     {notesReplayDock}
-                    <BlockDropIndicator target={dropTarget} />
+                    <BlockDropLine />
                   </>
                 );
               })()

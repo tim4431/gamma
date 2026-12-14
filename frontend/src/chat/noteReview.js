@@ -50,6 +50,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { normalizePicture, turnedBox } from "../markup/picture.js";
 import { normalizeTextBox } from "../markup/textBox.js";
+import { t } from "../shared/i18n/i18n.js";
 
 const OPEN = "open";
 const KEPT = "kept";
@@ -177,9 +178,10 @@ const isPlaced = (p) => typeof p?.ink_url === "string" || isObject(p?.text_box) 
 // after), "add" (a new note's text), "move", "object" (a placed block made,
 // or a block's properties changed: `placed` unless it is a note's), "file"
 // (a hunk of a file's lines, keyed `fileKey`, with the `line` it starts at
-// in the version `hash` the server measured it on) or "delete" (the note
-// that went, its
-// text `before`, with its `parentId`, its sibling key `position`, how many
+// in the version `hash` the server measured it on, and `unplaced` the
+// version it could not be measured on, when the file went past 1 MiB or
+// stopped being UTF-8 since: gamma/file_changes.py settle; "" for none)
+// or "delete" (the note that went, its text `before`, with its `parentId`, its sibling key `position`, how many
 // notes went with it, `count`, and their ids, `under`); none for a read, a
 // failure, a change that changed nothing, a deletion too large to record or
 // a change of the library. Each row's is worked out once.
@@ -220,7 +222,7 @@ function changesOf(a) {
       const id = a.change_id || a.id;
       return id && typeof r.before === "string" && typeof r.after === "string"
         ? [{ ...at, blockId: fileKey(id), type: "file", line: Number(r.line) || 1, hash: String(r.hash || ""),
-          path: String(r.path || ""), before: r.before, after: r.after }] : EMPTY;
+          unplaced: String(r.unplaced || ""), path: String(r.path || ""), before: r.before, after: r.after }] : EMPTY;
     }
     default: // props
       return isObject(r.after) || isObject(r.before)
@@ -546,6 +548,73 @@ export function changeLanding(change) {
   return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: placed ? Number(props.pdf_page) || 0 : 0 };
 }
 
+// The pages whose file a person edits in the code view, each with what
+// saves the typing not saved yet (documents/textSessions.js): page id →
+// the set of its flushes, each resolving once its typing is saved and
+// throwing why it could not be. A decision on a hunk of a file is made on
+// the version the server holds, so it waits for the page's save first,
+// whichever surface asks (the hunk's pill, the code view's strip, the
+// header's Accept all and Reject all, a turn's card, the folder's dialog):
+// Accept and Reject never act on lines the person changed and has not
+// saved. Each comes with a `reread`, which reads the disk again: a Reject,
+// Undo or Redo writes the file, and the page may name no new version of it
+// (put back before a round took the save it undoes).
+const fileFlushes = new Map();
+// The row the store holds for a change id, else null.
+function heldRow(id) {
+  for (const rows of snapshot.pages.values()) {
+    const row = rows.find((r) => r.change_id === id);
+    if (row) return row;
+  }
+  return null;
+}
+// Before a decision on `ids`: the pages of the file hunks among them
+// saved, and every other page with a flush when an id is not held here (a
+// card's change on a page off screen). A flush of a hunk's page that could
+// not save throws, and the decision stops with its words; the others are
+// tried, and one that could not save (an agent at work there, a save
+// refused) does not stop a decision that is not its file's. Resolves to
+// the pages whose typing was saved, each with the ids of its file rows
+// held before (`changedWithTyping`).
+async function flushFiles(ids) {
+  const saved = new Map();
+  if (!fileFlushes.size) return saved;
+  const pages = new Set();
+  let unknown = false;
+  for (const id of ids) {
+    const row = heldRow(id);
+    if (!row) unknown = true;
+    else if (row.tool === FILE_TOOL) pages.add(row.page_id || "");
+  }
+  for (const [page, set] of [...fileFlushes]) {
+    if (pages.has(page)) {
+      const before = (snapshot.pages.get(page) || EMPTY).map((r) => r.change_id);
+      for (const { flush } of [...set]) if (await flush()) saved.set(page, new Set(before));
+    } else if (unknown) {
+      for (const { flush } of [...set]) {
+        try { await flush(); } catch { /* not this decision's file */ }
+      }
+    }
+  }
+  return saved;
+}
+// A decision on `id` refused after the flush saved typing on its page
+// (`saved`, flushFiles'): in Reviewing a save that changes the person's own
+// suggestion makes it a new one, so the id decided is gone. The pages are
+// read again; when the id went, an error saying so, named for the new
+// hunk's block where one hunk came in its place (`blockId`, where its
+// buttons then show it); else null.
+async function changedWithTyping(id, saved) {
+  if (!saved.size) return null;
+  await Promise.all([...saved.keys()].map((page) => noteReview.load(page)));
+  if (heldRow(id)) return null;
+  const err = new Error(t("This suggestion changed with your typing: decide it again."));
+  const fresh = [...saved].flatMap(([page, before]) => (snapshot.pages.get(page) || EMPTY)
+    .filter((r) => r.tool === FILE_TOOL && !before.has(r.change_id)));
+  if (fresh.length === 1) err.blockId = fileKey(fresh[0].change_id);
+  return err;
+}
+
 export const noteReview = {
   subscribe(listener) {
     listeners.add(listener);
@@ -559,6 +628,20 @@ export const noteReview = {
   highlightsOn: (pageId) => drawIndex().highlights.get(pageId) || EMPTY,
   // How the store reaches the server: `fn(path, init)` (app/App.jsx; tests).
   setRequest(fn) { request = fn; },
+  // A code view edits the page's file: `flush()` saves its typing before
+  // any decision on the page's file hunks (`flushFiles`), resolving true
+  // when it saved some, `reread()` reads the disk after one that wrote it.
+  // Returns what to call when it goes.
+  registerFileFlush(pageId, flush, reread = () => {}) {
+    const editor = { flush, reread };
+    if (!fileFlushes.has(pageId)) fileFlushes.set(pageId, new Set());
+    fileFlushes.get(pageId).add(editor);
+    return () => {
+      const set = fileFlushes.get(pageId);
+      set?.delete(editor);
+      if (set && !set.size) fileFlushes.delete(pageId);
+    };
+  },
   // The clock a failed read waits by: {now} (tests); none, the system's again.
   setClock(next = SYSTEM_CLOCK) { clock = next; },
   // Something on screen draws the page's changes: the first to come reads
@@ -714,6 +797,7 @@ export const noteReview = {
       const answer = await noteReview.decide(list[0], "keep");
       return !answer?.noop;
     }
+    await flushFiles(list);
     // in requests of at most MAX_IDS, the server's limit; what was kept
     // before one failed is settled, then the failure thrown
     const done = new Set();
@@ -737,9 +821,16 @@ export const noteReview = {
   // Reject is only for a suggestion. If another editor accepted it since
   // it was shown, the server leaves it kept. An explicit Undo still works.
   async decide(id, decision, { force = false } = {}) {
+    const saved = await flushFiles([id]);
     const body = decision === "reject" ? { decision: "undo", open_only: true, force } : { decision, force };
-    const answer = await post(`/ai/changes/${encodeURIComponent(id)}`, body);
+    let answer;
+    try {
+      answer = await post(`/ai/changes/${encodeURIComponent(id)}`, body);
+    } catch (err) {
+      throw (await changedWithTyping(id, saved)) || err;
+    }
     settle([id], answer?.state || (body.decision === "undo" ? UNDONE : KEPT));
+    if (decision !== "keep" && !answer?.noop) for (const { reread } of fileFlushes.get(answer?.page_id) || []) reread();
     return answer;
   },
   // Decisions from the folder, a file or a block use the ids shown to
@@ -766,13 +857,14 @@ export const noteReview = {
       await noteReview.accept(waitingIds(change));
       return null;
     } catch (err) {
-      return refuse(blockId, failure(err));
+      return refuse(err?.blockId || blockId, failure(err));
     }
   },
   // Reject a block's change: its steps undone newest first. Resolves to
   // null, or to the refusal of the step that stopped (`refused(err)` words
   // it: {text, force, diff}; else `failure`), which the block's buttons
-  // then show.
+  // then show (the buttons of the hunk that came in its place, for one the
+  // person's typing changed: `changedWithTyping`).
   async rejectBlock(blockId, { force = false, refused = failure } = {}) {
     const change = snapshot.changes.get(blockId);
     if (!change) return null;
@@ -781,7 +873,7 @@ export const noteReview = {
       await noteReview.decideMany(change.ids, change.state === OPEN ? "reject" : "undo", { force });
       return null;
     } catch (err) {
-      return refuse(blockId, refused(err));
+      return refuse(err?.blockId || blockId, refused(err));
     }
   },
   clearRefusal(blockId) {
@@ -792,16 +884,19 @@ export const noteReview = {
   },
   // The page's suggestions: Accept all keeps them, Reject all undoes them
   // newest first and stops at the first that stops (its block's buttons say
-  // why): resolves to that block's id, or "".
+  // why), those `only(change)` holds alone where it is given (the code
+  // view's strip: the file's). Reject all resolves to {change, why}, the
+  // change it stopped at and why (rejectBlock's), or null.
   acceptPage(pageId) {
     return noteReview.accept(pageChanges(pageId).flatMap(waitingIds));
   },
-  async rejectPage(pageId, { refused } = {}) {
-    const all = pageChanges(pageId).sort((a, b) => (b.at > a.at ? 1 : -1));
+  async rejectPage(pageId, { refused, only = null } = {}) {
+    const all = pageChanges(pageId).filter((c) => !only || only(c)).sort((a, b) => (b.at > a.at) - (b.at < a.at));
     for (const change of all) {
-      if (await noteReview.rejectBlock(change.blockId, { refused })) return change.blockId;
+      const why = await noteReview.rejectBlock(change.blockId, { refused });
+      if (why) return { change, why };
     }
-    return "";
+    return null;
   },
   // A row asked for a change's state: read with the others asked for now
   // (not again while it is being read, nor straight after a failed read).

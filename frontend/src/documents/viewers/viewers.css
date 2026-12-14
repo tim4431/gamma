@@ -64,6 +64,39 @@
   background: var(--bg-raised);
 }
 
+/* The review strip (FileReviewStrip.jsx), in the bar after the file's
+   size while the file has open suggestions: the count, ‹ › as icon
+   buttons, Accept all and Reject all (danger) as small buttons, and the
+   toggle of the suggestions not shown on this version. What it says when
+   it stops, and that list, take whole lines at the bar's foot (`order`),
+   after its own buttons. The list (rare) scrolls past a part of the
+   window's height, so the code keeps the rest of the pane; each hunk in it
+   stands under its place and its pill, its diff as the chat card draws
+   it. A pill's refusal card hangs from the item's head rather than the
+   pill, no wider than the head, so the scroller never clips its side; it
+   is part of what the list scrolls, and Reject all scrolls to the card it
+   stopped at. */
+.docReviewStrip { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.docReviewCount { margin-right: var(--space-1); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.docReviewStrip > .uiBtn { gap: var(--space-1); }
+.docReviewNote, .docReviewList { order: 1; flex: 1 0 100%; }
+.docReviewNote { display: flex; align-items: center; gap: var(--space-2); color: var(--text-primary); }
+.docReviewList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.docReviewListHint { font-size: var(--fs-xs); color: var(--text-muted); }
+.docReviewItemHead { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--fs-xs); }
+.docReviewItemHead > .reviewBtns { position: static; }
+.docReviewItemHead .reviewRefusal { max-width: 100%; }
+
 /* CodeMirror's chrome on the tokens. The editor fills its host; the text is
    the monospace stack at the small size, scaled by Ctrl+wheel through
    --text-scale (shared/ui/Widgets.jsx useTextScale). The scroller keeps
@@ -117,7 +150,33 @@
   border-radius: 2px;
 }
 .docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
-.docDiffHunk > .docDiffHead { display: flex; justify-content: flex-end; padding: var(--space-1) var(--space-4) 0; }
+/* The head is one line of the code tall, the pill in that height, so a
+   hunk costs no band of its own. It holds no text of the file: the
+   interface's font, and wrapping as anywhere else, so a refusal's sentence
+   wraps in its card whatever the view's Wrap says. */
+.docDiffHunk > .docDiffHead {
+  display: flex;
+  justify-content: flex-end;
+  height: 1lh;                    /* a code line's, whatever CodeMirror's line-height */
+  padding: 0 var(--space-4);
+  font-family: var(--font-sans);
+  white-space: normal;
+}
+/* Unwrapped, the head is as wide as the longest line, so its pill would
+   sit past the pane's right edge: it sticks to the edge in view instead,
+   the refusal card under it moving with it. Sticky makes the pill a
+   stacking context, so it stands over the positioned lines (z-index 1),
+   and while it holds a refusal card over the next hunks' pills, the
+   highlighted lines and the comment badges (--z-float, under the gutters). */
+.docDiffHunk > .docDiffHead > .reviewBtns {
+  position: sticky;
+  right: var(--space-4);
+  z-index: 1;
+  align-items: center;
+  height: 100%;
+  margin: 0;
+}
+.docDiffHunk > .docDiffHead > .reviewBtns:has(> .reviewRefusal) { z-index: var(--z-float); }
 .docDiffHunk > .docDiffDel {
   color: var(--text-secondary);
   background: var(--danger-bg);

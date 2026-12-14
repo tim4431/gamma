@@ -471,7 +471,7 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
           selections: list[dict], message_id: str = "", model: str = "", effort: str = "", speed: str = "",
           remote: bool = False, computer: str = "", computer_id: str = "", thread_id: str = "",
           comment_id: str = "", agent_id: str = "", owner: str = "", resume: str = "",
-          skills_run: list[dict] | None = None) -> tuple[dict, dict, bool]:
+          skills_run: list[dict] | None = None, expected_conversation: str = "") -> tuple[dict, dict, bool]:
     """A turn begins: the person's message (with the skills it ran,
     ``skills_run``, ``[{id, name, args}]``, its text their mentions) and the agent's ``queued`` one
     (with the ``model``, ``effort`` and ``speed`` the turn asks for, None
@@ -497,11 +497,15 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
     while that one waits on no turn and has the same directory, agent and
     owner, so its agent resumes where it asked. A ``message_id`` the
     conversation has already answers the turn it made (a retried POST).
-    ChatError 409 while a turn of the conversation is queued or running."""
+    ChatError 409 while a turn of the conversation is queued or running,
+    or when a follow-up cannot continue ``expected_conversation``."""
     now, owner = page_now(), owner or user_id
     with connect_pages_db(ws) as conn:
         write_lock(conn)
         conversation = of_thread(conn, thread_id, user_id) if thread_id else active(conn, bucket, user_id)
+        # Another tab can switch chats between the route's read and this write.
+        if expected_conversation and (conversation is None or conversation["id"] != expected_conversation):
+            raise ChatError(409, "The active chat changed. Reopen the original conversation to send this message.")
         if conversation is not None and message_id:
             made = _turn_of(conversation, message_id)
             if made is not None:
@@ -513,6 +517,8 @@ def begin(ws: str, *, bucket: str, dir: str, user_id: str, link_id: str, agent: 
         if conversation is not None and (conversation["dir"] != dir or conversation["agent"] != agent
                                          or conversation["computer"] != computer_id
                                          or (conversation["owner"] or conversation["user_id"]) != owner):
+            if expected_conversation:
+                raise ChatError(409, "The agent or working directory changed. Start a new chat to continue.")
             _archive(conn, conversation)
             conversation = None
         if conversation is None:

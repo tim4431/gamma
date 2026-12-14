@@ -210,8 +210,10 @@ export async function workFolderScenarios(env) {
         await save();
         assertEq(fs.statSync(ignoreFile).mtimeMs, mtime, "changing just the mode left .gammaignore alone");
 
-        // While in Editing, a change on disk now shows as a suggestion.
-        write(path.join(paperDir, "main.tex"), "\\documentclass{article}\n\\begin{document}Hello\\end{document}\n");
+        // While in Editing, a change on disk now shows as a suggestion. Its
+        // long line is wider than the pane (Wrap off).
+        const wide = `\\hypersetup{pdftitle={${"A title wider than the pane ".repeat(24)}}}`;
+        write(path.join(paperDir, "main.tex"), `\\documentclass{article}\n${wide}\n\\begin{document}Hello\\end{document}\n`);
         write(path.join(paperDir, "refs.bib"), "@article{a, title={B}}\n");
         await sync(link);
         await page.goto(at(tex.id));
@@ -219,6 +221,12 @@ export async function workFolderScenarios(env) {
         const accept = hunk.getByRole("button", { name: "Accept", exact: true });
         await accept.waitFor({ timeout: 20000 });
         await hunk.getByText("External edit", { exact: true }).waitFor();
+        // Playwright's click scrolls a button into view, so check first that
+        // no sideways scroll is needed to reach it.
+        assert(await accept.evaluate((el) => {
+          const scroller = el.closest(".cm-scroller"), b = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+          return scroller.scrollWidth > scroller.clientWidth && b.left >= s.left && b.right <= s.left + scroller.clientWidth;
+        }), "the hunk's buttons stand in view beside a line wider than the pane");
         assert((await accept.getAttribute("title")).includes("External edit"), "no author claimed for a disk save");
         assert((await hunk.innerText()).includes("Hi"), "the replaced line");
         await accept.click();
@@ -226,6 +234,59 @@ export async function workFolderScenarios(env) {
         assert(fs.readFileSync(path.join(paperDir, "main.tex"), "utf8").includes("Hello"), "the accepted edit stays");
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    await step("work-folders: typing in the code view saves the file, as suggestions while Reviewing and plainly while Editing", async () => {
+      const texPath = path.join(paperDir, "main.tex");
+      const tex = await fileNamed(link.folder_id, "main.tex");
+      const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
+      const openRows = async () => (await user.api(`/api/ai/changes?page_id=${tex.id}`)).changes.filter((c) => (c.state || "open") === "open");
+      await reviewing(true);
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(tex.id));
+      try {
+        const view = page.locator(".docTextView");
+        const content = view.locator(".cm-content[contenteditable=true]");
+        const bar = view.locator(".docTextBar");
+        const hunk = view.locator(".docDiffHunk");
+        const typeAtEnd = async (text) => {
+          await content.click();
+          await page.keyboard.press("Control+End");
+          await page.keyboard.type(text);
+        };
+        await content.waitFor({ timeout: 20000 });
+        // Reviewing: the typing is saved, and the save is the person's suggestion
+        await typeAtEnd("% typed in Gamma\n");
+        await until(() => fs.readFileSync(texPath, "utf8").includes("% typed in Gamma"), { timeout: 15000, what: "the typing saved to disk" });
+        await bar.getByText("Saved", { exact: true }).waitFor({ timeout: 10000 });
+        await hunk.getByText("Edited by you", { exact: true }).waitFor({ timeout: 20000 });
+        assertEq((await bar.locator(".docReviewCount").innerText()).trim(), "1 suggestion", "the strip counts it");
+        await hunk.getByRole("button", { name: "Reject", exact: true }).click();
+        await until(() => !fs.readFileSync(texPath, "utf8").includes("% typed in Gamma"), { timeout: 15000, what: "Reject took it off the disk" });
+        await until(async () => !(await content.innerText()).includes("% typed in Gamma"), { timeout: 15000, what: "and out of the editor" });
+        await hunk.waitFor({ state: "detached", timeout: 10000 });
+
+        // another program's save while the editor is idle comes in without a reload
+        write(texPath, `% from another app\n${fs.readFileSync(texPath, "utf8")}`);
+        await sync(link);
+        await until(async () => (await content.innerText()).includes("% from another app"), { timeout: 20000, what: "the external save in the editor" });
+        await bar.getByRole("button", { name: "Accept all", exact: true }).click();
+        await hunk.waitFor({ state: "detached", timeout: 15000 });
+
+        // Editing: a save writes the file and draws nothing
+        await reviewing(false);
+        await typeAtEnd("% edited plainly\n");
+        await until(() => fs.readFileSync(texPath, "utf8").includes("% edited plainly"), { timeout: 15000, what: "the Editing save on disk" });
+        await bar.getByText("Saved", { exact: true }).waitFor({ timeout: 10000 });
+        await page.waitForTimeout(1500);
+        assertEq(await hunk.count(), 0, "no hunk drawn");
+        assertEq((await openRows()).length, 0, "nothing journaled");
+        assert(fs.readFileSync(texPath, "utf8").includes("Hello"), "the rest of the file as it was");
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await reviewing(false);
+      }
     });
 
     await step("work-folders: a browser reviews the folder, accepts a file and rejects the remaining edits on disk", async () => {
@@ -267,6 +328,14 @@ export async function workFolderScenarios(env) {
         await dialog.getByText("No external changes to review.").waitFor();
         assertEq(fs.readFileSync(tex, "utf8"), next, "Accept kept the file's edit");
         assertEq(fs.readFileSync(refs, "utf8"), "@article{a, title={A}}\n", "Reject restored the original text");
+        // what was decided stays listed a while, each to take back: Redo puts
+        // the rejected edit back on disk, then Undo takes it away again
+        const past = (state) => dialog.getByRole("group", { name: new RegExp(`^refs\\.bib · Line 1 · ${state} · `) });
+        await past("Undone").getByRole("button", { name: "Redo this change" }).click();
+        await until(() => fs.readFileSync(refs, "utf8").includes("title={B}"), { timeout: 15000, what: "Redo wrote the edit back" });
+        await past("Kept").getByRole("button", { name: "Undo this change" }).click();
+        await until(() => fs.readFileSync(refs, "utf8").includes("title={A}"), { timeout: 15000, what: "Undo took it away again" });
+        await past("Undone").waitFor({ timeout: 10000 });
         await sync(link);
         const after = await user.api(`/api/ai/changes?folder_id=${link.folder_id}`);
         assertEq(after.changes.length, 0, "syncing the rejection did not create a new suggestion");

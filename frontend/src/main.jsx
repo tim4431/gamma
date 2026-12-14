@@ -12,6 +12,7 @@ import "./settings/settings.css";
 // How things move, after the stylesheets whose surfaces it animates.
 import "./shared/styles/motion.css";
 import { holdMathForFonts, warmKatexFonts } from "./shared/lib/katexFonts.js";
+import { skipsFormulasAway } from "./shared/lib/mathRender.js";
 import { adoptAccountLook, languageSeen, startBootReads } from "./app/boot.js";
 // Whether a pointer hovers now (html[data-hover]), on the root before
 // anything that reveals on hover renders (shared/lib/pointer.js).
@@ -27,6 +28,10 @@ const boot = startBootReads();
 // rather than piece by piece as its faces arrive (shared/lib/katexFonts.js).
 warmKatexFonts();
 holdMathForFonts();
+
+// Display formulas away from the view are skipped where the browser does
+// that without a blank frame (shared/lib/mathRender.js, app.css .mathLazy).
+if (skipsFormulasAway()) document.documentElement.dataset.lazyMath = "";
 
 // The interface language (docs/dev/i18n.md): its catalog is loaded before the
 // app's modules are, so text in module-level constants (option lists, menu
