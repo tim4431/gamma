@@ -35,13 +35,51 @@ const went = (html) => [...html.matchAll(DEL_RE)].map((m) => m[1]);
 const came = (html) => [...html.matchAll(INS_RE)].map((m) => m[1]);
 
 test("a changed word is struck out where it stood, the new one tinted beside it", () => {
-  assert.equal(merged("The cavity has a Q of 1e6.", "The cavity had a Q of 1e6."), "The cavity [-has-]{+had+} a Q of 1e6.");
-  const html = drawn("The cavity has a Q of 1e6.", "The cavity had a Q of 1e6.");
-  assert.equal(html, '<p>The cavity <del class="mdDiff">has</del><ins class="mdDiff">had</ins> a Q of 1e6.</p>');
+  assert.equal(merged("The cavity has a Q of 1e6.", "The cavity got a Q of 1e6."), "The cavity [-has-]{+got+} a Q of 1e6.");
+  const html = drawn("The cavity has a Q of 1e6.", "The cavity got a Q of 1e6.");
+  assert.equal(html, '<p>The cavity <del class="mdDiff">has</del><ins class="mdDiff">got</ins> a Q of 1e6.</p>');
   // CJK text compares character by character, as the approval card does.
   assert.equal(merged("这是旧的笔记", "这是新的笔记"), "这是[-旧-]{+新+}的笔记");
   // A rewritten phrase reads as one change, not word by word.
   assert.equal(merged("The cat sat on the mat", "A dog ran across the mat"), "[-The cat sat on-]{+A dog ran across+} the mat");
+});
+
+test("a word edited in place marks the letters that changed, as Overleaf does", () => {
+  assert.equal(merged("A Spatial Light Modulator", "A Spatial Liasdght Modulator"), "A Spatial Li{+asd+}ght Modulator");
+  assert.equal(merged("dfdd", "dfdad"), "dfd{+a+}d");
+  assert.equal(merged("The cavity has a Q", "The cavity had a Q"), "The cavity ha[-s-]{+d+} a Q");
+  assert.equal(drawn("The cavity has a Q", "The cavity had a Q"),
+    '<p>The cavity ha<del class="mdDiff">s</del><ins class="mdDiff">d</ins> a Q</p>');
+  assert.equal(merged("receive it", "recieve it"), "rec[-ei-]{+ie+}ve it");
+  assert.equal(merged("teh quikc fox", "the quick fox"), "[-teh-]{+the+} qui[-kc-]{+ck+} fox", "a word typo'd throughout is replaced");
+  // A space that went or came inside a word is the change.
+  assert.equal(merged("foo bar", "foobar"), "foo[- -]bar");
+  assert.equal(merged("foobar", "foo bar"), "foo{+ +}bar");
+  // Letters in common by chance do not split a word.
+  for (const [a, b] of [["best", "worst"], ["Lorem", "Lapis"], ["form", "from"], ["once.", "twice."]]) {
+    assert.equal(merged(`It was ${a} here`, `It was ${b} here`), `It was [-${a}-]{+${b}+} here`);
+  }
+});
+
+test("a mark inside a word leaves its emphasis, links and formulas as they render", () => {
+  assert.equal(merged("**result** here", "**results** here"), "**result{+s+}** here");
+  assert.equal(drawn("**result** here", "**results** here"), '<p><strong>result<ins class="mdDiff">s</ins></strong> here</p>');
+  // A mark that would change how a run of the line opens or closes (here
+  // the "**" before a comma) leaves that change whole.
+  assert.equal(merged("**word**, then", "**words**, then"), "[-word,-]{+**words**,+} then");
+  assert.equal(merged("foo**bar**baz", "foo**bax**baz"), "[-foo\\*\\*bar\\*\\*baz-]{+foo**bax**baz+}");
+  assert.equal(drawn("**Light** modulator", "**Liasdght** modulator"),
+    '<p><strong>Li<ins class="mdDiff">asd</ins>ght</strong> modulator</p>');
+  for (const [a, b] of [["使用**GPU**加速", "使用**GPUs**加速"], ["使用**GPU**加速", "使用**GPUv2**加速"], ["用**ABCD**加", "用**ABXD**加"]]) {
+    const html = drawn(a, b);
+    assert.match(html, /<strong>.*<\/strong>加/, html);
+    assert.doesNotMatch(html, /\*/, html);
+  }
+  // Emphasis alone added or dropped, and an address, change whole.
+  assert.equal(merged("a word here", "a **word** here"), "a [-word-]{+**word**+} here");
+  assert.equal(merged("a **word** here", "a word here"), "a [-word-]{+word+} here");
+  assert.match(drawn("see https://a.org/x now", "see https://a.org/y now"), /<ins class="mdDiff"><a href="https:\/\/a.org\/y">/);
+  assert.equal(merged("price $5 and more", "price $6 and more"), "price [-\\$5-]{+$6+} and more");
 });
 
 test("nothing changed is nothing marked, and marks a note holds are not taken for ours", () => {
@@ -73,7 +111,7 @@ test("the new text's structure stands: lines and items that went or came keep th
 });
 
 test("emphasis the new text opened still closes: what went loses its marks, nothing more", () => {
-  assert.equal(merged("**very important** text", "**very crucial** text"), "**very [-important-]{+crucial**+} text");
+  assert.equal(merged("**very important** text", "**very crucial** text"), "**very [-important-]{+crucial+}** text");
   assert.equal(drawn("**very important** text", "**very crucial** text"),
     '<p><strong>very <del class="mdDiff">important</del><ins class="mdDiff">crucial</ins></strong> text</p>');
   assert.equal(drawn("_emph start_ end", "_emph begin_ end"),
@@ -189,5 +227,5 @@ test("a long note with one change costs that change", () => {
   const out = shown(diffMarkdown(before, after));
   assert.ok(performance.now() - started < 1000, "well under a second");
   assert.equal(out.match(/\[-|\{\+/g).length, 2);
-  assert.match(out, /Paragraph \[-200:-\]\{\+two hundred:\+\} the qubit/);
+  assert.match(out, /Paragraph \[-200-\]\{\+two hundred\+\}: the qubit/);
 });
