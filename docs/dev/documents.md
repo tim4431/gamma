@@ -575,7 +575,10 @@ engine too, is [pdf_loading.md](pdf_loading.md#recognized-words).
 **The engine** (`ocr_engine`). Tesseract 5.5.4 through `tesserocr`
 2.13.0, whose wheels carry libtesseract and Leptonica. The fast models for
 English, French and German are loaded together (`eng+fra+deu`) from
-`backend/tessdata` (`config.tessdata_dir`).
+`backend/tessdata` (`config.tessdata_dir`). A [single-page citation
+lookup](pdf_citations.md#finding-the-quote) can load Simplified Chinese
+and English in the same worker pool. This leaves document jobs and
+their stored text unchanged.
 
 - `capability()` is what `/api/server-config` reports as `ocr`, and says
   where a run goes:

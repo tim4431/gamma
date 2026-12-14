@@ -36,6 +36,7 @@ export function PdfCitationOverlay({ citation, wrapRef }) {
       style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />)}
     {(place.status !== "matched" || approximate) && <div role="status" className="pdfCitationNotice">
       {approximate ? t("Highlighted an approximate text match ({n}% alike).", { n: Math.round(place.match * 100) })
+        : place.status === "looking" ? t("Looking for the quote…")
         : place.status === "ambiguous" ? t("More than one passage on this page matches this quote.")
         : t("Opened the cited page; the quote could not be found on it or the pages beside it.")}
     </div>}

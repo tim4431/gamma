@@ -124,6 +124,24 @@ def printed_scan_pdf(*, layer: str | None = None, dpi: int = 300, rotate: int = 
     return doc.tobytes(deflate=True)
 
 
+def chinese_scan_pdf() -> bytes:
+    """A picture alone. Both lines say Boltzmann, but only the second
+    (x 72..300, baseline 576) is the cited passage."""
+    printed = pymupdf.open()
+    page = printed.new_page(width=W, height=H)
+    for y, before, after in ((520, "其中所用的", "方程有多个变量"), (576, "将", "方程代入上式得到")):
+        page.insert_text((72, y), before, fontname="china-s", fontsize=16)
+        x = 72 + 16 * len(before)
+        page.insert_text((x, y), " Boltzmann ", fontname="helv", fontsize=16)
+        x += pymupdf.get_text_length(" Boltzmann ", fontname="helv", fontsize=16)
+        page.insert_text((x, y), after, fontname="china-s", fontsize=16)
+    pix = page.get_pixmap(dpi=300, colorspace=pymupdf.csGRAY)
+    doc = pymupdf.open()
+    scan = doc.new_page(width=W, height=H)
+    scan.insert_image(scan.rect, stream=pix.tobytes("png"))
+    return doc.tobytes(deflate=True)
+
+
 def mupdf_glyphs(page, flags) -> list:
     """The glyph walk as it was before scan rows (gamma/pdf_text._glyphs): a
     line break after every one of MuPDF's lines."""

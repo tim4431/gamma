@@ -274,7 +274,10 @@ whole, so on a scan a hyphen joins only at a row's end. Every
 character is folded: dashes to one hyphen, curly quotes straight, soft
 hyphens dropped, ligatures to letters (NFKC), case folded, whitespace
 collapsed. `normalize_quote` folds a stored quote, pdf.js's reading of a
-selection, the same way.
+selection, the same way. Spaces and line breaks beside Han characters
+are ignored for matching. Each Han character forms its own word, so a
+substring of a Chinese sentence can match even when the page has no
+spaces. The original spelling and glyph positions still include the gaps.
 
 A MuPDF line holding only a number of one to five digits is left out with
 its glyphs, in both files. Such lines are margin line numbers (lineno) or a
@@ -414,7 +417,10 @@ Two heuristic shortcuts keep the rough search fast. An alignment gives up
 past a cost of 0.4 per needle word, and at least one (`ROUGH_BOUND`,
 `_bound`). A page or a window is aligned only when the needle's words found
 there unchanged (up to punctuation) hold half its letters (`ROUGH_PRESENT`,
-`_holds`, `_holds_split` across a break). A place past either is no
+`_holds`, `_holds_split` across a break). For a needle containing Han
+characters, this prefilter counts nonempty words equally so one misread
+Latin name cannot outweigh several matching characters. The final
+similarity still compares characters. A place past either is no
 candidate. Such a place reads, as a rule, far under the default threshold,
 though a lowered one could have taken it
 ([Limits](#limits-and-open-items)).

@@ -28,9 +28,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import (comments, config, file_changes, folder_links, highlight_relocate, jobs, linked_files, ocr_auto,
-               pdf_meta, pdf_ocr, publish, storage, upload_gc)
-from ..auth import (DISK_CLIENT, actor_of, link_ratelimit, require_user_id, require_ws, require_ws_writer, resolve_ws,
-                    share_scope, writer_client)
+               ocr_citation, pdf_meta, pdf_ocr, publish, storage, upload_gc)
+from ..auth import (DISK_CLIENT, actor_of, is_token, link_ratelimit, require_user_id, require_ws, require_ws_writer,
+                    resolve_ws, share_scope, writer_client)
 from ..blocks_store import (
     BLOCK_COLUMNS,
     FOLDERS,
@@ -245,7 +245,9 @@ def page_citation(page_id: str, pdf_page: int, quote: str, request: Request):
     by. Any member, or a share that reaches the page; a member's request
     fetches a PDF shown from a URL and not yet stored, as the chat does
     when it reads one (``ai_context.pdf_path``), a share's reads only what
-    is stored. 400 for an empty quote or one past ``CITE_MAX_QUOTE``, a
+    is stored. After a miss a non-guest member session can try transient
+    OCR on the cited scan (``ocr_citation.lookup``). 400 for an empty
+    quote or one past ``CITE_MAX_QUOTE``, a
     page without a PDF or a ``pdf_page`` it does not have, 404 for no such
     live page or a PDF not stored (``NOT_STORED``), 403 as ``family``'s."""
     if not quote.strip() or len(quote) > highlight_relocate.CITE_MAX_QUOTE:
@@ -263,9 +265,12 @@ def page_citation(page_id: str, pdf_page: int, quote: str, request: Request):
     if path is None:
         raise HTTPException(status_code=404, detail=NOT_STORED)
     try:
-        return highlight_relocate.cite(path, quote, pdf_page)
+        answer = highlight_relocate.cite(path, quote, pdf_page)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
+    if answer["status"] == "missing" and scope is None and not request.state.is_guest and not is_token(request):
+        return ocr_citation.lookup(path, pdf_page, quote, require_user_id(request))
+    return answer
 
 
 class DocsLookup(BaseModel):

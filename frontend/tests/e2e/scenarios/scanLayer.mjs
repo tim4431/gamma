@@ -96,9 +96,55 @@ export async function scanLayerScenarios(env) {
   if (!wanted("scan layer")) return;
   await repairedLayerSteps(env);
   await recognitionSteps(env);
+  await env.step("scan layer: citation on a Chinese scan with server OCR", () => scanCitation(env, env.alice));
   await otherTabSteps(env);
   await windowSteps(env);
   await automaticSteps(env);
+}
+
+// A saved chat link carries the quote but no coordinates. There are two
+// occurrences of "Boltzmann" in the picture and no selectable text.
+async function scanCitation({ browser, openPage, assert, assertEq, assertNoProblems }, reader) {
+  const bytes = execFileSync(PYTHON, ["-I", "-c", `
+import sys
+sys.path.insert(0, sys.argv[1])
+from ocr_fixtures import chinese_scan_pdf
+sys.stdout.buffer.write(chinese_scan_pdf())
+`, path.join(ROOT, "backend", "tests")]);
+  const up = await reader.upload("/api/uploads", bytes, "chinese-scan.pdf", "application/pdf");
+  const { id } = await reader.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: {
+    default_title: "Chinese scan", source_url: up.source_url,
+  } });
+  const link = (label, quote) => `[${label}](/?page=${id}&pdf_page=1&quote=${encodeURIComponent(quote)})`;
+  await reader.api(`/api/chats/${id}`, { method: "PUT", body: {
+    messages: [{ role: "ai", text: [link("p. 1", "将 Boltzmann 方程代入上式得到"),
+      link("Approximate", "将Boltzrnann方程代人上式得到")].join("\n\n") }],
+  } });
+  const state = () => reader.api(`/api/ocr/${up.doc_id}`);
+  const before = await state();
+  const ctx = await reader.context(browser);
+  try {
+    await fakeAiModels(ctx);
+    const page = await openPage(ctx, `${reader.server.base}/?page=${id}&ws=${reader.ws}`);
+    await page.locator('.pdfPageWrap[data-page="1"] .pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])').waitFor();
+    const citations = page.locator("a.gammaLink-citation");
+    await citations.first().click();
+    await page.locator(".pdfCitationMark").first().waitFor({ timeout: 60000 });
+    const marks = await boxesOn(page, 1, ".pdfCitationMark");
+    assertEq(marks.length, 1, "one line marked");
+    const { x0, x1, top, bottom } = marks[0];
+    assert(Math.abs(x0 - 72) < 6 && Math.abs(x1 - 300) < 6 && top > 540 && top <= 570 && bottom >= 570 && bottom < 590,
+      `the mark covers the second line from 将 to 到: ${JSON.stringify(marks)}`);
+    await page.keyboard.press("Escape");
+    await citations.last().click();
+    await page.locator(".pdfCitationNotice", { hasText: "approximate text match" }).waitFor({ timeout: 60000 });
+    const [rough] = await boxesOn(page, 1, ".pdfCitationMark");
+    assert(rough && Math.abs(rough.top - top) < 1 && Math.abs(rough.x1 - x1) < 1, "a noisy quote lands on the same line");
+    assertEq(canon(await state()), canon(before), "looking up a citation leaves the file's OCR untouched");
+    assertNoProblems(page);
+  } finally {
+    await ctx.close();
+  }
 }
 
 async function repairedLayerSteps({ server, browser, alice, step, until, assert, assertEq, assertNoProblems, openPage }) {
@@ -889,16 +935,20 @@ async function otherTabSteps({ server, browser, alice, bob, step, until, assert,
 // menu's Run OCR on this PDF reads the page in this Chromium with tesseract.js
 // (pdf/ocrRuns.js, pdf/ocrTab.js, pdf/ocrLoop.js), sends its words, and the
 // server's `ocr-tab` job judges and applies them.
-async function windowSteps({ browser, step, until, assert, assertEq, assertNoProblems, openPage }) {
+async function windowSteps(env) {
+  const { browser, step, until, assert, assertEq, assertNoProblems, openPage } = env;
   const win = new Server({ env: { GAMMA_OCR_ENGINE: "window" } });
   let ctx = null, page = null, reader = null, pageId = "", docId = "", title = "", lines = [], config = null;
   const requests = [];
   const spansOf = (ready, timeout) => restingSpans(page, until, 1, ready, timeout);
+  const start = async () => {
+    await win.start();
+    await win.manage("create-user", "win-reader", "win-reader-pw");
+    reader = await new Account(win, "win-reader", "win-reader-pw").login();
+  };
   try {
     await step("scan layer: in the window: setup, a server that reads no text itself, and a printed scan under a garbled layer open there", async () => {
-      await win.start();
-      await win.manage("create-user", "win-reader", "win-reader-pw");
-      reader = await new Account(win, "win-reader", "win-reader-pw").login();
+      await start();
       config = (await reader.api("/api/server-config")).ocr;
       assert(config?.where === "window" && config.engine === "tesseract.js 7.0.0" && /^\/api\/ocr\/models\/[0-9a-f]{12}$/.test(config.models || "")
         && config.auto === false, `the server leaves the reading to the window: ${JSON.stringify(config)}`);
@@ -980,6 +1030,11 @@ async function windowSteps({ browser, step, until, assert, assertEq, assertNoPro
       assert(m.x0 <= centre && centre <= m.x1, `the mark ${m.x0.toFixed(2)}..${m.x1.toFixed(2)} is over "resonance" printed ${word.x0.toFixed(2)}..${word.x1.toFixed(2)}`);
       assertNoProblems(page);
       return `${spans.length} spans`;
+    });
+
+    await step("scan layer: citation on a Chinese scan with window OCR", async () => {
+      if (!reader) await start(); // --only "scan layer: citation"
+      await scanCitation(env, reader);
     });
   } finally {
     await ctx?.close();
