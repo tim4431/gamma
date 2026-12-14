@@ -1017,10 +1017,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: opening a block's editor keeps its height (paragraph, list, $$ math, code fence, callout, quote, table)", async () => {
+  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table)", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Heights" } });
     const blocks = {
       hpara: "A paragraph of prose long enough to wrap onto a second line in the notes panel, so a trailing margin under it would show as a jump.",
+      // breaks at the row's edge rendered as it does in the editor, not running past it
+      hword: `Then ${"asdf".repeat(40)} and more.`,
       hlist: "- [ ] one\n- [x] two\n- three",
       hmath: "Energy:\n$$\nE = \\sum_i n_i\n$$",
       hcode: "Code:\n```python\nprint(1)\n```",
