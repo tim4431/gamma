@@ -12,7 +12,14 @@ filing and folds are never journaled.
 
 An opted-in work folder journals a Markdown merge with the same steps.
 The source is EXTERNAL and the account empty, so no save is attributed
-to the folder maker or folded into a person's own suggestion.
+to the folder maker or folded into a person's own suggestion. A merge of
+bytes Gamma wrote on disk itself is its writer's (``ops.Credit``, the
+note's writer mark, gamma/vault/store.py): a person's save from Gamma's
+file editor goes as that person's batch would, and an agent's turn on
+this computer in Reviewing journals its steps with ``source``
+``agent_changes.COMPUTER``, the account the turn was for and the agent's
+stamp, so its note is drawn *Edited by* that agent. Its rows fold and
+prune as an agent's (``agent_changes.prune``).
 
 The op path (gamma/ops.py ``_Batch``) collects a Reviewing person's steps
 while it holds each one's before and after, and ``track`` journals them
@@ -94,7 +101,8 @@ import json
 import secrets
 from datetime import timedelta
 
-from .agent_changes import EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
+from . import agent_changes
+from .agent_changes import COMPUTER, EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
 from .blocks_store import write_lock
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
 from .ops import UNTRACKABLE, UNTRACKED_PROPS, OpError
@@ -190,8 +198,8 @@ class _Row:
         if not self.new:
             self.index = index
 
-    def own(self, account: str) -> bool:
-        return self.source == (PERSON if account else EXTERNAL) and self.account == account and self.live
+    def own(self, account: str, source: str) -> bool:
+        return self.source == source and self.account == account and self.live
 
     def blocks(self) -> list | None:
         """A create's or a deletion's block rows (``[id, parent, position,
@@ -276,11 +284,14 @@ class _Journal:
     """The page's open rows for one batch of the person ``account``, read
     once, changed step by step in memory and written at the end (``flush``).
     ``also``: another page whose open rows a step may fold into (the page a
-    block moved to this one from); the rows made are this page's."""
+    block moved to this one from); the rows made are this page's.
+    ``agent``: the stamp (JSON) of the agent whose turn for ``account``
+    the batch is, its rows then ``COMPUTER``'s."""
 
-    def __init__(self, conn, account: str, page_id: str, now: str, also: str = ""):
+    def __init__(self, conn, account: str, page_id: str, now: str, also: str = "", agent: str = ""):
         self.conn, self.account, self.page_id = conn, account, page_id
-        self.source = PERSON if account else EXTERNAL
+        self.source = COMPUTER if agent else PERSON if account else EXTERNAL
+        self.agent = agent or "{}"
         pages = (page_id, also) if also and also != page_id else (page_id,)
         self.rows = [_Row(*r) for r in conn.execute(
             f"SELECT {_COLUMNS} FROM agent_changes WHERE page_id IN ({', '.join('?' * len(pages))}) AND {_OPEN} "
@@ -299,7 +310,7 @@ class _Journal:
         for row in reversed(self.rows):
             if not row.covers(block_id):
                 continue
-            if not row.own(self.account):
+            if not row.own(self.account, self.source):
                 return None
             if row.kind in kinds:
                 return row
@@ -308,7 +319,7 @@ class _Journal:
     def _own_create(self, block_id: str) -> _Row | None:
         """The author's newest open create on the block: a block made under
         it joins it."""
-        return next((r for r in reversed(self.rows) if r.kind == "create" and r.own(self.account)
+        return next((r for r in reversed(self.rows) if r.kind == "create" and r.own(self.account, self.source)
                      and r.covers(block_id)), None)
 
     # --- writing ---------------------------------------------------------------
@@ -316,8 +327,8 @@ class _Journal:
     def add(self, kind: str, step: dict, revert: dict) -> _Row:
         stamp = format_stamp(self.start + timedelta(microseconds=self.count))
         self.count += 1
-        row = _Row(secrets.token_urlsafe(9), self.account, self.source, "", "{}", stamp, _tool(step.get("kind"), kind),
-                   kind, step["id"], "", "")
+        row = _Row(secrets.token_urlsafe(9), self.account, self.source, "", self.agent, stamp,
+                   _tool(step.get("kind"), kind), kind, step["id"], "", "")
         row._revert, row.new, row.index = revert, True, step["index"]
         self.rows.append(row)
         return row
@@ -396,7 +407,8 @@ class _Journal:
         if block in self.restored:
             return
         undone = next((r for r in reversed(self.rows) if r.kind == "delete" and r.block_id == block and r.live), None)
-        if undone is not None and undone.own(self.account):  # their own deletion put back (an undo): nothing to review
+        if undone is not None and undone.own(self.account, self.source):
+            # their own deletion put back (an undo): nothing to review
             self.restored |= undone.ids()
             return self.withdraw(undone)
         if undone is not None:  # someone else's: it no longer stands, and putting it back is this author's change
@@ -468,7 +480,7 @@ class _Journal:
         gone = {r[0] for r in rows}
         on = [r for r in self.rows if r.touches(gone)]
         made = {e[0]: e for r in on if r.kind == "create" for e in r.entries()} \
-            if all(r.own(self.account) for r in on) and not step.get("threads") else {}
+            if all(r.own(self.account, self.source) for r in on) and not step.get("threads") else {}
         # each block as the author's own create left it: its text, and the properties anyone sees
         mine = all(b[0] in made and made[b[0]][3] == b[3] and _seen(made[b[0]][4]) == _seen(b[4]) for b in rows)
         if not mine:
@@ -527,7 +539,10 @@ class _Journal:
                 "made": [r.id for r, _ in made]}
 
     def _prune(self) -> None:
-        """The author's decided rows past KEEP_PER_PERSON or KEEP_DAYS go."""
+        """The author's decided rows past KEEP_PER_PERSON or KEEP_DAYS go;
+        an agent's as its other rows go (``agent_changes.prune``)."""
+        if self.source == COMPUTER:
+            return agent_changes.prune(self.conn, self.account, COMPUTER, "", self.start)
         cutoff = format_stamp(self.start - timedelta(days=KEEP_DAYS))
         mine = "account = ? AND source = ? AND token_id = ''"
         self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND at < ? AND NOT ({_OPEN})",
@@ -552,17 +567,21 @@ def _close(conn, closed: dict, now: str) -> None:
                          (now, *ids))
 
 
-def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str = "") -> dict:
+def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str = "", credit=None) -> dict:
     """A Reviewing person's steps or a tracked Markdown merge (person None)
     journaled as their suggestions on the batch's connection ``conn``, in
     its transaction (the module doc): ``{rows, dropped, closed, made}``, {}
     for no steps or nothing journaled. ``also``: the page a move brought a
-    block from, whose open rows a step may fold into too. Raises
-    ``OpError`` (403 ``UNTRACKABLE``, the op's index) for a change too large
-    to keep as one."""
+    block from, whose open rows a step may fold into too. ``credit``: the
+    merge's writer (``ops.Credit``), an agent's turn journaled as its own.
+    Raises ``OpError`` (403 ``UNTRACKABLE``, the op's index) for a change
+    too large to keep as one."""
     if not steps:
         return {}
-    journal = _Journal(conn, person.account if person else "", page_id, now, also)
+    if credit is not None and credit.agent:
+        journal = _Journal(conn, credit.account, page_id, now, also, agent=credit.agent)
+    else:
+        journal = _Journal(conn, person.account if person else "", page_id, now, also)
     for step in steps:
         journal.step(step)
     return journal.flush()

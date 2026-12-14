@@ -25,8 +25,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import folder_links, linked_files, remote_servers, workspaces
-from ..auth import require_ws, ws_role
+from .. import agent_changes, file_changes, folder_links, linked_files, page_reading, remote_servers, workspaces
+from ..auth import person_of, require_ws, ws_role
 from ..documents.model import page_document
 from ..markdown_import import MAX_MARKDOWN_BYTES
 from ..ops import OpError
@@ -113,6 +113,13 @@ class Resolution(BaseModel):
 class NoteText(BaseModel):
     text: str = Field(max_length=MAX_MARKDOWN_BYTES)  # the whole file, from Gamma's file editor
     hash: str = Field(min_length=1, max_length=64)    # the file's hash when the editor read it (GET .../file)
+
+
+class FileText(BaseModel):
+    # The whole text file, from Gamma's text editor: past file_changes.FILE_MAX bytes the server answers 400
+    # too_large, so the field's own cap only bounds the request.
+    text: str = Field(max_length=4 << 20)
+    hash: str = Field(min_length=1, max_length=64)    # the file's digest when the editor read it (GET .../text)
 
 
 class SelectionChange(BaseModel):
@@ -500,10 +507,11 @@ def locate_opened(page_id: str, payload: OpenFile, request: Request):
 def page_state(page_id: str, request: Request):
     """How a page stands with this computer: ``{vault, reader}``. ``vault``
     is ``{id, name, scope, path, pull, push, problem, conflicts, paused,
-    work_folder, choosing, library, mine, page: {library, file_name}}`` for
-    a page a synced vault keeps (``folder_links.page_vault``: ``mine``
-    whether the asking account made the vault, ``page`` the page's own
-    stamps as a work folder's file), else null; ``reader`` is ``{path,
+    work_folder, choosing, library, mine, text_editor, page: {library,
+    file_name}}`` for a page a synced vault keeps
+    (``folder_links.page_vault``: ``mine`` whether the asking account made
+    the vault, ``text_editor`` that ``/page/{id}/text`` answers, ``page``
+    the page's own stamps as a work folder's file), else null; ``reader`` is ``{path,
     missing, mine, format, ext, relocation_error?}`` for a file read where
     it is, else null, ``mine`` whether the asking account opened the file
     (what keeps it pushing or takes it elsewhere is that account's alone),
@@ -546,19 +554,80 @@ def write_page_file(page_id: str, payload: NoteText, request: Request):
     """``{text, hash}``: the page's notes file written whole, as a person's
     editor saves it (``folder_links.write_note``), and the page's round runs
     soon after → ``{hash, path}``. 409 with ``hash``, what the file holds
-    now, when it changed since ``hash``; 400 for a text that is no note
-    Gamma holds, or a vault that does not push notes; 404 for a page with no
-    notes file."""
+    now, when it changed since ``hash``; 409 ``{detail, conflict:
+    "agent_working"}`` while an agent works in the folder; 400 for a text
+    that is no note Gamma holds, or a vault that does not push notes; 404
+    for a page with no notes file; 423 (``page_reading.PageReading``, the
+    app's handler) for a page the account set to Reading. The save is the
+    session's person's: the round merges it as their change (their
+    suggestion in Reviewing), unless the file held another program's save
+    no round had merged yet, when both merge as the folder's rule for
+    outside edits says."""
     _account(request)
     ws = require_ws(request, write=True)
     try:
-        written = folder_links.write_note(ws, page_id, payload.text, payload.hash)
+        written = folder_links.write_note(ws, page_id, payload.text, payload.hash, person_of(request))
     except folder_links.NoteMoved as e:
         return JSONResponse({"detail": str(e), "hash": e.hash}, status_code=409)
+    except file_changes.Refused as e:
+        return JSONResponse(e.body(), status_code=e.status)
     except folder_links.LinkError as e:
         raise _refused(e)
     if written is None:
         raise HTTPException(status_code=404, detail="This page has no notes file on this computer.")
+    return written
+
+
+@router.get("/page/{page_id}/text")
+def page_text(page_id: str, request: Request):
+    """The page's text file in its local work folder, as it is on disk, for
+    Gamma's text editor: ``{text, hash, path}``, ``hash`` the digest of the
+    bytes of one bounded read (``file_changes.read_text``), the base a save
+    names. An editor's. 404 for a page with no text file of a work folder
+    here; 400 ``{detail, reason}`` for one the editor does not edit,
+    ``reason`` one of ``not_utf8``, ``too_large``, ``long_line``,
+    ``placeholder``, ``binary``."""
+    _account(request)
+    ws = require_ws(request, write=True)
+    try:
+        found = file_changes.read_text(ws, page_id)
+    except file_changes.NotEditable as e:
+        return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
+    except folder_links.LinkError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    if found is None:
+        raise HTTPException(status_code=404, detail="This page has no text file of a work folder on this computer.")
+    return found
+
+
+@router.put("/page/{page_id}/text")
+def write_page_text(page_id: str, payload: FileText, request: Request):
+    """``{text, hash}``: the page's text file written whole from Gamma's text
+    editor, a save of the session's account (``file_changes.write_text``):
+    in Reviewing its own suggestions, in Editing none → ``{hash, noop}``.
+    An editor's. 409 ``{detail, conflict, hash?}``, ``conflict`` one of
+    ``file_changed`` (``hash`` what the file holds now), ``agent_working``,
+    ``vault_paused``, ``vault_offline``, ``vault_refused``,
+    ``file_unreadable``; 423 on a page the account set to Reading (as an op
+    batch answers, ``conflict: "reading"`` beside it); 400 ``{detail,
+    reason}``, ``reason`` one of ``too_large``, ``long_line``, ``binary``,
+    ``untrackable`` (a Reviewing save whose suggestion could not be kept,
+    refused before it writes); 404 for a page with no text file of a work
+    folder here, as ``GET`` answers."""
+    user_id = _account(request)
+    ws = require_ws(request, write=True)
+    try:
+        written = file_changes.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
+                                          reviewing=agent_changes.reviewing(user_id))
+    except file_changes.Refused as e:
+        return JSONResponse(e.body(), status_code=e.status)
+    except file_changes.NotEditable as e:
+        return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
+    except page_reading.PageReading as e:
+        return JSONResponse({"detail": e.detail, "error": "page_reading", "page_id": e.page_id,
+                             "conflict": "reading"}, status_code=e.status_code, headers=e.headers)
+    if written is None:
+        raise HTTPException(status_code=404, detail="This page has no text file of a work folder on this computer.")
     return written
 
 

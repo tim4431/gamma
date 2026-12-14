@@ -72,14 +72,19 @@ def _edits(request: Request) -> bool:
 
 
 @router.get("/ai/changes")
-def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: str = ""):
+def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: str = "", decided: int = 0):
     """The workspace's changes (gamma/agent_changes.py): with ``page_id``,
     the suggestions on that page, oldest first, whoever made them
     (``{changes}``, each ``open`` and naming its ``author``: what the page
     draws until someone accepts or rejects it), for a member who edits; []
     for a viewer and through a share link, whose view draws none.
     With ``folder_id``, a summary of open external edits in that work
-    folder for its editors, oldest first. With
+    folder for its editors, oldest first; with ``decided=1`` too, each
+    with its ``state`` and ``line`` (where a file's hunk starts, null for
+    a note's), and after them the folder's external edits decided in the
+    last ``KEEP_DAYS``, newest first, at most 200, each with its state and
+    ``decided_at``, for *Review external changes…* to Undo or
+    Redo (``agent_changes.external_in``). With
     ``ids`` (comma-separated), the states of those changes, for any member
     (``{states: {id: open|kept|undone}}``: a reply's rows, a shared chat's
     included)."""
@@ -91,7 +96,8 @@ def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: st
                 else []}
     if folder_id:
         _person_reviews(request)
-        return {"changes": agent_changes.external_in(ws, folder_id) if _edits(request) else []}
+        return {"changes": agent_changes.external_in(ws, folder_id, decided=bool(decided)) if _edits(request)
+                else []}
     return {"states": agent_changes.states(ws, ids.split(","))}
 
 

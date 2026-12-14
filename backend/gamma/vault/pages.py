@@ -11,7 +11,12 @@ and so are a PDF's new bytes. A changed note is merged into its page
 the base, **the file winning** a clash and Gamma's text kept as a
 ``file_won`` conflict in the transaction of the ops; a block Gamma moved to
 another page takes the file's change of it there, and the page's labels what
-the note's ``tags`` changed, Gamma's own staying. A callout that links the
+the note's ``tags`` changed, Gamma's own staying. Bytes Gamma wrote on disk
+itself, its file editor's or an agent's turn's on this computer, carry a
+writer mark (gamma/vault/store.py) and their merge is that writer's
+(``_credit``); a merge of other bytes follows the folder's external rule.
+While an agent works in the folder its notes' merges wait (``_agent_at_work``).
+A callout that links the
 page's PDF and is no highlight Gamma knows is one of its quote and page
 alone, which the relocation run then places, dashed. A note whose base names
 none of its blocks (``_unknown``: a folder kept on disk before synced
@@ -29,15 +34,17 @@ A file pushed is its base then, and its seq the page's only when the page
 says what the file says, its front matter too, so that pull writes the rest.
 """
 
+import json
 from collections import Counter
 from dataclasses import replace
 
 from .. import md_lens
+from ..agent_changes import COMPUTER
 from ..blocks_store import FOLDERS, LABELS, PARENT_PAGE, new_block_id
 from ..documents.model import document, stored_name
 from ..documents.text import is_secret
 from ..markdown_import import block_class
-from ..ops import CYCLE, MAX_CONTENT, OpError
+from ..ops import CYCLE, MAX_CONTENT, Credit, OpError
 from . import disk, journal, kinds, links, merge, store
 from .remote import PLAN_TRIES, Changed, Edit, Gone, Page, Refused, Waiting
 from .round import (Base, Read, _base, _dir, _fields, _front_props, _g, _gamma_id, _join, _kind_of, _marker, _named,
@@ -145,6 +152,8 @@ def _push_file(rnd, path: str, found) -> None:
     same = read.hash == row["hash"] and (not read.listed or read.size == row["size"])
     if same and rnd.force != "push":
         rnd._put(path, row, **read.stat(), missing_since=0)
+        if row.get("writer"):       # bytes back to the base: a writer mark names bytes no longer there
+            store.clear_writer(rnd.id, path, row["writer"])
         cls = kinds.by_kind(read.kind)
         if cls.in_place and read.hash and row["page_id"]:
             rnd.remote.restat_doc(str(rnd.root / path), read.seen, cls.link_name(path, row))
@@ -234,10 +243,57 @@ def _push_note(rnd, path: str, read: Read, row: dict) -> None:
         rnd._hold(path)
         rnd._keep(path, UNKNOWN, True)
         return
+    if rnd.force != "push" and _agent_at_work(rnd):
+        raise Waiting("an agent is working in this folder; its notes are read once it is done")
     if state == "trashed":
         rnd.remote.restore(page_id)     # the file is the authority
         row = _settled_push(rnd, path, row)
     _merge_into(rnd, page_id, path, read, row)
+
+
+def _agent_at_work(rnd) -> bool:
+    """Whether an agent's turn on this computer works in the vault's
+    directory now: its notes' merges wait for the turn's end, which marks
+    each note it changed with its writer (folder_links ``credit_notes``),
+    so that the merge is the turn's, never its half-written bytes as
+    someone else's."""
+    if rnd.link["remote_url"]:
+        return False
+    from ..local_agents import runner  # local: the runner reaches the vaults
+
+    return bool(runner.at_work([rnd.id]))
+
+
+def _credit(rnd, path: str, read: Read) -> tuple[dict | None, Credit | None]:
+    """The note's writer mark (gamma/vault/store.py), read now since a
+    turn's end may have written it after the round read its rows, and the
+    ``Credit`` of the merge when the bytes read are the very ones it
+    names; bytes saved on disk after Gamma's (another hash) are the
+    folder's own rule's. A vault of another server takes none: its merge
+    is written there, as its maker."""
+    if rnd.link["remote_url"]:
+        return None, None
+    row = store.get(rnd.id, path)
+    mark = (row or {}).get("writer")
+    if not isinstance(mark, dict) or mark.get("hash") != read.hash:
+        return mark, None
+    author = mark.get("author") or {}
+    if not author.get("account"):
+        return mark, None
+    agent = author.get("agent") if author.get("source") == COMPUTER else None
+    return mark, Credit(author["account"], bool(mark.get("tracked")), json.dumps(agent) if agent else "")
+
+
+def _newer(rnd, path: str, read: Read, mark) -> bool:
+    """Whether the writer mark ``mark`` names bytes the note's file holds
+    now that are not the ones the round read: written after that read,
+    they are the next round's to merge with it."""
+    if not isinstance(mark, dict) or mark.get("hash") in (None, read.hash):
+        return False
+    try:
+        return disk.sha(disk.read(rnd.root, path)) == mark["hash"]
+    except OSError:  # disk.Outside among them
+        return False
 
 
 def _settled_push(rnd, path: str, row: dict) -> dict:
@@ -293,6 +349,9 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
     kind_of, force = _kind_of(page_id), rnd.force == "push"
     older = force and _unknown(row)      # an older folder's note forced: read against the page as pull writes it
     fm_ops = _front_ops
+    mark, credit = _credit(rnd, path, read)
+    if force or not base or is_secret(path):
+        credit = None
     for _ in range(PLAN_TRIES):
         page = rnd.remote.page(page_id)
         if page is None or page.trashed:
@@ -323,14 +382,18 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
             return Edit(merged.ops + fm_ops(now, doc, base, labels), merged.conflicts, False, merged.ids, merged.level,
                         merged.deleted, merged.away)
         expected = plan(page, lambda ids: rnd.remote.held(page_id, ids))
-        # Only an existing note with a known base. A force, an import and
-        # the vault's own housekeeping never create review suggestions.
-        if (rnd.review_external and base and not force and row["hash"] != read.hash
+        # Bytes Gamma wrote itself are their writer's change (the mark),
+        # never an external edit. Only an existing note with a known base.
+        # A force, an import and the vault's own housekeeping never create
+        # review suggestions.
+        if credit is not None:
+            expected.credit = credit
+        elif (rnd.review_external and base and not force and row["hash"] != read.hash
                 and rnd._tracked(path) and not is_secret(path)):
             expected.review_external = True
         try:
             for moved in expected.away:
-                _follow(rnd, moved, review_external=expected.review_external)
+                _follow(rnd, moved, review_external=expected.review_external, credit=expected.credit)
         except Gone:
             continue          # that page went to Recently deleted meanwhile: planned again
         nodes = None if folded else [{"id": block_id, **entry} for block_id, entry in zip(expected.ids, entries)]
@@ -358,6 +421,8 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
     # client wrote it now, and pull writes it once more by the lens, its bytes to the history.
     unknown = {"text": "", "nodes": None, "seq": -1} if folded else {}
     store.promote(rnd.id, path, token, **{**fields, "seq": row["seq"] if row else 0, **unknown})
+    if mark is not None and not _newer(rnd, path, read, mark):      # taken, or about bytes gone: let go
+        store.clear_writer(rnd.id, path, mark)
     rnd._promoted(path)
     rnd._known_note(path, page_id, nodes)
     _settled(rnd, page_id, path, read.text, doc, seq, edit.level and not folded)
@@ -430,7 +495,7 @@ def _settled(rnd, page_id: str, path: str, text: str, doc: md_lens.Doc, seq: int
         rnd.rows[path]["seq"] = seq
 
 
-def _follow(rnd, moved: dict, *, review_external: bool) -> None:
+def _follow(rnd, moved: dict, *, review_external: bool, credit: Credit | None = None) -> None:
     """A block Gamma moved to another page whose text the file changed
     (``Merged.away``): the change goes to that page, merged into what it
     holds there (``merge.file_wins``; a clash the file wins, Gamma's
@@ -438,7 +503,8 @@ def _follow(rnd, moved: dict, *, review_external: bool) -> None:
     so that a round that dies in between, or a plan made again, follows it
     again to the same text: ``file_wins`` makes a change once that the
     block holds already. The line then leaves this note's file, its block
-    living there."""
+    living there. It is journaled as the note's merge is
+    (``review_external``, ``credit``)."""
     page_id = rnd.remote.page_of(moved["block_id"])
     if page_id is None:
         return
@@ -453,7 +519,7 @@ def _follow(rnd, moved: dict, *, review_external: bool) -> None:
         conflicts = [] if clean else [{"block_id": moved["block_id"], "mine": block["content"], "theirs": text,
                                        "result": text, "base": moved["base"]}]
         return Edit([{"op": "set", "id": moved["block_id"], "content": text}], conflicts,
-                    review_external=review_external)
+                    review_external=review_external, credit=credit)
     rnd.remote.apply(page_id, plan)
 
 

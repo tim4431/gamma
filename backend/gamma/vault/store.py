@@ -40,6 +40,16 @@ first bytes replaced in that time, compressed, ``KEEP_HISTORY_DAYS`` and
 base it read (a save in the moment between its check and its rename) are
 always kept.
 
+A note Gamma itself wrote on disk carries a **writer mark** (``writer``,
+``set_writer``): ``{hash, author: {source, account, agent}, tracked}``, the
+bytes written and who wrote them, a person from Gamma's file editor or an
+agent's turn on this computer, and whether that write is a suggestion. The
+round that next merges the note credits the merge to that author when it
+reads those very bytes (gamma/vault/pages.py ``_merge_into``), then lets
+the mark go (``clear_writer``); bytes saved on disk after it are the
+folder's own rule's. It is a row's field, so it survives a restart and
+follows the file's renames.
+
 Every function opens its own short connection and commits before it returns.
 None may run while the caller holds a workspace's pages.db write lock: a round
 reads and writes here between its page transactions, never inside one, so that
@@ -61,8 +71,9 @@ KEEP_HISTORY_DAYS = 7
 KEPT = "\x00kept/"              # an in-place tombstone's path: this, then where its file still is (``bury_in_place``)
 
 _FILE_COLUMNS = ("link_id", "path", "page_id", "kind", "hash", "size", "mtime_ns", "file_id", "read_at", "text",
-                 "nodes", "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending")
-_JSON = ("nodes", "gone", "pending")
+                 "nodes", "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending",
+                 "writer")
+_JSON = ("nodes", "gone", "pending", "writer")
 _SELECT = f"SELECT {', '.join(_FILE_COLUMNS)} FROM vault_files"
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -104,6 +115,23 @@ def put(link_id: str, path: str, **fields) -> None:
                             (*values, link_id, path)).rowcount:
             conn.execute(f"INSERT INTO vault_files (link_id, path, {', '.join(keys)}) VALUES (?, ?{', ?' * len(keys)})",
                          (link_id, path, *values))
+
+
+def set_writer(link_id: str, path: str, mark: dict) -> bool:
+    """The writer mark of the live row at ``path`` (the module doc), in
+    place of any it had. Whether there was such a row."""
+    with connect_vaults_db() as conn:
+        return bool(conn.execute("UPDATE vault_files SET writer = ? WHERE link_id = ? AND path = ? AND was = ''",
+                                 (json.dumps(mark), link_id, path)).rowcount)
+
+
+def clear_writer(link_id: str, path: str, mark: dict) -> None:
+    """The writer mark ``mark`` of ``path`` let go, when it is still that
+    one: a mark written since the round read it stays, for the merge of
+    the bytes it names."""
+    with connect_vaults_db() as conn:
+        conn.execute("UPDATE vault_files SET writer = NULL WHERE link_id = ? AND path = ? AND writer = ?",
+                     (link_id, path, json.dumps(mark)))
 
 
 def review_base(link_id: str, page_id: str) -> bytes | None:

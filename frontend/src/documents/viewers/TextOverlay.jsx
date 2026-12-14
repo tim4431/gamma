@@ -15,7 +15,9 @@
 // cards: a track moved with the text vertically alone (translateY of the
 // scroller's scrollTop, written on its scroll event, no render), holding the
 // one CommentMarginSlot, whose cards stand level with their ranges' first
-// lines (`topOf`, in the content's px, as the badges are). A wheel over the
+// lines as they are drawn now (textMarks.js highlightPlaces: moved with
+// their text by the typing or a new version; `topOf`, in the content's px,
+// as the badges are). A wheel over the
 // band scrolls the text, as over the PDF's column. It stands while a range
 // has an open thread or a new comment's card and the view has room for it
 // beside the text. Every place is read in CodeMirror's measure phase, again
@@ -25,7 +27,7 @@ import { createPortal } from "react-dom";
 import { CommentMarginContext, CommentMarginSlot, MarginStackContext, createMarginStack } from "../../comments/marginSlot";
 import NoteBadge from "../../comments/NoteBadge.jsx";
 import { LINE_PX, innerScrolls } from "../../shared/lib/smoothWheel.js";
-import { hasRoom, standingLine } from "./textMarks.js";
+import { hasRoom, highlightPlaces, standingLine } from "./textMarks.js";
 
 const EMPTY = Object.freeze([]);
 
@@ -66,8 +68,9 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
       const pad = content.offsetTop + v.documentPadding.top;
       const box = content.getBoundingClientRect();
       const tops = new Map();
+      const places = highlightPlaces(v.state); // where each range is drawn now, the typing or a new version moving it
       for (const a of wanted.current.anchors) {
-        const n = standingLine(a.position, doc.lines);
+        const n = places.get(a.id)?.line || standingLine(a.position, doc.lines);
         if (n) tops.set(a.id, pad + v.lineBlockAt(doc.line(n).from).top);
       }
       const badges = new Map();

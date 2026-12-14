@@ -243,6 +243,26 @@ class Person:
     tracked: bool  # agent_changes.reviewing(account) when the request came
 
 
+@dataclass(frozen=True)
+class Credit:
+    """Whom a synced vault's merge of a note's bytes is credited to, when
+    Gamma wrote those bytes on disk itself (the note's writer mark,
+    gamma/vault/store.py): a person's save from Gamma's file editor
+    (``agent`` "") or an agent's turn on this computer (``agent`` its
+    stamp as JSON, gamma/agents.py ``stamp``). ``tracked``: the write is a
+    suggestion (the person was Reviewing, or the account the turn was for
+    was as it started). The batch stays the vault's (its client, the
+    work-folder rule) while its changes are the writer's: a person's go as
+    ``Person(account, tracked)``'s would, but a page they set to Reading
+    never refuses them, the bytes being on disk already; an agent's are
+    journaled in Reviewing with its source and stamp
+    (gamma/change_tracking.py), and in Editing go through untracked as any
+    agent's write."""
+    account: str
+    tracked: bool
+    agent: str = ""
+
+
 def placed_again(key, mine, base, now):
     """A change ``base`` → ``mine`` of a placed object (a text box's
     ``text_box``, a picture's ``picture``, the property ``key``) against
@@ -475,7 +495,7 @@ class _Batch:
 
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
                  merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = "",
-                 review_external: bool = False):
+                 review_external: bool = False, credit: Credit | None = None):
         self.conn = conn
         self.actor = actor
         self._author: list = []  # the writer's name (``author``), once read
@@ -510,8 +530,14 @@ class _Batch:
         # at the index of the op it came from; Editing keeps the blocks
         # whose text it changed, for the suggestions that makes moot (every
         # other batch closes those its deletions and inserts make moot).
+        # A vault's merge credited to a person (``Credit``) is theirs so;
+        # one credited to an agent is journaled with its stamp in Reviewing.
+        self.credit = credit
+        if credit is not None and not credit.agent:
+            person = Person(credit.account, credit.tracked)
         self.person = person
-        self.tracked = not self.tree and (review_external or bool(person and person.tracked))
+        self.tracked = not self.tree and (review_external or bool(person and person.tracked)
+                                          or bool(credit and credit.tracked))
         self.steps: list[dict] = []
         self.typed: set[str] = set()
         self.index = 0  # the op being applied
@@ -1389,7 +1415,7 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
 
 
 def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, client: str = "",
-                  batch_id: str = "", review_external: bool = False) -> list[dict]:
+                  batch_id: str = "", review_external: bool = False, credit: Credit | None = None) -> list[dict]:
     """Several batches, ``[(page_id, ops), …]`` — each its own page's, each
     logged on its page — in the caller's transaction: what one request
     changes across pages as one step (a folder deleted together with the
@@ -1397,16 +1423,21 @@ def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, cl
     caller commits, or rolls back and nothing is written, then hands each
     result to ``after_commit``. ``client`` names the writer on each
     batch's log row, as ``apply_ops``'s does, and ``batch_id`` the first
-    batch's (a synced vault's journal looks for it after a crash). Raises
+    batch's (a synced vault's journal looks for it after a crash).
+    ``review_external``: a synced vault's merge journaled as an external
+    edit; ``credit``: one Gamma wrote the bytes of, credited to that
+    writer (``Credit``), who is then the batches' actor. Raises
     ``OpError`` as ``apply_ops`` does."""
     write_lock(conn)
     results = []
+    if credit is not None:
+        actor = credit.account
     for k, (page_id, ops) in enumerate(batches):
         ops = _checked(ops)
         if not is_op_page(conn, page_id):
             raise OpError(404, "page not found")
         results.append(_apply(conn, page_id, ops, actor=actor, client=client, batch_id=batch_id if k == 0 else "",
-                              review_external=review_external))
+                              review_external=review_external, credit=credit))
     return results
 
 
@@ -1442,7 +1473,8 @@ def _checked(ops: list[dict]) -> list[dict]:
 
 def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
            share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
-           merges: dict | None = None, person: Person | None = None, review_external: bool = False) -> dict:
+           merges: dict | None = None, person: Person | None = None, review_external: bool = False,
+           credit: Credit | None = None) -> dict:
     """One checked batch on ``page_id`` inside the caller's transaction,
     under its write lock: the ops applied, the person's changes journaled,
     the page touched, the batch logged (under ``batch_id``, with the caret
@@ -1453,7 +1485,7 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
         raise page_reading.PageReading(page_id)
     now = page_now()
     batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person, actor=actor,
-                   review_external=review_external)
+                   review_external=review_external, credit=credit)
     for i, op in enumerate(ops):
         kind = op.get("op")
         batch.index = i
@@ -1509,11 +1541,12 @@ def _journal(conn, batch: _Batch, now: str, client: str) -> dict:
 
     if batch.tracked:
         try:
-            return change_tracking.track(conn, person=batch.person, page_id=batch.page_id, steps=batch.steps, now=now)
+            return change_tracking.track(conn, person=batch.person, page_id=batch.page_id, steps=batch.steps, now=now,
+                                         credit=batch.credit)
         except OpError as e:
             # A disk save already happened. An oversized suggestion must
             # not block the merge. flush checks sizes before any writes.
-            if batch.person or e.conflict != UNTRACKABLE:
+            if (batch.person and not batch.credit) or e.conflict != UNTRACKABLE:
                 raise
     return change_tracking.settle(conn, person=batch.person, page_id=batch.page_id, typed=batch.typed,
                                   deleted=() if client == AGENT_CLIENT else batch.deleted, inserted=batch.inserted,

@@ -1,16 +1,19 @@
 // Review external changes… from a synced folder's menu. A file links to
 // its first suggestion, where the page draws the full diff. The folder
-// and file actions decide only the external suggestions shown here.
+// and file actions decide only the external suggestions shown here. Under
+// them, the external edits decided lately (kept, or rejected), each with
+// Undo or Redo: a kept external edit is on no chat card, so this is where
+// it can be taken back.
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
 import { noteReview } from "../chat/noteReview.js";
 import { useReadingPages } from "../editor/pageReading.js";
 import { SubDialog } from "../settings/DialogKit";
 import { FormNotice } from "../settings/SettingsKit";
-import { t, tn } from "../shared/i18n/i18n.js";
+import { fmtMoment, t, tn } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
 import FileIcon from "../shared/ui/FileIcon";
-import { CheckIcon, RefreshIcon, XIcon } from "../shared/ui/Icons";
+import { CheckIcon, RedoIcon, RefreshIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
 import { GammaNavContext } from "../shared/ui/Widgets";
 import { folderReview } from "./folderReview.js";
 import "./explorer.css";
@@ -25,7 +28,8 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
   const busy = !!progress;
   const [reads, setReads] = useState(0);
   const refresh = () => setReads((n) => n + 1);
-  const { files, ids } = useMemo(() => folderReview(changes || [], reading), [changes, reading]);
+  const { files, ids, recent } = useMemo(() => folderReview(changes || [], reading), [changes, reading]);
+  const open = (changes?.length || 0) - recent.length;
 
   // Coalesce a burst of page nudges. During a decision the list stays
   // put. Read it once afterwards, even when a decision stopped midway.
@@ -37,11 +41,11 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
       timer = setTimeout(refresh, 250);
     };
     window.addEventListener("gamma:ai-changes", changed);
-    apiJson(`${API}/ai/changes?folder_id=${encodeURIComponent(folderId)}`).then((answer) => {
+    apiJson(`${API}/ai/changes?folder_id=${encodeURIComponent(folderId)}&decided=1`).then((answer) => {
       if (!live) return;
       const rows = answer?.changes;
       setFailed(!Array.isArray(rows));
-      setChanges(Array.isArray(rows) ? rows : null);
+      setChanges(Array.isArray(rows) ? [...rows, ...(Array.isArray(answer.decided) ? answer.decided : [])] : null);
     }, () => { if (live) { setFailed(true); setChanges(null); } });
     return () => {
       live = false;
@@ -88,12 +92,30 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
     });
   }
 
+  // Undo a kept edit, or Redo an undone one: one at a time, no question
+  // asked (as a chat card's Undo); the list is read again after.
+  async function revisit(row) {
+    const redo = row.state === "undone";
+    setProgress(t("Working…"));
+    setError("");
+    try {
+      await noteReview.decide(row.id, redo ? "redo" : "undo");
+    } catch (err) {
+      const copy = refusalCopy(revertRefusal(err), redo);
+      if (err?.status === 404) setError(t("Some suggestions changed or were already decided. Review the remaining changes."));
+      else if (copy.force) setError(t("Open “{name}” to review a conflict with newer edits.", { name: row.path }));
+      else setError(`${row.path} — ${copy.text}`);
+    } finally {
+      setProgress("");
+    }
+  }
+
   return (
     <SubDialog title={t("Review external changes")} onClose={() => { if (!busy) onClose(); }} className="folderReview">
       <div className="folderReviewHead">
         <strong>{name}</strong>
         <span className="reportModalHint" role="status">{busy ? progress
-          : changes?.length ? tn("{n} suggestion", "{n} suggestions", changes.length) : ""}</span>
+          : open ? tn("{n} suggestion", "{n} suggestions", open) : ""}</span>
         <button type="button" className="ctlBtn" aria-label={t("Refresh")} title={t("Refresh")}
           disabled={busy} onClick={() => { setError(""); refresh(); }}><RefreshIcon size={16} /></button>
       </div>
@@ -124,7 +146,34 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
             );
           })}
         </div>}
-      {ids.length < changes?.length ? <div className="reportModalHint">{t("Files set to Reading are skipped.")}</div> : null}
+      {recent.length ? <>
+        <div className="folderReviewSection">{t("Recently decided")}</div>
+        <div className="reportPageList">
+          {recent.map((row) => {
+            const redo = row.state === "undone";
+            const label = redo ? t("Redo this change") : t("Undo this change");
+            const why = row.reading ? t("This page is set to Reading") : "";
+            // what it says, its name too: one file's decided hunks, and its
+            // open edits above, are told apart
+            const hint = [row.line ? t("Line {line}", { line: row.line }) : "", redo ? t("Undone") : t("Kept"), fmtMoment(row.at)]
+              .filter(Boolean).join(" · ");
+            return (
+              <div className="folderReviewRow" key={row.id} role="group" aria-label={`${row.path} · ${hint}`}>
+                <span className="folderReviewFile folderReviewPast">
+                  <FileIcon path={row.path} size={16} />
+                  <span className="folderReviewLabel">
+                    <span>{row.path}</span>
+                    <span className="reportModalHint">{hint}</span>
+                  </span>
+                </span>
+                <button type="button" className="ctlBtn" disabled={busy || row.reading} title={why || label} aria-label={label}
+                  onClick={() => revisit(row)}>{redo ? <RedoIcon size={16} /> : <UndoIcon size={16} />}</button>
+              </div>
+            );
+          })}
+        </div>
+      </> : null}
+      {ids.length < open ? <div className="reportModalHint">{t("Files set to Reading are skipped.")}</div> : null}
       {error ? <FormNotice>{error}</FormNotice> : null}
       {files.length ? <div className="reportModalBtns">
         <button type="button" className="uiBtn danger" disabled={busy || !ids.length} onClick={(e) => ask(e.currentTarget, "reject")}>{t("Reject all")}</button>

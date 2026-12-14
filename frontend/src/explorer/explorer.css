@@ -40,3 +40,10 @@
 .folderReviewFile:hover:not(:disabled) { background: var(--bg-hover); }
 .folderReviewFile:is(:hover, :focus-visible):not(:disabled) .folderReviewLabel > :first-child { text-decoration: underline; }
 .folderReviewRow .reviewAccept { color: var(--ok); }
+/* The edits decided lately, under their heading: a row is a file's name
+   and what was decided, not a link (its page shows nothing to land on),
+   with Undo or Redo at its end. */
+.folderReviewSection { font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
+.folderReviewFile.folderReviewPast { cursor: default; }
+.folderReviewFile.folderReviewPast:hover { background: transparent; }
+.folderReviewFile.folderReviewPast .folderReviewLabel > :first-child { text-decoration: none; }

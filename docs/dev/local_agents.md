@@ -257,7 +257,17 @@ this section describes.
   compares each with the disk: each changed run of lines a row of the
   journal, open when the account the turn is for was Reviewing as it
   started (read once, `_review`), else kept. What it wrote is the message's
-  `files` (below), the turn's card's rows. A turn in an offered directory,
+  `files` (below), the turn's card's rows. Its notes are not copied: the
+  checkpoint also keeps each note's stat and hash
+  (`folder_links.note_hashes`, 3 s at most), the vault's rounds hold the
+  folder's note merges while the turn runs (`runner.at_work`), and at its
+  end each note whose bytes changed takes a writer mark with the turn's
+  author and its `reviewing` (`folder_links.credit_notes`, before the run
+  lets go of the folder), so the next round merges the change as the
+  agent's: a note suggestion *Edited by* the agent in Reviewing, on the
+  page and not on the card, untracked in Editing
+  ([synced_vaults.md](synced_vaults.md#the-routes) "Gamma's file
+  editor"). A turn in an offered directory,
   in one of its own, or for another server's page copies nothing.
   `runner.shutdown` waits for the turns' ends (5 s at most, `wait_idle`), so
   a turn Gamma's closing stopped journals what it changed.

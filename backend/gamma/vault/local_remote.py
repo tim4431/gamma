@@ -233,12 +233,14 @@ class LocalRemote:
         """``build(page, held)`` under the write lock (``held(ids)``: those
         another page holds, ``LocalRemote.held``) and its ``Edit`` in one
         transaction: the ops in ``MAX_OPS`` chunks logged as ``CLIENT``,
-        ``token`` naming the first batch's row, the conflicts last, with the
-        page's seq read in it. ``built``, ``(seq, edit)``, is an edit built
-        before the lock from the page at that seq, which the journal named:
-        written as it is while the page's seq is still that, else ``Changed``
-        and nothing written, for the caller to plan again outside the lock, so
-        that what runs under it never grows with the page. ``Gone`` for a page
+        ``token`` naming the first batch's row, the conflicts last (one on a
+        block whose change the batch journaled as a new suggestion written
+        resolved: the suggestion decides it), with the page's seq read in
+        it. ``built``, ``(seq, edit)``, is an edit built before the lock
+        from the page at that seq, which the journal named: written as it is
+        while the page's seq is still that, else ``Changed`` and nothing
+        written, for the caller to plan again outside the lock, so that what
+        runs under it never grows with the page. ``Gone`` for a page
         that is not there. → (the seq before, the seq after, the edit)."""
         self.may_write()
         with connect_pages_db(self.ws) as conn:
@@ -254,9 +256,20 @@ class LocalRemote:
                 else:
                     edit = build(_page_in(conn, page_id), lambda ids: _held_in(conn, page_id, ids))
                 chunks = [(page_id, edit.ops[i:i + MAX_OPS]) for i in range(0, len(edit.ops), MAX_OPS)]
+                standing = {r[0] for r in conn.execute(
+                    "SELECT id FROM agent_changes WHERE page_id = ? AND kept_at = '' AND undone_at = ''",
+                    (page_id,))} if edit.conflicts else set()
                 results = apply_batches(conn, chunks, actor=self.user_id, client=CLIENT, batch_id=token,
-                                        review_external=edit.review_external) if chunks else []
-                _conflict_rows(conn, page_id, edit.conflicts, edit.resolved)
+                                        review_external=edit.review_external, credit=edit.credit) if chunks else []
+                # A clash the merge also made a suggestion of is decided there alone (Reject: Gamma's
+                # text, Accept: the file's): its conflict is written resolved, a record of what it replaced.
+                # Only a row the batch made: one it folded the change into (a person's own earlier
+                # suggestion) puts back its own before, not Gamma's text, so that clash stays open.
+                suggested = {row["block_id"] for r in results for row in (r.get("changes") or {}).get("rows", ())
+                             if row["id"] not in standing}
+                _conflict_rows(conn, page_id, [c for c in edit.conflicts if c["block_id"] not in suggested],
+                               edit.resolved)
+                _conflict_rows(conn, page_id, [c for c in edit.conflicts if c["block_id"] in suggested], True)
                 seq = conn.execute("SELECT seq FROM page_changes WHERE page_id = ?", (page_id,)).fetchone()
                 conn.commit()
             except BaseException:
