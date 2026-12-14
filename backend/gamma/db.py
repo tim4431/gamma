@@ -692,6 +692,8 @@ USERS_SCHEMA = [
 # first filing this base recorded, the page's change-log seq it is level
 # with, whether pull made the file, when a scan first missed it, why it could
 # not be written, and the journal ``pending``, JSON {token, ...});
+# vault_review = one compressed UTF-8 baseline per tracked text file for
+# external review, kept here so a scan need not load it with every file row;
 # vault_dirs = a vault's directories, their folders and file ids;
 # vault_history = the bytes a write replaced, zlib, kept some days. A file id
 # is text: it can pass 63 bits. computer_agents = the agents of this computer
@@ -765,6 +767,12 @@ VAULTS_SCHEMA = [
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
+    """CREATE TABLE IF NOT EXISTS vault_review (
+        link_id TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (link_id, page_id)
+    )""",
     """CREATE TABLE IF NOT EXISTS vault_dirs (
         link_id TEXT NOT NULL,
         path TEXT NOT NULL,

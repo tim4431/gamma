@@ -3088,9 +3088,9 @@ visitor) is Editing.
   ([collab.md](collab.md#who-a-batch-is-from)). `auth.person_of` answers
   None for an integration token, a share link (`?share=`, its visitor
   signed in or not), no account and the clients `sync` and `disk`. The
-  machines never track: the mirror, the vault, Zotero, the metadata, OCR,
-  the imports, the clip, the seed, the agents (`ai`) and a revert
-  (`revert`).
+  mirror, vault, Zotero, metadata, OCR, imports, clip, seed, agents
+  (`ai`) and revert (`revert`) never write as a person. A local work
+  folder can separately [review external edits](work_folders.md#reviewing-external-edits).
 - **What a batch captures.** `ops._Batch` collects a step per op while it
   holds each one's before and after, for a tracked person, outside the
   folder and label trees and never for the page root.
@@ -3210,7 +3210,7 @@ workspace's `pages.db`).
     in: `open` for a tracked tool in Reviewing, else `kept`.
   - A person's rows are written by the op batch (above).
 - **A row** holds the account it was made by or for, the agent's stamp, its
-  `source` (`chat`, `mcp` or `person`), the tool, the kind, the block and
+  `source` (`chat`, `mcp`, `computer`, `person` or `external`), the tool, the kind, the block and
   page, and the revert record (before and after). Two times record what was
   decided, `kept_at` and `undone_at`, both `''` while it is a suggestion.
   The open rows of a page are read through `idx_agent_changes_open`, and the
@@ -3310,8 +3310,8 @@ the design is [research/file-review.md](../research/file-review.md)). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
-The mode decides it as for any change: one mode, no switch of the files'
-own.
+The turn uses the account's mode independently of the folder's setting
+for external edits.
 
 - **The copy and the journal.** Before its agent starts, the turn copies
   the folder's tracked text files (`checkpoint`, held in the turn's memory)
@@ -3371,11 +3371,17 @@ own.
   untracked on the other side, and a restored backup keeps every open
   note suggestion as kept; a file's stays open while its page is in the
   restored copy (`keep_open`: its lines are the disk's).
-- A file change no turn of Gamma's made (the person's editor, an agent in
-  a terminal) is not reviewed; nor a Markdown note, a picture or another
-  file of a work folder, a file a turn added, deleted or renamed, nor a
-  work folder of another server ([research/file-review.md](../research/file-review.md)
-  "In steps").
+- [External edit tracking](work_folders.md#reviewing-external-edits)
+  covers editors and agents run outside Gamma in local work folders.
+  The source is `external`, with no author or agent. Markdown merges
+  produce note suggestions. Other eligible text saves share the file
+  journal and Reject path with agent edits. A turn and a decision update
+  the comparison copy so sync does not suggest the same change again.
+  A sync during a turn marks the file for another comparison when the
+  agent finishes, even if its timestamp stays the same.
+  These suggestions cover content edits to existing files. Pictures,
+  file additions, deletions and renames, and folders of another server
+  remain outside this review.
 
 **The client** keeps one store every surface reads (`chat/noteReview.js`).
 It holds:

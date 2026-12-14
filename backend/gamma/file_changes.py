@@ -1,6 +1,6 @@
-"""A local agent's changes to a work folder's text files, reviewed as the
-notes' changes are (docs/dev/ai.md "Reviewing changes",
-docs/research/file-review.md).
+"""Review changes to a work folder's text files, from a local agent or
+an external save (gamma/external_edits.py). See docs/dev/ai.md "Reviewing
+changes" and docs/dev/work_folders.md "Reviewing external edits".
 
 A turn of an agent on this computer (gamma/local_agents/runner.py) in a work
 folder of this server copies the folder's tracked text files before its
@@ -329,12 +329,16 @@ def _meet(a: int, b: int, x: int, y: int) -> bool:
 
 
 def folded(old: Text, new: list[str], rows: list[dict], *, account: str, path: str, hash: str,
-           turn: dict) -> Fold:
+           turn: dict | None) -> Fold:
     """A turn's change of a file, from ``old`` (its copy as the turn found
     it) to ``new`` (``lines_of`` the file as it left it, the version
     ``hash``), folded into the page's open file rows (``rows``: ``{id,
     account, at, revert}``) of ``account``, the account the turn is for;
     ``turn`` is the turn as a record's ``turns`` names it.
+
+    External edits have no turn and use the empty account. Replace a
+    changed external suggestion's id so an old Reject cannot take back
+    a newer save unseen. Agent turns keep stable ids for their chat cards.
 
     The review base is ``old`` with each of the account's rows that stands
     there put back to its ``before``, and the hunks are the base's against
@@ -385,12 +389,13 @@ def folded(old: Text, new: list[str], rows: list[dict], *, account: str, path: s
     for h, rec in zip(found, recs):
         met = sorted((r for x, y, r in mine if _meet(h.a, h.b, x, y)), key=lambda r: (r["at"], r["id"]))
         free = next((r for r in met if r["id"] not in taken), None)
-        if free is not None:
+        if free and (rec["before"], rec["after"]) == (free["revert"]["before"], free["revert"]["after"]):
             taken.add(free["id"])
-            if (rec["before"], rec["after"]) != (free["revert"]["before"], free["revert"]["after"]):
-                fold.rows.append((free["id"], {**rec, "turns": [*free["revert"].get("turns", []), turn]}))
+        elif free and turn:
+            taken.add(free["id"])
+            fold.rows.append((free["id"], {**rec, "turns": [*free["revert"].get("turns", []), turn]}))
         else:
-            fold.rows.append((None, {**rec, "turns": [turn]}))
+            fold.rows.append((None, {**rec, "turns": [turn] if turn else []}))
         met_others.update(r["id"] for x, y, r in theirs if _meet(h.a, h.b, x, y))
     fold.dropped = [r["id"] for _, _, r in mine if r["id"] not in taken]
     fold.kept = sorted(met_others)
@@ -450,11 +455,9 @@ _locks_guard = threading.Lock()
 
 
 def lock(link_id: str) -> threading.Lock:
-    """This module's lock of a vault: held by a turn's copy and by each
-    write of a decision, so a Reject is before the copy or meets the agent
-    at work (``runner.at_work``, asked under it). Never the round's lock
-    (``folder_links._lock``), which a round holds while it syncs: a round
-    writes no file of a work folder that is not a note."""
+    """Serialize a turn's checkpoint and journal, external comparisons,
+    decisions and mode changes. The vault round lock, when needed, always
+    comes first. A Reject checks runner.at_work under this lock."""
     with _locks_guard:
         return _locks.setdefault(link_id, threading.Lock())
 
@@ -480,7 +483,7 @@ class Copy:
     files: dict[str, Copied] = field(default_factory=dict)
 
 
-def _text_pages(ws: str, page_ids) -> set[str]:
+def text_pages(ws: str, page_ids) -> set[str]:
     """The pages among ``page_ids`` whose document is a text file with its
     bytes (format ``text``, not listed): its stored format, not its name's."""
     from .documents.model import page_document
@@ -497,7 +500,7 @@ def _text_pages(ws: str, page_ids) -> set[str]:
     return out
 
 
-def _is_build(path: str) -> bool:
+def is_build(path: str) -> bool:
     from .local_agents.runner import BUILD_OUTPUTS
 
     return path.lower().endswith(BUILD_OUTPUTS)
@@ -511,15 +514,20 @@ def checkpoint(ws: str, link: dict, root, first: str = "") -> Copy:
     then the most recently changed first, until ``COPY_MAX`` or ``COPY_S``.
     A cloud placeholder is never read (its bytes are not brought down).
     Held in memory for the turn, never stored."""
+    from . import external_edits, folder_links
     from .vault import disk as vault_disk, store as vault_store
+    from .work_folders import ignore_rules
 
+    rules = ignore_rules.read(root)
     rows = {path: row for path, row in vault_store.files(link["id"]).items()
-            if row["kind"] == "file" and row["page_id"] and not _is_build(path)}
-    texts = _text_pages(ws, {row["page_id"] for row in rows.values()})
+            if row["kind"] == "file" and row["page_id"] and not is_build(path) and rules.tracks(path)}
+    texts = text_pages(ws, {row["page_id"] for row in rows.values()})
     order = sorted((p for p, r in rows.items() if r["page_id"] in texts),
                    key=lambda p: (rows[p]["page_id"] != first, -(rows[p]["mtime_ns"] or 0), p))
     copy, total, end = Copy(link["id"], root), 0, time.monotonic() + COPY_S
     with lock(link["id"]):
+        current = folder_links.get_link(link["id"])
+        track = current is not None and external_edits.reviewing(current)
         for path in order:
             if time.monotonic() > end:
                 break
@@ -533,13 +541,17 @@ def checkpoint(ws: str, link: dict, root, first: str = "") -> Copy:
                 continue
             if len(data) > FILE_MAX:
                 continue
-            copy.files[path] = Copied(rows[path]["page_id"], zlib.compress(data, 1), content_digest(data),
-                                      st.st_size, st.st_mtime_ns, read_at)
+            page, digest = rows[path]["page_id"], content_digest(data)
+            if digest != rows[path]["hash"] and track and not doctext.is_secret(path):
+                # A save between sync and this turn belongs to the external
+                # editor. Account for it before the agent starts writing.
+                external_edits.observe(current, page, path, data, track=True)
+            copy.files[path] = Copied(page, zlib.compress(data, 1), digest, st.st_size, st.st_mtime_ns, read_at)
             total += len(data)
     return copy
 
 
-def _strict(data: bytes) -> tuple[str, bytes] | None:
+def strict(data: bytes) -> tuple[str, bytes] | None:
     """``(text, mark)`` of bytes that are UTF-8 text by
     ``documents/text.decode``'s rule, none of them bad, ``mark`` the
     byte-order mark they start with (b"" for none); None for any other
@@ -588,7 +600,7 @@ class Turn:
 def journal(ws: str, copy: Copy, turn: Turn) -> list[dict]:
     """The rows of a turn's changes to the files of its copy written, each
     page's other open rows measured on the version the turn left
-    (``_journal_file``): → what the turn's message keeps for its card,
+    (``journal_file``): → what the turn's message keeps for its card,
     ``[{path, page_id, ids, added, removed, hunks, more}]`` (``hunks`` the
     rows' records as the turn left them, ``{id, line, before, after,
     above, below}``, at most ``CARD_CHARS`` of them in all; ``more``, how
@@ -596,17 +608,21 @@ def journal(ws: str, copy: Copy, turn: Turn) -> list[dict]:
     holds that changed, is still UTF-8 text and fits (``fits``), while the
     turn has rows left of ``TURN_MAX``. Never raises: a file that fails is
     logged and listed by the card as changed, as before."""
+    from . import external_edits
+
     out, left, chars = [], TURN_MAX, CARD_CHARS
     for path, was in copy.files.items():
         try:
             data = _after(copy.root, path, was)
             if data is None:
                 continue
-            old, new = _strict(zlib.decompress(was.data)), _strict(data)
+            old, new = strict(zlib.decompress(was.data)), strict(data)
             if old is None or new is None:
                 continue
-            written = _journal_file(ws, was.page_id, path, Text.of(old[0], was.hash),
-                                    Text.of(new[0], content_digest(data)), turn, left)
+            with lock(copy.link_id):
+                written = journal_file(ws, was.page_id, path, Text.of(old[0], was.hash),
+                                       Text.of(new[0], content_digest(data)), turn, left)
+                external_edits.remember(copy.link_id, was.page_id, path, data)
         except Exception:  # noqa: BLE001 — the turn's end goes on; the file is listed as changed
             log.exception(f"[file-changes] journaling {path} of turn {turn.turn}")
             continue
@@ -627,10 +643,10 @@ def journal(ws: str, copy: Copy, turn: Turn) -> list[dict]:
     return out
 
 
-def _journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: Turn,
-                  left: int) -> tuple[list[str], list[dict]] | None:
-    """One file's change from ``old`` to ``new`` (the copy, and the version
-    the turn left) written in one transaction: its fold (``folded``) into
+def journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: Turn | None,
+                 left: int) -> tuple[list[str], list[dict]] | None:
+    """One file's change from ``old`` to ``new`` (a turn, or an external
+    save with turn=None) written in one transaction: its fold (``folded``) into
     the page's open rows, the rows its hunks are in the file's order, the
     dropped ones deleted, another account's met ones kept; and the page's
     other open rows measured on ``new``, those whose lines no longer stand
@@ -642,10 +658,14 @@ def _journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: 
     records)`` of the hunks it wrote, in the file's order (none where the
     turn only put suggestions back); None when it writes nothing: no
     change, a record that does not fit, or more rows than ``left``."""
+    account = turn.account if turn else ""
+    source = COMPUTER if turn else agent_changes.EXTERNAL
+    agent = json.dumps(turn.agent if turn else {})
     for _attempt in range(3):
         with connect_pages_db(ws) as conn:
             rows = _open_rows(conn, page_id)
-        fold = folded(old, new.lines, rows, account=turn.account, path=path, hash=new.hash, turn=turn.named())
+        fold = folded(old, new.lines, rows, account=account, path=path, hash=new.hash,
+                      turn=turn.named() if turn else None)
         if not (fold.rows or fold.dropped or fold.kept) or len(fold.rows) > left or not all(
                 fits(rec) for _, rec in fold.rows):
             return None
@@ -669,18 +689,18 @@ def _journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, turn: 
                     continue
                 conn.execute("INSERT INTO agent_changes (id, account, source, token_id, agent, at, tool, kind, "
                              "block_id, page_id, summary, revert, kept_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, "
-                             "?, ?)", (row_id, turn.account, COMPUTER, json.dumps(turn.agent), stamp, TOOL, KIND,
+                             "?, ?)", (row_id, account, source, agent, stamp, TOOL, KIND,
                                        page_id, page_id, _summary(rec), json.dumps(rec),
-                                       "" if turn.reviewing else stamp))
+                                       stamp if turn and not turn.reviewing else ""))
             if fold.dropped:
                 conn.execute(f"DELETE FROM agent_changes WHERE id IN ({', '.join('?' * len(fold.dropped))})",
                              fold.dropped)
             _write_rows(conn, {r["id"]: measured[r["id"]] for r in others if r["id"] in measured},
                         {**{i: s for i, s in closed.items() if i not in ours}, **{i: KEPT for i in fold.kept}},
                         page_now())
-            agent_changes.prune(conn, turn.account, COMPUTER, "", now)
+            agent_changes.prune(conn, account, source, "", now)
             conn.commit()
-        agent_changes.nudge(turn.account, ws, page_id)
+        agent_changes.nudge(account, ws, page_id)
         return [row_id for row_id, _, _ in planned], [rec for _, _, rec in planned]
     log.warning(f"[file-changes] {path}: the page's suggestions kept moving; the turn's change is not journaled")
     return None
@@ -703,7 +723,7 @@ def _page_text(ws: str, page_id: str) -> tuple[Text, str] | None:
     if not hash:
         return None
     try:
-        decoded = _strict(version_bytes(ws, view, hash, FILE_MAX))
+        decoded = strict(version_bytes(ws, view, hash, FILE_MAX))
     except (ValueError, OSError):
         return None
     return (Text.of(decoded[0], hash), hash) if decoded else None
@@ -725,7 +745,7 @@ def settle(ws: str, page_id: str) -> None:
     version, each row's record as it was read; else measured once more).
     Nothing while the file's bytes are not that version (a round is on its
     way, and settles then); none closed while an agent works in its vault,
-    whose turn's end settles the page itself (``_journal_file``). Never
+    whose turn's end settles the page itself (``journal_file``). Never
     raises."""
     try:
         for _attempt in range(2):
@@ -804,7 +824,7 @@ def _vault(ws: str, page_id: str) -> tuple[dict, str]:
     return link, rel
 
 
-def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> dict:
+def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False) -> dict:
     """Reject (an open row) or Undo (a kept one) of a file row, or with
     ``redo`` Redo of an undone one: the hunk's ``before`` (``after`` for a
     redo) written back in the file, at the one place the other side stands
@@ -813,12 +833,12 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
     first of a burst of writes replaced (``vault_store.keep``). Under the
     vault's ``lock``, refused while an agent works there. A save met between
     the read and the rename is written back and kept, and refused. Then
-    the row's state, which stands over a decision another tab made
-    meanwhile (the file is what it says), and the page's round marked: its
+    the row's state is written while concurrent accepts wait. An open_only
+    rejection skips an already accepted change. Mark the page for sync: its
     new version settles the page's other rows. ``reader``: the account
     deciding, refused (403) on a page it set to Reading. → ``{page_id,
     noop, state}``; Refused otherwise."""
-    from . import folder_links, page_reading
+    from . import external_edits, folder_links, page_reading
     from .local_agents import runner
     from .vault import disk as vault_disk, store as vault_store
 
@@ -826,7 +846,7 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
     link, rel = _vault(ws, page_id)
     root = folder_links.dest_of(link)
     side, other = ("before", "after") if redo else ("after", "before")
-    with lock(link["id"]):
+    with lock(link["id"]), agent_changes.decision_lock(ws):
         if runner.at_work([link["id"]]):
             raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
         with connect_pages_db(ws) as conn:
@@ -837,7 +857,7 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
         if row is None:  # joined into another, or dropped, by a turn meanwhile
             raise Refused(FILE_CHANGED, agent_changes.GONE)
         state = UNDONE if row[2] else KEPT if row[1] else OPEN
-        if agent_changes.noop(state, redo):
+        if agent_changes.noop(state, redo) or (open_only and state != OPEN):
             return {"page_id": page_id, "noop": True, "state": state}
         rec = json.loads(row[0])
         try:
@@ -847,7 +867,10 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
             raise Refused(FILE_UNREADABLE, str(e)) from e
         except OSError as e:  # vault_disk.Outside among them
             raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-        decoded = _strict(data)
+        if external_edits.pending(link, page_id, data):
+            folder_links.mark(ws, page_id, at_once=True)
+            raise Refused(FILE_CHANGED, "The file has new changes. Review them after sync.")
+        decoded = strict(data)
         if decoded is None:
             raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
         text, mark = decoded
@@ -858,6 +881,11 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
             raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")
         i, j = span
         written = mark + "".join([*lines[:i], rec[other], *lines[j:]]).encode("utf-8")
+        # Each external save can be a new version even within the vault's
+        # normal history window. Preserve it before a destructive write.
+        external = change.get("source") == agent_changes.EXTERNAL
+        if external:
+            vault_store.keep(link["id"], rel, data, always=True)
         try:
             replaced = vault_disk.replace_note(root, rel, written).replaced
         except PermissionError as e:
@@ -872,7 +900,9 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "") -> di
                 log.warning(f"[file-changes] {rel}: a save met by a Reject is in the vault's history, not "
                             f"written back: {e}")
             raise Refused(FILE_CHANGED, "The file changed as it was written; nothing was put back.")
-        vault_store.keep(link["id"], rel, data)
+        if not external:
+            vault_store.keep(link["id"], rel, data)
+        external_edits.remember(link["id"], page_id, rel, written)
         stamp = page_now()
         with connect_pages_db(ws) as conn:
             if redo:

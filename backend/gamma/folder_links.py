@@ -173,6 +173,8 @@ _ticking = threading.Lock()      # one tick at a time: the loop's, or one a hint
 _tick_asked = threading.Event()  # a tick asked for since the running one began: it runs once more
 PAUSED = "paused_at"   # the status key of a pause: the user's, which no round writes
 CHOOSING = "choosing"  # the state key of a work folder made with ``choose`` whose files are not chosen yet
+EXTERNAL_REVIEW = "external_review"  # in local work folders' state only, absent on older links
+EXTERNAL_REVIEW_ONLY = "Only a synced folder of this server that pushes everything can review external edits."
 CHOOSE_FIRST = "choose its files first"   # what every way into a round answers a choosing vault
 CHOOSES_ONLY = "Only a vault that pushes everything chooses its files."
 # The words of a work folder of another server (``work_vault``): what makes one, and what stays as it was made
@@ -246,6 +248,13 @@ def work_folder_link(link: dict) -> bool:
     stamps, which it writes."""
     return (link["kind"] == "folder" and not link["remote_url"] and link["folder_id"] != folder_sync.ROOT
             and link["push"] == PUSH_ALL)
+
+
+def external_review(link: dict) -> str:
+    """When this computer reviews outside edits. Older links stay off until
+    their maker opts in, and only local work folders have the setting."""
+    mode = link["state"].get(EXTERNAL_REVIEW) if work_folder_link(link) else None
+    return mode if mode in ("reviewing", "always") else "off"
 
 
 def work_vault(link: dict) -> bool:
@@ -548,6 +557,14 @@ def dest_of(link: dict) -> Path:
 def _lock(link_id: str) -> threading.Lock:
     with _guard:
         return _locks.setdefault(link_id, threading.Lock())
+
+
+def _review_lock(link_id: str) -> threading.Lock:
+    """Serialize changes to review settings and copies with agents and
+    Reject. Always take the round lock first, as a sync does."""
+    from . import file_changes
+
+    return file_changes.lock(link_id)
 
 
 def _round_held(link_id: str) -> bool:
@@ -902,7 +919,7 @@ def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str
                 except OSError as e:
                     raise LinkError(f"Cannot write {root}: {e}") from e
                 made_marker = True
-            state = {"vault": marker["id"]}
+            state = {**link["state"], "vault": marker["id"]}
             if work and (made_folder or remote is not None or not _holds_pages(link)):
                 state[takeover.TAKEN_OVER] = page_now()
             if choose:
@@ -1048,7 +1065,8 @@ def _take_in_one(link: dict, remote, other: dict) -> None:
 
 
 def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, push: str = "off", pull: bool = True, *,
-                new_folder: bool = False, adopt: bool = False, choose: bool = False, library: bool = False) -> dict:
+                new_folder: bool = False, adopt: bool = False, choose: bool = False, library: bool = False,
+                external_review: str | None = None) -> dict:
     """A new vault of a folder of this server's workspace ``ws``: the path is
     cleaned (``clean_path``) and must not be another link's, and the link
     passes ``check_vault``. ``push`` (``push_value``) is what goes back to
@@ -1064,7 +1082,8 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
     that folder's again, taken onto the engine at its first round
     (gamma/vault/upgrade.py). ``library`` is a work folder's switch; with
     ``choose`` (a work folder only) its files wait for its tracking dialog,
-    no round running before (``_make_vault``)."""
+    no round running before (``_make_vault``). A new work folder reviews
+    external edits while its maker is Reviewing unless set otherwise."""
     path, push, pull = clean_path(path), push_value(push), bool(pull)
     if not pull and not push:
         raise LinkError("A vault pulls, pushes, or both.")
@@ -1080,6 +1099,10 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
     link = _new(ws, path, user_id, folder_id=folder_id, notes=bool(notes) or new_folder or push == PUSH_ALL, push=push,
                 pull=int(pull), library=bool(library))
     _whole_library(link)
+    if work_folder_link(link):
+        link["state"][EXTERNAL_REVIEW] = external_review or "reviewing"
+    elif external_review is not None:
+        raise LinkError(EXTERNAL_REVIEW_ONLY)
     if choose and not work_folder_link(link):
         raise LinkError(CHOOSES_ONLY)
     check_vault(link)
@@ -1381,14 +1404,18 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
     after = {**link, "push": push}
     if push != link["push"]:
         _whole_library(after)
-    if work_folder_link(link) and not work_folder_link(after) and _outside_library(link):
+    lowered = work_folder_link(link) and not work_folder_link(after)
+    if lowered and _outside_library(link):
         raise LinkError("This synced folder's files are not in the library: detach it, or add them to the "
                         "library first.")
     check_vault(after)
     if link["remote_url"] and (push or token):
         _check_token(link, token or link["token"], bool(push))
     raised = work_folder_link(after) and not work_folder_link(link)
-    with _holding(link_id) if raised else nullcontext():
+    with (_holding(link_id) if raised or lowered else nullcontext(),
+          _review_lock(link_id) if lowered else nullcontext()):
+        if lowered:
+            vault_store.clear_review(link_id)
         with connect_users_db() as conn:
             conn.execute("UPDATE folder_links SET push = ? WHERE id = ?", (push, link_id))
             if link["remote_url"] and token:
@@ -1396,7 +1423,11 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
             if raised:
                 state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k != takeover.TAKEN_OVER}
                 conn.execute("UPDATE folder_links SET library = 1, state = ? WHERE id = ?", (json.dumps(state), link_id))
-    if work_folder_link(link) and not work_folder_link(after):
+            elif lowered:
+                state = (get_link(link_id) or link)["state"]
+                state.pop(EXTERNAL_REVIEW, None)
+                conn.execute("UPDATE folder_links SET state = ? WHERE id = ?", (json.dumps(state), link_id))
+    if lowered:
         _stop_agent(link_id)  # no work folder now: its agent works there no more
     if push == PUSH_ALL and not link["notes"]:
         set_notes(link_id, True)
@@ -1475,6 +1506,42 @@ def set_library(link_id: str, on: bool) -> dict | None:
         conn.execute("UPDATE folder_links SET library = ? WHERE id = ?", (int(bool(on)), link_id))
     _mark_again(get_link(link_id, with_token=True))
     return get_link(link_id)
+
+
+def check_external_review(link: dict) -> None:
+    if not work_folder_link(link):
+        raise LinkError(EXTERNAL_REVIEW_ONLY)
+
+
+def _keep_tracking(link: dict, state: dict, mode: str | None) -> None:
+    """Persist the selection and its optional review setting under the vault
+    lock. Drop old copies across an off interval. Turning it on starts from
+    the files already tracked, before the next round can read a save."""
+    was_enabled = external_review(link) != "off"
+    if mode is not None:
+        state[EXTERNAL_REVIEW] = mode
+    updated = {**link, "state": state}
+    enabled = external_review(updated) != "off"
+    with _review_lock(link["id"]) if mode is not None else nullcontext():
+        if was_enabled != enabled:
+            vault_store.clear_review(link["id"])
+        keep_state(link["id"], state)
+    if enabled and not was_enabled and not choosing(link):
+        from . import external_edits
+
+        external_edits.seed(updated)
+
+
+def set_external_review(link_id: str, mode: str) -> dict | None:
+    """Change just external edit tracking, leaving .gammaignore and pause alone."""
+    with _holding(link_id):
+        link = get_link(link_id)
+        if link is None:
+            return None
+        check_external_review(link)
+        if mode != external_review(link):
+            _keep_tracking(link, dict(link["state"]), mode)
+        return get_link(link_id)
 
 
 def agents_changed() -> None:
@@ -1567,17 +1634,18 @@ def set_paused(link_id: str, paused: bool) -> dict | None:
     return get_link(link_id)
 
 
-def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | None = None) -> dict | None:
+def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | None = None,
+                   external_review: str | None = None) -> dict | None:
     """What the vault tracks, saved from its tracking dialog
     (gamma/work_folders/selection.py): ``chosen`` evaluated, refused when the
     ``.gammaignore`` is not the one the dialog read (``base_hash``) or it
     tracks too many files; then, under the link's lock, the vaults of one
     file inside it taken in, the new ``.gammaignore`` written, its hash kept
     as the one the rounds read (``vault.sync.SELECTION``), a vault that was
-    choosing no longer, and none paused; the library switch set with it when
-    given. Then a round, confirmed: the dialog has said what leaves. → the
-    link; None for no such link. ``selection.SelectionError`` for a refusal,
-    LinkError for a library switch refused."""
+    choosing no longer, and none paused; the library switch and external
+    review mode set when given. Then a round, confirmed: the dialog has
+    said what leaves. → the link; None for no such link.
+    ``selection.SelectionError`` for a refusal, LinkError for a setting refused."""
     from .vault import sync as vault_sync  # local: it imports this module
     from .work_folders import selection
 
@@ -1587,12 +1655,14 @@ def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | N
         link = get_link(link_id)
         if link is None:
             return None
+        if external_review is not None:
+            check_external_review(link)
         found = selection.evaluate(link, chosen)
         selection.check(link, found, base_hash)
         _take_in(link)
         written = selection.write(link, found)
         state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k not in (CHOOSING, "made")}
-        keep_state(link_id, {**state, vault_sync.SELECTION: written})
+        _keep_tracking(link, {**state, vault_sync.SELECTION: written}, external_review)
         set_paused(link_id, False)
         if library is not None:
             set_library(link_id, library)
@@ -1872,10 +1942,11 @@ def _store_in_place(link: dict, root: Path, *, every: bool) -> None:
 
 def _forget(link: dict) -> None:
     """The row and what this computer kept of the link."""
-    with connect_users_db() as conn:
-        conn.execute("DELETE FROM folder_links WHERE id = ?", (link["id"],))
-    if engine(link):
-        vault_store.forget_link(link["id"])
+    with _review_lock(link["id"]) if work_folder_link(link) else nullcontext():
+        with connect_users_db() as conn:
+            conn.execute("DELETE FROM folder_links WHERE id = ?", (link["id"],))
+        if engine(link):
+            vault_store.forget_link(link["id"])
     _polled.pop(link["id"], None)
     _annotations_read.pop(link["id"], None)
     _vaults_changed()

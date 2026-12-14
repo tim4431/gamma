@@ -3312,8 +3312,8 @@ def test_the_change_a_moved_block_took_on_its_page_goes_in_once(vault, monkeypat
     v.write("a.md", "first of a\n\nalpha beta ptyped\n")
     follow, calls = vault_pages._follow, []
 
-    def following(rnd, moved):
-        follow(rnd, moved)
+    def following(rnd, moved, **kwargs):
+        follow(rnd, moved, **kwargs)
         calls.append(moved)
         if len(calls) == 1 and how == "killed":
             raise Killed("after the follow")

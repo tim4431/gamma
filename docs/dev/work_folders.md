@@ -550,7 +550,7 @@ are, and they stop being W's once the mark goes):
 | Key or action | A person | |
 |---|---|---|
 | R1 `work_folder`, `file_name` | refused | the vault's; a patch that repeats the value passes |
-| R2 `doc` | refused | a file is read-only in Gamma; the vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. The file on disk is written only by a decision on an agent's change to it, which puts that change's lines back and leaves the page's document to the round ([ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's file") |
+| R2 `doc` | refused | a file is read-only in Gamma. The vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. Reject or Undo of an [agent's](ai.md#reviewing-changes) or [external](#reviewing-external-edits) text edit puts the affected lines back on disk. The next round updates the page's document. |
 | R3 `folders[0]` | only when P follows and the new one is in W | pull moves the note |
 | R4 `folders[1:]` | while P is in the library, library folders only | |
 | R5 the title | while P is in the library (before or after the write), or follows | asked only when the title changes |
@@ -792,14 +792,14 @@ state and its round.
   there, or Gamma's own), so the dialog warns only before it rewrites a
   hand-written one. Every file it tracks is a page (the tree's `kind`:
   `notes`, `pdf` or `file`).
-- `PUT …/selection {selection, base_hash, library?}`: refused (409, with
-  the hash there now) when the file changed on disk since it was read,
-  checked again under the link's lock; else takes in the file vaults
-  inside, keeps a hand-written old file in `.gamma/trash/`, writes the new
-  file (always, a selection equal to the default too), sets the library
-  switch when given, unpauses whatever paused the vault and runs a
-  confirmed round (saving is the confirmation the guard asks for, the
-  dialog having said what leaves).
+- `PUT …/selection {selection, base_hash, library?, external_review?}`
+  checks the file under the link's lock. A changed `.gammaignore` returns
+  409 with its current hash. Otherwise the vault takes in the file
+  vaults inside, keeps a hand-written old file in `.gamma/trash/`, and
+  writes the new file even for the default selection. It applies the
+  library switch and [external review mode](#reviewing-external-edits)
+  when given, unpauses the vault and runs a confirmed round. The dialog
+  showed what would leave, so Save confirms the removals.
 - `DELETE /api/folder-links/{id}` on a choosing link cancels it: the link
   goes, the marker when making it wrote one (an adopted marker stays),
   `.gamma/` when it made that and it is left empty, the folder when it was
@@ -879,6 +879,70 @@ or, with `""` (no round read the file yet, or its page is in Recently
 deleted), says the file is tracked and its page opens once the work folder
 has read it. A work folder of another server hands the window back to the shell on
 Save, as it always does.
+
+## Reviewing external edits
+
+In **Choose files…**, the maker of a local work folder can set **Track
+external file changes**. Gamma checks the mode once when a sync round
+opens, including a round for one page. Several saves between rounds can
+therefore appear as one edit.
+
+| Setting | API value | What happens at sync |
+|---|---|---|
+| Off | `off` | Sync applies the edit without creating a suggestion. Existing folders start here. |
+| While Reviewing | `reviewing` | The edit becomes a suggestion if the account that made the link is Reviewing when the round opens. New local work folders start here. |
+| Always | `always` | The edit becomes a suggestion even when the maker is Editing. |
+
+The maker's choice lives in `users.db` under
+`folder_links.state.external_review`. Only that account sees or sets it.
+The [folder link API](api.md) accepts it at creation and when saving
+the selection. Changing this setting alone uses
+`PATCH /api/folder-links/{id}`, preserving
+`.gammaignore` and the pause state. Older clients can omit the field.
+The setting is absent on files, kept folders and vaults of another
+server. Switching it off stops new external suggestions. Open ones are
+still available for review. A Gamma agent's own changes continue to use
+the account's mode when its turn starts.
+
+**What sync records** depends on the file.
+
+- For a tracked Markdown note, `vault.pages._merge_into` compares the
+  file to its last synced content. An unsynced save made before enabling
+  review can therefore appear at the next merge. Changes that reach the
+  note through this merge become block suggestions. This includes
+  Markdown files written on disk by a local agent, since the agent's
+  own file review covers only non-note text files. Reject updates the
+  note in Gamma. Where pull is enabled, the next sync writes that version
+  back to the Markdown file.
+- For other tracked text files, `gamma/external_edits.py` keeps a
+  compressed copy in `vaults.db` under `vault_review(link_id, page_id)`.
+  A new file's first sync establishes the baseline. Switching on review
+  seeds it from eligible files already on disk. The copy advances even
+  in Editing so a later review starts from the last observed version.
+  Turning tracking off, lowering push from everything or removing the
+  link clears the copies. Eligible files are UTF-8 text up to 1 MiB.
+  Build outputs (`local_agents.runner.BUILD_OUTPUTS`), secrets
+  (`documents.text.is_secret`) and cloud placeholders are skipped.
+  Line and suggestion size limits match [agent file review](ai.md#reviewing-changes).
+  Reject restores just the affected lines on disk. A new save can
+  prevent the write and require another sync.
+
+These suggestions carry `source: "external"` and no known author.
+Successive edits to the same text fold into the outstanding suggestion.
+When its contents change it gets a new id, so an action on the previous
+version cannot decide the new one. File creation, deletion and renaming
+remain ordinary sync operations.
+
+**Review external changes…** on the work folder's menu lists open
+external suggestions for workspace editors. `explorer/FolderReviewDialog.jsx`
+asks `GET /api/ai/changes?folder_id=<W>` for the current relative paths and
+ids. Open a file to see its first suggestion, or accept or reject by file
+or across the folder. Bulk actions skip pages set to Reading and operate
+on the ids shown. Accept uses batches of up to 500 ids. Reject goes newest
+first with `open_only: true` and shows progress. It stops if a change is
+stale or refused. When resolving a conflict requires a preview, the
+message names the file to open. The dialog refreshes the remaining list
+after a decision, including a partially completed one.
 
 ## The folder view
 

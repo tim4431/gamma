@@ -185,6 +185,11 @@ def test_a_work_folder_of_another_server_is_made_of_an_empty_folder_there_and_ch
     link = _work(owner, over_http, w, root, files, library=False)
     assert link["choosing"] is True and link["work"] is True and link["status"]["paused_at"]
     assert link["remote_url"] == over_http and "token" not in link
+    assert "external_review" not in link
+    url = f"/api/folder-links/{link['id']}"
+    assert owner.patch(url, json={"external_review": "always"}).status_code == 400
+    assert owner.put(f"{url}/selection", json={"selection": {}, "external_review": "always"}).status_code == 400
+    assert owner.get(url).json()["choosing"] is True
     state = folder_links.get_link(link["id"])["state"]
     assert state["made"] == {"folder": False, "marker": True, "marker_dir": True} and state[takeover.TAKEN_OVER]
     assert _mark(far, w) == {"pull": True, "library": False}            # written there, by the vault's token

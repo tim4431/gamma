@@ -10,6 +10,10 @@ connection, no stamp) until someone accepts or rejects it, as an agent's
 change is (gamma/ai_revert.py takes it back). The page's title, its
 filing and folds are never journaled.
 
+An opted-in work folder journals a Markdown merge with the same steps.
+The source is EXTERNAL and the account empty, so no save is attributed
+to the folder maker or folded into a person's own suggestion.
+
 The op path (gamma/ops.py ``_Batch``) collects a Reviewing person's steps
 while it holds each one's before and after, and ``track`` journals them
 on the batch's own connection, under its write lock, before it commits:
@@ -90,7 +94,7 @@ import json
 import secrets
 from datetime import timedelta
 
-from .agent_changes import KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
+from .agent_changes import EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
 from .blocks_store import write_lock
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
 from .ops import UNTRACKABLE, UNTRACKED_PROPS, OpError
@@ -187,7 +191,7 @@ class _Row:
             self.index = index
 
     def own(self, account: str) -> bool:
-        return self.source == PERSON and self.account == account and self.live
+        return self.source == (PERSON if account else EXTERNAL) and self.account == account and self.live
 
     def blocks(self) -> list | None:
         """A create's or a deletion's block rows (``[id, parent, position,
@@ -276,6 +280,7 @@ class _Journal:
 
     def __init__(self, conn, account: str, page_id: str, now: str, also: str = ""):
         self.conn, self.account, self.page_id = conn, account, page_id
+        self.source = PERSON if account else EXTERNAL
         pages = (page_id, also) if also and also != page_id else (page_id,)
         self.rows = [_Row(*r) for r in conn.execute(
             f"SELECT {_COLUMNS} FROM agent_changes WHERE page_id IN ({', '.join('?' * len(pages))}) AND {_OPEN} "
@@ -311,7 +316,7 @@ class _Journal:
     def add(self, kind: str, step: dict, revert: dict) -> _Row:
         stamp = format_stamp(self.start + timedelta(microseconds=self.count))
         self.count += 1
-        row = _Row(secrets.token_urlsafe(9), self.account, PERSON, "", "{}", stamp, _tool(step.get("kind"), kind),
+        row = _Row(secrets.token_urlsafe(9), self.account, self.source, "", "{}", stamp, _tool(step.get("kind"), kind),
                    kind, step["id"], "", "")
         row._revert, row.new, row.index = revert, True, step["index"]
         self.rows.append(row)
@@ -498,6 +503,10 @@ class _Journal:
                 e = OpError(403, TOO_LARGE, conflict=UNTRACKABLE)
                 e.index = row.index
                 raise e
+            if not row.new and row.source == EXTERNAL:
+                # A stale folder decision must not include a new save.
+                dropped.append(row.id)
+                row.id, row.new = secrets.token_urlsafe(9), True
             row.summary = _summary(row.kind, row.tool, row.revert)
             (made if row.new else changed).append((row, text))
         if not (made or changed or dropped or closed):
@@ -522,10 +531,10 @@ class _Journal:
         cutoff = format_stamp(self.start - timedelta(days=KEEP_DAYS))
         mine = "account = ? AND source = ? AND token_id = ''"
         self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND at < ? AND NOT ({_OPEN})",
-                          (self.account, PERSON, cutoff))
+                          (self.account, self.source, cutoff))
         self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND NOT ({_OPEN}) AND id NOT IN (SELECT id FROM "
                           f"agent_changes WHERE {mine} AND NOT ({_OPEN}) ORDER BY at DESC LIMIT ?)",
-                          (self.account, PERSON, self.account, PERSON, KEEP_PER_PERSON))
+                          (self.account, self.source, self.account, self.source, KEEP_PER_PERSON))
 
     def _wire(self, rows: list) -> list:
         return wire_rows([
@@ -544,7 +553,7 @@ def _close(conn, closed: dict, now: str) -> None:
 
 
 def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str = "") -> dict:
-    """A Reviewing person's steps on the page (gamma/ops.py ``_Batch``)
+    """A Reviewing person's steps or a tracked Markdown merge (person None)
     journaled as their suggestions on the batch's connection ``conn``, in
     its transaction (the module doc): ``{rows, dropped, closed, made}``, {}
     for no steps or nothing journaled. ``also``: the page a move brought a
@@ -553,7 +562,7 @@ def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str 
     to keep as one."""
     if not steps:
         return {}
-    journal = _Journal(conn, person.account, page_id, now, also)
+    journal = _Journal(conn, person.account if person else "", page_id, now, also)
     for step in steps:
         journal.step(step)
     return journal.flush()

@@ -604,6 +604,10 @@ The owner took the three recommendations:
 
 ## Left out
 
+The first item below describes the original agent-only design. Local
+work folders now support [reviewing external edits](../dev/work_folders.md#reviewing-external-edits)
+by comparing successive synced versions, including in folders without Git.
+
 - **Changes no turn of Gamma's made** (the person's editor, an agent in a
   terminal after *Continue in a terminal*, a `git pull`): only a turn
   knows its before. Step 8 shows them against the last commit. Gamma's

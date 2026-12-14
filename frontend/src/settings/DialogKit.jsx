@@ -12,7 +12,7 @@ import React from "react";
 import { copyText } from "../shared/lib/utils";
 import { CheckIcon, CopyIcon, XIcon } from "../shared/ui/Icons";
 import { backdropPress, doublePress } from "../shared/ui/press.js";
-import { tabbables } from "../shared/ui/listKeys.js";
+import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { CHARS_MAX, CHARS_MIN, SLIDER_STEPS, charsOf, fromSlider, pageCount, toSlider } from "./charBudget.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
@@ -128,13 +128,7 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
             event.preventDefault(); event.stopPropagation();
             if (confirmClose) setConfirmClose(false); else close();
           }
-          if (event.key === "Tab") {
-            event.stopPropagation();
-            const targets = tabbables(ref.current);
-            const first = targets[0], last = targets.at(-1);
-            if (event.shiftKey && (document.activeElement === first || !targets.includes(document.activeElement))) { event.preventDefault(); last?.focus(); }
-            else if (!event.shiftKey && (document.activeElement === last || document.activeElement === ref.current)) { event.preventDefault(); first?.focus(); }
-          }
+          trapDialogTab(event);
         }}>
         {closeButton ? <div className="settingsDialogHeader" inert={!!asking}>
           <div className="reportModalTitle">{title}</div>

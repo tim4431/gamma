@@ -46,3 +46,15 @@ export function stepList(event, box, items) {
 const TABBABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]';
 export const tabbables = (root) => (root ? [...root.querySelectorAll(TABBABLE)]
   .filter((el) => el.getClientRects().length && !el.closest("[inert]")) : []);
+
+// Keep Tab in the top dialog, including a confirmation over another dialog.
+export function trapDialogTab(event) {
+  if (event.key !== "Tab") return;
+  event.stopPropagation();
+  const targets = tabbables(event.currentTarget);
+  const active = document.activeElement;
+  if (!targets.includes(active) || active === (event.shiftKey ? targets[0] : targets.at(-1))) {
+    event.preventDefault();
+    (event.shiftKey ? targets.at(-1) : targets[0])?.focus();
+  }
+}

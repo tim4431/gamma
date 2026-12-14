@@ -2,9 +2,11 @@
    (transfers/importReview.css) in a dialog of one column, with the format
    filters over it and the preview's summary under it. */
 .reportModal.trackDialog { width: min(720px, calc(100vw - 32px)); max-width: 720px; max-height: calc(100dvh - 48px); }
-.trackDialog .settingsDialogContent { min-height: 0; overflow-y: auto; }
+/* Let the tree give the settings room before scrolling the entire dialog. */
+.trackDialog .settingsDialogContent { display: flex; flex-direction: column; }
+.trackDialog .settingsDialogContent > :not(.trackTree) { flex-shrink: 0; }
 .trackFilters { display: flex; flex-wrap: wrap; gap: 6px; }
-.trackTree { height: min(46vh, 480px); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 6px 10px 12px; }
+.trackTree { min-height: min(22dvh, 180px); height: min(46dvh, 480px); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 6px 10px 12px; }
 .importTree .importTreeHint { margin-left: 8px; color: var(--text-muted); font-size: var(--fs-2xs); }
 .trackSummary { margin: 12px 0 4px; font-size: var(--fs-sm); }
 .trackSummary p { margin: 4px 0; }
@@ -22,3 +24,19 @@
 .detachChoices .reportReason { align-items: flex-start; padding: 4px 0; }
 .detachChoices .reportReason input { margin-top: 3px; }
 .detachChoice { display: flex; flex-direction: column; gap: 2px; }
+
+/* FolderReviewDialog: the path breaks anywhere so similarly named files
+   in different directories remain distinguishable on narrow screens. */
+.reportModal.folderReview { width: min(560px, calc(100vw - 32px)); }
+.folderReview .settingsDialogContent { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--layout-gutter); overflow-wrap: anywhere; }
+.folderReviewHead, .folderReviewRow, .folderReviewFile { display: flex; align-items: center; gap: var(--space-4); font-size: var(--fs-sm); }
+.folderReviewRow { gap: var(--space-2); padding-block: var(--space-1); }
+.folderReviewRow + .folderReviewRow { border-top: 1px solid var(--border-subtle); }
+.folderReviewRow .ctlBtn { width: var(--ctl-btn); height: var(--ctl-btn); }
+.folderReviewHead strong, .folderReviewFile { min-width: 0; flex: 1; }
+.folderReviewLabel { display: flex; align-items: center; flex: 1; min-width: 0; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+.folderReviewFile { text-align: start; padding: var(--space-4); color: var(--text-primary); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.folderReviewFile svg { flex-shrink: 0; }
+.folderReviewFile:hover:not(:disabled) { background: var(--bg-hover); }
+.folderReviewFile:is(:hover, :focus-visible):not(:disabled) .folderReviewLabel > :first-child { text-decoration: underline; }
+.folderReviewRow .reviewAccept { color: var(--ok); }

@@ -1,4 +1,4 @@
-// The code view's drawing of an agent's changes to a work folder's file
+// The code view's drawing of changes to a work folder's file
 // (docs/dev/documents.md "Viewers", docs/dev/ai.md "Reviewing changes";
 // gamma/file_changes.py): each of the page's open file changes the server
 // measured on the version shown, drawn as git draws a hunk. The lines it

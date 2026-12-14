@@ -212,6 +212,7 @@ The button in the page header says how edits reach the page, as in Overleaf or W
 - Many saves of your own work on one note, drawing or box are one suggestion, and a new page of paper with what you drew on it is one too. Rejecting a suggestion keeps what others did since: strokes someone else drew on your drawing stay.
 - In Editing, typing in your own suggestion, or your AI's, accepts it: the words are yours now. Someone else's suggestion stays, and says it was edited since.
 - The header's menu counts the page's suggestions, steps through them with **Previous suggestion** and **Next suggestion**, and has **Accept all** and **Reject all**, which decide everyone's suggestions on the page. A suggestion stays one after you switch back to Editing, until it is decided.
+- To review saves from other apps, set [**Track external file changes**](#reviewing-external-edits) for each synced folder.
 - A change too large to keep as a suggestion, such as a huge paste or deletion, is refused in Reviewing: switch to Editing to make it.
 - The page's title, where it is filed and folding notes are never suggestions. Someone editing through a share link makes no suggestions and sees none, and an offline copy's edits arrive as they were made.
 - **Reading** is for one page, and for you alone. On a page you set to Reading, neither you nor your AI changes anything: not its notes, its title, the PDF's highlights, handwriting, text boxes, pictures or pages of paper. Gamma AI, an assistant over MCP and an agent on your computer are refused there, and say so. Your collaborators are not affected.
@@ -741,6 +742,22 @@ A synced folder that pushes everything is one you **work in**: a directory such 
 - **Figures and other files**: a figure of the directory is a page where you draw regions and comment on them, and a build that rewrites it shows the new picture at once, the regions staying where they were, dashed. Your comments on it reach the [annotation files](#comments-and-inbox) with a crop of each region, a comment on the picture's page with the whole picture. A file past the size Gamma keeps is listed with its name and size, its bytes never read; make it smaller and the page shows it.
 - **Stop syncing** is how a synced folder leaves Gamma for good (unlike a clone's or a Zotero link's *Detach*, which only pauses): *Stop syncing with TIM-PC…* in the folder's menu, in the library or the Files window, or on a file's card, in any window, a browser too, for whoever made it, and for the workspace's owner when it is kept on another computer; anyone else sees the row greyed, saying who can. The dialog says that Gamma stops syncing it with that computer, how many files it has and how many are in your library, then asks: **Keep the files in Gamma** (each becomes an ordinary page, filed where it is, a copy of each file stored in Gamma; a file too large to store stays listed by name) or **Remove them from Gamma** (the files not in your library go to Recently deleted; those in it stay). Either way the directory on the computer stays as it is: Gamma takes away only its own `.gamma` folder. A computer that is off forgets the folder when it is next online. The sync panel's *Stop syncing…* asks the same.
 - **Search and the chat**: a tracked text file's lines are [searched](#search) with the rest, under its path, and the [AI chat](#ai-chat) and assistants read it by its lines, with its open comments. As *Choose files…* says, the chat sends a tracked file's text to the AI service when the file is in its context, as it sends a PDF's; a secrets file's never. A file the selection leaves out is never read.
+
+### Reviewing external edits
+
+If you added a [synced folder](#working-in-a-synced-folder) on this computer's server with **Push** set to **everything**, open **⋯ → Choose files…** on the folder in the desktop app. Set **Track external file changes** and press **Save**.
+
+- **While Reviewing** is the default for new folders. Edits become suggestions if the person who added the folder is in [Reviewing](#editing-reviewing-and-reading) when Gamma syncs.
+- **Always** shows suggestions even in Editing.
+- **Off** syncs new edits without suggesting them. Folders added before this feature start with **Off**.
+
+With tracking active, save a change to `main.tex` in your editor and open it in Gamma after sync. The suggestion reads **External edit**. Anyone who can edit the workspace can see the previous text and use **✓** to keep the edit or **✗** to restore the previous lines on disk.
+
+For Markdown files, Gamma merges edits into the notes. Rejecting an edit restores the text in Gamma. If **Pull** is on, the next sync writes the correction to the `.md` file.
+
+Choose **⋯ → Review external changes…** on the folder to accept or reject external edits by file or across the folder. Pages you set to Reading are skipped.
+
+Review covers existing tracked Markdown notes and other tracked UTF-8 text files up to 1 MiB. Gamma skips known build outputs, files it identifies as secrets, pictures, and file additions, deletions and renames. If you save while a local agent started in Gamma is working, your edit may appear under that agent's name.
 
 ### Files read where they are
 

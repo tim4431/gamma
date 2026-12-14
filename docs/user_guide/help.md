@@ -416,8 +416,8 @@ A library folder and a folder on your disk, kept in step.
 **Work in a project folder**
 
 1. **Open with Gamma** on a folder, then tick files in **Choose files**
-2. **Save**: each ticked file is a page in the folder's tree
-3. Open a file where it lies; nothing is copied
+2. On this computer, set **Track external file changes** to **While Reviewing** and press **Save**
+3. Open a file in the tree or pick **Review external changes…** from the folder menu
 4. Select lines and press the speech bubble to comment on them
 
 **Follow a LaTeX build**
