@@ -8583,8 +8583,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       });
       await collabRef.current.flush();
       await flushInk();
-      await flushFile(pageId);
-      if (collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      const fileSaved = await flushFile(pageId);
+      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
+        throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      }
     }
     await pageReading.setReading(pageId, true);
   }

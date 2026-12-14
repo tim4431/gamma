@@ -1217,7 +1217,9 @@ sentence; Show all reads the rest up to 16 MiB (disabled, saying "Loading…", w
 the response says, else once that many bytes came) the bar says to
 download, the body left unread. One read at a time: a new version of the
 file (a new `fileUrl`) cancels a Show all under way and reloads at the
-same top line.
+same top line. An empty file has no first byte. The initial range request
+can return HTTP 416 with `Content-Range: bytes */0`, which opens a complete
+empty document. Other 416 responses remain errors.
 
 **The line mark.** A line link (`/?page=<id>&line=N[-M][&quote=…]`,
 [pdf_citations.md](pdf_citations.md) "Line links": the chat's pill, a
@@ -1231,7 +1233,9 @@ when the nearest line whose trimmed text is the quote, else whose text
 with its spaces folded is it, else which holds it, is marked instead
 (`moved`), the range as long as it was; a quote no line holds marks the
 number (`lost`). A line is scrolled to the middle once (a range, its first
-line to the top) and the lines are drawn with a line decoration (`.docLineMark`, a wrapped line whole), and the notice
+line to the top). The `lineMarkField` state field maps the line decorations
+(`.docLineMark`, a wrapped line whole) through each edit, including deletion
+of the marked text and undo. The notice
 `.docMarkNotice` (a polite live region) says "Line N marked." to a screen
 reader alone, and on screen "The line moved: marked where its text is
 now." or "Its text is not in the file now: marked by its number.". A line
@@ -1465,7 +1469,10 @@ placeholder. Otherwise the view is read-only, and where `writable` held,
   back a second time. A read equal to the base is the session's own save
   coming back (its hash taken); after a save that got no answer, a read
   equal to the text sent is that save's answer, so nothing is laid in
-  twice.
+  twice. When the disk already matches the editor, the session takes the
+  new hash and cancels the pending write. Before merging a different
+  version, it excludes replacements that undo has already reverted, even
+  when edits elsewhere in the file still need saving.
 - *Refusals keep the typing*: `file_changed` reads the file, rebases and
   saves again; `agent_working` says "An agent is working in this folder;
   your edits are saved when it is done." and tries again every 3 s;
@@ -1478,14 +1485,20 @@ placeholder. Otherwise the view is read-only, and where `writable` held,
   Reading) makes the view read-only, and a flush of it resolves false at
   once; no answer reads the disk first, then saves again (3 s, doubling to
   30 s). A first read that fails otherwise than 400 or 404 says "Could not
-  read the file: …" and is tried again on the same wait.
+  read the file: …" and is tried again on the same wait. If the read
+  after a conflict fails, the retry starts with that read. A lost save
+  response or a file becoming uneditable fails the current flush, so a
+  review decision or a switch to Reading can stop promptly.
 - *Drafts survive*: the typing not acknowledged is kept in
   `localStorage` (`gamma-text-draft:<account>:<workspace>:<page>`: the
   base's hash and text and the typing's text), so when the file opens
   again after a quit or a crash `.docTextNote` offers *Restore unsaved
   edits* (laid over the version read then) or *Discard*; typing made
   while the offer shows is kept in the draft over it (the offered draft
-  held in memory for *Restore*). `beforeunload` asks only while a save is
+  held in memory for *Restore*). A restore during a save joins the edits
+  made since that save started. If the offer is still open after the new
+  edits are saved or undone, the earlier draft remains in `localStorage`.
+  `beforeunload` asks only while a save is
   on its way or due (`sending`: typing about to be sent), never in the
   lasting states (refused, waiting for an agent, Reading, another
   workspace), whose draft is written already: Electron shows no dialog
@@ -1496,8 +1509,10 @@ placeholder. Otherwise the view is read-only, and where `writable` held,
   only once no viewer holds it and nothing is left to save or offered,
   and a viewer never keeps one the tab no longer holds. While the
   session edits, an `edit` compartment swaps the read-only facets for
-  CodeMirror's history, the default keymap and Tab to indent; the view shows the session's text
-  (the change from what it showed), hands every transaction of the
+  CodeMirror's history, the default keymap, Tab to indent, active line and
+  gutter highlights and bracket matching. As soon as the session has the
+  full text, it can display it even if the separate range request is slow
+  or fails. The view hands every transaction of the
   person's to `session.edit`, and the version shown is the session's base,
   the ranges and the hunks drawn on it and mapped through the typing. The
   bar says *Saved* or *Saving…*, and `.docTextNote` why a save waits or

@@ -219,6 +219,19 @@ export async function textSearchScenarios(env) {
         await marked(page, "the cold-loaded link marks the line");
         assertEq(await markedLine(page), 2, "line 2");
         await onScreen(page, "the cold-loaded mark is in view");
+        // Editing before the target moves the mark. Removing its entire
+        // range must not leave a decoration outside the document on undo.
+        const editor = page.locator(".docTextContent[contenteditable=true]");
+        await editor.focus();
+        await page.keyboard.press("Enter");
+        assertEq(await markedLine(page), 3, "the marked line follows the inserted break");
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.press("Backspace");
+        assertEq(await editor.textContent(), "", "the file can be cleared");
+        await page.keyboard.press("ControlOrMeta+z");
+        assert((await editor.textContent()).includes(LINE), "undo restores the passage");
+        await page.keyboard.press("ControlOrMeta+z");
+        assertEq(await page.locator(".docTextSave").innerText(), "Saved", "both edits were undone");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

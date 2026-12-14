@@ -31,6 +31,18 @@ import { nativeHost, postToHost } from "../../shared/lib/host.js";
 // A finger's selection is read once it has been still this long (ms).
 const SETTLE_MS = 350;
 const inTip = (node) => !!document.querySelector(".plainTip")?.contains(node);
+// Compare offsets, since CodeMirror can redraw the DOM under a selection.
+function selectedCode(view, sel) {
+  if (!inCode(sel, view.dom)) return null;
+  const range = sel.getRangeAt(0);
+  try {
+    const from = view.posAtDOM(range.startContainer, range.startOffset);
+    const to = view.posAtDOM(range.endContainer, range.endOffset);
+    return { from, to, range };
+  } catch {
+    return null;
+  }
+}
 // The selection let go of: the view's own as well as the document's, or the
 // view draws it again as it redraws (the new range's mark) and takes the
 // next press in the text for a drag of it.
@@ -76,29 +88,24 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
       else setTip(next);
     };
     const keepMade = (p) => (p?.kind === "made" ? p : null);
+    let mouseSelection = null;
     // `point` where a mouse was released; `released` a release of the mouse
     // or the pen ended it; `additive` Ctrl or ⌘ was held; `clears` the
     // release was a plain click in the text, off every range, which an
     // empty selection then reports to the chat.
     function sync({ point = null, released = false, additive = false, clears = false } = {}) {
       waiter.drop();
+      mouseSelection = null;
       const L = latest.current;
       const sel = window.getSelection();
       if (sel?.anchorNode && inTip(sel.anchorNode)) return;
-      if (!inCode(sel, view.dom)) {
+      const selected = selectedCode(view, sel);
+      if (!selected) {
         setTip(keepMade);
         if (clears && !additive && !sel?.toString().trim()) L.onChatSelection?.("", false, null);
         return;
       }
-      const range = sel.getRangeAt(0);
-      let from, to;
-      try {
-        from = view.posAtDOM(range.startContainer, range.startOffset);
-        to = view.posAtDOM(range.endContainer, range.endOffset);
-      } catch {
-        setTip(keepMade);
-        return;
-      }
+      const { range, from, to } = selected;
       const span = spanOf(view.state, from, to, L.hash, L.cutLines);
       if (!span) { setTip(keepMade); return; }
       const lines = lineSpotOf(view.state.doc, from, to);
@@ -114,6 +121,7 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
         else setTip(null);
         return;
       }
+      if (lastPointer() === "mouse") mouseSelection = { from, to };
       show(snap);
     }
     function onMouseDown(e) {
@@ -147,6 +155,16 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
     const settle = () => { clearTimeout(timer); timer = setTimeout(() => sync(), SETTLE_MS); };
     function onSelectionChange() {
       syncHostMenu();
+      // A key can collapse or extend the mouse selection without another
+      // press. Retire its old quote even if the popup is still waiting.
+      if (mouseSelection) {
+        const current = selectedCode(view, window.getSelection());
+        if (!current || current.from !== mouseSelection.from || current.to !== mouseSelection.to) {
+          mouseSelection = null;
+          waiter.drop();
+          setTip(keepMade);
+        }
+      }
       if (lastPointer() !== "mouse") settle();
     }
     function onScroll() {

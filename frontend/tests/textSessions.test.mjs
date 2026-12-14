@@ -120,6 +120,90 @@ test("a new version is laid under typing not saved yet: the view is given the ch
   assert.equal(h.disk.text, "zero\none\ntwo\nmine\n");
 });
 
+test("undoing a replacement leaves no stale change to reapply over another program's save", async () => {
+  const h = harness("version 1");
+  const { session, view } = await opened(h);
+  view.type(8, "2", 9);
+  view.type(8, "1", 9);
+  assert.equal(session.local().empty, true);
+  assert.equal(session.getState().status, "saved");
+  assert.equal(h.store.size, 0);
+  h.external("version 3");
+  await session.refresh();
+  await h.tick(2000);
+  assert.equal(view.doc.toString(), "version 3");
+  assert.equal(h.puts().length, 0);
+});
+
+test("an external save identical to the buffer acknowledges the edit without inserting it twice", async () => {
+  const h = harness("version 1");
+  const { session, view } = await opened(h);
+  view.type(8, "2", 9);
+  h.external("version 2");
+  assert.equal(await session.flush(), true);
+  assert.equal(session.getState().hash, "h2");
+  assert.equal(session.getState().status, "saved");
+  assert.equal(view.doc.toString(), "version 2");
+  assert.equal(h.disk.text, "version 2");
+  assert.equal(h.puts().length, 1, "no second write after the version conflict");
+  assert.equal(h.store.size, 0);
+});
+
+test("a partial undo keeps only the remaining edits when another program saves", async () => {
+  for (const deleted of [false, true]) {
+    const h = harness("1\ns");
+    const { session, view } = await opened(h);
+    view.type(3, "x");
+    view.type(0, deleted ? "" : "2", 1);
+    view.type(0, "1", deleted ? 0 : 1);
+    assert.equal(view.doc.toString(), "1\nsx");
+    h.external("3\ns");
+    await session.refresh();
+    assert.equal(view.doc.toString(), "3\nsx");
+    assert.deepEqual(session.local().toJSON(), [3, [0, "x"]]);
+    await h.tick(1500);
+    assert.deepEqual(h.puts(), [{ text: "3\nsx", hash: "h2" }]);
+  }
+});
+
+test("restoring a draft after partial undo keeps the insertion beside the reverted range", async () => {
+  const h = harness("1\ns");
+  const first = await opened(h);
+  first.view.type(0, "3", 1);
+  resetTextSessions();
+  const { session, view } = await opened(h);
+  view.type(1, "x");
+  view.type(0, "2", 1);
+  view.type(0, "1", 1);
+  session.restoreDraft();
+  assert.equal(view.doc.toString(), "3x\ns");
+  assert.equal(await session.flush(), true);
+  assert.equal(h.disk.text, "3x\ns");
+});
+
+test("undo to the saved text ends a refusal or agent wait and gives the next edit its own save timer", async () => {
+  for (const conflict of ["vault_paused", "agent_working"]) {
+    const h = harness();
+    const { session, view } = await opened(h);
+    h.answer = () => Promise.reject(refusal(409, { detail: "busy", conflict }));
+    view.type(0, "x");
+    await h.tick(1500);
+    assert.ok(session.getState().note);
+    view.type(0, "", 1);
+    assert.equal(session.hasPending(), false);
+    assert.equal(session.getState().status, "saved");
+    assert.equal(session.getState().note, "");
+    assert.equal(h.store.size, 0);
+    h.answer = null;
+    await h.tick(2000);
+    view.type(0, "y");
+    await h.tick(1499);
+    assert.equal(h.puts().length, 1);
+    await h.tick(1);
+    assert.equal(h.disk.text, "yone\ntwo\n");
+  }
+});
+
 test("the session's own save coming back is no change, and a read asked while a save is out waits for its answer", async () => {
   const h = harness();
   const { session, view } = await opened(h);
@@ -149,6 +233,43 @@ test("a save refused because the file changed reads it, lays it under and saves 
   assert.equal(h.disk.text, "% mine\none\ntwo\nthree\n");
   assert.equal(view.doc.toString(), h.disk.text);
   assert.equal(session.getState().status, "saved");
+});
+
+test("a failed read after file_changed backs off before retrying the read and saving on the new hash", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  view.type(0, "new ");
+  h.external("one\ntwo\nthree\n");
+  h.answer = (method) => {
+    if (method !== "GET") return undefined;
+    h.answer = null;
+    return Promise.reject(refusal(502, { detail: "Bad gateway" }));
+  };
+  assert.equal(await session.flush(), false);
+  await h.tick(2999);
+  assert.deepEqual(h.log, ["file GET", "file PUT", "file GET"]);
+  assert.equal(session.hasPending(), true);
+  await h.tick(1);
+  assert.deepEqual(h.log.slice(3), ["file GET", "file PUT"]);
+  assert.deepEqual(h.puts().at(-1), { text: "new one\ntwo\nthree\n", hash: "h2" });
+  assert.equal(session.getState().status, "saved");
+});
+
+test("a file becoming uneditable during a flush stops the decision and offers the draft when editing returns", async () => {
+  for (const status of [400, 404]) {
+    const h = harness();
+    const { session, view } = await opened(h);
+    view.type(0, "mine ");
+    h.external("one\ntwo\nthree\n");
+    h.answer = (method) => (method === "GET" ? Promise.reject(refusal(status, { detail: "File unavailable" })) : undefined);
+    assert.equal(await session.flush(), false);
+    assert.equal(session.getState().editable, false);
+    assert.equal(JSON.parse([...h.store.values()][0]).text, "mine one\ntwo\n");
+    h.answer = null;
+    await session.open();
+    assert.equal(session.getState().status, "saved");
+    assert.ok(session.getState().restore);
+  }
 });
 
 test("an agent at work in the folder: said, and the save tried again every 3 s", async () => {
@@ -219,6 +340,29 @@ test("a save whose answer was lost is found written, not written twice", async (
   assert.equal(h.disk.text, "one\ntwo\nend\nmore\n");
   assert.equal(view.doc.toString(), h.disk.text, "the save found on disk is its answer: nothing laid in twice");
   assert.equal(h.puts().at(-1).hash, "h7");
+});
+
+test("an unanswered save stops a flush, keeps the draft and resumes with a read when its workspace returns", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  h.answer = () => Promise.reject(new Error("Offline"));
+  view.type(0, "x");
+  const flush = () => Promise.race([session.flush(), h.tick(0).then(() => "still waiting")]);
+  assert.equal(await flush(), false, "the PUT failed");
+  assert.equal(await flush(), false, "the read checking it also failed");
+  assert.equal(session.hasPending(), true);
+  assert.equal(JSON.parse([...h.store.values()][0]).text, "xone\ntwo\n");
+  h.identity.ws = "w2";
+  await h.tick(6000);
+  assert.equal(session.getState().status, "elsewhere");
+  assert.deepEqual(h.log, ["file GET", "file PUT", "file GET"]);
+  h.identity.ws = "w1";
+  h.answer = null;
+  session.poke();
+  await h.tick(0);
+  assert.deepEqual(h.log.slice(3), ["file GET", "file PUT"]);
+  assert.equal(h.disk.text, "xone\ntwo\n");
+  assert.equal(session.getState().status, "saved");
 });
 
 test("typing never acknowledged is offered back when the file opens again, laid over the version read then", async () => {
@@ -385,6 +529,53 @@ test("typing made while Restore unsaved edits is offered is kept in the draft, t
   assert.equal(view.doc.toString(), "new one\ntwo\nold draft\n", "the offer held in memory");
 });
 
+test("a draft restored during a save stays pending until the merged text reaches disk", async () => {
+  const h = harness();
+  const first = await opened(h);
+  first.view.type(first.view.doc.length, "old draft\n");
+  resetTextSessions();
+  const { session, view } = await opened(h);
+  view.type(0, "new ");
+  let finish;
+  h.answer = (method, body) => new Promise((resolve) => {
+    finish = () => {
+      h.disk = { text: body.text, hash: "h2" };
+      h.answer = null;
+      resolve({ hash: "h2" });
+    };
+  });
+  await h.tick(1500);
+  assert.equal(session.getState().status, "saving");
+  session.restoreDraft();
+  const merged = "new one\ntwo\nold draft\n";
+  assert.equal(view.doc.toString(), merged);
+  finish();
+  await h.tick(0);
+  assert.equal(session.hasPending(), true);
+  assert.equal(session.getState().status, "pending");
+  assert.equal(JSON.parse([...h.store.values()][0]).text, merged);
+  await h.tick(1500);
+  assert.deepEqual(h.puts().at(-1), { text: merged, hash: "h2" });
+  assert.equal(h.disk.text, merged);
+  assert.equal(session.getState().status, "saved");
+  assert.equal(h.store.size, 0);
+});
+
+test("an offered draft survives saving new typing and reopening the tab", async () => {
+  const h = harness();
+  const first = await opened(h);
+  first.view.type(first.view.doc.length, "old draft\n");
+  resetTextSessions();
+  const { session, view } = await opened(h);
+  view.type(0, "new ");
+  assert.equal(await session.flush(), true);
+  resetTextSessions();
+  const again = await opened(h);
+  assert.ok(again.session.getState().restore);
+  again.session.restoreDraft();
+  assert.equal(again.view.doc.toString(), "new one\ntwo\nold draft\n");
+});
+
 test("a first read that fails is said and tried again", async () => {
   const h = harness();
   h.answer = (method) => (method === "GET" && h.asked.length === 1 ? Promise.reject(refusal(502, { detail: "Bad gateway" })) : undefined);
@@ -396,6 +587,19 @@ test("a first read that fails is said and tried again", async () => {
   assert.equal(session.getState().phase, "ready");
   assert.equal(session.getState().editable, true);
   letGo();
+});
+
+test("a successful refresh of an unchanged file clears the previous read error", async () => {
+  const h = harness();
+  const { session } = await opened(h);
+  h.answer = () => Promise.reject(refusal(502, { detail: "Bad gateway" }));
+  await session.refresh();
+  assert.ok(session.getState().note);
+  h.answer = null;
+  await session.refresh();
+  assert.equal(session.getState().status, "saved");
+  assert.equal(session.getState().note, "");
+  assert.equal(h.puts().length, 0);
 });
 
 test("the app's Undo reaches the file's history from its text alone, not Find's row or a comment's editor in the view", () => {

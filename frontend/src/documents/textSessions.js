@@ -167,9 +167,10 @@ function createSession({ account, ws, pageId, key }) {
   let state = { phase: "idle", editable: false, reason: "", status: "saved", note: "", hash: "", dirty: false, restore: null };
   let waiters = [];
 
-  // The text differs from the base (typing not acknowledged), and with a
-  // save on its way, something is pending.
-  const dirty = () => !!base && !!doc && !local.empty && !doc.eq(base.text);
+  // Undoing a replacement can leave a ChangeSet that replaces text with
+  // itself. Drop it before a later rebase can reinsert the old text.
+  const effectiveChanges = (changes, from) => !changes.empty && doc.eq(from) ? ChangeSet.empty(doc.length) : changes;
+  const dirty = () => !!local && !local.empty;
   const pending = () => !!inflight || dirty();
   const emit = (patch = {}) => {
     state = { ...state, ...patch, hash: base?.hash || "", dirty: dirty() };
@@ -181,7 +182,9 @@ function createSession({ account, ws, pageId, key }) {
     const left = [];
     for (const w of waiters) {
       if (!pending()) w(true);
-      else if (!inflight && !["pending", "saving"].includes(state.status)) w(false);
+      // A lost answer leaves a snapshot for the next read, but the
+      // request has ended and a decision cannot wait for connectivity.
+      else if ((!inflight || inflight.unknown) && !["pending", "saving"].includes(state.status)) w(false);
       else left.push(w);
     }
     waiters = left;
@@ -231,7 +234,11 @@ function createSession({ account, ws, pageId, key }) {
       // with nothing to keep, an earlier draft still offered (`restore`)
       // stays for a later session; typing now is kept over it, the offered
       // one held in memory for Restore
-      if (!pending()) { if (!state.restore) env.storage?.removeItem(storageKey); return; }
+      if (!pending()) {
+        if (state.restore) env.storage?.setItem(storageKey, JSON.stringify(state.restore.draft));
+        else env.storage?.removeItem(storageKey);
+        return;
+      }
       const draft = { hash: base.hash, base: base.text.toString(), text: doc.toString(), at: new Date(env.now()).toISOString() };
       try {
         env.storage?.setItem(storageKey, JSON.stringify(draft));
@@ -257,6 +264,42 @@ function createSession({ account, ws, pageId, key }) {
     for (const sink of sinks) sink.apply(changes);
   };
 
+  // Typing and restoring a draft must both survive the answer to a PUT
+  // already under way. Keep the change from each possible base.
+  const applyLocal = (changes) => {
+    doc = changes.apply(doc);
+    local = effectiveChanges(local.compose(changes), base.text);
+    if (inflight) inflight.unsent = effectiveChanges(inflight.unsent.compose(changes), inflight.text);
+    last = env.now();
+    first = first || last;
+  };
+  // With other edits still pending, undo can leave a replacement of a
+  // range by itself. Check adjacent changes together too (delete, then
+  // restore). Keep the boundaries of the remaining edits when mapping.
+  const localToMap = () => {
+    if (local.empty) return local;
+    const reverted = [], kept = [];
+    const unchanged = (from, to, insert) => to - from === insert.length && insert.eq(base.text.slice(from, to));
+    local.iterChanges((from, to, _a, _b, insert) => {
+      if (unchanged(from, to, insert)) reverted.push({ from, to });
+    });
+    let i = 0;
+    local.iterChanges((from, to, _a, _b, insert) => {
+      if (reverted[i]?.to < from) i++;
+      if (reverted[i]?.from <= from || unchanged(from, to, insert)) return;
+      kept.push({ from, to, insert });
+    }, true);
+    return ChangeSet.of(kept, local.length);
+  };
+  // Acknowledgement and an undo to the saved version end the same wait.
+  const saved = (patch = {}) => {
+    clearTimer();
+    first = last = 0;
+    retryIn = RETRY_FIRST_MS;
+    emit({ status: "saved", note: "", ...patch });
+    writeDraft();
+  };
+
   // `snap` ({text, hash}) is the disk's version now: laid under the typing.
   const take = (snap) => {
     const text = textOf(snap.text);
@@ -267,24 +310,43 @@ function createSession({ account, ws, pageId, key }) {
       const draft = readDraft();
       const restore = draft && draft.text !== text.toString() ? { at: draft.at || "", draft } : null;
       if (draft && !restore) env.storage?.removeItem(storageKey);
+      first = last = 0;
       retryIn = RETRY_FIRST_MS;
-      emit({ phase: "ready", editable: true, reason: "", restore });
+      emit({ phase: "ready", editable: true, reason: "", restore, status: "saved", note: "" });
       return;
     }
     if (inflight?.unknown) {
       if (text.eq(inflight.text)) { acknowledged(snap.hash); return; } // the save got through: its answer was lost
       inflight = null; // it did not: its typing is still `local`'s
     }
-    if (snap.hash === base.hash) return;
-    if (text.eq(base.text)) { base = { text: base.text, hash: snap.hash }; emit(); return; }
+    if (snap.hash === base.hash || text.eq(base.text)) {
+      const changed = snap.hash !== base.hash;
+      if (changed) base = { text: base.text, hash: snap.hash };
+      if (!pending() && state.editable && state.status !== "saved") saved();
+      else if (changed) emit();
+      return;
+    }
+    // Another writer may have made exactly the same edit. Mapping the
+    // two insertions over each other would duplicate the inserted text.
+    if (dirty() && text.eq(doc)) {
+      base = { text: doc, hash: snap.hash };
+      local = ChangeSet.empty(doc.length);
+      saved();
+      return;
+    }
     const remote = changesBetween(base.text, text);
-    const moved = rebase(remote, local);
+    const moved = rebase(remote, localToMap());
     doc = moved.remote.apply(doc);
-    local = moved.local;
+    local = effectiveChanges(moved.local, text);
     base = { text, hash: snap.hash };
     give(moved.remote);
+    if (!pending() && state.editable) { saved(); return; }
     emit();
-    if (pending()) { first = first || env.now(); last = last || first; schedule(); keepDraft(); } else writeDraft();
+    if (!pending()) return;
+    first = first || env.now();
+    last = last || first;
+    schedule();
+    keepDraft();
   };
 
   // The disk's version read now, within the queue's turn: laid under the
@@ -301,6 +363,7 @@ function createSession({ account, ws, pageId, key }) {
       const why = refusalOf(err);
       if (why.status === 404 || why.status === 400) {
         writeDraft();
+        dropWaiters(); // the draft is safe, but its edits did not reach disk
         base = doc = local = null;
         inflight = null;
         clearTimer();
@@ -313,13 +376,18 @@ function createSession({ account, ws, pageId, key }) {
         return;
       }
       emit({ status: "refused", note: t("Could not read the file: {message}", { message: why.text }) });
-      if (pending()) retryLater();
+      if (pending()) retryLater(readThenSave);
       return;
     }
-    if (snap && typeof snap.text === "string") take({ text: snap.text, hash: String(snap.hash || "") });
+    if (!snap || typeof snap.text !== "string") return;
+    take({ text: snap.text, hash: String(snap.hash || "") });
+    return true;
   };
   // A read of the disk (one at a time, after any save on its way).
   const read = () => enqueue(readDisk);
+  // A failed read keeps its retry timer. Sending the stale hash instead
+  // would start another file_changed round immediately.
+  const readThenSave = () => read().then((ok) => { if (ok && pending()) save(); });
 
   const acknowledged = (hash) => {
     base = { text: inflight.text, hash };
@@ -331,8 +399,7 @@ function createSession({ account, ws, pageId, key }) {
       schedule();
       keepDraft();
     } else {
-      emit({ status: "saved", note: "" });
-      writeDraft();
+      saved();
       if (!sinks.size) session.release(); // the viewer left meanwhile
     }
   };
@@ -348,7 +415,7 @@ function createSession({ account, ws, pageId, key }) {
     clearTimer();
     if (!base || !state.editable) { dropWaiters(); return; }
     if (inflight?.unknown) { await readDisk(); if (inflight || !base) return; }
-    if (!pending()) { emit({ status: "saved", note: "" }); writeDraft(); return; }
+    if (!pending()) { saved(); return; }
     if (!here()) { emit({ status: "elsewhere", note: "" }); return; }
     const sent = { text: doc, sent: local, unsent: ChangeSet.empty(doc.length), unknown: false };
     inflight = sent;
@@ -391,10 +458,11 @@ function createSession({ account, ws, pageId, key }) {
     }
     if (why.status === 409 && why.conflict === "file_changed") {
       // the disk holds another version: read it, lay it under, save again
-      read().then(() => save());
+      readThenSave();
       emit({ status: "pending", note: "" });
       return;
     }
+    if (!pending()) { saved(); return; } // undone while the refused save was out
     if (why.status === 409 && why.conflict === "agent_working") {
       emit({ status: "waiting", note: t("An agent is working in this folder; your edits are saved when it is done.") });
       setTimer("agent", AGENT_RETRY_MS);
@@ -440,8 +508,8 @@ function createSession({ account, ws, pageId, key }) {
         // again, and the typing kept meanwhile saved
         if (!state.editable) {
           emit({ editable: true, status: pending() ? "pending" : "saved", note: "" });
-          read();
-          if (pending()) save();
+          if (pending()) readThenSave();
+          else read();
         }
         return Promise.resolve();
       }
@@ -459,12 +527,8 @@ function createSession({ account, ws, pageId, key }) {
     // The person typed (`changes`, a ChangeSet on doc: CodeMirror's own).
     edit(changes) {
       if (!base || changes.empty) return;
-      doc = changes.apply(doc);
-      local = local.compose(changes);
-      if (inflight) inflight.unsent = inflight.unsent.compose(changes);
-      const now = env.now();
-      first = first || now;
-      last = now;
+      applyLocal(changes);
+      if (!pending()) { saved(); return; }
       if (state.status === "refused" && timerKind !== "retry") clearTimer();
       // told only when the bar changes (not on every key)
       if (["saved", "refused", "elsewhere"].includes(state.status)) emit({ status: "pending", note: "" });
@@ -489,7 +553,7 @@ function createSession({ account, ws, pageId, key }) {
     sending: () => pending() && ["pending", "saving"].includes(state.status) && timerKind !== "retry" && timerKind !== "agent",
     // The viewer is back on the page, which may let a refused save through.
     poke() {
-      if (pending() && !inflight && ["refused", "elsewhere"].includes(state.status) && timerKind !== "retry") save();
+      if (pending() && (!inflight || inflight.unknown) && ["refused", "elsewhere"].includes(state.status) && timerKind !== "retry") save();
     },
     // The typing of an earlier session (`state.restore`), laid over the
     // version read now, as typing to save; or let go.
@@ -503,12 +567,10 @@ function createSession({ account, ws, pageId, key }) {
       } else {
         mine = changesBetween(base.text, draft.text);
       }
-      const onDoc = mine.map(local);
-      doc = onDoc.apply(doc);
-      local = local.compose(onDoc);
+      const onDoc = mine.map(localToMap());
+      applyLocal(onDoc);
       give(onDoc);
-      first = first || env.now();
-      last = env.now();
+      if (!pending()) { saved({ restore: null }); return; }
       emit({ restore: null, status: "pending", note: "" });
       writeDraft();
       schedule();

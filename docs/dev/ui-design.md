@@ -1934,8 +1934,11 @@ file").
   the chat's fenced code), so the view brings no colour and no
   `EditorView.darkTheme`; its chrome and gutters are the tokens
   (`viewers/viewers.css`).
-- **Find.** Ctrl+F opens Find at the top (the pane's foot holds the × and
-  the full-screen box; the scroller pads its bottom 56 px for them); App's
+- **Viewer tools.** The full-screen button, highlighters and × share a row
+  below the editor so they leave the line numbers and text clear. While
+  editing, the row also shows the caret's line and column, both from one.
+  A tab group's preview has no tools and uses the full height.
+- **Find.** Ctrl+F opens Find at the top. App's
   `app.search` declines inside `.docTextView`, so it opens alone. It is
   CodeMirror's search with its panel built from the app's find row
   (`viewers/FindPanel.jsx`, `search({ createPanel })`), the pieces of the
@@ -1943,14 +1946,20 @@ file").
   fields' focus ring), the count and the `searchNavBtn` arrows, the
   `searchToggle` toggles Match case, Match whole word and Regular
   expression, and a `uiClose uiCloseSm`; never CodeMirror's own field,
-  buttons and checkboxes. Typing goes to the first match from the
-  selection (from the top of the view when the selection is out of
-  sight); Enter and Shift+Enter step, Escape closes. CodeMirror's Go to
+  buttons and checkboxes. A plain search treats backslashes in TeX
+  commands literally, including in a query taken from the selection.
+  Typing goes to the first match from the selection (from the top of
+  the view when the selection is out of sight). Wrapping includes a
+  match that crosses the caret. Enter and Shift+Enter step through
+  matches and Escape closes Find. CodeMirror's Go to
   line is left out, its dialog being CodeMirror's own.
 - **Keys and touch.** A finger has no Ctrl+F, so the bar carries **Find**
   (rule 1 under [Adding a control](#adding-a-control); its title names the
   chord), beside **Wrap** (on by default in the phone layout; session
-  state) and **Download**. Ctrl+wheel over the view is the text size,
+  state) and **Download**. When edits are pending or the file link still
+  names an earlier version, Download exports the current buffer as UTF-8
+  with LF endings. Otherwise it downloads the original bytes.
+  Ctrl+wheel over the view is the text size,
   through `useTextScale` on the editor (`--text-scale`), not a page zoom.
 - **The head first.** A file opens with one Range request of its first
   2 MiB (`viewers/textLoad.js`), cut at its last whole line (a file that is
@@ -1962,11 +1971,18 @@ file").
   pane.
 - **The bar's word** is the Format column's (`formatLabel`: MATLAB, INI),
   not the grammar's name.
-- **Editing.** Where the file can be edited the view simply is: a caret,
-  CodeMirror's default keys and Tab to indent (Escape then Tab leaves the
-  text, CodeMirror's rule), Find as before, no Save button. The bar says
-  *Saved* or *Saving…* after the file's size (`.docTextMeta`, a polite
-  live region); why a save waits (an agent at work) or was refused, and
+- **Editing.** The native caret uses `--text-primary` even inside a coloured
+  command. Only read-only content hides it. While the editor has focus,
+  the current line and its number share a tint, with an accent bar on the
+  gutter. A line link or review change keeps its own background. Brackets
+  beside the caret use the note editor's pair highlight or a wavy underline
+  for a mismatch. CodeMirror's default keys and Tab to indent apply
+  (Escape then Tab leaves the text). Alt+Left moves the caret even
+  where the app would usually go Back. Dropping text inserts it, while
+  files and Gamma objects go to the page's drop handlers. The line count
+  follows the editor, and the byte count appears only for the matching
+  saved version. The bar reports *Saved* or *Saving…* in a polite live
+  region. Why a save waits (an agent at work) or was refused, and
   why a file the reader may edit is read-only here, is a `.docTextNote`
   line under the bar, as is the offer to restore typing an earlier session
   did not save (*Restore unsaved edits*, *Discard*). Undo and Redo are the

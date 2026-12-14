@@ -50,7 +50,9 @@ function seek(view, query) {
   const from = view.visibleRanges.some((r) => sel.from >= r.from && sel.from <= r.to) ? sel.from
     : view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
   let hit = query.getCursor(state, from).next();
-  if (hit.done) hit = query.getCursor(state, 0, from).next();
+  // A match may straddle the caret. The first pass already ruled out
+  // anything starting after it, so wrap without cutting that match short.
+  if (hit.done && from) hit = query.getCursor(state).next();
   if (hit.done) return;
   const range = EditorSelection.range(hit.value.from, hit.value.to);
   view.dispatch({ selection: EditorSelection.create([range]), effects: EditorView.scrollIntoView(range), userEvent: "select.search" });

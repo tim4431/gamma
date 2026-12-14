@@ -165,6 +165,12 @@ async function readUpTo(res, limit) {
 // size or its bytes say so.
 export async function loadText(fileUrl, { whole = false, signal } = {}) {
   const res = await fetch(fileUrl, { headers: whole ? {} : { Range: `bytes=0-${HEAD_BYTES - 1}` }, signal });
+  // An empty file has no byte zero. FileResponse answers the head request
+  // with the total size in a 416. Its response body is not file content.
+  if (!whole && res.status === 416 && /^bytes\s+\*\/0$/i.test(res.headers.get("content-range") || "")) {
+    res.body?.cancel().catch(() => {});
+    return { ...decodeText(new Uint8Array(0)), size: 0, read: 0, whole: true };
+  }
   if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
   const size = contentTotal(res.status, res.headers.get("content-range"), res.headers.get("content-length"), null);
   const tooLarge = () => Object.assign(new Error("too large"), { tooLarge: true, size });

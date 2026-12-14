@@ -8,6 +8,39 @@
    sheet is in. */
 
 /* --- the code view ------------------------------------------------------ */
+/* The frame's floating controls would cover the line numbers and the
+   end of a long line. Keep them in one row below the scroller. A tab
+   preview has no controls, so the second row takes no space there. */
+.viewerWrap:not(.pdfHidden):has(> .docTextView) {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  background: var(--bg-surface);
+}
+.viewerWrap > .docTextView { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.viewerWrap > .pdfCloseBtn ~ .docTextView { border-bottom: 1px solid var(--border-subtle); }
+.viewerWrap:has(> .docTextView) > .pdfCtlBox {
+  position: static;
+  transform: none;
+  flex-direction: row;
+  width: auto;
+  max-height: none;
+  padding: var(--space-2);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.viewerWrap:has(> .docTextView) > .pdfFullscreenBox { grid-area: 2 / 1; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay { grid-area: 2 / 2; overflow-x: auto; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay .stripMarks { flex-direction: row; padding: 0; border: none; }
+.viewerWrap:has(> .docTextView) > .pdfCloseBtn { grid-area: 2 / 4; position: static; margin-inline: var(--space-2); }
+.docTextPosition {
+  grid-area: 2 / 3;
+  padding-inline: var(--space-4);
+  color: var(--text-hint);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
 .docTextView {
   display: flex;
   flex-direction: column;
@@ -20,16 +53,18 @@
 .docTextBar {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-5);
   flex-wrap: wrap;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
   font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 .docTextLang { font-weight: 600; color: var(--text-primary); }
-.docTextMeta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.docTextBar .docTextSpacer { flex: 1; }
+.docTextMeta { color: var(--text-hint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.docTextSave { display: inline-flex; align-items: center; gap: var(--space-2); }
+.docTextSave svg { color: var(--ok-text); }
+.docTextActions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
 .docTextNote {
   padding: var(--space-2) var(--space-4);
   font-size: var(--fs-xs);
@@ -98,19 +133,39 @@
 .docReviewItemHead .reviewRefusal { max-width: 100%; }
 
 /* CodeMirror's chrome on the tokens. The editor fills its host; the text is
-   the monospace stack at the small size, scaled by Ctrl+wheel through
-   --text-scale (shared/ui/Widgets.jsx useTextScale). The scroller keeps
-   room at its foot for the × and the full-screen box over the pane. Each
+   the monospace stack at the text field size, scaled by Ctrl+wheel through
+   --text-scale (shared/ui/Widgets.jsx useTextScale). Each
    rule names the code's own editor by its children: the comment column
    (TextOverlay.jsx) stands inside that editor, and its fields are
    CodeMirror editors of their own, which none of this reaches. */
-.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-sm) * var(--text-scale, 1)); line-height: 1.5; color: var(--text-primary); background: var(--bg-surface); }
-.docTextHost > .cm-editor.cm-focused { outline: none; }
-.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); padding-bottom: 56px; overflow: auto; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-3) 0; caret-color: transparent; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-4); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-muted); border-right: 1px solid var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-3) 0 var(--space-4); min-width: 3ch; font-variant-numeric: tabular-nums; }
+.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-md) * var(--text-scale, 1)); color: var(--text-primary); background: var(--bg-surface); }
+.docTextHost > .cm-editor.cm-focused { outline: none; --doc-active-line: var(--accent-bg-light); }
+.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); line-height: var(--lh-read); overflow: auto; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-5) 0; caret-color: var(--text-primary); }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content[contenteditable="false"] { caret-color: transparent; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-5); }
+.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-hint); border-right: 1px solid var(--border-subtle); user-select: none; -webkit-user-select: none; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-5); min-width: calc(2ch + 2 * var(--space-5)); font-variant-numeric: tabular-nums; }
+/* CodeMirror keeps marking the cursor line on blur. Only tint it while
+   typing, and let line links and review changes below keep their fills. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-activeLine,
+.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-activeLineGutter {
+  background: var(--doc-active-line, transparent);
+}
+.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-gutters .cm-activeLineGutter {
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 2px 0 var(--accent);
+}
+.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-content .cm-matchingBracket {
+  background: var(--bracket-active-bg);
+  box-shadow: 0 0 0 1px var(--bracket-active-ring);
+  border-radius: 2px;
+}
+.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-content .cm-nonmatchingBracket {
+  background: var(--danger-bg);
+  text-decoration: underline wavy var(--bracket-err);
+}
 .docTextHost > .cm-editor > .cm-scroller > .cm-content .cm-specialChar { color: var(--text-muted); }
 .docTextHost > .cm-editor > .cm-panels { background: var(--bg-raised); color: var(--text-primary); border-color: var(--border-subtle); }
 .docTextHost > .cm-editor > .cm-panels.cm-panels-top { border-bottom: 1px solid var(--border-subtle); }
@@ -182,7 +237,7 @@
   background: var(--danger-bg);
   box-shadow: inset 3px 0 0 var(--danger);
 }
-.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-4); }
+.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-5); }
 .docDiffHunk > .docDiffDel del.docDiffWord {
   color: var(--text-primary);
   background: var(--diff-del-word);

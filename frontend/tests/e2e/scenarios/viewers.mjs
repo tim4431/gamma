@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Account, Server, wanted } from "../harness.mjs";
+import { Account, FIELD_END, Server, wanted } from "../harness.mjs";
 import { png } from "./pictures.mjs";
 
 // Any file as a page (docs/research/file-explorer.md step 3, docs/dev/
@@ -41,8 +41,8 @@ function wav(seconds = 2, hz = 440) {
 
 // A LaTeX source of `lines` lines: commands and inline math for the grammar
 // to colour (the legacy stex mode: a command is a tag, math a keyword).
-const tex = (lines) => ["\\documentclass{article}", "\\usepackage{amsmath}", "\\begin{document}", "\\section{Energy}",
-  ...Array.from({ length: lines - 5 }, (_, i) => `The energy $E_{${i}} = \\hbar \\omega_{${i}}$ of level ${i}.`),
+const tex = (lines) => ["\\documentclass{article}", "\\usepackage{amsmath}", "\\newcommand{\\level}{4}", "\\begin{document}", "\\section{Energy}",
+  ...Array.from({ length: lines - 6 }, (_, i) => `The energy $E_{${i}} = \\hbar \\omega_{${i}}$ of level ${i}.`),
   "\\end{document}", ""].join("\n");
 
 // A log past the code view's head (2 MiB): 3 MB of lines.
@@ -192,7 +192,7 @@ export async function viewerScenarios(env) {
     });
 
     await step("viewers: main.tex opens in the code view, editable and coloured once its grammar comes, with no note seeded; the library alone fetches no viewer chunk", async () => {
-      const ctx = await desktop();
+      const ctx = await desktop({ colorScheme: "light" });
       const chunks = [];
       ctx.on("request", (r) => { const u = r.url(); if (/\.js(\?|$)/.test(u)) chunks.push(u.split("/").pop()); });
       const page = await openPage(ctx, home);
@@ -214,9 +214,36 @@ export async function viewerScenarios(env) {
         assert(chunks.some((c) => /stex/i.test(c)), `the LaTeX grammar's chunk: ${chunks.join(", ")}`);
         assert(!chunks.some((c) => /python/i.test(c)), "nothing for Python");
         assertEq((await page.locator(".docTextLang").innerText()).trim(), "LaTeX", "the bar names the language");
-        // a press in the text opens no note editor
-        await content.click({ position: { x: 40, y: 10 } });
-        await sleep(200);
+        // The native caret keeps the theme's text colour even inside a
+        // coloured command. Its line and number follow it only in focus.
+        await content.locator(".hljs-name").first().click();
+        await focused(content, "the file's text has focus");
+        const line = content.locator(".cm-activeLine");
+        const number = page.locator(".docTextView .cm-lineNumbers .cm-activeLineGutter");
+        const shaded = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
+        const checkCaret = async (scheme, n) => {
+          await page.locator(`html[data-scheme="${scheme}"]`).waitFor();
+          const ink = await content.evaluate((el) => getComputedStyle(el).color);
+          assertEq(await content.evaluate((el) => getComputedStyle(el).caretColor), ink, `${scheme} text caret`);
+          assertEq(await line.locator(".hljs-name").evaluate((el) => getComputedStyle(el).caretColor), ink, `${scheme} command caret`);
+          assertEq(await line.textContent(), files["main.tex"].split("\n")[n - 1], "the active line");
+          assertEq(await number.textContent(), String(n), "its line number");
+          assert(await shaded(line) && await shaded(number), "the active line and number are shaded");
+        };
+        await checkCaret("light", 1);
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.keyboard.press("ArrowDown");
+        await checkCaret("dark", 2);
+        await page.keyboard.press(FIELD_END);
+        assertEq((await line.locator(".cm-matchingBracket").allTextContents()).join(""), "{}", "both braces of the package name");
+        assertEq(await page.locator(".docTextPosition").innerText(), `Ln 2, Col ${(await line.textContent()).length + 1}`, "the caret's line and column");
+        const editor = await page.locator(".docTextHost").boundingBox();
+        for (const control of [".pdfFullscreenBox", ".pdfZoomOverlay", ".pdfCloseBtn"]) {
+          const box = await page.locator(control).boundingBox();
+          assert(box.y >= editor.y + editor.height - 1, `${control} clears the editor and its gutter`);
+        }
+        await page.locator(".docTextBar").getByRole("button", { name: "Find", exact: true }).focus();
+        await until(async () => !(await shaded(line)) && !(await shaded(number)), { what: "no active shading outside the editor" });
         assertEq(await page.locator(".blockEditorCm").count(), 0, "no note editor opened");
         assertEq((await childrenOf(ids["main.tex"])).length, 0, "no block seeded");
         await page.locator(".dockWindow.collapsed", { hasText: "Notes" }).waitFor({ timeout: 5000 });
@@ -230,12 +257,26 @@ export async function viewerScenarios(env) {
       try {
         const content = code(page);
         await content.waitFor({ timeout: 20000 });
-        await content.click({ position: { x: 40, y: 10 } });
+        await content.focus();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Shift+" + FIELD_END);
         await page.keyboard.press("ControlOrMeta+f");
         const panel = page.locator(".docTextView .cm-panels-top .docFindRow");
         await panel.waitFor();
         assertEq(await page.locator(".searchPopover").count(), 0, "Gamma's search stays shut");
-        await page.keyboard.type("section{Energy}");
+        const field = panel.locator("input");
+        const count = panel.locator(".searchFindCount");
+        assertEq(await field.inputValue(), "\\newcommand{\\level}{4}", "the selection starts the query");
+        assertEq(await count.innerText(), "1/1", "a TeX backslash is literal, including before n");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ControlOrMeta+f");
+        await field.fill("\\newcommand");
+        await until(async () => (await count.innerText()) === "1/1", { what: "Find wraps across the caret" });
+        await field.fill("section{Energy}");
         await page.keyboard.press("Enter");
         const match = page.locator(".docTextView .cm-searchMatch-selected");
         await match.first().waitFor();
@@ -246,6 +287,72 @@ export async function viewerScenarios(env) {
         await panel.waitFor();
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: editing, undo and download follow the live file while the display request stalls and fails", async () => {
+      const ctx = await desktop();
+      const upload = /\/api\/uploads\/[a-f0-9]+\.tex(?:\?|$)/;
+      let respond;
+      const gate = new Promise((resolve) => { respond = resolve; });
+      await ctx.route(upload, async (r) => { await gate; await r.fulfill({ status: 503 }); });
+      const page = await openPage(ctx, at(ids["main.tex"]));
+      try {
+        const content = page.locator(".docTextContent[contenteditable=true]");
+        await content.waitFor({ timeout: 15000 });
+        const meta = page.locator(".docTextMeta:not(.docTextSave)");
+        const lines = files["main.tex"].split("\n").length;
+        assertEq(await meta.innerText(), lines + " lines", "the complete file before the display request finishes");
+        await content.focus();
+        await page.keyboard.press("Alt+ArrowLeft");
+        await focused(content, "moving left at the start stays in the editor");
+        const failed = page.waitForResponse((r) => upload.test(r.url()) && r.status() === 503);
+        respond();
+        await failed;
+        await page.keyboard.press("Enter");
+        assertEq(await meta.innerText(), (lines + 1) + " lines", "the line count follows typing");
+        const download = page.waitForEvent("download");
+        await page.locator(".docTextBar").getByText("Download", { exact: true }).click();
+        assertEq(fs.readFileSync(await (await download).path(), "utf8"), "\n" + files["main.tex"], "download includes the pending edit");
+        await content.focus();
+        for (const [key, n] of [["z", lines], ["Shift+z", lines + 1], ["z", lines]]) {
+          await page.keyboard.press("ControlOrMeta+" + key);
+          assertEq(await meta.innerText(), n + " lines", "the line count after " + key);
+        }
+        assertEq(await page.locator(".docTextSave").innerText(), "Saved", "undo to disk cancels the save");
+        assertNoProblems(page, [/GET \/api\/uploads\/[0-9a-f]+\.tex.* -> 503$/]);
+      } finally { respond(); await ctx.close(); }
+    });
+
+    await step("viewers: file and page drops stay out of the source, plain text still drops into it", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(ids["main.tex"]));
+      try {
+        const content = page.locator(".docTextContent[contenteditable=true]");
+        await content.waitFor({ timeout: 15000 });
+        const drop = (kind) => content.evaluate((el, kind) => {
+          const dataTransfer = new DataTransfer();
+          if (kind === "file") dataTransfer.items.add(new File(["DROPPED_FILE"], "test.txt", { type: "text/plain" }));
+          else {
+            dataTransfer.setData("text/plain", "DROPPED_TEXT");
+            if (kind === "page") dataTransfer.setData("application/x-gamma-page", "test");
+          }
+          // Observe the event on its way to the page without attaching a
+          // real note to the shared test fixture.
+          let bubbled = false;
+          el.closest(".docTextView").addEventListener("drop", (e) => { bubbled = true; e.stopPropagation(); }, { once: true });
+          const box = el.querySelector(".cm-line").getBoundingClientRect();
+          el.dispatchEvent(new DragEvent("drop", { dataTransfer, clientX: box.x + 15, clientY: box.y + 8, bubbles: true, cancelable: true }));
+          return bubbled;
+        }, kind);
+        assert(await drop("file"), "the page gets the file");
+        assert(await drop("page"), "the page gets the internal drag");
+        await drop("text");
+        await until(async () => (await content.textContent()).includes("DROPPED_TEXT"), { what: "plain text inserted" });
+        await page.keyboard.press("ControlOrMeta+z");
+        assert(!(await content.textContent()).includes("DROPPED_"), "only the text was inserted");
+        assertEq(await page.locator(".docTextSave").innerText(), "Saved", "no edits left");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -522,6 +629,8 @@ export async function viewerScenarios(env) {
         const read = code(pane);
         await read.waitFor({ timeout: 20000 });
         assertEq(await read.getAttribute("contenteditable"), "false", "read-only in the pane");
+        assertEq(await read.evaluate((el) => getComputedStyle(el).caretColor), "rgba(0, 0, 0, 0)", "no insertion caret in the preview");
+        assertEq(await pane.locator(".cm-activeLine, .cm-activeLineGutter, .docTextPosition").count(), 0, "no editing cues in the preview");
         assertEq(blockOf(page), ids["data.json"], "data.json stays live");
         // the pane scrolled to a line of the file
         await pane.locator(".docTextView .cm-scroller").evaluate((el) => { el.scrollTop = el.scrollHeight * 0.5; });

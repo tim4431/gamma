@@ -159,6 +159,21 @@ async function withFetch(res, run) {
   try { return await run(); } finally { globalThis.fetch = real; }
 }
 
+test("a head refused with a zero-byte total opens an empty text file", async () => {
+  const { res, got } = served(416, { "content-range": "bytes */0" }, 1);
+  assert.deepEqual(await withFetch(res, () => loadText("/empty.tex")),
+    { text: "", binary: false, bad: false, cut: false, size: 0, read: 0, whole: true });
+  assert.equal(got.pulled, 0);
+  assert.equal(got.cancelled, true);
+});
+
+test("other range errors and a failed whole read stay errors", async () => {
+  for (const [range, whole] of [["bytes */42", false], ["", false], ["bytes */0", true]]) {
+    const res = new Response(null, { status: 416, headers: range ? { "content-range": range } : {} });
+    await assert.rejects(withFetch(res, () => loadText("/f.tex", { whole })), { status: 416 });
+  }
+});
+
 test("Show all past 16 MiB says too large from the size alone, the body left unread", async () => {
   const { res, got } = served(200, { "content-length": String(60 * 1024 * 1024) }, 60);
   await assert.rejects(withFetch(res, () => loadText("/f.log", { whole: true })), (err) => err.tooLarge && err.size === 60 * 1024 * 1024);
