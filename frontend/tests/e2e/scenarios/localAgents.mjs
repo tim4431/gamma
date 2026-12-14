@@ -594,8 +594,13 @@ export async function localAgentScenarios(env) {
         await turn(REVIEW_ASK);
         assert(onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[1]), "the agent's edits are in the file");
         const page = await openPage(ctx, at(tex.id));
-        const hunks = page.locator(".docTextView .docDiffHunk");
-        await until(async () => (await hunks.count()) === 2, { timeout: 20000, what: "the code view draws two hunks" });
+        // CodeMirror mounts only the hunks near the viewport. Count the
+        // suggestions in the strip and visit each one by its original text.
+        const strip = page.getByRole("group", { name: "Suggestions in this file" });
+        const next = strip.getByRole("button", { name: "Next suggestion" });
+        const first = page.locator(".docTextView .docDiffHunk", { hasText: REVIEW_ONE[0] });
+        const second = page.locator(".docTextView .docDiffHunk", { hasText: REVIEW_TWO[0] });
+        await strip.getByText("2 suggestions", { exact: true }).waitFor({ timeout: 20000 });
         // the header counts them with the page's suggestions, and its Next lands on the first by its line
         await page.locator(".reviewModeBtn").click();
         await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
@@ -606,17 +611,21 @@ export async function localAgentScenarios(env) {
         await page.keyboard.press("Escape");
         // on a page set to Reading the hunks say who made them, and decide nothing
         await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
-        await until(async () => (await page.locator(".docDiffHunk .reviewWho").count()) === 2, { timeout: 10000,
-          what: "the hunks name who made them" });
+        await first.locator(".reviewWho").waitFor({ timeout: 10000 });
+        await strip.getByRole("button", { name: "Previous suggestion" }).click();
+        await second.locator(".reviewWho").waitFor({ timeout: 10000 });
         await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
-        await until(async () => (await page.locator(".docDiffHunk .reviewAccept").count()) === 2, { timeout: 10000,
-          what: "Accept and Reject back" });
-        await hunks.nth(0).getByRole("button", { name: "Accept", exact: true }).click();
-        await until(async () => (await hunks.count()) === 1, { timeout: 10000, what: "the accepted hunk drawn plain" });
-        await hunks.nth(0).getByRole("button", { name: "Reject", exact: true }).click();
+        await strip.getByRole("button", { name: "Accept all" }).waitFor({ timeout: 10000 });
+        await next.click();
+        await first.getByRole("button", { name: "Accept", exact: true }).click();
+        await strip.getByText("1 suggestion", { exact: true }).waitFor({ timeout: 10000 });
+        await first.waitFor({ state: "detached" });
+        await next.click();
+        await second.getByRole("button", { name: "Reject", exact: true }).click();
         await until(() => onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[0]) && !onDisk().includes(REVIEW_TWO[1]),
           { timeout: 10000, what: "the file keeps the accepted change and has the rejected one's line back" });
-        await until(async () => (await hunks.count()) === 0, { timeout: 20000, what: "no hunk left" });
+        await strip.waitFor({ state: "detached", timeout: 20000 });
+        await second.waitFor({ state: "detached" });
         await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: REVIEW_TWO[0] }).count()) === 1,
           { timeout: 20000, what: "the code view shows the line put back" });
         assertNoProblems(page);
