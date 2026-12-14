@@ -44,6 +44,7 @@ the vault and the runner inside their functions.
 
 import codecs
 import json
+import os
 import re
 import threading
 import time
@@ -1157,6 +1158,58 @@ def _restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
     return out
 
 
+def _check_writable(target: Path) -> None:
+    if not (target.stat().st_mode & 0o222) or not os.access(target, os.W_OK):
+        raise Refused(FILE_UNREADABLE, "The file is read-only on disk. Check its write permissions.")
+
+
+def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes, after: bytes) -> None:
+    """Check the bytes and write access after the temporary file is flushed.
+
+    A directory may allow replacing a read-only file. Respect the file's
+    own permissions as well. A rename is not a compare-and-swap. Preserve
+    any unexpected bytes it displaced, including during restoration.
+    """
+    from . import folder_links
+    from .vault import disk as vault_disk, store as vault_store
+
+    root = folder_links.dest_of(link)
+
+    def check():
+        target = vault_disk.path(root, rel)
+        limit = max(FILE_MAX, len(before))
+        with target.open("rb") as f:
+            current = f.read(limit + 1)
+        if current != before:
+            if len(current) <= limit:
+                vault_store.keep(link["id"], rel, current, always=True)
+            folder_links.mark(ws, page_id, at_once=True)
+            raise Refused(FILE_CHANGED, "The file changed since it was read.",
+                          hash=content_digest(current) if len(current) <= limit else "")
+        _check_writable(target)
+
+    # The first attempt publishes the edit. Only restore over bytes we
+    # wrote ourselves. If another save races that restoration, give the
+    # newer bytes one chance too, then leave them safely in history.
+    for attempt in range(3):
+        try:
+            replaced = vault_disk.replace_note(root, rel, after, verify=check).replaced
+        except (OSError, Refused) as e:
+            if not attempt or (isinstance(e, Refused) and e.conflict == FILE_CHANGED):
+                raise
+            log.warning(f"[file-changes] {rel}: the concurrent save is in the vault's history: {e}")
+            break
+        if replaced is None or replaced == before:
+            if not attempt:
+                return
+            raise Refused(FILE_CHANGED, "The file changed as it was written.", hash=content_digest(after))
+        vault_store.keep(link["id"], rel, replaced, always=True)
+        if not attempt:
+            folder_links.mark(ws, page_id, at_once=True)
+        before, after = after, replaced
+    raise Refused(FILE_CHANGED, "The file kept changing as it was written. Check the vault's history.")
+
+
 def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False) -> dict:
     """Reject (an open row) or Undo (a kept one) of a file row, or with
     ``redo`` Redo of an undone one: the hunk's ``before`` (``after`` for a
@@ -1223,19 +1276,11 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_
         if external:
             vault_store.keep(link["id"], rel, data, always=True)
         try:
-            replaced = vault_disk.replace_note(root, rel, written).replaced
+            _replace_checked(ws, page_id, link, rel, data, written)
         except PermissionError as e:
             raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
         except OSError as e:
             raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-        if replaced is not None and replaced != data:   # a save between the read and the rename: it stands
-            vault_store.keep(link["id"], rel, replaced, always=True)   # first: kept whatever comes next
-            try:
-                vault_disk.replace_note(root, rel, replaced)
-            except OSError as e:
-                log.warning(f"[file-changes] {rel}: a save met by a Reject is in the vault's history, not "
-                            f"written back: {e}")
-            raise Refused(FILE_CHANGED, "The file changed as it was written; nothing was put back.")
         if not external:
             vault_store.keep(link["id"], rel, data)
         external_edits.remember(link["id"], page_id, rel, written)
@@ -1255,8 +1300,8 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_
 # --- the text editor ----------------------------------------------------------------------
 
 # Why a work folder's text file is not edited in Gamma (400 ``reason``), beside
-# ``TOO_LARGE`` (past FILE_MAX): not UTF-8 text, a line past LINE_MAX UTF-16
-# units (the code view's cut), a cloud placeholder, a NUL in it, and a
+# ``TOO_LARGE`` (past FILE_MAX): not UTF-8 text, a line past LINE_MAX Unicode
+# code points (the code view's cut), a cloud placeholder, a NUL in it, and a
 # Reviewing save whose suggestion could not be journaled (refused before it
 # writes).
 NOT_UTF8, LONG_LINE, PLACEHOLDER, BINARY, UNTRACKABLE = ("not_utf8", "long_line", "placeholder", "binary",
@@ -1272,15 +1317,9 @@ class NotEditable(Exception):
         self.reason, self.detail = reason, detail
 
 
-def _units(line: str) -> int:
-    """A line's length without its end in UTF-16 units, as the code view and
-    CodeMirror count it."""
-    return len(_bare(line).encode("utf-16-le", "surrogatepass")) // 2
-
-
 def _editable(data: bytes) -> tuple[str, bytes]:
     """``(text, mark)`` of bytes the editor edits (``strict``), at most
-    ``FILE_MAX``, no NUL, no line past ``LINE_MAX`` UTF-16 units; else
+    ``FILE_MAX``, no NUL, no line past ``LINE_MAX`` code points; else
     NotEditable."""
     if len(data) > FILE_MAX:
         raise NotEditable(TOO_LARGE, "The file is larger than Gamma edits (1 MiB).")
@@ -1289,7 +1328,7 @@ def _editable(data: bytes) -> tuple[str, bytes]:
     found = strict(data)
     if found is None:
         raise NotEditable(NOT_UTF8, "The file is not UTF-8 text, so it is not edited here.")
-    if any(_units(line) > LINE_MAX for line in lines_of(found[0])):
+    if any(_long(line) for line in lines_of(found[0])):
         raise NotEditable(LONG_LINE, f"A line of the file is longer than Gamma edits ({LINE_MAX:,} characters).")
     return found
 
@@ -1466,6 +1505,10 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
                 raise NotEditable(BINARY, "The text holds characters a file cannot keep.") from e
             if written == data:
                 return {"hash": digest, "noop": True}
+            try:
+                _check_writable(vault_disk.path(root, rel))
+            except OSError as e:
+                raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
             _editable(written)
             if external_edits.pending(link, page_id, data):
                 external_edits.observe(link, page_id, rel, data, track=True)
@@ -1476,22 +1519,13 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
                                                "Editing to save it.")
             vault_store.keep(link_id, rel, data, always=external_edits.last_written(link_id, rel) != digest)
             try:
-                replaced = vault_disk.replace_note(root, rel, written).replaced
+                _replace_checked(ws, page_id, link, rel, data, written)
             except FileNotFoundError as e:
                 raise Refused(FILE_UNREADABLE, "The file is not there now.") from e
             except PermissionError as e:
                 raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
             except OSError as e:
                 raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-            if replaced is not None and replaced != data:   # a save between the read and the rename: it stands
-                vault_store.keep(link_id, rel, replaced, always=True)
-                try:
-                    vault_disk.replace_note(root, rel, replaced)
-                except OSError as e:
-                    log.warning(f"[file-changes] {rel}: a save met by the text editor is in the vault's history, "
-                                f"not written back: {e}")
-                folder_links.mark(ws, page_id, at_once=True)
-                raise Refused(FILE_CHANGED, "The file changed as it was written.", hash=content_digest(replaced))
             journaled = journal_file(ws, page_id, rel, old, new, by, TURN_MAX)
             if journaled.why and journaled.why != NO_CHANGE:
                 log.warning(f"[file-changes] {rel}: a save from the text editor is not journaled ({journaled.why})")

@@ -27,6 +27,7 @@ const COMMAND_ICONS = {
   "app.closeTab": XIcon,
   "app.undo": UndoIcon,
   "app.redo": RedoIcon,
+  "app.saveTextFile": FileTextIcon,
   "app.renameTitle": PencilIcon,
   "app.toggleChat": SparklesIcon, // the View menu's AI Chat
   "app.toggleComments": MessageSquareIcon,

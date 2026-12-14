@@ -8,35 +8,46 @@
    sheet is in. */
 
 /* --- the code view ------------------------------------------------------ */
-.docTextView {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: var(--bg-surface);
-  color: var(--text-primary);
+/* The frame's floating controls would cover the line numbers and the
+   end of a long line. Keep them in one row below the scroller. A tab
+   preview has no controls, so the second row takes no space there. */
+.viewerWrap:not(.pdfHidden):has(> .docTextView) {
+  display: grid;
+  container: file-frame / inline-size;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  background: var(--bg-block);
 }
-.docTextBar {
+.viewerWrap > .docTextView { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.viewerWrap > .pdfCloseBtn ~ .docTextView { border-bottom: 1px solid var(--border); }
+.viewerWrap:has(> .docTextView) > .pdfCtlBox {
+  position: static;
+  transform: none;
+  flex-direction: row;
+  width: auto;
+  max-height: none;
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.viewerWrap:has(> .docTextView) > .pdfFullscreenBox { grid-area: 2 / 1; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay { grid-area: 2 / 2; overflow-x: auto; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay .stripMarks { flex-direction: row; padding: 0; border: none; }
+.viewerWrap:has(> .docTextView) > .pdfCloseBtn { grid-area: 2 / 4; position: static; margin-inline: var(--space-2); }
+.docTextPosition {
+  grid-area: 2 / 3;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-}
-.docTextLang { font-weight: 600; color: var(--text-primary); }
-.docTextMeta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.docTextBar .docTextSpacer { flex: 1; }
-.docTextNote {
-  padding: var(--space-2) var(--space-4);
+  color: var(--text-tertiary);
   font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border-subtle);
+  min-height: var(--ctl-close);
 }
+@container file-frame (max-width: 380px) {
+  .ec-footer__sel { display: none; }
+}
+.docTextView { width: 100%; }
 /* A line link's notice (TextViewer.jsx): where the mark went, when its line
    moved or is past the end; the plain "Line N marked" is for a screen reader
    alone (.srOnly). */
@@ -48,9 +59,6 @@
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.docTextBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.docTextBody .textScaleBadge { padding-right: var(--space-4); }
-.docTextHost { flex: 1; min-height: 0; }
 .docTextFoot {
   display: flex;
   align-items: center;
@@ -97,33 +105,6 @@
 .docReviewItemHead > .reviewBtns { position: static; }
 .docReviewItemHead .reviewRefusal { max-width: 100%; }
 
-/* CodeMirror's chrome on the tokens. The editor fills its host; the text is
-   the monospace stack at the small size, scaled by Ctrl+wheel through
-   --text-scale (shared/ui/Widgets.jsx useTextScale). The scroller keeps
-   room at its foot for the × and the full-screen box over the pane. Each
-   rule names the code's own editor by its children: the comment column
-   (TextOverlay.jsx) stands inside that editor, and its fields are
-   CodeMirror editors of their own, which none of this reaches. */
-.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-sm) * var(--text-scale, 1)); line-height: 1.5; color: var(--text-primary); background: var(--bg-surface); }
-.docTextHost > .cm-editor.cm-focused { outline: none; }
-.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); padding-bottom: 56px; overflow: auto; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-3) 0; caret-color: transparent; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-4); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-muted); border-right: 1px solid var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-3) 0 var(--space-4); min-width: 3ch; font-variant-numeric: tabular-nums; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content .cm-specialChar { color: var(--text-muted); }
-.docTextHost > .cm-editor > .cm-panels { background: var(--bg-raised); color: var(--text-primary); border-color: var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-panels.cm-panels-top { border-bottom: 1px solid var(--border-subtle); }
-/* Find (FindPanel.jsx): the app's find row, the search popover's pieces
-   (app.css .searchInputWrap, .searchToggle, .searchNavBtn, and the fields'
-   focus ring), at the interface's size, not the text's; the field takes
-   up to 360 px and the × goes to the row's end. */
-.docFindRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font-size: var(--fs-sm); }
-.docFindRow .searchInputWrap { flex: 0 1 360px; }
-.docFindRow .uiClose { margin-left: auto; }
-.docTextView .cm-searchMatch { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
-.docTextView .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.docTextView .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* The lines a line link marks: the PDF citation mark's accent wash
    (app.css .pdfCitationMark), still, with an accent bar at the gutter's
    edge; a wrapped line is marked whole. */
@@ -182,7 +163,7 @@
   background: var(--danger-bg);
   box-shadow: inset 3px 0 0 var(--danger);
 }
-.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-4); }
+.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-5); }
 .docDiffHunk > .docDiffDel del.docDiffWord {
   color: var(--text-primary);
   background: var(--diff-del-word);

@@ -1188,7 +1188,8 @@ place, onPlace, reportRef, regions, scale}`):
 | `doc`, `fileUrl`, `pageId` | the page's document, `documentFileUrl(doc, {asset: assetUrl})`, the page |
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
 | `review` | how the page's suggestions show (App's `review`: `decide`, `draw` on a page set to Reading, null for a viewer or a share link), which `readOnly` cannot say: the code view decides an agent's changes to its file only with `decide` |
-| `writable` | whether the code view may edit the page's file: not `readOnly`, `review` `decide`, and `useVault`'s standing names a work folder of this computer's server (`vault.work_folder`), not paused nor choosing, whose server offers the editor (`vault.text_editor`); `useVault` answers in the desktop app alone, so editing is the desktop app's |
+| `checkingAccess` | The desktop app is checking the local folder for an in-place document. Show *Opening…* while the answer is outstanding. |
+| `writable` | The page allows editing, `review` is `decide` and `useVault` reports an active local work folder that offers the text editor. The file GET still has to authorize and return complete text. |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
 | `regions`, `anchors`, `flashId`, `regionMode` | `highlights` and `anchors`, which are the document's (`pageHighlights` / `commentAnchors` with `positionKeyOf(doc)` and `fileHash(doc)`: a PDF's highlights, a picture's regions or a text file's ranges, so the jumps, the margin, the chat and the comment cleanup take a region or a range with no branch); `flashingId`; `areaSelectMode` off a share |
@@ -1202,22 +1203,23 @@ place, onPlace, reportRef, regions, scale}`):
 | `onReveal` | the desktop shell's `reveal-on-disk` for a work folder's file; null elsewhere |
 | `mark`, `onMarkDone` | `pageTarget` when it is a line link's (`{kind: "line", pageId, line, to, quote}`) or a jump to a hunk of its file (`{kind: "hunk", pageId, change}`) on the open page, else null; `onMarkDone()` clears `pageTarget`, `onMarkDone(mark)` only while it is `mark` |
 
-**The text reader** (`viewers/textLoad.js`): one Range request for the
-first 2 MiB (a 206's `Content-Range` gives the size; a server that ignores
-the range answers 200, and as much of it is read, the rest cancelled);
-the bytes decoded by their byte-order mark (UTF-8, UTF-16LE as Windows
-PowerShell writes, UTF-16BE), else as UTF-8 with replacement, the view
-then saying "Some bytes are not UTF-8 and show as �."; a head drops its
-partial last line (a head with no line break at all, a minified file, is
-kept as its one line) and every line is cut at 10,000 characters; a NUL
-anywhere in what was decoded, or U+FFFD past 5% of its characters, means
-binary (`notText`, the server's `text.decode` rule, pinned for both by
-`tests/shared/textdecode.json`), and the pane hands over to `FilePane`'s
-sentence; Show all reads the rest up to 16 MiB (disabled, saying "Loading…", while a whole read is under way), past which (by the size
-the response says, else once that many bytes came) the bar says to
-download, the body left unread. One read at a time: a new version of the
-file (a new `fileUrl`) cancels a Show all under way and reloads at the
-same top line.
+**The text reader** (`viewers/textLoad.js`) requests the first 2 MiB
+with Range. For a 206, only `Content-Range` can give the total size.
+An unknown total keeps the file partial. If the server answers 200,
+the reader stops at the same limit and cancels the rest. **Show all**
+reads up to 16 MiB, after which the bar offers a download. A new
+`fileUrl` cancels any previous display read and reloads at the same
+top line. An empty file has no first byte. The initial range request
+can return HTTP 416 with `Content-Range: bytes */0`, which opens a complete
+empty document. Other 416 responses remain errors.
+
+The reader removes one byte-order mark and uses its encoding (UTF-8,
+UTF-16LE or UTF-16BE), defaulting to UTF-8. Invalid bytes show as �
+with a notice. A NUL or more than 5% replacement characters sends the
+document to `FilePane`. The shared cases in `tests/shared/textdecode.json`
+cover both `notText` and the server's `text.decode`. A partial read
+drops a truncated final line when it has a previous complete one.
+The display caps each line at 10,000 Unicode code points.
 
 **The line mark.** A line link (`/?page=<id>&line=N[-M][&quote=…]`,
 [pdf_citations.md](pdf_citations.md) "Line links": the chat's pill, a
@@ -1231,7 +1233,9 @@ when the nearest line whose trimmed text is the quote, else whose text
 with its spaces folded is it, else which holds it, is marked instead
 (`moved`), the range as long as it was; a quote no line holds marks the
 number (`lost`). A line is scrolled to the middle once (a range, its first
-line to the top) and the lines are drawn with a line decoration (`.docLineMark`, a wrapped line whole), and the notice
+line to the top). The `lineMarkField` state field maps the line decorations
+(`.docLineMark`, a wrapped line whole) through each edit, including deletion
+of the marked text and undo. The notice
 `.docMarkNotice` (a polite live region) says "Line N marked." to a screen
 reader alone, and on screen "The line moved: marked where its text is
 now." or "Its text is not in the file now: marked by its number.". A line
@@ -1432,86 +1436,117 @@ text; the strip lists it (below).
   on the version shown (`unplaced`) ends at once, `.docMarkNotice` saying
   it is listed under the bar.
 
-**Editing a work folder's text file.** In the desktop app, an editor of
-the workspace edits a work folder's text file in its code view, where the
-surface says `writable` and the server's read says the file can be
-edited: strict UTF-8, at most 1 MiB, no line past 10,000 UTF-16 units, no
-placeholder. Otherwise the view is read-only, and where `writable` held,
-`.docTextNote` says why ("Read-only here: …"). The pieces:
+**Editing a work folder's text file.** The desktop app can edit a
+tracked file where the viewer surface grants `writable` and the server
+can read it as strict UTF-8 text. The file must fit 1 MiB, with at most
+10,000 Unicode code points per line. Cloud placeholders, previews,
+shares and pages set to Reading stay read-only. See
+[Editing a text file](work_folders.md#editing-a-text-file) for the
+server's permission and revision checks.
 
-- *The save owner* (`documents/textSessions.js`, one per account,
-  workspace and page, outliving the viewer). It holds the version the
-  typing started from (`base`: text and hash from one read of the disk,
-  `GET /api/folder-links/page/{id}/text`, never the viewer's display
-  read, whose asset URL could name another version than its bytes), the
-  person's text (`doc`) and the typing between (`local`: CodeMirror's own
-  changes, composed). Its requests go one at a time in order, so an answer
-  never predates one already taken. The typing is saved 1.5 s after the
-  last edit, at most every 10 s while typing goes on, and at once on a
-  flush (`PUT …/text {text, hash}`, which the server writes only while the
-  disk still holds `hash`); the answer's hash makes the text sent the new
-  base, and what was typed meanwhile stays to save. Requests go only while
-  the tab is still the session's account and workspace (the fetch wrapper
-  names the tab's current ones); otherwise the session waits.
-- *A new version* (the page names another file hash: another program's
-  save, an agent's turn, a Reject or an Undo from any tab, another
-  member's save) is read and laid under the typing not saved yet:
-  `changesBetween(base, new)` mapped over `local` (`textEdit.js` `rebase`,
-  CodeMirror's `ChangeSet.map`, the person's insertion first where both
-  insert at one place), given to the view with `Transaction.addToHistory.of(false)`
-  and the `remoteEdit` annotation, so the caret and the scroll stay and
-  the view does not hand it back as typing. The undo history then starts
-  afresh (`textEdit.js` `fileHistory`, `freshHistory`, as
-  `BlockCmEditor`'s own history does for a text replaced from outside):
-  kept, it would map the person's edits through the new version, and
-  after a Reject that put back lines they deleted, Ctrl+Z would put them
-  back a second time. A read equal to the base is the session's own save
-  coming back (its hash taken); after a save that got no answer, a read
-  equal to the text sent is that save's answer, so nothing is laid in
-  twice.
-- *Refusals keep the typing*: `file_changed` reads the file, rebases and
-  saves again; `agent_working` says "An agent is working in this folder;
-  your edits are saved when it is done." and tries again every 3 s;
-  `vault_offline` (the round's lock not free: the folder syncing) and
-  `file_unreadable` (another program holds the file) say the server's
-  sentence and try again after 3 s, doubling to 30 s, as a 5xx does;
-  `vault_paused`, `vault_refused`, too large, a line too long, binary or
-  too large to track say the server's sentence and try again on the next
-  edit or when the viewer comes back (`poke`); 423 (the page set to
-  Reading) makes the view read-only, and a flush of it resolves false at
-  once; no answer reads the disk first, then saves again (3 s, doubling to
-  30 s). A first read that fails otherwise than 400 or 404 says "Could not
-  read the file: …" and is tried again on the same wait.
-- *Drafts survive*: the typing not acknowledged is kept in
-  `localStorage` (`gamma-text-draft:<account>:<workspace>:<page>`: the
-  base's hash and text and the typing's text), so when the file opens
-  again after a quit or a crash `.docTextNote` offers *Restore unsaved
-  edits* (laid over the version read then) or *Discard*; typing made
-  while the offer shows is kept in the draft over it (the offered draft
-  held in memory for *Restore*). `beforeunload` asks only while a save is
-  on its way or due (`sending`: typing about to be sent), never in the
-  lasting states (refused, waiting for an agent, Reading, another
-  workspace), whose draft is written already: Electron shows no dialog
-  for it, and a page that asks is simply not left, so a Reload or a
-  switch of server would do nothing.
-- *The view* (`TextViewer.jsx`): it holds the session while mounted
-  (`session.hold()`, let go as it unmounts), so the session is let go
-  only once no viewer holds it and nothing is left to save or offered,
-  and a viewer never keeps one the tab no longer holds. While the
-  session edits, an `edit` compartment swaps the read-only facets for
-  CodeMirror's history, the default keymap and Tab to indent; the view shows the session's text
-  (the change from what it showed), hands every transaction of the
-  person's to `session.edit`, and the version shown is the session's base,
-  the ranges and the hunks drawn on it and mapped through the typing. The
-  bar says *Saved* or *Saving…*, and `.docTextNote` why a save waits or
-  was refused. A selection makes a range or reaches the chat only while
-  the text is the saved version (`onAnchor` and `onChatSelection` are not
-  given while it differs). Ctrl+Z, Ctrl+Shift+Z and the app's Undo and
-  Redo act on the file's history while focus is in the file's text
-  (`.docTextContent`, App's `undo` command: `stepFileHistory`; the view
-  binds no undo keys of its own, so a rebound Undo is the file's too, and
-  a read-only code view has nothing to undo); Find's field and a
-  comment's editor keep their own ([hotkeys.md](hotkeys.md)).
+- **Which text is on screen.** `viewers/useTextSource.js` keeps the
+  range reader independent of the editing session. The asset URL can
+  name a different revision from the bytes a work folder holds now.
+  For a local editable file the session's GET runs first. If permission
+  or that first read is still pending after 1.2 seconds, the ordinary
+  range reader can show a read-only preview. A slow or failed display read
+  cannot hide it or replace it. The line count, Find, cursor position
+  and download all follow that document. While the stored version
+  lags or work is pending, Download exports the current text as UTF-8
+  with LF breaks. An up-to-date asset supplies the original bytes.
+- **Who saves.** `documents/textSessions.js` keeps one session per
+  account, workspace and page in a tab. Views hold it while mounted,
+  share edits without echoing them and keep their own selections.
+  A pending session survives navigation. Requests run in order and
+  only for the active identity. A session with neither viewers nor
+  unsaved work releases its timers, read and review callbacks.
+- **What a save means.** `base` pairs text with the hash of the bytes
+  from one disk read. `doc` is the current buffer and `local` the
+  composed CodeMirror changes from base to buffer. Undoing to the
+  saved text clears the local changes. A write with an outstanding
+  answer or an unresolved conflict still counts as pending. A PUT
+  sends one snapshot and the base hash. Its confirmed hash advances
+  the base to the snapshot, leaving any later edits pending. An
+  unchanged hash cannot acknowledge a changed document.
+- **When work leaves the editor.** A write is due 1.5 seconds after
+  the last edit or 10 seconds after the first unsent edit, whichever
+  comes first. Ctrl+S (⌘S on macOS) asks the same session to flush
+  immediately. An input method can update the local draft during
+  composition. Publishing and applying incoming versions wait until
+  the input is confirmed or cancelled. A review or switch to Reading
+  cannot flush provisional text.
+- **Changes on disk.** A new page hash or `file_changed` causes a
+  fresh GET. Disk text identical to the buffer acknowledges it. If
+  disk text still equals the base, only its hash needs updating.
+  Otherwise `viewers/textEdit.js` diffs both results against the same
+  original, independent of the user's typing history. A bounded line
+  diff trims common characters without splitting surrogate pairs.
+  Identical changes count once. Otherwise an automatic merge requires
+  at least one unchanged line between the two edits, including every
+  possible placement among repeated lines. The other safe case is a
+  pair of equal-width word replacements on the same line separated by
+  unchanged whitespace. Adjacent line edits, different insertions at
+  the same point and a competing whole-file replacement stop publishing.
+- **Comparison.** The session keeps the editor and disk versions
+  separate. Both proposed results include independent edits wherever
+  the common base is known. The person can choose a side for each
+  differing run of lines. A decision belongs to the exact buffer
+  and source revision compared. It rechecks the disk before applying
+  a conflict resolution, even when the choice needs no write. Closing
+  or replacing the panel cancels the outstanding check. Moving focus to
+  Find leaves it running. Later typing or a newer disk version invalidates
+  the decision. If Undo removes the overlap, the comparison shows the
+  changes the merge would make to the buffer or to the file. A write
+  still names the checked hash. No conflict markers enter the source.
+  Explicit Save opens a pending comparison. Background flushes stop
+  until a person resolves it.
+- **History and positions.** `receiveText` marks session transactions
+  to avoid sending the same changes back. Restoring a draft is one
+  local undo step. Incoming changes use `Transaction.remote` and
+  `Transaction.addToHistory.of(false)`. CodeMirror maps the selection,
+  decorations and local undo steps through them. An incoming change
+  starts a new typing group. It resets the history if redo is pending
+  or it touches the interval from the first to the last locally edited
+  line, including the position of a deletion and ambiguous placements
+  among repeated lines. This prevents undoing a deletion from inserting
+  text that Reject already restored. Save acknowledgements keep history.
+  Ranges and suggestions are measured on the base and mapped through
+  local typing. A stale display, pending write or unresolved conflict
+  prevents a new selection from being stamped with the wrong revision
+  for highlights or chat. File Undo, Redo and Save use the
+  [app commands](hotkeys.md). Find and comment fields keep their
+  own undo histories.
+- **A missing answer.** A request times out after 30 seconds. A lost,
+  malformed or server-error response to PUT keeps the sent text as
+  a possible second base. The next attempt reads first. Finding the
+  sent text confirms the write, finding the old base permits a retry
+  and finding a third version requires comparison. Guessing which
+  change landed could duplicate or erase it. The first version race
+  retries once after a successful rebase. A second race backs off.
+- **Other refusals.** An agent working in the folder delays saving
+  by three seconds. A temporarily inaccessible file, a busy folder
+  or an unanswered request retries after three seconds with backoff
+  up to 30 seconds. A size or validation refusal keeps the buffer
+  for correction, retry or export. A 423 or lost access freezes the
+  editor with pending text intact. A passive read cannot restore
+  editing permission. Reopening for editing checks the file again.
+  A flush that cannot finish returns false so other actions can stop.
+- **Crash recovery.** `documents/textDrafts.js` writes the first
+  dirty edit immediately, coalesces further edits for up to 250 ms
+  and records the latest snapshot on a write, failure or exit.
+  `localStorage` keys start with `gamma-text-draft:` and include the
+  account, workspace, page and tab. Older single-entry drafts remain
+  readable. When available, Web Locks identify other live tabs
+  (`shared/lib/journalTab.js`, shared with ink). Each tab writes
+  its own key even without Web Locks. Saving new work leaves earlier
+  offers intact. Restoration checks the offered record again and
+  keeps its original until the resulting text has a safe copy. The
+  draft stores the base, current text and any uncertain sent version.
+  If storage can only fit the text, a different revision requires a
+  comparison. If even that write fails, the editor warns and offers
+  a download. `beforeunload` requests confirmation for a due or
+  running write or failed recovery copy. A lasting refusal with a
+  recovery copy does not block Electron reload.
 - *Decisions and Reading wait for the save*: `chat/noteReview.js`
   `registerFileFlush` holds each page's flush, and `accept` and `decide`
   (under every surface's Accept and Reject: the hunk's pill, the strip,

@@ -717,11 +717,15 @@ def _temp_beside(target: Path, data: bytes) -> tuple[Path, os.stat_result]:
     return tmp, st
 
 
-def _rename_over(tmp: Path, target: Path) -> None:
+def _rename_over(tmp: Path, target: Path, *, verify=None) -> None:
     """``tmp`` renamed over ``target``, tried again while Windows says another
     program has the note open; the last refusal is raised. Never taken for
     done because a file of that size is there: these names hash nothing."""
     for attempt in range(REPLACE_ATTEMPTS):
+        # A hard link to the old inode cannot see a competing atomic
+        # replacement or deletion during the wait. Check the path afresh.
+        if verify is not None:
+            verify()
         try:
             os.replace(tmp, target)
             return
@@ -731,7 +735,7 @@ def _rename_over(tmp: Path, target: Path) -> None:
             time.sleep(REPLACE_RETRY_S)
 
 
-def replace_note(root: Path, rel: str, data: bytes, ready=None, *, hold: bool = False) -> Written:
+def replace_note(root: Path, rel: str, data: bytes, ready=None, *, hold: bool = False, verify=None) -> Written:
     """The note ``rel`` of the vault ``root`` (``path``) replaced by ``data``
     (the module doc): the bytes it held are kept beside it under a name the
     scan skips before the rename, by a hard link where the filesystem has
@@ -745,7 +749,9 @@ def replace_note(root: Path, rel: str, data: bytes, ready=None, *, hold: bool = 
     it replaced. ``hold``: that copy stays (``Written.kept``) for the caller
     to drop once its history has it (``drop_temp``); else it goes now. The
     new file takes the old one's permission bits (outside Windows, which
-    has none but read-only), so a script replaced stays executable."""
+    has none but read-only), so a script replaced stays executable.
+    An optional ``verify()`` can refuse the write before each attempt to
+    rename, including any retries. The journal hook runs only once."""
     target = path(root, rel)
     tmp, st = _temp_beside(target, data)
     keep = target.with_name(f"{TEMP}{secrets.token_hex(6)}.old")
@@ -762,7 +768,7 @@ def replace_note(root: Path, rel: str, data: bytes, ready=None, *, hold: bool = 
                 raise
             except OSError:          # FAT, exFAT, some shares: no hard links
                 shutil.copyfile(target, keep)
-            _rename_over(tmp, target)
+            _rename_over(tmp, target, verify=verify)
         except BaseException:
             keep.unlink(missing_ok=True)     # nothing was replaced
             raise

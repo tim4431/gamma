@@ -19,6 +19,7 @@
 // and a page open restores what a closed tab left unsaved — never a stroke
 // the server deleted since. Plain module state with a version counter —
 // React subscribes through useInkVersion (ink/InkLayer.jsx).
+import { journalOwner } from "../shared/lib/journalTab.js";
 import { retryableStatus } from "../collaboration/collabSession.js";
 import { API, apiJson, getCurrentWorkspace, sha256 } from "../shared/lib/utils";
 import { loadedInk, mergeInk, sameStroke, serializeInk } from "./ink.js";
@@ -387,28 +388,13 @@ export function dirtyDrafts() {
 // restores only entries of tabs that are gone, never this tab's own or a
 // tab still open (it is about to save them itself).
 const JOURNAL_MS = 300;
-const TAB = Math.random().toString(36).slice(2, 10);
-const LOCK = (tab) => `gamma-ink-tab-${tab}`;
+const { id: TAB, hold: holdTabLock, alive: tabAlive } = journalOwner("gamma-ink-tab-");
 export const journalTab = () => TAB;
 const journalKeys = new Map();     // block id → the key its entry is written under
 const journalTimers = new Map();   // block id → the write an eraser pass waits for
 // The journal's database opens as the page loads, not at its first write,
 // which then goes at once (inkJournal.js openDb).
 journal.openDb();
-let lockHeld = false;
-function holdTabLock() {
-  if (lockHeld) return;
-  lockHeld = true;
-  try { globalThis.navigator?.locks?.request?.(LOCK(TAB), () => new Promise(() => {}))?.catch?.(() => {}); } catch { /* no Web Locks */ }
-}
-async function tabAlive(tab) {
-  if (!tab) return false;
-  if (tab === TAB) return true;
-  try {
-    const state = await globalThis.navigator?.locks?.query?.();
-    return !!state?.held?.some((lock) => lock.name === LOCK(tab));
-  } catch { return false; }
-}
 function journalLater(id) {
   clearTimeout(journalTimers.get(id));
   journalTimers.set(id, setTimeout(() => { journalTimers.delete(id); journalNow(id); }, JOURNAL_MS));
