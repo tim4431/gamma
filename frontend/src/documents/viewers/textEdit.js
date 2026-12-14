@@ -1,7 +1,7 @@
 // The pure half of the code view's editing (docs/dev/documents.md "Editing
 // a work folder's text file"): how a new version of the file becomes a
 // change of the text shown, how a version that arrived is laid under the
-// typing not saved yet (the undo history starting afresh after it), and
+// typing not saved yet, which undo steps can cross that boundary, and
 // when the typing is saved. The save owner
 // (documents/textSessions.js) and the viewer (TextViewer.jsx) use it; no
 // React and no DOM here, so tests/textEdit.test.mjs runs it in node.
@@ -11,12 +11,11 @@
 // to the new one: a line diff (Myers', over whole lines with their breaks),
 // each changed run then narrowed to the characters that differ by their
 // common head and tail, so a word changed in a line is a change of that
-// word, and a change on another line of it can be laid beside it. The
-// typing is CodeMirror's own changes, composed; the two are laid one over
-// the other with ChangeSet.map (`rebase`), the person's own first where
-// both insert at one place.
-import { ChangeSet, Compartment, Text } from "@codemirror/state";
-import { history } from "@codemirror/commands";
+// word, and a change on another line of it can be laid beside it. Both
+// sides are diffed against the same base, independent of whether the
+// person replaced a range or typed into it in several steps.
+import { Annotation, ChangeSet, Compartment, StateField, Text, Transaction } from "@codemirror/state";
+import { history, isolateHistory, redoDepth } from "@codemirror/commands";
 
 // A text as CodeMirror holds it: its lines split at \r\n, \r or \n (the
 // view's own rule), so a file saved with CRLF and the view's text compare
@@ -70,6 +69,31 @@ export function lineRuns(a, b) {
   return runs;
 }
 
+// The comparison is between two complete results. Each already contains
+// the edits that both versions can keep. Choosing a side for each line
+// run is enough to produce the final text, including its last newline.
+export function compareLines(mine, theirs) {
+  const a = mine.toJSON(), b = theirs.toJSON();
+  return { a, b, runs: lineRuns(a, b) };
+}
+
+export function resolveLines({ a, b, runs }, choices) {
+  const lines = [];
+  let at = 0;
+  for (const [n, [i, end, j, last]] of runs.entries()) {
+    if (typeof choices[n] !== "boolean") return null;
+    for (; at < i; at++) lines.push(a[at]);
+    if (choices[n]) {
+      for (let k = j; k < last; k++) lines.push(b[k]);
+    } else {
+      for (let k = i; k < end; k++) lines.push(a[k]);
+    }
+    at = end;
+  }
+  for (; at < a.length; at++) lines.push(a[at]);
+  return Text.of(lines.length ? lines : [""]);
+}
+
 // The lines `A` and `B` keep in common, as [i, j] pairs in order (Myers'
 // greedy diff, its path read back from each step's furthest points); null
 // past MAX_STEPS.
@@ -109,39 +133,111 @@ function backtrack(trace, A, B, d, k) {
   return pairs.reverse();
 }
 
-// The change from text `a` to text `b` (strings or CodeMirror Texts), as a
-// CodeMirror ChangeSet on `a`: the lines that differ (`lineRuns`, each line
-// with its break, so the last line's missing break is a difference of its
-// own), each run narrowed to the characters that differ.
-export function changesBetween(a, b) {
-  const x = textOf(a).toString(), y = textOf(b).toString();
-  if (x === y) return ChangeSet.empty(x.length);
-  const pa = partsOf(x), pb = partsOf(y);
-  const specs = [];
-  for (const [i, i2, j, j2] of lineRuns(pa.parts, pb.parts)) {
-    let from = pa.starts[i], to = pa.starts[i2];
-    let ins = y.slice(pb.starts[j], pb.starts[j2]);
-    const old = x.slice(from, to);
-    const most = Math.min(old.length, ins.length);
-    let h = 0;
-    while (h < most && old.charCodeAt(h) === ins.charCodeAt(h)) h++;
-    let t = 0;
-    while (t < most - h && old.charCodeAt(old.length - 1 - t) === ins.charCodeAt(ins.length - 1 - t)) t++;
-    ins = ins.slice(h, ins.length - t);
-    from += h;
-    to -= t;
-    if (from < to || ins) specs.push({ from, to, insert: ins });
-  }
-  return ChangeSet.of(specs, x.length);
+// Narrow a replacement to the part that actually changed. Undo can leave
+// a replacement of a range by itself, even beside other real edits.
+// Keep a Unicode surrogate pair together when two symbols share a half.
+const splitsPair = (s, i) => i > 0 && i < s.length && s.charCodeAt(i - 1) >= 0xd800 && s.charCodeAt(i - 1) <= 0xdbff
+  && s.charCodeAt(i) >= 0xdc00 && s.charCodeAt(i) <= 0xdfff;
+function replacement(from, old, insert) {
+  if (old === insert) return null;
+  const most = Math.min(old.length, insert.length);
+  let h = 0, t = 0;
+  while (h < most && old.charCodeAt(h) === insert.charCodeAt(h)) h++;
+  if (splitsPair(old, h) || splitsPair(insert, h)) h--;
+  while (t < most - h && old.charCodeAt(old.length - 1 - t) === insert.charCodeAt(insert.length - 1 - t)) t++;
+  if (splitsPair(old, old.length - t) || splitsPair(insert, insert.length - t)) t--;
+  return { from: from + h, to: from + old.length - t, insert: insert.slice(h, insert.length - t) };
 }
 
-// A version that arrived (`remote`, a ChangeSet from the base to it) laid
-// under the typing since that base (`local`, from the base to the text
-// shown): {remote, local}, `remote` now on the text shown (what the view
-// is given) and `local` now on the new version (the typing left to save).
-// The person's own insertion goes first where both insert at one place.
-export function rebase(remote, local) {
-  return { remote: remote.map(local), local: local.map(remote, true) };
+// Line breaks and repeated lines can hide the same edit in two different
+// runs. For example, adding a blank line to a block of blank lines can
+// match at either end. Include every possible placement in the comparison,
+// but keep the actual change as small as possible for selection mapping.
+function touchedLines(a, b, [i, end, j, last]) {
+  let back = 0, ahead = 0;
+  while (back < i && back < j && a[end - back - 1] === b[last - back - 1]) back++;
+  while (end + ahead < a.length && last + ahead < b.length && a[i + ahead] === b[j + ahead]) ahead++;
+  return { first: i - back, end: end + ahead };
+}
+
+// A line diff narrowed to the characters that differ, on CodeMirror's LF
+// text. A version that arrived often changes only a handful of lines.
+function editsBetween(x, y, merging = false) {
+  if (x === y) return [];
+  const pa = partsOf(x), pb = partsOf(y);
+  const specs = [];
+  for (const run of lineRuns(pa.parts, pb.parts)) {
+    const [i, i2, j, j2] = run;
+    const from = pa.starts[i];
+    const edit = replacement(from, x.slice(from, pa.starts[i2]), y.slice(pb.starts[j], pb.starts[j2]));
+    if (!edit) continue;
+    if (merging) {
+      edit.lines = touchedLines(pa.parts, pb.parts, run);
+      edit.word = i2 - i === 1 && j2 - j === 1 && edit.to - edit.from === edit.insert.length &&
+        !/\s/.test(edit.insert + x.slice(edit.from, edit.to));
+    }
+    specs.push(edit);
+  }
+  return specs;
+}
+
+export function changesBetween(a, b) {
+  if (a === b) return ChangeSet.empty(textOf(a).length);
+  const x = textOf(a).toString(), y = textOf(b).toString();
+  return ChangeSet.of(editsBetween(x, y), x.length);
+}
+
+// Apply only independent edits to the other text. Count the offset of
+// every preceding change, including changes kept on both sides.
+function onto(changes, other, length) {
+  let j = 0, shift = 0;
+  const specs = [];
+  for (const edit of changes) {
+    if (edit.skip) continue;
+    while (j < other.length && other[j].to <= edit.from) {
+      const { from, to, insert } = other[j++];
+      shift += insert.length - (to - from);
+    }
+    specs.push({ from: edit.from + shift, to: edit.to + shift, insert: edit.insert });
+  }
+  return ChangeSet.of(specs, length);
+}
+
+// Require a whole unchanged line between edits. The editor also supports
+// two separate words on one line when neither replacement moves a word
+// boundary or shifts the other word's position.
+function independent(x, y, original) {
+  if (x.lines.end < y.lines.first || y.lines.end < x.lines.first) return true;
+  if (!x.word || !y.word || x.lines.first !== y.lines.first) return false;
+  const [left, right] = x.from < y.from ? [x, y] : [y, x];
+  return left.to < right.from && /\s/.test(original.slice(left.to, right.from));
+}
+
+// All three inputs are CodeMirror Text values. On conflict each candidate
+// keeps the other side's independent changes. The two results agree when
+// there is no conflict.
+export function rebase(base, remote, local) {
+  const empty = { remote: ChangeSet.empty(local.length), local: ChangeSet.empty(remote.length) };
+  if (remote.eq(local)) return { conflict: false, ...empty };
+  const original = base.toString();
+  const a = editsBetween(original, remote.toString(), true), b = editsBetween(original, local.toString(), true);
+  // Remove shared edits from consideration first. Adjacent changes on
+  // either side cannot turn an identical edit into a second insertion.
+  const byStart = new Map(a.map((x) => [x.from, x]));
+  for (const y of b) {
+    const x = byStart.get(y.from);
+    if (x && x.to === y.to && x.insert === y.insert) x.skip = y.skip = true;
+  }
+  const left = a.filter((x) => !x.skip), right = b.filter((x) => !x.skip);
+  // Repeated lines can extend one run across several on the other side.
+  // Check every pair of remaining runs, bounded by the diff's MAX_STEPS.
+  let conflict = false;
+  for (const x of left) {
+    for (const y of right) {
+      if (!independent(x, y, original)) x.skip = y.skip = conflict = true;
+    }
+  }
+  return { conflict, remote: onto(a, b, local.length), local: onto(b, a, remote.length) };
 }
 
 // The text an input's places are measured on: its `base` while it carries
@@ -165,12 +261,67 @@ export function saveDue({ first = 0, last = 0 } = {}) {
   return Math.min(last + SAVE_IDLE_MS, first + SAVE_MOST_MS);
 }
 
-// The editing view's undo history, in a compartment so that a version that
-// arrived starts it afresh (editor/BlockCmEditor.jsx's rule for a text
-// replaced from outside): the history would map the person's edits through
-// it and an undo then invert them, so after a Reject that put back the
-// lines they deleted, Ctrl+Z would put them back a second time.
-export const fileHistory = new Compartment();
-// The two transactions that empty the history: taken out, then put back
-// (one reconfigure to a new history() would keep its field's state).
-export const freshHistory = () => [{ effects: fileHistory.reconfigure([]) }, { effects: fileHistory.reconfigure(history()) }];
+// Transactions from the session have already changed its document. A
+// restored draft is a local undo step. Other incoming edits are never
+// undone here, even if they came from another view in the same window.
+export const sessionEdit = Annotation.define();
+const historySlot = new Compartment();
+
+// Bound the part of the current document that a local Undo can touch.
+// Use a single conservative interval including zero-width deletions.
+// This stays constant in size regardless of the length of the session.
+const editedRange = StateField.define({
+  create: () => null,
+  update(range, tr) {
+    if (!tr.docChanged) return range;
+    let from = range ? tr.changes.mapPos(range.from, -1) : Infinity;
+    let to = range ? tr.changes.mapPos(range.to, 1) : -1;
+    if (!tr.annotation(Transaction.remote)) {
+      tr.changes.iterChangedRanges((_a, _b, start, end) => {
+        from = Math.min(from, start);
+        to = Math.max(to, end);
+      });
+    }
+    return to < 0 ? null : { from, to };
+  },
+});
+const historyExtensions = [history(), editedRange];
+export const fileHistory = historySlot.of(historyExtensions);
+
+function touchesHistory(tr) {
+  const state = tr.startState;
+  const range = state.field(editedRange, false);
+  if (!range) return false;
+  if (redoDepth(state)) return true;
+  const low = state.doc.lineAt(range.from), high = state.doc.lineAt(range.to);
+  if (tr.changes.touchesRange(low.from, high.to)) return true;
+
+  // Restoring a deleted line among identical lines can look like an
+  // insertion far from the deletion. Check all equivalent placements.
+  let structural = false;
+  tr.changes.iterChanges((from, to, _c, _d, text) => {
+    if (text.lines > 1 || state.doc.lineAt(from).to < to) structural = true;
+  });
+  if (!structural) return false;
+  const a = state.doc.toJSON(), b = tr.newDoc.toJSON();
+  return lineRuns(a, b).some((run) => {
+    const { first, end } = touchedLines(a, b, run);
+    return first < high.number && end >= low.number - 1;
+  });
+}
+
+export function receiveText(view, changes, { draft = false } = {}) {
+  if (changes.empty) return;
+  const annotations = [sessionEdit.of(true), isolateHistory.of("full")];
+  if (!draft) annotations.push(Transaction.remote.of(true), Transaction.addToHistory.of(false));
+  const tr = view.state.update({ changes, annotations });
+  // CodeMirror maps existing history and selections through the change.
+  // If that would replay a deletion against an incoming replacement,
+  // rebuild the compartment. Reconfiguring history in place keeps it.
+  const reset = !draft && touchesHistory(tr);
+  view.dispatch(tr);
+  if (reset) {
+    view.dispatch({ effects: historySlot.reconfigure([]) });
+    view.dispatch({ effects: historySlot.reconfigure(historyExtensions) });
+  }
+}

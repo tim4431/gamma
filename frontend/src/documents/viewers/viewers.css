@@ -13,19 +13,20 @@
    preview has no controls, so the second row takes no space there. */
 .viewerWrap:not(.pdfHidden):has(> .docTextView) {
   display: grid;
+  container: file-frame / inline-size;
   grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto auto;
   align-items: center;
-  background: var(--bg-surface);
+  background: var(--bg-block);
 }
 .viewerWrap > .docTextView { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
-.viewerWrap > .pdfCloseBtn ~ .docTextView { border-bottom: 1px solid var(--border-subtle); }
+.viewerWrap > .pdfCloseBtn ~ .docTextView { border-bottom: 1px solid var(--border); }
 .viewerWrap:has(> .docTextView) > .pdfCtlBox {
   position: static;
   transform: none;
   flex-direction: row;
   width: auto;
   max-height: none;
-  padding: var(--space-2);
+  padding: 0 var(--space-3);
   background: transparent;
   border: none;
   box-shadow: none;
@@ -36,42 +37,17 @@
 .viewerWrap:has(> .docTextView) > .pdfCloseBtn { grid-area: 2 / 4; position: static; margin-inline: var(--space-2); }
 .docTextPosition {
   grid-area: 2 / 3;
-  padding-inline: var(--space-4);
-  color: var(--text-hint);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-.docTextView {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-.docTextBar {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2) var(--space-5);
-  flex-wrap: wrap;
-  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-5);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-}
-.docTextLang { font-weight: 600; color: var(--text-primary); }
-.docTextMeta { color: var(--text-hint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.docTextSave { display: inline-flex; align-items: center; gap: var(--space-2); }
-.docTextSave svg { color: var(--ok-text); }
-.docTextActions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
-.docTextNote {
-  padding: var(--space-2) var(--space-4);
+  color: var(--text-tertiary);
   font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border-subtle);
+  min-height: var(--ctl-close);
 }
+@container file-frame (max-width: 380px) {
+  .ec-footer__sel { display: none; }
+}
+.docTextView { width: 100%; }
 /* A line link's notice (TextViewer.jsx): where the mark went, when its line
    moved or is past the end; the plain "Line N marked" is for a screen reader
    alone (.srOnly). */
@@ -83,9 +59,6 @@
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.docTextBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.docTextBody .textScaleBadge { padding-right: var(--space-4); }
-.docTextHost { flex: 1; min-height: 0; }
 .docTextFoot {
   display: flex;
   align-items: center;
@@ -132,53 +105,6 @@
 .docReviewItemHead > .reviewBtns { position: static; }
 .docReviewItemHead .reviewRefusal { max-width: 100%; }
 
-/* CodeMirror's chrome on the tokens. The editor fills its host; the text is
-   the monospace stack at the text field size, scaled by Ctrl+wheel through
-   --text-scale (shared/ui/Widgets.jsx useTextScale). Each
-   rule names the code's own editor by its children: the comment column
-   (TextOverlay.jsx) stands inside that editor, and its fields are
-   CodeMirror editors of their own, which none of this reaches. */
-.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-md) * var(--text-scale, 1)); color: var(--text-primary); background: var(--bg-surface); }
-.docTextHost > .cm-editor.cm-focused { outline: none; --doc-active-line: var(--accent-bg-light); }
-.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); line-height: var(--lh-read); overflow: auto; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-5) 0; caret-color: var(--text-primary); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content[contenteditable="false"] { caret-color: transparent; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-5); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-hint); border-right: 1px solid var(--border-subtle); user-select: none; -webkit-user-select: none; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-5); min-width: calc(2ch + 2 * var(--space-5)); font-variant-numeric: tabular-nums; }
-/* CodeMirror keeps marking the cursor line on blur. Only tint it while
-   typing, and let line links and review changes below keep their fills. */
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-activeLine,
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-activeLineGutter {
-  background: var(--doc-active-line, transparent);
-}
-.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-gutters .cm-activeLineGutter {
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: inset 2px 0 var(--accent);
-}
-.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-content .cm-matchingBracket {
-  background: var(--bracket-active-bg);
-  box-shadow: 0 0 0 1px var(--bracket-active-ring);
-  border-radius: 2px;
-}
-.docTextHost > .cm-editor.cm-focused > .cm-scroller > .cm-content .cm-nonmatchingBracket {
-  background: var(--danger-bg);
-  text-decoration: underline wavy var(--bracket-err);
-}
-.docTextHost > .cm-editor > .cm-scroller > .cm-content .cm-specialChar { color: var(--text-muted); }
-.docTextHost > .cm-editor > .cm-panels { background: var(--bg-raised); color: var(--text-primary); border-color: var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-panels.cm-panels-top { border-bottom: 1px solid var(--border-subtle); }
-/* Find (FindPanel.jsx): the app's find row, the search popover's pieces
-   (app.css .searchInputWrap, .searchToggle, .searchNavBtn, and the fields'
-   focus ring), at the interface's size, not the text's; the field takes
-   up to 360 px and the × goes to the row's end. */
-.docFindRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font-size: var(--fs-sm); }
-.docFindRow .searchInputWrap { flex: 0 1 360px; }
-.docFindRow .uiClose { margin-left: auto; }
-.docTextView .cm-searchMatch { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
-.docTextView .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.docTextView .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* The lines a line link marks: the PDF citation mark's accent wash
    (app.css .pdfCitationMark), still, with an accent bar at the gutter's
    edge; a wrapped line is marked whole. */

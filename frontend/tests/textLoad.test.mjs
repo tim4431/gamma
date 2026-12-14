@@ -204,3 +204,24 @@ test("a one-line file past the head opens at its first 10,000 characters", async
   assert.equal(out.cut, true);
   assert.equal(out.text, `${"x".repeat(LINE_CAP)}…`);
 });
+
+test("a displayed line and a highlight agree with the server's Unicode character count", () => {
+  const fits = "a".repeat(LINE_CAP - 1) + "😺";
+  const text = fits + "\n" + fits + "extra\n";
+  const out = decodeText(utf8(text));
+  assert.equal(out.text, fits + "\n" + fits + "…\n");
+  assert.deepEqual([...cutLinesOf(out.text)], [2]);
+  assert.deepEqual([...cutLinesOf(text)], [2]);
+  assert.equal(notText("😺".repeat(18) + "�"), true, "one bad character in nineteen");
+  assert.equal(decodeText(utf8("\ufeff\ufeffabc")).text, "\ufeffabc", "strip only the signature");
+});
+
+test("a partial response with an unknown total stays partial", async () => {
+  for (const range of ["bytes 0-99/*", "", "garbled/100"]) {
+    const { res } = served(206, { "content-range": range, "content-length": "100" }, 1, 100);
+    const out = await withFetch(res, () => loadText("/f.tex"));
+    assert.equal(out.whole, false);
+    assert.equal(out.size, null);
+    assert.equal(out.read, 100);
+  }
+});

@@ -92,3 +92,12 @@ test("the code view's selection reaches App: onAnchor's id comes back, the bar's
     ["chat", "", false, undefined],
   ]);
 });
+
+test("a pending work folder check delays the linked reader without granting edit access", () => {
+  const { surface } = surfaceOf({
+    doc: { format: "text", name: "main.tex", at: "path" }, fileUrl: "/api/uploads/a1.tex",
+    pageId: "p", review: "decide", checkingAccess: true,
+  }, {});
+  assert.equal(surface.checkingAccess, true);
+  assert.equal(surface.writable, false);
+});

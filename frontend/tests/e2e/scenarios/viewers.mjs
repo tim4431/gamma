@@ -45,6 +45,40 @@ const tex = (lines) => ["\\documentclass{article}", "\\usepackage{amsmath}", "\\
   ...Array.from({ length: lines - 6 }, (_, i) => `The energy $E_{${i}} = \\hbar \\omega_{${i}}$ of level ${i}.`),
   "\\end{document}", ""].join("\n");
 
+// CSS alone cannot tell if a decoration hides the caret. Compare a narrow
+// strip at the browser's insertion point with Playwright's caret-free image.
+// The outline of a matching brace can tint the ink, so compare the pixels
+// with each other rather than looking for an exact RGB triple.
+async function paintedCaret(page) {
+  const clip = await page.evaluate(() => {
+    const { x, y, height } = getSelection().getRangeAt(0).getBoundingClientRect();
+    return { x: Math.floor(x) - 3, y: Math.floor(y), width: 7, height: Math.ceil(height) };
+  });
+  const shot = async (caret) => (await page.screenshot({ clip, caret, scale: "css" })).toString("base64");
+  return page.evaluate(async (frames) => {
+    const read = async (frame) => {
+      const bytes = Uint8Array.from(atob(frame), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, image.width, image.height);
+    };
+    const [visible, hidden] = await Promise.all(frames.map(read));
+    const { width, height } = visible;
+    for (let x = 0; x < width; x++) {
+      let run = 0;
+      for (let y = 0; y < height; y++) {
+        const i = (y * width + x) * 4;
+        const changed = [0, 1, 2].some((c) => Math.abs(visible.data[i + c] - hidden.data[i + c]) > 15);
+        run = changed ? run + 1 : 0;
+        if (run >= height / 2) return true;
+      }
+    }
+    return false;
+  }, [await shot("initial"), await shot("hide")]);
+}
+
 // A log past the code view's head (2 MiB): 3 MB of lines.
 function log() {
   const parts = [];
@@ -214,8 +248,8 @@ export async function viewerScenarios(env) {
         assert(chunks.some((c) => /stex/i.test(c)), `the LaTeX grammar's chunk: ${chunks.join(", ")}`);
         assert(!chunks.some((c) => /python/i.test(c)), "nothing for Python");
         assertEq((await page.locator(".docTextLang").innerText()).trim(), "LaTeX", "the bar names the language");
-        // The native caret keeps the theme's text colour even inside a
-        // coloured command. Its line and number follow it only in focus.
+        // Test the composited colours, including themes expressed as
+        // color-mix() and the active line's fill behind the native caret.
         await content.locator(".hljs-name").first().click();
         await focused(content, "the file's text has focus");
         const line = content.locator(".cm-activeLine");
@@ -223,19 +257,40 @@ export async function viewerScenarios(env) {
         const shaded = (loc) => loc.evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
         const checkCaret = async (scheme, n) => {
           await page.locator(`html[data-scheme="${scheme}"]`).waitFor();
-          const ink = await content.evaluate((el) => getComputedStyle(el).color);
-          assertEq(await content.evaluate((el) => getComputedStyle(el).caretColor), ink, `${scheme} text caret`);
-          assertEq(await line.locator(".hljs-name").evaluate((el) => getComputedStyle(el).caretColor), ink, `${scheme} command caret`);
+          const contrast = await content.evaluate((el) => {
+            const caret = getComputedStyle(el).caretColor;
+            const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const paint = (color) => {
+              ctx.fillStyle = color;
+              ctx.fillRect(0, 0, 1, 1);
+              const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+              const linear = (c) => c <= 10 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4;
+              return { y: 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b), a };
+            };
+            const ink = paint(caret);
+            const paper = paint(getComputedStyle(el.closest(".cm-editor")).backgroundColor);
+            const active = paint(getComputedStyle(el.querySelector(".cm-activeLine")).backgroundColor);
+            const ratio = ({ y }) => (Math.max(ink.y, y) + 0.05) / (Math.min(ink.y, y) + 0.05);
+            return { caret, alpha: ink.a, ratio: Math.min(ratio(paper), ratio(active)) };
+          });
+          assertEq(contrast.alpha, 255, `${scheme} caret is fully opaque`);
+          assert(contrast.ratio >= 3, `${scheme} caret contrast ${contrast.ratio}`);
+          assertEq(await line.locator(".hljs-name").evaluate((el) => getComputedStyle(el).caretColor), contrast.caret, `${scheme} command caret`);
           assertEq(await line.textContent(), files["main.tex"].split("\n")[n - 1], "the active line");
           assertEq(await number.textContent(), String(n), "its line number");
-          assert(await shaded(line) && await shaded(number), "the active line and number are shaded");
+          assert(await shaded(line), "the active line is shaded");
+          assertEq(await number.evaluate((el) => getComputedStyle(el).color), await content.evaluate((el) => getComputedStyle(el).color),
+            "the active number uses the primary text colour");
         };
         await checkCaret("light", 1);
+        // Retry through the native blink cycle.
+        await until(() => paintedCaret(page), { what: "a visible caret inside a coloured LaTeX command" });
         await page.emulateMedia({ colorScheme: "dark" });
         await page.keyboard.press("ArrowDown");
         await checkCaret("dark", 2);
         await page.keyboard.press(FIELD_END);
         assertEq((await line.locator(".cm-matchingBracket").allTextContents()).join(""), "{}", "both braces of the package name");
+        await until(() => paintedCaret(page), { what: "the dark theme's caret next to a matching brace" });
         assertEq(await page.locator(".docTextPosition").innerText(), `Ln 2, Col ${(await line.textContent()).length + 1}`, "the caret's line and column");
         const editor = await page.locator(".docTextHost").boundingBox();
         for (const control of [".pdfFullscreenBox", ".pdfZoomOverlay", ".pdfCloseBtn"]) {
@@ -266,16 +321,16 @@ export async function viewerScenarios(env) {
         await panel.waitFor();
         assertEq(await page.locator(".searchPopover").count(), 0, "Gamma's search stays shut");
         const field = panel.locator("input");
-        const count = panel.locator(".searchFindCount");
+        const count = panel.locator(".ec-find__count");
         assertEq(await field.inputValue(), "\\newcommand{\\level}{4}", "the selection starts the query");
-        assertEq(await count.innerText(), "1/1", "a TeX backslash is literal, including before n");
+        assertEq(await count.innerText(), "1 of 1", "a TeX backslash is literal, including before n");
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
         await page.keyboard.press("ArrowLeft");
         await page.keyboard.press("ArrowRight");
         await page.keyboard.press("ControlOrMeta+f");
         await field.fill("\\newcommand");
-        await until(async () => (await count.innerText()) === "1/1", { what: "Find wraps across the caret" });
+        await until(async () => (await count.innerText()) === "1 of 1", { what: "Find wraps across the caret" });
         await field.fill("section{Energy}");
         await page.keyboard.press("Enter");
         const match = page.locator(".docTextView .cm-searchMatch-selected");
@@ -285,6 +340,16 @@ export async function viewerScenarios(env) {
         await panel.waitFor({ state: "detached" });
         await page.locator(".docTextBar").getByRole("button", { name: "Find", exact: true }).click();
         await panel.waitFor();
+        const regex = panel.getByRole("button", { name: "Regular expression", exact: true });
+        await field.fill("[");
+        await regex.focus();
+        await page.keyboard.press("Enter");
+        assertEq(await regex.getAttribute("aria-pressed"), "true", "Enter activates the focused option");
+        assertEq(await field.getAttribute("aria-invalid"), "true", "invalid regex is not reported as zero matches");
+        await page.keyboard.press("ControlOrMeta+f");
+        await focused(field, "Find refocuses the current search");
+        await page.keyboard.press("Alt+r");
+        assertEq(await field.getAttribute("aria-invalid"), null, "back to literal mode");
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
         assertNoProblems(page);
@@ -294,16 +359,18 @@ export async function viewerScenarios(env) {
     await step("viewers: editing, undo and download follow the live file while the display request stalls and fails", async () => {
       const ctx = await desktop();
       const upload = /\/api\/uploads\/[a-f0-9]+\.tex(?:\?|$)/;
-      let respond;
+      let respond, allowEditor;
       const gate = new Promise((resolve) => { respond = resolve; });
-      await ctx.route(upload, async (r) => { await gate; await r.fulfill({ status: 503 }); });
+      const editorGate = new Promise((resolve) => { allowEditor = resolve; });
+      await ctx.route("**/api/folder-links/page/*/text*", async (r) => { await editorGate; await r.continue(); });
+      await ctx.route(upload, async (r) => { allowEditor(); await gate; await r.fulfill({ status: 503 }); });
       const page = await openPage(ctx, at(ids["main.tex"]));
       try {
         const content = page.locator(".docTextContent[contenteditable=true]");
         await content.waitFor({ timeout: 15000 });
-        const meta = page.locator(".docTextMeta:not(.docTextSave)");
+        const meta = page.locator(".docTextMeta");
         const lines = files["main.tex"].split("\n").length;
-        assertEq(await meta.innerText(), lines + " lines", "the complete file before the display request finishes");
+        assert((await meta.innerText()).startsWith(lines + " lines"), "the complete file before the display request finishes");
         await content.focus();
         await page.keyboard.press("Alt+ArrowLeft");
         await focused(content, "moving left at the start stays in the editor");
@@ -313,7 +380,7 @@ export async function viewerScenarios(env) {
         await page.keyboard.press("Enter");
         assertEq(await meta.innerText(), (lines + 1) + " lines", "the line count follows typing");
         const download = page.waitForEvent("download");
-        await page.locator(".docTextBar").getByText("Download", { exact: true }).click();
+        await page.locator(".docTextBar").getByRole("button", { name: "Download", exact: true }).click();
         assertEq(fs.readFileSync(await (await download).path(), "utf8"), "\n" + files["main.tex"], "download includes the pending edit");
         await content.focus();
         for (const [key, n] of [["z", lines], ["Shift+z", lines + 1], ["z", lines]]) {
@@ -322,7 +389,7 @@ export async function viewerScenarios(env) {
         }
         assertEq(await page.locator(".docTextSave").innerText(), "Saved", "undo to disk cancels the save");
         assertNoProblems(page, [/GET \/api\/uploads\/[0-9a-f]+\.tex.* -> 503$/]);
-      } finally { respond(); await ctx.close(); }
+      } finally { allowEditor(); respond(); await ctx.close(); }
     });
 
     await step("viewers: file and page drops stay out of the source, plain text still drops into it", async () => {
@@ -629,7 +696,7 @@ export async function viewerScenarios(env) {
         const read = code(pane);
         await read.waitFor({ timeout: 20000 });
         assertEq(await read.getAttribute("contenteditable"), "false", "read-only in the pane");
-        assertEq(await read.evaluate((el) => getComputedStyle(el).caretColor), "rgba(0, 0, 0, 0)", "no insertion caret in the preview");
+        assertEq(await read.evaluate((el) => el.isContentEditable), false, "the preview cannot insert text");
         assertEq(await pane.locator(".cm-activeLine, .cm-activeLineGutter, .docTextPosition").count(), 0, "no editing cues in the preview");
         assertEq(blockOf(page), ids["data.json"], "data.json stays live");
         // the pane scrolled to a line of the file
@@ -732,6 +799,282 @@ export async function viewerScenarios(env) {
         await page.locator(".imgRegionTip").waitFor({ state: "detached" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    // These last steps write the disposable project. Verify what actually
+    // reached the .tex file, including during interrupted input and saves.
+    const texFile = path.join(dir, "main.tex");
+    const diskText = () => fs.readFileSync(texFile, "utf8");
+    const textApi = "**/api/folder-links/page/" + ids["main.tex"] + "/text*";
+    const editorPage = async (ctx) => {
+      const page = await openPage(ctx, at(ids["main.tex"]));
+      const view = page.locator(".docTextView");
+      const input = view.locator(".docTextContent[contenteditable=true]");
+      await input.waitFor({ timeout: 15000 });
+      await input.focus();
+      await page.keyboard.press("Control+Home");
+      return { page, view, input };
+    };
+    const button = (view, name) => view.getByRole("button", { name, exact: true });
+    const replaceFirst = async (page, text) => {
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.press("Shift+" + FIELD_END);
+      await page.keyboard.insertText(text);
+    };
+
+    await step("viewers: an input method can pause or cancel, and Save writes only the committed text", async () => {
+      const ctx = await desktop();
+      const { page, view } = await editorPage(ctx);
+      try {
+        const initial = diskText(), writes = [];
+        page.on("request", (r) => {
+          if (r.method() === "PUT" && r.url().includes("/folder-links/page/")) writes.push(r.postDataJSON().text);
+        });
+        const cdp = await ctx.newCDPSession(page);
+        const compose = (text) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+        await compose("zhong");
+        await until(async () => (await view.locator(".cm-activeLine").textContent()).startsWith("zhong"), { what: "the provisional word" });
+        await sleep(1800);
+        assertEq(writes.length, 0, "the idle timer did not publish the candidate");
+        assertEq(diskText(), initial);
+        await compose("");
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        await compose("zhongwen");
+        await cdp.send("Input.insertText", { text: "中文" });
+        const request = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/folder-links/page/"), { timeout: 1300 });
+        await page.keyboard.press("ControlOrMeta+s");
+        await request;
+        await until(() => diskText() === "中文" + initial, { what: "the explicit save" });
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        assertEq(JSON.stringify(writes), JSON.stringify([diskText()]), "only the final input was sent");
+        await cdp.detach();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: a disk conflict never overwrites a newer version, and comparison survives editing and Escape", async () => {
+      const ctx = await desktop({ viewport: { width: 475, height: 780 } });
+      const assets = [];
+      ctx.on("request", (r) => { if (/\/api\/uploads\/[0-9a-f]+\.tex/.test(r.url())) assets.push(r.url()); });
+      const { page, view, input } = await editorPage(ctx);
+      const original = diskText();
+      let writes = 0;
+      try {
+        assertEq(assets.length, 0, "reopening after a save never needs the previous upload");
+        await page.route(textApi, async (route) => {
+          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, original.replace(/^[^\n]*/, "% on disk"));
+          await route.continue();
+        });
+        await replaceFirst(page, "% local version");
+        await page.keyboard.press("ControlOrMeta+s");
+        const compare = button(view, "Compare");
+        await compare.click();
+        const panel = view.locator(".docTextCompare");
+        await panel.locator(".ec-cmp__code", { hasText: "% on disk" }).waitFor();
+        assert(await view.evaluate((el) => el.scrollWidth <= el.clientWidth), "no horizontal spill in a narrow pane");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await focused(input, "closing the comparison returns to the editor");
+        await page.keyboard.insertText("!");
+        await page.keyboard.press("ControlOrMeta+s");
+        await panel.locator(".ec-cmp__code", { hasText: "% local version!" }).waitFor();
+        assertEq(writes, 1, "Save cannot bypass the comparison");
+        const apply = button(panel, "Apply choices");
+        assert(await apply.isDisabled(), "each difference needs a choice");
+        write(texFile, original.replace(/^[^\n]*/, "% a newer disk version"));
+        await button(panel, "Keep yours").click();
+        await apply.click();
+        await panel.locator(".ec-cmp__code", { hasText: "% a newer disk version" }).waitFor();
+        assert(await apply.isDisabled(), "a new version clears older choices");
+        assertEq(writes, 1, "no write against a revision the person did not compare");
+        assert(diskText().startsWith("% a newer disk version\n"), "the latest disk text still stands");
+        await panel.locator(".ec-cmp__hunk").focus();
+        await page.keyboard.press("1");
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await until(() => diskText() === original.replace(/^[^\n]*/, "% local version!"), { what: "the chosen version on disk" });
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        await focused(input, "a successful Apply returns the keyboard to the file");
+        assertEq(writes, 2);
+        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: compare two conflicts in a short narrow window, including an emoji after column 900", async () => {
+      const ctx = await desktop();
+      const { page, view, input } = await editorPage(ctx);
+      const original = diskText().split("\n");
+      const version = (emoji, section) => {
+        const lines = original.slice();
+        lines[0] = "% " + "x".repeat(900) + emoji;
+        lines[4] = section;
+        return lines.join("\n");
+      };
+      let writes = 0, checking = false, blockCheck = false, unblock;
+      const gate = new Promise((release) => { unblock = release; });
+      try {
+        await page.route(textApi, async (route) => {
+          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, version("😁", "% disk section"));
+          if (blockCheck && route.request().method() === "GET") { checking = true; await gate; }
+          await route.continue();
+        });
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.insertText(version("😀", "% local section"));
+        await page.keyboard.press("ControlOrMeta+s");
+        await button(view, "Compare").click();
+        const panel = view.locator(".docTextCompare");
+        const hunk = panel.locator(".ec-cmp__hunk");
+        const first = panel.locator(".ec-cmp__block").first();
+        await panel.getByText("Difference 1 of 2", { exact: true }).first().waitFor();
+        assertEq(await first.locator("mark").innerText(), "😀", "a change sharing the high surrogate is visible as a whole emoji");
+        await first.getByRole("button", { name: /^Show full line/ }).click();
+        assertEq(await first.locator(".ec-cmp__code").textContent(), version("😀", "").split("\n")[0]);
+        await page.setViewportSize({ width: 320, height: 440 });
+        await hunk.focus();
+        await until(() => view.evaluate((el) => {
+          const rect = (sel) => el.querySelector(sel).getBoundingClientRect();
+          const comparison = el.querySelector(".ec-compare"), diff = rect(".ec-cmp__hunk");
+          return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1 &&
+            comparison.scrollHeight <= comparison.clientHeight + 1 && comparison.scrollTop === 0 &&
+            rect(".ec-cmp__actions").bottom <= diff.top && rect(".docTextHost").height >= 60 && diff.height >= 90;
+        }), { what: "a scrollable difference fits under the controls alongside a usable editor" });
+        await panel.locator(".ec-choice").last().focus();
+        assert(await hunk.evaluate((el) => el.scrollTop > 0 && el.parentElement.scrollTop === 0), "only the difference scrolls");
+        await page.keyboard.press("Escape");
+        await focused(input, "Escape gives the file focus");
+        await until(() => input.evaluate((el) => {
+          const caret = el.querySelector(".cm-activeLine")?.getBoundingClientRect();
+          const viewport = el.closest(".cm-scroller").getBoundingClientRect();
+          return caret && caret.top >= viewport.top && caret.bottom <= viewport.bottom;
+        }), { what: "closing the comparison after resizing reveals the caret at the end of the file" });
+        await page.keyboard.press("ControlOrMeta+s");
+        await hunk.focus();
+        await page.keyboard.press("1");
+        await panel.locator(".ec-cmp__code", { hasText: "% disk section" }).waitFor();
+        assert(await button(panel, "Apply choices").isDisabled(), "a single decision cannot cover both changes");
+        await page.keyboard.press("Shift+F7");
+        await panel.locator(".ec-choice[aria-pressed=true]").waitFor();
+        await page.keyboard.press("F7");
+        await page.keyboard.press("2");
+        blockCheck = true;
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await until(() => checking, { what: "Apply is checking the disk" });
+        await button(view, "Find").click();
+        const find = view.locator(".ec-find__input");
+        await focused(find, "moved to Find during Apply");
+        unblock();
+        await until(() => diskText() === version("😀", "% disk section"), { what: "one choice from each side on disk" });
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        await focused(find, "the delayed answer leaves focus in Find");
+        assertEq(writes, 2, "just the refused write and the final choice");
+        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+      } finally { unblock(); await ctx.close(); }
+    });
+
+    await step("viewers: undo after a disjoint disk insertion removes only the local typing", async () => {
+      const ctx = await desktop();
+      const { page, view } = await editorPage(ctx);
+      const incoming = "% Added elsewhere\n" + diskText();
+      const typed = "% Local tail\n";
+      let writes = 0;
+      try {
+        await page.route(textApi, async (route) => {
+          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, incoming);
+          await route.continue();
+        });
+        await page.keyboard.press("Control+End");
+        await page.keyboard.insertText(typed);
+        await page.keyboard.press("ControlOrMeta+s");
+        await until(() => diskText() === incoming + typed, { what: "the merged text on disk" });
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        await page.keyboard.press("ControlOrMeta+z");
+        await page.keyboard.press("ControlOrMeta+s");
+        await until(() => diskText() === incoming, { what: "undo preserves the incoming line" });
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: a refused edit belongs to its live window and is recoverable only after it closes", async () => {
+      const ctx = await desktop();
+      try {
+        const first = await editorPage(ctx);
+        const original = diskText();
+        await first.page.route(textApi, (route) => route.request().method() === "PUT"
+          ? route.fulfill({ status: 400, json: { detail: "Cannot write this file now.", reason: "untrackable" } }) : route.continue());
+        await first.page.keyboard.insertText("unsaved ");
+        await first.page.keyboard.press("ControlOrMeta+s");
+        await first.view.getByText("Cannot write this file now.", { exact: true }).waitFor();
+        assertEq(diskText(), original);
+        const second = await editorPage(ctx);
+        assertEq(await button(second.view, "Restore unsaved edits").count(), 0, "a live window still holds its draft");
+        await second.page.keyboard.press("Control+End");
+        await second.page.keyboard.insertText("% written in another window\n");
+        await second.page.keyboard.press("ControlOrMeta+s");
+        await until(() => diskText() === original + "% written in another window\n", { what: "the other window's edit" });
+        await second.view.locator(".ec-status[data-kind=saved]").waitFor();
+        assertNoProblems(second.page);
+        await second.page.close();
+        assertNoProblems(first.page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 400$/]);
+        await first.page.close();
+        const next = await editorPage(ctx);
+        await button(next.view, "Discard").click();
+        await focused(button(next.view, "Keep"), "discard defaults to keeping the draft");
+        await next.page.keyboard.press("Escape");
+        await focused(button(next.view, "Discard"), "cancelling returns focus");
+        await button(next.view, "Compare").click();
+        await button(next.view, "Use draft").waitFor();
+        assertEq(diskText(), original + "% written in another window\n", "preview and cancelling discard do not write");
+        await next.page.keyboard.press("Escape");
+        await button(next.view, "Restore unsaved edits").click();
+        await next.input.focus();
+        await next.page.keyboard.press("ControlOrMeta+z");
+        await next.view.locator(".ec-status[data-kind=saved]").waitFor();
+        await next.page.keyboard.press("ControlOrMeta+Shift+z");
+        await next.view.locator(".ec-status[data-kind=pending]").waitFor();
+        await next.page.keyboard.press("ControlOrMeta+s");
+        await until(() => diskText() === "unsaved " + original + "% written in another window\n", { what: "both windows' text on disk" });
+        await next.view.locator(".ec-status[data-kind=saved]").waitFor();
+        const drafts = await next.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("gamma-text-draft:")));
+        assertEq(drafts.length, 0, "no stale draft after the acknowledged restore");
+        assertNoProblems(next.page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: review actions leave the file name readable and undo never repeats a rejected deletion", async () => {
+      const ctx = await desktop({ viewport: { width: 641, height: 760 } });
+      const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
+      await reviewing(true);
+      try {
+        const { page, view, input } = await editorPage(ctx);
+        const original = diskText();
+        await page.keyboard.press("Shift+ArrowDown");
+        await page.keyboard.press("Backspace");
+        await page.keyboard.press("ControlOrMeta+s");
+        const strip = view.locator(".docReviewStrip");
+        await strip.waitFor();
+        await view.locator(".ec-status[data-kind=saved]").waitFor();
+        assertEq(diskText(), original.slice(original.indexOf("\n") + 1));
+        for (const width of [641, 320, 1140]) {
+          await page.setViewportSize({ width, height: 760 });
+          await until(() => view.evaluate((el) => {
+            const name = el.querySelector(".ec-header__name-text");
+            const review = el.querySelector(".docReviewStrip").getBoundingClientRect();
+            const tools = el.querySelector(".ec-header__actions").getBoundingClientRect();
+            return name.scrollWidth <= name.clientWidth && el.scrollWidth <= el.clientWidth &&
+              (tools.right <= review.left || tools.bottom <= review.top);
+          }), { what: `the name and review actions fit at ${width}px` });
+        }
+        await button(strip, "Reject all").click();
+        await strip.waitFor({ state: "detached" });
+        const firstLine = input.locator(".cm-line").first();
+        await until(async () => diskText() === original && await firstLine.textContent() === original.split("\n")[0],
+          { what: "Reject restores the original line in the file and editor" });
+        await input.focus();
+        await page.keyboard.press("ControlOrMeta+z");
+        assertEq(await view.locator(".docTextSave").innerText(), "Saved", "undo cannot insert the restored line again");
+        assertEq(diskText(), original);
+        assertNoProblems(page);
+      } finally { await ctx.close(); await reviewing(false); }
     });
   } finally {
     await server.stop();

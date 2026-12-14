@@ -1,11 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  bindable, chordFromEvent, chordLabel, chordParts, composing, conflicts, dispatch, effectiveKeys, heldAlone, heldFlags,
+  ariaShortcut, bindable, chordFromEvent, chordLabel, chordParts, composing, conflicts, dispatch, effectiveKeys, heldAlone, heldFlags,
   heldFromEvent, heldKey, isHeldKey, normalizeChord,
 } from "../src/shared/lib/hotkeys.js";
 
 const key = (code, keyName, mods = {}) => ({ code, key: keyName, ...mods });
+
+test("accessible key labels follow the same account binding as the command", () => {
+  assert.equal(ariaShortcut("Mod-s", true), "Meta+s");
+  assert.equal(ariaShortcut("Shift-Mod-S", false), "Control+Shift+s");
+  assert.equal(ariaShortcut("Alt-ArrowDown"), "Alt+ArrowDown");
+  assert.equal(ariaShortcut("Mod--", false), "Control+-");
+  assert.equal(ariaShortcut(""), undefined);
+});
 
 test("normalizeChord canonicalizes modifier order, case and aliases", () => {
   assert.equal(normalizeChord("shift-mod-K"), "Mod-Shift-k");

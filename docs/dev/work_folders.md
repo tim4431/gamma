@@ -1014,7 +1014,7 @@ can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
   one bounded read of the disk, `hash` the bytes' `content_digest`, the
   base a save names, `text` without the byte-order mark. A file is
   edited when it is UTF-8 text of at most 1 MiB with no NUL, no line past
-  10,000 UTF-16 units (the code view's cut) and not a cloud placeholder;
+  10,000 Unicode code points (the code view's cut) and not a cloud placeholder;
   otherwise 400 with a `reason` (`not_utf8`, `too_large`, `long_line`,
   `binary`, `placeholder`) and the view stays read-only. 404 for a page
   with no text file of a local work folder.
@@ -1030,14 +1030,24 @@ can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
   for a text a file here cannot be (`too_large`, `long_line`, `binary`)
   and for a Reviewing save whose suggestion could not be journaled
   (`untrackable`), both before anything is written.
-- The bytes keep the file's byte-order mark and line ends: a file whose
-  lines end one way gets every line ended so; in a mixed one each
-  unchanged line keeps its bytes (an exact line correspondence), any
-  other line gets the most common end; the last line keeps the editor's
-  choice of a final newline. The vault's history keeps the bytes
-  replaced (always, unless they are Gamma's own last write there, so a
-  burst of saves keeps its first), and a save met between the read and
-  the rename is written back and refuses the write, as a decision's.
+- The writer preserves the byte-order mark and line endings. A file
+  using one convention keeps it throughout. With mixed endings, each
+  unchanged line keeps its bytes and a changed line gets the most
+  common ending. The editor determines the final newline.
+- A byte-identical save checks the revision and returns a no-op. A
+  change also requires a writable file. The vault keeps a backup and
+  flushes a temporary file beside the target. The editor and review
+  decisions use `_replace_checked` to recheck the target's bytes and
+  write permission before **each** rename attempt, including retries
+  when another program held the file. A changed target stops the
+  write. A deleted target stays deleted. The vault rejects symlinks
+  and copies permission bits on POSIX.
+- The filesystem does not combine the comparison and rename into one
+  operation. If the backup reveals a concurrent change in that final
+  interval, Gamma keeps it in history and tries to restore it only
+  while the target still matches the bytes Gamma wrote. A further
+  change stops that restoration. A hard link to the old file cannot
+  reveal another atomic replacement in this last interval.
 - An external save still to be reviewed is journaled first, so it keeps
   its own credit. Then the save is journaled as the person's
   (`Author.person`): in Reviewing their suggestions (`source` `person`),

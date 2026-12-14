@@ -9,6 +9,8 @@
 // for `loadText`'s fetch, so node tests the decoding
 // (tests/textLoad.test.mjs).
 
+import { toCodePoints, toCodeUnits } from "./textAnchors.js";
+
 // The head a file opens with: one Range request of this many bytes.
 export const HEAD_BYTES = 2 * 1024 * 1024;
 // Show all reads up to this much; past it the file is read elsewhere.
@@ -36,7 +38,7 @@ export function notText(text) {
   if (text.includes("\0")) return true;
   let bad = 0;
   for (let i = text.indexOf("\ufffd"); i >= 0; i = text.indexOf("\ufffd", i + 1)) bad++;
-  return bad > BAD_SHARE * text.length;
+  return bad > 0 && bad > BAD_SHARE * toCodePoints(text, text.length);
 }
 
 // The text of `bytes`: {text, bad, binary, cut}. `bad`: some bytes were not
@@ -64,9 +66,9 @@ export function decodeText(bytes, { head = false } = {}) {
   let text;
   let bad = false;
   try {
-    text = new TextDecoder(bom?.encoding || "utf-8", { fatal: true }).decode(body, opts);
+    text = new TextDecoder(bom?.encoding || "utf-8", { fatal: true, ignoreBOM: true }).decode(body, opts);
   } catch {
-    text = new TextDecoder(bom?.encoding || "utf-8").decode(body, opts);
+    text = new TextDecoder(bom?.encoding || "utf-8", { ignoreBOM: true }).decode(body, opts);
     bad = true;
   }
   if (notText(text)) return { text: "", bad: false, binary: true, cut: false };
@@ -87,43 +89,50 @@ function lastLineBreak(body, encoding) {
   return Math.max(body.lastIndexOf(0x0a), body.lastIndexOf(0x0d));
 }
 
-// Every line past LINE_CAP characters cut there, with an ellipsis; a line
-// ends at \r\n, \r or \n, as the server's and CodeMirror's lines do, and
-// its break is kept, so the cut never moves a line's number.
-function capLines(text) {
-  if (text.length <= LINE_CAP) return { text, cut: false };
-  const parts = text.split(/(\r\n?|\n)/);
-  let cut = false;
-  for (let i = 0; i < parts.length; i += 2) {
-    if (parts[i].length > LINE_CAP) { parts[i] = `${parts[i].slice(0, LINE_CAP)}…`; cut = true; }
-  }
-  return { text: cut ? parts.join("") : text, cut };
-}
-
-// The lines of `text` (1-based) that capLines cuts, or cut already: those
-// past LINE_CAP characters, whose shown "…" the file has not. A selection
-// touching one makes no highlight (textAnchors.js spanOf).
-export function cutLinesOf(text) {
-  const out = new Set();
-  if (text.length <= LINE_CAP) return out;
+// The line cap, highlight columns and server edit limit all count code
+// points. A surrogate pair must stay intact and counts as one. Scan the
+// breaks instead of making an array of every line for a large log.
+function longLines(text, visit) {
+  if (text.length <= LINE_CAP) return;
   const breaks = /\r\n?|\n/g;
   let start = 0, n = 1;
   for (let m = breaks.exec(text); ; m = breaks.exec(text)) {
     const end = m ? m.index : text.length;
-    if (end - start > LINE_CAP) out.add(n);
-    if (!m) return out;
+    if (end - start > LINE_CAP) {
+      const at = start + toCodeUnits(text.slice(start, end), LINE_CAP);
+      if (at < end) visit(n, at, end);
+    }
+    if (!m) return;
     start = m.index + m[0].length;
     n++;
   }
 }
 
-// The file's whole size from a response: a 206's Content-Range total, else
-// Content-Length, else the bytes read. Null for a total the server did not
-// say ("*").
+// Keep the break, so a cut never moves a line's number.
+function capLines(text) {
+  const parts = [];
+  let start = 0;
+  longLines(text, (_n, at, end) => {
+    parts.push(text.slice(start, at), "…");
+    start = end;
+  });
+  return { text: start ? parts.join("") + text.slice(start) : text, cut: start > 0 };
+}
+
+// Lines cut in the source or already carrying the extra ellipsis cannot
+// supply exact highlight positions (textAnchors.js spanOf).
+export function cutLinesOf(text) {
+  const out = new Set();
+  longLines(text, (n) => out.add(n));
+  return out;
+}
+
+// In a 206, Content-Length describes only the piece returned. Without a
+// Content-Range total the file size is unknown, even after the body ends.
 export function contentTotal(status, contentRange, contentLength, read) {
   if (status === 206) {
-    const m = /\/\s*(\d+|\*)\s*$/.exec(contentRange || "");
-    if (m) return m[1] === "*" ? null : Number(m[1]);
+    const m = /^bytes\s+\d+-\d+\/(\d+)$/i.exec((contentRange || "").trim());
+    return m ? Number(m[1]) : null;
   }
   const n = Number(contentLength);
   return contentLength != null && contentLength !== "" && Number.isFinite(n) ? n : read;
@@ -180,7 +189,7 @@ export async function loadText(fileUrl, { whole = false, signal } = {}) {
   }
   const { bytes, more } = await readUpTo(res, whole ? MAX_TEXT_BYTES : HEAD_BYTES);
   if (whole && more) throw tooLarge();
-  const total = size ?? (more ? null : bytes.length);
-  const all = !more && (res.status !== 206 || bytes.length >= total);
+  const total = size ?? (more || res.status === 206 ? null : bytes.length);
+  const all = !more && (res.status !== 206 || (total != null && bytes.length >= total));
   return { ...decodeText(bytes, { head: !all }), size: total, read: bytes.length, whole: all };
 }

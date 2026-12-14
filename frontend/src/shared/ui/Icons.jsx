@@ -328,7 +328,7 @@ export const CornerDownLeftIcon = (p) => (
   <Icon {...p}><path d="m9 10-5 5 5 5" /><path d="M20 4v7a4 4 0 0 1-4 4H4" /></Icon>
 );
 export const WrapTextIcon = (p) => (
-  <Icon {...p}><path d="M3 5h18M3 11h14.5a3.5 3.5 0 0 1 0 7H12m3-3-3 3 3 3M3 18h4" /></Icon>
+  <Icon {...p}><path d="M3.75 6h16.5M3.75 12h12.375a3.375 3.375 0 0 1 0 6.75H12m2.625-2.625L12 18.75l2.625 2.625M3.75 18.75h4.5" /></Icon>
 );
 // The chat queue's Steer: a message turned into the reply under way.
 export const CornerDownRightIcon = (p) => (

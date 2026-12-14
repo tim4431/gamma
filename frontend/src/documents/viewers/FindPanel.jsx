@@ -1,22 +1,18 @@
-// The code view's Find (docs/dev/ui-design.md "The code view"): the panel
-// CodeMirror's search opens at the top of the view (search({createPanel})),
-// drawn as the app's find row, the search popover's and the chat's pieces:
-// the field in its box (.searchInputWrap, the fields' focus ring), the count
-// with the arrows (.searchNavBtn), the toggles (.searchToggle: Match case,
-// Match whole word, Regular expression) and the round ×. It drives the
-// view's search state: a change to the field or a toggle says the query
-// (setSearchQuery) and goes to the first match from the selection, or from
-// the top of the view when the selection is out of sight; Enter and
-// Shift+Enter, or the arrows, go to the next and the previous match; the ×
-// closes it. CodeMirror's keys for its panel (Ctrl+F, F3, Ctrl+G, Escape)
-// run in it as in the text.
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+// CodeMirror owns search state, matching and navigation. Its panel
+// hosts the same Find row in the reader and the editable file.
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorSelection } from "@codemirror/state";
-import { EditorView, runScopeHandlers } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from "@codemirror/search";
-import { ChevronDownIcon, ChevronUpIcon, XIcon } from "../../shared/ui/Icons";
-import { chordLabel, composing } from "../../shared/lib/hotkeys.js";
-import { t } from "../../shared/i18n/i18n.js";
+import { composing } from "../../shared/lib/hotkeys.js";
+import { t, tn } from "../../shared/i18n/i18n.js";
+import { Icon, IconButton, matchShortcut, number } from "./FileControls.jsx";
+
+function useDebounced(value, ms) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const id = setTimeout(() => setV(value), ms); return () => clearTimeout(id); }, [value, ms]);
+  return v;
+}
 
 // The most matches counted; past it the count reads "1000+".
 const MAX_COUNT = 1000;
@@ -76,8 +72,6 @@ export default function FindPanel({ view, updates }) {
   const place = matches ? matches.list.findIndex((m) => m.from === sel.from && m.to === sel.to) + 1 : 0;
   const total = matches?.list.length || 0;
 
-  const inputRef = useRef(null);
-  useLayoutEffect(() => { inputRef.current?.focus(); inputRef.current?.select(); }, []);
   const commit = (change) => {
     const next = new SearchQuery({ search: query.search, caseSensitive: query.caseSensitive, wholeWord: query.wholeWord,
       regexp: query.regexp, literal: query.literal, ...change });
@@ -85,45 +79,100 @@ export default function FindPanel({ view, updates }) {
     view.dispatch({ effects: setSearchQuery.of(next) });
     seek(view, next);
   };
+  const inputRef = useRef(null);
+  const countId = useId();
+  const { caseSensitive, wholeWord, regexp } = query;
+  const hasQuery = !!query.search;
+  const invalid = hasQuery && !query.valid;
+  const canStep = total > 0;
+  const close = () => closeSearchPanel(view);
+  let countText = "";
+  let countTone = "muted";
+  if (!hasQuery) countText = "";
+  else if (invalid) { countText = t("Invalid regular expression"); countTone = "danger"; }
+  else if (total === 0) { countText = t("No results"); countTone = "warning"; }
+  else if (place) {
+    countText = t("{current} of {total}", { current: number(place), total: number(total) + (matches.more ? "+" : "") });
+  } else countText = matches.more ? t("{count}+ matches", { count: number(total) }) : tn("{n} match", "{n} matches", total);
+
+  // Announce results only after typing settles, so screen readers aren't flooded.
+  const announced = useDebounced(countText, 450);
+
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (el) { el.focus(); el.select(); }
+  }, []);
+
+  const next = () => { if (canStep) findNext(view); };
+  const prev = () => { if (canStep) findPrevious(view); };
+
   const onKeyDown = (e) => {
     if (composing(e)) return;
-    if (runScopeHandlers(view, e.nativeEvent, "search-panel")) e.preventDefault();
-    else if (e.key === "Enter" && e.target === inputRef.current) {
-      e.preventDefault();
-      (e.shiftKey ? findPrevious : findNext)(view);
-    }
+    // Enter navigates only from the input; on a button it activates that button.
+    const inInput = e.target === inputRef.current;
+    let handled = true;
+    if (e.key === "Escape") close();
+    else if (matchShortcut(e, "Mod-F")) { inputRef.current?.focus(); inputRef.current?.select(); }
+    else if ((inInput && matchShortcut(e, "Shift-Enter")) || matchShortcut(e, "Shift-F3") || matchShortcut(e, "Mod-Shift-G")) prev();
+    else if ((inInput && matchShortcut(e, "Enter")) || matchShortcut(e, "F3") || matchShortcut(e, "Mod-G")) next();
+    else if (matchShortcut(e, "Alt-C")) commit({ caseSensitive: !caseSensitive });
+    else if (matchShortcut(e, "Alt-W")) commit({ wholeWord: !wholeWord });
+    else if (matchShortcut(e, "Alt-R")) commit({ regexp: !regexp });
+    else handled = false;
+    if (handled) { e.preventDefault(); e.stopPropagation(); }
   };
-  const toggle = (key, label, glyph) => (
-    <button type="button" className={`searchToggle${query[key] ? " on" : ""}`} aria-pressed={query[key]} title={label}
-      onClick={() => commit({ [key]: !query[key] })}>{glyph}</button>
-  );
-  // The row hears its controls' keys, as CodeMirror's own panel does.
+
   return (
-    <div className="docFindRow" onKeyDown={onKeyDown}>
-      <div className="searchInputWrap">
-        <input ref={inputRef} className="searchInput" main-field="true" value={query.search}
-          placeholder={t("Find in file…")} aria-label={t("Find")}
-          autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          onChange={(e) => commit({ search: e.target.value })} />
+    <div
+      className="ec-find docFindRow"
+      role="search"
+      aria-label={t("Find in file")}
+      data-invalid={invalid || undefined}
+      onKeyDown={onKeyDown}
+    >
+      <div className="ec-find__field">
+        <Icon name="find" className="ec-find__lead" />
+        <input
+          ref={inputRef}
+          className="ec-find__input"
+          type="text"
+          main-field="true"
+          value={query.search}
+          placeholder={t("Find in file…")}
+          aria-label={t("Find")}
+          aria-invalid={invalid || undefined}
+          aria-describedby={countId}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          enterKeyHint="search"
+          onChange={(e) => commit({ search: e.target.value })}
+        />
+        <span id={countId} className="ec-find__count" data-tone={countTone}>{countText}</span>
       </div>
-      <span className="searchNavGroup">
-        <span className="searchFindCount">{matches ? `${place}/${total}${matches.more ? "+" : ""}` : ""}</span>
-        <button type="button" className="searchToggle searchNavBtn" disabled={!total} onClick={() => findPrevious(view)}
-          title={t("{label} ({hint})", { label: t("Previous match"), hint: chordLabel("Shift-Enter") })} aria-label={t("Previous match")}>
-          <ChevronUpIcon size={14} />
-        </button>
-        <button type="button" className="searchToggle searchNavBtn" disabled={!total} onClick={() => findNext(view)}
-          title={t("{label} ({hint})", { label: t("Next match"), hint: chordLabel("Enter") })} aria-label={t("Next match")}>
-          <ChevronDownIcon size={14} />
-        </button>
-      </span>
-      {toggle("caseSensitive", t("Match case"), t("Aa"))}
-      {toggle("wholeWord", t("Match whole word"), <u>ab</u>)}
-      {toggle("regexp", t("Regular expression"), ".*")}
-      <button type="button" className="uiClose uiCloseSm" onClick={() => closeSearchPanel(view)}
-        title={t("{label} ({hint})", { label: t("Close find"), hint: chordLabel("Escape") })} aria-label={t("Close find")}>
-        <XIcon size={14} />
-      </button>
+
+      <div className="ec-find__tools">
+        <div className="ec-find__options" role="group" aria-label={t("Find in file")}>
+          <IconButton icon="matchCase" label={t("Match case")} shortcut="Alt-C" pressed={caseSensitive}
+            onClick={() => commit({ caseSensitive: !caseSensitive })} />
+          <IconButton icon="wholeWord" label={t("Whole word")} shortcut="Alt-W" pressed={wholeWord}
+            onClick={() => commit({ wholeWord: !wholeWord })} />
+          <IconButton icon="regex" label={t("Regular expression")} shortcut="Alt-R" pressed={regexp}
+            onClick={() => commit({ regexp: !regexp })} />
+        </div>
+        <span className="ec-find__sep" aria-hidden="true" />
+        <div className="ec-find__nav">
+          <IconButton icon="chevronUp" label={t("Previous match")} shortcut="Shift-Enter"
+            aria-disabled={!canStep} onClick={prev} />
+          <IconButton icon="chevronDown" label={t("Next match")} shortcut="Enter"
+            aria-disabled={!canStep} onClick={next} />
+          <IconButton icon="close" label={t("Close find")} shortcut="Escape"
+            onClick={() => close()} />
+        </div>
+      </div>
+
+      <span className="srOnly" aria-live="polite" aria-atomic="true">{announced}</span>
     </div>
   );
 }
