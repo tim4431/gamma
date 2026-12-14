@@ -12,13 +12,18 @@ set to Reading, a text a file cannot be, a suggestion too large to keep
 mark and line ends kept, no echo after the round, and an external save
 not synced yet keeping its own credit."""
 
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from conftest import doc_props, fresh_client, make_page, token_for
-from gamma import agent_changes, file_changes, page_reading, storage
+from gamma import agent_changes, file_changes, folder_links, page_reading, storage
 from gamma.documents.model import stored_name
 from gamma.local_agents import runner
 from gamma.storage import content_digest
+from gamma.vault import disk as vault_disk, store as vault_store
 from test_external_edits import _folder
 from test_file_changes_disk import MAIN, OWNER, _agent, _decide, _doc_hash, _open, _text, lab  # noqa: F401
 from test_local_agents_runner import disk  # noqa: F401
@@ -196,3 +201,169 @@ def test_no_echo_after_the_round_and_an_unsynced_external_save_keeps_its_credit(
     _sync(lab.owner, w.id)
     assert _doc_hash(lab, w.page) == content_digest(typed.encode())
     assert len(_open(lab.owner, w.page)) == 2, "the round takes the save as Gamma's own: no external edit"
+
+
+def test_line_limit_counts_unicode_code_points_like_highlights_and_file_changes(lab, disk):
+    w = _folder(lab, disk, mode="off")
+    text = "x" * (file_changes.LINE_MAX - 1) + "𝛼"
+    _write(lab.owner, w.page, text)
+    saved = _read(lab.owner, w.page)
+    assert saved["text"] == text
+    assert _write(lab.owner, w.page, text + "y", base=saved["hash"], status=400)["reason"] == "long_line"
+    assert _read(lab.owner, w.page) == saved
+
+
+def test_read_only_file_still_checks_the_revision_and_allows_an_identical_noop(lab, disk):
+    w = _folder(lab, disk, mode="off")
+    target = w.root / "main.tex"
+    snap = _read(lab.owner, w.page)
+    mode = target.stat().st_mode
+    target.chmod(0o444)
+    try:
+        assert _write(lab.owner, w.page, MAIN, base=snap["hash"]) == {"hash": snap["hash"], "noop": True}
+        stale = _write(lab.owner, w.page, MAIN + "new", base=content_digest(b"old"), status=409)
+        assert stale["conflict"] == "file_changed" and stale["hash"] == snap["hash"]
+        refused = _write(lab.owner, w.page, MAIN + "new", base=snap["hash"], status=409)
+        assert refused["conflict"] == "file_unreadable"
+        assert target.read_bytes() == MAIN.encode()
+    finally:
+        target.chmod(mode)
+
+
+@pytest.mark.parametrize("change", ["contents", "permission"])
+def test_editor_checks_again_after_the_temporary_file_is_flushed(lab, disk, monkeypatch, change):
+    if os.name == "nt" and change == "permission":
+        pytest.skip("Windows enforces read-only on the rename itself")
+    w = _folder(lab, disk, mode="off")
+    target = w.root / "main.tex"
+    base = _read(lab.owner, w.page)["hash"]
+    original = target.read_bytes()
+    external = original.replace(b"part 2.", b"part Z.")
+    assert original != external and len(original) == len(external)
+    temp_beside, rename = vault_disk._temp_beside, os.replace
+    renamed = []
+
+    def change_during_write(path, data):
+        ready = temp_beside(path, data)
+        if path == target:
+            if change == "contents":
+                target.write_bytes(external)
+            else:
+                target.chmod(0o444)
+        return ready
+
+    def observe(tmp, path):
+        if path == target:
+            renamed.append(tmp)
+        return rename(tmp, path)
+
+    monkeypatch.setattr(vault_disk, "_temp_beside", change_during_write)
+    monkeypatch.setattr(os, "replace", observe)
+    try:
+        answer = _write(lab.owner, w.page, "my new version\n", base=base, status=409)
+        if change == "contents":
+            assert answer["conflict"] == "file_changed" and answer["hash"] == content_digest(external)
+            assert target.read_bytes() == external
+        else:
+            assert answer["conflict"] == "file_unreadable"
+            assert target.read_bytes() == original
+        assert renamed == [], "no temporary overwrite of the other writer, even if a rollback could put it back"
+        assert not [p for p in target.parent.iterdir() if vault_disk.temporary(p.name)]
+    finally:
+        if change == "permission":
+            target.chmod(0o644)
+
+
+def test_recovery_cannot_acknowledge_the_old_bytes_while_a_save_is_still_running(lab, disk, monkeypatch):
+    w = _folder(lab, disk, mode="off")
+    before = _read(lab.owner, w.page)
+    writing, resume = threading.Event(), threading.Event()
+    replace = vault_disk.replace_note
+
+    def paused(*args, **kwargs):
+        writing.set()
+        assert resume.wait(10)
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(vault_disk, "replace_note", paused)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        save = pool.submit(_write, lab.owner, w.page, "sent\n", before["hash"])
+        try:
+            assert writing.wait(10)
+            # A client can lose the response and undo to the original
+            # while the worker still owns this save. Expire the read's
+            # wait immediately instead of sleeping through its deadline.
+            with monkeypatch.context() as m:
+                m.setattr(folder_links, "ROUND_WAIT_S", 0)
+                _read(lab.editor, w.page, status=503)
+        finally:
+            resume.set()
+        sent = save.result()
+    recovered = _read(lab.editor, w.page)
+    assert recovered["text"] == "sent\n" and recovered["hash"] == sent["hash"]
+    _write(lab.owner, w.page, before["text"], base=recovered["hash"])
+    assert (w.root / "main.tex").read_bytes() == MAIN.encode()
+
+
+@pytest.mark.parametrize("another_save", ["none", "after", "during_restore", "every_time"])
+def test_final_rename_race_preserves_the_latest_external_save(lab, disk, monkeypatch, another_save):
+    w = _folder(lab, disk, mode="off")
+    target = w.root / "main.tex"
+    original = os.replace
+    met = []
+
+    def racing(tmp, path):
+        if path != target:
+            return original(tmp, path)
+        if not met or another_save == "every_time" or (len(met) == 1 and another_save == "during_restore"):
+            assert len(met) < 5, "stop trying to restore a file another editor keeps saving"
+            met.append(f"external edit {len(met)}\n".encode())
+            path.write_bytes(met[-1])
+        original(tmp, path)
+        if another_save == "after":
+            path.write_bytes(b"after rename\n")
+
+    monkeypatch.setattr(os, "replace", racing)
+    assert _write(lab.owner, w.page, "my version\n", status=409)["conflict"] == "file_changed"
+    history = [entry["data"] for entry in vault_store.history(w.id, "main.tex")]
+    assert met and all(data in history for data in met)
+    if another_save != "every_time":
+        assert target.read_bytes() == (b"after rename\n" if another_save == "after" else met[-1])
+    assert not [p for p in target.parent.iterdir() if vault_disk.temporary(p.name)]
+
+
+@pytest.mark.parametrize("action", ["replace", "delete", "release"])
+def test_rename_retry_must_revalidate_after_a_sharing_violation(lab, disk, monkeypatch, action):
+    """A backup hard link still points at the old inode when a second
+    editor atomically saves its own file during the retry wait."""
+    w = _folder(lab, disk, mode="off")
+    target = w.root / "main.tex"
+    replace = os.replace
+    attempts = []
+    external = target.read_bytes().replace(b"part 2.", b"part Z.")
+
+    def sharing_violation(src, dst):
+        if dst == target:
+            attempts.append(src)
+            if len(attempts) == 1:
+                if action == "replace":
+                    other = target.with_suffix(".other")
+                    other.write_bytes(external)
+                    replace(other, target)
+                elif action == "delete":
+                    target.unlink()
+                raise PermissionError("held by another program")
+        return replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", sharing_violation)
+    answer = _write(lab.owner, w.page, "my version\n", status=200 if action == "release" else 409)
+    if action == "replace":
+        assert answer["conflict"] == "file_changed" and answer["hash"] == content_digest(external)
+        assert target.read_bytes() == external
+    elif action == "delete":
+        assert answer["conflict"] == "file_unreadable"
+        assert not target.exists()
+    else:
+        assert target.read_bytes() == b"my version\n" and answer["hash"] == content_digest(target.read_bytes())
+    assert len(attempts) == (2 if action == "release" else 1)
+    assert not [p for p in target.parent.iterdir() if vault_disk.temporary(p.name)]

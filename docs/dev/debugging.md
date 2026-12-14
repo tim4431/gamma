@@ -1572,6 +1572,20 @@ The scenarios live in `tests/e2e/scenarios/`:
   that does not pull and pushes everything, a PDF opened through `/open` added to the library
   from its tab menu, and the folder and Document menu items, whose
   messages to the shell an init script records. `--group vaults`.
+- `viewers.mjs` includes an editable LaTeX file in a disposable work
+  folder. Run it with `--group viewers`. To check an invisible caret,
+  compare a small screenshot at the collapsed selection with Playwright's
+  usual caret-free screenshot. Use `caret: "initial"` on the first one,
+  retry through the blink cycle and compare vertical pixel runs. A
+  bracket outline can tint some of those pixels. Computed CSS alone
+  cannot show whether the insertion point is actually painted.
+  The same group exercises a failing display request, IME composition,
+  a moving disk conflict, a draft in another window, undo after an
+  incoming change and a review decision. It verifies the bytes on disk.
+  For deterministic timing and merge cases use `textSessions.test.mjs`
+  and `textEdit.test.mjs`. The server's `test_text_editor.py` exercises
+  revision and permission changes during a write, including a failed
+  rename followed by an external replacement or deletion.
 - `textAnchors.mjs`: highlights and threads in a text file
   ([highlight_relocation.md](highlight_relocation.md#text-files),
   [comments.md](comments.md) "The margin"), the vaults recipe over the

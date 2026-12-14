@@ -58,7 +58,7 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
-import { configureTextSessions, fileHasPending, flushFile, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
@@ -621,7 +621,7 @@ pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
 // The code view's save owners (documents/textSessions.js) likewise, each
 // sending only while the tab is still its account's and workspace's.
 configureTextSessions({
-  request: (method, path, body) => apiJson(`${API}${path}`, jsonInit(method, body)),
+  request: (method, path, body, signal) => apiJson(`${API}${path}`, { ...jsonInit(method, body), signal }),
   identity: () => ({ account: getExpectedUser() || "", ws: getCurrentWorkspace() }),
 });
 // The account's Editing / Reviewing switched in another tab or on another
@@ -8583,8 +8583,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       });
       await collabRef.current.flush();
       await flushInk();
-      await flushFile(pageId);
-      if (collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      const fileSaved = await flushFile(pageId);
+      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
+        throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      }
     }
     await pageReading.setReading(pageId, true);
   }
@@ -9600,6 +9602,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         return undefined;
     }
   }
+  // The Save command and the viewer use the same work folder permissions.
+  const textVault = vault.state?.vault;
+  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
+    && textVault.text_editor === true;
   bindingsRef.current = keybindings;
   appCmdRef.current = {
     shareMode, homeMode, readOnly, hasPage: !!focusedBlockId, hasPdf: !!pdfUrl && !homeMode, hasDoc: !!doc && !homeMode, commentsOn,
@@ -9622,6 +9628,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // The tab the strip shows active: a pressed one whose page is still on
     // its way, else the open page's.
     closeTab: () => closeTab(tabPick || focusedBlockId),
+    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileCanSave(focusedBlockId),
+    saveTextFile: () => { requestFileSave(focusedBlockId); },
     mouseBack: () => {
       if (navStackLen) goBackNavRef.current?.();
       else if (!homeMode) goHome();
@@ -10762,12 +10770,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // this computer's server keeps the folder, unpaused and done choosing,
   // and offers the editor (`vault.text_editor`, useVault: the desktop app),
   // for an editor of the workspace on a page not set to Reading.
-  const textVault = vault.state?.vault;
-  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
-    && textVault.text_editor === true;
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, writable: fileWritable, scale: pdfScale,
+    review, writable: fileWritable, checkingAccess: vault.checking && review === "decide" && inPlace(doc), scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,

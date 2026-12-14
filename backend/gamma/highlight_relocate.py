@@ -134,7 +134,7 @@ from .documents.model import file_hash, page_document, stored_name
 from .logbuf import log
 from .ops import MAX_OPS, after_commits, apply_batches
 from .pdf_export import display_size, pdf_point_to_viewer, viewer_rect_to_pdf
-from .pdf_text import MAX_PAGES, GlyphPages, covers, has_box
+from .pdf_text import MAX_PAGES, OCR_UNITS, GlyphPages, covers, has_box, recognized_glyphs
 from .storage import find_upload_file, upload_refs
 
 CONTEXT_CHARS = shape.CONTEXT_CHARS  # of text before and after a passage, kept from the old file to tell places apart
@@ -167,7 +167,7 @@ MIN_NEEDLE = 3            # characters a passage needs to be looked for at all
 # past this cost per word of the passage...
 ROUGH_BOUND = 0.4
 # ...and aligns only where the words found unchanged (up to their
-# punctuation) hold this share of the passage's letters.
+# punctuation) hold this share of the passage's weight (_words_of).
 ROUGH_PRESENT = 0.5
 # What the rough alignment pays to drop a word of the passage, or to read it
 # as a page word less than half like it: a hair more than adding a page word
@@ -198,15 +198,25 @@ _SOFT_HYPHEN = "­"
 _PUNCT = ".,;:!?()[]{}'\"«»<>"
 _HYPHEN_BREAK_RE = re.compile(rf"(?<=\w)[-{_DASHES}][ \t]*\n\s*(?=\w)")
 _SPACES_RE = re.compile(r" {2,}")
-_WORD_RE = re.compile(r"\S+")
+# A Han character is a word of its own. OCR may separate every character
+# (or only a Latin word in the middle) with spaces a quoted line omits.
+_HAN = r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f\U00030000-\U000323af"
+_HAN_RE = re.compile(rf"[{_HAN}]")
+_HAN_SPACE_RE = re.compile(rf"(?<=[{_HAN}]) | (?=[{_HAN}])")
+_WORD_RE = re.compile(rf"[{_HAN}]|[^\s{_HAN}]+")
 _LINE_NUMBER_RE = re.compile(r"[0-9]{1,5}")
 _DIGIT_RE = re.compile(r"[0-9]")
-_WORD_HYPHEN_RE = re.compile(r"([^\W\d_]+)-(?=([^\W\d_]+))")  # a hyphen between two words' letters
+_WORD_HYPHEN_RE = re.compile(rf"([^\W\d_{_HAN}]+)-(?=([^\W\d_{_HAN}]+))")  # a hyphen between two words' letters
 # A reference mark after a word and before its punctuation, as the folded
 # text reads it: "sequence159,160." or "decoupling78.". Several digits, or a
 # list or range, since a single raised digit is as often a power (x2, cm3)
 # (PageText.without_marks; the geometry decides).
 _MARK_RE = re.compile(r"(?<=[^\W\d_]{3})([0-9]{2,}(?:[,-][0-9]+)*|[0-9]+(?:[,-][0-9]+)+)(?=[.,;:!?])")
+
+
+def has_han(text: str) -> bool:
+    """Whether a passage contains a Han character."""
+    return _HAN_RE.search(text) is not None
 
 
 def _fold(ch: str) -> str:
@@ -227,9 +237,10 @@ def _fold(ch: str) -> str:
 def normalize_quote(text: str) -> str:
     """A stored quote (the viewer's text of a selection) in the search's
     form: a word broken by a hyphen at a line's end joined, then every
-    character folded and the whitespace collapsed."""
+    character folded and the whitespace collapsed (omitted beside Han)."""
     text = _HYPHEN_BREAK_RE.sub("", text or "")
-    return _SPACES_RE.sub(" ", "".join(_fold(c) for c in text)).strip()
+    text = _SPACES_RE.sub(" ", "".join(_fold(c) for c in text)).strip()
+    return _HAN_SPACE_RE.sub("", text)
 
 
 _clock = threading.local()
@@ -293,6 +304,7 @@ class PageText:
         self._chars = "".join(chars) if all(len(ch) == 1 for ch in chars) else chars
         self._boxes = array("d", (v for _ch, box in glyphs for v in box))
         out, src = [], array("I")
+        self._han_spaces = set()  # part of the original spelling, ignored for matching
         pending = False  # a space owed before the next character
         space_glyph = 0
         for gi, ch in enumerate(chars):
@@ -313,8 +325,11 @@ class PageText:
                 continue
             for c in folded:
                 if pending:
-                    out.append(" ")
-                    src.append(space_glyph)
+                    if _HAN_RE.match(out[-1]) or _HAN_RE.match(c):
+                        self._han_spaces.add(space_glyph)
+                    else:
+                        out.append(" ")
+                        src.append(space_glyph)
                     pending = False
                 out.append(c)
                 src.append(gi)
@@ -323,7 +338,7 @@ class PageText:
         spans = [m.span() for m in _WORD_RE.finditer(self.text)]
         self.word_starts = array("I", (s for s, _e in spans))
         self.word_ends = array("I", (e for _s, e in spans))
-        self.word_texts = self.text.split()
+        self.word_texts = [self.text[s:e] for s, e in spans]
         self._first_pos = None
         self._word_index = None
         self._bare = None
@@ -368,7 +383,7 @@ class PageText:
         read = set(self.glyph_at[start:end])
         out = "".join(" " if ch.isspace() else ch
                       for ch in (self.char(gi) for gi in range(self.glyph_at[start], self.glyph_at[end - 1] + 1)
-                                 if gi in read))
+                                 if gi in read or gi in self._han_spaces))
         return _SPACES_RE.sub(" ", out).strip()
 
     def word_index(self):
@@ -484,17 +499,20 @@ def _word_cost(a: str, b: str) -> float:
 class _Words(NamedTuple):
     """A passage as the rough search aligns it: its ``words``, their
     ``cores`` (each without the punctuation at its edges, as
-    ``PageText.word_index`` has the page's) and ``weight``, the letters of
-    the cores."""
+    ``PageText.word_index`` has the page's) and their search weights."""
     words: list
     cores: list
+    weights: list
     weight: int
 
 
 def _words_of(text: str) -> _Words:
-    words = text.split()
+    words = _WORD_RE.findall(text)
     cores = [w.strip(_PUNCT) for w in words]
-    return _Words(words, cores, sum(map(len, cores)))
+    # In a Chinese sentence one misspelled Latin name can account for
+    # half the letters. Vote by word there, still scoring by characters.
+    weights = [1 if c else 0 for c in cores] if has_han(text) else list(map(len, cores))
+    return _Words(words, cores, weights, sum(weights))
 
 
 def _bound(words: int) -> float:
@@ -509,24 +527,24 @@ def _bound(words: int) -> float:
 def _holds(words: _Words, present) -> bool:
     """Whether words whose cores are ``present`` (a set) are worth aligning
     the passage ``words`` against: its words found there unchanged up to
-    their punctuation must hold ``ROUGH_PRESENT`` of its letters. A page or
+    their punctuation must hold ``ROUGH_PRESENT`` of its weight. A page or
     a window that does not is passed over, for speed: a place there reads,
     as a rule, far less like the passage than ``ROUGH_APPLY``."""
-    return sum(len(c) for c in words.cores if c in present) >= ROUGH_PRESENT * words.weight
+    return sum(w for c, w in zip(words.cores, words.weights) if c in present) >= ROUGH_PRESENT * words.weight
 
 
 def _holds_split(words: _Words, tail, head) -> bool:
     """``_holds`` for a passage split by a page break: whether, for some cut,
     its words before the cut found among ``tail`` (the cores of the first
     page's last words) and its words after it among ``head`` (the next
-    page's first) hold ``ROUGH_PRESENT`` of its letters."""
+    page's first) hold ``ROUGH_PRESENT`` of its weight."""
     cores = words.cores
-    after = [0] * (len(cores) + 1)  # after[i]: the letters of cores[i:] found in head
+    after = [0] * (len(cores) + 1)  # after[i]: the weight of cores[i:] found in head
     for i in range(len(cores) - 1, -1, -1):
-        after[i] = after[i + 1] + (len(cores[i]) if cores[i] in head else 0)
+        after[i] = after[i + 1] + (words.weights[i] if cores[i] in head else 0)
     need, before = ROUGH_PRESENT * words.weight, 0
     for cut in range(1, len(cores)):
-        before += len(cores[cut - 1]) if cores[cut - 1] in tail else 0
+        before += words.weights[cut - 1] if cores[cut - 1] in tail else 0
         if before + after[cut] >= need:
             return True
     return False
@@ -727,13 +745,17 @@ class Piece(NamedTuple):
     skipped: int = 0
 
 
+def _inside_word(ch: str) -> bool:
+    return ch.isalnum() and not _HAN_RE.match(ch)
+
+
 def _edges(needle: str, context) -> tuple[bool, bool]:
     """Whether an exact copy of ``needle`` must start and end on a word's
     edge: yes, unless its ``context`` (``(before, after)`` in the old file)
     shows the old passage itself began or ended inside a word."""
     before, after = context or ("", "")
-    return (needle[0].isalnum() and not (before and before[-1].isalnum()),
-            needle[-1].isalnum() and not (after and after[0].isalnum()))
+    return (_inside_word(needle[0]) and not (before and _inside_word(before[-1])),
+            _inside_word(needle[-1]) and not (after and _inside_word(after[0])))
 
 
 @lru_cache(maxsize=256)
@@ -766,8 +788,8 @@ def _exact(text: str, needle: str, edges: tuple[bool, bool], lo: int = 0, hi: in
     hi = len(text) if hi is None else hi
     pattern = _hyphens_optional(needle)
     for at, end in _copies(text, needle, pattern, lo, hi):
-        if not ((need_start and at > 0 and text[at - 1].isalnum())
-                or (need_end and end < len(text) and text[end].isalnum())):
+        if not ((need_start and at > 0 and _inside_word(text[at - 1]))
+                or (need_end and end < len(text) and _inside_word(text[end]))):
             yield at, end
 
 
@@ -816,7 +838,7 @@ def _piece_hits(page: PageText, piece: Piece, wlo: int, whi: int, exact_chars: i
     hits = [(0.0, at, end) for at, end in _exact(page.text, text, _edges(text, piece.context), lo, hi - len(text))]
     if hits or len(text) < exact_chars:
         return hits
-    words = text.split()
+    words = _WORD_RE.findall(text)
     bound = _bound(len(words))
     cost, a, b = _align(words, page.word_texts, wlo, whi, bound)
     if cost > bound or b <= a:
@@ -836,7 +858,7 @@ def _beside(pages: dict, page_no: int, at: int, piece: Piece, skipped: int, forw
     found cheapest (an exact copy first), then one on the same page, then
     the one with a gap nearest ``skipped``; None when there is none."""
     reach = skipped + JOIN_SLACK
-    n = len(piece.text.split())
+    n = len(_WORD_RE.findall(piece.text))
     pad = n + int(_bound(n)) + 1  # the words a hit within reach may run on for
     page = pages[page_no]
     w = bisect_left(page.word_starts, at)  # the page's words before ``at``
@@ -883,7 +905,7 @@ def _by_pieces(pages: dict, pieces: list[Piece], tick=None, *, exact_chars: int 
     pieces' ``spans`` and, as its confidence, how alike the old pieces and
     the ones found read, each joined with a space; ``tick()`` runs once
     per page the rough search for the longest piece covers."""
-    lengths = [len(p.text.split()) for p in pieces]
+    lengths = [len(_WORD_RE.findall(p.text)) for p in pieces]
     k = lengths.index(max(lengths))
     anchor = pieces[k]
     whole = " ".join(p.text for p in pieces)
@@ -1260,10 +1282,14 @@ def find_quote(src, quote: str, page_no: int) -> Quoted | None:
             match = find_passage(pages, needle, hint_page=page_no, closest=CLOSEST_MIN)
         if match is None:
             return None
-        spans = _spans(match)
-        boxes = [] if match.below else _boxes(pages, match, spans)
-        return Quoted(match.page, _position(match.page, doc.frame(match.page), boxes) if boxes else None,
-                      _spelled(pages[match.page], spans), match.confidence, match.below, match.twin)
+        return _quoted(pages, match, doc.frame(match.page))
+
+
+def _quoted(pages: dict, match: Match, frame) -> Quoted:
+    spans = _spans(match)
+    boxes = [] if match.below else _boxes(pages, match, spans)
+    return Quoted(match.page, _position(match.page, frame, boxes) if boxes else None,
+                  _spelled(pages[match.page], spans), match.confidence, match.below, match.twin)
 
 
 def place_quote(src, quote: str, page_no: int) -> tuple[dict | None, str, float]:
@@ -1297,7 +1323,20 @@ def cite(src, quote: str, page_no: int) -> dict:
     (``twin``: two copies, which a quote without context cannot tell
     apart); ``{"status": "missing"}`` when nothing reads alike from
     ``ROUGH_APPLY``. ValueError as ``find_quote``'s."""
-    found = find_quote(src, quote, page_no)
+    return _citation_answer(find_quote(src, quote, page_no))
+
+
+def cite_lines(lines, quote: str, page_no: int) -> dict:
+    """Match one page's transient OCR words, in the same upright frame
+    the raster was drawn in. Both axes already run from 0 to OCR_UNITS,
+    even when the underlying PDF has a crop or a rotation."""
+    frame = ((0, 0, OCR_UNITS, OCR_UNITS), 0)
+    pages = {page_no: PageText(recognized_glyphs(lines, frame))}
+    match = find_passage(pages, normalize_quote(quote), hint_page=page_no)
+    return _citation_answer(_quoted(pages, match, frame) if match else None)
+
+
+def _citation_answer(found: Quoted | None) -> dict:
     if found is None or found.below or found.position is None:
         return {"status": "missing"}
     if found.twin:
@@ -1450,7 +1489,7 @@ def _joined(page: PageText, stretches: list, spell: bool = False) -> str:
             out = head + part
         else:
             out += " " + part
-    return out
+    return out if spell else _HAN_SPACE_RE.sub("", out)
 
 
 def _spelled(page: PageText, spans) -> str:
@@ -1481,7 +1520,7 @@ def _pieces(page: PageText, stretches: list) -> list[Piece]:
     side."""
     groups, skipped = [[stretches[0]]], [0]
     for prev, cur in zip(stretches, stretches[1:]):
-        words = len(page.text[prev[1]:cur[0]].split())
+        words = len(_WORD_RE.findall(page.text[prev[1]:cur[0]]))
         if words:
             groups.append([cur])
             skipped.append(words)
@@ -2009,7 +2048,7 @@ def place_all(new, items: list[tuple[str, dict]], progress=None, *, read_from=No
             continue
         # An area: the text inside it, else the picture under it, else later with its neighbours.
         old_box = _norm_rect(ref["boundingRect"], _size(ref))
-        if anchor is not None and len(needle) >= AREA_MIN_CHARS and len(needle.split()) >= AREA_MIN_WORDS:
+        if anchor is not None and len(needle) >= AREA_MIN_CHARS and len(_WORD_RE.findall(needle)) >= AREA_MIN_WORDS:
             match = find_passage(texts, needle, hint_page=hint, context=context, near=near, tick=progress,
                                  min_match=min_match, exact_chars=exact_chars)
             # Only the whole of its text places an area: its part on one page would put the box askew.

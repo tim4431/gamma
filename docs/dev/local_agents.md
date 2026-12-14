@@ -2375,7 +2375,8 @@ nobody else learns it exists), 403 for a token or the guest
   Undo of its kept ones or Redo of its undone ones, newest first, the first
   refusal stopping it and said under the row; and *Show the changes*, its
   hunks as a small unified diff (`documents/fileHunks.js` `hunkRows`: the
-  context muted, what went, what came, the changed words marked), each
+  context muted, what went, what came, what changed marked as the code
+  view marks it, letter by letter where only some letters did), each
   with its place, a press on an open one landing on it in the code view,
   and its own decision. A hunk the journal no longer holds shows its lines
   and no button. With several such files the card's head has Accept all

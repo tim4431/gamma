@@ -1,8 +1,8 @@
 // The engine a window reads a scan's pages with (docs/dev/pdf_loading.md
 // "Recognized words"; docs/dev/frontend-refactor.md "Lazy boundaries"):
 // tesseract.js and what pdf/ocrLoop.js's run is handed in the browser. A
-// chunk of its own, reached only by pdf/ocrRuns.js's import() when a run
-// starts, so no other screen fetches or parses it.
+// chunk of its own, fetched only when a run starts or a citation needs
+// this window to read a scanned page.
 //
 // Every file comes from this server: the worker script and the one core
 // this build ships (the single-file SIMD LSTM build, its WASM inlined, so no
@@ -32,7 +32,8 @@ import { canvasLimits } from "../shared/lib/canvasSize.js";
 import { apiJson } from "../shared/lib/utils";
 import { getJob, startJob } from "../tasks/tasksApi";
 import { browserEnv, runWindow } from "./ocrLoop.js";
-import { hasSimd, pageDpi, toPgm, workerOptions, zoomPlan } from "./ocrRaster.js";
+import { LIMITS, hasSimd, pageDpi, parseTsv, toPgm, workerOptions, zoomPlan } from "./ocrRaster.js";
+import { running } from "./ocrRuns.js";
 import { loadPdfEngine, openPdfDocument } from "./PdfViewer";
 
 // The run pdf/ocrRuns.js starts: `runWindow`'s, its server reached through
@@ -57,13 +58,23 @@ export function run({ docId, pageId, capability, client, tasks, meta, signal, re
   return runWindow({ docId, pageId, capability, client, signal, report }, { api, engine, env: browserEnv() });
 }
 
+// A one-page lookup borrows the viewer's document. Leave its resources
+// alone, and avoid holding a second OCR engine alongside a document run.
+export const citationOcr = {
+  raster: (doc, n, signal) => hasSimd() && typeof Worker === "function" && !running()
+    ? raster(doc, n, undefined, signal, { shared: true }) : null,
+  worker: startWorker,
+  parseTsv,
+  maxBody: LIMITS.max_body,
+};
+
 // Page `n` of `doc` drawn for the engine, as `render` (the plan's) says:
 // {pgm, width, height, dpi}. The canvas and the page's resources go before
 // it returns. `signal` calls it off (the page ran out of time, the run
 // stopped): a drawing under way is cancelled and its canvas released at
 // once, and one whose page came only after that draws nothing, so pages
 // that waited behind a stalled one do not each hold a canvas.
-async function raster(doc, n, render, signal) {
+async function raster(doc, n, render, signal, { shared = false } = {}) {
   const lib = await loadPdfEngine();
   const page = await doc.getPage(n);
   const canvas = document.createElement("canvas");
@@ -92,7 +103,7 @@ async function raster(doc, n, render, signal) {
     signal?.removeEventListener("abort", cancel);
     canvas.width = 0;
     canvas.height = 0;
-    page.cleanup();
+    if (!shared) page.cleanup();
   }
 }
 
@@ -104,7 +115,7 @@ async function raster(doc, n, render, signal) {
 // one it spawns is caught as it is made (createWorker spawns it before its
 // first await), so a worker that never got ready can be ended too. Every
 // call is raced against the errorHandler's report.
-function startWorker(models) {
+function startWorker(models, languages) {
   const { langs, oem, options, parameters } = workerOptions({ models, workerPath, corePath });
   let broken;
   const fault = new Promise((_, reject) => { broken = reject; });
@@ -120,7 +131,7 @@ function startWorker(models) {
     }
   };
   try {
-    made = Tesseract.createWorker(langs, oem, { ...options, errorHandler, logger: () => {} });
+    made = Tesseract.createWorker(languages ?? langs, oem, { ...options, errorHandler, logger: () => {} });
   } finally {
     globalThis.Worker = Native;
   }

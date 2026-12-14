@@ -159,6 +159,21 @@ async function withFetch(res, run) {
   try { return await run(); } finally { globalThis.fetch = real; }
 }
 
+test("a head refused with a zero-byte total opens an empty text file", async () => {
+  const { res, got } = served(416, { "content-range": "bytes */0" }, 1);
+  assert.deepEqual(await withFetch(res, () => loadText("/empty.tex")),
+    { text: "", binary: false, bad: false, cut: false, size: 0, read: 0, whole: true });
+  assert.equal(got.pulled, 0);
+  assert.equal(got.cancelled, true);
+});
+
+test("other range errors and a failed whole read stay errors", async () => {
+  for (const [range, whole] of [["bytes */42", false], ["", false], ["bytes */0", true]]) {
+    const res = new Response(null, { status: 416, headers: range ? { "content-range": range } : {} });
+    await assert.rejects(withFetch(res, () => loadText("/f.tex", { whole })), { status: 416 });
+  }
+});
+
 test("Show all past 16 MiB says too large from the size alone, the body left unread", async () => {
   const { res, got } = served(200, { "content-length": String(60 * 1024 * 1024) }, 60);
   await assert.rejects(withFetch(res, () => loadText("/f.log", { whole: true })), (err) => err.tooLarge && err.size === 60 * 1024 * 1024);
@@ -188,4 +203,25 @@ test("a one-line file past the head opens at its first 10,000 characters", async
   assert.equal(out.whole, false);
   assert.equal(out.cut, true);
   assert.equal(out.text, `${"x".repeat(LINE_CAP)}…`);
+});
+
+test("a displayed line and a highlight agree with the server's Unicode character count", () => {
+  const fits = "a".repeat(LINE_CAP - 1) + "😺";
+  const text = fits + "\n" + fits + "extra\n";
+  const out = decodeText(utf8(text));
+  assert.equal(out.text, fits + "\n" + fits + "…\n");
+  assert.deepEqual([...cutLinesOf(out.text)], [2]);
+  assert.deepEqual([...cutLinesOf(text)], [2]);
+  assert.equal(notText("😺".repeat(18) + "�"), true, "one bad character in nineteen");
+  assert.equal(decodeText(utf8("\ufeff\ufeffabc")).text, "\ufeffabc", "strip only the signature");
+});
+
+test("a partial response with an unknown total stays partial", async () => {
+  for (const range of ["bytes 0-99/*", "", "garbled/100"]) {
+    const { res } = served(206, { "content-range": range, "content-length": "100" }, 1, 100);
+    const out = await withFetch(res, () => loadText("/f.tex"));
+    assert.equal(out.whole, false);
+    assert.equal(out.size, null);
+    assert.equal(out.read, 100);
+  }
 });

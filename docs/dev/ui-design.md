@@ -1810,6 +1810,13 @@ on the right, Files first on the left, which is empty by default).
   (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
   coarse pointer reached over half a window header, grip and close button
   included.
+- **Scrollbars.** The Library and Notes share a full-width `.blockList`.
+  Its scrollbar sits at the pane edge like the PDF viewer's, even after
+  resizing. The list pads its content by 12 px on each side and reserves
+  the scrollbar gutter so the rows stay put as the list grows. The title
+  has its own 12 px side margins. The notes follow the pane's width even
+  in a narrow tab group. Page actions wrap below the title when the two
+  no longer fit together, and row tools can wrap below the text.
 - **The compact shell** neither drags nor folds a window: without
   `onGrip` the title is a plain label, with no "⠿".
 - **Tab groups.** Pages stand side by side in the dock's middle, two
@@ -1907,66 +1914,76 @@ on the right, Files first on the left, which is empty by default).
 
 ### The code view
 
-A text document's pane (`documents/viewers/TextViewer.jsx`,
-[documents.md](documents.md) "Viewers"): a CodeMirror view in its own
-chunk, read-only, or editable for a work folder's text file in the
-desktop app ([documents.md](documents.md) "Editing a work folder's text
-file").
+A text document opens in one CodeMirror view
+(`documents/viewers/TextViewer.jsx`). It can display an ordinary file,
+preview a tab or [edit a local work folder's text file](documents.md#viewers).
+The view keeps its selection and scroll position while file access
+resolves. `useTextSource` chooses the document and revision. Every
+control uses that choice.
 
-- **Read-only, not disabled.** `EditorState.readOnly` and
-  `EditorView.editable.of(false)` (one compartment, which editing swaps),
-  never a contenteditable with `readOnly`: a tap would raise the virtual
-  keyboard. The content carries `tabindex="0"`
-  and an `aria-label`, so it takes the focus for Ctrl+F, Ctrl+A and copy;
-  the selection is the browser's own (no `drawSelection`), as in the block
-  editor, so it takes the theme's `--selection` as every selection does
-  (*Surfaces* above), and with a text highlighter armed the highlighter's
-  tint (`--selection-color`), as over a PDF's text.
-- **Colours.** The grammar's tokens are mapped to the `.hljs-*` classes
-  app.css colours for every theme (`viewers/hljsTags.js`, the notes' and
-  the chat's fenced code), so the view brings no colour and no
-  `EditorView.darkTheme`; its chrome and gutters are the tokens
-  (`viewers/viewers.css`).
-- **Find.** Ctrl+F opens Find at the top (the pane's foot holds the × and
-  the full-screen box; the scroller pads its bottom 56 px for them); App's
-  `app.search` declines inside `.docTextView`, so it opens alone. It is
-  CodeMirror's search with its panel built from the app's find row
-  (`viewers/FindPanel.jsx`, `search({ createPanel })`), the pieces of the
-  search popover's and the chat's: the field in `.searchInputWrap` (the
-  fields' focus ring), the count and the `searchNavBtn` arrows, the
-  `searchToggle` toggles Match case, Match whole word and Regular
-  expression, and a `uiClose uiCloseSm`; never CodeMirror's own field,
-  buttons and checkboxes. Typing goes to the first match from the
-  selection (from the top of the view when the selection is out of
-  sight); Enter and Shift+Enter step, Escape closes. CodeMirror's Go to
-  line is left out, its dialog being CodeMirror's own.
-- **Keys and touch.** A finger has no Ctrl+F, so the bar carries **Find**
-  (rule 1 under [Adding a control](#adding-a-control); its title names the
-  chord), beside **Wrap** (on by default in the phone layout; session
-  state) and **Download**. Ctrl+wheel over the view is the text size,
-  through `useTextScale` on the editor (`--text-scale`), not a page zoom.
-- **The head first.** A file opens with one Range request of its first
-  2 MiB (`viewers/textLoad.js`), cut at its last whole line (a file that is
-  one line, a minified bundle, shows that line) and at 10,000 characters a
-  line; a bar at the foot says what shows and **Show all** reads the rest,
-  up to 16 MiB. A byte-order mark picks the encoding; invalid
-  UTF-8 shows as � with a line saying so; a NUL, or more than 5% of the
-  text �, means the file was no text, and the pane hands over to the file
-  pane.
-- **The bar's word** is the Format column's (`formatLabel`: MATLAB, INI),
-  not the grammar's name.
-- **Editing.** Where the file can be edited the view simply is: a caret,
-  CodeMirror's default keys and Tab to indent (Escape then Tab leaves the
-  text, CodeMirror's rule), Find as before, no Save button. The bar says
-  *Saved* or *Saving…* after the file's size (`.docTextMeta`, a polite
-  live region); why a save waits (an agent at work) or was refused, and
-  why a file the reader may edit is read-only here, is a `.docTextNote`
-  line under the bar, as is the offer to restore typing an earlier session
-  did not save (*Restore unsaved edits*, *Discard*). Undo and Redo are the
-  app's commands, which act on the file's own history while focus is in
-  the view. While the text holds typing not saved, a selection gets no
-  popup and is not sent to the chat, and is not tinted for the armed
-  highlighter: its lines would not be the saved file's.
+- **Access.** While the desktop app checks the folder and opens the
+  file, the status reads *Opening…*. A read-only view uses
+  `EditorState.readOnly` and `EditorView.editable.of(false)`. It has a
+  name and `tabindex="0"` for Find, Select All and Copy. A tap does
+  not bring up a keyboard. A pending edit stays visible if a save
+  loses permission.
+- **Caret and selection.** The browser paints both. Keep an opaque
+  `--accent-text` caret on the editable `.cm-content` and its syntax
+  spans. Transparent caret colour leaves no insertion point because
+  this view uses native selection. The focused line uses `--bg-block`
+  and its number uses `--text-primary`. Blur clears the band and
+  restores the muted gutter. Matching brackets have an outline and a
+  mismatch gets a wavy underline. The theme in `viewers/textEditor.css`
+  targets the main editor so comment editors keep their own styles.
+  Syntax uses the same `.hljs-*` classes as code in notes and chat
+  (`viewers/hljsTags.js`).
+- **Header and footer.** `TextFileBar.jsx` shows the name, format
+  (`formatLabel`), line count and, when known for this revision, byte
+  count. Metadata yields space before the name. A fixed-width status
+  slot holds an icon and a label. A short write skips *Saving…*.
+  **Wrap lines**, **Find** and **Download** stay in place. Review
+  controls move to a separate row in a narrow pane. The line, column
+  and selection count sit beside the frame's tools below the editor.
+  Lines and columns start at one and columns count Unicode code points.
+  The frame takes no extra row for a tab group's preview.
+- **Notices.** `FileNotices.jsx` explains a delay or refusal, offers
+  Retry where possible and warns when a local recovery copy failed.
+  A recovered draft can be compared, restored or discarded. Discard
+  asks for confirmation and focuses **Keep**. Download exports the
+  current buffer as UTF-8 with LF breaks when edits are pending or the
+  asset still names an earlier revision. Otherwise it saves the
+  original bytes.
+- **Compare.** `FileComparison.jsx` docks below the editor and presents
+  one differing range at a time. Each side shows the line numbers and
+  marks the differing text. A long line opens around its first change,
+  with a control to expand it. Each range needs a choice before
+  **Apply choices**. A newer disk revision resets the choices. Typing
+  closes the comparison. The comparison has a single scrolling area
+  for the text. Short panes use a compact row of controls and omit the
+  duplicate conflict notice while comparing.
+- **Find.** Ctrl+F opens `viewers/FindPanel.jsx` above the text.
+  `app.search` leaves this chord to the code view. CodeMirror's search
+  keeps backslashes literal in plain queries, including a selected
+  LaTeX command. Typing finds the next match from the selection or the
+  top of the visible text. Wrapping includes matches spanning the caret.
+  Match case, whole word and regular expression are independent toggles.
+  The count indicates a capped result and marks an invalid expression.
+  Enter in the field steps forward, Shift+Enter steps back and Escape
+  closes Find. Enter on a button activates it.
+- **Editing.** Tab indents and Escape then Tab leaves the text. Alt+Left
+  stays with the editor even at the beginning of the document. Plain
+  text drops insert text. Files and Gamma objects go to the page's drop
+  handlers. Ctrl+wheel changes text size via `useTextScale`. Wrapping
+  starts on in the phone layout. The app owns the [save and undo
+  commands](hotkeys.md). Selections from pending edits stay out of
+  chat and new highlights until their line numbers belong to a saved
+  revision.
+- **Reading large files.** `viewers/textLoad.js` reads the first 2 MiB
+  of an ordinary file. It stops at a whole line when possible and caps
+  lines at 10,000 Unicode code points. **Show all** reads up to 16 MiB.
+  A byte-order mark selects the encoding. Invalid UTF-8 shows as � with
+  a notice. A NUL or more than 5% replacement characters sends the
+  document to the file pane.
 - **Place.** The top line (`{line}`) is what the view reports and opens at,
   so a tab group's pane and the live page stand at the same line; a closed
   pane opens again at the line it showed, and Back scrolls to the line the
@@ -1976,8 +1993,8 @@ file").
   read, not found) with a 3 px accent bar at the gutter's edge, whole lines
   and every wrapped part of them; the view centres a line, and puts a
   range's first line at the top. Moved, lost
-  and past-the-end say so in `.docMarkNotice`, a bar under the toolbar in
-  the `.docTextNote` place with the same accent bar, `--bg-elevated`; the
+  and past-the-end say so in `.docMarkNotice`, a notice below the header
+  with the same accent bar on `--bg-elevated`. The
   plain "Line N marked." is for a screen reader alone (`.srOnly`). Escape
   or a press off the marked lines ends both, as the PDF's mark ends.
 - **The highlights** ([documents.md](documents.md) "A range of a text
@@ -2663,8 +2680,8 @@ row's height, on its first line and level with its text at any text size, a
 heading's taller line included (`--row-line`); on a tall block that is its top.
 The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
-clear of the parent's guide line; at the top level, over the pane's padding,
-which `.blockList` reaches into so the "+" is not clipped, and clear of the
+clear of the parent's guide line. At the top level it sits over the left
+padding of `.blockList`, which keeps the "+" visible and clear of the
 6 px hit margin of the sash beside the pane, which would take the press. A
 row's text therefore stands 12 px further right than the drag/menu handle alone
 needed. A read-only row has no gutter. `onBlockDragOver` counts in the same

@@ -1570,14 +1570,14 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   // scrolling across many pages is what made find-next feel sluggish.
   const scrollToPositionRef = useRef(null);
   useEffect(() => {
-    scrollToPositionRef.current = async ({ position, box, behavior, offset }) => {
+    scrollToPositionRef.current = async ({ position, box, behavior, offset, signal }) => {
       const pn = position?.pageNumber;
       if (!pn || !viewerRef.current || !pdfDoc) return;
       const heights = pageHeightsRef.current;
 
       // Lazy-compute missing page sizes up to target page
       const widths = pageWidthsRef.current;
-      for (let i = heights.length; i < pn; i++) {
+      for (let i = heights.length; i < pn && !signal?.aborted; i++) {
         try {
           const vp = (await pdfDoc.getPage(i + 1)).getViewport({ scale: 1 });
           heights[i] = vp.height;
@@ -1588,6 +1588,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         }
       }
 
+      if (signal?.aborted || !viewerRef.current) return;
       const v = viewerRef.current, to = jumpTarget(position, box, offset ?? 80, scale);
       const dist = Math.hypot(to.top - v.scrollTop, (to.left ?? v.scrollLeft) - v.scrollLeft);
       v.scrollTo({ ...to, behavior: behavior || (dist > 1500 ? "auto" : "smooth") });
@@ -1658,26 +1659,31 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   };
 
   // Wait for this document, scroll to the cited page and ask the server
-  // where the quote stands (pdfCitation.js): the active citation is then the
-  // place found, on the page it names (the cited one or one beside it), and
-  // only that page is mounted for it.
+  // where the quote stands (pdfCitation.js). A scan may take a few seconds
+  // to read. Dismissing it also stops the lookup, even before its notice.
   const [activeCitation, setActiveCitation] = useState(null);
   useEffect(() => {
     setActiveCitation(null);
     if (!citation || !pdfDoc || displayedUrl !== url || citation.page > pdfDoc.numPages) return;
-    const ctl = new AbortController();
-    const shown = Promise.resolve(scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto" }));
-    const found = citation.quote ? locateCitation(citation, { signal: ctl.signal }) : null;
+    const ctl = new AbortController(), { signal } = ctl;
+    const shown = scrollToPositionRef.current?.({ position: { pageNumber: citation.page }, behavior: "auto", signal });
+    if (!citation.quote) return () => ctl.abort();
+    const pending = setTimeout(() => {
+      if (!signal.aborted) setActiveCitation({ ...citation, place: { status: "looking" } });
+    }, 500);
+    const found = locateCitation(citation, { signal, pdfDoc, apiJson });
     Promise.all([shown, found]).then(([, place]) => {
-      if (ctl.signal.aborted) return;
+      clearTimeout(pending);
+      if (signal.aborted) return;
       const page = place?.page >= 1 && place.page <= pdfDoc.numPages ? place.page : citation.page;
       setActiveCitation({ ...citation, page, place });
     });
-    return () => ctl.abort();
-  }, [citation, pdfDoc, displayedUrl, url]);
-  useEffect(() => {
-    if (!activeCitation) return;
-    const dismiss = (e) => { if (e.key === "Escape") setActiveCitation(null); };
+    const dismiss = () => {
+      ctl.abort();
+      clearTimeout(pending);
+      setActiveCitation(null);
+    };
+    const onKey = (e) => { if (e.key === "Escape") dismiss(); };
     const clickAway = (e) => {
       // The marks let pointer input through to the PDF text, so hit-test
       // their rectangles without interfering with selection or links.
@@ -1688,15 +1694,15 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
         }
       }
-      setActiveCitation(null);
+      dismiss();
     };
-    document.addEventListener("keydown", dismiss);
-    document.addEventListener("click", clickAway, true);
+    document.addEventListener("keydown", onKey, { signal });
+    document.addEventListener("click", clickAway, { capture: true, signal });
     return () => {
-      document.removeEventListener("keydown", dismiss);
-      document.removeEventListener("click", clickAway, true);
+      clearTimeout(pending);
+      ctl.abort();
     };
-  }, [activeCitation]);
+  }, [citation, pdfDoc, displayedUrl, url]);
 
   // Current-page widget (top-right): tracks scrolling, and typing a number
   // jumps. The "current" page is the one covering a point a third of the way
