@@ -55,9 +55,15 @@ const held = (id, label, keys) => cmd(id, label, GROUP_PDF, keys, () => false, {
 // Import, Export, the palette, the confirm box…) sits in a `.reportOverlay`,
 // a nested one later in the DOM than its parent. A closed one's copy on its
 // way out (data-leaving, shared/ui/leave.js), and what it holds, is not open.
+// Asked on every key: the overlays are a live collection, in document
+// order, read from the last without a query (most keys find it empty).
+let overlays = null;
 function topDialog() {
-  const all = document.querySelectorAll(".reportOverlay:not([data-leaving], [data-leaving] *)");
-  return all.length ? all[all.length - 1] : null;
+  overlays ??= document.getElementsByClassName("reportOverlay");
+  for (let i = overlays.length - 1; i >= 0; i--) {
+    if (!overlays[i].closest("[data-leaving]")) return overlays[i];
+  }
+  return null;
 }
 // While a dialog is open it owns the keys: only the commands whose
 // `inDialog(dialog)` holds dispatch. The rest act on the page behind it,

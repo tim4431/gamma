@@ -1121,6 +1121,20 @@ its rect. `growFrom(x, y, pos)` is the transform-origin that makes it
 grow from the point it opens from, also when it took the other side or
 was kept inside the window.
 
+A surface opened from inside a rendered note, a chat message or a formula
+is portaled to `<body>`, or drawn beside the row as the "/", `[[`, `@` and
+merge popups are (children of `.blockRowWrap`). Those boxes carry an
+identity transform (`.blockRendered`, `.chatBubble`, `.katex-display > .katex`
+in app.css; it lets hit testing skip them, [latex_editing.md](latex_editing.md#how-formulas-are-drawn)),
+which makes each the containing block of a fixed or absolute descendant
+and a stacking context of its own, and a note row (`.blockList .blockRow`)
+clips what reaches more than 24 px past it. What hangs from a note over the
+notes below it (an open table cell growing down, a refused Accept or
+Reject's card, the note's own or one on a sheet drawn in it) turns both
+off for its note while it shows (`:has()` in app.css; a browser without
+`:has()` takes neither); a new surface of that kind joins that rule, or is
+portaled.
+
 ### Dialogs
 
 `.reportOverlay` › `.reportModal` is the one dialog surface (settingsKit's

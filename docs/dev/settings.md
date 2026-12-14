@@ -279,7 +279,9 @@ and integration tokens get an empty list. The sources:
 Warnings in the log are deliberately not a notice (too noisy for a dot).
 
 The frontend: `app/useNotices.js` (one instance in App.jsx) polls every
-five minutes and on window focus, and `app/notices.js` (pure,
+five minutes and when the window comes back, once per wake and not within
+15 s of a read that came back (`shared/lib/wake.js`), keeping the list
+while it reads the same, and `app/notices.js` (pure,
 `tests/notices.test.mjs`) folds the list into the strongest `tone`, the
 strongest tone per `pane`, and `firstPane`. The `.noticeDot` (red; accent
 for an `info` notice) sits on the account button, after the account menu's

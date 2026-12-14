@@ -49,6 +49,7 @@ import { touchTyping } from "../shared/lib/pointer.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
+import { onWake } from "../shared/lib/wake.js";
 import { followUpSteers } from "./enterKey.js";
 import { chatFailure, failureCopy, failureFields, fixLabel } from "./chatErrors";
 import { BLOCK_TOOLS, changePlace, isChange } from "./agentActions.js";
@@ -795,34 +796,27 @@ export default function ChatDock({
   // on (a newer answer, a New chat), so the stored copy is read again and
   // shown when its version is not the one this tab holds. Only while this
   // tab's copy is saved and no reply streams here: otherwise the next save's
-  // merge brings the stored copy in. The draft in the composer stays.
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "hidden") return;
-      const key = chatKeyRef.current;
-      const reply = session.getSnapshot().replies.get(key);
-      if (session.isActive(key) || (reply && !session.isSaved(key))) return;
-      const version = session.version(key);
-      apiJson(`${API}/chats/${encodeURIComponent(key)}`).then((data) => {
-        if (data.updated_at === undefined || data.updated_at === version) return; // a share view has no version
-        if (chatKeyRef.current !== key || session.isActive(key)
-          || session.getSnapshot().replies.get(key) !== reply || session.version(key) !== version) return;
-        session.forget(key);
-        session.seen(key, data.messages || [], data.updated_at);
-        session.remember(key, data.messages || [], data.title || "");
-        setLoadError("");
-        setChatMessages(data.messages || []);
-        setChatTitle(data.title || "");
-        setHistoryRead("");
-      }).catch(() => {});
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [session]);
+  // merge brings the stored copy in. The draft in the composer stays. Once
+  // per wake (shared/lib/wake.js): the focus and the page shown again that
+  // bring a tab back read it once.
+  useEffect(() => onWake(() => {
+    const key = chatKeyRef.current;
+    const reply = session.getSnapshot().replies.get(key);
+    if (session.isActive(key) || (reply && !session.isSaved(key))) return;
+    const version = session.version(key);
+    apiJson(`${API}/chats/${encodeURIComponent(key)}`).then((data) => {
+      if (data.updated_at === undefined || data.updated_at === version) return; // a share view has no version
+      if (chatKeyRef.current !== key || session.isActive(key)
+        || session.getSnapshot().replies.get(key) !== reply || session.version(key) !== version) return;
+      session.forget(key);
+      session.seen(key, data.messages || [], data.updated_at);
+      session.remember(key, data.messages || [], data.title || "");
+      setLoadError("");
+      setChatMessages(data.messages || []);
+      setChatTitle(data.title || "");
+      setHistoryRead("");
+    }).catch(() => {});
+  }), [session]);
 
   // History: the bucket's earlier conversations (server `chat_history`).
   // "New chat" archives the current one there instead of deleting it, and
@@ -1309,6 +1303,16 @@ export default function ChatDock({
     }
   }, []);
   useEffect(keepChatEnd, [transcriptMessages, busyHere, onComputer, keepChatEnd]);
+  // A display formula is drawn only as it comes near the view (app.css
+  // .mathLazy), standing at an estimate until then that leaves out the
+  // scrollbar under one wider than the column: the end is kept again as
+  // each is drawn.
+  useEffect(() => {
+    if (!chatBox) return;
+    const drawn = (e) => { if (!e.skipped) keepChatEnd(); };
+    chatBox.addEventListener("contentvisibilityautostatechange", drawn, true);
+    return () => chatBox.removeEventListener("contentvisibilityautostatechange", drawn, true);
+  }, [chatBox, keepChatEnd]);
 
   // What goes with a message from the composer (Gamma AI's): its pictures,
   // files, PDF passages, note chips, the cursor's block and the

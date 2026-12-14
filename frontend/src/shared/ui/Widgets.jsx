@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { textOf } from "../lib/textOf";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { remarkGfmParse, remarkMathParse } from "../lib/markdown.js";
-import rehypeKatex from "rehype-katex";
+import { FORMULA_TAG, rehypeFormulas } from "../lib/mathRender.js";
+import { MarkdownFormula } from "./Formula.js";
 import "katex/dist/katex.min.css";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, MoreIcon, XIcon } from "./Icons";
 import { ContextMenu, MenuItem, MenuLabel, SubMenuItem, useMenuTrigger } from "./Menus";
@@ -464,7 +465,7 @@ function ChatWebLink({ href, title, children }) {
     </LinkHover>
   );
 }
-const CHAT_MARKDOWN_COMPONENTS = { a: ChatMarkdownLink, pre: ChatPre };
+const CHAT_MARKDOWN_COMPONENTS = { a: ChatMarkdownLink, pre: ChatPre, [FORMULA_TAG]: MarkdownFormula };
 const CHAT_MARKDOWN_COPY_COMPONENTS = { ...CHAT_MARKDOWN_COMPONENTS, ...CHAT_COPY_COMPONENTS };
 
 // Markdown + KaTeX rendering for AI chat messages (a highlight's note badge
@@ -476,15 +477,15 @@ const CHAT_MARKDOWN_COPY_COMPONENTS = { ...CHAT_MARKDOWN_COMPONENTS, ...CHAT_COP
 //
 // What ReactMarkdown makes of a text, kept for the last CHAT_TREES_KEPT
 // texts drawn: the chat draws a row again as it comes back near its view
-// (chat/ChatTranscript.jsx), and the parse, KaTeX's formulas most of all,
-// is most of what that costs. An upload's address in it carries the
+// (chat/ChatTranscript.jsx), and the parse is most of what that costs
+// (its formulas come from the one formula cache, shared/lib/mathRender.js). An upload's address in it carries the
 // workspace and the share link it is drawn in (assetUrl), so they are part
 // of the key. `keep` false parses without keeping: a reply streaming in has
 // a new text with every delta.
 const CHAT_TREES_KEPT = 100;
 const chatTrees = new Map();
 const CHAT_REMARK = [remarkGfmParse, remarkMathParse, remarkLoneDisplayMath, remarkPaperLinks, remarkDiagrams];
-const CHAT_REHYPE = [rehypeKatex];
+const CHAT_REHYPE = [rehypeFormulas];
 const chatUrl = (url) => assetUrl(defaultUrlTransform(url));
 function chatMarkdownTree(text, copyBlocks, keep) {
   const parse = () => ReactMarkdown({ children: text, remarkPlugins: CHAT_REMARK, rehypePlugins: CHAT_REHYPE, urlTransform: chatUrl,

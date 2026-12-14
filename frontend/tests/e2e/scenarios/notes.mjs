@@ -1192,6 +1192,74 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     }
   });
 
+  // A display formula away from the view is skipped by the browser
+  // (app.css .mathLazy, shared/lib/mathRender.js displayHeight).
+  await step("notes: a display formula far below the view is skipped, copies as its source before it was ever drawn, and draws at the height it stood at", async () => {
+    const source = "Far below:\n\n$$\n\\frac{a}{b} + \\sqrt{c} = \\sum_{i=1}^{n} x_i\n$$\n\nafter it";
+    const pg = await seedNotes("Far formula", [
+      ...Array.from({ length: 30 }, (_, i) => [`ff${i}`, [FILLER(i), FILLER(i), FILLER(i)].join("\n\n")]),
+      ["fF", source],
+    ]);
+    const ctxF = await alice2.context(browser);
+    const p2 = await openPage(ctxF, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const far = p2.locator('.blockRowWrap[data-block-id="fF"] .katex-display');
+      await far.waitFor({ state: "attached", timeout: 15000 });
+      await frames(p2);
+      const away = await far.evaluate((d) => ({ lazy: d.classList.contains("mathLazy"), drawn: d.firstElementChild.checkVisibility({ contentVisibilityAuto: true }), height: d.getBoundingClientRect().height }));
+      assert(away.lazy && !away.drawn, `far below the view the formula is skipped: ${JSON.stringify(away)}`);
+      const copied = await p2.locator('.blockRowWrap[data-block-id="fF"] > .blockRow .blockRendered').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        const clipboardData = new DataTransfer();
+        el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+        getSelection().removeAllRanges();
+        return clipboardData.getData("text/plain");
+      });
+      assert(copied.includes("\\frac{a}{b} + \\sqrt{c} = \\sum_{i=1}^{n} x_i"), `the never-drawn formula copies as its source: ${JSON.stringify(copied)}`);
+      await putHeadAt(p2, "fF", 100);
+      await frames(p2);
+      const near = await far.evaluate((d) => ({ drawn: d.firstElementChild.checkVisibility({ contentVisibilityAuto: true }), height: d.getBoundingClientRect().height }));
+      assert(near.drawn, "in view, the formula is drawn");
+      assert(Math.abs(near.height - away.height) <= 2, `it draws at the height it stood at while skipped (${away.height} → ${near.height})`);
+      assertNoProblems(p2);
+    } finally {
+      await ctxF.close();
+    }
+  });
+
+  // A note row clips what reaches far past it, and a rendered note is a
+  // stacking context of its own (app.css, the hit-test containment), except
+  // a note showing what hangs over the notes below it.
+  await step("notes: an open table cell typed past its note's end is drawn whole over the note below", async () => {
+    const pg = await seedNotes("Cell over the next", [
+      ["tT", "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |"],
+      ["tN", "The note below the table, whose words lie where the cell's field grows."],
+    ]);
+    const ctxT = await alice2.context(browser);
+    const p2 = await openPage(ctxT, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      await p2.locator('.blockRowWrap[data-block-id="tT"] td').last().click();
+      await cellField(p2).waitFor();
+      await p2.keyboard.type(Array.from({ length: 50 }, (_, i) => `word${i}`).join(" "));
+      const reach = await p2.evaluate(() => {
+        const field = document.querySelector(".mdTableCellInput").getBoundingClientRect();
+        const row = document.querySelector('.blockRowWrap[data-block-id="tT"] > .blockRow').getBoundingClientRect();
+        const x = field.left + field.width / 2, y = field.bottom - 6;
+        return { past: field.bottom - row.bottom, hit: !!document.elementFromPoint(x, y)?.closest(".mdTableCellInput") };
+      });
+      assert(reach.past > 40, `the field grew well past its note (${reach.past} px)`);
+      assert(reach.hit, "the field's last line is drawn over the note below, not under it or cut off");
+      await p2.keyboard.press("Escape");
+      await p2.locator(".mdTableCellInput").waitFor({ state: "detached" });
+      assertNoProblems(p2);
+    } finally {
+      await ctxT.close();
+    }
+  });
+
   await step("notes: Open a note with Double-click — a click selects, a click on a formula then a copy gives its $…$, a drag over formulas copies them whole, Ctrl+A takes the clicked note, the gap line opens on a click, a double-click opens at the double-clicked character, below an open $$ editor too", async () => {
     const { value: profile } = await alice.api("/api/prefs/profile");
     await alice.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
