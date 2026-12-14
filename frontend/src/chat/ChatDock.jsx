@@ -406,9 +406,11 @@ export default function ChatDock({
   const busyHere = session.isActive(chatKey);
   // Only a running reply accepts follow-ups. A pending settings change
   // or the first POST to a computer is not yet a turn to queue behind.
-  const queueKey = onComputer
-    ? chatQueue.keyFor(chatKey, agent.id, side.chat.conversation?.id)
-    : chatQueue.keyFor(chatKey, GAMMA, conversationId(chatMessages));
+  const currentPrompt = busyHere ? sessionState.replies.get(chatKey)?.prompt : null;
+  const gammaQueueKey = useMemo(() => currentPrompt
+    ? chatQueue.keyFor(chatKey, GAMMA, currentPrompt.id)
+    : chatQueue.transcriptKey(chatKey, GAMMA, chatMessages), [chatKey, currentPrompt, chatMessages]);
+  const queueKey = onComputer ? chatQueue.keyFor(chatKey, agent.id, side.chat.conversation?.id) : gammaQueueKey;
   const queue = useChatQueue(readOnly ? "" : queueKey);
   const replying = onComputer ? side.working : busyHere;
   // The conversation's saves keep failing (chatSession retried what was
@@ -951,9 +953,9 @@ export default function ChatDock({
 
   // A send or navigation may take long enough for the user to start
   // another draft. Only clear the text and quotes from this render.
-  function clearSentDraft() {
+  function clearSentDraft(sentText = chatInput) {
     if (chatKeyRef.current !== chatKey) return;
-    setChatInput((current) => current === chatInput ? "" : current);
+    setChatInput((current) => current === sentText ? "" : current);
     setChatQuotes((current) => current === chatQuotes ? NO_QUOTES : current);
   }
 
@@ -979,7 +981,7 @@ export default function ChatDock({
       // hint names History and the Alt+click.
       if (kept) guideEvents.emit("chat.archived", { discard });
     }
-    if (discard || !canSave) chatQueue.discard(chatQueue.keyFor(chatKey, GAMMA, conversationId(chatMessages)));
+    if (discard || !canSave) chatQueue.discard(gammaQueueKey);
     session.forget(chatKey);
     if (chatKeyRef.current !== chatKey) return;
     clearSentDraft();
@@ -1508,9 +1510,7 @@ export default function ChatDock({
       ...(pdfNames.length ? { pdfs: pdfNames, pdfDocs: sendingPdf ? pdfPages.map((p) => p.id) : [] } : {}),
     };
     const sendKey = chatKey;
-    // The first user message identifies this conversation even before its
-    // first save, including a fresh conversation started by editing turn one.
-    const replyQueue = chatQueue.keyFor(sendKey, GAMMA, conversationId(prevMessages) || userMsg.id);
+    const replyQueue = chatQueue.keyFor(sendKey, GAMMA, userMsg.id);
     // What the reply streamed before messages the user steered into it, and
     // those messages (chat/chatQueue.js): each steer closes the reply's
     // message so far, puts the user's after it, and the reply goes on in a
@@ -1528,7 +1528,7 @@ export default function ChatDock({
     const ctrl = new AbortController();
     if (!session.start(sendKey, [...prevMessages, userMsg], chatTitle, ctrl)) return;
     setLoadError("");
-    if (referenceMessage && !prevMessages.length) chatQueue.replaceFirst(queueKey, replyQueue);
+    chatQueue.continueIn(gammaQueueKey, replyQueue);
     // Under Unlimited a reply runs until it is done or stopped. A row in
     // Background tasks shows it, and its Stop reaches it from any folder or
     // page (stopChat only stops the conversation on screen). The row follows
@@ -1817,14 +1817,23 @@ export default function ChatDock({
     }
     if (onComputer) {
       chatStickRef.current = true;
-      if (await side.send(messageText(text, { quotes: chatQuotes }), null, ran)) clearSentDraft();
+      if (await side.send(messageText(text, { quotes: chatQuotes }), null, ran)) clearSentDraft(text);
       return;
     }
     if (!text.trim() || busyHere) return;
     setChatInput("");
     sendChat(text, { skills: ran });
   }
-  sendTextRef.current = (text) => sendChatMessage({ text });
+  const dictationChat = onComputer ? side.chat.conversation?.id : conversationId(chatMessages);
+  sendTextRef.current = (rec, transcript) => {
+    // Never auto-send across navigation or overwrite typing done while the
+    // transcript was on its way. A refused send leaves the transcript editable.
+    const text = [chatInput.trimEnd(), transcript].filter(Boolean).join(" ");
+    setChatInput(text);
+    if (rec.baseText === chatInput && rec.key === chatKey && rec.agent === agent.id && rec.conversation === dictationChat) {
+      sendChatMessage({ text });
+    }
+  };
 
   function stopChat() {
     session.stop(chatKey);
@@ -1908,7 +1917,7 @@ export default function ChatDock({
     const { paused, items } = chatQueue.queueOf(queueKey);
     if (!paused || (!replying && !canTakeQueued)) return;
     const item = items.find((m) => m.state === "queued" && (!id || m.id === id));
-    if (!item) return;
+    if (!item || item.draft !== undefined) return;
     chatQueue.resume(queueKey);
     if (!replying) {
       chatQueue.remove(queueKey, item.id);
@@ -1972,7 +1981,7 @@ export default function ChatDock({
     }
     const rec = {
       blob: null, canceled: false, autoSend: false,
-      baseText: chatInput, // composer text at record start (the input is hidden while recording)
+      baseText: chatInput, key: chatKey, agent: agent.id, conversation: dictationChat,
       amps: [], peak: 0,
     };
     rec.recorder = createRecorder(stream, { context, segmentMs: 0, onSegment: ({ blob }) => { rec.blob = blob; } });
@@ -2011,7 +2020,7 @@ export default function ChatDock({
       if (text && rec.autoSend) {
         // As Send would: queued while a reply runs (it may have started or
         // ended during the recording), sent otherwise.
-        sendTextRef.current?.([rec.baseText.trim(), text].filter(Boolean).join(" "));
+        sendTextRef.current?.(rec, text);
       } else if (text) {
         setChatInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
       }
@@ -2451,8 +2460,6 @@ export default function ChatDock({
   // the other.
   const steersFirst = followUpSteers(chatFollowUpMode);
   const steerTarget = onComputer ? side.steering : queue.reply;
-  // A waiting row can outlive several turns, each with its own page selection.
-  const currentPrompt = replying && !onComputer ? chatMessages.findLast((m) => m.role === "user" && !m.steered) : null;
   const steerNote = (item) => {
     if (!replying) return "";
     switch (chatQueue.steerLimit(item, onComputer, currentPrompt)) {
@@ -2640,9 +2647,9 @@ export default function ChatDock({
         onResume={resumeQueue} onClear={clearQueue}
         steerNote={steerNote}
         onSteer={steerQueued} onRemove={(id) => chatQueue.remove(queueKey, id)}
-        onEdit={(id, text) => {
-          const parts = queue.items.find((m) => m.id === id)?.parts;
-          if (!onComputer || fitsLocalTurn(text, parts?.quotes)) chatQueue.edit(queueKey, id, text, skillsIn(text, skillCatalog, parts?.skills));
+        onDraft={(id, text) => chatQueue.draft(queueKey, id, text)}
+        onEdit={({ id, parts }, text) => {
+          if (!onComputer || fitsLocalTurn(text, parts.quotes)) chatQueue.edit(queueKey, id, text, skillsIn(text, skillCatalog, parts.skills));
         }}
         onMove={(id, to) => chatQueue.move(queueKey, id, to)}
         setStatus={setStatus} />

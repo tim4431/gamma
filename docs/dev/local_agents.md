@@ -2385,7 +2385,10 @@ nobody else learns it exists), 403 for a token or the guest
   (Gamma AI's `GrantChip`). **Stop** stays visible throughout the turn.
   Both **Steer** and **Queue** keep transcript quotes and PDF selections.
   Messages over 20,000 characters including quotes stay in the composer
-  for shortening. A queued message goes as the next turn once this one
+  for shortening. A rejected voice send leaves the transcript in the box.
+  After a lost response, a retry of the same text, selections and skills
+  reuses the message id. Changing the message gives it a new id.
+  A queued message goes as the next turn once this one
   finishes successfully. Stop or an error pauses the queue until **Resume
   queue** or a row's **Send**. A rejected send returns the message to the
   front of its original queue. **Steer** hands a message to the turn

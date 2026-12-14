@@ -1800,6 +1800,8 @@ Dictation's send button uses that default when the transcript arrives.
   notes switch, PDF switch, files, pictures, note chips and cursor block.
   Reorder a waiting row with the grip, arrow keys or ⋯ menu. Edit it in
   place with ⋯ → Edit. Enter saves the edit and Escape cancels it.
+  A row being edited waits for the edit to finish before it can go.
+  An oversized revision stays in its field for correction.
 - **Sending in order.** When a reply finishes on its own, including at a
   limit, ChatDock sends the first waiting row as a new message. Stop or a
   failure pauses the queue (`chatQueue.ended`, `lastTurnState`). Sending a
@@ -1809,9 +1811,10 @@ Dictation's send button uses that default when the transcript arrives.
   when the dialog opened. Any steer already in progress stays until the reply acknowledges
   it or ends.
 - **Conversation scope.** `chat/chatQueue.js` keys the tab's queues by
-  bucket, agent and conversation. Gamma AI uses the first message id
-  (updated when editing or retrying turn one), a computer agent its
-  conversation id. A queue waits while another chat is on screen. New
+  bucket, agent and conversation. A computer agent uses the conversation id.
+  Gamma AI ties waiting rows to the prompt that started the current reply,
+  even if a save from another tab changes the first message. The next prompt
+  in that chat takes over the rows and their pause state. A queue waits while another chat is on screen. New
   chat leaves it with the archived conversation, which can be reopened
   from History. Discard drops it. Reloading the tab loses pending rows.
 - **Steer** hands a message to the current reply. A waiting row can also

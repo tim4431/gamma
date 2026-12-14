@@ -153,9 +153,9 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
     pending.current?.abort();
     pending.current = null;
   }, []);
-  // The id of the turn being sent, minted at the first attempt and kept
-  // until the server made it.
-  const turnId = useRef("");
+  // A lost response may hide an accepted turn. Only a retry of the
+  // same message can reuse its id, or the server would drop new text.
+  const attempted = useRef(null);
 
   const load = useCallback(async () => {
     const key = open.current;
@@ -195,7 +195,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   }, [cancelRead]);
 
   useEffect(() => {
-    turnId.current = "";
+    attempted.current = null;
     load();
     return cancelRead;
   }, [seat, load, cancelRead]);
@@ -252,13 +252,15 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
 
   const label = state.computer?.label || known;
   const send = useCallback((text, selections, choice = null, skills = []) => act(async (page, key) => {
-    if (!turnId.current) turnId.current = makeId();
-    const body = turnBody(turnId.current, page, text, selections, { ...choice, agent: agentOf(key) }, skills);
+    const body = turnBody("", page, text, selections, { ...choice, agent: agentOf(key) }, skills);
+    const message = JSON.stringify([body.text, body.selections, body.skills]);
+    if (attempted.current?.message !== message) attempted.current = { message, id: makeId() };
+    body.id = attempted.current.id;
     const answer = await apiJson(`${API}/local-agents/chat/turns`, jsonInit("POST", body)).catch((err) => {
       if (err?.data?.kind === "skill") refreshSkills();
       throw err;
     });
-    turnId.current = "";
+    if (attempted.current?.id === body.id) attempted.current = null;
     keep(key, answer.conversation || null);
   }, (message) => t("Couldn't send to {agent}: {message}", { agent: label, message })), [act, keep, label]);
 

@@ -13,9 +13,11 @@ test("New chat and History on the same page keep each conversation's pending fol
   queued(first, "use the earlier passage");
   q.ended(first, false);
   q.ended(next, true);
-  assert.equal(q.next(next), null);
-  assert.equal(q.next(q.keyFor("paper", "codex", "turn1")), null);
-  assert.equal(q.next(q.keyFor("other", "gamma", "turn1")), null);
+  assert.deepEqual(texts(next), []);
+  assert.deepEqual(texts(q.keyFor("paper", "codex", "turn1")), []);
+  assert.deepEqual(texts(q.keyFor("other", "gamma", "turn1")), []);
+  assert.equal(q.transcriptKey("paper", "gamma", [{ id: "turn2" }]), "");
+  assert.equal(q.transcriptKey("paper", "gamma", [{ id: "turn2" }, { id: "turn1" }, { id: "reply" }]), first);
   assert.equal(q.queueOf(q.keyFor("paper", "gamma", "turn1")).paused, true);
   assert.deepEqual(texts(first), ["use the earlier passage"]);
   q.discard(first);
@@ -43,12 +45,27 @@ test("retrying the first turn keeps its queue paused under the replacement id", 
   const retry = fresh();
   queued(first, "a");
   q.ended(first, false);
-  q.replaceFirst(first, retry);
+  q.continueIn(first, retry);
   q.ended(retry, true);
   assert.deepEqual(texts(first), []);
   assert.deepEqual(texts(retry), ["a"]);
   assert.equal(q.next(retry), null);
   q.discard(retry);
+});
+
+test("a queued edit holds its place through reply completion until saved or canceled", () => {
+  const key = fresh();
+  queued(key, "first", "second");
+  q.draft(key, "first", "unfinished revision");
+  q.ended(key, true);
+  assert.equal(q.next(key), null);
+  assert.equal(q.steer(key, "first"), null);
+  assert.equal(q.queueOf(key).items[0].draft, "unfinished revision");
+  q.edit(key, "first", "revision");
+  assert.equal(q.next(key).text, "revision");
+  q.draft(key, "second", "cancel this");
+  q.draft(key, "second", undefined);
+  assert.equal(q.next(key).text, "second");
 });
 
 test("Clear only discards confirmed waiting rows, preserving steers and new drafts", () => {

@@ -41,21 +41,20 @@ export function FollowUpButtons({ steersFirst, queueOnly, disabled, onOther }) {
 // The row's text in its place: the message on one line, or the field
 // editing it (Enter keeps, Escape leaves it as it was, leaving the field
 // keeps too).
-function RowText({ item, editing, onDone }) {
-  const [draft, setDraft] = useState(item.text);
+function RowText({ item, onDraft, onDone }) {
+  const editing = item.draft !== undefined;
   const field = useRef(null);
   useEffect(() => {
     if (!editing) return;
-    setDraft(item.text);
     const el = field.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
   }, [editing]);
   if (!editing) return <span className="chatQueueText" title={item.text}>{item.text}</span>;
-  const keep = () => onDone(draft.trim() ? draft : item.text);
+  const keep = () => onDone(item.draft.trim() ? item.draft : item.text);
   return (
-    <AutoGrowTextarea ref={field} className="chatQueueEdit" rows={1} value={draft} aria-label={t("Edit the queued message")}
-      onChange={(e) => setDraft(e.target.value)} onBlur={keep}
+    <AutoGrowTextarea ref={field} className="chatQueueEdit" rows={1} value={item.draft} aria-label={t("Edit the queued message")}
+      onChange={(e) => onDraft(e.target.value)} onBlur={keep}
       onKeyDown={(e) => {
         if (composing(e)) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(item.text); }
@@ -85,9 +84,8 @@ function RowMenu({ first, last, onEdit, onUp, onDown }) {
 
 // A paused queue stays visible while a fresh prompt is answered. Resume
 // releases it and Send on a row also chooses which message goes first.
-export default function ChatQueue({ items, paused, replying, canResume, steerNote, onSteer, onResume, onClear, onRemove, onEdit, onMove, setStatus }) {
+export default function ChatQueue({ items, paused, replying, canResume, steerNote, onSteer, onResume, onClear, onRemove, onDraft, onEdit, onMove, setStatus }) {
   const listRef = useRef(null);
-  const [editing, setEditing] = useState("");
   const [said, setSaid] = useState("");
   const move = (id, to) => {
     onMove(id, to);
@@ -113,7 +111,7 @@ export default function ChatQueue({ items, paused, replying, canResume, steerNot
         const steering = item.state === "steering";
         const picture = item.parts?.images?.[0];
         const note = steering ? "" : steerNote(item);
-        const open = editing === item.id;
+        const open = item.draft !== undefined;
         return (
           <div key={item.id} role="listitem" data-order-id={item.id}
             className={`chatQueueRow${steering ? " steering" : ""}${drag?.id === item.id ? " lifted" : ""}`}>
@@ -124,8 +122,8 @@ export default function ChatQueue({ items, paused, replying, canResume, steerNot
             </button>
             {picture ? <img className="chatQueueThumb" src={pictureSrc(picture)} alt={pictureAlt(picture)} /> : null}
             <div className="chatQueueMessage">
-              <RowText item={item} editing={open}
-                onDone={(text) => { setEditing(""); if (text !== item.text) onEdit(item.id, text); }} />
+              <RowText item={item} onDraft={(text) => onDraft(item.id, text)}
+                onDone={(text) => text === item.text ? onDraft(item.id, undefined) : onEdit(item, text)} />
               {note && !open && !paused ? <span className="chatFollowUpReason">{note}</span> : null}
             </div>
             {open ? null : steering ? (
@@ -150,7 +148,7 @@ export default function ChatQueue({ items, paused, replying, canResume, steerNot
                   <TrashIcon size={14} />
                 </button>
                 <RowMenu first={i === 0 || items[i - 1].state === "steering"} last={i === items.length - 1}
-                  onEdit={() => setEditing(item.id)} onUp={() => move(item.id, i - 1)} onDown={() => move(item.id, i + 2)} />
+                  onEdit={() => onDraft(item.id, item.text)} onUp={() => move(item.id, i - 1)} onDown={() => move(item.id, i + 2)} />
               </>
             )}
           </div>

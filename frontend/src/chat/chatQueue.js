@@ -36,6 +36,18 @@ const heard = new Set();
 export const keyFor = (bucket, agent, conversation) =>
   conversation ? JSON.stringify([bucket, agent, conversation]) : "";
 
+// A Gamma queue follows the prompt that started its reply. A save from
+// another tab can change the first message while the stream is still open.
+// After completion or a History swap, find that prompt in the transcript.
+export function transcriptKey(bucket, agent, messages) {
+  if (!queues.size) return "";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const key = keyFor(bucket, agent, messages[i].id);
+    if (queues.has(key)) return key;
+  }
+  return "";
+}
+
 export const queueOf = (key) => queues.get(key) || EMPTY;
 
 function change(key, edit) {
@@ -63,6 +75,13 @@ export function remove(key, id) {
   change(key, (q) => (q.items.some((m) => m.id === id) ? withItems(q, q.items.filter((m) => m.id !== id)) : q));
 }
 
+// An open edit stays with the row through navigation. The previous
+// instruction must never leave the queue while its replacement is pending.
+export function draft(key, id, text) {
+  change(key, (q) => withItems(q, q.items.map((m) => m.id === id && m.state === "queued"
+    ? { ...m, draft: text } : m)));
+}
+
 // A queued message's text, edited in its row, with the skills the edited
 // text runs (`ran`, read off it again by the caller; [] for none).
 export function edit(key, id, text, ran = []) {
@@ -71,7 +90,7 @@ export function edit(key, id, text, ran = []) {
     return ran.length ? { ...rest, skills: ran } : rest;
   };
   change(key, (q) => withItems(q, q.items.map((m) => (m.id === id && m.state === "queued"
-    ? { ...m, text, parts: runs(m.parts) } : m))));
+    ? { ...m, text, draft: undefined, parts: runs(m.parts) } : m))));
 }
 
 // Moved to `to` (0 … the count: before the message at that index, or last),
@@ -92,7 +111,7 @@ export function move(key, id, to) {
 // The message handed to the running reply: marked, behind the others being
 // steered in, ahead of everything queued. Its item, or null.
 export function steer(key, id) {
-  const item = queueOf(key).items.find((m) => m.id === id && m.state === "queued");
+  const item = queueOf(key).items.find((m) => m.id === id && m.state === "queued" && m.draft === undefined);
   if (!item) return null;
   change(key, (q) => {
     const rest = q.items.filter((m) => m.id !== id);
@@ -129,11 +148,11 @@ export function clearQueued(key, ids) {
   change(key, (q) => withItems(q, q.items.filter((m) => m.state !== "queued" || !ids.includes(m.id))));
 }
 
-// Editing or retrying the very first message replaces Gamma AI's first
-// message id in place. Its paused drafts still belong to this chat.
-export function replaceFirst(key, nextKey) {
+// A new turn in this chat, including a retry or an edit, takes over
+// the waiting rows without changing whether the user paused them.
+export function continueIn(key, nextKey) {
   const q = queueOf(key);
-  if (!q.paused || key === nextKey || !nextKey) return;
+  if (!q.items.length || key === nextKey || !nextKey) return;
   queues.delete(key);
   change(nextKey, () => q);
 }
@@ -160,7 +179,7 @@ export function ended(key, ok) {
 export function next(key) {
   const q = queueOf(key);
   const item = !q.paused && q.items.find((m) => m.state === "queued");
-  if (!item) return null;
+  if (!item || item.draft !== undefined) return null;
   remove(key, item.id);
   return item;
 }

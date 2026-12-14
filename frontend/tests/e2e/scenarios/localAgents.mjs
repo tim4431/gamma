@@ -980,11 +980,20 @@ export async function localAgentScenarios(env) {
         await waitForPdf(page, 1);
         const dock = await codexSide(page);
         const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        await page.route("**/api/local-agents/chat/turns", async (route) => {
+          await held;
+          await route.continue();
+        }, { times: 1 });
         await box.fill("rewrite the whole method");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
+        await box.fill("Next draft");
+        release();
         const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
         await stop.waitFor({ timeout: 10000 });
-        for (const question of [GUIDE_ASK, GUIDE_ASK_2]) {
+        assertEq(await box.inputValue(), "Next draft", "a late response keeps the next draft");
+        for (const question of ["Original draft", GUIDE_ASK_2]) {
           await box.fill(question);
           await dock.getByRole("button", { name: "Queue the message" }).click();
         }
@@ -1004,6 +1013,17 @@ export async function localAgentScenarios(env) {
         await dock.locator(".chatBubble.user", { hasText: "rewrite the whole method" }).waitFor();
         await resume.waitFor();
         assertEq(await dock.locator(".chatQueueRow").count(), 2);
+        const first = dock.locator(".chatQueueRow").first();
+        await first.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+        const edit = first.locator(".chatQueueEdit");
+        const tooLong = "x".repeat(20001);
+        await edit.fill(tooLong);
+        await edit.press("Enter");
+        await resume.click();
+        assertEq((await edit.inputValue()).length, tooLong.length, "an invalid edit stays open");
+        await edit.fill(GUIDE_ASK);
+        await edit.press("Enter");
         await resume.click();
         await dock.locator(".chatBubble.ai", { hasText: GUIDE_REPLY_2 }).waitFor({ timeout: 20000 });
         assertEq((await conversation()).messages.slice(-4).map((m) => m.text).join("|"),

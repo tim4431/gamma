@@ -703,6 +703,7 @@ export async function chatNavigationScenarios(env) {
             if (String(input).endsWith("/api/ai/chat")) {
               return Promise.resolve(new Response(new ReadableStream({
                 start(controller) {
+                  init.signal.addEventListener("abort", () => controller.error(new DOMException("Stopped", "AbortError")));
                   window.chatStream = {
                     push: (event) => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n")),
                     finish: () => controller.close(),
@@ -721,19 +722,33 @@ export async function chatNavigationScenarios(env) {
       }
       // Both tabs show the empty conversation; A asks and its answer is
       // saved, then B — still on its empty copy — asks too.
-      const ask = async ({ page }, question, answer) => {
+      const ask = async ({ page }, question, answer, finish = true) => {
         const input = page.getByRole("combobox", { name: "Message AI" });
         await input.fill(question);
         await input.press("Enter");
         await page.waitForFunction(() => !!window.chatStream);
-        await page.evaluate((text) => { window.chatStream.push({ delta: text }); window.chatStream.finish(); }, answer);
+        await page.evaluate(([text, done]) => {
+          window.chatStream.push({ delta: text });
+          if (done) window.chatStream.finish();
+        }, [answer, finish]);
       };
       const stored = async () => ((await alice.api(`/api/chats/${pdf.id}`)).messages || []).map((m) => m.text);
       await ask(tabs[0], "Question from tab A", "Answer for tab A.");
       await until(async () => (await stored()).includes("Answer for tab A."), { what: "tab A's reply saved" });
-      await ask(tabs[1], "Question from tab B", "Answer for tab B.");
+      await ask(tabs[1], "Question from tab B", "Answer for tab B.", false);
+      // B's first save conflicts and the transcript now starts with A.
+      // Its composer and Stop must still refer to B's running reply.
+      const second = tabs[1].page;
+      await second.locator(".chatBubble.ai", { hasText: "Answer for tab A." }).waitFor();
+      const box = second.getByRole("combobox", { name: "Message AI" });
+      await box.fill("Wait for me");
+      await box.press("ControlOrMeta+Enter");
+      await second.locator(".chatQueueRow").waitFor();
+      await second.getByRole("button", { name: "Stop generating", exact: true }).click();
+      await second.getByRole("button", { name: "Resume queue" }).waitFor();
+      assertEq(await second.locator(".chatQueueText").innerText(), "Wait for me");
       await until(async () => {
-        const texts = await stored();
+        const texts = (await stored()).map((text) => text.split("\n")[0]);
         return ["Question from tab A", "Answer for tab A.", "Question from tab B", "Answer for tab B."]
           .every((text) => texts.includes(text));
       }, { what: "both tabs' messages stored" });
