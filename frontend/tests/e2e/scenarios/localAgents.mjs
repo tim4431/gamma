@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -199,6 +200,17 @@ export async function localAgentScenarios(env) {
     const threadsOf = async (page) => (await user.api(`/api/pages/${page}/comments?state=all`)).threads;
     const filesOf = async (folder) => (await user.api(`/api/folders/${folder}/pages?limit=500`)).pages;
     const sync = () => user.api(`/api/folder-links/${link.id}/sync?wait=1`, { method: "POST" });
+    // A round can still be taking the previous edit (e.g. rejecting a hunk)
+    // while the agent's write settles. Reloading on just any hash change
+    // then asks for bytes no longer on disk. Wait for this version of main.tex.
+    const waitForTexSync = async (id) => {
+      const bytes = fs.readFileSync(path.join(paperDir, "main.tex"));
+      const expected = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+      await until(async () => {
+        await sync();
+        return (await user.api(`/api/blocks/${id}`)).properties?.doc?.hash === expected;
+      }, { timeout: 20000, what: `main.tex's page carries the edit (${expected})` });
+    };
     const openComments = async (page) => {
       const panel = page.locator(".commentsPanel");
       if (!(await panel.count())) {
@@ -526,17 +538,8 @@ export async function localAgentScenarios(env) {
           "the reply is Codex's, for the person");
         const computer = reply.agent_on;
         assert(computer, "the reply names the computer Codex ran on");
-        // the file edited on disk, and the code view shows it once the vault's round takes it. A file
-        // written less than gamma_sync.SETTLE_S ago is still being written and waits for a later
-        // round, so the page is reloaded only once its document carries the new bytes: before, it
-        // asks for the ones the disk no longer holds (404)
         assert(fs.readFileSync(path.join(paperDir, "main.tex"), "utf8").includes(SHORT), "the edit is in the directory");
-        const was = tex.properties?.doc?.hash;
-        assert(was, `main.tex's page names its file: ${JSON.stringify(tex.properties?.doc)}`);
-        await until(async () => {
-          await sync();
-          return (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash !== was;
-        }, { timeout: 20000, what: "the vault's round took the edit" });
+        await waitForTexSync(tex.id);
         await page.reload();
         await codeShown();
         await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: SHORT }).count()) > 0,
@@ -578,20 +581,12 @@ export async function localAgentScenarios(env) {
     await step("local-agents: in Reviewing a turn's edits of main.tex are suggestions its code view draws as a diff, one accepted and one rejected, the file on disk holding the first alone; in Editing the turn's card lists the file kept, and its Undo puts the line back", async () => {
       const tex = (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.tex");
       const onDisk = () => fs.readFileSync(path.join(paperDir, "main.tex"), "utf8");
-      // a chat turn on main.tex's page, ended, and the vault's round past it: a file written less than
-      // gamma_sync.SETTLE_S ago waits for a later round, so the page is opened once its document carries
-      // the turn's bytes (before, it names the ones the disk no longer holds: 404)
-      const docHash = async () => (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash;
       const turn = async (text) => {
-        const was = await docHash();
         const asked = await user.api("/api/local-agents/chat/turns", { method: "POST", body: { bucket: tex.id, text } });
         const chat = async () => (await user.api(`/api/local-agents/chat?bucket=${tex.id}`)).conversation;
         await until(async () => ((await chat())?.messages || []).find((m) => m.turn_id === asked.turn.id
           && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
-        await until(async () => {
-          await sync();
-          return (await docHash()) !== was;
-        }, { timeout: 20000, what: "the vault's round took the turn's edits" });
+        await waitForTexSync(tex.id);
       };
       await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 } });

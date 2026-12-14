@@ -910,16 +910,6 @@ Failures seen once that a rerun cleared, not yet fixed: what was seen and
 what is known of the cause. The `merge` skill adds one when it reruns
 instead of fixing; the fix removes its entry.
 
-- **local-agents: on main.tex of the synced folder a passage commented
-  with Send to Codex ticked is answered…**
-  (`frontend/tests/e2e/scenarios/localAgents.mjs:471`, this machine,
-  2026-11-15): `assertNoProblems` met `GET` and `HEAD
-  /api/uploads/<hash>.tex` answered 404, the URL of main.tex's version
-  from before Codex's edit replaced it: the code view reads the old
-  version once more after the vault's round took it (the GET's 404 turns
-  the pane to its file card, whose HEAD 404s too). Seen while several
-  groups ran at once, on dev's tip as well as with changes beside it (3
-  of 5 such runs); the group run alone passed.
 - **test_remote_asks: a remote turn waits ten minutes at most past its
   deadline** (`backend/tests/test_remote_asks.py:352`, this machine,
   2026-11-23): `_card` timed out after 30 s waiting for the shell's poll to
