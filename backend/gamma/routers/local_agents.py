@@ -87,6 +87,7 @@ _opening = threading.Lock()   # one session opened at a time here: two at once w
 
 
 class AgentPatch(BaseModel):
+    permissions: dict[str, str] | None = None
     enabled: bool | None = None
     runs: str | None = Field(default=None, max_length=16)   # "never" or "ask" (store.RUNS)
 
@@ -115,7 +116,7 @@ def _entry(found: dict, row: dict | None, user_id: str, ws: str | None) -> dict:
     workspace ``ws`` its owner's name (``lent``: ``{by}``, else null)."""
     from .. import agents
     from ..db import account_names, connect_users_db
-    from ..local_agents import catalog, store
+    from ..local_agents import catalog, permissions, store
 
     on = bool(row and row["enabled"])
     mine = on and row["set_by"] == user_id
@@ -125,6 +126,7 @@ def _entry(found: dict, row: dict | None, user_id: str, ws: str | None) -> dict:
             lent = {"by": account_names(conn, {row["set_by"]}).get(row["set_by"], "")}
     return {**found, "id": agents.here(found["name"]).id, "code": catalog.code(found["name"], found), "enabled": on,
             "runs": row["runs"] if on else "never", "mine": mine, "lent": lent,
+            **({"permissions": permissions.read(found["name"], user_id)[0]} if mine else {}),
             "people": store.people(found["name"]) if mine else []}
 
 
@@ -152,14 +154,15 @@ def _ws_of(request: Request) -> str | None:
 @router.get("")
 def list_agents(request: Request, fresh: int = 0):
     """``{here, computer, agents: [{id, name, label, found, version, ready,
-    problem, code, models, at, enabled, runs, mine}], dirs: [{id, path,
+    problem, code, models, at, enabled, runs, mine, permissions?, lent, people}], dirs: [{id, path,
     name, added_at}]}``: ``here`` whether this server runs agents (false
     everywhere but the desktop app's own server, which then lists none),
     ``computer`` this computer's name as its channels announce it
     (``cloud_auth.device``); ``models`` what each agent offers, ``[{id,
     label, efforts, effort, default, speeds, speed}]``; ``enabled`` whether it is on,
     ``runs`` what it may run, ``never`` or ``ask``, ``mine`` whether the
-    session's account turned it on, ``people`` the people it serves for its
+    session's account turned it on, ``permissions`` its owner's Gamma tool
+    settings (visible to the owner), ``people`` the people it serves for its
     owner (``[{agent, server, workspace_id, account, username, at}]``),
     ``lent`` ``{by}`` where another account's agent serves the session's
     account in its workspace; ``dirs`` the directories offered beyond
@@ -195,7 +198,9 @@ def list_agents(request: Request, fresh: int = 0):
 
 @router.patch("/{agent}")
 def set_agent(agent: str, body: AgentPatch, request: Request):
-    """``{enabled?, runs?}``: ``agent`` turned on or off for this computer,
+    """``{permissions}`` updates the named Gamma tools for the active
+    agent's owner. Send this separately from computer access.
+    ``{enabled?, runs?}``: ``agent`` turned on or off for this computer,
     and what it may run (``never`` or ``ask``) → the agent as the listing
     says it. Turning one on takes the desktop shell's word (403
     "Only the desktop app may turn on an agent on this computer."), an
@@ -209,7 +214,7 @@ def set_agent(agent: str, body: AgentPatch, request: Request):
     ``runs``. Every open page of a work folder here hears that the agent
     changed, and the channels announce it to the other servers."""
     from .. import folder_links
-    from ..local_agents import catalog, runner, store
+    from ..local_agents import catalog, permissions, runner, store
 
     user_id = _agents_account(request)
     if agent not in catalog.AGENTS:
@@ -220,6 +225,17 @@ def set_agent(agent: str, body: AgentPatch, request: Request):
     row = store.agents().get(agent)
     on = bool(row and row["enabled"])
     owner = row["set_by"] if on else ""
+    if body.permissions is not None:
+        if body.enabled is not None or body.runs is not None:
+            raise HTTPException(status_code=400, detail="Change Gamma tools separately from computer access.")
+        try:
+            saved = permissions.save(agent, user_id, body.permissions)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        if not saved:
+            raise HTTPException(status_code=403, detail=f"Only the account that turned on {label} may change its tools.")
+        runner.tools_changed(agent, user_id)
+        return _entry(catalog.cached(agent), row, user_id, _ws_of(request))
     if body.enabled is True and not on:
         from_shell(request, "Only the desktop app may turn on an agent on this computer.")
         found = catalog.probe(agent, fresh=True)
@@ -701,7 +717,7 @@ def _computer(ws: str, user_id: str, place: dict, conversation: dict | None, age
     host}]``)."""
     from .. import folder_links
     from ..db import account_names, connect_users_db
-    from ..local_agents import catalog, chats, runner, store
+    from ..local_agents import catalog, chats, permissions, runner, store
 
     row = _agent_of(user_id, agent, ws)
     name = row["agent"] if row else None
@@ -726,6 +742,8 @@ def _computer(ws: str, user_id: str, place: dict, conversation: dict | None, age
             "session": lent is None and not chats.lent(conversation) and (
                 link is None or link["created_by"] == user_id) and bool(_session_of(place, cwd, name, conversation)),
             "folder_id": place["dir"] if link is not None else None, "dir": shown,
+            "tool_grants": permissions.read(name, user_id, conversation["id"])[1]
+            if name and conversation and not lent and not chats.lent(conversation) else [],
             "grants": store.grants_of(conversation["id"], dir=cwd) if cwd and lent is None else [], "lent": lent}
 
 
@@ -1041,9 +1059,10 @@ def steer_turn(turn_id: str, body: SteerBody, request: Request):
 
 @router.post("/chat/turns/{turn_id}/asks/{ask_id}")
 def answer_ask(turn_id: str, ask_id: str, body: AnswerBody, request: Request):
-    """``{decision: once | chat | deny, note?}``: the person's answer to
+    """``{decision: once | chat | always | deny, note?}``: the person's answer to
     what the turn's agent asks (an agent message's ``asks``) → ``{answered:
-    true}``; ``chat`` allows that command again in this conversation,
+    true}``. ``chat`` grants a command or Gamma tool permission for this
+    conversation. ``always`` is only for a single Gamma tool permission.
     ``note`` (at most ``MAX_NOTE`` characters) is what a decline tells the
     agent (``runner.answer_chat``); a co-author's turn is answered by that
     person or the agent's owner, ``once`` or ``deny`` alone. A turn that
@@ -1055,13 +1074,12 @@ def answer_ask(turn_id: str, ask_id: str, body: AnswerBody, request: Request):
     answered already or no longer waited for, and a turn that ended, and,
     on this computer, for a turn of another server's it runs (``FAR_ASKS``:
     answered in the desktop app's window and on that server); 400 for
-    another decision, too long a note, or ``chat`` on what is not a command,
-    in a co-author's turn or in one on another computer."""
+    another decision, too long a note or an unsupported grant."""
     from ..computers import registry
     from ..local_agents import chats, events, far_turns, runner
 
-    def noted() -> str:
-        if body.decision not in events.DECISIONS:
+    def noted(*, local=False) -> str:
+        if body.decision not in events.DECISIONS and not (local and body.decision == "always"):
             raise HTTPException(status_code=400, detail="Answer once, chat or deny.")
         note = body.note.strip()
         if len(note) > MAX_NOTE:
@@ -1089,7 +1107,7 @@ def answer_ask(turn_id: str, ask_id: str, body: AnswerBody, request: Request):
     ws, _, _ = _conversation_of(request, turn["conversation_id"], owner=True)
     if turn["ws"] != ws:
         raise HTTPException(status_code=404, detail="No turn has that id.")
-    note = noted()
+    note = noted(local=True)
     try:
         runner.answer_chat(ws, turn_id, ask_id, body.decision, note)
     except chats.ChatError as e:

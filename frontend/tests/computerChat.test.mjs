@@ -178,6 +178,7 @@ test("what the agent asks: the card's title, where a command runs, what allowing
   assert.equal(askTitle(command, "Claude Code"), "Claude Code wants to run a command");
   assert.equal(askTitle(files, "Codex"), "Codex wants to change files outside its sandbox");
   assert.equal(askTitle({ kind: "tool" }, "Codex"), "Codex wants to use a tool");
+  assert.equal(askTitle({ kind: "gamma", perm: "comment" }, "Codex"), "Codex wants to use “Comments and highlights”");
   assert.equal(askPlace(""), "In the directory it works in");
   assert.equal(askPlace("."), "In the directory it works in");
   assert.equal(askPlace("sections"), "In sections");

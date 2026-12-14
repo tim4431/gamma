@@ -15,6 +15,7 @@ import { IS_DESKTOP } from "../../shared/lib/connector.js";
 import { GammaNavContext } from "../../shared/ui/Widgets";
 import { t } from "../../shared/i18n/i18n.js";
 import { askShellWatching } from "../../vault/useVault.js";
+import { permissionText } from "../toolCatalog.js";
 import { stripFacts } from "../agents.js";
 import { readLocalAgents } from "../useLocalAgents.js";
 import { refreshSkills } from "../useSkills.js";
@@ -250,6 +251,8 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
   const answer = useCallback(async (id, askId, decision, note = "") => {
     try {
       await apiJson(`${API}${askPath(id, askId)}`, jsonInit("POST", answerBody(decision, note)));
+      if (decision === "always") readLocalAgents();
+      load();
     } catch (err) {
       load();
       throw err;
@@ -272,7 +275,7 @@ export function useComputerChat(pageId, agent, setStatus, shown = null) {
     keep(key, null);
   }, (message) => t("Couldn't start a new chat: {message}", { message })), [act, keep]);
 
-  // Allowed in this chat taken back: the conversation's commands ask again.
+  // Allowed in this chat taken back: its tools and commands ask again.
   const revokeGrants = useCallback(() => act(async () => {
     const id = heldRef.current.conversation?.id;
     if (id) await apiJson(`${API}/local-agents/chat/grants/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -468,11 +471,14 @@ export function useComputerSide(bucket, agent, { page = false, dirs = [], here =
     onSpeed: (speed) => pick({ speed }),
     onReset: choice.effort || choice.speed ? () => pick({ effort: "", speed: "" }) : null,
   };
-  // The commands allowed in this chat (Gamma AI's GrantChip), null for none.
-  const allowed = (chat.computer?.grants || []).map((g) => g.command).join(", ");
+  // The Gamma tools and commands allowed in this chat (Gamma AI's GrantChip), null for none.
+  const allowed = [
+    ...(chat.computer?.tool_grants || []).map((key) => t(permissionText(key)?.label || key)),
+    ...(chat.computer?.grants || []).map((g) => g.command),
+  ].join(", ");
   const grants = allowed ? {
     list: allowed, onRevoke: chat.revokeGrants, disabled: chat.busy,
-    title: t("{agent} runs these commands without asking in this chat: {list}. Click to make it ask again.", { agent: label, list: allowed }),
+    title: t("{agent} can use these without asking in this chat: {list}. Click to make it ask again.", { agent: label, list: allowed }),
   } : null;
 
   return {

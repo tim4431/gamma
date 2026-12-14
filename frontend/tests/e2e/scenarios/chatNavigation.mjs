@@ -2011,6 +2011,7 @@ export async function chatNavigationScenarios(env) {
       // 2. The conversation's grant rides along; a read set to ask is declined.
       await page.locator('[title^="Chat settings"]').click();
       const popover = page.locator(".chatSettingsPop");
+      await popover.locator(".chatGrantList", { hasText: "Edit note blocks" }).waitFor();
       await popover.getByRole("button", { name: /^Each tool/ }).click();
       await popover.getByRole("button", { name: "Fetch documents", exact: true }).click();
       await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();

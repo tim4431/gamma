@@ -345,9 +345,8 @@ export async function localAgentScenarios(env) {
     // Settings → AI → Local agents (SettingsAgents.jsx) on the server that
     // runs this computer's agents (GET /api/local-agents says `here`): the
     // rail offers it first in the AI group, in a plain browser too, whose
-    // one notice says what it can change (turn off an agent of its own, take
-    // a person off it) and that the rest changes in Gamma on this computer;
-    // what may run is said as a tag, not a disabled control.
+    // owner can follow Tools & permissions to the Gamma tools. Letting a
+    // CLI ask for more computer access still requires the desktop app.
     await step("local-agents: Settings offers Local agents first in the AI group on this computer's server, and a browser lists Codex on, to change in Gamma on this computer", async () => {
       const ctx = await user.context(browser);
       const page = await openPage(ctx, `${server.base}/?settings=appearance`);
@@ -358,13 +357,20 @@ export async function localAgentScenarios(env) {
         await pane.waitFor();
         const panes = await rail.locator(".settingsNavBtn").allInnerTexts();
         assertEq(panes[panes.indexOf("Local agents") + 1], "Models", "first in the AI group, before Models");
-        await pane.click();
+        await rail.getByRole("button", { name: "Tools & permissions", exact: true }).click();
+        await dialog.getByRole("button", { name: "Manage agents…", exact: true }).click();
         await dialog.locator('.setSection[data-setting^="This computer"]').waitFor();
         assertEq(await dialog.getByRole("checkbox", { name: "Codex", exact: true }).isChecked(), true, "Codex is on");
         await dialog.getByText(/Change the rest in Gamma on /).first().waitFor();
         const runs = dialog.locator('.settingsPane .setRow[data-setting="What Codex may run"]');
         assertEq((await runs.locator(".uiTag").innerText()).trim(), "Sandbox only", "what it may run, said as it stands");
         assertEq(await runs.getByRole("button").count(), 0, "no control this window cannot use");
+        await dialog.getByRole("button", { name: "Gamma tools for Codex" }).click();
+        const tools = dialog.locator(".localToolSettings");
+        await tools.getByRole("button", { name: "Read library", exact: true }).click();
+        await tools.getByRole("button", { name: "Read library", pressed: true }).waitFor();
+        await tools.getByRole("button", { name: "Allow all", exact: true }).click();
+        await tools.getByRole("button", { name: "Allow all", pressed: true }).waitFor();
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -1004,8 +1010,22 @@ export async function localAgentScenarios(env) {
     };
 
     await step("local-agents: its owner lets Codex ask, and a command it asks to run in the chat waits on a card until allowed once", async () => {
-      const turned = await user.api("/api/local-agents/codex", { method: "PATCH", body: { runs: "ask" } });
-      assertEq(turned.runs, "ask", "the computer lets its agent ask");
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        const dock = await codexSide(page);
+        await recordShellAsks(page);
+        await dock.getByRole("button", { name: "Chat settings", exact: true }).click();
+        const runs = page.locator(".chatSettingsPop").getByRole("button", { name: "What Codex may run" });
+        await runs.click();
+        await page.getByRole("menuitemradio", { name: "Ask first", exact: true }).click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) =>
+          m.type === "set-agent-runs" && m.agent === "codex" && m.ask)), { what: "the request goes to the shell" });
+        assertEq((await user.api("/api/local-agents")).agents[0].runs, "never", "the page cannot enable asking");
+        await user.api("/api/local-agents/codex", { method: "PATCH", body: { runs: "ask" } }); // the shell confirms
+        await until(async () => (await runs.innerText()).trim() === "Ask first", { what: "the shell's change reached chat" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
       const before = decisions().length;
       await askAndAnswer("build it", (card) => card.getByRole("button", { name: "Allow once", exact: true }).click());
       assertEq(JSON.stringify(decisions().slice(before)), JSON.stringify(["accept"]), "Codex heard accept");
@@ -1258,9 +1278,32 @@ export async function localAgentScenarios(env) {
         await waitForPdf(page, 1);
         const dock = await openChat(page);
         await dock.locator(".computerStrip").waitFor();
+        const settings = dock.getByRole("button", { name: "Chat settings", exact: true });
+        await settings.click();
+        const pop = page.locator(".chatSettingsPop");
+        await pop.getByRole("button", { name: "Read library", exact: true }).click();
+        await pop.getByRole("button", { name: "Read library", pressed: true }).waitFor();
+        await pop.locator(".agentToolEach").click();
+        assertEq(await pop.locator(".chatToolPermRow").count(), 6, "only the Gamma tools of a turn token");
+        await pop.getByRole("button", { name: "Comments and highlights", exact: true }).click();
+        await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
+        await pop.getByRole("button", { name: "Ask before changes", pressed: true }).waitFor();
+        await settings.click();
         await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(COMMENT_ASK);
         await dock.getByRole("button", { name: "Send", exact: true }).click();
+        const approval = dock.getByRole("group", { name: "Approval needed", exact: true });
+        await approval.getByText("Is noon right here?", { exact: true }).waitFor({ timeout: 15000 });
+        assertEq((await threadsOf(paper.id)).length, 0, "no change before approval");
+        await approval.getByRole("button", { name: "Allow in this chat" }).click();
         await dock.locator(".chatBubble.ai", { hasText: "Commented:" }).waitFor({ timeout: 40000 });
+        const grant = dock.getByRole("button", { name: "Allowed in this chat: Comments and highlights. Ask again" });
+        await grant.waitFor();
+        await settings.click();
+        await pop.getByRole("button", { name: "Ask again", exact: true }).click();
+        await grant.waitFor({ state: "detached" });
+        await pop.getByRole("button", { name: "Allow all", exact: true }).click();
+        await pop.getByRole("button", { name: "Allow all", pressed: true }).waitFor();
+        await settings.click();
         const called = heard().slice(before).find((e) => e.gamma === "comment");
         assert(called && called.http === 200 && !called.error && called.text.includes(`ok — commented on page 1, “${NOON}”`),
           `the call commented: ${JSON.stringify(called)}`);

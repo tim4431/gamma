@@ -1097,6 +1097,10 @@ agents' turns there"):
   level there (`integrations.comments_in`): its comments, resolves and
   highlights are signed and stamped as that computer's agent, for the turn's
   owner; the note tools are refused;
+- further limited for an owner's local turns by [the agent's tool
+  permissions](local_agents.md#tool-permissions-for-a-local-chat).
+  `GammaMCP` filters the list and checks direct calls against the same
+  rules. An Ask waits on an approval card in that turn's conversation.
 - living the run's timeout and a minute, renewed at each start of the
   agent and while an ask holds the turn (a far turn's by its writes),
   deleted when the turn ends however it ends (`integrations.drop`) and,

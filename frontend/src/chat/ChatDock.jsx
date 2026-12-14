@@ -59,7 +59,8 @@ import { gammaLinksIn } from "../shared/model/gammaLinks.js";
 import { linesLabel } from "../shared/model/blockModel.js";
 import { Toggle } from "../settings/SettingsKit";
 import { CharSlider, approxPages } from "../settings/DialogKit";
-import { AgentToolPicker, changePermission, chatKindName, permissionLabel } from "../settings/AssistantTools";
+import LocalPermissions from "../settings/LocalPermissions";
+import { AgentToolPicker, changePermission, chatKindName, patchPermissions, permissionLabel } from "../settings/AssistantTools";
 import { aiServiceTiles } from "../settings/aiServices.js";
 import { PathLinkContext } from "../editor/pathLinkContext.js";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
@@ -2257,7 +2258,80 @@ export default function ChatDock({
       </ChatHistoryPop>
     ) : null },
   };
-  // With a computer's agent: its conversation exported, Find, History, and
+  const grants = onComputer ? side.grants : grantedHere.length && toolsEnabled && !aiOff ? {
+    list: grantedHere.map(permissionLabel).join(", "),
+    onRevoke: () => updateGrants((store) => withoutGrants(store, activeUser(), conversationId(chatMessages))),
+    title: t("The assistant doesn't ask before these in this chat: {list}. Click to make it ask again.",
+      { list: grantedHere.map(permissionLabel).join(", ") }),
+  } : null;
+  const settingsAction = {
+    id: "settings", icon: SettingsIcon, label: t("Chat settings"), guide: "chat.settings", open: settingsOpen, onClick: toggleSettings,
+    title: onComputer ? t("{kind} permissions", { kind: agent.label })
+      : t("Chat settings — context {chatContextChars} chars, tools, tokens{usageTitle}", { chatContextChars: chatContextChars.toLocaleString(), usageTitle }),
+    popover: { name: "chatsettings", content: settingsOpen ? (
+      <Popover className="chatSettingsPop">
+        <div className="chatSetHead">
+          <span className="popoverTitle">{t("Chat settings")} <HelpButton topic={onComputer ? "local-agents" : "library-agent"} /></span>
+          {openSettings ? (
+            <button type="button" className="uiBtn sm ghost" onClick={() => openSettings(onComputer ? "agents" : "assistant")}
+              title={onComputer ? t("Local agents") : t("Every chat setting, in Settings → AI → Chat")}>{t("All settings…")}</button>
+          ) : null}
+        </div>
+        {grants ? <section className="chatSetSection">
+          <div className="chatSetSectionHead">
+            <span className="popoverSection">{t("Allowed in this chat")}</span>
+            <button type="button" className="uiBtn sm ghost" disabled={grants.disabled}
+              onClick={grants.onRevoke}>{t("Ask again")}</button>
+          </div>
+          <div className="popoverHint chatGrantList">{grants.list}</div>
+        </section> : null}
+        {onComputer ? (
+          <LocalPermissions key={agent.id} agent={agent} chat onChanged={side.chat.reload} />
+        ) : <>
+          <section className="chatSetSection">
+            <div className="chatSetSectionHead">
+              <span className="popoverSection">{t("Single paper")}</span>
+              <span className="chatSetValue">{approxPages(chatContextChars)}</span>
+            </div>
+            <CharSlider value={chatContextChars} onChange={setChatContextChars} label={t("Single paper")} />
+            <div className="popoverHint">{t("Read from the open paper for one chat message")}</div>
+          </section>
+          <section className="chatSetSection">
+            {/* The account's master switch for tools, worded as Settings → AI → Tools & permissions › Tools words it, then this kind's permissions. */}
+            <div data-guide="chat.tools">
+              <Toggle icon={SparklesIcon} label={t("Assistant tools")} hint={t("Let Gamma AI read, search and change your library")} checked={toolsEnabled}
+                onChange={setAgentEnabled} title={t("Tools {off} for all Gamma AI chats", { off: toolsEnabled ? t("on") : t("off") })} />
+            </div>
+            {toolsEnabled ? <>
+              <AgentToolPicker key={chatKind} kind={chatKind} rules={chatToolPerms}
+                onPatch={(patch) => patchPermissions(setAgentPerms, chatKind, patch)} />
+              <div className="popoverHint">
+                {t("Applies to all {kind} conversations on your account.", { kind: chatKindLabel.toLowerCase() })}
+              </div>
+            </> : (
+              <div className="popoverHint">{t("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.")}</div>
+            )}
+          </section>
+          <section className="chatSetSection">
+            <div className="popoverSection">{t("Tokens · this conversation")}</div>
+            {totalUsage ? (
+              <div className="chatUsageTotal" title={usageDetail(totalUsage)}>
+                <UsageLine usage={totalUsage} className="chatMsgUsage inline" />
+                {ctxUsed ? <span className="chatMsgUsage inline">{ctxWindow ? <UsageRing fraction={ctxUsed / ctxWindow} /> : null}{ctxText}</span> : null}
+                <span className="popoverHint">
+                  {t("{n} replies counted, as the provider reported them. Totals per day and model: Settings / AI / Usage.", { n: chatMessages.filter((m) => m.role === "ai" && m.usage).length })}
+                  {costLabel(totalUsage) ? ` ${t("The cost is estimated from public prices; subscriptions and shared connections are not billed per token.")}` : ""}
+                </span>
+              </div>
+            ) : (
+              <div className="popoverHint">{t("No token counts yet — they appear under each reply once the provider reports them.")}</div>
+            )}
+          </section>
+        </>}
+      </Popover>
+    ) : null },
+  };
+  // With a computer's agent: its conversation exported, settings, Find, History, and
   // New chat, which keeps the conversation in History; neither of the last
   // while a turn is still to end (the server refuses them then, and their
   // titles say why). While a comment thread's or a co-author's conversation
@@ -2270,6 +2344,7 @@ export default function ChatDock({
     { id: "export", icon: DownloadIcon, label: t("Export conversation"), title: t("Download this conversation as Markdown"),
       disabled: exporting || !side.chat.conversation,
       onClick: () => exportRow({ agent: agent.id, active: true, title: side.chat.conversation?.title || "" }) },
+    settingsAction,
     findAction,
     historyAction,
     { id: "new", icon: PlusIcon, label: t("New chat"), keep: 3,
@@ -2289,60 +2364,7 @@ export default function ChatDock({
       id: "context", glyph: <UsageRing fraction={ctxUsed / ctxWindow} />, label: ctxText, onClick: toggleSettings, popover: { name: "chatsettings" },
       title: t("{ctxText} — the last reply's prompt and answer in {model}'s context window", { ctxText, model: headerModel.model }),
     },
-    headerModels.length > 0 && {
-      id: "settings", icon: SettingsIcon, label: t("Chat settings"), guide: "chat.settings", open: settingsOpen, onClick: toggleSettings,
-      title: t("Chat settings — context {chatContextChars} chars, tools, tokens{usageTitle}", { chatContextChars: chatContextChars.toLocaleString(), usageTitle }),
-      popover: { name: "chatsettings", content: settingsOpen ? (
-        <Popover className="chatSettingsPop">
-          <div className="chatSetHead">
-            {/* the (?) right after the title: what the tools below let the chat do */}
-            <span className="popoverTitle">{t("Chat settings")} <HelpButton topic="library-agent" /></span>
-            {openSettings ? (
-              <button type="button" className="uiBtn sm ghost" onClick={() => openSettings("assistant")}
-                title={t("Every chat setting, in Settings → AI → Chat")}>{t("All settings…")}</button>
-            ) : null}
-          </div>
-          <section className="chatSetSection">
-            <div className="chatSetSectionHead">
-              <span className="popoverSection">{t("Single paper")}</span>
-              <span className="chatSetValue">{approxPages(chatContextChars)}</span>
-            </div>
-            <CharSlider value={chatContextChars} onChange={setChatContextChars} label={t("Single paper")} />
-            <div className="popoverHint">{t("Read from the open paper for one chat message")}</div>
-          </section>
-          <section className="chatSetSection">
-            {/* The account's master switch for tools, worded as Settings → AI → Tools & permissions › Tools words it, then this kind's permissions. */}
-            <div data-guide="chat.tools">
-              <Toggle icon={SparklesIcon} label={t("Assistant tools")} hint={t("Read, search and change your library")} checked={toolsEnabled}
-                onChange={setAgentEnabled} title={t("Tools {off} for all chats - click to change the global setting", { off: toolsEnabled ? t("on") : t("off") })} />
-            </div>
-            {toolsEnabled ? <>
-              <AgentToolPicker kind={chatKind} perms={agentPerms} setPerms={setAgentPerms} />
-              <div className="popoverHint">
-                {t("Applies to all {kind} conversations on your account.", { kind: chatKindLabel.toLowerCase() })}
-              </div>
-            </> : (
-              <div className="popoverHint">{t("Off in every chat: the assistant answers from what you send it.")}</div>
-            )}
-          </section>
-          <section className="chatSetSection">
-            <div className="popoverSection">{t("Tokens · this conversation")}</div>
-            {totalUsage ? (
-              <div className="chatUsageTotal" title={usageDetail(totalUsage)}>
-                <UsageLine usage={totalUsage} className="chatMsgUsage inline" />
-                {ctxUsed ? <span className="chatMsgUsage inline">{ctxWindow ? <UsageRing fraction={ctxUsed / ctxWindow} /> : null}{ctxText}</span> : null}
-                <span className="popoverHint">
-                  {t("{n} replies counted, as the provider reported them. Totals per day and model: Settings / AI / Usage.", { n: chatMessages.filter((m) => m.role === "ai" && m.usage).length })}
-                  {costLabel(totalUsage) ? ` ${t("The cost is estimated from public prices; subscriptions and shared connections are not billed per token.")}` : ""}
-                </span>
-              </div>
-            ) : (
-              <div className="popoverHint">{t("No token counts yet — they appear under each reply once the provider reports them.")}</div>
-            )}
-          </section>
-        </Popover>
-      ) : null },
-    },
+    headerModels.length > 0 && settingsAction,
     findAction,
     historyAction,
     {
@@ -2369,12 +2391,6 @@ export default function ChatDock({
       value: headerModel.id, onPick: setChatModel, onToggleFavorite: aiModels?.canWrite ? aiModels.toggleFavorite : null } : null,
     onManage: shows && openSettings ? () => openSettings("ai") : null,
   };
-  const grants = onComputer ? side.grants : grantedHere.length && !aiOff ? {
-    list: grantedHere.map(permissionLabel).join(", "),
-    onRevoke: () => updateGrants((store) => withoutGrants(store, activeUser(), conversationId(chatMessages))),
-    title: t("The assistant doesn't ask before these in this chat: {list}. Click to make it ask again.",
-      { list: grantedHere.map(permissionLabel).join(", ") }),
-  } : null;
   const stop = onComputer ? (side.stopId ? { onClick: () => side.chat.stop(side.stopId), label: t("Stop {agent}", { agent: side.label }) } : null)
     : busyHere ? { onClick: stopChat, label: t("Stop generating") } : null;
   // While the reply runs, Send queues the message or hands it to the reply

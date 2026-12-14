@@ -312,6 +312,7 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 1. With **Ask first** on, it asks on a card before it runs more
 2. Scroll a long command to its end: **Allow** waits until you've seen it all
 3. **Allow once**, **Allow in this chat**, or **Don't allow** with a note
+4. Open **Chat settings** to choose which Gamma tools this agent can use. Choose **Ask** to review each call.
 
 **Turn an agent on**
 

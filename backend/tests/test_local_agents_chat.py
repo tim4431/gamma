@@ -685,7 +685,7 @@ def test_the_strip_and_the_refusals(lab, disk, monkeypatch):
     assert strip == {"agent": "codex", "label": "Codex", "ready": True, "problem": "", "models": strip["models"],
                      "folder": strip["folder"], "paused": False, "turn": None, "session": False,
                      "folder_id": f.w, "dir": {"kind": "vault", "name": strip["folder"], "path": f.link["path"]},
-                     "grants": [], "lent": None}
+                     "grants": [], "tool_grants": [], "lent": None}
     assert strip["folder"] and [m["id"] for m in strip["models"]] == ["gpt-fake", "gpt-fake-mini"]
     for text, detail in (("  ", "Write a message first."),
                          ("x" * (chats.MAX_TEXT + 1), f"A message is at most {chats.MAX_TEXT} characters.")):
@@ -1126,3 +1126,103 @@ def test_what_a_message_keeps():
                                   "command": "make `x`\nmore"}) == "- Ran make: `` make `x` `` *(failed, exit 2)*"
     assert chat_export.step_line({"kind": "search", "query": "![x](https://e.test/p)", "status": "completed"}) == (
         "- Searched for `![x](https://e.test/p)`")
+
+
+def test_local_permissions_cover_the_turn_token_catalog():
+    from gamma.ai_tools.registry import WRITING_TOOLS, mcp_tools, tool_permission
+    from gamma.local_agents import permissions
+
+    assert {tool_permission(name) for name in mcp_tools() | WRITING_TOOLS} == set(permissions.KEYS)
+    assert permissions.decision({}, "nonexistent")[0] == "off"
+    assert permissions.decision({"list": "invalid"}, "list_workspaces")[0] == "off"
+
+
+def test_turn_with_all_gamma_tools_off_never_mints_a_token(lab, disk, monkeypatch):
+    from gamma.local_agents import permissions
+
+    f = _folder(lab, disk)
+    assert permissions.save("codex", lab.user, dict.fromkeys(permissions.KEYS, "off"))
+    assert all(value == "allow" for value in permissions.read("claude", lab.user)[0].values())
+    assert all(value == "allow" for value in permissions.read("codex", account_of(EDITOR))[0].values())
+    monkeypatch.setattr(tools, "mint", lambda *args: pytest.fail("unexpected turn token"))
+    script_agent(monkeypatch, disk.log)
+    _say(lab.owner, f.page)
+    assert runner.wait_idle(30)
+    assert _reply(lab, f.page)["state"] == "done"
+    assert "## Gamma's tools" not in _turns_in(disk.log)[-1]["input"][0]["text"]
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude"])
+def test_tool_permissions_apply_at_dispatch_and_wait_in_the_chat(lab, disk, monkeypatch, agent):
+    from gamma.local_agents import permissions
+
+    f = _folder(lab, disk, agent=agent)
+    path = f"/api/local-agents/{agent}"
+
+    def change(**rules):
+        answer = lab.owner.patch(path, json={"permissions": rules})
+        assert answer.status_code == 200, answer.text
+        return answer.json()["permissions"]
+
+    assert lab.editor.patch(path, json={"permissions": {"read": "ask"}}).status_code == 403
+    for invalid in ({"read": "always"}, {"block_edit": "allow"}, {"command": "allow"}):
+        assert lab.owner.patch(path, json={"permissions": invalid}).status_code == 400
+    assert change(list="ask", comment="off")["read"] == "allow"
+    assert change(view="off")["list"] == "ask"
+    assert permissions.decision(change(search="allow"), "export_page")[0] == "off"
+    assert store.runs_of(agent) == "never"
+
+    def call(name="list_pages", **args):
+        script_agent(monkeypatch, disk.log, gamma=[{"tool": name, "arguments": args}])
+        return _say(lab.owner, f.page, "Use Gamma.")["turn"]["id"]
+
+    def card(turn_id):
+        ask = _until(lambda: _reply(lab, f.page)["asks"])[0]
+        assert ask["kind"] == "gamma"
+        return f"/api/local-agents/chat/turns/{turn_id}/asks/{ask['id']}", ask
+
+    def last():
+        assert runner.wait_idle(30)
+        return [e for e in read_log(disk.log) if "gamma" in e][-1]
+
+    with serve_mcp() as url:
+        monkeypatch.setattr(tools, "_url", url)
+        call("comment", page_id=f.page, body="Should not be posted")
+        assert last()["error"]  # a direct call even though the tool isn't listed
+        question, ask = card(call("read_gamma_link", url="https://example.test/"))
+        assert ask["once"]
+        for decision in ("chat", "always"):
+            assert lab.owner.post(question, json={"decision": decision}).status_code == 400
+        assert lab.owner.post(question, json={"decision": "deny"}).status_code == 200
+        assert last()["error"]
+        question, ask = card(call())
+        assert ask["perm"] == "list"
+        assert lab.editor.post(question, json={"decision": "once"}).status_code == 404
+        assert lab.owner.post(question, json={"decision": "chat"}).status_code == 200
+        assert not last()["error"]
+        chat = _chat(lab.owner, f.page)
+        assert chat["computer"]["tool_grants"] == ["list"]
+        call()
+        assert not last()["error"]
+        assert lab.owner.delete("/api/local-agents/chat/grants/" + chat["conversation"]["id"]).status_code == 200
+        question, _ = card(call())
+        change(list="off")
+        assert last()["error"]
+        assert lab.owner.post(question, json={"decision": "always"}).status_code == 409
+        assert change(comment="ask")["list"] == "off"
+        question, ask = card(call("comment", page_id=f.page, body="Ask before posting"))
+        assert "Ask before posting" in str(ask["preview"]["diff"])
+        assert lab.owner.post(question, json={"decision": "deny", "note": "Skip it"}).status_code == 200
+        assert "Skip it" in last()["text"]
+        question, _ = card(call("comment", page_id=f.page, body="Allowed"))
+        assert lab.owner.post(question, json={"decision": "always"}).status_code == 200
+        assert not last()["error"]
+        assert change(search="ask")["comment"] == "allow"
+        turn = call("search_library", query="stop")
+        question, _ = card(turn)
+        assert _stop(lab.owner, turn) == {"stopped": True}
+        assert runner.wait_idle(30) and not _reply(lab, f.page)["asks"]
+        assert lab.owner.post(question, json={"decision": "once"}).status_code == 409
+        monkeypatch.setattr(runner, "ASK_TIMEOUT_S", 0.3)
+        call("search_library", query="time out")
+        assert last()["error"] and not _reply(lab, f.page)["asks"]

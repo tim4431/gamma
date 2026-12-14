@@ -2318,7 +2318,9 @@ available here), and `run_agent_tool` refuses a changing tool called anyway.
 ### Permissions and knobs (Settings → AI → Tools & permissions)
 
 The **Assistant tools** switch (`gamma-ai-agent-enabled`, default on)
-governs tool use in every chat. The chat header's settings popover has the
+governs tool use in every Gamma AI chat. Codex and Claude Code have
+[separate permissions](local_agents.md#tool-permissions-for-a-local-chat)
+in the same picker. The Gamma AI chat header's settings popover has the
 same switch in the same words (the settings kit's `Toggle`, over the kind's
 permissions, guide anchor `chat.tools`), editing the same account
 preference; New chat does not reset it.

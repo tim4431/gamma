@@ -3476,7 +3476,7 @@ export async function settingsScenarios(env) {
       await nav(page, "Tools & permissions").click();
       assertEq(await page.getByRole("checkbox", { name: "Assistant tools" }).isChecked(), false);
       // Off, one line stands where the chat kinds' access is.
-      await page.locator(".settingsPane").getByText("Off in every chat: the assistant answers from what you send it.", { exact: true }).waitFor();
+      await page.locator(".settingsPane").getByText("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.", { exact: true }).waitFor();
       assertEq(await page.locator('.settingsPane [data-setting="Folder chat"]').count(), 0, "no chat kind while tools are off");
       // A search result for a permission, not drawn while tools are off,
       // lands on the switch that stands between it and its row.
@@ -3759,7 +3759,7 @@ export async function settingsScenarios(env) {
 
         // Off, the columns and the table give way to one line; the choices stay.
         await master.uncheck();
-        await page.locator(".settingsPane").getByText("Off in every chat: the assistant answers from what you send it.", { exact: true }).waitFor();
+        await page.locator(".settingsPane").getByText("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.", { exact: true }).waitFor();
         assertEq(await matrix.count(), 0, "no table while tools are off");
         assertEq(await presets("Folder chat").count(), 0, "no presets while tools are off");
         await master.check();

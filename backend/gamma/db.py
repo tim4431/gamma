@@ -885,6 +885,18 @@ VAULTS_SCHEMA = [
         at TEXT NOT NULL,
         PRIMARY KEY (conversation_id, dir, command, cwd, host)
     )""",
+    """CREATE TABLE IF NOT EXISTS agent_tool_permissions (
+        agent TEXT NOT NULL,
+        account TEXT NOT NULL,
+        conversation_id TEXT NOT NULL DEFAULT '',
+        permission TEXT NOT NULL,
+        state TEXT NOT NULL,
+        PRIMARY KEY (agent, account, conversation_id, permission)
+    )""",
+    """CREATE TRIGGER IF NOT EXISTS forget_agent_tool_grants AFTER DELETE ON agent_conversations
+       BEGIN
+         DELETE FROM agent_tool_permissions WHERE conversation_id = OLD.conversation_id;
+       END""",
     """CREATE TABLE IF NOT EXISTS agent_people (
         server TEXT NOT NULL,
         workspace_id TEXT NOT NULL,

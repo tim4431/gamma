@@ -4153,6 +4153,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatSettingsPop .setSlider { width: 100%; }
 .chatSettingsPop .setRange { flex: 1; min-width: 0; }
 .chatSetSection .settingRow { padding: 0; }
+.chatGrantList { overflow-wrap: anywhere; max-height: 6em; overflow-y: auto; }
 /* Chat history popover (header clock): search box over the bucket's earlier
    conversations; the active one leads, highlighted. Layout only — rows are
    plain hover rows with a menu each ("⋯", .rowMenuHost), rename is an

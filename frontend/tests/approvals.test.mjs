@@ -184,3 +184,10 @@ test("a drawing's card names its surface, and a new page's where it goes", () =>
   assert.equal(card("create_page", { title: "Plan", inside: "Paper" }), "Make the page “Plan” inside “Paper”");
   assert.equal(card("create_page", { title: "Plan" }), "Make the page “Plan” at the library root");
 });
+
+test("a local tool names the agent for Always allow and a composite read only allows once", () => {
+  const choices = toolAnswers({ tool: "comment", permission: "Comments and highlights", agent: "Codex" });
+  assert.deepEqual(choices.map((a) => a.decision), ["once", "chat", "always"]);
+  assert.match(choices[2].title, /your Codex chats on this computer/);
+  assert.deepEqual(toolAnswers({ agent: "Codex", once: true }).map((a) => a.decision), ["once"]);
+});

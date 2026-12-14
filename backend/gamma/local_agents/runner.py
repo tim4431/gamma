@@ -111,6 +111,7 @@ import shlex
 import threading
 import time
 import traceback
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -118,7 +119,7 @@ from .. import agents, ai_plan, config, integrations, remote_servers
 from ..blocks_store import new_block_id
 from ..db import format_stamp, page_now
 from ..logbuf import log, scrub_credentials
-from . import catalog, chats, enabled, events, home, procs, prompt, sessions, store, threads, tools
+from . import catalog, chats, enabled, events, home, permissions, procs, prompt, sessions, store, threads, tools
 
 RUN_TIMEOUT_S = 1800              # env GAMMA_AGENT_RUN_TIMEOUT: a turn running this long is stopped
 MAX_RUNS = 2                      # turns at once on this server, at most one per directory
@@ -500,6 +501,23 @@ def steer_relayed(link_id: str, turn_id: str, run: str, item: dict) -> bool:
     if turning is None or not turning.home.remote or turning.home.run_id != run:
         return False
     return turning.steer(item)
+
+
+def tool_turn(token_id: str):
+    """The local chat that owns this MCP token. Far tokens live on the
+    other server."""
+    with _lock:
+        return next((chat for run in _active.values() if (chat := run.get("chat")) is not None
+                     and chat._token == token_id), None)
+
+
+def tools_changed(agent: str, account: str) -> None:
+    """Turning a tool off dismisses even a card already on screen."""
+    with _lock:
+        chats_here = [chat for run in _active.values() if (chat := run.get("chat")) is not None
+                      and chat.agent == agent and chat.owner == account and chat._token and not chat.lent]
+    for chat in chats_here:
+        chat.decline_disabled()
 
 
 def runs_never(agent: str) -> None:
@@ -1182,6 +1200,7 @@ class _ChatTurn:
         self.gamma: events.Gamma | None = None   # Gamma's tools for the turn (``_tools``)
         self._token = ""                          # their token's id, deleted at the end (``_drop_tools``)
         self._token_until = 0.0                   # when it expires, or a failed renewal is tried again (monotonic)
+        self.tool_rules = {}
         self._tooled = False                      # ``_tools`` ran
         # Where the conversation lives: this server's pages.db, or another
         # server's (a remote turn's key names its channel).
@@ -1341,6 +1360,10 @@ class _ChatTurn:
             if self.gamma is not None:
                 log.info(f"[agents] Gamma's tools of the other server for {self.label} on {self.turn_id}")
             return
+        if not self.lent:
+            self.tool_rules = self.tool_permissions()
+            if all(state == "off" for state in self.tool_rules.values()):
+                return
         minted = tools.mint(self.person or self.owner, self.ws, self.agent, _run_timeout() + TOKEN_SLACK_S)
         if minted:
             self.gamma, self._token = minted
@@ -1604,11 +1627,11 @@ class _ChatTurn:
             if thread is not None:   # the thread holds what was said before: no earlier messages
                 return prompt.build_thread(agent=self.agent, owner=owner, about=about, place=place,
                                            message=context["text"], thread=thread, root=pictures, ask=self.ask,
-                                           tools=self.gamma is not None, review=review)
+                                           tools=self.gamma is not None, rules=self.tool_rules, review=review)
             return prompt.build_chat(agent=self.agent, owner=owner, about=about, place=place,
                                      message=context["text"], selections=selections,
                                      earlier=earlier if with_earlier else None, ask=self.ask,
-                                     tools=self.gamma is not None, skills=ran, review=review)
+                                     tools=self.gamma is not None, rules=self.tool_rules, skills=ran, review=review)
 
         # 4. the turn, its work folder's text files copied first
         before = _snapshot(self.root)
@@ -1855,6 +1878,45 @@ class _ChatTurn:
         whole."""
         return events.rel_path(str(cwd or "").strip() or ".", str(self.root)) or "."
 
+    def tool_permissions(self) -> dict:
+        return permissions.effective(self.agent, self.owner, self.conversation_id)
+
+    def ask_tool(self, token: str, approval: dict) -> tuple[str, Future] | None:
+        """A local MCP call waits on the same chat, limits and watchdog as
+        a command. Its answer goes to the HTTP request, never to CLI stdin."""
+        now = datetime.now(timezone.utc)
+        shown = {**approval, "kind": "gamma", "id": new_block_id(), "at": format_stamp(now),
+                 "expires_at": format_stamp(now + timedelta(seconds=ASK_TIMEOUT_S))}
+        result = Future()
+        with self._asking:
+            if (self.turn is None or not token or token != self._token or self.stop.is_set() or self.timed_out or self._ended
+                    or self.held >= MAX_ASKS or self.declines >= MAX_DECLINES):
+                return None
+            self.held += 1
+            self.asks[shown["id"]] = {"key": None, "kind": "gamma", "shown": shown, "step": "",
+                                      "since": time.monotonic(), "result": result}
+            self.turn.waiting_for_tools = True
+        try:
+            self._show(force=True)
+            self.decline_disabled()
+        except Exception:
+            self._decide(shown["id"], "deny", "Gamma could not show the question.", by="gamma")
+            raise
+        return shown["id"], result
+
+    def withdraw_tool(self, ask_id: str, note: str) -> None:
+        """The MCP client cancelled its call while waiting for approval."""
+        self._decide(ask_id, "deny", note, by="gamma")
+
+    def decline_disabled(self) -> None:
+        with self._asking:
+            waiting = [h["shown"] for h in self.asks.values() if h["kind"] == "gamma"]
+        if waiting:
+            rules = self.tool_permissions()
+            for ask in waiting:
+                if permissions.decision(rules, ask["tool"])[0] == "off":
+                    self._decide(ask["id"], "deny", "This tool is off.", by="gamma")
+
     def _asked(self, event: dict) -> bool:
         """The agent asks. Gamma declines it, never shown, in this order:
         while the turn's agent may no longer ask (``ask_refusal``: set back
@@ -2049,22 +2111,24 @@ class _ChatTurn:
         self._answer_here(ask_id, decision, note)
 
     def _answer_here(self, ask_id: str, decision: str, note: str = "") -> None:
-        """The person's answer to the ask ``ask_id`` (``events.DECISIONS``),
-        ``note`` what a decline tells the agent: it leaves the message, its
-        step reads allowed or declined, and Allow in this chat on a command
-        records the grant. ChatError 404 for an ask the turn never had, 409
-        for one that waits no more (answered, withdrawn, declined by Gamma)
-        or that the agent no longer takes, 400 for Allow in this chat on
-        anything but a command, and in a co-author's turn (``ONCE_ONLY``)."""
+        """Answer a waiting ask. Commands and single Gamma permissions
+        can be allowed for the chat. Only a single Gamma permission can
+        change to Always allow. Co-authors can only allow once.
+        Return 404 for an unknown ask, 409 when it no longer waits, and
+        400 for a grant this ask cannot accept."""
         with self._asking:
             held = self.asks.get(ask_id)
             if held is None:
                 raise chats.ChatError(409 if ask_id in self.answered else 404,
                                       f"{self.label} no longer waits for that." if ask_id in self.answered
                                       else "No question of this turn has that id.")
-            if decision == "chat" and self.lent:
+            if decision == "always" and held["kind"] != "gamma":
+                raise chats.ChatError(400, "Answer once, chat or deny.")
+            if decision in ("chat", "always") and held["shown"].get("once"):
+                if held["kind"] == "gamma":
+                    raise chats.ChatError(400, "A call using several permissions can only be allowed once.")
                 raise chats.ChatError(400, ONCE_ONLY)
-            if decision == "chat" and held["kind"] != "command":
+            if decision == "chat" and held["kind"] not in ("command", "gamma"):
                 raise chats.ChatError(400, "Only a command can be allowed in this chat.")
         if not self._decide(ask_id, decision, note):
             raise chats.ChatError(409, f"{self.label} no longer waits for that.")
@@ -2083,13 +2147,26 @@ class _ChatTurn:
             self.answered.add(ask_id)
             if held is None:
                 return False
+            if held["kind"] == "gamma":
+                self.turn.waiting_for_tools = any(h["kind"] == "gamma" for h in self.asks.values())
             if by == "owner":
                 self.declines = self.declines + 1 if decision == "deny" else 0
             # The step reads the answer before the agent hears it: what the
             # agent then says of a declined step changes nothing (the tool
             # event's guard), whichever thread comes first.
             self._mark(held, "asked", answered)
-        written = self.turn is not None and self.turn.answer(held["key"], decision, note, by=by)
+        if held["kind"] == "gamma":
+            written = not self.stop.is_set() and not self.timed_out and bool(self._token)
+            if written and decision in ("chat", "always"):
+                try:
+                    written = permissions.save(self.agent, self.owner, {held["shown"]["perm"]: "allow"},
+                                               self.conversation_id if decision == "chat" else "", answering=True)
+                except Exception as exc:  # fail closed if the choice could not be saved
+                    log.warning(f"[agents] saving a tool permission for {self.turn_id}: {exc}")
+                    written = False
+            held["result"].set_result((decision if written else "deny", note))
+        else:
+            written = self.turn is not None and self.turn.answer(held["key"], decision, note, by=by)
         if written and decision == "chat" and not self.lent and held["kind"] == "command" and held["command"]:
             try:
                 if store.runs_of(self.agent) == "ask" and store.owns(self.owner, self.agent):
@@ -2110,11 +2187,10 @@ class _ChatTurn:
         return written
 
     def decline_all(self, note: str) -> None:
-        """Every ask that waits declined by Gamma with ``note`` (what may
-        run was set back to never), the turn going on: the cards leave the
-        message, their steps declined."""
+        """Decline the CLI's pending requests when computer access is
+        narrowed. Gamma tool approvals have their own permissions."""
         with self._asking:
-            waiting = list(self.asks)
+            waiting = [i for i, h in self.asks.items() if h["kind"] != "gamma"]
         for ask_id in waiting:
             self._decide(ask_id, "deny", note, by="gamma")
 
@@ -2152,6 +2228,8 @@ class _ChatTurn:
             left, self.asks = list(self.asks.values()), {}
             self.answered.update(held["shown"]["id"] for held in left)
             for held in left:
+                if held["kind"] == "gamma":
+                    held["result"].set_result(("deny", "The turn ended."))
                 at = self._step_at.get(held["step"])
                 if at is not None and self.steps[at]["status"] == "asked":
                     self.steps[at]["status"] = "declined"

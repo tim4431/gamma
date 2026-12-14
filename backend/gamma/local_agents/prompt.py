@@ -146,7 +146,7 @@ def _where(place: dict, owner: str, tools: bool) -> list[str]:
             f"not files in it: {given}"]
 
 
-def _tools(about: dict, owner: str) -> list[str]:
+def _tools(about: dict, owner: str, rules: dict | None = None) -> list[str]:
     """What the agent reads and writes with Gamma's tools (the MCP server
     ``events.MCP_NAME``, gamma/mcp_server.py's read tools and writing tools
     in the turn's workspace, the turn's token): the tools that answer for
@@ -162,6 +162,10 @@ def _tools(about: dict, owner: str) -> list[str]:
         "",
     ]
     ref = json.dumps(about.get("id") or "home", ensure_ascii=False)  # "home": the library, as list_annotations names it
+    if rules and "off" in rules.values():
+        # A partial catalog must not prompt the model to use unavailable tools.
+        lines.append(f"Use only the tools listed by the server. The current {about['kind']} has id {ref}.")
+        return lines
     if about["kind"] == "page":
         lines.append(f"- `read_page` with `page_id` {ref} reads this page: the passages {owner} highlighted and "
                      f"{owner}'s notes on them, its open comment threads, and its text (a PDF's, read on with "
@@ -191,7 +195,7 @@ def _tools(about: dict, owner: str) -> list[str]:
 
 def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str, selections: list[dict],
                earlier: list[dict] | None = None, ask: bool = False, tools: bool = False,
-               skills: list[dict] | None = None, review: dict | None = None) -> str:
+               skills: list[dict] | None = None, review: dict | None = None, rules: dict | None = None) -> str:
     """The prompt of a chat turn of ``agent`` (codex, claude): the message
     the account ``owner`` (its username) wrote in the chat of what
     ``about`` names (``chats.about``: a page, its id, title and format,
@@ -219,8 +223,8 @@ def build_chat(*, agent: str, owner: str, about: dict, place: dict, message: str
         f"{owner}'s own request: act on it.",
         "",
         *_how(agent, owner, place, ask, tools, review),
-        f"- {_asking(owner, tools)}",
-        *(_tools(about, owner) if tools else []),
+        f"- {_asking(owner, tools and (rules or {}).get('comment') != 'off')}",
+        *(_tools(about, owner, rules) if tools else []),
         *(line for skill in skills or [] for line in _skill(skill, owner)),
         "",
         "## The message",
@@ -331,7 +335,7 @@ def _asking(owner: str, tools: bool) -> str:
 
 
 def build_thread(*, agent: str, owner: str, about: dict, place: dict, message: str, thread: dict, root: Path | None,
-                 ask: bool = False, tools: bool = False, review: dict | None = None) -> str:
+                 ask: bool = False, tools: bool = False, review: dict | None = None, rules: dict | None = None) -> str:
     """The prompt of a turn of a comment thread sent to ``agent`` (codex,
     claude; gamma/local_agents/threads.py): the comment ``message`` the
     account ``owner`` (its username) sent it, in the thread ``thread`` (its
@@ -353,7 +357,7 @@ def build_thread(*, agent: str, owner: str, about: dict, place: dict, message: s
         "",
         *_how(agent, owner, place, ask, tools, review),
     ]
-    if tools:
+    if tools and (rules or {}).get("comment") != "off":
         lines += [
             f"- Answer in the thread: write your reply with `comment` and its `thread_id` {json.dumps(thread['id'])}. "
             "If you end without one, Gamma writes your final message there as your reply.",
@@ -361,11 +365,11 @@ def build_thread(*, agent: str, owner: str, about: dict, place: dict, message: s
         ]
     else:
         lines.append("- Your final message is your reply: Gamma writes it in the thread under your name.")
-    lines.append(f"- {_asking(owner, tools)}")
+    lines.append(f"- {_asking(owner, tools and (rules or {}).get('comment') != 'off')}")
     if item["pictures"]:
         lines.append("- Open the thread's `pictures` when it is about how something looks.")
     lines += [
-        *(_tools(about, owner) if tools else []),
+        *(_tools(about, owner, rules) if tools else []),
         "",
         "## The thread",
         "",
