@@ -186,8 +186,10 @@ test("inCode: a selection with both ends in this view's content, not in its pane
   assert.equal(inCode(selection(textIn(line), textIn(line), { collapsed: true }), root), false);
   assert.equal(inCode(selection(textIn(panel), textIn(panel)), root), false, "Find's field");
   assert.equal(inCode(selection(textIn(line), textIn(elsewhere)), root), false, "an end in another view");
-  const removed = el("docDiffDelLine", el("docDiffDel", el("docDiffHunk", content)));
-  assert.equal(inCode(selection(textIn(line), textIn(removed)), root), false, "an end in an agent's removed lines: no text of the file");
+  const removed = el("diffDel", line);
+  assert.equal(inCode(selection(textIn(line), textIn(removed)), root), false, "an end in the text an agent's change took out: no text of the file");
+  const head = el("docDiffHead", el("docDiffHunk", content));
+  assert.equal(inCode(selection(textIn(line), textIn(head)), root), false, "an end in a hunk's head");
   assert.equal(inCode(null, root), false);
 });
 

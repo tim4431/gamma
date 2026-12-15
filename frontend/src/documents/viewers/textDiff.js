@@ -1,16 +1,22 @@
 // The code view's drawing of changes to a work folder's file
 // (docs/dev/documents.md "Viewers", docs/dev/ai.md "Reviewing changes";
 // gamma/file_changes.py): each of the page's open file changes the server
-// measured on the version shown, drawn as git draws a hunk. The lines it
-// added are tinted (a line decoration, `docDiffAdd`) and their changed
-// words marked; above them a block widget holds the hunk's head, where the
-// viewer portals its buttons (TextViewer.jsx, editor/ReviewButtons.jsx),
-// and the lines it removed, struck out (`docDiffDel`), their changed words
-// marked. A deletion's widget stands at its seam. A side lacking the
-// final break the other has (git's rule) says so on its last line
-// (fileHunks.js newlineChange, the `.diffEol` tag). One state field holds
-// them, fed by `setDiff`; the server places a hunk, the client only draws
-// it where it says.
+// measured on the version shown, drawn in the text as Overleaf draws a
+// tracked change (fileHunks.js inlineEdit). What came is marked where it
+// is (`diffIns`), a bar where it shows nothing but a line. What went
+// stands struck at the place it went: whole lines as rows of their own
+// between the lines of the text (a block widget, so the gutter's numbers
+// stay with their lines), what went inside a line inline in it, a line
+// break in it a "↵" (`diffDel`). No line is tinted. Above the hunk a
+// block widget holds its head, where the viewer portals its buttons
+// (TextViewer.jsx, editor/ReviewButtons.jsx), and the rows that went at
+// its seam, so a hunk's buttons stand over its own rows where two hunks
+// meet. A side lacking the final break the other has (git's rule) says so
+// at the end of its last line (fileHunks.js endTag, the `.diffEol` tag,
+// struck when the old side lacked it). Nothing drawn but what came is text
+// of the file, and none of it takes a press. One state field holds them,
+// fed by `setDiff`; the server places a hunk, the client only draws it
+// where it says.
 //
 // The text changes under the drawing (a new version applied as a change
 // set, the person's typing): the decorations are mapped through every
@@ -24,7 +30,7 @@
 // No React here: tests/textDiff.test.mjs runs it in node.
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { changedWords, linesOf, markedLines, newlineChange } from "../fileHunks.js";
+import { barred, endTag, inlineEdit, linesOf, shown } from "../fileHunks.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { onBase } from "./textEdit.js";
 
@@ -45,28 +51,48 @@ const NOTHING = Object.freeze({ changes: [], fileHash: "", flash: null, onHead: 
 // by it, and the viewer's jump lands by it.
 export const drawsOn = (change, fileHash) => !!fileHash && change.hash === fileHash;
 
-// The "No newline at end of file" tag, git's, on the side of a hunk that
-// lacks the last line's break; no text of the file.
-function eolTag() {
+// The "No newline at end of file" tag, git's, after the last line of a
+// hunk one side of which lacks the last line's break: struck (`del`) when
+// the old side lacked it, marked as come (`ins`) when the version shown
+// does; no text of the file.
+function eolTag(kind) {
   const tag = document.createElement("span");
-  tag.className = "diffEol";
+  tag.className = `diffEol ${kind}`;
   tag.textContent = t("↵ No newline at end of file");
   return tag;
 }
 
-// A hunk's head and the lines it removed, above the lines it added (or at
-// its seam). `eq` holds while it draws the same (the same hunk's lines, the
-// same flash): the store makes its change objects anew on every update, and
-// a redraw keeps the DOM and the portal in its head. A flash alone changes
+// Rows of struck lines that went, as a block's DOM: each line its own row,
+// an empty one a struck blank so the row shows.
+function struckRows(text) {
+  const box = document.createElement("div");
+  box.className = "docDiffRows";
+  for (const line of linesOf(text)) {
+    const row = document.createElement("div");
+    row.className = "docDiffRow";
+    const del = document.createElement("del");
+    del.className = line ? "diffDel" : "diffDel diffBlank";
+    del.textContent = line ? shown(line) : "\u00a0";
+    row.append(del);
+    box.append(row);
+  }
+  return box;
+}
+
+// A hunk's head, above its first line (past the last line, after it), and
+// the whole lines that went at that seam (`rows`, fileHunks.js inlineEdit).
+// `eq` holds while it draws the same (the same hunk's lines, the same
+// flash): the store makes its change objects anew on every update, and a
+// redraw keeps the DOM and the portal in its head. A flash alone changes
 // the class on the DOM drawn (`updateDOM`), so a jump's flash never draws
 // the head again, nor the buttons portaled into it.
 class HunkWidget extends WidgetType {
-  constructor(change, gone, flash, onHead) {
+  constructor(change, flash, onHead, rows) {
     super();
     this.change = change;
-    this.gone = gone;
     this.flash = flash;
     this.onHead = onHead;
+    this.rows = rows;
   }
 
   sameHunk(other) {
@@ -91,25 +117,7 @@ class HunkWidget extends WidgetType {
     const head = document.createElement("div");
     head.className = "docDiffHead";
     box.append(head);
-    const removed = linesOf(this.change.before);
-    if (removed.length) {
-      const del = document.createElement("div");
-      del.className = "docDiffDel";
-      for (const runs of markedLines(removed, this.gone)) {
-        const row = document.createElement("div");
-        row.className = "docDiffDelLine";
-        for (const [piece, marked] of runs) {
-          const span = document.createElement(marked ? "del" : "span");
-          if (marked) span.className = "docDiffWord";
-          span.textContent = piece;
-          row.append(span);
-        }
-        if (!runs.length) row.append(document.createElement("br"));
-        del.append(row);
-      }
-      if (newlineChange(this.change.before, this.change.after) === "added") del.lastChild?.append(eolTag());
-      box.append(del);
-    }
+    if (this.rows) box.append(struckRows(this.rows));
     this.onHead?.(this.change.blockId, head, null);
     return box;
   }
@@ -118,21 +126,91 @@ class HunkWidget extends WidgetType {
     this.onHead?.(this.change.blockId, null, dom.querySelector(".docDiffHead"));
   }
 
-  // Presses on its buttons and its lines are its own, never the text's.
+  // Presses on its buttons and its rows are its own, never the text's.
   ignoreEvent() {
     return true;
   }
 }
 
-// The tag at the end of the last added line of a hunk that took the
-// file's final break away.
-class EolWidget extends WidgetType {
+// Whole lines that went inside a hunk, below its first line: struck rows
+// between the lines of the text.
+class RowsWidget extends WidgetType {
+  constructor(text) {
+    super();
+    this.text = text;
+  }
+
+  eq(other) {
+    return other.text === this.text;
+  }
+
+  toDOM() {
+    return struckRows(this.text);
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// What went inside a line, struck where it went, on one row (a line break
+// in it a "↵", fileHunks.js shown). No text of the file: never selected or
+// copied with it (viewers.css, textMarks.js inCode), and a press on it is
+// its own, so the caret never lands by the struck letters' coordinates.
+class DelWidget extends WidgetType {
+  constructor(text) {
+    super();
+    this.text = text;
+  }
+
+  eq(other) {
+    return other.text === this.text;
+  }
+
+  toDOM() {
+    const del = document.createElement("del");
+    del.className = "diffDel";
+    del.textContent = shown(this.text);
+    return del;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// The bar where an insertion that shows nothing but a line came (an empty
+// line, a line split in two).
+class InsBarWidget extends WidgetType {
   eq() {
     return true;
   }
 
   toDOM() {
-    return eolTag();
+    const bar = document.createElement("span");
+    bar.className = "diffBar";
+    return bar;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// The tag after the last line of a hunk one side of which lacks the final
+// line break.
+class EolWidget extends WidgetType {
+  constructor(kind) {
+    super();
+    this.kind = kind;
+  }
+
+  eq(other) {
+    return other.kind === this.kind;
+  }
+
+  toDOM() {
+    return eolTag(this.kind);
   }
 
   ignoreEvent() {
@@ -142,14 +220,29 @@ class EolWidget extends WidgetType {
 
 // Every decoration of a hunk names its key (`hunk`), so the field can keep
 // the drawing of one whose new rows are not measured on the version shown.
-const added = (key, lit) => Decoration.line({ class: lit ? "docDiffAdd docDiffFlash" : "docDiffAdd", hunk: key });
-const word = (key) => Decoration.mark({ class: "docDiffWord", hunk: key });
+// At one place what went stands before the bar of what came, both before
+// the text there and the caret.
+const came = (key) => Decoration.mark({ class: "diffIns", hunk: key });
+const went = (key, text) => Decoration.widget({ widget: new DelWidget(text), side: -2, hunk: key });
+const bar = (key) => Decoration.widget({ widget: new InsBarWidget(), side: -1, hunk: key });
+const rowsAt = (key, text) => Decoration.widget({ widget: new RowsWidget(text), block: true, side: -1, hunk: key });
+const lit = (key) => Decoration.line({ class: "docDiffFlash", hunk: key });
+
+// A hunk's inline edit, once per record: the store keeps its objects
+// between updates of other things (a flash, the typing), and a redraw
+// reads them again.
+const edits = new WeakMap();
+function editOf(change) {
+  let edit = edits.get(change);
+  if (!edit) edits.set(change, edit = inlineEdit(change.before, change.after));
+  return edit;
+}
 
 // The decorations of `changes` on `doc` (a CodeMirror Text), the version
-// `fileHash`: for each measured on it (`drawsOn`), its widget and its added
-// lines' tint and words; one measured on another version draws nothing
-// here (the field keeps what it drew of it before). Sorted, as a
-// DecorationSet.
+// `fileHash`: for each measured on it (`drawsOn`), its head and its inline
+// edit; while a jump's flash is on it, its lines ringed. One measured on
+// another version draws nothing here (the field keeps what it drew of it
+// before). Sorted, as a DecorationSet.
 export function diffDecorations(doc, { changes = [], fileHash = "", flash = null, onHead = null } = {}) {
   const ranges = [];
   for (const change of changes) {
@@ -158,18 +251,36 @@ export function diffDecorations(doc, { changes = [], fileHash = "", flash = null
     const first = Number(change.line) || 0;
     if (first < 1 || first - 1 + lines.length > doc.lines || (!lines.length && first > doc.lines + 1)) continue; // never doc.line() past the text
     const key = change.blockId;
-    const { gone, came } = changedWords(linesOf(change.before).join("\n"), lines.join("\n"));
-    const lit = key === flash;
     const atEnd = first > doc.lines;
-    ranges.push(Decoration.widget({ widget: new HunkWidget(change, gone, lit, onHead), block: true, side: atEnd ? 1 : -1, hunk: key })
-      .range(atEnd ? doc.length : doc.line(first).from));
-    const tint = added(key, lit);
-    for (let k = 0; k < lines.length; k++) ranges.push(tint.range(doc.line(first + k).from));
-    const start = lines.length ? doc.line(first).from : 0;
-    const mark = word(key);
-    for (const [from, to] of came) ranges.push(mark.range(start + from, start + to));
-    if (lines.length && newlineChange(change.before, change.after) === "removed") {
-      ranges.push(Decoration.widget({ widget: new EolWidget(), side: 1, hunk: key }).range(doc.line(first + lines.length - 1).to));
+    const start = atEnd ? doc.length : doc.line(first).from;
+    const pieces = editOf(change);
+    // The rows that went at the hunk's seam go with its head; past the last
+    // line, all that went does.
+    const seam = pieces[0]?.kind === "del" ? pieces[0] : null;
+    const headRows = atEnd ? (seam?.text || "") : seam?.rows || "";
+    ranges.push(Decoration.widget({ widget: new HunkWidget(change, key === flash, onHead, headRows), block: true, side: atEnd ? 1 : -1, hunk: key })
+      .range(start));
+    for (const piece of pieces) {
+      const from = Math.min(start + piece.at, doc.length); // the last line's own break, where the file has none
+      if (piece.kind === "del") {
+        if (atEnd) continue;
+        if (piece.rows && piece !== seam) ranges.push(rowsAt(key, piece.rows).range(from));
+        if (piece.rest) ranges.push(went(key, piece.rest).range(from));
+      } else if (piece.kind === "ins") {
+        const to = Math.min(from + piece.text.length, doc.length);
+        if (barred(piece)) ranges.push(bar(key).range(from));
+        if (to > from) ranges.push(came(key).range(from, to));
+      }
+    }
+    if (key === flash) {
+      const ring = lit(key);
+      if (lines.length) for (let k = 0; k < lines.length; k++) ranges.push(ring.range(doc.line(first + k).from));
+      else if (!atEnd) ranges.push(ring.range(start));
+    }
+    const tag = endTag(pieces, change.before, change.after);
+    if (tag) {
+      const end = doc.lineAt(Math.min(start + tag.at, doc.length)).to;
+      ranges.push(Decoration.widget({ widget: new EolWidget(tag.kind), side: 1, hunk: key }).range(end));
     }
   }
   return Decoration.set(ranges, true);

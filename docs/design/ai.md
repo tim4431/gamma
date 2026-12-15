@@ -188,9 +188,10 @@ writes the file at once, as it always does, and Gamma compares each file
 with the copy it took as the agent's turn began.
 
 - In **Reviewing** each changed run of lines is a suggestion, drawn in the
-  file's view as git draws a diff: the lines that went struck through on
-  red above the lines that came, on green, their changed words marked,
-  with ✓ Accept and ✗ Reject. The header's menu steps through them with
+  file's view as Overleaf draws a tracked change: what came marked green
+  where it is, what went struck through in red at the place it went (only
+  the letters that changed, where only some did), with ✓ Accept and ✗
+  Reject above it. The header's menu steps through them with
   the page's other suggestions. Reject puts the old lines back in the file
   on your disk, and only those lines.
 - In **Editing** the changes are kept and nothing is drawn. The turn's

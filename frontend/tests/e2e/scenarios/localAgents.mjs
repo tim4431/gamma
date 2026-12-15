@@ -598,8 +598,12 @@ export async function localAgentScenarios(env) {
         // suggestions in the strip and visit each one by its original text.
         const strip = page.getByRole("group", { name: "Suggestions in this file" });
         const next = strip.getByRole("button", { name: "Next suggestion" });
-        const first = page.locator(".docTextView .docDiffHunk", { hasText: REVIEW_ONE[0] });
-        const second = page.locator(".docTextView .docDiffHunk", { hasText: REVIEW_TWO[0] });
+        // Each hunk's head by its suggestion's key, found by its old text.
+        const rows = (await user.api(`/api/ai/changes?page_id=${tex.id}`)).changes;
+        const keyOf = (text) => `file:${rows.find((c) => c.revert?.before?.includes(text))?.id}`;
+        const [firstKey, secondKey] = [keyOf(REVIEW_ONE[0]), keyOf(REVIEW_TWO[0])];
+        const first = page.locator(`.docTextView .docDiffHunk[data-hunk="${firstKey}"]`);
+        const second = page.locator(`.docTextView .docDiffHunk[data-hunk="${secondKey}"]`);
         await strip.getByText("2 suggestions", { exact: true }).waitFor({ timeout: 20000 });
         // the header counts them with the page's suggestions, and its Next lands on the first by its line
         await page.locator(".reviewModeBtn").click();
@@ -607,7 +611,7 @@ export async function localAgentScenarios(env) {
         await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
         const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
         await flashed.waitFor({ timeout: 10000 });
-        assert((await flashed.innerText()).includes(REVIEW_ONE[0]), "Next lands on the first hunk of the file");
+        assertEq(await flashed.getAttribute("data-hunk"), firstKey, "Next lands on the first hunk of the file");
         await page.keyboard.press("Escape");
         // on a page set to Reading the hunks say who made them, and decide nothing
         await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
@@ -640,13 +644,16 @@ export async function localAgentScenarios(env) {
         await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Kept", { timeout: 20000,
           what: "the card lists main.tex kept" });
         assertEq(await page.locator(".docTextView .docDiffHunk").count(), 0, "a kept change draws nothing in the file");
-        // Show the changes: its one hunk as a unified diff, the line that came marked (the disclosure
-        // opens over a transition, its content skipped until it starts: motion.css ::details-content)
+        // Show the changes: its one hunk drawn as the code view draws it, the word that went struck and
+        // the one that came marked in its line (the disclosure opens over a transition, its content
+        // skipped until it starts: motion.css ::details-content)
         const shownHunks = dock.locator(".chatFileHunks").last();
         await shownHunks.locator("summary").click();
-        const came = shownHunks.locator(".chatHunk .chatHunkRow.ins").first();
-        await until(async () => (await came.innerText()).includes(KEPT_ONE[1]), { timeout: 10000,
-          what: "the hunk's new line shown" });
+        const edited = shownHunks.locator(".chatHunk .chatHunkRow.edit", { has: page.locator("ins") }).first();
+        await until(async () => (await edited.count()) > 0 && (await edited.evaluate((row, [was, now]) => {
+          const side = (skip) => [...row.childNodes].filter((n) => n.nodeName !== skip).map((n) => n.textContent).join("");
+          return side("DEL").includes(now) && side("INS").includes(was);
+        }, KEPT_ONE)), { timeout: 10000, what: "the hunk's line shown with what went and what came" });
         await row.getByRole("button", { name: "Undo this file's changes" }).click();
         await until(() => onDisk().includes(KEPT_ONE[0]) && !onDisk().includes(KEPT_ONE[1]), { timeout: 10000,
           what: "Undo put the line back in the file" });
