@@ -2477,10 +2477,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p3.keyboard.press("Escape");
       await p3.locator(".blockRow.selected").first().waitFor();
       await paste(p3, copied, "body");
-      await p3.getByText("Pasted 4 blocks.").waitFor();
-      await until(async () => (await tree(alice2, pg.id)).slice(2, 5).map((b) => b.content).join("|") === "target|plain top|- its own\n- list",
-        { what: "after the selected note" });
-      assertEq((await p3.locator(".blockRow.selected .blockRendered").allInnerTexts()).length, 4, "the pasted notes are selected");
+      // The first paste already put a copy after target and its toast can
+      // still be up. Wait for both copies on disk and the new selection.
+      await until(async () => same((await tree(alice2, pg.id)).slice(2), [n("target"), top, own, top, own]),
+        { what: "two copies after the selected note" });
+      await until(async () => (await p3.locator(".blockRow.selected .blockRendered").count()) === 4,
+        { what: "the pasted notes are selected" });
       assertNoProblems(p2);
       assertNoProblems(p3);
     } finally {
