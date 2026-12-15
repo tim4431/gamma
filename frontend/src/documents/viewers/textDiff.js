@@ -18,6 +18,12 @@
 // fed by `setDiff`; the server places a hunk, the client only draws it
 // where it says.
 //
+// Line by line (`layout` "unified", documents/diffLayout.js), a hunk is
+// drawn as git draws it: the lines that came tinted green (`docDiffAdd`),
+// the words that changed in them marked, and above each run of them the
+// lines they replaced, tinted red in rows of their own, the words that
+// went struck (fileHunks.js lineSides).
+//
 // The text changes under the drawing (a new version applied as a change
 // set, the person's typing): the decorations are mapped through every
 // change, never rebuilt from line numbers that no longer hold. What
@@ -30,21 +36,21 @@
 // No React here: tests/textDiff.test.mjs runs it in node.
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import { barred, endTag, inlineEdit, linesOf, shown } from "../fileHunks.js";
+import { barred, endTag, gitOrder, inlineEdit, lineSides, linesOf, shown } from "../fileHunks.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { onBase } from "./textEdit.js";
 
-// {changes, fileHash, flash, onHead, base?, local?}: the page's open file
+// {changes, fileHash, flash, onHead, layout, base?, local?}: the page's open file
 // changes (chat/noteReview.js's, type "file": {blockId, line, hash, before,
-// after}), the stem of the file version the view shows, the key of the
-// one a jump landed on, and `onHead(key, el, was)`, told of each hunk's
+// after}), the stem of the file version the view shows, the jump that
+// landed on one (`{key, nonce}`), and `onHead(key, el, was)`, told of each hunk's
 // head as its widget is drawn (`el`) and goes (null, `was` the element that
 // goes); while typing is not saved, `base` the text of that version (a
 // CodeMirror Text) and `local` the typing since (a ChangeSet from `base`
-// to the view's text).
+// to the view's text); `layout` "inline" (the default) or "unified".
 export const setDiff = StateEffect.define();
 
-const NOTHING = Object.freeze({ changes: [], fileHash: "", flash: null, onHead: null });
+const NOTHING = Object.freeze({ changes: [], fileHash: "", flash: null, onHead: null, layout: "inline" });
 
 // Whether a change is drawn on the version `fileHash` of the file: the one
 // the server measured it on (its `line` is that version's). The field draws
@@ -65,6 +71,7 @@ function eolTag(kind) {
 // Rows of struck lines that went, as a block's DOM: each line its own row,
 // an empty one a struck blank so the row shows.
 function struckRows(text) {
+  if (typeof text !== "string") return oldRows(text);
   const box = document.createElement("div");
   box.className = "docDiffRows";
   for (const line of linesOf(text)) {
@@ -79,25 +86,73 @@ function struckRows(text) {
   return box;
 }
 
+// Line by line, the lines a run of new ones replaced (lineSides' `old`
+// rows of kind "del"), as a block's DOM: each its own row on the red tint,
+// the words that went struck, an empty one a blank so the row shows; all
+// its text written as fileHunks.js `shown` writes what went. The old
+// side's last row, when it lacked the final break, ends in its tag (`eol`).
+function oldRows(rows) {
+  const box = document.createElement("div");
+  box.className = "docDiffRows old";
+  for (const { runs, eol } of rows) {
+    const row = document.createElement("div");
+    row.className = "docDiffRow del";
+    if (!runs.length) {
+      const blank = document.createElement("del");
+      blank.className = "diffDel diffBlank";
+      blank.textContent = "\u00a0";
+      row.append(blank);
+    }
+    for (const [text, marked] of runs) {
+      const run = document.createElement(marked ? "del" : "span");
+      if (marked) run.className = "diffDel";
+      run.textContent = shown(text);
+      row.append(run);
+    }
+    if (eol) row.append(eolTag(eol));
+    box.append(row);
+  }
+  return box;
+}
+
+// What a block of rows draws, to tell two apart: the text that went, or
+// line by line its rows and their marks.
+const rowsSig = (rows) => (typeof rows === "string" ? rows
+  : rows.map(({ runs, eol }) => runs.map(([text, marked]) => (marked ? "\u0001" : "\u0002") + text).join("") + (eol ? `\u0003${eol}` : "")).join("\n"));
+
+// A jump's flash on the parts of the hunk it landed on (`flash`
+// {key, nonce}): null on any other, else its classes. Two animation names
+// take turns from one jump to the next (`flashB`), so a jump to the hunk
+// still flashing starts its flash again: a class that stays would not.
+const flashOf = (flash, key) => (flash?.key === key ? (flash.nonce % 2 ? "docDiffFlash flashB" : "docDiffFlash") : null);
+
+// Set the flash classes `flash` (flashOf's) on a part's DOM.
+function flashDOM(dom, flash) {
+  dom.classList.toggle("docDiffFlash", !!flash);
+  dom.classList.toggle("flashB", !!flash?.includes("flashB"));
+}
+
 // A hunk's head, above its first line (past the last line, after it), and
 // the whole lines that went at that seam (`rows`, fileHunks.js inlineEdit).
 // `eq` holds while it draws the same (the same hunk's lines, the same
 // flash): the store makes its change objects anew on every update, and a
 // redraw keeps the DOM and the portal in its head. A flash alone changes
-// the class on the DOM drawn (`updateDOM`), so a jump's flash never draws
+// the classes on the DOM drawn (`updateDOM`), so a jump's flash never draws
 // the head again, nor the buttons portaled into it.
 class HunkWidget extends WidgetType {
-  constructor(change, flash, onHead, rows) {
+  constructor(change, flash, onHead, rows, layout = "inline") {
     super();
     this.change = change;
     this.flash = flash;
     this.onHead = onHead;
     this.rows = rows;
+    this.layout = layout;
   }
 
   sameHunk(other) {
     const a = other.change, b = this.change;
-    return a.blockId === b.blockId && a.before === b.before && a.after === b.after && other.onHead === this.onHead;
+    return a.blockId === b.blockId && a.before === b.before && a.after === b.after && other.onHead === this.onHead
+      && other.layout === this.layout;
   }
 
   eq(other) {
@@ -106,13 +161,14 @@ class HunkWidget extends WidgetType {
 
   updateDOM(dom, view, from) {
     if (!from || !this.sameHunk(from)) return false;
-    dom.classList.toggle("docDiffFlash", !!this.flash);
+    flashDOM(dom, this.flash);
     return true;
   }
 
   toDOM() {
     const box = document.createElement("div");
-    box.className = `docDiffHunk${this.flash ? " docDiffFlash" : ""}`;
+    box.className = "docDiffHunk";
+    flashDOM(box, this.flash);
     box.setAttribute("data-hunk", this.change.blockId);
     const head = document.createElement("div");
     head.className = "docDiffHead";
@@ -133,19 +189,30 @@ class HunkWidget extends WidgetType {
 }
 
 // Whole lines that went inside a hunk, below its first line: struck rows
-// between the lines of the text.
+// between the lines of the text (line by line, `oldRows`), flashed with
+// the hunk.
 class RowsWidget extends WidgetType {
-  constructor(text) {
+  constructor(text, flash) {
     super();
     this.text = text;
+    this.sig = rowsSig(text);
+    this.flash = flash;
   }
 
   eq(other) {
-    return other.text === this.text;
+    return other.sig === this.sig && other.flash === this.flash;
+  }
+
+  updateDOM(dom, view, from) {
+    if (!from || from.sig !== this.sig) return false;
+    flashDOM(dom, this.flash);
+    return true;
   }
 
   toDOM() {
-    return struckRows(this.text);
+    const rows = struckRows(this.text);
+    flashDOM(rows, this.flash);
+    return rows;
   }
 
   ignoreEvent() {
@@ -225,25 +292,75 @@ class EolWidget extends WidgetType {
 const came = (key) => Decoration.mark({ class: "diffIns", hunk: key });
 const went = (key, text) => Decoration.widget({ widget: new DelWidget(text), side: -2, hunk: key });
 const bar = (key) => Decoration.widget({ widget: new InsBarWidget(), side: -1, hunk: key });
-const rowsAt = (key, text) => Decoration.widget({ widget: new RowsWidget(text), block: true, side: -1, hunk: key });
-const lit = (key) => Decoration.line({ class: "docDiffFlash", hunk: key });
+const rowsAt = (key, text, flash, side = -1) => Decoration.widget({ widget: new RowsWidget(text, flash), block: true, side, hunk: key });
+const lit = (key, flash) => Decoration.line({ class: flash, hunk: key });
+const added = (key) => Decoration.line({ class: "docDiffAdd", hunk: key });
 
 // A hunk's inline edit, once per record: the store keeps its objects
 // between updates of other things (a flash, the typing), and a redraw
 // reads them again.
-const edits = new WeakMap();
+const edits = new WeakMap(), sides = new WeakMap();
 function editOf(change) {
   let edit = edits.get(change);
   if (!edit) edits.set(change, edit = inlineEdit(change.before, change.after));
   return edit;
 }
+function sidesOf(change) {
+  let side = sides.get(change);
+  if (!side) sides.set(change, side = lineSides(editOf(change)));
+  return side;
+}
+
+// A hunk line by line, from its two sides (`sides`, lineSides'): its head,
+// with the lines that went before its first line (`change` null: no head,
+// those lines a row widget of their own); each other run of lines that
+// went above the line it stands before (an index of the new side; past
+// its last, after it); the lines that came tinted, their changed words
+// marked. `tagOld`: the old side lacked the final break, its last row says
+// so, as git's diff does.
+function unifiedRanges(ranges, doc, change, sides, { key, first, start, atEnd, lights, onHead, tagOld = false }) {
+  const { old, now } = sides;
+  const last = tagOld ? old[old.length - 1] : null;
+  // Each run of lines that went, at the new-side index it stands before.
+  const groups = [];
+  for (const { side, row, at } of gitOrder(sides)) {
+    if (side !== "old" || row.kind !== "del") continue;
+    const shownRow = row === last ? { ...row, eol: "del" } : row;
+    if (groups.at(-1)?.at === at) groups.at(-1).rows.push(shownRow);
+    else groups.push({ at, rows: [shownRow] });
+  }
+  if (change) {
+    const headRows = groups[0]?.at === 0 ? groups.shift().rows : null;
+    ranges.push(Decoration.widget({ widget: new HunkWidget(change, lights, onHead, headRows, "unified"), block: true, side: atEnd ? 1 : -1, hunk: key })
+      .range(start));
+  }
+  for (const { at, rows } of groups) {
+    const past = first + at > doc.lines;
+    ranges.push(Decoration.widget({ widget: new RowsWidget(rows, lights), block: true, side: past ? 1 : -1, hunk: key })
+      .range(past ? doc.length : doc.line(first + at).from));
+  }
+  for (const row of now) {
+    if (row.kind !== "ins" || first + row.at > doc.lines) continue;
+    const line = doc.line(first + row.at);
+    ranges.push(added(key).range(line.from));
+    let at = line.from;
+    for (const [text, marked] of row.runs) {
+      if (marked && text) ranges.push(came(key).range(at, Math.min(at + text.length, line.to)));
+      at += text.length;
+    }
+  }
+}
+// Lines that went as unified's removed rows (a RowsWidget's rows).
+const removedRows = (text) => linesOf(text).map((line) => ({ kind: "del", runs: [[line, false]] }));
 
 // The decorations of `changes` on `doc` (a CodeMirror Text), the version
 // `fileHash`: for each measured on it (`drawsOn`), its head and its inline
-// edit; while a jump's flash is on it, its lines ringed. One measured on
-// another version draws nothing here (the field keeps what it drew of it
-// before). Sorted, as a DecorationSet.
-export function diffDecorations(doc, { changes = [], fileHash = "", flash = null, onHead = null } = {}) {
+// edit; while a jump's flash is on it, its head, its struck rows and its
+// lines flashed as one band (a pure deletion's head and rows alone: the
+// line after it is not the hunk's). One measured on another version draws
+// nothing here (the field keeps what it drew of it before). Sorted, as a
+// DecorationSet.
+export function diffDecorations(doc, { changes = [], fileHash = "", flash = null, onHead = null, layout = "inline" } = {}) {
   const ranges = [];
   for (const change of changes) {
     if (!drawsOn(change, fileHash)) continue;
@@ -254,35 +371,71 @@ export function diffDecorations(doc, { changes = [], fileHash = "", flash = null
     const atEnd = first > doc.lines;
     const start = atEnd ? doc.length : doc.line(first).from;
     const pieces = editOf(change);
+    const lights = flashOf(flash, key);
+    const tag = endTag(pieces, change.before, change.after);
+    const tagOld = layout === "unified" && tag?.kind === "del"; // on the old side's last row
+    if (layout === "unified") unifiedRanges(ranges, doc, change, sidesOf(change), { key, first, start, atEnd, lights, onHead, tagOld });
     // The rows that went at the hunk's seam go with its head; past the last
     // line, all that went does.
     const seam = pieces[0]?.kind === "del" ? pieces[0] : null;
     const headRows = atEnd ? (seam?.text || "") : seam?.rows || "";
-    ranges.push(Decoration.widget({ widget: new HunkWidget(change, key === flash, onHead, headRows), block: true, side: atEnd ? 1 : -1, hunk: key })
-      .range(start));
-    for (const piece of pieces) {
-      const from = Math.min(start + piece.at, doc.length); // the last line's own break, where the file has none
-      if (piece.kind === "del") {
-        if (atEnd) continue;
-        if (piece.rows && piece !== seam) ranges.push(rowsAt(key, piece.rows).range(from));
-        if (piece.rest) ranges.push(went(key, piece.rest).range(from));
-      } else if (piece.kind === "ins") {
-        const to = Math.min(from + piece.text.length, doc.length);
-        if (barred(piece)) ranges.push(bar(key).range(from));
-        if (to > from) ranges.push(came(key).range(from, to));
-      }
+    if (layout !== "unified") {
+      ranges.push(Decoration.widget({ widget: new HunkWidget(change, lights, onHead, headRows), block: true, side: atEnd ? 1 : -1, hunk: key })
+        .range(start));
     }
-    if (key === flash) {
-      const ring = lit(key);
-      if (lines.length) for (let k = 0; k < lines.length; k++) ranges.push(ring.range(doc.line(first + k).from));
-      else if (!atEnd) ranges.push(ring.range(start));
+    if (layout !== "unified" && !atEnd) pieceRanges(ranges, doc, pieces, start, key, lights, seam);
+    if (lights) {
+      const band = lit(key, lights);
+      for (let k = 0; k < lines.length; k++) ranges.push(band.range(doc.line(first + k).from));
     }
-    const tag = endTag(pieces, change.before, change.after);
-    if (tag) {
+    if (tag && !tagOld) {
       const end = doc.lineAt(Math.min(start + tag.at, doc.length)).to;
       ranges.push(Decoration.widget({ widget: new EolWidget(tag.kind), side: 1, hunk: key }).range(end));
     }
   }
+  return Decoration.set(ranges, true);
+}
+
+// An inline edit's pieces from `start` in `doc`: what came marked, a bar
+// where it shows nothing, what went struck in its line or as rows of their
+// own (but the `seam`'s, which its head holds; `unified`, as removed rows).
+function pieceRanges(ranges, doc, pieces, start, key, lights, seam = null, unified = false) {
+  for (const piece of pieces) {
+    const from = Math.min(start + piece.at, doc.length); // the last line's own break, where the file has none
+    if (piece.kind === "del") {
+      const rows = unified && piece.rows ? removedRows(piece.rows) : piece.rows;
+      if (rows && piece !== seam) ranges.push(rowsAt(key, rows, lights, from < doc.length || doc.lineAt(from).from === from ? -1 : 1).range(from));
+      if (piece.rest) ranges.push(went(key, piece.rest).range(from));
+    } else if (piece.kind === "ins") {
+      const to = Math.min(from + piece.text.length, doc.length);
+      if (barred(piece)) ranges.push(bar(key).range(from));
+      if (to > from) ranges.push(came(key).range(from, to));
+    }
+  }
+}
+
+// The reader's typing not saved yet (documents/pendingEdits.js
+// pendingPieces' edits, on `doc`), drawn as a hunk is in `layout` but with
+// no head, which comes with the save, keyed `live:n`: the jumps, the
+// counts and `hunkAt` read the hunks' field alone (pendingDiff.js holds
+// this set). What went inside the reader's own suggestion is not in an
+// `own` edit's pieces, so its old lines cannot be rebuilt: line by line,
+// such an edit is drawn in its lines, those that changed tinted, as its
+// suggestion is once saved.
+export function pendingDecorations(doc, edits, layout = "inline") {
+  const ranges = [];
+  edits.forEach((edit, n) => {
+    const key = `live:${n}`;
+    if (layout !== "unified") pieceRanges(ranges, doc, edit.pieces, edit.from, key, null);
+    else if (!edit.own) {
+      unifiedRanges(ranges, doc, null, lineSides(edit.pieces), { key, first: edit.line, start: edit.from, atEnd: false, lights: null, onHead: null });
+    } else {
+      pieceRanges(ranges, doc, edit.pieces, edit.from, key, null, null, true);
+      for (const row of lineSides(edit.pieces).now) {
+        if (row.kind === "ins" && edit.line + row.at <= doc.lines) ranges.push(added(key).range(doc.line(edit.line + row.at).from));
+      }
+    }
+  });
   return Decoration.set(ranges, true);
 }
 
@@ -309,7 +462,8 @@ export function redrawDiff(doc, input, was = Decoration.none) {
   return kept.length ? deco.update({ add: kept, sort: true }) : deco;
 }
 
-// The field: {input, deco}, `input` what setDiff last said.
+// The field: {input, deco}, `input` what setDiff last said. It brings the
+// scroll handler that places a hunk a jump lands on (`revealHunk`).
 export const diffField = StateField.define({
   create: () => ({ input: NOTHING, deco: Decoration.none }),
   update(value, tr) {
@@ -317,9 +471,11 @@ export const diffField = StateField.define({
     for (const e of tr.effects) if (e.is(setDiff)) input = e.value || NOTHING;
     const mapped = tr.docChanged ? value.deco.map(tr.changes) : value.deco;
     if (input === value.input) return tr.docChanged ? { input, deco: mapped } : value;
-    return { input, deco: redrawDiff(tr.state.doc, input, mapped) };
+    // A hunk kept from another version is drawn in the layout it was: on
+    // a switch of layout it waits for the versions to agree instead.
+    return { input, deco: redrawDiff(tr.state.doc, input, input.layout === value.input.layout ? mapped : Decoration.none) };
   },
-  provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
+  provide: (field) => [EditorView.decorations.from(field, (value) => value.deco), EditorView.scrollHandler.of(placeHunk)],
 });
 
 // Where the hunk `key` is drawn in `state` (its widget's offset), null
@@ -332,4 +488,111 @@ export function hunkAt(state, key) {
     return undefined;
   });
   return at;
+}
+
+// The hunks drawn in `state`, in the order they stand: {key, at}, `at` the
+// offset of each one's head.
+function hunkPositions(state) {
+  const out = [];
+  state.field(diffField, false)?.deco.between(0, state.doc.length, (from, to, value) => {
+    if (value.spec.widget instanceof HunkWidget) out.push({ key: value.spec.hunk, at: from });
+  });
+  return out;
+}
+
+// The hunk drawn in `state` that holds the offset `pos` (from its head to
+// the end of its last line), or "".
+export function hunkHolding(state, pos) {
+  const doc = state.doc;
+  let held = "";
+  for (const { key, at } of hunkPositions(state)) {
+    if (at > pos) break;
+    const lines = linesOf(widgetAt(state, key, at)?.change.after || "").length;
+    const end = lines ? doc.line(Math.min(doc.lineAt(at).number + lines - 1, doc.lines)).to : at;
+    if (pos <= end) held = key;
+  }
+  return held;
+}
+
+// The head widget of the hunk `key` drawn at `at`.
+function widgetAt(state, key, at) {
+  let widget = null;
+  state.field(diffField, false)?.deco.between(at, at, (from, to, value) => {
+    if (value.spec.hunk === key && value.spec.widget instanceof HunkWidget) { widget = value.spec.widget; return false; }
+    return undefined;
+  });
+  return widget;
+}
+
+// The hunk a jump asked to show, by view, until the scroll it started is
+// placed (`placeHunk`).
+const reveals = new WeakMap();
+
+// A jump to the hunk `key`, wherever the typing or a new version moved it:
+// the caret put at its start (the view's focus left where it is, so a key
+// press on the strip that asked steps again), and the view scrolled so the
+// whole hunk shows (`placeHunk`). False while it is not drawn.
+export function revealHunk(view, key) {
+  const at = hunkAt(view.state, key);
+  if (at == null) return false;
+  reveals.set(view, { key, at });
+  view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
+  return true;
+}
+
+// Where a jump puts its hunk, once CodeMirror has drawn and measured it
+// (an `EditorView.scrollHandler`; any other scroll is CodeMirror's own).
+// Its top is its head, found among the parts of its first line's block (a
+// line's block holds the widgets above it, another hunk's seam rows among
+// them), its bottom its last line, or its head and rows for a deletion.
+// One that shows whole stays where it is; one that fits stands a third
+// down the pane, raised as far as its bottom needs; a taller one stands
+// with its head MARGIN below the top, its buttons in view. Unwrapped, the
+// start of what changed is scrolled into view sideways too, once measured
+// (a scroll handler may not read the layout CodeMirror keeps).
+const MARGIN = 32;
+function placeHunk(view, range) {
+  const asked = reveals.get(view);
+  reveals.delete(view);
+  if (!asked || range.head !== asked.at || hunkAt(view.state, asked.key) !== asked.at) return false;
+  const { key, at } = asked;
+  const doc = view.state.doc;
+  const block = view.lineBlockAt(at);
+  const head = (Array.isArray(block.type) ? block.type : [block]).find((b) => b.widget instanceof HunkWidget && b.widget.change.blockId === key);
+  if (!head) return false;
+  const lines = linesOf(head.widget.change.after).length;
+  const bottom = lines ? view.lineBlockAt(doc.line(Math.min(doc.lineAt(at).number + lines - 1, doc.lines)).from).bottom : head.bottom;
+  const scroller = view.scrollDOM;
+  const box = scroller.getBoundingClientRect();
+  const origin = view.documentTop - box.top + scroller.scrollTop; // the document's top in the scroller
+  const top = origin + head.top, end = origin + bottom, pane = scroller.clientHeight;
+  if (top < scroller.scrollTop || end > scroller.scrollTop + pane) {
+    const fits = end - top + 2 * MARGIN <= pane;
+    scroller.scrollTop = top - (fits ? Math.max(MARGIN, Math.min(pane / 3, pane - (end - top) - MARGIN)) : MARGIN);
+  }
+  const first = view.lineWrapping ? null : firstMark(view.state, key, at);
+  if (first != null) {
+    view.requestMeasure({
+      read: (v) => ({ coords: v.coordsAtPos(first), gutter: v.dom.querySelector(".cm-gutters")?.getBoundingClientRect().right,
+        box: v.scrollDOM.getBoundingClientRect() }),
+      write: ({ coords, gutter = box.left, box: now }, v) => {
+        if (coords && (coords.left < gutter || coords.right > now.right)) v.scrollDOM.scrollLeft += coords.left - gutter - MARGIN;
+      },
+    });
+  }
+  return true;
+}
+
+// The offset of the first thing the hunk `key` drawn at `at` marks in the
+// text (what came, what went inside a line; not a line's tint or flash),
+// or null.
+function firstMark(state, key, at) {
+  let first = null;
+  state.field(diffField, false)?.deco.between(at, state.doc.length, (from, to, value) => {
+    if (value.spec.hunk !== key) return value.spec.widget instanceof HunkWidget && from > at ? false : undefined;
+    if (value.spec.widget instanceof HunkWidget || value.spec.widget instanceof RowsWidget || /\bdocDiff(Flash|Add)\b/.test(value.spec.class || "")) return undefined;
+    first = from;
+    return false;
+  });
+  return first;
 }

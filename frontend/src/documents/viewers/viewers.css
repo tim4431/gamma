@@ -87,6 +87,14 @@
 .docReviewStrip { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .docReviewCount { margin-right: var(--space-1); color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .docReviewStrip > .uiBtn { gap: var(--space-1); }
+.docReviewStrip > .reviewBtns { align-self: center; margin: 0; }
+/* In a narrow pane the layout switch shows each choice's icon alone, the
+   word kept as its name and tooltip (SettingsKit Segmented), as a window
+   header's does (app.css .dockWindowHeader). */
+@container ec (max-width: 520px) {
+  .docReviewStrip > .segGroup > .uiBtn > .segLabel { display: none; }
+  .docReviewStrip > .segGroup > .uiBtn:has(> .segLabel) { padding-inline: var(--space-4); }
+}
 .docReviewNote, .docReviewList { order: 1; flex: 1 0 100%; }
 .docReviewNote { display: flex; align-items: center; gap: var(--space-2); color: var(--text-primary); }
 .docReviewList {
@@ -117,16 +125,35 @@
    Overleaf draws a tracked change (app.css .diffDel, .diffIns, .diffBar):
    what came marked where it is; what went struck inside a line where it
    went (one row, a break in it a "↵"), whole lines as rows of their own
-   between the lines, padded as the lines are. No line is tinted. Above the
+   between the lines, padded as the lines are. No line is tinted (line by
+   line, below, tints them). Above the
    hunk its head, the suggestion's buttons at its right
    (editor/ReviewButtons.jsx, .reviewBtns). What went and the head are no
    text of the file: never selected or copied with it (textMarks.js inCode
    leaves them out of the popup's and the chat's selection), and take no
-   press. A jump's flash rings the head and the hunk's lines once, over
-   --dur-landed. */
+   press. */
 .docTextHost > .cm-editor > .cm-scroller > .cm-content :is(.diffDel, .docDiffRows),
 .docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
 .docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRow { padding: 0 var(--space-6) 0 var(--space-3); } /* a line's (textEditor.css) */
+/* Line by line (diffLayout.js "unified"), as git draws a hunk: the lines
+   that came on the green line tint with a bar at the gutter's edge, their
+   changed words marked as in the text; the lines that went above them on
+   --danger-bg with a red bar, the words that went struck. In forced
+   colours, where the tints go, a line that came is underlined and one that
+   went struck. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd {
+  background: var(--diff-ins-bg);
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRows.old > .docDiffRow.del {
+  color: var(--text-secondary);
+  background: var(--danger-bg);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+@media (forced-colors: active) {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd { text-decoration: underline; }
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRows.old > .docDiffRow.del { text-decoration: line-through; }
+}
 /* The head is one line of the code tall, the pill in that height. It
    holds no text of the file: the
    interface's font, and wrapping as anywhere else, so a refusal's sentence
@@ -154,18 +181,37 @@
   margin: 0;
 }
 .docDiffHunk > .docDiffHead > .reviewBtns:has(> .reviewRefusal) { z-index: var(--z-float); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
-  animation: docDiffFlash var(--dur-landed) var(--ease-out);
+/* A jump's flash: one band over the head, the struck rows and the lines,
+   the notes' landed wash (app.css .blockRow.landed) with the line link's
+   bar at the gutter's edge (.docLineMark), fading over --dur-landed into
+   the part's own look (no last frame: line by line, a line that came fades
+   back to its green tint and bar). The two names take turns from one jump
+   to the next (textDiff.js flashOf), so a second jump to the same hunk
+   starts it again. In forced colours, where the wash and the bar go, the
+   band is outlined. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
+  animation: docDiffFlashA var(--dur-landed) var(--ease-out);
 }
-@keyframes docDiffFlash {
-  0%, 40% { outline: 2px solid var(--accent); outline-offset: -2px; }
-  100% { outline: 2px solid transparent; outline-offset: -2px; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash.flashB {
+  animation-name: docDiffFlashB;
+}
+@keyframes docDiffFlashA {
+  0%, 40% { background-color: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+}
+@keyframes docDiffFlashB {
+  0%, 40% { background-color: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+}
+@media (forced-colors: active) {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
     animation: none;
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 

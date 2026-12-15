@@ -1069,20 +1069,21 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("viewers: review actions leave the file name readable and undo never repeats a rejected deletion", async () => {
+    await step("viewers: review actions leave the file name readable, Undo reopens a rejected deletion and Redo restores the line once", async () => {
       const ctx = await desktop({ viewport: { width: 641, height: 760 } });
       const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
       await reviewing(true);
       try {
         const { page, view, input } = await editorPage(ctx);
         const original = diskText();
+        const deleted = original.slice(original.indexOf("\n") + 1);
         await page.keyboard.press("Shift+ArrowDown");
         await page.keyboard.press("Backspace");
         await page.keyboard.press("ControlOrMeta+s");
         const strip = view.locator(".docReviewStrip");
         await strip.waitFor();
         await view.locator(".ec-status[data-kind=saved]").waitFor();
-        assertEq(diskText(), original.slice(original.indexOf("\n") + 1));
+        assertEq(diskText(), deleted);
         for (const width of [641, 320, 1140]) {
           await page.setViewportSize({ width, height: 760 });
           await until(() => view.evaluate((el) => {
@@ -1093,15 +1094,22 @@ export async function viewerScenarios(env) {
               (tools.right <= review.left || tools.bottom <= review.top);
           }), { what: `the name and review actions fit at ${width}px` });
         }
-        await button(strip, "Reject all").click();
-        await strip.waitFor({ state: "detached" });
         const firstLine = input.locator(".cm-line").first();
-        await until(async () => diskText() === original && await firstLine.textContent() === original.split("\n")[0],
-          { what: "Reject restores the original line in the file and editor" });
+        const restored = async (action) => {
+          await strip.waitFor({ state: "detached" });
+          await until(async () => diskText() === original && await firstLine.textContent() === original.split("\n")[0],
+            { what: `${action} restores the original line in the file and editor` });
+          await view.locator(".ec-status[data-kind=saved]").waitFor();
+        };
+        await button(strip, "Reject all").click();
+        await restored("Reject");
+        // Undo takes back the decision, not the Backspace that made the suggestion.
         await input.focus();
         await page.keyboard.press("ControlOrMeta+z");
-        assertEq(await view.locator(".docTextSave").innerText(), "Saved", "undo cannot insert the restored line again");
-        assertEq(diskText(), original);
+        await view.locator(".docDiffHunk").waitFor();
+        await until(() => diskText() === deleted, { what: "Undo reopens the deletion on disk" });
+        await page.keyboard.press("ControlOrMeta+Shift+z");
+        await restored("Redo");
         assertNoProblems(page);
       } finally { await ctx.close(); await reviewing(false); }
     });

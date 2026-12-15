@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyOps, seedPositions } from "../src/shared/model/blockOps.js";
 import {
-  boxChange, classifyTransition, createHistory, describeTransition, observeTree, rebaseHistory, rebaseText, takesBackNewest, undoLinked,
-  undoStep,
+  boxChange, classifyTransition, createHistory, describeTransition, historyDepths, observeTree, rebaseHistory, rebaseText,
+  takesBackNewest, undoLinked, undoStep,
 } from "../src/editor/blockHistory.js";
 
 const N = (id, content = id, children = [], extra = {}) => ({ id, content, properties: {}, children, ...extra });
@@ -175,6 +175,22 @@ function page(initial) {
   p.texts = () => p.tree.map((n) => n.content);
   return p;
 }
+
+test("the notes' history depths follow edits, undo, redo and a fresh load", () => {
+  const p = page([N("a")]);
+  const dropped = [];
+  p.o.onHistoryDrop = (count) => dropped.push(count);
+  p.edit([N("a", "edited")]);
+  p.edit([N("a", "edited"), N("b")]);
+  assert.deepEqual(historyDepths(p.s), { undo: 2, redo: 0 });
+  p.undo();
+  assert.deepEqual(historyDepths(p.s), { undo: 1, redo: 1 });
+  p.undo(true);
+  assert.deepEqual(historyDepths(p.s), { undo: 2, redo: 0 });
+  observeTree(p.s, [N("a")], { ...p.o, originOf: () => "load" });
+  assert.deepEqual(historyDepths(p.s), { undo: 0, redo: 0 });
+  assert.deepEqual(dropped, [Infinity], "only the load reset the stack");
+});
 
 test("who made a new block, landed by its ack after the typing's entry was pushed, stays through an undo and a redo and is never named", () => {
   const made = { by: "alice", at: "2026-12-10 10:00:00" };

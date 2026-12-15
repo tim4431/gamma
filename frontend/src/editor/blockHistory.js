@@ -239,11 +239,16 @@ export function createHistory(tree = []) {
     lastEdit: null, tick: 0, touched: new Map() };
 }
 
-export function clearHistory(s) {
+export function historyDepths(s) {
+  return { undo: s.undo.length, redo: s.redo.length };
+}
+
+export function clearHistory(s, onHistoryDrop) {
   s.undo = [];
   s.redo = [];
   s.lastEdit = null;
   s.touched = new Map();
+  onHistoryDrop?.(Infinity);
 }
 
 // Another client's change `from → to` of one block's text carried over onto
@@ -452,7 +457,7 @@ export function observeTree(s, blocks, o, editingId = null) {
     if (s.lastEdit?.editing && editingId !== s.lastEdit.id) s.lastEdit = null;
     if (prev === blocks) return;
     const origin = o.originOf?.(blocks);
-    if (origin === "load") { clearHistory(s); return; }
+    if (origin === "load") { clearHistory(s, o.onHistoryDrop); return; }
     if (origin === "fold") {
       // Back to the newest entry's tree (a text box made and left empty):
       // the entry goes, and the redo steps it cleared come back.
@@ -496,7 +501,10 @@ export function observeTree(s, blocks, o, editingId = null) {
     const top = s.undo[s.undo.length - 1];
     if (top?.redo) delete top.redo;
     s.undo.push({ tree: prev, caret, mark: s.tick, ...(link ? { link } : {}), ...(s.redo.length ? { redo: s.redo } : {}) });
-    if (s.undo.length > MAX_ENTRIES) s.undo.shift();
+    if (s.undo.length > MAX_ENTRIES) {
+      s.undo.shift();
+      o.onHistoryDrop?.(1);
+    }
     s.redo = [];
   } finally {
     const live = o.caretRef?.current;
@@ -563,6 +571,8 @@ export function undoLinked(s, o, link, redo = false) {
 //                 one with another client's ops applied, "fold" for an edit
 //                 that joins the entry before it, else undefined
 //   pageId      — the stack is cleared when it changes
+//   onHistoryDrop(count) — oldest entries dropped at the cap, Infinity
+//                 on a clear, so review decisions keep their place
 //   enabled     — false while read-only / no page
 //   caretRef    — {id, from, to} the open editor's live selection (App keeps
 //                 it current from the editor's selection/change events)
@@ -582,7 +592,8 @@ export function useBlockHistory(blocks, setBlocks, opts) {
   optsRef.current = { setBlocks, ...opts };
   const { pageId, editingId = null } = opts;
 
-  const clear = useCallback(() => clearHistory(st.current), []);
+  const clear = useCallback(() => clearHistory(st.current, optsRef.current.onHistoryDrop), []);
+  const depths = useCallback(() => historyDepths(st.current), []);
   useEffect(clear, [pageId, clear]);
 
   // Must run before the autosave effect forgets the tree's origin (effects
@@ -610,5 +621,5 @@ export function useBlockHistory(blocks, setBlocks, opts) {
   // to it, made with foldBlocks, then takes that entry away.
   const takesBack = useCallback((tree) => takesBackNewest(st.current, tree), []);
 
-  return { undo, undoLinked: linked, clear, rebase, takesBack };
+  return { undo, undoLinked: linked, depths, clear, rebase, takesBack };
 }

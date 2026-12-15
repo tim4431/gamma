@@ -2,13 +2,14 @@
 and take them back (docs/dev/ai.md "Reviewing changes"): the
 journal's (gamma/agent_changes.py) suggestions on a page, the states of a
 reply's rows and one change read (``GET /ai/changes*``), a suggestion
-accepted, a change undone or redone (``POST /ai/changes*``), and a reply's
+accepted, rejected or reopened, a change undone or redone
+(``POST /ai/changes*``), and a reply's
 change taken back by the revert record its action keeps (``/ai/revert``,
 gamma/ai_revert.py). A page's suggestions are its editors', whoever made
 them: a member who may edit the workspace (``EDITING_ROLES``) reads and
 decides every one from a signed-in session, but none whose decision would
 write a page they set to Reading (gamma/page_reading.py); a viewer and a
-share link's view read none. Reading one change and accepting are a
+share link's view read none. Reading one change, accepting and reopening are a
 session's; an integration token undoes and redoes only the changes made
 for its own account, as its undo_change does."""
 
@@ -16,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from .. import agent_changes, ai_revert, page_reading
 from ..auth import TOKEN_REFUSAL, actor_of, is_token, require_ws
@@ -75,7 +76,7 @@ def _edits(request: Request) -> bool:
 def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: str = "", decided: int = 0):
     """The workspace's changes (gamma/agent_changes.py): with ``page_id``,
     the suggestions on that page, oldest first, whoever made them
-    (``{changes}``, each ``open`` and naming its ``author``: what the page
+    (``{changes, reopen: true}``, each ``open`` and naming its ``author``: what the page
     draws until someone accepts or rejects it), for a member who edits; []
     for a viewer and through a share link, whose view draws none.
     With ``folder_id``, a summary of open external edits in that work
@@ -89,11 +90,13 @@ def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: st
     (``{states: {id: open|kept|undone}}``: a reply's rows, a shared chat's
     included)."""
     if request.query_params.get("share"):  # a share link's view draws no suggestion
-        return {"changes": []} if page_id or folder_id else {"states": {}}
+        if page_id:
+            return {"changes": [], "reopen": True}
+        return {"changes": []} if folder_id else {"states": {}}
     ws = require_ws(request)
     if page_id:
-        return {"changes": agent_changes.wire_rows(agent_changes.suggested_on(ws, page_id)) if _edits(request)
-                else []}
+        rows = agent_changes.suggested_on(ws, page_id) if _edits(request) else []
+        return {"changes": agent_changes.wire_rows(rows), "reopen": True}
     if folder_id:
         _person_reviews(request)
         return {"changes": agent_changes.external_in(ws, folder_id, decided=bool(decided)) if _edits(request)
@@ -102,9 +105,8 @@ def ai_changes(request: Request, page_id: str = "", ids: str = "", folder_id: st
 
 
 def _person_reviews(request: Request) -> None:
-    """Accepting a suggestion, or reading one change to show it, is the
-    person's, from a signed-in session: an integration token, through which
-    changes may have been made, does neither (403)."""
+    """Reading one change, accepting and reopening are the person's, from
+    a signed-in session. An integration token gets 403."""
     if is_token(request):
         raise HTTPException(403, TOKEN_REFUSAL)
 
@@ -147,40 +149,53 @@ class AIChangesMany(BaseModel):
 @router.post("/ai/changes/keep")
 def ai_changes_keep(payload: AIChangesMany, request: Request):
     """Accept the suggestions among ``ids``, whoever made them (a page's or
-    a reply's Accept all), as a member who edits: ``{kept}``, the ids kept
-    now. One undone or kept already is not among them, nor one on a page
+    a reply's Accept all), as a member who edits: ``{kept, stamp?}``, the ids
+    kept now and their stamp if any. One undone or kept already is not
+    among them, nor one on a page
     the caller set to Reading, which stays a suggestion."""
     ws = require_ws(request, write=True)
     _person_reviews(request)
-    return {"kept": agent_changes.keep(ws, payload.ids, by=request.state.user_id)}
+    kept, stamp = agent_changes.keep(ws, payload.ids, by=request.state.user_id)
+    return {"kept": kept, "stamp": stamp} if kept else {"kept": []}
 
 
 class AIChangeDecision(BaseModel):
-    decision: Literal["keep", "undo", "redo"]
+    decision: Literal["keep", "undo", "redo", "reopen"]
     open_only: bool = False  # Reject a suggestion only if it is still open.
     force: bool = False
+    stamp: str | None = Field(default=None, validate_default=True)
+
+    @field_validator("stamp", mode="before")
+    @classmethod
+    def _decision_stamp(cls, stamp, info: ValidationInfo):
+        if info.data.get("decision") != "reopen":
+            return None
+        if not isinstance(stamp, str):
+            raise ValueError("Reopening a suggestion needs its decision stamp.")
+        return stamp
 
 
 # After keep, whose path this one's matches too.
 @router.post("/ai/changes/{change_id}")
 def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request):
-    """Accept (``keep``), reject or undo (``undo``) or redo one change,
+    """Accept (``keep``), reject or undo (``undo``), redo or reopen one change,
     whoever made it, from where it landed, its row in the chat or the
-    dialog, as a member who edits: ``{state, page_id, noop?}``, the
-    change's state after it — with ``noop`` the state it had, when there
-    was nothing to do (an accept of one undone or kept already, an undo of
-    one undone, a redo of one that is not undone). Undo and redo are
+    dialog, as a member who edits: ``{state, page_id, noop?, stamp?}``. An
+    Accept or Reject that decided a suggestion answers its stamp, even
+    when the revert wrote nothing (``noop``). Reopen takes back only the
+    decision bearing that stamp, never forced. A decision with nothing to
+    do answers the current state with ``noop`` alone. Undo and redo are
     ``/ai/revert``'s, with its 409s (what ``force`` would do) and 404; 404
     too for a change that is gone. 403 ``page_reading``
     (page_reading.PageReading) on a page the caller set to Reading, and for
-    an undo or a redo that would write one (a move's other page). An
-    accept is the person's: 403 to an integration token, which undoes and
+    an undo or a redo that would write one (a move's other page). Accept
+    and reopen are the person's: 403 to an integration token, which undoes and
     redoes only the changes made for its account (404 for another's), and
     none of a file's (``agent_changes.FILE``), whose undo and redo write the
     computer's disk (gamma/file_changes.py ``revert``: its 409s carry a
     conflict that cannot be forced)."""
     ws = require_ws(request, write=True)
-    if payload.decision == "keep":
+    if payload.decision in ("keep", "reopen"):
         _person_reviews(request)
     user_id = request.state.user_id
     change = agent_changes.find(ws, change_id)
@@ -190,6 +205,8 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
         _person_reviews(request)
     if payload.decision != "keep":
         try:
+            if payload.decision == "reopen":
+                return agent_changes.reopen(ws, change, stamp=payload.stamp, actor=actor_of(request), reader=user_id)
             return agent_changes.undo(ws, change, actor=actor_of(request), force=payload.force,
                                       redo=payload.decision == "redo", reader=user_id, open_only=payload.open_only)
         except ai_revert.RevertError as e:
@@ -197,8 +214,9 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     with connect_pages_db(ws) as conn:
         if page_reading.reading(conn, user_id, change["page_id"]):
             raise page_reading.PageReading(change["page_id"], status=403)
-    if agent_changes.keep(ws, [change_id], by=user_id):
-        return {"state": agent_changes.KEPT, "page_id": change["page_id"]}
+    kept, stamp = agent_changes.keep(ws, [change_id], by=user_id)
+    if kept:
+        return {"state": agent_changes.KEPT, "page_id": change["page_id"], "stamp": stamp}
     # undone or kept already, perhaps in another tab a moment ago: the journal's state as it is now
     state = agent_changes.states(ws, [change_id]).get(change_id, change["state"])
     return {"state": state, "page_id": change["page_id"], "noop": True}

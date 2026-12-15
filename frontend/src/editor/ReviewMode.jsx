@@ -15,7 +15,10 @@
 // (those made while reviewing stay after a switch back to Editing until
 // they are decided), how many, Previous and Next, which step through them
 // in the page's order (its tree's, notes under a folded one included, a
-// deleted note at the place it had) and keep the menu open, each landed on
+// deleted note at the place it had, chat/reviewOrder.js) from where the
+// reader is (the suggestion last landed on, here, in the code view's strip
+// or from a chat card, else the code view's caret), saying so as they wrap
+// around, and keep the menu open, each landed on
 // where it shows, as a jump to a change is (`onLand`, App's landOnChange:
 // its note's row flashed, a highlight's passage, a placed block's place on
 // its page, a deleted note's struck row, whatever is folded over them
@@ -34,7 +37,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, EyeIcon, PencilIcon, TextSearchIcon, XIcon } from "../shared/ui/Icons";
 import { ContextMenu, MenuDivider, MenuGroup, MenuItem, useMenuTrigger } from "../shared/ui/Menus";
-import { changeLanding, deletedAt, noteReview, usePageChanges, useReviewing, useWatchPage } from "../chat/noteReview.js";
+import { changeLanding, noteReview, useFileChanges, usePageChanges, useReviewing, useWatchPage } from "../chat/noteReview.js";
+import { cursorIndex, inTreeOrder, placeReviewCursor, setReviewCursor, stepFrom, useReviewCursor, wrapNote } from "../chat/reviewOrder.js";
 import { pageReading, useReading } from "./pageReading.js";
 import { refusedOnBar } from "./ReviewButtons";
 
@@ -44,40 +48,6 @@ const MODES = [
   ["reviewing", T("Reviewing"), T("Your edits and AI edits become suggestions others can accept or reject"), TextSearchIcon],
   ["reading", T("Reading"), T("This page, for you only: neither you nor your AI can change it"), EyeIcon],
 ];
-
-// The page's suggestions (their blocks, `ids`) in the order its tree holds
-// them, depth first, a deleted note's among its parent's notes at its
-// place; one the tree does not hold (its parent went too) after them, then
-// the hunks of the page's file (chat/noteReview.js type "file") by line.
-function inTreeOrder(blocks, rootId, ids) {
-  if (!ids.length) return ids;
-  const wanted = new Set(ids);
-  const { changes } = noteReview.getSnapshot();
-  const deleted = new Map(); // parent → its deleted notes' changes
-  for (const id of ids) {
-    const c = changes.get(id);
-    if (c?.type === "delete") deleted.set(c.parentId, [...(deleted.get(c.parentId) || []), c]);
-  }
-  const out = [];
-  const walk = (list, parent) => {
-    const at = new Map(); // index among `list` → the deleted notes before it
-    for (const c of (deleted.get(parent) || []).sort((a, b) => (a.position > b.position ? 1 : -1))) {
-      const i = deletedAt(list, c);
-      at.set(i, [...(at.get(i) || []), c.blockId]);
-    }
-    list.forEach((b, i) => {
-      out.push(...(at.get(i) || []));
-      if (wanted.has(b.id)) out.push(b.id);
-      walk(b.children || [], b.id);
-    });
-    out.push(...(at.get(list.length) || []));
-  };
-  walk(blocks || [], rootId);
-  const placed = new Set(out);
-  const rest = ids.filter((id) => !placed.has(id));
-  const hunks = rest.filter((id) => changes.get(id)?.type === "file").sort((a, b) => changes.get(a).line - changes.get(b).line);
-  return [...out, ...rest.filter((id) => changes.get(id)?.type !== "file"), ...hunks];
-}
 
 // The header's button for `mode`: its glyph, its name (left out where the
 // title row is narrow, app.css) and a chevron.
@@ -113,23 +83,30 @@ export function ReviewMode({ pageId, blocks, onLand, onReading, onStatus }) {
   const reading = useReading(pageId);
   const { ids } = usePageChanges(pageId);
   const { kind, trigger, menu, close } = useMenuTrigger();
-  const [at, setAt] = useState(""); // the suggestion last stepped to (its block)
+  const cursor = useReviewCursor(pageId); // where Previous and Next step from (chat/reviewOrder.js)
   const [busy, setBusy] = useState(false);
+  const [wrapSaid, setWrapSaid] = useState(""); // said as a step wraps around the page
   useEffect(() => { noteReview.loadMode(); }, []);
   useEffect(() => { if (kind) noteReview.loadMode(); }, [kind]);
-  useEffect(() => { setAt(""); }, [pageId]);
-  const order = useMemo(() => inTreeOrder(blocks, pageId, ids), [blocks, pageId, ids]);
+  // A file's hunk keeps its id as each new version of the file moves it:
+  // its lines are read again with the page's file changes.
+  const fileChanges = useFileChanges(pageId);
+  const order = useMemo(() => inTreeOrder(blocks, pageId, ids, noteReview.getSnapshot().changes), [blocks, pageId, ids, fileChanges]);
+  const index = cursorIndex(order, cursor);
+  // A jump from elsewhere (a chat card) names the cursor's key alone: its
+  // place in this order is kept for the step after it is decided.
+  useEffect(() => { if (index >= 0) placeReviewCursor(pageId, order[index].key, order[index].pos); }, [pageId, order, index]);
 
   const land = (blockId) => {
     const change = noteReview.getSnapshot().changes.get(blockId);
     if (change) onLand?.(changeLanding(change));
   };
   const step = (delta) => {
-    if (!order.length) return;
-    const i = order.indexOf(at);
-    const next = i < 0 ? (delta > 0 ? 0 : order.length - 1) : (i + delta + order.length) % order.length;
-    setAt(order[next]);
-    land(order[next]);
+    const next = stepFrom(order, cursor, delta);
+    if (!next) return;
+    setReviewCursor(pageId, { key: next.key, pos: order[next.index].pos });
+    setWrapSaid(next.wrapped ? wrapNote(delta, wrapSaid) : "");
+    land(next.key);
   };
   const run = async (fn) => {
     setBusy(true);
@@ -175,7 +152,9 @@ export function ReviewMode({ pageId, blocks, onLand, onReading, onStatus }) {
           ))}
           {ids.length ? <>
             <MenuDivider />
-            <MenuGroup label={tn("{n} suggestion on this page", "{n} suggestions on this page", ids.length)}>
+            <MenuGroup label={index >= 0 ? t("Suggestion {k} of {n} on this page", { k: index + 1, n: order.length })
+              : tn("{n} suggestion on this page", "{n} suggestions on this page", ids.length)}>
+              <span className="srOnly" role="status" aria-live="polite">{wrapSaid}</span>
               <MenuItem icon={ChevronUpIcon} onClick={() => step(-1)}>{t("Previous suggestion")}</MenuItem>
               <MenuItem icon={ChevronDownIcon} onClick={() => step(1)}>{t("Next suggestion")}</MenuItem>
               {reading ? null : <>

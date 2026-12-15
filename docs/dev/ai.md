@@ -3172,9 +3172,9 @@ visitor) is Editing.
   earlier batch's create past the limit does not join it: the batch's
   blocks under it are a create of their own, so a paste longer than a batch
   is one suggestion per batch past the limit.
-- **Pruning.** A new row prunes the author's decided person rows to the
-  newest `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS`. A fold
-  prunes nothing.
+- **Pruning.** A new row keeps the author's newest `KEEP_PER_PERSON`
+  (100) decided person rows and all decisions from the last 24 hours,
+  none decided longer ago than `KEEP_DAYS`. A fold prunes nothing.
 - **A move to another page** (`ops.move_across_pages`) carries the open
   rows on the subtree to the destination page (`change_tracking.carry`),
   whoever moves it. A Reviewing person's move is then journaled there,
@@ -3225,8 +3225,10 @@ workspace's `pages.db`).
   prune through `idx_agent_changes_bucket`.
 - **Its state.** A suggestion is **open** until someone accepts it
   (**kept**) or rejects it (**undone**). A kept change can still be undone,
-  and a redo of an undone one keeps it.
-- **The nudge.** Each change of a row (made, dropped, closed or decided,
+  and a redo of an undone one keeps it. An Accept or a Reject is named by
+  the time it wrote (its `stamp`, microseconds), and a reopen by that
+  stamp makes it a suggestion again (below).
+- **The nudge.** Each change of a row (made, dropped, closed, decided or reopened,
   not a fold) sends a content-free `{t: "ai_changes", ws, page_id}` to the
   tabs that may draw the page and to the author's
   (`agent_changes.nudge`, `collab.publish_page`,
@@ -3239,8 +3241,13 @@ workspace's `pages.db`).
   again while someone types ([collab.md](collab.md#who-a-batch-is-from)).
 - **What the journal holds.** Of the decided changes, it holds the newest
   `KEEP_PER_CONNECTION` (500) per account, source and connection, a
-  person's `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS` (30). A
-  suggestion stays until it is decided.
+  person's `KEEP_PER_PERSON` (100), none decided longer ago than
+  `KEEP_DAYS` (30). Both limits go by the decision (`agent_changes.DECIDED_AT`,
+  `max(at, kept_at, undone_at)`), so a suggestion decided today after a
+  month open stays as long as one made today. For 24 hours after a
+  suggestion is decided, it stays even past the count limit so Undo can
+  reopen a whole batch. A change kept as it was made has no such grace
+  period. An open suggestion counts against neither limit.
   - The table is this copy's alone (`ws_backup.PRIVATE_TABLES`): no backup,
     mirror or Gamma export carries it. A backup restored over the
     workspace keeps every open row as kept (`agent_changes.keep_open`),
@@ -3259,8 +3266,8 @@ are its editors'.
   accept or reject any of them from a signed-in session.
 - A viewer and a share link's view read none (an empty answer, not a 403),
   so their watch stays quiet.
-- Accepting is a session's. An integration token gets 403
-  (`auth.TOKEN_REFUSAL`) for it, and undoes or redoes only the changes made
+- Accepting and reopening are a session's. An integration token gets 403
+  (`auth.TOKEN_REFUSAL`) for either, and undoes or redoes only the changes made
   for its own account (404 for another's), as its `undo_change` does.
 - A decision on a page the caller set to Reading, or an undo or redo that
   would write one, is refused ([Reading a page](#reading-a-page)).
@@ -3269,7 +3276,9 @@ are its editors'.
 
 - `GET /api/ai/changes?page_id=` lists the open rows on a page, any
   author's, oldest first, each with `state` `open` and its `author` (the
-  username of its `account`, `agent_changes.wire_rows`). `?ids=` reads the
+  username of its `account`, `agent_changes.wire_rows`). The answer includes
+  `reopen: true` beside `changes`, even for an empty list. It tells the
+  client this server can undo a decision. `?ids=` reads the
   states of those changes in the workspace instead (`{states}`), which a
   reply's rows show, for any member.
 - `GET /api/ai/changes/{id}` reads one change with its state and author,
@@ -3280,23 +3289,53 @@ are its editors'.
     It is the caller's when its `token_id` is a connection of theirs that
     reads the workspace (`routers/integrations.token_workspaces`, which the
     connection's Changes list by).
-- `POST /api/ai/changes/{id}` with `{decision: keep | undo | redo, force}`
-  decides one and answers the change's state after it. Accept is `keep`,
-  and Reject is `undo`.
-  - A decision with nothing to do answers the journal's state with `noop`:
-    a keep of a change undone or kept meanwhile, an undo of one undone, a
-    redo of one not undone. A redo is never an Accept.
-  - Undo and redo are `ai_revert.revert_change`'s, with `/api/ai/revert`'s
+- `POST /api/ai/changes/{id}` decides one change and answers its `state`
+  and `page_id`. Accept is `{decision: "keep"}`. Reject is
+  `{decision: "undo", open_only: true}`, so a change kept meanwhile stays
+  kept. Undo of a kept change leaves out `open_only`. Redo is
+  `{decision: "redo"}`.
+  - Accept and Reject of a suggestion answer with the `stamp` written
+    (`kept_at` or `undone_at`, the time from `page_now()`). Reject does so
+    even when the note already reads as it would leave it (`noop: true`).
+    A call that decided nothing answers the current state with `noop: true`
+    and no stamp. Undo of a kept change and Redo carry no stamp either.
+  - A note's undo and redo are `ai_revert.revert_change`'s, with `/api/ai/revert`'s
     409s ([ai_tools.md](ai_tools.md#reverting-a-note-change)). The change
     is read again under the revert's write lock and its new state written
     in the revert's transaction (`revert_change(prepare=)`). So a save that
     folded into the suggestion before is taken back with it, and one after
     finds it decided. A row gone meanwhile is 404 "That change is gone."
+    Redo of a deletion stops if the subtree gained a block (`filled`) or
+    a block's text changed (`changed`). Both allow `force`.
 - `POST /api/ai/changes/keep` with `{ids}` accepts several (Accept all) and
-  answers the ids it kept. A row on a page the caller set to Reading stays
-  open and is left out.
-- An accepted `delete` row closes the open rows on the blocks it took as
-  undone (`change_tracking.close_deleted`).
+  answers `{kept, stamp}`, the ids it kept and their common stamp. A row
+  on a page the caller set to Reading stays open and is left out. An
+  empty `kept` carries no stamp.
+- `POST /api/ai/changes/{id}` with `{decision: "reopen", stamp}` takes back
+  that Accept or Reject (`agent_changes.reopen`). It answers `{state:
+  "open", page_id}` and nudges the page. It is a compare-and-set on the
+  stamp: only the client that made the decision holds it, and the row
+  must still bear it (`decided_by`), so a later decision by anyone, a
+  Redo's new `kept_at` included, is never undone. Otherwise it answers the
+  current state with `noop: true`. A row kept as it was made (`kept_at ==
+  at`, Editing) and one undone after an Accept (`kept_at` set) were never
+  decisions on a suggestion and answer `noop` the same way. Reopen never
+  forces. A page the caller set to Reading is 403 `page_reading`, an
+  integration token 403.
+  - Undo Accept writes no content (`_unkeep`). Only open rows follow a
+    note to another page, so the note must still stand on the row's page
+    or be covered by an open deletion there (409 `moved` or `gone`).
+    A deleted note must still be gone (409 `moved`, "The deleted note
+    was put back since."). Its parent must be on that page or covered
+    there by another deletion, open or already accepted by the time of
+    this Accept. A batch keeps the edits it names before the deletions,
+    so Undo reopens the deletions first and Redo accepts them last.
+    A deletion closes the remaining open rows on the blocks it took as
+    undone with its own stamp (`change_tracking.close_deleted`, in
+    Accept's transaction). Only those rows reopen with it.
+  - Undo Reject puts the change back as Redo would (`_revert_note(reopen=)`),
+    with the row opened, not kept, in the revert's transaction. It stops
+    where Redo stops, with Redo's 409s.
 
 **Taking back a person's change.** Reject and Undo are the agents' revert
 ([ai_tools.md](ai_tools.md#reverting-a-note-change)).
@@ -3401,6 +3440,21 @@ person's save from Gamma's text editor (below) share the journal.
   its directory is not its own, or the lines changed there since. An
   integration token decides no file row (403): its undo and redo write
   the computer's disk.
+- **Undo Accept** (a reopen, above) writes nothing: it reopens the hunk
+  where its lines and all their context stand at exactly one place
+  (`place(whole_context=True)`, `_accepted`). The old lines must not be
+  back there, and a Reject there must not take or touch another open
+  hunk (409 `file_changed`). On a file nothing measures (past 1 MiB, not
+  UTF-8) it reopens with the place it had. It is refused while an agent
+  works in the vault, as every decision is.
+- **Undo Reject** puts back the exact bytes Reject took while the file
+  still holds what Reject wrote (`_splice`): a Reject journals the digest
+  of the file it wrote, the line index, the byte offset and both texts
+  under `rejected` in the record, which `wire_rows` leaves out of the API.
+  After another save it finds the lines as Redo does, and refuses as Redo
+  refuses. Either way the row reopens measured on the written file and
+  drops `rejected`. A row rejected before this existed has no `rejected`
+  and takes the Redo path.
 - **A person's save from the text editor** (`file_changes.write_text`,
   [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
   own change, in their mode: in Reviewing each hunk is their suggestion
@@ -3522,6 +3576,58 @@ The store's rules:
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
   shows as kept.
+- **Undo and redo of decisions** (`withStep`, `stepDecision`, `topStep`).
+  The tab keeps a decision log per page (`done` and `redo`), which
+  outlives the page's views and their typing histories. Each press of
+  Accept or Reject, on any surface (a note's buttons, the header's Accept
+  all or Reject all, the code view's strip, a reply's row or card, the
+  folder dialog), is one step: `{kind, decided: [{changeId, stamp, record,
+  pageId, file}], depths}`, owned by the page of its first decided row.
+  It holds only the rows whose answer carried a `stamp`, so a batch that
+  stopped partway is a step of what went through, and a content-free
+  Reject is still one. A forced Reject, an Undo of a kept change and a
+  Redo make no step. A page read whose answer lacks `reopen: true` (an
+  older server) turns steps off: no notice and no Undo of a decision.
+  - Undo reopens the step's rows newest first, each by its stamp. Redo
+    decides them again in their first order, each only while its record
+    is still the one decided ("This suggestion changed since.": a
+    person's typing folds into a row without changing its id), and keeps
+    the new stamps for the next Undo. A row the server answers `noop` for
+    stops the step ("This suggestion was decided since."), and what went
+    through before it stands. Before either, the step's pages save their
+    file typing, and a save that fails stops it with the file editor's
+    reason and leaves the step for another try. Redo compares a file
+    row's before and after text alone, as the server measures the hunk
+    again on reopen.
+  - App says each step with Undo beside it ("Suggestion accepted.", "3
+    suggestions rejected."), whatever surface decided it. That Undo takes
+    back its own step from anywhere in the log.
+  - Ctrl+Z and Ctrl+Shift+Z (App's `undo` command, and the code view's own
+    Undo: its context menu, the Edit menu, a tablet's gesture, which arrive
+    as `beforeinput` `historyUndo` / `historyRedo`) go to the focused
+    page's last decision first when no typing in the surface pressed in is
+    newer (`decisionFirst`). The surface is the file (the code view's
+    text, its bar, the strip and the list under it) or the notes. Each
+    step records both surfaces' history depths at the press
+    (`configureHistory`: the code view's CodeMirror undo depth,
+    `textSessions.fileHistoryDepths`, the deeper of two views; the notes'
+    `blockHistory.depths()` for the focused page). Undo takes the step
+    while the surface's undo depth is no deeper than then, so typing after
+    the decision is undone first and a reset history lowers the depth
+    rather than burying the decision: the notes' history
+    (`useBlockHistory`'s `onHistoryDrop`) and each code view
+    (`registerFileEditor`, which hears its transactions) report entries
+    that leave at the cap and clears to `historyDropped`, which lowers
+    every recorded depth of that surface. Redo goes likewise by the depths
+    at the Undo, and typing after an Undo drops the steps it could redo.
+    No marker goes into either history. Another account signing in in
+    the tab forgets the log, presses on their way included
+    (`forgetSteps`, from `useDecisionUndo`'s `account`).
+  - While a step of the page, or a press of Accept or Reject on it, is on
+    its way the keys do nothing more (`stepping`). The
+    status line says "Undone: accepting the suggestion." or "Can't undo
+    rejecting 2 suggestions: …", with the reason in a row's words (a
+    note's forceable conflict in the server's sentence).
 - **Its requests** come from the app (`setRequest`, in `app/App.jsx`), which
   keeps the module free of the browser for its tests.
 - **Each surface reads its own slice**, so a change elsewhere renders
@@ -3694,6 +3800,19 @@ instead, and null (a viewer, a share link) draws nothing.
     highlighter armed, or a stylus where a pen writes), a change whose
     authors are all the viewer is framed without its tag, so the pen never
     meets ✓ or ✗.
+- **In a text file's code view** (`documents/viewers/textDiff.js`, its
+  strip `FileReviewStrip.jsx`; the mechanics are
+  [documents.md](documents.md#viewers) "An agent's changes to the file").
+  A hunk is drawn on the version it was measured on, in the account's
+  layout (`fileDiffLayout`, `documents/diffLayout.js`): "In the text"
+  marks what came and strikes what went in place, as Overleaf does; "Line
+  by line" puts the removed lines in rows above the new ones, tinted, as
+  git does. The strip's switch and Settings → Reading & editing set it,
+  and the chat's card follows it. In Reviewing, the reader's typing not
+  yet saved is drawn at once as their suggestion, with no buttons
+  (`viewers/pendingDiff.js`, `documents/pendingEdits.js`). Its buttons and
+  its place among the other suggestions come with the save, as before;
+  nothing of it reaches the server earlier.
 - **The page header's switch** (`editor/ReviewMode.jsx`, among
   `app/App.jsx`'s page actions, none through a share link or for a viewer).
   It reads "Editing ▾", "Reviewing ▾" or "Reading ▾" (`.reviewModeBtn`,
@@ -3711,9 +3830,21 @@ instead, and null (a viewer, a share link) draws nothing.
     page", **Previous suggestion**, **Next suggestion**, **Accept all** and
     **Reject all**. Accept all and Reject all decide everyone's suggestions
     on the page. On a Reading page only Previous and Next show.
-  - Previous and Next step through them in the order of the page's tree,
-    notes under a folded one included, a deleted note at its old place. They
-    keep the menu open.
+  - Previous and Next step through them in the page's order
+    (`chat/reviewOrder.js` `inTreeOrder`): the tree's, notes under a folded
+    one included, a deleted note at its old place, then notes the tree does
+    not hold, then the file's hunks by line. They keep the menu open.
+  - They step from the page's one review cursor (`reviewCursor`, per tab),
+    which the code view's strip steps from too: the suggestion last landed
+    on (here, in the strip, or from a chat card or the folder dialog, App's
+    `landOnChange`), or the code view's caret once the reader moves it
+    (inside a hunk, that hunk; else its line, `caretCursor`, before the
+    hunks that start there). A cursor whose suggestion
+    was decided steps by its place (`stepFrom`): Next to the first at or
+    after it, so the one that took its index is not passed. Past either end
+    a step wraps, and a polite live region says "Back at the first
+    suggestion" or "At the last suggestion". While the cursor stands on
+    one, the group reads "Suggestion 2 of 5 on this page".
   - Each step lands where the change shows, as a jump to a change does
     (`onLand`, App's `landOnChange`, below). Its row flashes as a landing
     does (`flashingId`, `.blockRow.landed`).

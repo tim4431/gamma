@@ -74,8 +74,8 @@ first. A row whose record would pass ``PERSON_REVERT_MAX`` characters (a
 huge paste or deletion) refuses the op that made it, for a new row the
 first (a paste's top, so the client drops the paste whole), else the op
 that last changed it (``ops.UNTRACKABLE``), and the rest of the batch
-goes. A new row prunes the author's decided rows (``KEEP_PER_PERSON``,
-``agent_changes.KEEP_DAYS``); a fold does not.
+goes. A new row prunes the author's decided rows by the time of the
+decision (``KEEP_PER_PERSON``, ``agent_changes.KEEP_DAYS``). A fold does not.
 
 Every other batch (``settle``: an Editing person's, an agent's, a
 machine's, a revert's) goes through untracked and closes what it makes
@@ -102,7 +102,7 @@ import secrets
 from datetime import timedelta
 
 from . import agent_changes
-from .agent_changes import COMPUTER, EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
+from .agent_changes import COMPUTER, DECIDED_AT, EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
 from .blocks_store import write_lock
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
 from .ops import UNTRACKABLE, UNTRACKED_PROPS, OpError
@@ -539,17 +539,15 @@ class _Journal:
                 "made": [r.id for r, _ in made]}
 
     def _prune(self) -> None:
-        """The author's decided rows past KEEP_PER_PERSON or KEEP_DAYS go;
-        an agent's as its other rows go (``agent_changes.prune``)."""
+        """Prune the author's decided rows by age and count. As for agents,
+        the count limit spares the last day's decisions for Undo."""
         if self.source == COMPUTER:
             return agent_changes.prune(self.conn, self.account, COMPUTER, "", self.start)
         cutoff = format_stamp(self.start - timedelta(days=KEEP_DAYS))
         mine = "account = ? AND source = ? AND token_id = ''"
-        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND at < ? AND NOT ({_OPEN})",
+        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND {DECIDED_AT} < ? AND NOT ({_OPEN})",
                           (self.account, self.source, cutoff))
-        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND NOT ({_OPEN}) AND id NOT IN (SELECT id FROM "
-                          f"agent_changes WHERE {mine} AND NOT ({_OPEN}) ORDER BY at DESC LIMIT ?)",
-                          (self.account, self.source, self.account, self.source, KEEP_PER_PERSON))
+        agent_changes.prune_count(self.conn, self.account, self.source, "", self.start, KEEP_PER_PERSON)
 
     def _wire(self, rows: list) -> list:
         return wire_rows([
@@ -623,26 +621,36 @@ def settle(conn, *, person, page_id: str, typed=(), deleted=(), inserted=(), joi
     return {"rows": [], "dropped": [], "closed": closed, "made": []}
 
 
-def close_deleted(ws: str, page_id: str, block_ids) -> dict:
+def close_deleted(ws: str, page_id: str, block_ids, *, now: str = "", conn=None) -> dict:
     """An agent's deletion on the page that stands (journaled kept, or not
     journaled at all; gamma/ai_tools/registry.py, once ``record`` ran): the
     open rows on the blocks it took (``block_ids``, its revert record's)
     that are still gone closed as undone, as ``settle`` closes a deletion's,
     and the page's watchers nudged. A deletion journaled as a suggestion
-    leaves them open: its row covers them until someone decides it.
+    leaves them open until someone decides it. Accept passes its own
+    connection and stamp so the rows close in its transaction, with its
+    stamp, and nudges the page itself.
     ``{id: UNDONE}`` of the rows closed."""
     ids = sorted({i for i in block_ids if isinstance(i, str) and i})
     if not ids:
         return {}
+
+    def close(conn):
+        gone = [r[0] for r in conn.execute(
+            "SELECT value FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM unified_blocks b WHERE b.id = j.value)",
+            (json.dumps(ids),))]
+        changes = settle(conn, person=None, page_id=page_id, deleted=gone, now=now or page_now())
+        return changes.get("closed", {})
+
+    if conn is not None:
+        return close(conn)
     with connect_pages_db(ws) as conn:
         write_lock(conn)
-        gone = [r[0] for r in conn.execute("SELECT value FROM json_each(?) j WHERE NOT EXISTS "
-                                           "(SELECT 1 FROM unified_blocks b WHERE b.id = j.value)", (json.dumps(ids),))]
-        changes = settle(conn, person=None, page_id=page_id, deleted=gone, now=page_now()) if gone else {}
+        closed = close(conn)
         conn.commit()
-    if changes:
+    if closed:
         nudge("", ws, page_id)
-    return changes.get("closed", {})
+    return closed
 
 
 def carry(conn, ids, src: str, dst: str) -> int:
