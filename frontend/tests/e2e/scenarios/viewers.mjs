@@ -861,13 +861,17 @@ export async function viewerScenarios(env) {
       const ctx = await desktop({ viewport: { width: 475, height: 780 } });
       const { page, view, input } = await editorPage(ctx);
       const original = diskText();
-      let writes = 0, delayCheck = false, checking = false, unblock;
+      let writes = 0, delayCheck = false, checking = false, changeOnCheck = false, unblock;
       const gate = new Promise((release) => { unblock = release; });
       try {
         assertEq(await view.locator(".cm-line").first().textContent(), original.split("\n")[0],
           "the editor reopens on the saved revision even if an older preview was fetched");
         await page.route(textApi, async (route) => {
           if (route.request().method() === "PUT" && ++writes === 1) write(texFile, original.replace(/^[^\n]*/, "% on disk"));
+          if (changeOnCheck && route.request().method() === "GET") {
+            changeOnCheck = false;
+            write(texFile, original.replace(/^[^\n]*/, "% a newer disk version"));
+          }
           if (delayCheck && route.request().method() === "GET") {
             delayCheck = false;
             const response = await route.fetch();
@@ -904,8 +908,10 @@ export async function viewerScenarios(env) {
         await page.keyboard.press("ControlOrMeta+s");
         await panel.locator(".ec-cmp__code", { hasText: "% local version!" }).waitFor();
         unblock();
-        write(texFile, original.replace(/^[^\n]*/, "% a newer disk version"));
         await button(panel, "Keep yours").click();
+        // Change the file during Apply's read. Writing before the choice
+        // lets the watcher show the new version before we choose against it.
+        changeOnCheck = true;
         await apply.click();
         await panel.locator(".ec-cmp__code", { hasText: "% a newer disk version" }).waitFor();
         assert(await apply.isDisabled(), "a new version clears older choices");
