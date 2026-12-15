@@ -2021,9 +2021,16 @@ control uses that choice.
   cards), and the badges ride at the ranges' ends ([comments.md](comments.md)
   "The code view's column").
 - **A file's suggestions** ([ai.md](ai.md#reviewing-changes): an agent's
-  turn, an external save) are drawn in the text as a diff: each hunk is a
-  widget over its lines (`viewers/textDiff.js`), the removed lines struck
-  on `--danger-bg`, the added ones on the inserted tint. Its head is one
+  turn, an external save) are drawn in the text as Overleaf draws a
+  tracked change (`viewers/textDiff.js`, `fileHunks.js` `inlineEdit`): what
+  came on `--diff-ins-word` where it is (`.diffIns`), what went struck in
+  `--danger` on `--diff-del-word` at the place it went (`.diffDel`, the
+  chat card's classes too; inside a line on one row, a
+  break in it a "↵"; whole lines as struck rows between the lines, so the
+  gutter's numbers stay with their lines), a line that came and shows
+  nothing a green bar (`.diffBar`); no line is tinted. Each hunk has a head
+  above it, a block widget that also holds the rows that went at its seam,
+  so where two hunks meet each pill stands over its own rows. The head is one
   line of the code tall, in the interface's font with ordinary wrapping
   (it holds no text of the file), and holds the note rows' pill
   (`ReviewButtons`, portaled in). Unwrapped, the head is as wide as the
@@ -2033,10 +2040,11 @@ control uses that choice.
   refusal card (`:has(> .reviewRefusal)`), so the card lies over the next
   hunks' pills and the highlighted lines. Where one side of a hunk lacks
   the last line's break the other has (git's rule: a final newline added
-  on save, or a line appended to a file without one), that line reads the
-  same on both sides, so the side without the break ends in a small muted
-  tag, git's "No newline at end of file" (`.diffEol`, `fileHunks.js`
-  `newlineChange`), in the chat card's diff too.
+  on save, or a line appended to a file without one), the line that side
+  ends on carries a small tag, git's "No newline at end of file"
+  (`.diffEol`, `fileHunks.js` `endTag`), struck when the old side lacked it
+  and on the green tint when the version shown does, in the chat card's
+  rows too.
 - **The review strip** (`viewers/FileReviewStrip.jsx`), in the bar after
   the file's size while the file has open suggestions: "{n} suggestions",
   Previous and Next as `ctlBtn` chevrons (they step in line order

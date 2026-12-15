@@ -725,6 +725,17 @@ Where the build differs from the design above:
   first.
 - **Not built of step 3**: the Help topic *Editing, reviewing and reading*
   is unchanged (still true; its clip is the notes').
+- **The code view draws a hunk in the text as Overleaf does** (2026-12-14,
+  in place of "draws it as git does" above): what came marked green where
+  it is, what went struck in red at the place it went, whole lines as
+  struck rows between the lines, no line tinted; the chat's card draws the
+  same rows. Overleaf's editor marks an insertion over the live text and a
+  deletion as a bar, its deleted text only in the review panel's card
+  (`source-editor/extensions/ranges.ts`); its history view, which Gamma
+  follows for what went, shows the deleted text struck in place
+  (`history/extensions/highlights.ts`). Gamma's code view has no per-change
+  panel, so a bar alone would hide what went. The mechanics are
+  [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
 Tests: `backend/tests/test_file_changes.py` (the pure parts) and
 `test_file_changes_disk.py` (a work folder on disk: the journal and what

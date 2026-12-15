@@ -228,7 +228,9 @@ export async function workFolderScenarios(env) {
           return scroller.scrollWidth > scroller.clientWidth && b.left >= s.left && b.right <= s.left + scroller.clientWidth;
         }), "the hunk's buttons stand in view beside a line wider than the pane");
         assert((await accept.getAttribute("title")).includes("External edit"), "no author claimed for a disk save");
-        assert((await hunk.innerText()).includes("Hi"), "the replaced line");
+        const line = page.locator(".docTextView .cm-line", { has: page.locator(".diffDel") });
+        const live = await line.evaluate((l) => [...l.childNodes].filter((n) => !n.classList?.contains("diffDel")).map((n) => n.textContent).join(""));
+        assertEq(live, "\\begin{document}Hello\\end{document}", "drawn in the line: its own text the version shown, what went struck in it");
         await accept.click();
         await hunk.waitFor({ state: "detached", timeout: 10000 });
         assert(fs.readFileSync(path.join(paperDir, "main.tex"), "utf8").includes("Hello"), "the accepted edit stays");

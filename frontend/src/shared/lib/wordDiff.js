@@ -49,7 +49,7 @@ export function wordDiff(a, b) {
 
 // Past this many cells the LCS table is not built: what differs goes out
 // and comes in whole (4 MB of table).
-const TABLE_MAX = 1_000_000;
+export const TABLE_MAX = 1_000_000;
 
 // The diff of two token arrays one token at a time: ["same", i, j] (A[i]
 // is B[j]), ["del", i, -1] (only in A), ["add", -1, j] (only in B), in
@@ -116,7 +116,7 @@ const GRAPHEMES = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segme
 export const characters = (s) => (GRAPHEMES ? Array.from(GRAPHEMES.segment(s), (g) => g.segment) : Array.from(s));
 
 // Past this many cells a change is not compared letter by letter.
-const REFINE_MAX = 250_000;
+export const REFINE_MAX = 250_000;
 const WORDISH = /^[\p{L}\p{N}\p{M}]+$/u;
 
 // A change of a word diff compared character by character, as Overleaf's
@@ -127,11 +127,12 @@ const WORDISH = /^[\p{L}\p{N}\p{M}]+$/u;
 // better whole. Letters in common by chance do not split it: a kept
 // stretch between two changes folds into them when it is no longer than
 // the changes on either side (diff-match-patch's semantic cleanup: "sat"
-// to "ran" is one change, not its "a" kept), and a kept head or tail whose
-// part of the replaced word is shorter than the replacement folds in too
-// ("Lorem" to "Lapis", "once." to "twice." are the word replaced; "has" to
-// "had" keeps "ha", "foo(x)" to "bar(x)" its "(x)"). Null when nothing kept
-// is left, a side is empty, or the change is past REFINE_MAX.
+// to "ran" is one change, not its "a" kept), and the letters of a kept run
+// that belong to the word a change beside it replaced go with it when they
+// are fewer than the replacement ("Lorem" to "Lapis", "once." to "twice." are the
+// word replaced, the period kept; "has" to "had" keeps "ha", "foo(x)" to
+// "bar(x)" its "(x)"). Null when nothing kept is left, a side is empty, or
+// the change is past REFINE_MAX.
 export function refineChange(a, b) {
   if (!a.length || !b.length || a.length * b.length > REFINE_MAX) return null;
   const len = (units, [from, to]) => {
@@ -141,22 +142,49 @@ export function refineChange(a, b) {
   };
   const widest = (run) => Math.max(len(a, run.a), len(b, run.b));
   const fold = (runs) => foldKept(runs, (kept, left, right) => len(a, kept.a) <= Math.min(widest(left), widest(right)));
-  // A kept edge whose letters next to the replacement beside it, the rest
-  // of the word it changed, are fewer than the replacement's.
-  const narrow = (kept, change, step) => {
-    if (!kept?.same || !change || change.same || !len(a, change.a) || !len(b, change.b)) return false;
-    let word = 0;
+  // How many units of a kept run go with the change beside it (`step` -1:
+  // the change after it, from its end; 1: the change before it, from its
+  // start): its letters next to the change, the rest of the word the
+  // change cut, when they are fewer than the change's ("L" of "Lorem" to
+  // "Lapis"); none when the word does not run on into the change on either
+  // side (a whole word kept, "works" before " well" or "."). The rest of
+  // the run stays kept ("\\textbf{" of "\\textbf{Lorem}").
+  const cut = (kept, change, step) => {
+    if (!change || change.same || !len(a, change.a) || !len(b, change.b)) return 0;
+    const next = (units, [from, to]) => units[step > 0 ? to - 1 : from];
+    if (!WORDISH.test(next(a, change.a)) && !WORDISH.test(next(b, change.b))) return 0;
+    let units = 0, word = 0;
     for (let k = step > 0 ? kept.a[0] : kept.a[1] - 1; k >= kept.a[0] && k < kept.a[1] && WORDISH.test(a[k]); k += step) {
+      units++;
       word += a[k].length;
     }
-    return word > 0 && word < widest(change);
+    return word > 0 && word < widest(change) ? units : 0;
   };
   let runs = fold(diffRuns(a, b));
-  const head = narrow(runs[0], runs[1], -1);
-  if (head) runs.splice(0, 2, joined(runs[0], runs[1]));
-  const n = runs.length;
-  const tail = narrow(runs[n - 1], runs[n - 2], 1);
-  if (tail) runs.splice(n - 2, 2, joined(runs[n - 2], runs[n - 1]));
-  if (head || tail) runs = fold(runs);
+  let moved = false;
+  for (let k = 0; k < runs.length; k++) {
+    const kept = runs[k];
+    if (!kept.same) continue;
+    const end = cut(kept, runs[k + 1], -1);
+    for (const side of end ? ["a", "b"] : []) {
+      kept[side][1] -= end;
+      runs[k + 1][side][0] -= end;
+    }
+    const start = kept.a[0] < kept.a[1] ? cut(kept, runs[k - 1], 1) : 0;
+    for (const side of start ? ["a", "b"] : []) {
+      kept[side][0] += start;
+      runs[k - 1][side][1] += start;
+    }
+    moved ||= !!(end || start);
+  }
+  if (moved) {
+    // A kept run left empty goes, the changes either side of it one.
+    runs = fold(runs.filter((r) => !r.same || r.a[0] < r.a[1]).reduce((out, run) => {
+      const last = out[out.length - 1];
+      if (last && !last.same && !run.same) out[out.length - 1] = joined(last, run);
+      else out.push(run);
+      return out;
+    }, []));
+  }
   return runs.some((r) => r.same) ? runs : null;
 }

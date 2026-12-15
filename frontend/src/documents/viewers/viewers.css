@@ -113,26 +113,22 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* An agent's change to the file (textDiff.js), as git draws a hunk, in the
-   diff tints (tokens.css --diff-*): the lines it added on the green line
-   tint, a bar at the gutter's edge, its changed words a step stronger;
-   above them the hunk's head, the suggestion's buttons at its right
-   (editor/ReviewButtons.jsx, .reviewBtns), and the lines it removed on
-   --danger-bg, the words that went struck through. The removed lines and
-   the head are no text of the file: never selected or copied with it
-   (textMarks.js inCode leaves them out of the popup's and the chat's
-   selection). A jump's flash rings it once, over --dur-landed. */
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd {
-  background: var(--diff-ins-bg);
-  box-shadow: inset 3px 0 0 var(--ok);
-}
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line .docDiffWord {
-  background: var(--diff-ins-word);
-  border-radius: 2px;
-}
+/* An agent's change to the file (textDiff.js), drawn in the text as
+   Overleaf draws a tracked change (app.css .diffDel, .diffIns, .diffBar):
+   what came marked where it is; what went struck inside a line where it
+   went (one row, a break in it a "↵"), whole lines as rows of their own
+   between the lines, padded as the lines are. No line is tinted. Above the
+   hunk its head, the suggestion's buttons at its right
+   (editor/ReviewButtons.jsx, .reviewBtns). What went and the head are no
+   text of the file: never selected or copied with it (textMarks.js inCode
+   leaves them out of the popup's and the chat's selection), and take no
+   press. A jump's flash rings the head and the hunk's lines once, over
+   --dur-landed. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content :is(.diffDel, .docDiffRows),
 .docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
-/* The head is one line of the code tall, the pill in that height, so a
-   hunk costs no band of its own. It holds no text of the file: the
+.docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRow { padding: 0 var(--space-6) 0 var(--space-3); } /* a line's (textEditor.css) */
+/* The head is one line of the code tall, the pill in that height. It
+   holds no text of the file: the
    interface's font, and wrapping as anywhere else, so a refusal's sentence
    wraps in its card whatever the view's Wrap says. */
 .docDiffHunk > .docDiffHead {
@@ -158,19 +154,6 @@
   margin: 0;
 }
 .docDiffHunk > .docDiffHead > .reviewBtns:has(> .reviewRefusal) { z-index: var(--z-float); }
-.docDiffHunk > .docDiffDel {
-  color: var(--text-secondary);
-  background: var(--danger-bg);
-  box-shadow: inset 3px 0 0 var(--danger);
-}
-.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-5); }
-.docDiffHunk > .docDiffDel del.docDiffWord {
-  color: var(--text-primary);
-  background: var(--diff-del-word);
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent);
-  border-radius: 2px;
-}
 .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
   animation: docDiffFlash var(--dur-landed) var(--ease-out);
 }
