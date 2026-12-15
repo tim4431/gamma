@@ -30,10 +30,16 @@ export function row(page, text) {
 // instead (clickToSource.js gapInSource). Halfway across, the press misses an
 // object narrower than the row (a table), whose press would select it.
 export async function pressToEdit(body) {
-  const piece = body.locator(".blockRendered > :not([data-markdown-copy-ignore])").first();
-  if (!(await piece.count())) return body.click();
-  const [b, k] = [await body.boundingBox(), await piece.boundingBox()];
-  await body.click({ position: { x: b.width / 2, y: k.y - b.y + k.height / 2 } });
+  // Read both rectangles in one frame. Inserting a sibling can move the
+  // row between two Playwright calls and put the offset in the next row.
+  const position = await body.evaluate((el) => {
+    const piece = el.querySelector(".blockRendered > :not([data-markdown-copy-ignore])");
+    if (!piece) return undefined;
+    const b = el.getBoundingClientRect();
+    const k = piece.getBoundingClientRect();
+    return { x: b.width / 2, y: k.y - b.y + k.height / 2 };
+  });
+  await body.click({ position });
 }
 
 // Click a rendered block to open its editor, caret at the end.
