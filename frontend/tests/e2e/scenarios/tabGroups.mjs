@@ -18,21 +18,23 @@ import { waitForPdf } from "./pdf.mjs";
 export async function tabGroupScenarios({ server, browser, makePdf, step, until, assert, assertEq, assertNoProblems, openPage }) {
   await server.manage("create-user", "tabgroups-user", "tabgroups-pw");
   const user = await new Account(server, "tabgroups-user", "tabgroups-pw").login();
-  const up = await user.upload("/api/uploads", makePdf([["Split paper page one", "Second line of the paper"], ["Page two of the paper"]]),
-    "split.pdf", "application/pdf");
-  const paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Split paper", source_url: up.source_url } });
-  const notes = await user.api("/api/pages", { method: "POST", body: { title: "Lecture notes" } });
-  await user.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Lecture notes body line" } });
-  // a note folded shut, its child out of sight until it is unfolded
-  const folded = await user.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Folded parent note" } });
-  await user.api("/api/blocks", { method: "POST", body: { parent_id: folded.id, content: "Folded child note" } });
-  await user.api(`/api/blocks/${folded.id}`, { method: "PUT", body: { properties: { collapsed: true } } });
+  // Closing a browser can leave a tab save in flight. Give each step its
+  // own workspace so the previous strip can never replace this one's tabs.
+  let paper, notes, workspace = 0;
+  async function freshWorkspace() {
+    user.ws = (await user.api("/api/workspaces", { method: "POST", body: { name: `Tabs ${++workspace}` } })).id;
+    const up = await user.upload("/api/uploads", makePdf([["Split paper page one", "Second line of the paper"], ["Page two of the paper"]]),
+      "split.pdf", "application/pdf");
+    paper = await user.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Split paper", source_url: up.source_url } });
+    notes = await user.api("/api/pages", { method: "POST", body: { title: "Lecture notes" } });
+    await user.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Lecture notes body line" } });
+    // a note folded shut, its child out of sight until it is unfolded
+    const folded = await user.api("/api/blocks", { method: "POST", body: { parent_id: notes.id, content: "Folded parent note" } });
+    await user.api("/api/blocks", { method: "POST", body: { parent_id: folded.id, content: "Folded child note" } });
+    await user.api(`/api/blocks/${folded.id}`, { method: "PUT", body: { properties: { collapsed: true } } });
+  }
 
-  // The account's tabs, as the server holds them, and none: each step starts
-  // from none, since the tabs reach the server through a debounced push and
-  // the server's copy wins on load.
   const serverTabs = async () => ((await user.api("/api/prefs/open-tabs")).value || []).map((tab) => tab.title);
-  const noTabs = () => user.api("/api/prefs/open-tabs", { method: "PUT", body: { value: [] } });
   const groups = (page) => page.locator(".tabGroup.framed");
   const liveGroup = (page) => page.locator(".tabGroup.framed.live");
   const readGroup = (page) => page.locator(".tabGroup.framed:not(.live)");
@@ -81,7 +83,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   }
 
   await step("tab groups: Split right puts the paper in a group of its own, shown to read beside the notes being edited", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
     try {
@@ -109,7 +111,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: a press on the read view makes its group live; the notes left behind render as a read view", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
     try {
@@ -150,7 +152,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: a press on a group's view moves nothing on screen; a press on a note opens its editor where it was pressed", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
     try {
@@ -230,7 +232,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: with Open a note with: Double-click, a click on a note in a view selects and leaves its group as it is; a double-click opens that note's editor on the live page", async () => {
-    await noTabs();
+    await freshWorkspace();
     const { value: profile } = await user.api("/api/prefs/profile");
     await user.api("/api/prefs/profile", { method: "PUT", body: { value: { ...(profile || {}), doubleClickEdits: true } } });
     const ctx = await user.context(browser);
@@ -275,7 +277,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: narrow notes keep their scrollbar, title, actions and text inside the pane while reading and editing", async () => {
-    await noTabs();
+    await freshWorkspace();
     const narrow = await user.api("/api/pages", { method: "POST", body: { title: "Observations" } });
     await user.api("/api/blocks", { method: "POST", body: { parent_id: narrow.id, content: "Electromagnetism and light. ".repeat(24).trim() } });
     const ctx = await user.context(browser);
@@ -319,7 +321,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: a live group edits as any notes: its + stands clear of the sash, Enter splits, Backspace joins, and an empty note reads as a gap", async () => {
-    await noTabs();
+    await freshWorkspace();
     const edited = await user.api("/api/pages", { method: "POST", body: { title: "Group edits" } });
     const rows = [];
     for (const content of ["first line", "", "last line"]) {
@@ -364,7 +366,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: split, a pane's whole body takes a dragged tab; the last tab closed takes its group away", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
     try {
@@ -408,7 +410,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: two panes, the live one ringed, the page's buttons at each pane's strip acting on that pane", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openBoth(ctx);
     try {
@@ -487,7 +489,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: the only tab split off opens an empty group with the library in it, closed from its view", async () => {
-    await noTabs();
+    await freshWorkspace();
     const ctx = await user.context(browser);
     const page = await openPage(ctx, `${server.base}/?page=${paper.id}&ws=${user.ws}`);
     try {
@@ -535,7 +537,7 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("tab groups: a right-click or a press on its scrollbar leaves a read view's group as it is; a click makes it live", async () => {
-    await noTabs();
+    await freshWorkspace();
     // Scrollbars that take room and presses, as Windows and Linux draw them (the suite's browser hides them).
     const shown = await launchBrowser({ scrollbars: true });
     const ctx = await user.context(shown);
@@ -582,10 +584,10 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   // the helper's drag sends one dragover where a hand sends many
   const shows = (strip, want) => until(async () => (await drawn(strip)) === want
     && (await strip.locator("[data-moving], [data-entering]").count()) === 0, { what: `the strip shows ${want}, at rest` });
-  const reading = await user.api("/api/pages", { method: "POST", body: { title: "Reading list" } });
-  const glossary = await user.api("/api/pages", { method: "POST", body: { title: "Glossary" } });
 
   await step("strip groups: a tab put in a new group gets a named chip, tabs join and leave it by dragging, collapsing it opens a tab outside it, and the group reaches another browser", async () => {
+    await freshWorkspace();
+    const reading = await user.api("/api/pages", { method: "POST", body: { title: "Reading list" } });
     await user.api("/api/prefs/open-tabs", { method: "PUT", body: { value: [
       { id: paper.id, title: "Split paper" }, { id: notes.id, title: "Lecture notes" }, { id: reading.id, title: "Reading list" },
     ] } });
@@ -678,6 +680,9 @@ export async function tabGroupScenarios({ server, browser, makePdf, step, until,
   });
 
   await step("strip groups: a group moves whole to the other pane with the page on screen still on screen; a group holding every tab collapses to the library", async () => {
+    await freshWorkspace();
+    const reading = await user.api("/api/pages", { method: "POST", body: { title: "Reading list" } });
+    const glossary = await user.api("/api/pages", { method: "POST", body: { title: "Glossary" } });
     const group = { id: "readinggroup", title: "Reading", color: "green" };
     await user.api("/api/prefs/open-tabs", { method: "PUT", body: { value: [
       { id: paper.id, title: "Split paper", group }, { id: notes.id, title: "Lecture notes", group },
