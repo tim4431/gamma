@@ -30,6 +30,9 @@ back in the file on disk, Redo its ``after`` (``revert``): at the one
 place its lines stand, under this module's lock of the vault (which the
 copy takes too, so no decision writes while an agent works), by the
 vault's atomic replace, the bytes it replaced kept in the vault's history.
+Reopening an Accept checks the hunk against the file and its other open
+rows. Reopening a Reject reverses the exact splice it wrote while those
+bytes still stand, else goes by Redo. Both leave the suggestion open.
 
 Gamma's text editor reads a work folder's text file (``read_text``) and
 writes it whole (``write_text``) under the same locks, a save journaled as
@@ -258,7 +261,7 @@ class Text:
         return cls(lines_of(text), hash)
 
 
-def place(text: Text, rec: dict, side: str = "after") -> int | None:
+def place(text: Text, rec: dict, side: str = "after", *, whole_context: bool = False) -> int | None:
     """Where ``rec``'s ``side`` stands in ``text`` (its ``after``; with
     ``before``, the lines it replaced): the index of its first line (of the
     line after the seam, for an empty side), or None. Each rule takes one
@@ -279,7 +282,8 @@ def place(text: Text, rec: dict, side: str = "after") -> int | None:
 
     An empty side of the context stands nowhere: it is no constraint. An
     empty side with no context at all is a whole file's, which stands in an
-    empty file alone.
+    empty file alone. With ``whole_context`` (Undo Accept), all recorded
+    context must stand at exactly one place, with no tie broken by line.
     """
     want, above, below = _keys(rec.get(side) or ""), _keys(rec.get("above") or ""), _keys(rec.get("below") or "")
     keys, n = text.keys, len(want)
@@ -294,7 +298,8 @@ def place(text: Text, rec: dict, side: str = "after") -> int | None:
     def below_at(i: int) -> bool:
         return bool(below) and keys[i + n:i + n + len(below)] == below
 
-    if side == "after" and rec.get("hash") == text.hash and 0 <= hint <= len(keys) - n and lines_at(hint):
+    if not whole_context and side == "after" and rec.get("hash") == text.hash \
+            and 0 <= hint <= len(keys) - n and lines_at(hint):
         return hint
     if want:
         candidates = [i for i in text.at.get(want[0], ()) if i + n <= len(keys) and lines_at(i)]
@@ -307,6 +312,9 @@ def place(text: Text, rec: dict, side: str = "after") -> int | None:
         if below:
             seams.update(text.at.get(below[0], ()))
         candidates = sorted(seams)
+    if whole_context:
+        places = [i for i in candidates if (not above or above_at(i)) and (not below or below_at(i))]
+        return places[0] if len(places) == 1 else None
 
     def matched(i: int) -> int:
         """How many lines of the context stand beside the place ``i``."""
@@ -1095,7 +1103,7 @@ def _write_settled(ws: str, page_id: str, hash: str, rows: list[dict], measured:
     return True
 
 
-# --- a decision that writes the file -----------------------------------------------------
+# --- a decision on the file -------------------------------------------------------------
 
 class Refused(RevertError):
     """A decision on a file row that did not happen: the ``conflict`` kind
@@ -1210,7 +1218,69 @@ def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes,
     raise Refused(FILE_CHANGED, "The file kept changing as it was written. Check the vault's history.")
 
 
-def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False) -> dict:
+def _accepted(text: Text, rec: dict, rows: list[dict]) -> dict:
+    """A kept hunk measured on the file as it stands now. Its lines and
+    all their context must still stand together, at just one place. Check
+    what a Reject there would take, including another deletion's seam."""
+    i = place(text, rec, whole_context=True)
+    if i is None:
+        raise Refused(FILE_CHANGED, "The file changed there since.")
+    j = i + len(lines_of(rec["after"]))
+    before = _keys(rec["before"])
+    # A deletion at an edge may still match on the one side it has,
+    # with the deleted lines back on the other.
+    if before and (text.keys[i:i + len(before)] == before or
+                   (i == j and not rec["above"] and i >= len(before) and text.keys[i - len(before):i] == before)):
+        raise Refused(FILE_CHANGED, "Those lines were put back since.")
+    return _among(text, rec, rows, i, j, reject=Hunk(i, j, i, i + len(before)))
+
+
+def _among(text: Text, rec: dict, rows: list[dict], i: int, j: int, *, reject: Hunk | None = None) -> dict:
+    """Measure a reopened hunk with its context cut at the open rows on
+    either side, as in ``settled``. For Undo Accept, refuse a place where
+    ``reject`` would take or touch another suggestion."""
+    lo, hi = 0, len(text.lines)
+    for row in rows:
+        span = _span(text, row["revert"])
+        if span is None:
+            continue
+        x, y = span
+        if reject and (_takes(reject, x, y) or j == x or y == i):
+            raise Refused(FILE_CHANGED, "Another suggestion touches these lines.")
+        if y <= i:
+            lo = max(lo, y)
+        if x >= j:
+            hi = min(hi, x)
+    return _measured(text, rec, i, j, lo, hi)
+
+
+def _splice(data: bytes, rec: dict, *, redo: bool, reopen: bool) -> tuple[int, int, str, str] | None:
+    """The line index, byte offset, text to take and text to put there.
+    Keep the offset too: removing lines can bring a CR and LF together
+    into one line end, so the seam no longer falls between lines."""
+    digest = content_digest(data)
+    rejected = rec.get("rejected") if reopen else None
+    if rejected and rejected["hash"] == digest:
+        offset, written = rejected["offset"], rejected["written"]
+        if not 0 <= offset <= len(data) or not data.startswith(written.encode("utf-8"), offset):
+            return None
+        return rejected["index"], offset, written, rejected["taken"]
+    decoded = strict(data)
+    if decoded is None:
+        raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
+    text, mark = decoded
+    lines = lines_of(text)
+    side, other = ("before", "after") if redo else ("after", "before")
+    span = _span(Text(lines, digest), rec, side)
+    if span is None:
+        return None
+    i, j = span
+    offset = len(mark) + len("".join(lines[:i]).encode("utf-8"))
+    return i, offset, "".join(lines[i:j]), _restored(lines, i, j, rec[side], rec[other])
+
+
+def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False,
+           reopen: str | None = None) -> dict:
     """Reject (an open row) or Undo (a kept one) of a file row, or with
     ``redo`` Redo of an undone one: the hunk's ``before`` (``after`` for a
     redo) written back in the file, at the one place the other side stands
@@ -1221,80 +1291,130 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_
     vault's ``lock``, refused while an agent works there. A save met between
     the read and the rename is written back and kept, and refused. Then
     the row's state is written while concurrent accepts wait. An open_only
-    rejection skips an already accepted change. Mark the page for sync,
+    rejection skips an already accepted change and records its exact
+    splice. With ``reopen``, undo only the decision bearing that stamp:
+    an Accept after checking the file (``_accepted``), a Reject by putting
+    back the lines it took (``_splice``). Mark a written file for sync,
     which takes the bytes at once (``external_edits.wrote``): its new
     version settles the page's other rows. ``reader``: the account
     deciding, refused (403) on a page it set to Reading. → ``{page_id,
-    noop, state}``; Refused otherwise."""
-    from . import external_edits, folder_links, page_reading
+    state, noop?, stamp?}``; Refused otherwise."""
+    from . import folder_links, page_reading
     from .local_agents import runner
-    from .vault import disk as vault_disk, store as vault_store
+    from .vault import disk as vault_disk
 
     page_id = change["page_id"]
     link, rel = _vault(ws, page_id)
     root = folder_links.dest_of(link)
-    side, other = ("before", "after") if redo else ("after", "before")
     with lock(link["id"]), agent_changes.decision_lock(ws):
-        if runner.at_work([link["id"]]):
-            raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
         with connect_pages_db(ws) as conn:
-            row = conn.execute("SELECT revert, kept_at, undone_at FROM agent_changes WHERE id = ?",
+            row = conn.execute("SELECT revert, kept_at, undone_at, at FROM agent_changes WHERE id = ?",
                                (change["id"],)).fetchone()
             if reader and page_reading.reading(conn, reader, page_id):
                 raise page_reading.PageReading(page_id, status=403)
         if row is None:  # joined into another, or dropped, by a turn meanwhile
+            if reopen is not None:
+                raise RevertError(404, agent_changes.GONE)
             raise Refused(FILE_CHANGED, agent_changes.GONE)
         state = UNDONE if row[2] else KEPT if row[1] else OPEN
-        if agent_changes.noop(state, redo) or (open_only and state != OPEN):
+        if reopen is not None:
+            if not agent_changes.decided_by(reopen, row[3], row[1], row[2]):
+                return {"page_id": page_id, "noop": True, "state": state}
+        elif agent_changes.noop(state, redo) or (open_only and state != OPEN):
             return {"page_id": page_id, "noop": True, "state": state}
+        if runner.at_work([link["id"]]):
+            raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
+        unkeep = reopen is not None and state == KEPT
         rec = json.loads(row[0])
         try:
             folder_links.not_in_the_cloud(root, rel)
-            data = vault_disk.read(root, rel)
+            data = _bounded(root, rel) if unkeep else vault_disk.read(root, rel)
+            if data is None:
+                raise Refused(FILE_UNREADABLE, "The file is not there now.")
         except folder_links.LinkError as e:
             raise Refused(FILE_UNREADABLE, str(e)) from e
         except OSError as e:  # vault_disk.Outside among them
             raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-        if external_edits.pending(link, page_id, data):
-            folder_links.mark(ws, page_id, at_once=True)
-            raise Refused(FILE_CHANGED, "The file has new changes. Review them after sync.")
-        decoded = strict(data)
-        if decoded is None:
-            raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
-        text, mark = decoded
-        lines = lines_of(text)
-        span = _span(Text(lines, content_digest(data)), rec, side)
-        if span is None:
-            settle(ws, page_id)
-            raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")
-        i, j = span
-        put = _restored(lines, i, j, rec[side], rec[other])
-        written = mark + "".join([*lines[:i], put, *lines[j:]]).encode("utf-8")
-        # Each external save can be a new version even within the vault's
-        # normal history window. Preserve it before a destructive write.
-        external = change.get("source") == agent_changes.EXTERNAL
-        if external:
-            vault_store.keep(link["id"], rel, data, always=True)
-        try:
-            _replace_checked(ws, page_id, link, rel, data, written)
-        except PermissionError as e:
-            raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
-        except OSError as e:
-            raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-        if not external:
-            vault_store.keep(link["id"], rel, data)
-        external_edits.remember(link["id"], page_id, rel, written)
-        external_edits.wrote(link["id"], rel, written)
-        stamp = page_now()
-        with connect_pages_db(ws) as conn:
-            if redo:
-                conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?", (stamp, change["id"]))
-            else:
-                conn.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (stamp, change["id"]))
-            conn.commit()
+        if unkeep:
+            decoded = strict(data) if len(data) <= FILE_MAX else None
+            with connect_pages_db(ws) as conn:
+                write_lock(conn)
+                if decoded is not None:
+                    rec = _accepted(Text.of(decoded[0], content_digest(data)), rec, _open_rows(conn, page_id))
+                updated = conn.execute("UPDATE agent_changes SET kept_at = '', revert = ? "
+                                       "WHERE id = ? AND kept_at = ? AND undone_at = ''",
+                                       (json.dumps(rec), change["id"], reopen))
+                if not updated.rowcount:
+                    raise RevertError(404, agent_changes.GONE)
+                conn.commit()
+        else:
+            stamp = _write_revert(ws, change, link, rel, data, rec, redo=redo or reopen is not None,
+                                  open_only=open_only, reopen=reopen)
     agent_changes.nudge(change.get("account") or "", ws, page_id)
-    folder_links.mark(ws, page_id, at_once=True)
-    return {"page_id": page_id, "noop": False, "state": KEPT if redo else UNDONE}
+    if not unkeep:
+        folder_links.mark(ws, page_id, at_once=True)
+    if reopen is not None:
+        return {"page_id": page_id, "state": OPEN}
+    return {"page_id": page_id, "noop": False, "state": KEPT if redo else UNDONE,
+            **({"stamp": stamp} if open_only and not redo else {})}
+
+
+def _write_revert(ws: str, change: dict, link: dict, rel: str, data: bytes, rec: dict, *, redo: bool,
+                  open_only: bool, reopen: str | None) -> str:
+    """The disk write and the journal entry for Reject, Undo, Redo and
+    reopening a Reject, under the vault and decision locks."""
+    from . import external_edits, folder_links
+    from .vault import store as vault_store
+
+    page_id = change["page_id"]
+    if external_edits.pending(link, page_id, data):
+        folder_links.mark(ws, page_id, at_once=True)
+        raise Refused(FILE_CHANGED, "The file has new changes. Review them after sync.")
+    splice = _splice(data, rec, redo=redo, reopen=reopen is not None)
+    if splice is None:
+        settle(ws, page_id)
+        raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")
+    i, offset, taken, put = splice
+    written = data[:offset] + put.encode("utf-8") + data[offset + len(taken.encode("utf-8")):]
+    # Each external save can be a new version even within the vault's
+    # normal history window. Preserve it before a destructive write.
+    external = change.get("source") == agent_changes.EXTERNAL
+    if external:
+        vault_store.keep(link["id"], rel, data, always=True)
+    try:
+        _replace_checked(ws, page_id, link, rel, data, written)
+    except PermissionError as e:
+        raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
+    except OSError as e:
+        raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
+    if not external:
+        vault_store.keep(link["id"], rel, data)
+    external_edits.remember(link["id"], page_id, rel, written)
+    external_edits.wrote(link["id"], rel, written)
+    stamp = page_now()
+    with connect_pages_db(ws) as conn:
+        if reopen is not None:
+            rec.pop("rejected", None)
+            rec.update(before=taken, after=put)
+            new = Text.of(written.decode("utf-8-sig"), content_digest(written))
+            rec = _among(new, rec, _open_rows(conn, page_id), i, i + len(lines_of(put)))
+            updated = conn.execute("UPDATE agent_changes SET undone_at = '', revert = ? "
+                                   "WHERE id = ? AND undone_at = ? AND kept_at = ''",
+                                   (json.dumps(rec), change["id"], reopen))
+            if not updated.rowcount:
+                raise RevertError(404, agent_changes.GONE)
+        elif redo:
+            rec.pop("rejected", None)
+            conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ?, revert = ? WHERE id = ?",
+                         (stamp, json.dumps(rec), change["id"]))
+        else:
+            if open_only:
+                rec["rejected"] = {"hash": content_digest(written), "index": i, "offset": offset,
+                                   "written": put, "taken": taken}
+            conn.execute("UPDATE agent_changes SET undone_at = ?, revert = ? WHERE id = ?",
+                         (stamp, json.dumps(rec), change["id"]))
+        conn.commit()
+    return stamp
 
 
 # --- the text editor ----------------------------------------------------------------------

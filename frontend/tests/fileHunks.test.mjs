@@ -4,7 +4,7 @@
 // whether a card's record still says what the journal's row does.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hunkRows, inlineEdit, linesOf, newlineChange, sameEdit } from "../src/documents/fileHunks.js";
+import { gitOrder, hunkRows, inlineEdit, linesOf, lineSides, newlineChange, sameEdit } from "../src/documents/fileHunks.js";
 
 // A hunk's rows as text: [kind, the row with [-what went-] and {+what came+}
 // ("¦" the bar of a line that came and shows nothing), its tag].
@@ -127,11 +127,97 @@ test("a hunk's rows: its context, then its lines with what went struck and what 
     "the joiners that belong to the letters stay in them");
 });
 
+test("the two sides rebuild both texts line by line, with the same context in the same order", () => {
+  let seed = 419;
+  const random = (limit) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % limit);
+  const chars = ["a", "b", "中", "😺", " ", "\t", "\n", "\r\n", "\r"];
+  const make = () => Array.from({ length: random(48) }, () => chars[random(chars.length)]).join("");
+  const read = (row) => row.runs.map(([text]) => text).join("");
+  const context = (rows) => rows.filter((row) => row.kind === "same").map(read);
+  for (let n = 0; n < 500; n++) {
+    const before = make(), after = make();
+    const { old, now } = lineSides(inlineEdit(before, after));
+    assert.deepEqual(old.map(read), linesOf(before));
+    assert.deepEqual(now.map(read), linesOf(after));
+    assert.deepEqual(context(old), context(now));
+    for (const side of [old, now]) {
+      side.forEach(({ at, runs }, i) => {
+        assert.equal(at, i);
+        if (runs.some(([, marked]) => marked)) assert.ok(runs.some(([text, marked]) => !marked && /\S/.test(text)));
+      });
+    }
+  }
+});
+
+test("word marks pick out a change within a line, and whole lines keep their kind without marks", () => {
+  const { old, now } = lineSides(inlineEdit("Light\n", "Liasdght\n"));
+  assert.deepEqual(old, [{ kind: "del", at: 0, runs: [["Light", false]] }]);
+  assert.deepEqual(now, [{ kind: "ins", at: 0, runs: [["Li", false], ["asd", true], ["ght", false]] }]);
+  assert.deepEqual(lineSides(inlineEdit("Gone\n", "")).old, [{ kind: "del", at: 0, runs: [["Gone", false]] }]);
+  assert.deepEqual(lineSides(inlineEdit("  cat\n", "  dog\n")), {
+    old: [{ kind: "del", at: 0, runs: [["  cat", false]] }],
+    now: [{ kind: "ins", at: 0, runs: [["  dog", false]] }],
+  }, "indentation alone does not pair two lines");
+  const split = lineSides(inlineEdit("ab", "a\nb"));
+  assert.deepEqual(split.old.map((r) => r.kind), ["del"]);
+  assert.deepEqual(split.now.map((r) => r.kind), ["ins", "ins"], "neither half is a context line");
+});
+
+test("git order places removed rows before their replacements and a trailing deletion past the last line", () => {
+  const sides = lineSides(inlineEdit("A\nB\nkeep\ntail\n", "C\nkeep\n"));
+  const { old, now } = sides;
+  assert.deepEqual([...gitOrder(sides)], [
+    { side: "old", row: old[0], at: 0 },
+    { side: "old", row: old[1], at: 0 },
+    { side: "now", row: now[0], at: 0 },
+    { side: "old", row: old[2], at: 1 },
+    { side: "old", row: old[3], at: 2 },
+  ]);
+});
+
+test("unified rows group the lines that went before their replacements, between shared lines", () => {
+  const hunk = { above: "top\n", before: "A\nB\nkeep\nx = 1\n", after: "C\nD\nkeep\nx = 2\n", below: "end" };
+  assert.deepEqual(hunkRows(hunk, "unified"), [
+    { kind: "ctx", runs: [["top", false]] },
+    { kind: "del", runs: [["A", false]] },
+    { kind: "del", runs: [["B", false]] },
+    { kind: "ins", runs: [["C", false]] },
+    { kind: "ins", runs: [["D", false]] },
+    { kind: "ctx", runs: [["keep", false]] },
+    { kind: "del", runs: [["x = ", false], ["1", true]] },
+    { kind: "ins", runs: [["x = ", false], ["2", true]] },
+    { kind: "ctx", runs: [["end", false]] },
+  ]);
+  assert.deepEqual(hunkRows({ before: "\n", after: "" }, "unified"), [{ kind: "del", runs: [] }]);
+});
+
+test("the unified tag goes on the last row of the side without the break, the inline tag stays in place", () => {
+  assert.deepEqual(hunkRows({ before: "last", after: "last\nmore\n" }, "unified"), [
+    { kind: "del", runs: [["last", false]], eol: "del" },
+    { kind: "ins", runs: [["last", false]] },
+    { kind: "ins", runs: [["more", false]] },
+  ]);
+  const hunk = { before: "a\r\nb\r\n", after: "a\nb" };
+  assert.deepEqual(hunkRows(hunk, "unified"), [
+    { kind: "ctx", runs: [["a", false]] },
+    { kind: "del", runs: [["b", false]] },
+    { kind: "ins", runs: [["b", false]], eol: "ins" },
+  ]);
+  const inline = [
+    { kind: "edit", runs: [["a", "same", false]] },
+    { kind: "edit", runs: [["b", "same", false], ["↵", "del", false]], eol: "ins" },
+  ];
+  assert.deepEqual(hunkRows(hunk), inline);
+  assert.deepEqual(hunkRows(hunk, "inline"), inline);
+});
+
 test("a hunk's rows cost time in step with its size", () => {
   const after = `${Array.from({ length: 50_000 }, (_, k) => `line ${k}`).join("\n")}\n`;
-  const was = process.cpuUsage();
-  const rows = hunkRows({ before: "", after });
-  const used = process.cpuUsage(was);
-  assert.equal(rows.length, 50_000);
-  assert.ok((used.user + used.system) / 1000 < 2000, "50,000 lines that came: not a pass over the lines before for each line");
+  for (const layout of ["inline", "unified"]) {
+    const was = process.cpuUsage();
+    const rows = hunkRows({ before: "", after }, layout);
+    const used = process.cpuUsage(was);
+    assert.equal(rows.length, 50_000);
+    assert.ok((used.user + used.system) / 1000 < 2000, "50,000 lines that came: not a pass over the lines before for each line");
+  }
 });

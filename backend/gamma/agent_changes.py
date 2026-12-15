@@ -21,7 +21,9 @@ where it lands (``ai_tools.registry.TRACKED_TOOLS``) is made without
 asking and is a suggestion (``open``) until the person accepts it
 (``kept``) or rejects it (``undone``); every other change is kept, as in
 Editing. A suggestion stays one after the account goes back to Editing.
-A redo of an undone change keeps it. Undoing is ``ai_revert``'s revert, a
+A redo of an undone change keeps it. Reopening an Accept or Reject by
+its stamp makes it a suggestion again, putting a rejected change back.
+Undoing a note change is ``ai_revert``'s revert, a
 merge into the notes as they are now, which stops (``filled``,
 ``changed``, ``moved``; forceable) when someone's work since would be
 lost. A page's suggestions are its editors': every member who may edit
@@ -31,8 +33,9 @@ a page they set to Reading (gamma/page_reading.py). Each write tells the
 tabs that may draw the page and the author's (``nudge``, ``{t:
 "ai_changes"}``) so every page that draws a suggestion draws it as it is
 now. Of the decided changes, the newest KEEP_PER_CONNECTION per account,
-source and connection are kept, none older than KEEP_DAYS; a suggestion
-stays until it is decided.
+source and connection are kept, none decided longer than KEEP_DAYS ago.
+For a day a decision on a suggestion stays even past the count limit.
+A suggestion stays until it is decided.
 """
 
 import json
@@ -41,7 +44,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from . import ai_revert, collab, page_reading
-from .blocks_store import write_lock
+from .blocks_store import page_root_id, write_lock
 from .db import account_names, connect_pages_db, connect_users_db, format_stamp, get_pref, page_now
 
 KEEP_DAYS = 30
@@ -126,6 +129,8 @@ def nudge(account: str, ws: str, page_id: str) -> None:
 
 # A change still waiting for the person: neither kept nor undone.
 _UNDECIDED = "kept_at = '' AND undone_at = ''"
+# A suggestion may be months old when someone decides it.
+DECIDED_AT = "max(at, kept_at, undone_at)"
 
 
 def new_id() -> str:
@@ -138,13 +143,21 @@ def prune(conn, account: str, source: str, token_id: str, now: datetime, *, keep
     ``account``'s from ``source`` through ``token_id`` all but the newest
     ``keep`` (``KEEP_PER_CONNECTION``; a person's file rows
     change_tracking's ``KEEP_PER_PERSON``); inside the caller's
-    transaction. A suggestion stays until it is decided."""
-    conn.execute(f"DELETE FROM agent_changes WHERE at < ? AND NOT ({_UNDECIDED})",
+    transaction. Both limits count from the decision. A suggestion stays
+    until it is decided, then for at least a day."""
+    conn.execute(f"DELETE FROM agent_changes WHERE {DECIDED_AT} < ? AND NOT ({_UNDECIDED})",
                  (format_stamp(now - timedelta(days=KEEP_DAYS)),))
-    conn.execute(f"DELETE FROM agent_changes WHERE account = ? AND source = ? AND token_id = ? AND NOT "
-                 f"({_UNDECIDED}) AND id NOT IN (SELECT id FROM agent_changes WHERE account = ? AND source = ? "
-                 "AND token_id = ? ORDER BY at DESC LIMIT ?)",
-                 (account, source, token_id, account, source, token_id, keep or KEEP_PER_CONNECTION))
+    prune_count(conn, account, source, token_id, now, keep or KEEP_PER_CONNECTION)
+
+
+def prune_count(conn, account: str, source: str, token_id: str, now: datetime, keep: int) -> None:
+    """Undo needs every row of a recent decision, even when one Accept all
+    exceeds the cap. A change kept as it was made has no such step."""
+    decided = f"account = ? AND source = ? AND token_id = ? AND NOT ({_UNDECIDED})"
+    yesterday = format_stamp(now - timedelta(days=1))
+    conn.execute(f"DELETE FROM agent_changes WHERE {decided} AND (kept_at = at OR {DECIDED_AT} < ?) "
+                 f"AND id NOT IN (SELECT id FROM agent_changes WHERE {decided} ORDER BY {DECIDED_AT} DESC LIMIT ?)",
+                 (account, source, token_id, yesterday, account, source, token_id, keep))
 
 
 def record(ws: str, *, account: str, source: str, token_id: str, agent: dict, tool: str, action: dict,
@@ -187,7 +200,8 @@ def _change(row) -> dict:
     state = _state(row[9], row[13])
     return {"id": row[0], "token_id": row[1], "at": row[2], "tool": row[3], "kind": row[4], "block_id": row[5],
             "page_id": row[6], "summary": row[7], "revert": json.loads(row[8]), "undone": state == UNDONE,
-            "state": state, "page_title": row[10] or "", "account": row[11], "source": row[12],
+            "state": state, "kept_at": row[13], "undone_at": row[9],
+            "page_title": row[10] or "", "account": row[11], "source": row[12],
             "agent": json.loads(row[14] or "{}")}
 
 
@@ -201,14 +215,20 @@ def wire_rows(rows) -> list[dict]:
     the caller just wrote may leave ``state`` out, an open one) as the API
     and the op fan-out carry them: ``WIRE_FIELDS`` and ``author``, the
     username of the account a change was made by or for ("" once that
-    account is deleted, or for none). One users.db read."""
+    account is deleted, or for none). A file Reject's exact splice stays
+    in the journal. One users.db read."""
     rows = list(rows)
     if not rows:
         return []
     with connect_users_db() as conn:
         names = account_names(conn, [r["account"] for r in rows])
-    return [{**{k: r.get(k) or OPEN if k == "state" else r[k] for k in WIRE_FIELDS},
-             "author": names.get(r["account"], "")} for r in rows]
+    out = []
+    for r in rows:
+        row = {k: r.get(k) or OPEN if k == "state" else r[k] for k in WIRE_FIELDS}
+        if row["kind"] == FILE and "rejected" in row["revert"]:
+            row["revert"] = {k: v for k, v in row["revert"].items() if k != "rejected"}
+        out.append({**row, "author": names.get(r["account"], "")})
+    return out
 
 
 def _select(where: str) -> str:
@@ -305,41 +325,52 @@ _decisions_guard = threading.Lock()
 
 
 def decision_lock(ws: str) -> threading.Lock:
-    """Serialize Accept with the read, disk write and commit of a file
-    rejection. A pages.db write lock cannot span a vaults.db operation."""
+    """Serialize Accept and reopen with the read, disk write and commit
+    of a file rejection. A pages.db write lock cannot span a vaults.db
+    operation."""
     with _decisions_guard:
         return _decisions.setdefault(ws, threading.Lock())
 
 
-def keep(ws: str, ids, *, by: str) -> list[str]:
+def _taken(revert: dict) -> list[str]:
+    """The block ids a deletion took, the top one first."""
+    blocks = revert.get("blocks")
+    return [b[0] for b in blocks if isinstance(b, list) and b] if isinstance(blocks, list) else []
+
+
+def keep(ws: str, ids, *, by: str) -> tuple[list[str], str]:
     """Accept the suggestions among ``ids``, whoever made them, as ``by``
     (users.id), and tell the tabs of each page they are on and their
-    authors': the ids kept now. One undone or kept already is not among
-    them, nor one on a page ``by`` set to Reading (gamma/page_reading.py),
-    which stays a suggestion. A deletion kept closes the suggestions on the
-    blocks it took, which no longer stand (``change_tracking.close_deleted``)."""
+    authors': the ids kept now and their stamp ("" for none).
+    One undone or kept already is not among them, nor one on a page
+    ``by`` set to Reading (gamma/page_reading.py),
+    which stays a suggestion. A deletion kept closes the remaining open
+    suggestions on the blocks it took (``change_tracking.close_deleted``)."""
     from . import change_tracking  # local: it builds on this module
 
     wanted = _wanted(ids)
     if not wanted:
-        return []
+        return [], ""
     with decision_lock(ws), connect_pages_db(ws) as conn:
         write_lock(conn)  # a note undo in another tab lands before the read or after the write
+        # Redo accepts one row at a time in the order we return. Keep a
+        # block's edits before its deletion, which closes any still open.
         rows = conn.execute(f"SELECT id, page_id, account, kind, revert FROM agent_changes WHERE {_UNDECIDED} "
                             f"AND id IN ({', '.join('?' * len(wanted))}) AND page_id NOT IN "
-                            "(SELECT page_id FROM page_reading WHERE user_id = ?)", (*wanted, by)).fetchall()
-        if rows:
-            conn.execute(f"UPDATE agent_changes SET kept_at = ? WHERE id IN ({', '.join('?' * len(rows))})",
-                         (page_now(), *[r[0] for r in rows]))
+                            "(SELECT page_id FROM page_reading WHERE user_id = ?) ORDER BY kind = 'delete', at",
+                            (*wanted, by)).fetchall()
+        stamp = page_now() if rows else ""
+        kept = [r[0] for r in rows]
+        if kept:
+            conn.execute(f"UPDATE agent_changes SET kept_at = ? WHERE id IN ({', '.join('?' * len(kept))})",
+                         (stamp, *kept))
+        for _, page_id, _, kind, revert in rows:
+            if kind == "delete":
+                change_tracking.close_deleted(ws, page_id, _taken(json.loads(revert)), now=stamp, conn=conn)
         conn.commit()
     for page_id, account in {(r[1], r[2]) for r in rows}:
         nudge(account, ws, page_id)
-    for _, page_id, _, kind, revert in rows:
-        if kind == "delete":
-            blocks = json.loads(revert).get("blocks")
-            took = [b[0] for b in blocks if isinstance(b, list) and b] if isinstance(blocks, list) else []
-            change_tracking.close_deleted(ws, page_id, took)
-    return [r[0] for r in rows]
+    return kept, stamp
 
 
 def keep_open(conn) -> list[str]:
@@ -369,9 +400,86 @@ def noop(state: str, redo: bool) -> bool:
     return state != UNDONE if redo else state == UNDONE
 
 
+def decided_by(stamp: str, at: str, kept_at: str, undone_at: str) -> bool:
+    """Whether the row still bears this Accept or Reject. A change kept
+    as it was made and an Undo of a kept change were never decisions on
+    suggestions."""
+    if undone_at:
+        return not kept_at and undone_at == stamp
+    return bool(kept_at) and kept_at != at and kept_at == stamp
+
+
+def _unkeep(conn, change_id: str, stamp: str, reader: str) -> dict:
+    """Undo Accept under the write lock. Only open rows follow a move to
+    another page, so check where the note stands before drawing it again."""
+    row = conn.execute("SELECT kind, block_id, page_id, revert, at, kept_at, undone_at FROM agent_changes "
+                       "WHERE id = ?", (change_id,)).fetchone()
+    if not row:
+        raise ai_revert.RevertError(404, GONE)
+    kind, block_id, page_id, raw, at, kept, undone = row
+    if page_reading.reading(conn, reader, page_id):
+        raise page_reading.PageReading(page_id, status=403)
+    if not kept or not decided_by(stamp, at, kept, undone):
+        return {"state": _state(undone, kept), "page_id": page_id, "noop": True}
+    if kind == "delete":
+        if conn.execute("SELECT 1 FROM unified_blocks WHERE id = ?", (block_id,)).fetchone():
+            raise ai_revert.RevertError(409, "The deleted note was put back since.", "moved")
+        revert = json.loads(raw)
+        blocks = revert.get("blocks")
+        if not blocks or len(blocks[0]) < 2:
+            raise ai_revert.RevertError(400, ai_revert.MALFORMED)
+        block_id = blocks[0][1]
+    here = page_root_id(conn, block_id)
+    if not here:
+        # An open deletion can hold the note. For nested deletions the
+        # parent may also have been accepted in the same batch, or already
+        # accepted when the child was accepted in a separate step.
+        rows = conn.execute("SELECT revert FROM agent_changes WHERE page_id = ? AND kind = 'delete' AND at > ? "
+                            "AND undone_at = '' AND (kept_at = '' OR (? AND kept_at != at AND kept_at <= ?))",
+                            (page_id, at, kind == "delete", stamp))
+        if any(block_id in _taken(json.loads(r[0])) for r in rows):
+            here = page_root_id(conn, page_id)
+    if not here:
+        raise ai_revert.RevertError(409, ai_revert.DELETED, "gone")
+    if here != page_id:
+        raise ai_revert.RevertError(409, "The note was moved since.", "moved")
+    conn.execute("UPDATE agent_changes SET kept_at = '' WHERE id = ?", (change_id,))
+    if kind == "delete":
+        conn.execute("UPDATE agent_changes SET undone_at = '' WHERE page_id = ? AND undone_at = ? "
+                     "AND block_id IN (SELECT value FROM json_each(?))", (page_id, stamp, json.dumps(_taken(revert))))
+    return {"state": OPEN, "page_id": page_id}
+
+
+def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dict:
+    """Undo the decision named by ``stamp`` if it still stands. An Accept
+    wrote no content. A Reject goes back by Redo, never forced, with the
+    suggestion opened in the same transaction."""
+    if change["kind"] == FILE:
+        from . import file_changes
+
+        # Reading and a stale decision need no access to the vault, which
+        # may be offline. A live decision is checked again under its lock.
+        with connect_pages_db(ws) as conn:
+            if page_reading.reading(conn, reader, change["page_id"]):
+                raise page_reading.PageReading(change["page_id"], status=403)
+        if not decided_by(stamp, change["at"], change["kept_at"], change["undone_at"]):
+            return {"state": change["state"], "page_id": change["page_id"], "noop": True}
+        return file_changes.revert(ws, change, reader=reader, reopen=stamp)
+    with decision_lock(ws):
+        if change["state"] == UNDONE:
+            return _revert_note(ws, change, actor=actor, reader=reader, redo=True, reopen=stamp)
+        with connect_pages_db(ws) as conn:
+            write_lock(conn)
+            result = _unkeep(conn, change["id"], stamp, reader)
+            conn.commit()
+    if not result.get("noop"):
+        nudge(change["account"], ws, result["page_id"])
+    return result
+
+
 class _Decided(Exception):
-    """A decision whose change, read under the write lock, is as the
-    decision would leave it already (``state``)."""
+    """A decision with nothing to do, the change read under the write lock
+    in ``state``."""
 
     def __init__(self, state: str):
         super().__init__(state)
@@ -382,7 +490,8 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
          open_only: bool = False) -> dict:
     """Take ``change`` back (one ``find`` answered), or with ``redo`` put an
     undone one back, written as ``actor``: ``ai_revert.revert_change``'s
-    answer with the change's ``state`` after it, undone or kept. The change
+    answer with the change's ``state`` after it, undone or kept. A Reject
+    (``open_only``) also answers the stamp it wrote. The change
     is read again under the revert's write lock, the revert planned from
     that copy and its new state written in the revert's transaction: a
     person's save that folded into their suggestion before is taken back
@@ -399,6 +508,13 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
         from . import file_changes  # local: it builds on this module
 
         return file_changes.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
+    return _revert_note(ws, change, actor=actor, reader=reader, force=force, redo=redo, open_only=open_only)
+
+
+def _revert_note(ws: str, change: dict, *, actor: str, reader: str, redo: bool, force: bool = False,
+                 open_only: bool = False, reopen: str | None = None) -> dict:
+    """Undo or redo a note change. With ``reopen``, redo only the Reject
+    bearing that stamp, leaving the row open."""
     fresh = {}
 
     def prepare(conn):
@@ -413,11 +529,18 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
         state = _state(row[5], row[4])
         if noop(state, redo) or (open_only and state != OPEN):
             raise _Decided(state)
-        if redo:
+        if reopen is not None:
+            if row[4] or row[5] != reopen:
+                raise _Decided(state)
+            conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = '' WHERE id = ?", (change["id"],))
+        elif redo:
             conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?",
                          (page_now(), change["id"]))
         else:
-            conn.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (page_now(), change["id"]))
+            stamp = page_now()
+            conn.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (stamp, change["id"]))
+            if open_only:
+                fresh["stamp"] = stamp
         return kind, block_id, revert
 
     try:
@@ -426,6 +549,10 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     except _Decided as decided:
         return {"page_id": fresh["page_id"], "noop": True, "state": decided.state}
     nudge(change.get("account") or "", ws, fresh["page_id"])
+    if reopen is not None:
+        return {"state": OPEN, "page_id": fresh["page_id"]}
+    if "stamp" in fresh:
+        result["stamp"] = fresh["stamp"]
     return {**result, "state": KEPT if redo else UNDONE}
 
 

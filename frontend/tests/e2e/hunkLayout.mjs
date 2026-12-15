@@ -22,6 +22,16 @@
 //   with its buttons and its diff, and its Reject all stops at a refusal
 //   there. A long list scrolls within part of the pane, the code keeping
 //   the rest, and the refusal card Reject all stopped at is in its view.
+//   Its Accept decides the one it stands on and lands on the next, the
+//   keys staying on that Accept.
+// - A jump (textDiff.js revealHunk) shows the whole hunk: one that fits a
+//   third down the pane or as far up as its end needs, a taller one (a
+//   long deletion) with its head just under the top, one already in view
+//   left where it is, the second of two hunks starting on one line by its
+//   own head, a change at the end of a long unwrapped line scrolled to
+//   sideways, on a narrow pane too, in either layout.
+// - Line by line (diffLayout.js "unified"): the lines that went in rows
+//   above the hunk's lines on their tint, the lines that came tinted.
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { chromium } from "playwright";
@@ -38,13 +48,17 @@ const bundle = await build({
     import { createPortal } from "react-dom";
     import { EditorState } from "@codemirror/state";
     import { EditorView, lineNumbers } from "@codemirror/view";
-    import { diffField, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { diffField, revealHunk, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { DiffLayoutContext } from "./src/documents/diffLayout.js";
+    import { fileOrder, setReviewCursor } from "./src/chat/reviewOrder.js";
     import FileReviewStrip from "./src/documents/viewers/FileReviewStrip.jsx";
     import { ReviewButtons } from "./src/editor/ReviewButtons.jsx";
     import { noteReview, useFileChanges } from "./src/chat/noteReview.js";
 
-    function Fixture({ text, wrap, hash: first, margin }) {
+    function Fixture({ text, wrap, hash: first, margin, layout: firstLayout }) {
       const changes = useFileChanges("p");
+      const [layout, setLayout] = useState(firstLayout);
+      const layoutCtx = useMemo(() => ({ layout, setLayout }), [layout]);
       const [hash, setHash] = useState(first);
       window.setHash = setHash;
       const host = useRef(null);
@@ -64,17 +78,22 @@ const bundle = await build({
         if (el) next.set(key, el); else if (next.get(key) === was) next.delete(key);
         return next;
       }), []);
-      useEffect(() => { view?.dispatch({ effects: setDiff.of({ changes, fileHash: hash, flash: null, onHead }) }); }, [view, changes, hash, onHead]);
+      useEffect(() => { view?.dispatch({ effects: setDiff.of({ changes, fileHash: hash, flash: null, onHead, layout }) }); }, [view, changes, hash, onHead, layout]);
       // The viewer's jump (TextViewer.jsx landOnHunk): it lands where the
-      // hunk is drawn, and says whether it did.
+      // hunk is drawn, moves the review's cursor there, and says whether
+      // it did.
       const jump = useCallback((c) => {
-        const drawn = !!window.view?.dom.querySelector(\`[data-hunk="\${c.blockId}"]\`);
-        if (drawn) window.jumps.push(c.blockId);
-        return drawn;
+        const landed = revealHunk(window.view, c.blockId);
+        if (landed) {
+          window.jumps.push(c.blockId);
+          setReviewCursor("p", fileOrder([c])[0]);
+        }
+        return landed;
       }, []);
       const byKey = useMemo(() => new Map(changes.map((c) => [c.blockId, c])), [changes]);
       return (
-        <div className={margin ? "docTextView withMargin" : "docTextView"} style={{ width: "100%", height: "100%", "--doc-margin-w": margin + "px" }}>
+        <DiffLayoutContext.Provider value={layoutCtx}>
+        <div className={margin ? "docTextView ec-root withMargin" : "docTextView ec-root"} style={{ width: "100%", height: "100%", "--doc-margin-w": margin + "px" }}>
           <div className="docTextBar">
             <span className="docTextLang">LaTeX</span>
             <FileReviewStrip pageId="p" decide shownHash={hash} onJump={jump} />
@@ -83,12 +102,14 @@ const bundle = await build({
           <div className="docTextBody"><div className="docTextHost" ref={host} /></div>
           {[...heads].map(([key, el]) => (byKey.get(key) ? createPortal(<ReviewButtons change={byKey.get(key)} />, el, key) : null))}
         </div>
+        </DiffLayoutContext.Provider>
       );
     }
 
     // The fake server: the page's open rows, Accept keeps, a Reject of an
     // id in \`refuse\` stops (the file changed there since), another undoes.
-    window.mount = async ({ text, rows, refuse = [], wrap = false, hash = "v1", margin = 0 }) => {
+    window.reveal = (key) => revealHunk(window.view, key);
+    window.mount = async ({ text, rows, refuse = [], wrap = false, hash = "v1", margin = 0, layout = "inline" }) => {
       window.jumps = [];
       noteReview.setRequest(async (url, init) => {
         if (url.startsWith("/ai/changes?page_id=")) return { changes: rows };
@@ -99,7 +120,7 @@ const bundle = await build({
       });
       noteReview.watch("p");
       await noteReview.load("p");
-      createRoot(document.getElementById("app")).render(<Fixture text={text} wrap={wrap} hash={hash} margin={margin} />);
+      createRoot(document.getElementById("app")).render(<Fixture text={text} wrap={wrap} hash={hash} margin={margin} layout={layout} />);
     };
   ` },
   bundle: true, write: false, format: "iife",
@@ -129,6 +150,7 @@ const errors = [];
 async function open(width, arg) {
   const page = await browser.newPage({ viewport: { width: width + 40, height: 640 } });
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.setContent(`<!doctype html><html><head><style>${css}\nbody{margin:0}</style></head><body>
     <div id="app" style="width:${width}px;height:560px"></div></body></html>`);
   await page.addScriptTag({ content: script });
@@ -295,6 +317,82 @@ try {
   assert.ok(long.body > 150, `the code keeps the rest of the pane (${long.body}px)`);
   assert.ok(long.inside, "the refusal card is scrolled into the list's view, its sides unclipped");
   assert.ok(long.onTop, "the refusal card takes the press");
+  await page.close();
+
+  // The strip's Accept: the one it stands on decided, the next landed on,
+  // the keys still on the strip's Accept for the next press.
+  page = await open(700, { text: TEXT, rows: [EXTERNAL, CODEX] });
+  await page.click('.docReviewStrip [aria-label="Next suggestion"]');
+  assert.equal(await page.locator(".docReviewCount").innerText(), "1 of 2");
+  await page.click(".docReviewStrip .reviewBtns .reviewAccept");
+  await page.waitForFunction(() => window.jumps.length === 2 && document.querySelectorAll(".docDiffHead > .reviewBtns").length === 1);
+  assert.deepEqual(await page.evaluate(() => window.jumps), ["file:ext", "file:codex"], "Accept moves on to the next");
+  assert.equal(await page.locator(".docReviewCount").innerText(), "1 of 1");
+  await page.waitForFunction(() => document.activeElement?.matches(".docReviewStrip .reviewAccept"));
+  await page.close();
+
+  // Where a jump puts a hunk in a long file, in either layout.
+  const BIG = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? `${"x".repeat(380)} tail new` : `line ${i + 1}`)).join("\n");
+  const lines = (from, n) => Array.from({ length: n }, (_, i) => `line ${from + i}`).join("\n") + "\n";
+  const FAR = [
+    row("near", 3, "line three\n", lines(3, 1)),
+    row("fits", 2000, "old a\nold b\nold c\n", lines(2000, 5)),
+    row("tall", 2100, "", lines(2100, 20)),
+    row("deleted", 1500, Array.from({ length: 40 }, (_, i) => `gone ${i + 1}`).join("\n") + "\n", ""),
+    row("seam", 1200, "a line removed\n", ""),
+    row("after-seam", 1200, "line 1200, old\n", lines(1200, 1)),
+    row("wide", 2500, `${"x".repeat(380)} tail old\n`, `${"x".repeat(380)} tail new\n`),
+  ];
+  // The hunk's head and the end of its last line in the scroller's own
+  // coordinates, once the jump is placed.
+  const jumpTo = (page, key, last) => page.evaluate(async ([k, n]) => {
+    const s = window.view.scrollDOM, was = s.scrollTop;
+    const ok = window.reveal(`file:${k}`);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const sr = s.getBoundingClientRect(), head = s.querySelector(`[data-hunk="file:${k}"]`);
+    const end = n ? window.view.coordsAtPos(window.view.state.doc.line(n).from)?.bottom : head?.getBoundingClientRect().bottom;
+    const mark = head && [...s.querySelectorAll(".cm-line .diffIns, .cm-line .diffDel")].find((el) => el.getBoundingClientRect().top >= head.getBoundingClientRect().top);
+    return { ok, moved: s.scrollTop !== was, pane: s.clientHeight, top: head ? head.getBoundingClientRect().top - sr.top : null,
+      bottom: end == null ? null : end - sr.top, gutter: s.querySelector(".cm-gutters").getBoundingClientRect().right - sr.left,
+      right: s.clientWidth, mark: mark ? [mark.getBoundingClientRect().left - sr.left, mark.getBoundingClientRect().right - sr.left] : null };
+  }, [key, last]);
+  const placed = (m, where) => {
+    assert.ok(m.ok && m.top != null && m.bottom != null, `${where}: landed and drawn`);
+    const h = m.bottom - m.top;
+    if (h + 64 <= m.pane) {
+      assert.ok(m.top >= 0 && m.bottom <= m.pane + 0.5, `${where}: shown whole (${Math.round(m.top)}–${Math.round(m.bottom)} in ${m.pane})`);
+      assert.ok(m.top <= m.pane / 3 + 1, `${where}: no lower than a third down (${Math.round(m.top)})`);
+    } else assert.ok(Math.abs(m.top - 32) <= 2, `${where}: taller than the pane, its head just under the top (${Math.round(m.top)})`);
+  };
+  for (const layout of ["inline", "unified"]) {
+    page = await open(700, { text: BIG, rows: FAR, layout, drawn: 1 });
+    const near = await jumpTo(page, "near", 3);
+    assert.ok(near.ok && !near.moved, `${layout}: a hunk already in view stays where it is`);
+    placed(await jumpTo(page, "fits", 2004), `${layout}: five lines`);
+    placed(await jumpTo(page, "tall", 2119), `${layout}: twenty lines`);
+    const deleted = await jumpTo(page, "deleted", 0);
+    assert.ok(deleted.bottom - deleted.top > deleted.pane, `${layout}: the deletion is taller than the pane, so the check means something`);
+    placed(deleted, `${layout}: forty lines that went`);
+    placed(await jumpTo(page, "after-seam", 1200), `${layout}: the second hunk on line 1200`);
+    const wide = await jumpTo(page, "wide", 2500);
+    placed(wide, `${layout}: the wide line`);
+    assert.ok(wide.mark && wide.mark[0] >= wide.gutter - 0.5 && wide.mark[1] <= wide.right + 0.5,
+      `${layout}: the change at the end of the wide line scrolled to sideways (${wide.mark} between ${wide.gutter} and ${wide.right})`);
+    if (layout === "unified") {
+      const look = await page.evaluate(() => {
+        const s = window.view.scrollDOM, add = s.querySelector(".cm-line.docDiffAdd"), del = s.querySelector(".docDiffRows.old .docDiffRow.del");
+        const tint = (el) => el && getComputedStyle(el).backgroundColor;
+        return { add: tint(add), del: tint(del), added: s.querySelectorAll(".cm-line.docDiffAdd").length };
+      });
+      assert.ok(look.added >= 1 && look.add && look.add !== "rgba(0, 0, 0, 0)", `line by line: the lines that came are tinted (${look.add})`);
+      assert.ok(look.del && look.del !== "rgba(0, 0, 0, 0)", `line by line: the lines that went are tinted (${look.del})`);
+    }
+    await page.close();
+  }
+  page = await open(230, { text: BIG, rows: FAR, drawn: 1 });
+  placed(await jumpTo(page, "fits", 2004), "a narrow pane: five lines");
+  const narrow = await jumpTo(page, "wide", 2500);
+  assert.ok(narrow.mark && narrow.mark[0] >= narrow.gutter - 0.5 && narrow.mark[1] <= narrow.right + 0.5, "a narrow pane: the wide line's change in view");
   await page.close();
 
   assert.deepEqual(errors, [], "no page errors");

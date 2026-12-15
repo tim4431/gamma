@@ -1,9 +1,9 @@
 // A hunk of an agent's change to a work folder's text file, as the client
 // reads it (gamma/file_changes.py's record: {line, before, after, above,
 // below}, each side its lines exactly): its lines as the viewer counts them
-// and its edit in place, as Overleaf shows a tracked change. The code view
-// draws it in the file (documents/viewers/textDiff.js), and the turn's card
-// in the chat as the same rows with their context (chat/FileReview.jsx).
+// and its edit in place or line by line. The code view draws it in the
+// file (documents/viewers/textDiff.js), and the turn's card in the chat
+// as the same rows with their context (chat/FileReview.jsx).
 // No DOM, no CodeMirror.
 import { characters, diffRuns, foldKept, REFINE_MAX, refineChange, TABLE_MAX } from "../shared/lib/wordDiff.js";
 import { t } from "../shared/i18n/i18n.js";
@@ -130,6 +130,15 @@ function between(s, x) {
   return at === x;
 }
 
+const startsLine = (text, at) => at === 0 || text[at - 1] === "\n";
+
+// A deletion at `at` in the text shown. A pending deletion split around
+// the reader's own text needs each part measured anew (pendingEdits.js).
+export function deletedPiece(text, at, after) {
+  const cut = startsLine(after, at) ? text.lastIndexOf("\n") + 1 : 0;
+  return { kind: "del", text, at, rows: text.slice(0, cut), rest: text.slice(cut) };
+}
+
 // The pieces of an inline edit ready to draw on `b`, the version shown. A
 // change alone between kept text slides along the letters it shares with
 // its neighbours to where it sits better on lines (diff-match-patch's
@@ -142,7 +151,6 @@ function between(s, x) {
 // side by side join, then each piece's `at` again, and each deletion's
 // rows and rest.
 function drawn(out, b) {
-  const starts = (at) => at === 0 || b[at - 1] === "\n";
   let pos = 0; // where out[k] stands in b
   for (let k = 0; k < out.length; k++) {
     const piece = out[k], prev = out[k - 1], next = out[k + 1];
@@ -150,7 +158,7 @@ function drawn(out, b) {
       // Left, the change and right make one text however the change slides.
       const left = prev?.text || "", s = left + piece.text + (next?.text || ""), size = piece.text.length;
       const base = pos - left.length;
-      const score = (p) => (starts(base + p) ? 1 : 0) + (s[p + size - 1] === "\n" ? 1 : 0);
+      const score = (p) => (startsLine(b, base + p) ? 1 : 0) + (s[p + size - 1] === "\n" ? 1 : 0);
       let p = left.length;
       while (p > 0 && s[p - 1] === s[p + size - 1]) p--;
       let best = left.length, most = score(best);
@@ -178,13 +186,50 @@ function drawn(out, b) {
     else pieces.push(Object.assign(piece, { at }));
     if (piece.kind !== "del") at += piece.text.length;
   }
-  for (const piece of pieces) {
-    if (piece.kind !== "del") continue;
-    const cut = starts(piece.at) ? piece.text.lastIndexOf("\n") + 1 : 0;
-    piece.rows = piece.text.slice(0, cut);
-    piece.rest = piece.text.slice(cut);
+  for (let k = 0; k < pieces.length; k++) {
+    const piece = pieces[k];
+    if (piece.kind === "del") pieces[k] = deletedPiece(piece.text, piece.at, b);
   }
   return pieces;
+}
+
+// The two sides of an inline edit, line by line. A row's `at` is its
+// index on its side. Its runs are [text, marked], the mark saying which
+// words changed within the line. Where no word stayed, the row's kind
+// alone says that it went or came.
+export function lineSides(pieces) {
+  const old = [], now = [];
+  let a = [], b = [];
+  const read = (runs) => runs.length === 1 ? runs[0][0] : runs.map(([text]) => text).join("");
+  const add = (side, kind, runs, line) => {
+    const emphasize = kind !== "same" && runs.some(([, marked]) => marked) && runs.some(([text, marked]) => !marked && /\S/.test(text));
+    if (line && !emphasize) runs = [[line, false]];
+    side.push({ kind, runs, at: side.length });
+  };
+  // A break that went or came ends only its own row. At a shared break
+  // (or the end of both texts) compare the two rows: even a line with no
+  // marked words may have changed, as when a line split in two.
+  const end = (left, right) => {
+    const was = left ? read(a) : null, is = right ? read(b) : null;
+    if (left) {
+      add(old, was === is ? "same" : "del", a, was);
+      a = [];
+    }
+    if (right) {
+      add(now, was === is ? "same" : "ins", b, is);
+      b = [];
+    }
+  };
+  for (const { kind, text } of pieces) {
+    text.split("\n").forEach((part, k) => {
+      if (k) end(kind !== "ins", kind !== "del");
+      if (!part) return;
+      if (kind !== "ins") a.push([part, kind === "del"]);
+      if (kind !== "del") b.push([part, kind === "ins"]);
+    });
+  }
+  end(a.length, b.length);
+  return { old, now };
 }
 
 // Characters that would not show, or would turn the text around them,
@@ -253,7 +298,39 @@ export function sameEdit(a, b) {
   return normal(a?.before) === normal(b?.before) && normal(a?.after) === normal(b?.after);
 }
 
-// A hunk as rows to draw, as the code view draws it: [{kind: "ctx" |
+// The rows of lineSides in git order. Each shared row ends a group of
+// lines that went and their replacements. `at` is the index on the new
+// side where the row stands, so a deletion goes before its replacement.
+export function* gitOrder({ old, now }) {
+  let i = 0, j = 0;
+  while (i < old.length || j < now.length) {
+    const at = j;
+    if (old[i]?.kind === "del") yield { side: "old", row: old[i++], at };
+    else if (now[j]?.kind === "ins") yield { side: "now", row: now[j++], at };
+    else {
+      yield { side: "old", row: old[i++], at };
+      j++;
+    }
+  }
+}
+
+function unifiedRows(hunk, pieces) {
+  const sides = lineSides(pieces);
+  const { old, now } = sides;
+  const change = newlineChange(hunk.before, hunk.after);
+  const tag = change === "added" ? old[old.length - 1] : change === "removed" ? now[now.length - 1] : null;
+  const plain = (line) => ({ kind: "ctx", runs: [[line, false]] });
+  const rows = linesOf(hunk.above).map(plain);
+  for (const { row } of gitOrder(sides)) {
+    const out = { kind: row.kind === "same" ? "ctx" : row.kind, runs: row.runs };
+    if (row === tag) out.eol = row.kind;
+    rows.push(out);
+  }
+  return rows.concat(linesOf(hunk.below).map(plain));
+}
+
+// A hunk as rows to draw. In "unified" each row has kind "ctx", "del"
+// or "ins" and the runs of lineSides. In "inline" the rows are [{kind: "ctx" |
 // "edit", runs, eol?}], its context above, its inline edit (`inlineEdit`)
 // cut into rows at the version shown's line breaks, a deletion's `rows`
 // rows of their own and its `rest` in its row, then its context below. A
@@ -261,9 +338,10 @@ export function sameEdit(a, b) {
 // `bar` an insertion that shows nothing but a line (`barred`). Where one
 // side lacks the final line break the other has (`endTag`), the row its
 // tag stands on says so: `eol` "del" or "ins".
-export function hunkRows(hunk) {
-  const plain = (line) => ({ kind: "ctx", runs: [[line, "same", false]] });
+export function hunkRows(hunk, layout = "inline") {
   const pieces = inlineEdit(hunk.before, hunk.after);
+  if (layout === "unified") return unifiedRows(hunk, pieces);
+  const plain = (line) => ({ kind: "ctx", runs: [[line, "same", false]] });
   const tag = endTag(pieces, hunk.before, hunk.after);
   let row = { kind: "edit", runs: [] };
   const rows = [row];

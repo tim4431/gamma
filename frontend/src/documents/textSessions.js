@@ -13,8 +13,8 @@
 // decisions all use the same document. See docs/dev/documents.md,
 // “Editing a work folder's text file”.
 import { useSyncExternalStore } from "react";
-import { ChangeSet } from "@codemirror/state";
-import { redo as redoCmd, undo as undoCmd } from "@codemirror/commands";
+import { ChangeSet, Transaction } from "@codemirror/state";
+import { redo as redoCmd, redoDepth, undo as undoCmd, undoDepth } from "@codemirror/commands";
 import { AGENT_RETRY_MS, changesBetween, compareLines, rebase, resolveLines, saveDue, textOf } from "./viewers/textEdit.js";
 import { textDrafts } from "./textDrafts.js";
 import { noteReview } from "../chat/noteReview.js";
@@ -112,18 +112,60 @@ export function flushFile(pageId) {
 // The views editing a file now, for the app's Undo and Redo (App's undo
 // command, which a key in the code view reaches: the view keeps no undo
 // keys of its own, so a rebound Undo is the file's too).
-const editors = new Set();
-export function registerFileEditor(view) {
-  editors.add(view);
-  return () => { editors.delete(view); };
+const editors = new Map();
+// TextViewer's `updates` hears each transaction. A new editable view
+// starts fresh unless another view still holds the page's history.
+export function registerFileEditor(view, pageId, updates) {
+  editors.set(view, pageId);
+  const resetIfEmpty = () => {
+    if (pageId && !fileHistoryDepths(pageId).undo) noteReview.historyDropped(pageId, "file", Infinity);
+  };
+  resetIfEmpty();
+  const watch = ({ transactions }) => {
+    for (const tr of transactions) {
+      if (tr.isUserEvent("undo") || tr.isUserEvent("redo")) continue;
+      const before = undoDepth(tr.startState), after = undoDepth(tr.state);
+      // receiveText can map away the last edit even before it removes
+      // the history compartment. A new local edit at the cap adds one
+      // entry while CodeMirror trims several from the bottom.
+      if (!after && (before || (redoDepth(tr.startState) && !redoDepth(tr.state)))) resetIfEmpty();
+      else if (after < before && tr.docChanged && tr.annotation(Transaction.addToHistory) !== false) {
+        noteReview.historyDropped(pageId, "file", before + 1 - after);
+      }
+    }
+  };
+  updates?.add(watch);
+  return () => {
+    updates?.delete(watch);
+    editors.delete(view);
+    if ([...editors.values()].includes(pageId)) resetIfEmpty();
+  };
 }
+// A file can be open in two views. Each keeps its own typing history,
+// so compare the page's review decisions with the deeper stack each way.
+export function fileHistoryDepths(pageId) {
+  let undo = 0, redo = 0;
+  for (const [view, id] of editors) {
+    if (id !== pageId) continue;
+    undo = Math.max(undo, undoDepth(view.state));
+    redo = Math.max(redo, redoDepth(view.state));
+  }
+  return { undo, redo };
+}
+// App's Undo and Redo (its undo command, `fn(redo)`), for the editor's
+// own Undo: a context menu's, the Edit menu's, a tablet's gesture, which
+// arrive as `beforeinput` historyUndo and historyRedo. They take back the
+// page's last Accept or Reject as Ctrl+Z does. True when the app took it.
+let fileUndo = null;
+export function configureFileUndo(fn) { fileUndo = fn; }
+export function runFileUndo(redo) { return !!fileUndo?.(redo); }
 // One step of the file's own undo history in the editing view whose text
 // holds `el` (the focused element): true when it stepped, false when there
 // was nothing to step, null when `el` is in no editing view's text (Find's
 // row and the comment column stand in the view's DOM, outside its text,
 // and keep their own undo).
 export function stepFileHistory(el, redo) {
-  const view = [...editors].find((v) => v.contentDOM.contains(el));
+  const view = [...editors.keys()].find((v) => v.contentDOM.contains(el));
   if (!view) return null;
   return (redo ? redoCmd : undoCmd)(view);
 }
@@ -403,8 +445,10 @@ function createSession({ account, ws, pageId, key }) {
   const readThenSave = (reopen = false) => read(reopen).then((ok) => { if (ok && pending()) return save(); });
 
   // --- publishing -------------------------------------------------------
+  // `saved`: this base is the reader's own save, so its suggestion's rows
+  // are still to come (TextViewer holds the typing's drawing for them).
   const acknowledged = (hash) => {
-    base = { text: inflight.text, hash };
+    base = { text: inflight.text, hash, saved: true };
     local = inflight.unsent;
     inflight = null;
     retryIn = RETRY_FIRST_MS;
@@ -736,7 +780,8 @@ function createSession({ account, ws, pageId, key }) {
     persist: () => { if (pending()) writeDraft(); },
   };
   // Decisions on the page's file hunks wait for its save; one that could
-  // not be saved stops the decision. True when typing was saved.
+  // not be saved stops the decision. True when typing was saved, false
+  // when already clean or the session belongs to another account or workspace.
   unregister = noteReview.registerFileFlush(pageId, async () => {
     if (!here() || !pending()) return false;
     if (!(await session.flush())) {

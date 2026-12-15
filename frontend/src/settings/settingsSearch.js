@@ -87,6 +87,8 @@ const entries = [
     "replace new version highlights relocate move rough fuzzy exact exactly strict loose loosely match threshold slider percent similarity alike short passage characters dashed"),
   e("reading", t("Enter makes"), t("Notes"), t("A new note or a new line; Shift+Enter makes the other"), "enter key new note line break notes shift return keyboard"),
   e("reading", t("Linked from"), t("Notes"), t("List the pages whose notes link to this one"), "backlinks linked mentions references links notes"),
+  e("reading", t("Suggestions in text files"), t("Text files"), t("Marked in the text, or line by line as git shows them"),
+    "suggestions review diff git github unified inline track changes overleaf word line by line code view text file work folder"),
   // the section's action, on its rule
   e("handwriting", t("Reset pens"), t("Your pens"), t("The strip's pens and highlighters back to the default seven"), "handwriting pen highlighter tool strip presets default restore reset ink",
     t("Your pens")),

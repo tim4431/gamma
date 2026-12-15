@@ -46,10 +46,10 @@ agent's own writes use), so whatever anyone typed since stays. Only where
 someone changed the text that patch rewrites does the merge fall short.
 The write then stops and answers with the result of forcing it (the
 target text with the later changes that don't overlap), shown as a word
-diff, until the user forces it. A new block that was typed in or given
-notes since, and a block moved on from where the last write put it, stop
-the same way. Each write is the user's (client ``"revert"``), fanned out
-like any other.
+diff, until the user forces it. A deletion stops the same way if someone
+typed in a new or restored block or added notes under it. So does a move
+if someone moved the block since the last write. Each write is the
+user's (client ``"revert"``), fanned out like any other.
 """
 
 import json
@@ -422,18 +422,28 @@ def _plan_props(conn, block_id: str, revert: dict, force: bool, redo: bool):
 def _plan_delete(conn, block_id: str, revert: dict, force: bool, redo: bool):
     """A deleted subtree put back as it was (``revert["blocks"]``: every
     block, parent first, with its parent, key, text and properties); a redo
-    deletes it again. A folder's or label's deletion is
-    ``_plan_tree_delete``'s."""
+    deletes it again. A redo stops if someone added a block under it or
+    changed the text of one of its blocks since it came back. A folder's
+    or label's deletion is ``_plan_tree_delete``'s."""
     if revert.get("tree") is not None:
         return _plan_tree_delete(conn, block_id, revert, force, redo)
     rows = revert.get("blocks")
-    if not isinstance(rows, list) or not rows or not all(isinstance(r, list) and len(r) == 5 for r in rows) \
+    if not isinstance(rows, list) or not rows \
+            or not all(isinstance(r, list) and len(r) == 5 and isinstance(r[0], str) for r in rows) \
             or rows[0][0] != block_id:
         raise RevertError(400, MALFORMED)
     row = _row(conn, block_id)
     if redo:
         if not row:
             return "", None  # deleted already
+        if not force:
+            recorded = {r[0]: r[3] or "" for r in rows}
+            subtree = fetch_subtree(conn, block_id)
+            added = sum(r[0] not in recorded for r in subtree)
+            if added or any((r[3] or "") != recorded[r[0]] for r in subtree):
+                text = "\n".join(r[3] or "" for r in subtree)
+                raise RevertError(409, "The notes were changed since.", "filled" if added else "changed",
+                                  {"diff": text_diff(text, ""), "children": added})
         return page_root_id(conn, block_id), [{"op": "delete", "id": block_id}]
     if row:
         return page_root_id(conn, block_id), None  # back already (another tab, or by hand)
