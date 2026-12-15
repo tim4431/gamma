@@ -89,15 +89,15 @@ function SaveCopy({ primary }) {
   const running = task?.state === "running";
   React.useEffect(() => {
     if (!running) return undefined;
-    const timer = setInterval(async () => {
-      const answer = await read();
-      if (answer?.export?.state === "done" && asked.current) {
-        asked.current = false;
-        saveUrl(FILE, answer.export.artifact.name).catch(() => {});
-      }
-    }, 700);
+    const timer = setInterval(read, 700);
     return () => clearInterval(timer);
   }, [running, read]);
+  // A small copy can already be done on the first read, before any poll.
+  React.useEffect(() => {
+    if (task?.state !== "done" || !asked.current) return;
+    asked.current = false;
+    saveUrl(FILE, task.artifact.name).catch(() => {});
+  }, [task]);
   async function start(body) {
     setError("");
     const r = await fetch("/api/standby/export", { method: "POST", credentials: "same-origin",

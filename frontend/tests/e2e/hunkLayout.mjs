@@ -12,6 +12,10 @@
 // - A Reject's refusal card stays over the next hunk's pill and the
 //   positioned lines under it, and its sentence wraps in its box in the
 //   interface's font with Wrap off.
+// - A hunk is drawn in the text, as Overleaf draws a tracked change: what
+//   went inside a line struck there, whole lines that went struck rows
+//   under their hunk's head, the gutter's numbers level with the live
+//   lines, the struck text padded as a line's, no line tinted.
 // - The strip counts the file's suggestions, steps through those drawn
 //   (those measured on the version before the one shown too, while the two
 //   catch up), lists one the server could not place on the version shown
@@ -103,7 +107,7 @@ const bundle = await build({
   define: { "process.env.NODE_ENV": '"production"' }, logLevel: "silent",
 });
 const script = bundle.outputFiles[0].text;
-const css = ["src/shared/styles/tokens.css", "src/shared/styles/app.css", "src/documents/viewers/viewers.css"]
+const css = ["src/shared/styles/tokens.css", "src/shared/styles/app.css", "src/documents/viewers/viewers.css", "src/documents/viewers/textEditor.css"]
   .map((file) => readFileSync(path.join(root, file), "utf8").replace(/^@import[^;]+;/gm, "")).join("\n");
 
 const LONG = `\\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue, pdftitle={${"A long title ".repeat(20)}}}`;
@@ -203,6 +207,35 @@ try {
     assert.doesNotMatch(card.font, /mono/i, `wrap ${wrap}: in the interface's font`);
     await page.close();
   }
+
+  // In the text: " world" went inside line 6, two whole lines went at
+  // line 3's seam.
+  page = await open(700, { text: TEXT, rows: [row("edit", 6, "Hello world.\n", "Hello.\n"), row("gone", 3, "removed one\nremoved two\n", "")] });
+  const inline = await page.evaluate(() => {
+    const s = window.view.scrollDOM, top = (el) => Math.round(el.getBoundingClientRect().top);
+    const lineOf = (text) => [...s.querySelectorAll(".cm-line")].find((l) => l.textContent.includes(text));
+    const numberOf = (n) => [...s.querySelectorAll(".cm-lineNumbers .cm-gutterElement")].find((g) => g.textContent === String(n));
+    const hello = lineOf("Hello"), used = lineOf("usepackage"), gone = s.querySelector('[data-hunk="file:gone"]');
+    return {
+      went: [...hello.querySelectorAll(".diffDel")].map((d) => d.textContent),
+      helloLive: [...hello.childNodes].filter((n) => !n.classList?.contains("diffDel")).map((n) => n.textContent).join(""),
+      rows: [...gone.querySelectorAll(".docDiffRow")].map((r) => r.textContent),
+      headFirst: gone.firstElementChild.classList.contains("docDiffHead"),
+      level: [3, 6].map((n) => [top(numberOf(n)), top(n === 3 ? used : hello)]),
+      rowsLeft: Math.round(gone.querySelector(".docDiffRow del").getBoundingClientRect().left),
+      lineLeft: Math.round(used.getBoundingClientRect().left + parseFloat(getComputedStyle(used).paddingLeft)),
+      // a selection over the whole line takes its own text, never what went
+      selected: (getSelection().selectAllChildren(hello), getSelection().toString()),
+    };
+  });
+  assert.deepEqual(inline.went, [" world"], "what went inside the line is struck where it went");
+  assert.equal(inline.helloLive, "Hello.", "the line's own text is the version shown");
+  assert.deepEqual(inline.rows, ["removed one", "removed two"], "whole lines that went are struck rows");
+  assert.ok(inline.headFirst, "under their hunk's head");
+  for (const [number, line] of inline.level) assert.ok(Math.abs(number - line) <= 1, `the gutter's number level with its live line (${number} vs ${line})`);
+  assert.ok(Math.abs(inline.rowsLeft - inline.lineLeft) <= 1, `struck rows start where a line's text does (${inline.rowsLeft} vs ${inline.lineLeft})`);
+  assert.equal(inline.selected, "Hello.", "what went is never selected with the text");
+  await page.close();
 
   // The strip: three suggestions, one the server could not place on the
   // version shown (v2, a Latin-1 save); Next steps through the two drawn.

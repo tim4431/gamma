@@ -10,8 +10,8 @@
 // names: Accept and Reject while some wait, else Undo of the kept ones, else
 // Redo of the undone ones; why one stopped stands under it, and so does a
 // decision that stopped because one of them was decided elsewhere
-// meanwhile. Show the changes unfolds its hunks as a small unified diff,
-// each with its place (a press lands on a suggestion in the file) and its
+// meanwhile. Show the changes unfolds its hunks drawn as the code view
+// draws them (`HunkRows`), each with its place (a press lands on a suggestion in the file) and its
 // own decision. A later turn that changed the same lines again folds into
 // the same suggestion (docs/dev/ai.md "A later turn folds in"): where the
 // journal's live row no longer says what this card's record does, the
@@ -66,20 +66,24 @@ async function decided(action, ids) {
   }
 }
 
-// A hunk's rows as a small unified diff (fileHunks.js hunkRows: its
-// context muted, what went struck, what came added, their changed words
-// marked, and the side without the final line break tagged): the card's,
-// and the code view's list of hunks not drawn on the version it shows
+// A hunk's rows as the code view draws it (fileHunks.js hunkRows: its
+// context muted, then its lines with what went struck and what came marked
+// in place, whole lines that went as struck rows, an empty one a struck
+// blank, a line that came and shows nothing a bar, and the final line
+// break that came or went tagged): the card's, and the code view's list of
+// hunks not drawn on the version it shows
 // (documents/viewers/FileReviewStrip.jsx).
 export function HunkRows({ hunk }) {
   return (
     <div className="chatHunkRows">
       {hunkRows(hunk).map((row, i) => (
         <div key={i} className={`chatHunkRow ${row.kind}`}>
-          {row.runs.length ? row.runs.map(([piece, marked], k) => (marked
-            ? (row.kind === "del" ? <del key={k}>{piece}</del> : <ins key={k}>{piece}</ins>)
-            : <span key={k}>{piece}</span>)) : row.eol ? null : <br />}
-          {row.eol ? <span className="diffEol">{t("↵ No newline at end of file")}</span> : null}
+          {row.runs.length ? row.runs.map(([piece, kind, bar], k) => (
+            kind === "del" ? <del key={k} className={piece ? "diffDel" : "diffDel diffBlank"}>{piece || "\u00a0"}</del>
+              : kind === "ins" ? <React.Fragment key={k}>{bar ? <span className="diffBar" /> : null}{piece ? <ins className="diffIns">{piece}</ins> : null}</React.Fragment>
+              : <span key={k}>{piece}</span>
+          )) : row.eol ? null : <br />}
+          {row.eol ? <span className={`diffEol ${row.eol}`}>{t("↵ No newline at end of file")}</span> : null}
         </div>
       ))}
     </div>

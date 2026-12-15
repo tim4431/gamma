@@ -239,15 +239,16 @@ const elementOf = (node) => (node?.nodeType === 3 ? node.parentElement : node);
 
 // Whether the document's selection `sel` is the code's text in the view
 // whose root is `root` (.cm-editor): not collapsed, both ends in its
-// .cm-content and neither in its panels (Find's field) nor in a hunk an
-// agent changed (textDiff.js: its removed lines are no text of the file).
+// .cm-content and neither in its panels (Find's field) nor in what an
+// agent's change drew there (textDiff.js: a hunk's head and the text that
+// went, struck, are no text of the file).
 // The twin of the PDF's inTextLayer (pdf/selectionTip.js).
 export function inCode(sel, root) {
   if (!sel || sel.isCollapsed || !sel.rangeCount || !root) return false;
   const range = sel.getRangeAt(0);
   const inside = (node) => {
     const el = elementOf(node);
-    return !!el && root.contains(el) && !!el.closest?.(".cm-content") && !el.closest(".cm-panels, .docDiffHunk");
+    return !!el && root.contains(el) && !!el.closest?.(".cm-content") && !el.closest(".cm-panels, .docDiffHunk, .diffDel");
   };
   return inside(range.startContainer) && inside(range.endContainer);
 }

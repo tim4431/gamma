@@ -56,9 +56,10 @@ test("a word edited in place marks the letters that changed, as Overleaf does", 
   assert.equal(merged("foo bar", "foobar"), "foo[- -]bar");
   assert.equal(merged("foobar", "foo bar"), "foo{+ +}bar");
   // Letters in common by chance do not split a word.
-  for (const [a, b] of [["best", "worst"], ["Lorem", "Lapis"], ["form", "from"], ["once.", "twice."]]) {
+  for (const [a, b] of [["best", "worst"], ["Lorem", "Lapis"], ["form", "from"]]) {
     assert.equal(merged(`It was ${a} here`, `It was ${b} here`), `It was [-${a}-]{+${b}+} here`);
   }
+  assert.equal(merged("It was once. here", "It was twice. here"), "It was [-once-]{+twice+}. here", "the word replaced, the period kept");
 });
 
 test("a mark inside a word leaves its emphasis, links and formulas as they render", () => {

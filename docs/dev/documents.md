@@ -1171,7 +1171,7 @@ image view"); what they are:
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
-| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), coloured by `codeLanguageName`, with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn as git draws them, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction` |
+| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), coloured by `codeLanguageName`, with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction` |
 | `image` | the picture at fit or at App's zoom, its regions drawn as the PDF draws areas (dashed with "Drawn on an earlier version of this picture" when `image_position.hash` is not the file's), the comment margin beside it or a badge per commented region, the region drag and its tip (Comment, Note, Ask AI); "Loading…" (`.loadingHint`) in its box until the picture loads; a picture that will not load (the file pane's Try again mounts it again), or no `fileUrl`, hands over to `FilePane`, and the next version of the file mounts a picture again | `doc`, `fileUrl`, `readOnly`, `hidden`, `scale`, `place {top, left, scale}`, `onPlace`, `reportRef`, `regions`, `anchors`, `flashId`, `regionMode`, `onRegion`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `captureRef`, `onAskRegion`, `onReveal` |
 | `media` | `<audio>` or `<video>` with the browser's controls (a `.webm` a video until its metadata says it has no picture), paused when the pane closes | `doc`, `fileUrl`, `hidden`, `onReveal` |
 | `file` | the format's glyph, the name, the format and size (`doc.size`, else one HEAD's `Content-Length`), one sentence (a binary, a listed file, a document at an address, whose `fileUrl` is `""`, a file whose bytes are on another computer, a file that would not play or was binary after all), or, for a viewer's read that failed (`onRetry`), "Could not read this file." with Try again (a 404 still says the bytes are on another computer), Download (not for a listed file, nor one with no `fileUrl`, nor one the HEAD answered 404; no HEAD is sent for those) and Show in Explorer (Finder, the file manager: `vaultState.js` `revealLabel`, with `HardDriveIcon`) where `onReveal` is given | `doc`, `fileUrl`, `onReveal`, `sentence` and `onRetry` (the other panes' hand-over) |
@@ -1388,25 +1388,54 @@ text; the strip lists it (below).
   keeps a hunk measured on another version where it was drawn (every
   decoration names its hunk, `spec.hunk`); while typing is not saved the
   hunks are drawn on the saved version's text and mapped through the
-  typing, as the ranges are. A hunk's added lines are
-  tinted, a bar at the gutter's edge (`docDiffAdd`), what changed in them
-  marked; above them a block widget holds the hunk's head and the lines it
-  removed, struck where its text went (`docDiffDel`); a deletion's widget
-  stands at its seam, the end of the file's after its last line. The marks
-  come from `documents/fileHunks.js`, the hunk's text model the chat's card
-  shares (`linesOf`, `changedWords`, `markedLines`): words compared first
-  (`wordDiff.diffRuns`), then each change letter by letter as Overleaf
-  marks an edit (`refineChange`: "Light" to "Liasdght" marks "asd", "via a
-  \ripa" to "via\ripa" the " a " that went), a change sharing only chance
-  letters marked by its words. The tints are the diff tokens (`tokens.css`
-  `--diff-*`). The widget compares by what it draws, so the store's new
-  objects after an update keep its DOM and the buttons in it, and a
-  jump's flash only toggles its class on the DOM drawn (`updateDOM`), so
-  the buttons in its head are never portaled again. A hunk one side of
-  which lacks the final break the other has (git's rule, `fileHunks.js`
-  `newlineChange`) ends that side in the `.diffEol` tag,
-  "↵ No newline at end of file": the last removed line in the widget, or
-  an inline widget after the last added line.
+  typing, as the ranges are. A hunk is drawn in the text as Overleaf
+  draws a tracked change, no line tinted: what came marked where it is
+  (`.diffIns`), with a green bar where a line came that shows nothing
+  (an empty line, a line split); what went struck at the place it went
+  (`.diffDel`): inside a line an inline widget on one row, a break in it
+  a "↵", whole lines as struck rows between the lines (a block widget, so
+  the gutter's numbers stay with their lines). Above the hunk a block
+  widget holds its head and the rows that went at its seam, so where two
+  hunks meet at one line each pill stands over its own rows; past the last
+  line it follows it. None of it but what came is text of the file, and
+  none of it takes a press (`ignoreEvent`), so the caret never lands by
+  the struck letters' coordinates. The pieces come from
+  `documents/fileHunks.js` `inlineEdit`, the hunk's text model the chat's
+  card shares: each side its text with its line ends read as "\n" and its
+  last line's break as it is; words compared first (`wordDiff.diffRuns`, a
+  line break a word of its own), a stretch both kept between two changes
+  folded into them when it is not a whole line, holds no break and is
+  only whitespace or no longer than the narrower of them (so a rewritten
+  phrase goes and comes whole and a change stays on its lines), then each
+  change letter by
+  letter as Overleaf marks an edit (`refineChange`: "Light" to "Liasdght"
+  marks "asd", "via a \ripa" to "via\ripa" the " a " that went; a word cut
+  inside glued markup, "\begin{document}Hi", takes only its own letters),
+  a change sharing only chance letters going and coming whole; a change
+  alone between kept text slides along the letters it shares with them to
+  where it starts a line and ends with a break (diff-match-patch's lossless
+  shift, scored by lines), so a line added above `\begin` takes its own
+  "\", not the next line's; it moves only where that scores higher than
+  where the comparison put it, and never inside a character, so "the cat
+  sat" to "the cat" strikes " sat". A hunk whose words would not fit the
+  comparison's table (`wordDiff.js` `TABLE_MAX`, about a thousand words a
+  side) is compared line by line first, a run of lines changed into as
+  many lines paired line with line and each pair compared by its words (a
+  word renamed on every line of a long paragraph is still that word),
+  lines changed into a different number going and coming whole. A
+  character that would not show or would turn the text around it is
+  written ⟨U+202E⟩ in what went, which is isolated (`unicode-bidi`); a
+  joiner that belongs to its letters (ZWJ in an emoji, ZWNJ, a soft
+  hyphen) is left in them. The classes, the tints (`tokens.css`
+  `--diff-*`) and forced colours' underline of what came are the chat
+  card's too (`app.css` `.diffDel`, `.diffIns`, `.diffBar`). The head compares by what it draws, so the
+  store's new objects after an update keep its DOM and the buttons in it,
+  and a jump's flash only toggles its class on the DOM drawn (`updateDOM`),
+  so the buttons in its head are never portaled again; while it flashes
+  the hunk's lines are ringed. A hunk one side of which lacks the final
+  break the other has (git's rule, `fileHunks.js` `endTag`) tags the line
+  that side ends on, "↵ No newline at end of file" (`.diffEol`), struck
+  when the old side lacked it.
 - *Its buttons*: each head's element is told to the viewer as its widget
   is drawn and goes (`onHead`), and `editor/ReviewButtons.jsx` is
   portaled into it: ✓ and ✗, who made it, why one stopped, as on a note;
@@ -1414,9 +1443,8 @@ text; the strip lists it (below).
   says who made it. Unwrapped, the head is as wide as the longest line, so
   the pill sticks to the right edge in view (`position: sticky`) rather
   than sitting past it. A widget's presses are its own (`ignoreEvent`), and
-  its removed lines are no text of the file: `user-select: none`, and
-  the popup's and the chat's selection leave them out (`textMarks.js`
-  `inCode`).
+  what went is no text of the file: `user-select: none`, and the popup's
+  and the chat's selection leave it out (`textMarks.js` `inCode`).
 - *The strip* (`viewers/FileReviewStrip.jsx`, in the bar while the file
   has open suggestions, where `review` is set): their count, Previous and
   Next through those drawn (the viewer's hunk jump, `landOnHunk`), and,

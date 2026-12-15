@@ -1,30 +1,48 @@
 // A work folder file's hunk as the chat card and the code view read it
-// (src/documents/fileHunks.js): a change of the last line's break alone,
-// and whether a card's record still says what the journal's row does.
+// (src/documents/fileHunks.js): its edit in place, as Overleaf shows a
+// tracked change, its rows, a change of the last line's break alone, and
+// whether a card's record still says what the journal's row does.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedWords, hunkRows, newlineChange, sameEdit } from "../src/documents/fileHunks.js";
+import { hunkRows, inlineEdit, linesOf, newlineChange, sameEdit } from "../src/documents/fileHunks.js";
 
-const rowsOf = (hunk) => hunkRows(hunk).map((r) => [r.kind, r.runs.map(([s]) => s).join(""), !!r.eol]);
+// A hunk's rows as text: [kind, the row with [-what went-] and {+what came+}
+// ("¦" the bar of a line that came and shows nothing), its tag].
+const rowsOf = (hunk) => hunkRows(hunk).map((r) => [r.kind, r.runs.map(([text, kind, bar]) => (
+  kind === "del" ? `[-${text}-]` : kind === "ins" ? `${bar ? "¦" : ""}${text ? `{+${text}+}` : ""}` : text)).join(""), r.eol || ""]);
+// An inline edit as one text, the same marks; each piece's `at` checked,
+// and what it leaves of each side that side.
+function edited(before, after) {
+  const pieces = inlineEdit(before, after);
+  let at = 0;
+  for (const p of pieces) {
+    assert.equal(p.at, at, "each piece stands where the version shown has got to");
+    if (p.kind !== "del") at += p.text.length;
+    else assert.equal(p.rows + p.rest, p.text);
+  }
+  const side = (skip) => pieces.filter((p) => p.kind !== skip).map((p) => p.text).join("");
+  const normal = (text) => text.replace(/\r\n?/g, "\n");
+  assert.equal(side("del"), normal(after), "what stays and what came is the version shown");
+  assert.equal(side("ins"), normal(before), "what stays and what went is the old one");
+  return pieces.map((p) => (p.kind === "del" ? `[-${p.text}-]` : p.kind === "ins" ? `{+${p.text}+}` : p.text)).join("");
+}
 
 test("a hunk that only gives the last line its break tags the side without it", () => {
   assert.equal(newlineChange("\\end{document}", "\\end{document}\n"), "added");
   assert.equal(newlineChange("x\r\n\\end{document}\r\n", "x\r\n\\end{document}"), "removed");
   assert.deepEqual(rowsOf({ above: "\\begin{document}\n", before: "\\end{document}", after: "\\end{document}\n", below: "" }), [
-    ["ctx", "\\begin{document}", false], ["del", "\\end{document}", true], ["ins", "\\end{document}", false],
-  ]);
-  assert.deepEqual(rowsOf({ before: "a\nb\n", after: "a\nb" }), [
-    ["del", "a", false], ["del", "b", false], ["ins", "a", false], ["ins", "b", true],
-  ], "removed: the added side's last line says it");
+    ["ctx", "\\begin{document}", ""], ["edit", "\\end{document}¦", "del"],
+  ], "added: the old side's lack of it went, struck where the old file ended, and a break came");
+  assert.deepEqual(rowsOf({ before: "a\nb\n", after: "a\nb" }), [["edit", "a", ""], ["edit", "b[-↵-]", "ins"]], "removed: the break went and the lack of it came");
 });
 
 test("a hunk that changes the last line as well tags the side without the break, as git does", () => {
   assert.equal(newlineChange("\\end{document}", "\\end{document}\n% end\n"), "added", "a line appended to a file without a final break");
   assert.deepEqual(rowsOf({ before: "\\end{document}", after: "\\end{document}\n% end\n" }), [
-    ["del", "\\end{document}", true], ["ins", "\\end{document}", false], ["ins", "% end", false],
-  ]);
+    ["edit", "\\end{document}", "del"], ["edit", "{+% end+}", ""],
+  ], "the tag where the old file ended, not on the line that came after it");
   assert.equal(newlineChange("a\n", "b"), "removed");
-  assert.deepEqual(rowsOf({ before: "a\n", after: "b" }), [["del", "a", false], ["ins", "b", true]]);
+  assert.deepEqual(rowsOf({ before: "a\n", after: "b" }), [["edit", "[-a-]", ""], ["edit", "{+b+}", "ins"]], "the old line went whole, break and all");
 });
 
 test("any other change, a converted line end or an empty line added included, has no tag", () => {
@@ -42,22 +60,78 @@ test("a card's hunk is the journal's while it changes the same lines, its line e
   assert.equal(sameEdit(card, { before: "part 3\n", after: "part three" }), false, "its last line's break taken away");
 });
 
-// The marks of a hunk as the text they cover.
-const marked = (before, after) => {
-  const { gone, came } = changedWords(before, after);
-  return { gone: gone.map(([f, t]) => before.slice(f, t)), came: came.map(([f, t]) => after.slice(f, t)) };
-};
-
-test("a small edit marks the letters it changed, not the whole run of text, as Overleaf does", () => {
+test("a small edit is the letters it changed, in place, not the whole run of text, as Overleaf shows it", () => {
   const was = "    {\\Large\\textbf{A 10 Megahertz Spatial Light Modulator\\\\ via a \\ripa}}";
   const now = "    {\\Large\\textbf{A 10 Megahertz Spatial Liasdght Modulator\\\\ via\\ripa}}";
-  assert.deepEqual(marked(was, now), { gone: [" a "], came: ["asd"] });
-  assert.deepEqual(marked("\\section{Intro}\nSome text", "\\section{Introduction}\nSome texts"), { gone: [], came: ["duction", "s"] });
-  assert.deepEqual(marked("\\large x", "\\Large x"), { gone: ["l"], came: ["L"] });
-  assert.deepEqual(marked("f(x) = 1", "g(x) = 1"), { gone: ["f"], came: ["g"] }, "kept punctuation keeps the letter apart");
-  // Letters in common by chance mark the words whole, whitespace left out.
-  assert.deepEqual(marked("the best of times", "the worst of times"), { gone: ["best"], came: ["worst"] });
-  assert.deepEqual(marked("The cat sat", "A dog ran"), { gone: ["The", "cat", "sat"], came: ["A", "dog", "ran"] });
-  // A mark never covers a line break.
-  assert.deepEqual(marked("ab\ncd", "abX\nYcd"), { gone: [], came: ["X", "Y"] });
+  assert.equal(edited(was, now), "    {\\Large\\textbf{A 10 Megahertz Spatial Li{+asd+}ght Modulator\\\\ via[- a -]\\ripa}}");
+  assert.equal(edited("\\section{Intro}\nSome text", "\\section{Introduction}\nSome texts"), "\\section{Intro{+duction+}}\nSome text{+s+}");
+  assert.equal(edited("\\large x", "\\Large x"), "\\[-l-]{+L+}arge x");
+  assert.equal(edited("f(x) = 1", "g(x) = 1"), "[-f-]{+g+}(x) = 1", "kept punctuation keeps the letter apart");
+  // Letters in common by chance go and come with their word; a rewritten
+  // phrase goes and comes whole, not word by word.
+  assert.equal(edited("the best of times", "the worst of times"), "the [-best-]{+worst+} of times");
+  assert.equal(edited("The cat sat", "A dog ran"), "[-The cat sat-]{+A dog ran+}");
+  assert.equal(edited("It works well.", "It works.\nNew line."), "It works[- well-]{+.\nNew line+}.", "a whole word kept stays kept");
+  assert.equal(edited("\\begin{document}Hi\\end{document}", "\\begin{document}Hello\\end{document}"), "\\begin{document}[-Hi-]{+Hello+}\\end{document}",
+    "a word cut inside glued markup: only its letters go with the change");
+  assert.equal(edited("once.", "twice."), "[-once-]{+twice+}.");
+  assert.equal(edited("😀Light", "😀Liasdght"), "😀Li{+asd+}ght", "offsets in UTF-16 units");
+  // A word that went or came where its last letter repeats the one before
+  // it stays a word: the slide only moves a change onto lines.
+  assert.equal(edited("the cat sat\n", "the cat\n"), "the cat[- sat-]\n");
+  assert.equal(edited("import os, sys\n", "import os\n"), "import os[-, sys-]\n");
+  assert.equal(edited("hi 👋🏽 there", "hi 👋🏽👍🏽 there"), "hi 👋🏽{+👍🏽+} there", "never inside an emoji");
+});
+
+test("a change stays on its lines: lines that went or came, empty ones, a line split or joined", () => {
+  assert.equal(edited("A\nB\nC\n", "A\nX\nC\n"), "A\n[-B-]{+X+}\nC\n", "a line replaced between kept lines");
+  assert.equal(edited("A\nB\nC\n", "A\nC\n"), "A\n[-B\n-]C\n");
+  assert.equal(edited("A\n\nB\n", "A\nB\n"), "A\n[-\n-]B\n", "an empty line that went");
+  assert.equal(edited("A\nB\n", "A\n\nB\n"), "A\n{+\n+}B\n", "an empty line that came");
+  assert.equal(edited("foo bar\n", "foo\nbar\n"), "foo[- -]{+\n+}bar\n");
+  assert.equal(edited("    return x;\n", "\treturn x;\n"), "[-    -]{+\t+}return x;\n");
+  assert.equal(edited("alpha\nbeta\n", "gamma\ndelta\n"), "[-alpha-]{+gamma+}\n[-beta-]{+delta+}\n", "two lines rewritten pair line by line");
+  assert.equal(edited("", "a\nb\n"), "{+a\nb\n+}");
+  assert.equal(edited("a\nb\n", ""), "[-a\nb\n-]");
+  assert.equal(edited("a\r\nb\r\n", "a\nc\n"), "a\n[-b-]{+c+}\n", "line ends aside");
+  assert.equal(edited("\\begin{document}Hi\\end{document}\n", "\\hypersetup{x}\n\\begin{document}Hello\\end{document}\n"),
+    "{+\\hypersetup{x}\n+}\\begin{document}[-Hi-]{+Hello+}\\end{document}\n",
+    "a line added above takes its own \"\\\", not the next line's, and the word cut after it only its letters");
+  assert.equal(edited("a\n\n\nlonger line\n\n\nc\n", "a\n\nlonger line\n\nc\n"), "a\n\n[-\n-]longer line\n[-\n-]\nc\n",
+    "two empty lines that went in one hunk: each a line of its own");
+  assert.equal(edited("    return x;\n\n}\n\nint main() {\n", "    return x;\n}\nint main() {\n"), "    return x;\n[-\n-]}\n[-\n-]int main() {\n",
+    "a short line kept between lines that went stays kept");
+  assert.equal(edited("x", "\\begin{center}\nx\n\\end{center}\n"), "{+\\begin{center}\n+}x{+\n\\end{center}\n+}");
+});
+
+test("a hunk too large to compare by words is compared line by line, each pair of lines by its words", () => {
+  const paragraph = (word) => Array.from({ length: 40 }, (_, k) => `In step ${k} the ${word} learns from its data and the ${word} keeps its weights for every epoch.\n`).join("");
+  const pieces = inlineEdit(paragraph("network"), paragraph("model"));
+  assert.deepEqual([...new Set(pieces.filter((p) => p.kind !== "same").map((p) => `${p.kind} ${p.text}`))], ["del network", "ins model"],
+    "a word renamed on every line of a long paragraph is that word");
+  const longer = edited(paragraph("network"), `${paragraph("model")}And one more.\n`);
+  assert.equal(longer, `[-${paragraph("network")}-]{+${paragraph("model")}And one more.\n+}`, "lines changed into more lines go and come whole");
+});
+
+test("a hunk's rows: its context, then its lines with what went struck and what came marked, whole lines that went rows of their own", () => {
+  assert.deepEqual(rowsOf({ above: "x\n", before: "A\nB\nC\n", after: "A\nC\n", below: "y\n" }), [
+    ["ctx", "x", ""], ["edit", "A", ""], ["edit", "[-B-]", ""], ["edit", "C", ""], ["ctx", "y", ""],
+  ], "a line that went is a row of its own");
+  assert.deepEqual(rowsOf({ before: "A\n\nB\n", after: "A\nB\n" }), [["edit", "A", ""], ["edit", "[--]", ""], ["edit", "B", ""]], "an empty line that went: a blank row");
+  assert.deepEqual(rowsOf({ before: "A\nB\n", after: "A\n\nB\n" }), [["edit", "A", ""], ["edit", "¦", ""], ["edit", "B", ""]], "one that came: a bar");
+  assert.deepEqual(rowsOf({ before: "foo bar\n", after: "foo\nbar\n" }), [["edit", "foo[- -]¦", ""], ["edit", "bar", ""]], "a line split");
+  assert.deepEqual(rowsOf({ before: "foo\nbar\n", after: "foo bar\n" }), [["edit", "foo[-↵-]{+ +}bar", ""]], "two lines joined: one row, the break struck");
+  assert.deepEqual(rowsOf({ before: "", after: "a\n" }), [["edit", "{+a+}", ""]]);
+  assert.deepEqual(rowsOf({ before: "a\u202eb\n", after: "ab\n" }), [["edit", "a[-⟨U+202E⟩-]b", ""]], "a mark that would turn the text is named");
+  assert.deepEqual(rowsOf({ before: "co\u00adop 👩\u200d💻\n", after: "\n" }), [["edit", "[-co\u00adop 👩\u200d💻-]", ""]],
+    "the joiners that belong to the letters stay in them");
+});
+
+test("a hunk's rows cost time in step with its size", () => {
+  const after = `${Array.from({ length: 50_000 }, (_, k) => `line ${k}`).join("\n")}\n`;
+  const was = process.cpuUsage();
+  const rows = hunkRows({ before: "", after });
+  const used = process.cpuUsage(was);
+  assert.equal(rows.length, 50_000);
+  assert.ok((used.user + used.system) / 1000 < 2000, "50,000 lines that came: not a pass over the lines before for each line");
 });
