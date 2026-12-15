@@ -4,8 +4,8 @@ a turn's copy and its journal, open rows in Reviewing and kept ones in
 Editing, each a hunk measured on the version it left, and what it leaves
 out; a page's rows settled by the vault's round when the file changes, not
 before it takes the version, and by a turn's end on the version it left;
-and every decision through the API, which writes the lines back: Reject
-and Reject all, Undo and Redo, a byte-order mark and CRLF kept, two Rejects
+and the decisions through the API: Accept and Reject reopened by their
+stamps, Reject all, Undo and Redo, a byte-order mark and CRLF kept, two Rejects
 at once one write, a save met in the moment between kept, an executable
 kept executable, and the refusals (an agent at work, a paused vault, a
 maker who cannot write, the lines changed since, a token, a page set to
@@ -84,8 +84,8 @@ def _open(who, page) -> list[dict]:
     return r.json()["changes"]
 
 
-def _decide(who, change_id, decision, status=200) -> dict:
-    r = who.post(f"/api/ai/changes/{change_id}", json={"decision": decision})
+def _decide(who, change_id, decision, status=200, **options) -> dict:
+    r = who.post(f"/api/ai/changes/{change_id}", json={"decision": decision, **options})
     assert r.status_code == status, r.text
     return r.json()
 
@@ -144,8 +144,136 @@ def test_editing_keeps_a_turns_hunks_and_undo_and_redo_write_the_file(lab, disk)
     assert _open(lab.owner, w.page) == []
     (row_id,) = card["ids"]
     assert agent_changes.states(lab.ws, [row_id]) == {row_id: "kept"}
-    assert _decide(lab.owner, row_id, "undo")["state"] == "undone" and _text(w) == MAIN
-    assert _decide(lab.owner, row_id, "redo")["state"] == "kept" and _text(w) == edited
+    undo = _decide(lab.owner, row_id, "undo")
+    assert undo["state"] == "undone" and "stamp" not in undo and _text(w) == MAIN
+    redo = _decide(lab.owner, row_id, "redo")
+    assert redo["state"] == "kept" and "stamp" not in redo and _text(w) == edited
+
+
+def test_reopening_an_accept_needs_one_place_with_both_sides_of_the_context(lab, disk):
+    w = _work(lab, disk)
+    edited = MAIN.replace("Text of part 3.", "Three.")
+    _agent(lab, w, edited)
+    (row,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, row["id"], "keep")["stamp"]
+    assert _decide(lab.owner, row["id"], "reopen", stamp="another") == {
+        "state": "kept", "page_id": w.page, "noop": True}
+    for saved in (edited.replace("Three.", "Mine."), edited.replace("Part 3", "Third"), edited * 2):
+        _put(w.root / "main.tex", saved)
+        refused = _decide(lab.owner, row["id"], "reopen", stamp=stamp, status=409)
+        assert refused["conflict"] == "file_changed" and _text(w) == saved
+    moved = "Preface.\n" + edited
+    _put(w.root / "main.tex", moved)
+    assert _decide(lab.owner, row["id"], "reopen", stamp=stamp) == {"state": "open", "page_id": w.page}
+    (back,) = _open(lab.owner, w.page)
+    assert back["id"] == row["id"] and _text(w) == moved
+    assert back["revert"]["hash"] == content_digest(moved.encode())
+    assert back["revert"]["line"] == row["revert"]["line"] + 1
+
+
+def test_reopening_an_accepted_deletion_refuses_lines_put_back_by_hand(lab, disk):
+    w = _work(lab, disk, main="A\nX\n")
+    _agent(lab, w, "A\n")
+    (row,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, row["id"], "keep")["stamp"]
+    _put(w.root / "main.tex", "A\nX\n")  # the seam after A still matches all the context
+    assert _decide(lab.owner, row["id"], "reopen", stamp=stamp, status=409)["conflict"] == "file_changed"
+    assert _open(lab.owner, w.page) == []
+
+
+def test_an_accept_cannot_reopen_after_an_undo_or_redo(lab, disk):
+    w = _work(lab, disk)
+    edited = MAIN.replace("Text of part 2.", "Two.")
+    _agent(lab, w, edited)
+    (row,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, row["id"], "keep")["stamp"]
+    for decision, state, text in (("undo", "undone", MAIN), ("redo", "kept", edited)):
+        _decide(lab.editor, row["id"], decision)
+        assert _decide(lab.owner, row["id"], "reopen", stamp=stamp) == {
+            "page_id": w.page, "state": state, "noop": True}
+        assert _text(w) == text
+
+
+@pytest.mark.parametrize("main, saved, edited", [
+    ("A\nX\nB\n", "A\nY\nB\n", "A\nNew.\nB\n"),  # the same lines
+    ("A\nX\nB\n", "A\nY\nB\n", "A\nB\n"),       # the same deletion seam
+    ("A\nB\n", "A\nX\nY\nB\n", "A\nX\nB\n"),    # removing X would reach the seam where Y went
+])
+def test_reopening_an_accept_refuses_a_place_another_suggestion_holds(lab, disk, main, saved, edited):
+    w = _work(lab, disk, main=main)
+    _agent(lab, w, edited)
+    (first,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, first["id"], "keep")["stamp"]
+    _put(w.root / "main.tex", saved)
+    _agent(lab, w, edited, turn="t2")
+    (second,) = _open(lab.owner, w.page)
+    assert _decide(lab.owner, first["id"], "reopen", stamp=stamp, status=409)["conflict"] == "file_changed"
+    assert _open(lab.owner, w.page) == [second] and _text(w) == edited
+
+
+def test_reopening_a_reject_puts_back_the_exact_bytes_and_forgets_the_splice(lab, disk):
+    main = "\ufeffTitle\r\nOld.\r\nLast"
+    w = _work(lab, disk, main=main)
+    edited = "\ufeffTitle\r\nOne.\r\nTwo.\r\nEnd"
+    _agent(lab, w, edited)
+    (row,) = _open(lab.owner, w.page)
+    saved = edited.replace("Two.\r\n", "Two.\n")  # the bytes taken differ from the turn's
+    path = _put(w.root / "main.tex", saved)
+    rejected = _decide(lab.owner, row["id"], "undo", open_only=True)
+    assert rejected["state"] == "undone" and not rejected["noop"] and path.read_bytes() == main.encode()
+    assert "rejected" in agent_changes.find(lab.ws, row["id"])["revert"]
+    shown = lab.owner.get(f"/api/ai/changes/{row['id']}").json()["change"]
+    assert "rejected" not in shown["revert"]
+    assert _decide(lab.owner, row["id"], "undo", open_only=True) == {
+        "state": "undone", "page_id": w.page, "noop": True}
+    assert _decide(lab.owner, row["id"], "reopen", stamp=rejected["stamp"]) == {
+        "state": "open", "page_id": w.page}
+    assert path.read_bytes() == saved.encode()
+    (back,) = _open(lab.owner, w.page)
+    assert back["id"] == row["id"] and back["revert"]["hash"] == content_digest(saved.encode())
+    assert "rejected" not in agent_changes.find(lab.ws, row["id"])["revert"]
+
+
+def test_reopening_a_rejected_insertion_with_no_context_uses_its_exact_place(lab, disk):
+    long = "x" * (file_changes.LINE_MAX + 1) + "\n"
+    w = _work(lab, disk, main=long)
+    edited = long + "An addition.\r\n"
+    _agent(lab, w, edited)
+    (row,) = _open(lab.owner, w.page)
+    rec = row["revert"]
+    assert rec["above"] == rec["below"] == rec["before"] == ""
+    stamp = _decide(lab.owner, row["id"], "undo", open_only=True)["stamp"]
+    assert _text(w) == long
+    assert _decide(lab.owner, row["id"], "reopen", stamp=stamp)["state"] == "open"
+    assert _text(w) == edited and _open(lab.owner, w.page) == [row]
+
+
+def test_reopening_a_reject_that_joined_two_line_ends(lab, disk):
+    w = _work(lab, disk, main="A\r\n\nB")
+    _agent(lab, w, "A\rX\n\nB")
+    (row,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, row["id"], "undo", open_only=True)["stamp"]
+    assert _text(w) == "A\r\nB"
+    assert _decide(lab.owner, row["id"], "reopen", stamp=stamp)["state"] == "open"
+    assert _text(w) == "A\rX\n\nB" and _open(lab.owner, w.page) == [row]
+
+
+def test_reopening_a_reject_after_a_save_elsewhere_places_and_measures_the_lines_again(lab, disk):
+    w = _work(lab, disk)
+    edited = MAIN.replace("Text of part 3.", "Three.")
+    _agent(lab, w, edited)
+    (row,) = _open(lab.owner, w.page)
+    stamp = _decide(lab.owner, row["id"], "undo", open_only=True)["stamp"]
+    saved = "Preface.\r\n" + MAIN.replace("\n", "\r\n")
+    _put(w.root / "main.tex", saved)
+    assert _decide(lab.owner, row["id"], "reopen", stamp=stamp)["state"] == "open"
+    written = saved.replace("Text of part 3.", "Three.")
+    assert _text(w) == written
+    (back,) = _open(lab.owner, w.page)
+    rec = back["revert"]
+    assert back["id"] == row["id"] and rec["hash"] == content_digest(written.encode())
+    assert rec["line"] == row["revert"]["line"] + 1 and rec["after"] == "Three.\r\n"
+    assert "rejected" not in agent_changes.find(lab.ws, row["id"])["revert"]
 
 
 def test_a_suggestion_edited_since_closes_kept_and_one_put_back_by_hand_undone(lab, disk):
@@ -203,12 +331,16 @@ def test_a_decision_is_refused_while_it_cannot_write(lab, disk, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(runner, "at_work", lambda link_ids: {w.id: {}})
         refused(one["id"], "agent_working")
-        assert _decide(lab.owner, six["id"], "keep")["state"] == "kept", "Accept writes no file"
+        kept = _decide(lab.owner, six["id"], "keep")
+        assert kept["state"] == "kept", "Accept writes no file"
+        assert _decide(lab.owner, six["id"], "reopen", stamp=kept["stamp"], status=409)["conflict"] == "agent_working"
     with monkeypatch.context() as m:
         m.setattr(folder_links, "may_edit", lambda ws, user: False)
         refused(one["id"], "vault_refused")
     folder_links.set_paused(w.id, True)
     refused(one["id"], "vault_paused")
+    assert _decide(lab.owner, six["id"], "reopen", stamp=kept["stamp"], status=409)["conflict"] == "vault_paused"
+    assert _decide(lab.owner, six["id"], "reopen", stamp="old")["noop"] is True
     folder_links.set_paused(w.id, False)
     script = fresh_client()
     script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
@@ -216,6 +348,7 @@ def test_a_decision_is_refused_while_it_cannot_write(lab, disk, monkeypatch):
     assert script.post(f"/api/ai/changes/{one['id']}", json={"decision": "undo"}).status_code == 403
     page_reading.set_reading(lab.ws, lab.user, w.page, True)
     assert _decide(lab.owner, one["id"], "undo", status=403)
+    assert _decide(lab.owner, six["id"], "reopen", stamp=kept["stamp"], status=403)["error"] == "page_reading"
     page_reading.set_reading(lab.ws, lab.user, w.page, False)
     # its lines changed on disk since, the round not come yet: refused, and nothing written
     mine = edited.replace("Text of part one.", "Part one, mine.")
@@ -366,7 +499,10 @@ def test_a_suggestion_on_a_version_nothing_measures_says_so_and_is_still_decided
     _sync(lab.owner, w.id)
     (again,) = _open(lab.owner, w.page)
     assert again["revert"]["unplaced"] == _doc_hash(lab, w.page)
-    assert _decide(lab.owner, row["id"], "keep")["state"] == "kept", "Accept reads no file"
+    kept = _decide(lab.owner, row["id"], "keep")
+    assert kept["state"] == "kept", "Accept reads no file"
+    assert _decide(lab.owner, row["id"], "reopen", stamp=kept["stamp"])["state"] == "open"
+    assert _open(lab.owner, w.page) == [again] and _text(w) == big
 
 
 def test_the_round_takes_a_rejects_bytes_at_once(lab, disk, monkeypatch):

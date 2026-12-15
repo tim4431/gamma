@@ -145,7 +145,7 @@ export function FilePosition({ view, updates }) {
 }
 
 export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap: onToggleWrap, findOpen, comparison,
-  review, pageId, decide, onJump }) {
+  review, pageId, decide, onJump, onDecided }) {
   const { session, saving, size: byteCount, hash, ready } = source;
   const saveShortcut = commandChord("app.saveTextFile", useContext(KeybindingsContext));
   const lineCount = useFileSnapshot(updates, () => ready ? view?.state.doc.lines : null);
@@ -162,7 +162,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
   } : null;
   const onDownload = () => source.downloadText ? downloadText(session.doc(), fileName) : saveUrl(fileUrl, fileName);
   const reviewControls = review && pageId && view
-    ? <FileReviewStrip pageId={pageId} decide={decide} shownHash={hash} onJump={onJump} /> : null;
+    ? <FileReviewStrip pageId={pageId} decide={decide} shownHash={hash} onJump={onJump} onDecided={onDecided} /> : null;
   return (
     <>
       <div className="ec-header docTextBar">

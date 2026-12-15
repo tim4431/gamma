@@ -164,8 +164,12 @@ every tab and on every device.
     in green, a deleted note struck through at its old place, an object on
     the PDF in a green frame, strokes added and erased on a drawing.
   - Each has ✓ Accept and ✗ Reject at its right edge, and names who made
-    it. The header's menu steps through the page's suggestions, and accepts
-    or rejects them all.
+    it. The header's menu steps through the page's suggestions from the
+    one you last landed on, and accepts or rejects them all.
+  - An Accept or a Reject says so with *Undo* beside it, and Ctrl+Z takes
+    it back once any typing you did after it is undone; Ctrl+Shift+Z makes
+    it again. Only your own decision is undone, and only while no one has
+    decided or changed that suggestion since.
   - Many saves of one person's work on one block are one suggestion, and a
     Reject never takes someone else's work with it.
   - Other AI changes, such as renaming pages or making one, still ask. A
@@ -191,9 +195,13 @@ with the copy it took as the agent's turn began.
   file's view as Overleaf draws a tracked change: what came marked green
   where it is, what went struck through in red at the place it went (only
   the letters that changed, where only some did), with ✓ Accept and ✗
-  Reject above it. The header's menu steps through them with
-  the page's other suggestions. Reject puts the old lines back in the file
-  on your disk, and only those lines.
+  Reject above it. Or, as you choose, line by line as git shows a diff:
+  the removed lines in red rows above the new ones in green. The header's
+  menu and the view's own strip step through them with the page's other
+  suggestions. Reject puts the old lines back in the file on your disk,
+  and only those lines; its Undo puts the suggested lines back.
+- Typing in a file's view while Reviewing is drawn as your suggestion as
+  you type; its buttons come once it is saved.
 - In **Editing** the changes are kept and nothing is drawn. The turn's
   card in the chat lists each file it changed with its diff, and Undo puts
   a file's lines back.

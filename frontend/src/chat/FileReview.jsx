@@ -26,7 +26,8 @@ import { GammaNavContext } from "../shared/ui/Widgets";
 import { CheckIcon, PencilIcon, RedoIcon, UndoIcon, XIcon } from "../shared/ui/Icons";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { API, apiJson } from "../shared/lib/utils";
-import { hunkPlace, hunkRows, sameEdit } from "../documents/fileHunks.js";
+import { hunkPlace, hunkRows, sameEdit, shown as visible } from "../documents/fileHunks.js";
+import { useDiffLayout } from "../documents/diffLayout.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
 import { CHANGE_STATES, fileKey, noteReview, useNoteChange } from "./noteReview.js";
 import { useReading } from "../editor/pageReading.js";
@@ -73,7 +74,29 @@ async function decided(action, ids) {
 // break that came or went tagged): the card's, and the code view's list of
 // hunks not drawn on the version it shows
 // (documents/viewers/FileReviewStrip.jsx).
+//
+// Line by line (the account's choice, documents/diffLayout.js "unified"),
+// as git draws a hunk: its context, then each line that went above the
+// line that replaced it, a sign before each, their changed words marked as
+// in the text, what went written as `shown` writes it.
 export function HunkRows({ hunk }) {
+  const { layout } = useDiffLayout();
+  if (layout === "unified") {
+    return (
+      <div className="chatHunkRows unified">
+        {hunkRows(hunk, "unified").map((row, i) => (
+          <div key={i} className={`chatHunkRow ${row.kind}`}>
+            {row.runs.some(([piece]) => piece) ? row.runs.map(([piece, marked], k) => {
+              const text = row.kind === "del" ? visible(piece) : piece;
+              if (!marked) return <span key={k}>{text}</span>;
+              return row.kind === "del" ? <del key={k} className="diffDel">{text}</del> : <ins key={k} className="diffIns">{text}</ins>;
+            }) : row.eol ? null : <br />}
+            {row.eol ? <span className={`diffEol ${row.eol}`}>{t("↵ No newline at end of file")}</span> : null}
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="chatHunkRows">
       {hunkRows(hunk).map((row, i) => (
