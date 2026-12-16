@@ -296,6 +296,24 @@ test("typing in a saved hunk, once it is drawn or before: a line split in it or 
   }
 });
 
+test("a saved hunk's text deleted, then a word typed a letter at a time, keeps its line while the break after it stands, at the file's end too", () => {
+  // Once drawn, each keystroke its own transaction: its text gone leaves
+  // one empty line, which is still its own (its lines all gone end it at
+  // its head, above).
+  const cases = [
+    ["before other lines", THREE, three],
+    ["at the file's end", "top\nAgent one.\nAgent two.\nAgent three.", change("file:a", 2, "old\n", "Agent one.\nAgent two.\nAgent three.")],
+  ];
+  for (const [where, text, hunk] of cases) {
+    let state = fieldWith({ changes: [hunk], fileHash: "v2" }, text);
+    state = state.update({ changes: { from: state.doc.line(2).from, to: state.doc.line(4).to } }).state;
+    for (const letter of "New") state = state.update({ changes: { from: state.doc.line(2).to, insert: letter } }).state;
+    assert.deepEqual(linesHeld(state), [2, 2], where);
+    assert.equal(holding(state, state.doc.line(2).to), "file:a", `${where}: the word typed in its line`);
+    if (state.doc.lines > 2) assert.equal(holding(state, state.doc.line(3).from + 1), "", `${where}: the line after it`);
+  }
+});
+
 test("a hunk kept from another version holds a line the version shown adds inside it", () => {
   let state = fieldWith({ changes: [three], fileHash: "v2" }, THREE);
   state = state.update({ changes: changesBetween(state.doc, THREE.replace("Agent two.\n", "Agent two.\nAgent two and a half.\n")) }).state;

@@ -35,7 +35,7 @@
 // not saved, the version shown is the one the typing started from
 // (`base`), the hunks drawn on it and mapped through the typing (`local`).
 // No React here: tests/textDiff.test.mjs runs it in node.
-import { EditorSelection, RangeSet, RangeValue, StateEffect, StateField } from "@codemirror/state";
+import { EditorSelection, MapMode, RangeSet, RangeValue, StateEffect, StateField } from "@codemirror/state";
 import { BlockType, Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { barred, endTag, gitOrder, inlineEdit, lineSides, linesOf, shown } from "../fileHunks.js";
 import { t } from "../../shared/i18n/i18n.js";
@@ -323,12 +323,17 @@ class EolWidget extends WidgetType {
   }
 }
 
-// A drawn hunk's lines, its first line's start to its last line's end (a
-// hunk of no lines, its head's place), kept beside its decorations and
-// mapped with them, so a line split or joined in it, or a version that
-// adds one, still leaves it the lines it holds. Both sides -1, as
-// CodeMirror's own line ranges (BlockWrapper): a line begun after its
-// last line stays out of it, and one whose lines all go stays, empty.
+// A drawn hunk's lines, its first line's start to its last line's end,
+// kept beside its decorations and mapped with them, so a line split or
+// joined in it, or a version that adds one, still leaves it the lines it
+// holds. Both sides -1, as CodeMirror's own line ranges (BlockWrapper): a
+// line begun after its last line stays out of it, and an extent whose
+// text all goes stays, empty. At its end its break (`HunkBreak`), which
+// CodeMirror drops with the line break after it (MapMode.TrackAfter; at
+// the file's end there is none to go): an empty extent whose break stands
+// is the line its text was deleted from, still its own; one whose break
+// went had its lines deleted, and the line that took their place is not
+// its own. A pure deletion holds no line and has neither.
 class HunkExtent extends RangeValue {
   constructor(key) {
     super();
@@ -336,10 +341,12 @@ class HunkExtent extends RangeValue {
   }
 
   eq(other) {
-    return other.key === this.key;
+    return other.constructor === this.constructor && other.key === this.key;
   }
 }
 HunkExtent.prototype.startSide = HunkExtent.prototype.endSide = -1;
+class HunkBreak extends HunkExtent {}
+HunkBreak.prototype.mapMode = MapMode.TrackAfter;
 
 // Every decoration of a hunk names its key (`hunk`), so the field can keep
 // the drawing of one whose new rows are not measured on the version shown.
@@ -414,8 +421,8 @@ const removedRows = (text) => linesOf(text).map((line) => ({ kind: "del", runs: 
 // lines flashed as one band (a pure deletion's head and rows alone: the
 // line after it is not the hunk's). One measured on another version draws
 // nothing here (the field keeps what it drew of it before). Sorted, as a
-// DecorationSet; where `extents` is given, each hunk drawn pushes its
-// extent onto it (`HunkExtent`'s range).
+// DecorationSet; where `extents` is given, each hunk drawn with lines
+// pushes its extent and its break onto it (`HunkExtent`, `HunkBreak`).
 export function diffDecorations(doc, { changes = [], fileHash = "", flash = null, onHead = null, layout = "inline" } = {}, extents = null) {
   const ranges = [];
   for (const change of changes) {
@@ -426,7 +433,10 @@ export function diffDecorations(doc, { changes = [], fileHash = "", flash = null
     const key = change.blockId;
     const atEnd = first > doc.lines;
     const start = atEnd ? doc.length : doc.line(first).from;
-    extents?.push(new HunkExtent(key).range(start, lines.length ? doc.line(first + lines.length - 1).to : start));
+    if (lines.length) {
+      const last = doc.line(first + lines.length - 1).to;
+      extents?.push(new HunkExtent(key).range(start, last), new HunkBreak(key).range(last));
+    }
     const pieces = editOf(change);
     const lights = flashOf(flash, key);
     const tag = endTag(pieces, change.before, change.after);
@@ -528,7 +538,8 @@ function redrawDiff(doc, input, was) {
 const BLANK = { deco: Decoration.none, extents: RangeSet.empty };
 
 // The field: {input, deco, extents}, `input` what setDiff last said,
-// `extents` the drawn hunks' (`HunkExtent`), mapped as `deco` is.
+// `extents` the drawn hunks' (`HunkExtent`, `HunkBreak`), mapped as
+// `deco` is.
 export const diffField = StateField.define({
   create: () => ({ input: NOTHING, ...BLANK }),
   update(value, tr) {
@@ -547,23 +558,27 @@ export const diffField = StateField.define({
 // (`diffField`) and those of the typing not saved yet (`pending`,
 // pendingDiff.js pendingSet), each `{key, at, end, pending, after, widget,
 // set}`: `at` its head's offset (its first line's start), `end` the end of
-// its last line (a saved hunk's by its mapped extent, the line holding the
-// extent's end, or its head where it holds no line; the typing's, redrawn
-// from the text shown, by its count of lines), `after` drawn past the last
-// line, `set` the decorations it was read from. The steps, the count and
-// the caret's hunk all read these, never the store's line numbers.
+// its last line (a saved hunk's the line holding its mapped extent's end,
+// its head once its lines all went: the extent empty, its break gone; the
+// typing's, redrawn from the text shown, by its count of lines; a pure
+// deletion's its head), `after` drawn past the last line, `set` the
+// decorations it was read from. The steps, the count and the caret's hunk
+// all read these, never the store's line numbers.
 export function drawnHeads(state, pending = Decoration.none) {
   const doc = state.doc;
   const field = state.field(diffField, false) || BLANK;
-  const extents = new Map();
-  field.extents.between(0, doc.length, (from, to, value) => { extents.set(value.key, [from, to]); });
+  const extents = new Map(), breaks = new Set();
+  field.extents.between(0, doc.length, (from, to, value) => {
+    if (value instanceof HunkBreak) breaks.add(value.key);
+    else extents.set(value.key, [from, to]);
+  });
   const heads = [];
   const read = (set, isPending) => set.between(0, doc.length, (from, to, value) => {
     const widget = value.spec.widget;
     if (!(widget instanceof HunkWidget)) return;
     const key = value.spec.hunk, extent = extents.get(key);
     const lines = linesOf(widget.change.after).length;
-    const end = extent ? (extent[0] < extent[1] ? doc.lineAt(extent[1]).to : from)
+    const end = extent ? (extent[0] < extent[1] || breaks.has(key) ? doc.lineAt(extent[1]).to : from)
       : lines ? doc.line(Math.min(doc.lineAt(from).number + lines - 1, doc.lines)).to : from;
     heads.push({ key, at: from, end, pending: isPending, after: value.spec.side > 0, widget, set });
   });
