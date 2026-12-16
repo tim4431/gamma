@@ -1332,7 +1332,12 @@ on). In the code view:
   each of its lines, so a file can be scanned for its commented lines. A
   click on a mark or a tag jumps to the range (`onRegionJump`: the quote
   to the chat, the row in the notes) and makes its card the active one; a
-  right-click or a held finger opens its menu (`menuPress`).
+  right-click or a held finger opens its menu (`menuPress`). A press is
+  on a range when the character under it is. `textMarks.js`
+  `highlightOfEvent` takes that character from CodeMirror's
+  `posAndSideAtCoords`, which is right at a soft wrap and in right-to-left
+  text. A press in the blank past a line's end, right of a wrapped row or
+  before a line's start is on no range.
 - *The layers beside the text* (`viewers/TextOverlay.jsx`), two because the
   scroller scrolls both ways when lines do not wrap. The badges
   (`.docTextOverlay`, inside CodeMirror's scroller over the content's
@@ -1359,9 +1364,15 @@ on). In the code view:
   draws it now (`highlightPlaces`), wherever the text moved it.
 - *A jump* (`scrollRef`: a thread opened, a row's dot, the pending jump)
   brings the range's first line, where it is drawn now, into view,
-  centred, unless it is in view already, and flashes it; asked before the text of this version is in,
-  while the pane is closed or past the head read so far (the whole file
-  read first), it waits and runs once the text is there.
+  centred, unless it is on screen already, and flashes it. App's flash
+  (a row's dot, a deep link) brings it into view the same way. On screen
+  means inside the scroller's box (`FileControls.jsx` `inSight`, by
+  CodeMirror's `coordsAtPos`). CodeMirror's `visibleRanges` is not that
+  test: it holds the lines drawn past the screen too. Find's typing
+  starts from the selection when it is on screen, else from the top of
+  what is. Asked before the text of this version is in, while the pane is
+  closed or past the head read so far (the whole file read first), a jump
+  waits and runs once the text is there.
 - *A new version of the file* is read at the same top line and applied as
   the change from the text shown (`viewers/textEdit.js` `changesBetween`:
   the lines that differ, each run narrowed to its characters), so the
@@ -1413,7 +1424,28 @@ renders each head's buttons.
   keeps a hunk measured on another version where it was drawn (every
   decoration names its hunk, `spec.hunk`); while typing is not saved the
   hunks are drawn on the saved version's text and mapped through the
-  typing, as the ranges are. In the text (`layout` "inline", the
+  typing, as the ranges are.
+
+  Beside the decorations the field keeps each hunk's lines: its first
+  line's start to its last line's end (`HunkExtent`, a CodeMirror
+  `RangeValue`). It is drawn, mapped and kept as the decorations are, so
+  a line split or joined in the hunk still leaves it its own lines. So
+  does a line a new version adds to a kept hunk. Its sides are -1, as in
+  CodeMirror's own line ranges (`BlockWrapper`): a line begun after the
+  hunk stays out of it. `drawnHeads` ends a saved head at the line
+  holding the extent's end. The typing's heads, drawn again from the
+  text shown, end by their count of lines.
+  - At the extent's end stands its break (`HunkBreak`, sides 1,
+    `MapMode.TrackAfter`). CodeMirror drops it with the line break after
+    the hunk.
+  - A hunk whose text was deleted ends at the line holding its break. It
+    keeps the empty line and what is typed or put back there: a word, its
+    typos fixed, Undo, a paste.
+  - Once its lines went with their break, it ends at its head: the line
+    that took their place is not its own. Lines put back whole there
+    (Undo, a paste) are its own again, ended by its count of lines.
+
+  In the text (`layout` "inline", the
   default) a hunk is drawn as Overleaf draws a tracked change, no line
   tinted: what came marked where it is
   (`.diffIns`), with a green bar where a line came that shows nothing
@@ -1546,7 +1578,8 @@ renders each head's buttons.
   `textDiff.js` `drawnHeads`, stepped by the header's `chat/reviewOrder.js`
   `stepFrom`, each head placed by its offset), from the head landed on
   last, else, once the
-  reader moved the caret, the one holding it, else from the top; and,
+  reader moved the caret, the one holding it (`hunkHolding`: from its
+  head to the end of its last line, as drawn), else from the top; and,
   with `decide`, the Accept and Reject of the one it stands on
   (`ReviewButtons` `bare`), each moving on to the next after it as Word's
   "Accept and Move to Next" does, unless the reader moved the caret while
