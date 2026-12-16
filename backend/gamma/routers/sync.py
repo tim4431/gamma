@@ -67,10 +67,12 @@ def sync_whoami(request: Request):
     the integration token's (``read`` / ``write``), ``session`` for a
     signed-in browser; ``work_folders`` (1) says this server keeps work
     folders and holds a vault's mark to its rule (gamma/ops.py
-    ``mark_rule``), which a computer asks before it makes a work folder of a
-    folder here (one older takes the mark as a plain property);
-    ``source_files`` (1) that it takes conditional file writes and names
-    the folder's keeper by ``token_id`` (the calling token's id, "" for a session);
+    ``mark_rule``), which a computer of a release before ``source_files``
+    asks before it makes a work folder of a folder here (one older takes
+    the mark as a plain property); ``source_files`` (1) that it takes
+    conditional file writes and names the folder's keeper by ``token_id``
+    (the calling token's id, "" for a session), which this app's computer
+    asks instead;
     ``computer_asks`` (1) that its pages say a turn waits for an answer on
     the computer that runs it (the message's ``waiting``), which a computer
     asks when its agent may ask there. A mirror checks this before it is

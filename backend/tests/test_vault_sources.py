@@ -242,17 +242,16 @@ def test_overlap_survives_interruption_then_reject_keeps_the_clean_edits(owner, 
     assert not _open(owner, page) and len(pushes) == 2
 
 
-@pytest.mark.parametrize("after", ["open", "reject", "revert", "reject_overlap", "legacy"])
+@pytest.mark.parametrize("after", ["open", "reject", "revert", "reject_overlap"])
 def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, project, far, monkeypatch, after):
     key, page, path = project
     overlap = after == "reject_overlap"
-    review = "always" if after in ("open", "reject", "legacy") else "off"
+    review = "always" if after in ("open", "reject") else "off"
     owner.patch(f"/api/folder-links/{key}", json={"external_review": review}).raise_for_status()
     _write(owner, page, "older version\n")
     _write(owner, page, (ONLINE.replace(b"middle", b"theirs") if overlap else BASE).decode())
-    if after != "legacy":
-        with connect_pages_db(far) as conn:  # The page log no longer goes back to zero.
-            conn.execute("DELETE FROM page_ops WHERE page_id = ? AND seq = 1", (page,))
+    with connect_pages_db(far) as conn:  # The page log no longer goes back to zero.
+        conn.execute("DELETE FROM page_ops WHERE page_id = ? AND seq = 1", (page,))
     send = gamma_sync.default_open
     calls = []
 
@@ -268,10 +267,6 @@ def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, proje
     monkeypatch.setattr(gamma_sync, "default_open", lose)
     _sync(owner, key)
     assert store.source_base(store.get(key, NAME)) == BASE
-    if after == "legacy":  # A pending written before the journal kept the seq.
-        row, = store.pending(key)
-        row["pending"].pop("at")
-        store.put_pending(key, NAME, row["kind"], row["pending"])
     changes = _open(owner, page)
     assert len(changes) == (0 if after == "revert" else 1)
     if after == "revert":
@@ -762,7 +757,7 @@ def test_keeper_changed_stops_the_link(owner, project, far, monkeypatch, refusal
             return send(method, url, headers, body)
 
         monkeypatch.setattr(gamma_sync, "default_open", refuse)
-    assert _sync(owner, key)["stopped"] == "Another computer now keeps this folder"
+    assert _sync(owner, key)["stopped"] == folder_links.NOT_KEEPER
     assert _read(owner, page)["hash"] == content_digest(BASE) and path.read_bytes() == LOCAL
 
 
@@ -915,7 +910,7 @@ def test_refused_conflict_save_does_not_retry_on_its_own_first_put(owner, projec
     assert log.count(("PUT", url)) == 3 and not store.get(key, NAME)["problem"]
 
 
-@pytest.mark.parametrize("status", [400, 404, 413, 507])
+@pytest.mark.parametrize("status", [413, 507])  # a refusal (400, 404 alike) and a full quota, never temporary
 def test_a_refused_upload_waits_for_new_bytes(owner, binary, faulty, far, status):
     key, page, path = binary
     _, rules, log = faulty

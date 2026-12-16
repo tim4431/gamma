@@ -39,6 +39,12 @@ def release_of(m, version: int) -> None:
     m.setattr(migrations, "WORKSPACE_STEPS", [step for step in migrations.WORKSPACE_STEPS if step[0] <= version])
 
 
+def _after(version: int, steps=None) -> list[str]:
+    """The names of the steps past ``version`` (the global ones, else
+    ``steps``), in their order: what a data dir stamped ``version`` runs."""
+    return [name for v, name, _ in (migrations.STEPS if steps is None else steps) if v > version]
+
+
 def ids_by_name() -> dict:
     with connect_users_db() as conn:
         return dict(conn.execute("SELECT username, id FROM users").fetchall())
@@ -64,7 +70,7 @@ def test_v20_removes_the_legacy_guest_account(data_dir):
         conn.execute("INSERT INTO shares (token, workspace_id, page_id, created_at) VALUES ('sh-g', ?, 'p', ?)", (ws, OLD))
         conn.execute("PRAGMA user_version = 19")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["guest_accounts", "folder_shares", "upload_orphans", "page_trash", "jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(19)
     with connect_users_db() as conn:
         assert conn.execute("SELECT username, is_guest FROM users").fetchall() == [("mig20_nopw", 0)]
         for table in ("sessions", "workspaces", "workspace_members", "user_prefs", "shares"):
@@ -90,7 +96,7 @@ def test_v21_gives_shares_a_folder_target(data_dir):
         conn.execute("INSERT INTO shares (token, workspace_id, page_id, created_at) VALUES ('sh21', 'ws21', 'p1', ?)", (OLD,))
         conn.execute("PRAGMA user_version = 20")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_shares", "upload_orphans", "page_trash", "jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(20)
     with connect_users_db() as conn:
         assert conn.execute("SELECT page_id, folder FROM shares WHERE token = 'ws21.sh21'").fetchone() == ("p1", "")
         conn.execute("INSERT INTO shares (token, workspace_id, page_id, folder, created_at) VALUES ('f1', 'ws21', '', 'a/b', ?)", (OLD,))
@@ -114,13 +120,13 @@ def test_v23_writes_the_reserved_trash_row(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 22")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["page_trash", "jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(22)
     with closing(sqlite3.connect(str(ws_dir / "pages.db"))) as conn:
         assert conn.execute("SELECT parent_id, position FROM unified_blocks WHERE id = 'trash'").fetchone() == (None, "a1")
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 22")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["page_trash", "jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(22)  # re-runnable
     with closing(sqlite3.connect(str(ws_dir / "pages.db"))) as conn:
         assert conn.execute("SELECT COUNT(*) FROM unified_blocks WHERE id = 'trash'").fetchone()[0] == 1
 
@@ -132,7 +138,7 @@ def test_v35_adds_folder_links_and_is_repeatable(data_dir):
     v24_users_db(34)
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'folder_links'").fetchone()
-    assert migrations.ensure_current()["applied"] == ["folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(34)
     with connect_users_db() as conn:
         assert conn.execute("SELECT * FROM folder_links").fetchall() == []
         assert migrations._columns(conn, "folder_links")[-9:] == ["remote_url", "token", "token_id", "kind", "page_id", "push", "state", "pull", "library"]
@@ -141,7 +147,7 @@ def test_v35_adds_folder_links_and_is_repeatable(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 34")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable over an existing table
+    assert migrations.ensure_current()["applied"] == _after(34)  # re-runnable over an existing table
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, path, remote_url, token, token_id FROM folder_links").fetchall() == [("l1", "Papers", "", "", "")]
 
@@ -168,7 +174,7 @@ def test_v36_reshapes_the_folder_links_release_0_2_16_made(data_dir):
         conn.execute("INSERT INTO folder_links (id, workspace_id, folder_id, path, created_by, created_at) "
                      "VALUES ('l1', 'ws1', 'root', 'Papers', 'u1', '2026-01-01T00:00:00Z')")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(35)
     with connect_users_db() as conn:
         ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'folder_links'").fetchone()[0]
         assert "REFERENCES" not in ddl
@@ -176,7 +182,7 @@ def test_v36_reshapes_the_folder_links_release_0_2_16_made(data_dir):
         assert conn.execute("SELECT id, path, remote_url FROM folder_links").fetchall() == [("l1", "Papers", "")]
         conn.execute("INSERT INTO folder_links (id, workspace_id, folder_id, path, created_by, created_at, remote_url) "
                      "VALUES ('l2', 'wsOfAnotherServer', 'root', 'Shared', 'u1', '2026-01-02T00:00:00Z', 'https://nas')")
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
     assert migrations.ensure_current()["applied"] == []  # 0.2.16's own step 36 left it here: current
     with connect_users_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM folder_links").fetchone() == (2,)
@@ -197,7 +203,7 @@ def test_v50_adds_pull_on_for_a_folder_off_for_a_file(data_dir):
         conn.execute("PRAGMA user_version = 49")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(49) and result["workspace_steps"] == _after(51, migrations.WORKSPACE_STEPS)
     assert 50 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, kind, push, pull FROM folder_links ORDER BY id").fetchall() == [
@@ -205,14 +211,14 @@ def test_v50_adds_pull_on_for_a_folder_off_for_a_file(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 49")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(49)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM folder_links").fetchone() == (2,)
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(folder_links)")]
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS folder_links" in st][0])
     assert upgraded == migrations._columns(fresh, "folder_links")
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v51_gives_every_token_its_own_workspace_alone(data_dir):
@@ -230,19 +236,19 @@ def test_v51_gives_every_token_its_own_workspace_alone(data_dir):
                      (page_now(),))
         conn.execute("PRAGMA user_version = 50")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(50)
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, workspace_id, workspaces FROM integration_tokens").fetchall() == [("t1", "ws1", "")]
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 50")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(50)  # re-runnable
     with connect_users_db() as conn:
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(integration_tokens)")]
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS integration_tokens" in st][0])
     assert upgraded == migrations._columns(fresh, "integration_tokens")
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v46_adds_the_file_links_and_push_columns(data_dir):
@@ -259,7 +265,7 @@ def test_v46_adds_the_file_links_and_push_columns(data_dir):
         conn.execute("PRAGMA user_version = 45")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(45) and result["workspace_steps"] == _after(46, migrations.WORKSPACE_STEPS)
     assert 46 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]
     with connect_users_db() as conn:
         assert migrations._columns(conn, "folder_links")[-6:] == ["kind", "page_id", "push", "state", "pull", "library"]
@@ -268,13 +274,13 @@ def test_v46_adds_the_file_links_and_push_columns(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 45")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(45)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM folder_links").fetchone() == (1,)
         fresh = [r[1] for r in conn.execute("PRAGMA table_info(folder_links)")]
     assert fresh == migrations._columns(sqlite3.connect(":memory:").execute(
         [st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS folder_links" in st][0]).connection, "folder_links")
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v39_moves_the_done_reminders_into_their_table(data_dir):
@@ -289,7 +295,7 @@ def test_v39_moves_the_done_reminders_into_their_table(data_dir):
             ("u-b", "reminders-done", "not json", OLD), ("u-b", "profile", "{}", OLD)])
         conn.execute("PRAGMA user_version = 38")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(38)
     with connect_users_db() as conn:
         assert sorted(conn.execute("SELECT * FROM reminders_done")) == [
             ("u-a", "b1/2026-10-10/09:00", "", "2026-10-11T08:00:00.000Z"),
@@ -299,7 +305,7 @@ def test_v39_moves_the_done_reminders_into_their_table(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 38")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(38)  # re-runnable
     with connect_users_db() as conn:
         assert sorted(conn.execute("SELECT key, workspace_id FROM reminders_done")) == [
             ("b1/2026-10-10/09:00", "ws1"), ("b2/2026-10-12/", "")]
@@ -322,8 +328,8 @@ def test_v40_adds_the_inbox_and_the_invitation_time(data_dir):
         conn.execute("PRAGMA user_version = 39")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
-    assert result["workspace_steps"] == ["ink_v2", "picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(39)
+    assert result["workspace_steps"] == _after(40, migrations.WORKSPACE_STEPS)
     assert 40 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]  # a global step only: it does not move workspace_format()
     with connect_users_db() as conn:
         assert conn.execute("SELECT token, user_id, role, added_at FROM share_users").fetchall() == [
@@ -339,7 +345,7 @@ def test_v40_adds_the_inbox_and_the_invitation_time(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 39")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(39)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT id FROM inbox_items").fetchall() == [("i1",)]
         assert migrations._columns(conn, "share_users") == ["token", "user_id", "role", "added_at"]
@@ -351,7 +357,7 @@ def test_v24_adds_jobs_and_is_repeatable(data_dir):
         conn.execute("DROP TABLE jobs")
         conn.execute("PRAGMA user_version = 23")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(23)
     with connect_users_db() as conn:
         assert conn.execute("SELECT * FROM jobs").fetchall() == []
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'jobs'")}
@@ -359,7 +365,7 @@ def test_v24_adds_jobs_and_is_repeatable(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 23")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["jobs", "account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable over an existing table
+    assert migrations.ensure_current()["applied"] == _after(23)  # re-runnable over an existing table
 
 
 WS25 = "wsAccounts25"
@@ -456,7 +462,7 @@ def test_v25_keys_accounts_by_id(data_dir):
     from gamma.publisher_sessions import cipher
 
     build_v24_accounts()
-    assert migrations.ensure_current()["applied"] == ["account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(24)
     ids = ids_by_name()
     alice, bob = ids["alice"], ids["bob"]
     assert len(set(ids.values())) == 3 and all(len(i) == 12 for i in ids.values())
@@ -498,7 +504,7 @@ def test_v25_keys_accounts_by_id(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 24")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable: nothing changes again
+    assert migrations.ensure_current()["applied"] == _after(24)  # re-runnable: nothing changes again
     assert account_state() == before and ids_by_name() == ids
 
 
@@ -526,7 +532,7 @@ def test_v25_resumes_after_a_crash(data_dir, monkeypatch):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         ids = dict(conn.execute("SELECT username, id FROM users").fetchall())
     monkeypatch.setattr(migrations, "_each_pages_db", real_each)
-    assert migrations.ensure_current()["applied"] == ["account_ids", "block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(24)
     assert ids_by_name() == ids
     state = account_state()
     assert state["page_ops"][0] == (1, ids["alice"]) and state["tasks"] == sorted(["", ids["alice"]])
@@ -564,7 +570,7 @@ def test_v26_gives_blocks_their_hot_fields(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 25")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(25)
 
     def blocks():
         with closing(sqlite3.connect(str(pages_db))) as conn:
@@ -589,7 +595,7 @@ def test_v26_gives_blocks_their_hot_fields(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 25")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["block_columns", "page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(25)  # re-runnable
     assert blocks() == before
     with closing(sqlite3.connect(str(pages_db))) as conn:
         cols = [r[1] for r in conn.execute("PRAGMA table_xinfo(unified_blocks)")]
@@ -639,7 +645,7 @@ def test_v27_folds_tombstones_into_the_change_log(data_dir):
                      (WS27, f"{OLD}|older", OLD, OLD))
         conn.execute("PRAGMA user_version = 26")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(26)
 
     def log():
         with closing(sqlite3.connect(str(pages_db))) as conn:
@@ -663,7 +669,7 @@ def test_v27_folds_tombstones_into_the_change_log(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 26")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["page_changes", "chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(26)  # re-runnable
     assert log() == before
 
 
@@ -733,7 +739,7 @@ def test_v28_moves_the_chats_and_builds_the_notes_index(data_dir):
         return hits, chats, history, tables
 
     stamp(27)
-    assert migrations.ensure_current()["applied"] == ["chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(27)
     before = state()
     hits, chats, history, tables = before
     assert hits == [("binnedKid", "binned", "a binned wombat"), ("hl", "page", "wombat highlight"),
@@ -750,7 +756,7 @@ def test_v28_moves_the_chats_and_builds_the_notes_index(data_dir):
         conn.execute("INSERT INTO chats VALUES ('page', '[]', ?)", (NEW,))
         conn.commit()
     stamp(27)
-    assert migrations.ensure_current()["applied"] == ["chats_and_notes_index", "folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(27)  # re-runnable
     assert state() == before
 
 
@@ -858,7 +864,7 @@ def test_v29_makes_folders_and_labels_blocks(data_dir):
     def label(name):
         return tree_block_id("labels", (name,))
 
-    assert migrations.ensure_current()["applied"] == ["folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(28)
 
     def state():
         with closing(sqlite3.connect(str(pages_db))) as conn:
@@ -907,7 +913,7 @@ def test_v29_makes_folders_and_labels_blocks(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 28")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["folder_blocks", "highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(28)  # re-runnable
     assert state() == before
 
 
@@ -1039,7 +1045,7 @@ def test_v30_gives_highlights_their_shape(data_dir):
         conn.commit()
         users_before = list(conn.iterdump())
 
-    assert migrations.ensure_current()["applied"] == ["highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(29)
 
     def state():
         with closing(sqlite3.connect(str(pages_db))) as conn:
@@ -1070,7 +1076,7 @@ def test_v30_gives_highlights_their_shape(data_dir):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 29")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["highlight_shape", "session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(29)  # re-runnable
     assert state() == before
 
 
@@ -1234,7 +1240,7 @@ def test_v31_drops_the_dead_session_column(data_dir, monkeypatch):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         assert [r[1] for r in conn.execute("PRAGMA table_info(sessions)")] == ["token", "user_id", "guest_date", "created_at", "via"]
         (alice,) = conn.execute("SELECT id FROM users WHERE username = 'alice31'").fetchone()
-    assert migrations.ensure_current()["applied"] == ["session_columns", "share_token_workspace", "page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(30)
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         assert [r[1] for r in conn.execute("PRAGMA table_info(sessions)")] == ["token", "user_id", "created_at", "via"]
         assert conn.execute("SELECT user_id, created_at, via FROM sessions WHERE token = 'tok-31'").fetchone() == (alice, OLD, "cloud")
@@ -1313,7 +1319,7 @@ def test_v33_gives_the_op_log_its_batch_columns(data_dir, monkeypatch):
     no_log.parent.mkdir()
     _legacy_pages_db(no_log, [])
 
-    assert migrations.ensure_current()["applied"] == ["page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(32)
 
     def shape(conn):
         return ([tuple(r[1:]) for r in conn.execute("PRAGMA table_info(page_ops)")],
@@ -1343,7 +1349,7 @@ def test_v33_gives_the_op_log_its_batch_columns(data_dir, monkeypatch):
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
         conn.execute("PRAGMA user_version = 32")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["page_ops_batch_id", "folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(32)  # re-runnable
     assert state() == before
 
     ws_backup._normalize_copies(restored.parent)  # a backup taken before the step
@@ -1384,9 +1390,9 @@ def test_v34_moves_the_workspace_prefs_into_the_workspace(data_dir, monkeypatch)
         conn.commit()
 
     result = migrations.ensure_current()
-    assert result["applied"] == ["folder_links", "folder_links_remote", "reminders_done", "comments_inbox", "cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
-    assert result["workspace_steps"] == ["workspace_prefs", "highlight_colors", "recording_kind", "ink_v2", "picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert result["applied"] == _after(34)
+    assert result["workspace_steps"] == _after(33, migrations.WORKSPACE_STEPS)
+    assert migrations.data_version() == SCHEMA_VERSION
     assert migrations.is_behind(WS34)
     with closing(sqlite3.connect(str(pages_db))) as conn:  # the upgrade left the workspace as it was
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
@@ -1610,8 +1616,8 @@ def test_a_data_directory_at_40_gets_only_the_ink_upgrade(data_dir, monkeypatch)
         shape = users_db_shape(conn)
 
     result = migrations.ensure_current()
-    assert result["applied"] == ["cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["ink_v2", "picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert result["applied"] == _after(41) and result["workspace_steps"] == _after(40, migrations.WORKSPACE_STEPS)
+    assert migrations.data_version() == SCHEMA_VERSION
     assert backups.info(Path(result["backup"]).name)["files"] == ["users.db"]
     with closing(sqlite3.connect(str(config.USERS_DB))) as conn:  # only its stamp moved
         assert users_db_shape(conn) == shape
@@ -1619,7 +1625,7 @@ def test_a_data_directory_at_40_gets_only_the_ink_upgrade(data_dir, monkeypatch)
         assert conn.execute("SELECT id FROM inbox_items").fetchall() == [("i1",)]
     assert sorted(migrations.workspaces_behind()) == sorted(stamps)
     for ws, stamp in stamps.items():
-        assert [name for _, name, _ in migrations.workspace_steps_after(stamp)] == ["ink_v2", "picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+        assert [name for _, name, _ in migrations.workspace_steps_after(stamp)] == _after(40, migrations.WORKSPACE_STEPS)
         with db.connect_pages_db(ws) as conn:  # the first open runs steps 41, 44, 47 and 48
             props = json.loads(conn.execute("SELECT properties FROM unified_blocks WHERE id = 'g1'").fetchone()[0])
         db.close_workspace_connections(ws)
@@ -1642,7 +1648,7 @@ def test_v42_adds_the_cloud_invitations_and_the_requests_to_join(data_dir):
         conn.execute("PRAGMA user_version = 41")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(41) and result["workspace_steps"] == _after(43, migrations.WORKSPACE_STEPS)
     assert 42 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]
     with connect_users_db() as conn:
         assert migrations._columns(conn, "pending_share_users") == [
@@ -1657,11 +1663,11 @@ def test_v42_adds_the_cloud_invitations_and_the_requests_to_join(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 41")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["cloud_invitations", "email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(41)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT subject, role FROM pending_share_users").fetchall() == [("sub-1", "edit")]
         assert conn.execute("SELECT subject, status FROM join_requests").fetchall() == [("sub-2", "pending")]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v43_adds_the_email_invitations(data_dir):
@@ -1675,7 +1681,7 @@ def test_v43_adds_the_email_invitations(data_dir):
         conn.execute("PRAGMA user_version = 42")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["picture_kind", "parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(42) and result["workspace_steps"] == _after(43, migrations.WORKSPACE_STEPS)
     assert 43 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]
     with connect_users_db() as conn:
         assert migrations._columns(conn, "email_invites") == [
@@ -1699,11 +1705,11 @@ def test_v43_adds_the_email_invitations(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 42")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["email_invites", "zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(42)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, email, server_url FROM email_invites").fetchall() == [
             ("inv-1", "Ann@Example.org", "")]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v44_rebuilds_the_kind_column_with_its_picture_case():
@@ -1952,21 +1958,21 @@ def test_v53_turns_the_switch_on_for_the_vaults_that_become_work_folders(data_di
         conn.execute("PRAGMA user_version = 52")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(52) and result["workspace_steps"] == _after(52, migrations.WORKSPACE_STEPS)
     with connect_users_db() as conn:
         assert dict(conn.execute("SELECT id, library FROM folder_links")) == {
             "work": 1, "whole": 0, "remote": 0, "pdfs": 0, "kept": 0, "file": 0}
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 52")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(52)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM folder_links WHERE library = 1").fetchone() == (1,)
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(folder_links)")]
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS folder_links" in st][0])
     assert upgraded == migrations._columns(fresh, "folder_links")
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
     assert (53, "work_folders", migrations._v53_folder_links_library) in migrations.STEPS
     assert (53, "work_folders", migrations._v53_work_folders) in migrations.WORKSPACE_STEPS
     assert 53 in migrations.DERIVED_STEPS and migrations.workspace_format() == 72
@@ -2027,19 +2033,19 @@ def test_v54_gives_inbox_items_their_agent(data_dir):
         conn.execute("PRAGMA user_version = 53")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(53) and result["workspace_steps"] == _after(53, migrations.WORKSPACE_STEPS)
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, agent FROM inbox_items").fetchall() == [("i1", "")]
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 53")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(53)  # re-runnable
     with connect_users_db() as conn:
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(inbox_items)")]
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS inbox_items" in st][0])
     assert upgraded == migrations._columns(fresh, "inbox_items") and upgraded[-3:] == ["agent", "agent_id", "agent_owner"]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
     assert (54, "feedback", migrations._v54_inbox_agent) in migrations.STEPS
     assert (54, "feedback", migrations._v54_comment_agents) in migrations.WORKSPACE_STEPS
     assert 54 in migrations.LOCAL_STEPS and 54 not in migrations.DERIVED_STEPS
@@ -2132,15 +2138,14 @@ def test_v56_lets_no_token_edit_yet(data_dir):
                      "'read', '[\"ws1\", \"ws2\"]')", (page_now(),))
         conn.execute("PRAGMA user_version = 55")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(55)
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, workspaces, edits FROM integration_tokens").fetchall() == [
             ("t1", '["ws1", "ws2"]', "")]
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 55")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == [  # re-runnable
-        "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(55)  # re-runnable
     with connect_users_db() as conn:
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(integration_tokens)")]
     fresh = sqlite3.connect(":memory:")
@@ -2149,7 +2154,7 @@ def test_v56_lets_no_token_edit_yet(data_dir):
     with connect_users_db() as conn:
         assert conn.execute("SELECT asks FROM integration_tokens").fetchall() == [(1,)]  # step 57: it asks
     assert not {56, 57} & {v for v, _, _ in migrations.WORKSPACE_STEPS}
-    assert migrations.data_version() == SCHEMA_VERSION == 75 and migrations.workspace_format() == 72
+    assert migrations.data_version() == SCHEMA_VERSION and migrations.workspace_format() == 72
 
 
 def test_v61_makes_a_feedback_token_a_read_token_that_comments(data_dir):
@@ -2171,7 +2176,7 @@ def test_v61_makes_a_feedback_token_a_read_token_that_comments(data_dir):
                                    for i, scope, value in rows])
         conn.execute("PRAGMA user_version = 60")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(60)
     expected = {"one": ("read", "", '["ws1"]', ""), "several": ("read", '["ws1", "ws2"]', '["ws1", "ws2"]', '["ws1"]'),
                 "every": ("read", "*", "*", ""), "reader": ("read", '["ws1", "ws2"]', "", ""),
                 "mirror": ("write", "", "", "")}
@@ -2181,7 +2186,7 @@ def test_v61_makes_a_feedback_token_a_read_token_that_comments(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 60")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable: nothing left to change
+    assert migrations.ensure_current()["applied"] == _after(60)  # re-runnable: nothing left to change
     with connect_users_db() as conn:
         assert {r[0]: tuple(r[1:]) for r in conn.execute(
             "SELECT id, scope, workspaces, comments, edits FROM integration_tokens")} == expected
@@ -2204,19 +2209,19 @@ def test_v70_lets_no_token_delete_notes_yet(data_dir):
                      "expires_at, edits) VALUES ('t1', 'hash', 'u1', 'ws1', 'Codex', ?, 9999999999, '*')", (page_now(),))
         conn.execute("PRAGMA user_version = 69")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(69)
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, edits, deletes FROM integration_tokens").fetchall() == [("t1", "*", 0)]
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 69")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(69)  # re-runnable
     with connect_users_db() as conn:
         upgraded = [r[1] for r in conn.execute("PRAGMA table_info(integration_tokens)")]
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS integration_tokens" in st][0])
     assert upgraded == migrations._columns(fresh, "integration_tokens")
-    assert 70 not in {v for v, _, _ in migrations.WORKSPACE_STEPS} and migrations.data_version() == SCHEMA_VERSION == 75
+    assert 70 not in {v for v, _, _ in migrations.WORKSPACE_STEPS} and migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v71_moves_the_active_connection_to_the_chat_pick_and_backfills_billing(data_dir):
@@ -2259,7 +2264,7 @@ def test_v71_moves_the_active_connection_to_the_chat_pick_and_backfills_billing(
             left = conn.execute("SELECT COUNT(*) FROM user_prefs WHERE key = 'ai-provider'").fetchone()[0]
         return usage, {u: json.loads(v) for u, v in prefs.items()}, left
 
-    assert migrations.ensure_current()["applied"] == ["ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(70)
     usage, prefs, left = state()
     assert usage == [("u1", "server:Lab1____", "shared", None), ("u1", "Gpt1Sign", "subscription", None),
                      ("u1", "Own1Key_", "", None), ("u2", "Gpt1Sign", "", None)]
@@ -2276,7 +2281,7 @@ def test_v71_moves_the_active_connection_to_the_chat_pick_and_backfills_billing(
         conn.execute("INSERT INTO user_prefs VALUES ('u1', '', 'ai-provider', '\"Own1Key_\"', ?)", (old,))
         conn.execute("PRAGMA user_version = 70")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(70)
     usage_again, prefs_again, left = state()
     assert usage_again == usage and prefs_again == {**prefs, "u1": {"chat": "Gpt1Sign:gpt-x"}} and left == 0
     with connect_users_db() as conn:
@@ -2284,7 +2289,7 @@ def test_v71_moves_the_active_connection_to_the_chat_pick_and_backfills_billing(
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS ai_usage" in st][0])
     assert upgraded == [r[1:3] for r in fresh.execute("PRAGMA table_info(ai_usage)")]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 # A cached doi.org entry as Gamma keeps it: the issue is BibTeX's number, the
@@ -2470,11 +2475,11 @@ def test_v67_lets_no_server_answer_what_a_computers_agents_ask(data_dir):
                      "VALUES ('t1', 'u1', 'team', 'pc', 'TIM-PC', ?, ?)", (page_now(), page_now()))
         conn.execute("PRAGMA user_version = 66")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(66)
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 66")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(66)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT id, asks, workspace_name FROM computer_links").fetchall() == [("c1", 0, "")]
         assert conn.execute("SELECT token_id, asks FROM computers").fetchall() == [("t1", 0)]
@@ -2508,7 +2513,7 @@ def test_v68_names_what_a_computer_offers_and_the_computer_each_far_chat_talks_t
                           '"folder_id": "W1", "paused": false}]', "2")])
         conn.execute("PRAGMA user_version = 67")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(67)
     with connect_users_db() as conn:
         assert conn.execute("SELECT token_id, dirs FROM computers ORDER BY token_id").fetchall() == [
             ("tokA", "[]"), ("tokB", "[]")]
@@ -2581,7 +2586,7 @@ def test_v69_keeps_the_answers_given_here_to_a_far_turn():
     assert migrations._columns(pages, "computer_chat_runs") == migrations._columns(fresh, "computer_chat_runs")
     assert (69, "far_answers", migrations._v69_far_answers) in migrations.WORKSPACE_STEPS and 69 in migrations.LOCAL_STEPS
     assert 69 not in {v for v, _, _ in migrations.STEPS} and migrations.workspace_format() == 72
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v73_keeps_every_change_made_before_review_came():
@@ -2610,7 +2615,7 @@ def test_v73_keeps_every_change_made_before_review_came():
     migrations._v73_agent_changes("", sqlite3.connect(":memory:"), None)  # a copy without the table
     assert (73, "agent_changes", migrations._v73_agent_changes) in migrations.WORKSPACE_STEPS
     assert 73 in migrations.LOCAL_STEPS and 73 not in {v for v, _, _ in migrations.STEPS}
-    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v74_keeps_what_waited_for_review_and_drops_the_marks():
@@ -2655,7 +2660,7 @@ def test_v74_keeps_what_waited_for_review_and_drops_the_marks():
     assert pages.execute(indexes).fetchall() == fresh.execute(indexes).fetchall()
     assert (74, "review_mode", migrations._v74_review_mode) in migrations.WORKSPACE_STEPS
     assert 74 in migrations.LOCAL_STEPS and 74 not in {v for v, _, _ in migrations.STEPS}
-    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v75_starts_files_in_the_accounts_mode_unless_already_chosen(data_dir):
@@ -2666,7 +2671,7 @@ def test_v75_starts_files_in_the_accounts_mode_unless_already_chosen(data_dir):
             ("vic", "ai-review", "true", OLD), ("vic", "file-review", "false", OLD)])
         conn.execute("PRAGMA user_version = 74")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(74)
     with connect_users_db() as conn:
         assert conn.execute("SELECT user_id, value FROM user_prefs WHERE workspace_id = '' AND key = 'file-review' "
                             "ORDER BY user_id").fetchall() == [("ann", "true"), ("bob", "false"), ("vic", "false")]
@@ -3203,7 +3208,7 @@ def test_v52_lazy(data_dir):
         conn.execute("PRAGMA user_version = 51")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(52) and result["workspace_steps"] == _after(51, migrations.WORKSPACE_STEPS)
 
     block = c.get(f"/api/blocks/{page['id']}").json()
     assert block["properties"] == {"auto_title": "paper.pdf", "doc": {
@@ -3247,7 +3252,7 @@ def test_v45_adds_the_zotero_links(data_dir):
         conn.execute("PRAGMA user_version = 44")
         conn.commit()
     result = migrations.ensure_current()
-    assert result["applied"] == ["zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"] and result["workspace_steps"] == ["parent_page", "deleted_with", "page_documents", "work_folders", "feedback", "positions", "request_via", "computer_chat_buckets", "comment_agent_ids", "computer_chat_threads", "computer_chat_owners", "comment_agent_owners", "drop_requests", "agent_ids", "far_chats", "far_answers", "citations", "agent_changes", "review_mode", "file_modes"]
+    assert result["applied"] == _after(44) and result["workspace_steps"] == _after(46, migrations.WORKSPACE_STEPS)
     assert 45 not in [v for v, _, _ in migrations.WORKSPACE_STEPS]
     with connect_users_db() as conn:
         assert migrations._columns(conn, "zotero_links") == [
@@ -3271,11 +3276,11 @@ def test_v45_adds_the_zotero_links(data_dir):
     with closing(sqlite3.connect(str(data_dir / "users.db"))) as conn:
         conn.execute("PRAGMA user_version = 44")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]  # re-runnable
+    assert migrations.ensure_current()["applied"] == _after(44)  # re-runnable
     with connect_users_db() as conn:
         assert conn.execute("SELECT workspace_id, library FROM zotero_links").fetchall() == [
             ("ws-linked", "users/123")]
-    assert migrations.data_version() == SCHEMA_VERSION == 75
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v45_keeps_the_oldest_of_one_owners_links_of_a_library_an_earlier_shape_let_in(data_dir):
@@ -3295,7 +3300,7 @@ def test_v45_keeps_the_oldest_of_one_owners_links_of_a_library_an_earlier_shape_
                          links)
         conn.execute("PRAGMA user_version = 44")
         conn.commit()
-    assert migrations.ensure_current()["applied"] == ["zotero_links", "folder_links_push", "content_reports", "folder_links_pull", "integration_workspaces", "work_folders", "feedback", "integration_edits", "integration_asks", "integration_comments", "agent_ids", "computer_asks", "far_chats", "integration_deletes", "ai_models", "file_modes"]
+    assert migrations.ensure_current()["applied"] == _after(44)
     with connect_users_db() as conn:
         assert sorted(conn.execute("SELECT workspace_id FROM zotero_links").fetchall()) == [
             ("ws-first",), ("ws-theirs",), ("ws-tie-b",)]  # a tie: the one written first

@@ -26,7 +26,9 @@ write and no row (a vault made again over the files it kept when it was
 removed), there or where the client kept a sub-page's, is taken as that
 page's, never written beside. A PDF changed on disk whose page left the vault
 stays where it is, no longer synced. A vault without notes files (an older
-folder kept with its PDFs alone) writes PDFs only.
+folder kept with its PDFs alone) writes PDFs only. The keeper of a work
+folder on another server writes a source file's stored version where the
+disk still holds the base (``sources.pull``).
 """
 
 import os

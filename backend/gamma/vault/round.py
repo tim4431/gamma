@@ -299,7 +299,7 @@ class Round:
         self.review_notes = False   # external edits to Markdown notes and source files, set at open
         self.review_files = False
         self.source_files = False   # the remote keeper and server both speak the text API
-        self.retry = set(self.state.get("retry", ()))  # pages still waiting after their feed entry
+        self.retry = set(self.state.get(folder_links.RETRY, ()))  # pages still waiting after their feed entry
         self.retry_refused = retry_refused  # Sync now only, never persisted in state.retry
         self.counted_before = set()  # removals counted before this push planned its deselections
         self.attempted = set()      # a failed push must not be retried by pull in this round

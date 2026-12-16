@@ -1502,7 +1502,6 @@ def _revert_stored(ws: str, decision: _Decision, source: "_Source", reader: str)
         raise Refused(FILE_UNREADABLE, e.detail) from e
 
 
-
 def _revert_local(ws: str, decision: _Decision, link: dict, rel: str) -> None:
     """The file read in place, written by the vault's atomic replace with
     the bytes it replaced kept in the vault's history."""
@@ -1511,15 +1510,7 @@ def _revert_local(ws: str, decision: _Decision, link: dict, rel: str) -> None:
 
     page_id = decision.page_id
     root = folder_links.dest_of(link)
-    try:
-        folder_links.not_in_the_cloud(root, rel)
-        data = _bounded(root, rel) if decision.unaccept else vault_disk.read(root, rel)
-    except folder_links.LinkError as e:
-        raise Refused(FILE_UNREADABLE, str(e)) from e
-    except OSError as e:  # vault_disk.Outside among them
-        raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-    if data is None:
-        raise Refused(FILE_UNREADABLE, "The file is not there now.")
+    data = _read_to_write(root, rel, _bounded if decision.unaccept else vault_disk.read)
     if decision.unaccept:
         return _unaccept(ws, decision, data)
     if external_edits.pending(link, page_id, data):
@@ -1544,6 +1535,7 @@ def _revert_local(ws: str, decision: _Decision, link: dict, rel: str) -> None:
     with connect_pages_db(ws) as conn:
         decision.persist(conn)
         conn.commit()
+
 
 # --- the text editor ----------------------------------------------------------------------
 
@@ -1591,6 +1583,24 @@ def _bounded(root: Path, rel: str) -> bytes | None:
             return f.read(FILE_MAX + 1)
     except FileNotFoundError:
         return None
+
+
+def _read_to_write(root: Path, rel: str, read: Callable[[Path, str], bytes | None]) -> bytes:
+    """The file in place, read by ``read`` (``_bounded`` or the vault's
+    whole read) before a decision or a save writes it; Refused
+    (``file_unreadable``) where it cannot be read or is not there."""
+    from . import folder_links
+
+    try:
+        folder_links.not_in_the_cloud(root, rel)
+        data = read(root, rel)
+    except folder_links.LinkError as e:
+        raise Refused(FILE_UNREADABLE, str(e)) from e
+    except OSError as e:  # vault_disk.Outside among them
+        raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
+    if data is None:
+        raise Refused(FILE_UNREADABLE, "The file is not there now.")
+    return data
 
 
 # A disconnected PUT keeps running in its worker. Recovery must see the
@@ -1914,15 +1924,7 @@ def _write_local(ws: str, page_id: str, text: str, base: str, account: str, by: 
                 if page_reading.reading(conn, account, page_id, surface="file"):
                     raise page_reading.PageReading(page_id, surface="file")
             root = folder_links.dest_of(link)
-            try:
-                folder_links.not_in_the_cloud(root, rel)
-                data = _bounded(root, rel)
-            except folder_links.LinkError as e:
-                raise Refused(FILE_UNREADABLE, str(e)) from e
-            except OSError as e:  # vault_disk.Outside among them
-                raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-            if data is None:
-                raise Refused(FILE_UNREADABLE, "The file is not there now.")
+            data = _read_to_write(root, rel, _bounded)
             if len(data) > FILE_MAX:
                 raise Refused(FILE_CHANGED, "The file changed since: it is larger than Gamma edits now.")
             digest = content_digest(data)

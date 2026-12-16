@@ -67,12 +67,14 @@ vault/http_remote.py   HttpRemote: a folder on another Gamma server, over HTTP w
 vault/disk.py      the directory as files: the marker, the scan, the evidence of a move, the writes, the trash
 vault/store.py     vaults.db's rows of a vault: the bases, the journal, tombstones, directories, history
 vault/merge.py     the three-way merge of a note changed on disk
+vault/sources.py   a keeper's source files on another server: send, merge, install, a clash as a suggestion, unticking and ticking again (docs/dev/synced_folders.md)
+vault/text_merge.py    merge3, a source file's line merge against its base
 vault/links.py     links, pictures and highlights, block by block, between the file's text and Gamma's
 vault/upgrade.py   a folder kept on disk before synced vaults, taken onto the engine
 md_lens.py         the lens between a Markdown file and a page's blocks
 linked_files.py    files read where they are on this computer: a vault's PDFs, Opened files, the follow worker
 documents/         a page's document (docs/dev/documents.md): formats (the format registry), model (the stored shape and its view), text (a document's text for the index and the chat), text_anchors (a text file's highlight ranges placed again after it changes, docs/dev/highlight_relocation.md "Text files")
-work_folders/      a work folder's rules: the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
+work_folders/      a work folder's rules: the mark and its keeper (marks), the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
 annotations/       the highlights and comment threads of a page, a folder or the library as entries an agent reads and answers, the writing tools' hand (hand: a comment, a reply, a resolve, a highlight as an agent) and their places (places: a PDF quote, a text file's lines, a note, the page), the annotation files a work folder or a followed file writes on disk (docs/dev/annotations.md)
 zotero_sync.py     Zotero links: a personal workspace kept in step with a Zotero library (docs/dev/zotero_sync.md): the registry, the round, conflicts, the clock
 zotero_sync_rows.py    what the engine's parts share: the link's row, the round's state, pages.db rows, conflict rows and log lines

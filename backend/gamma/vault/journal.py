@@ -93,7 +93,7 @@ def _doc_landed(rnd, page_id: str, pending: dict) -> bool:
     even after a Reject. Where the log cannot say, compare the document
     with the bytes sent, as for attachments. A listed file has only a size."""
     if "sent" in pending:
-        landed = rnd.remote.landed(page_id, pending["token"], pending.get("at"))
+        landed = rnd.remote.landed(page_id, pending["token"], pending["at"])
         if landed is not None:
             return landed
     digest = pending.get("sent", pending["hash"])

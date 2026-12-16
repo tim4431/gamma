@@ -108,7 +108,7 @@ def run(rnd) -> dict:
     except disk.Stopped as e:
         if isinstance(e, folder_links.NotKeeper) and folder_links.work_vault(rnd.link):
             rnd.state[folder_links.LET_GO_THERE] = page_now()
-            rnd.state["not_keeper"] = True
+            rnd.state[folder_links.KEPT_THERE] = True
         rnd.status.update(stopped=str(e), last_error=str(e))
     except disk.Offline as e:
         rnd.status.update(offline=True, last_error=str(e))
@@ -129,9 +129,9 @@ def _claim_unsettled(rnd) -> bool:
 def _done(rnd, started: float) -> dict:
     sources.prune(rnd)
     if rnd.retry:
-        rnd.state["retry"] = sorted(rnd.retry)
+        rnd.state[folder_links.RETRY] = sorted(rnd.retry)
     else:
-        rnd.state.pop("retry", None)
+        rnd.state.pop(folder_links.RETRY, None)
     status = {"running": False, "started_at": started, "last_sync": page_now(), "last_error": "",
               "counts": rnd.counts, "kept": [{"path": p, "why": w, "force": f} for p, w, f in rnd.kept[:KEPT_SHOWN]],
               **rnd.status}
@@ -164,7 +164,7 @@ def _open(rnd) -> None:
         if rnd.work["keeper"] == rnd.link["token_id"]:
             rnd.state.pop(folder_links.HANDOVER, None)
         capable = rnd.remote.source_files(rnd.work)
-        rnd.state["source_files"] = capable
+        rnd.state[folder_links.SOURCE_FILES] = capable
         rnd.source_files = capable and folder_links.work_vault(rnd.link)
         rnd.review_notes = rnd.source_files     # the token's server resolves the policy for each merge
     claim = rnd.source_files and not rnd.work["keeper"]

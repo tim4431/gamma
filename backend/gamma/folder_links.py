@@ -190,8 +190,14 @@ REMOTE_LOWERED = "A synced folder of another server pushes everything and pulls:
 MARK_GONE = "the other server let go of this synced folder (its mark is gone there): remove this vault"
 NOT_KEEPER = "Another computer now keeps this folder"
 # When a remote work folder lost its mark or changed keepers, the link
-# stops acting on that folder for good (``work_vault``, ``_works``).
-LET_GO_THERE = "let_go_there"
+# stops acting on that folder for good (``work_vault``, ``_works``);
+# ``KEPT_THERE`` beside it says another computer keeps it (``NOT_KEEPER``).
+LET_GO_THERE, KEPT_THERE = "let_go_there", "not_keeper"
+# The state keys a remote work folder's round writes (gamma/vault/sync.py):
+# the pages it left to try again, which make the next tick's round a whole
+# one (``due``), and whether that server took a keeper's text saves at the
+# last look (False: an older server, which allows no online editing).
+RETRY, SOURCE_FILES = "retry", "source_files"
 
 
 class NotKeeper(vault_disk.Stopped):
@@ -295,7 +301,7 @@ def work_vault(link: dict) -> bool:
 def online_edit(link: dict) -> bool | None:
     """The computer's consent where the server supports online editing.
     Creation requires support. A round can discover an older server."""
-    if link.get("remote_url") and work_vault(link) and link["state"].get("source_files") is not False:
+    if link.get("remote_url") and work_vault(link) and link["state"].get(SOURCE_FILES) is not False:
         return link["state"].get(ONLINE_EDIT) is True
     return None
 
@@ -3089,7 +3095,7 @@ def _vault_round(link: dict, started: float, *, force: str, direction: str, conf
     if choosing(link):
         return _stopped(link, started, CHOOSE_FIRST)
     if link["state"].get(LET_GO_THERE):
-        return _stopped(link, started, NOT_KEEPER if link["state"].get("not_keeper") else MARK_GONE)
+        return _stopped(link, started, NOT_KEEPER if link["state"].get(KEPT_THERE) else MARK_GONE)
     if not link["remote_url"] and not workspaces.role_of(link["workspace_id"], link["created_by"]):
         return _failed(link, local_remote.NO_ACCESS)
     lowered = link["status"].get("push_off")
@@ -3297,7 +3303,7 @@ def due(link: dict) -> str:
     if link["kind"] == "file":
         moved = gamma_sync.moved(dest_of(link), link["state"]) or bool(link["remote_url"]) and _poll(link)
         return "both" if moved else ""
-    if not link["remote_url"] or link["state"].get("retry"):
+    if not link["remote_url"] or link["state"].get(RETRY):
         return "both"
     moved = _remote_moved(link)
     if moved is None:

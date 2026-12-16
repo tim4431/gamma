@@ -668,7 +668,7 @@ def test_removing_a_vault_never_releases_another_keepers_folder(owner, disk, ove
         stopped = []
         monkeypatch.setattr(runner, "stop_link", lambda link_id, why="": stopped.append((link_id, why)))
         for _ in range(2):
-            assert _sync(owner, lid)["stopped"] == "Another computer now keeps this folder"
+            assert _sync(owner, lid)["stopped"] == folder_links.NOT_KEEPER
         assert stopped == [(lid, "detached")]
         assert not folder_links.work_vault(folder_links.get_link(lid))
     owner.delete(f"/api/folder-links/{lid}", params={"pages": "remove"}).raise_for_status()
