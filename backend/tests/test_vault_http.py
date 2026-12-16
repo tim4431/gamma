@@ -452,10 +452,10 @@ def _lost_answer(monkeypatch, page, *, once=True, silent=False):
     ``silent`` the server answers nothing more that round."""
     real, state = gamma_sync.Server._send, {"hit": False}
 
-    def send(srv, method, path, headers, body=None):
+    def send(srv, method, path, headers, body=None, **kw):
         if silent and state["hit"]:
             raise gamma_sync.Unreachable("timed out")
-        out = real(srv, method, path, headers, body)
+        out = real(srv, method, path, headers, body, **kw)
         if method == "POST" and page in path and path.rsplit("/", 1)[-1] in ("ops", "plan") and not (once and state["hit"]):
             state["hit"] = True
             raise gamma_sync.Unreachable("the answer broke off")
@@ -1051,11 +1051,11 @@ def test_a_vault_reads_its_folders_pages_whether_the_library_lists_them_or_not(o
         [{"id": new_block_id(), "content": "a file's words", "properties": {}, "children": []}])
     real, asked = gamma_sync.Server._send, []
 
-    def send(srv, method, path, headers, body=None):
+    def send(srv, method, path, headers, body=None, **kw):
         if path.startswith("/api/blocks/root/children"):
             asked.append(path)
             path = path if honoured else "/api/blocks/root/children"
-        return real(srv, method, path, headers, body)
+        return real(srv, method, path, headers, body, **kw)
     monkeypatch.setattr(gamma_sync.Server, "_send", send)
     root = disk / f"VH within {honoured}"
     link = _remote_vault(owner, over_http, folder, root, _token())
@@ -1074,9 +1074,9 @@ def test_each_request_names_the_vaults_client(owner, disk, over_http, monkeypatc
     ``X-Gamma-Client``."""
     real, sent = gamma_sync.Server._send, []
 
-    def send(srv, method, path, headers, body=None):
+    def send(srv, method, path, headers, body=None, **kw):
         sent.append((method, path.split("?")[0], headers.get(CLIENT_HEADER)))
-        return real(srv, method, path, headers, body)
+        return real(srv, method, path, headers, body, **kw)
     monkeypatch.setattr(gamma_sync.Server, "_send", send)
     folder = make_folder(owner, "VH client")
     root = disk / "VH client"

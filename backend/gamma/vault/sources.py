@@ -53,7 +53,8 @@ def _eligible(path: str, data: bytes) -> bool:
 def base_bytes(rnd, read: Read) -> bytes | None:
     """Read only the bounded text that can become a base. A second save
     after the scan belongs to the next observation."""
-    if read.format != "text" or read.size > file_changes.FILE_MAX or read.listed or not external_edits.eligible(read.path):
+    if (read.format != "text" or read.size > file_changes.FILE_MAX or read.listed
+            or not external_edits.eligible(read.path)):
         return None
     data = external_edits._read(rnd.root, read.path)
     if data is None or content_digest(data) != read.hash:
@@ -169,9 +170,9 @@ def _text(rnd, read: Read, row: dict, info: Info, data: bytes, server: bytes | N
             text_editor._editable(base)
         text_editor._editable(server)
         first, final = merge3(base, data, server)
-        text_editor._editable(first)
-        text_editor._editable(final)
-        if first != final and not text_editor.can_suggest(first, final):
+        if first == final:
+            text_editor._editable(final)
+        elif not text_editor.can_suggest(first, final):  # which reads both as the editor does
             raise text_editor.NotEditable(text_editor.UNTRACKABLE, "the conflict does not fit the journal")
         if final != data and not rnd.pulling:
             raise Waiting("the merge needs a pull to install it")

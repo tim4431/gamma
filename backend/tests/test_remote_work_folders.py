@@ -509,8 +509,8 @@ def test_a_server_without_source_files_keeps_existing_links_but_refuses_new_work
     _save(owner, link)
     send = gamma_sync.Server._send
 
-    def older(server, method, path, headers, body=None):
-        status, data = send(server, method, path, headers, body)
+    def older(server, method, path, headers, body=None, **kw):
+        status, data = send(server, method, path, headers, body, **kw)
         if path == "/api/sync/whoami":
             who = json.loads(data)
             del who["source_files"]

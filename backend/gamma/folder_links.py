@@ -195,9 +195,11 @@ NOT_KEEPER = "Another computer now keeps this folder"
 LET_GO_THERE, KEPT_THERE = "let_go_there", "not_keeper"
 # The state keys a remote work folder's round writes (gamma/vault/sync.py):
 # the pages it left to try again, which make the next tick's round a whole
-# one (``due``), and whether that server took a keeper's text saves at the
-# last look (False: an older server, which allows no online editing).
-RETRY, SOURCE_FILES = "retry", "source_files"
+# one (``due``), whether that server took a keeper's text saves at the
+# last look (False: an older server, which allows no online editing), and
+# whether the disk wins every clash until a claim of a folder without a
+# keeper settles (docs/dev/synced_folders.md "Claiming an older folder").
+RETRY, SOURCE_FILES, DISK_WINS = "retry", "source_files", "disk_wins"
 
 
 class NotKeeper(vault_disk.Stopped):
