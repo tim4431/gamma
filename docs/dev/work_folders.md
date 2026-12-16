@@ -168,8 +168,8 @@ work in such a folder for that server's chats and comments
   desktop app moves the vault with it (`POST /api/remote-servers/move`,
   [https.md](https.md)): the link, its state and its mark stay as they are.
 - **Locked switches.** Push stays everything and pull on (`REMOTE_LOWERED`:
-  "A work folder of another server pushes everything and pulls: remove the
-  vault to stop it."): pull, because what its workspace's editors change
+  "A synced folder of another server pushes everything and pulls: stop
+  syncing it to end that."): pull, because what its workspace's editors change
   there, edits made online among them, reaches the directory only by a
   pull; push, because its files are that server's pages only through the
   directory. Raising a remote kept folder to everything is still refused
