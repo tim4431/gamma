@@ -203,7 +203,9 @@ RETRY, SOURCE_FILES, DISK_WINS = "retry", "source_files", "disk_wins"
 
 
 class NotKeeper(vault_disk.Stopped):
-    """The work folder now belongs to another computer."""
+    """The work folder now belongs to another computer: its mark names
+    another keeper, or its server refused this link's write
+    (marks.WriterNotKeeper). The link stops."""
 
     def __init__(self):
         super().__init__(NOT_KEEPER)
