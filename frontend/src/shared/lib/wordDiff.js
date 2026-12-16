@@ -109,7 +109,10 @@ function backtrack(trace, A, B, d, k) {
 // place of a long text costs that place; the middle goes through the LCS
 // table, or Myers' diff where it is too large for the table. With `tail`
 // false only the head is matched first and the rest is read from the
-// start, the word diff's way (`wordDiff`, `matched`).
+// start, the word diff's way (`wordDiff`, `matched`); where Myers' diff
+// gives up on that rest (past MAX_STEPS), the tail is matched first after
+// all, so a thousand words pasted into a long block are all it adds, the
+// words after them kept.
 function diffIndices(A, B, { tail: trimTail = true } = {}) {
   const n = A.length, m = B.length;
   let head = 0;
@@ -128,7 +131,10 @@ function diffIndices(A, B, { tail: trimTail = true } = {}) {
       else { ops.push(["add", -1, head + j]); j++; }
     }
   } else {
-    for (const [x, y] of matches(a, b) || []) {
+    const pairs = matches(a, b);
+    // past MAX_STEPS, the common tail is still kept
+    if (!pairs && !trimTail) return diffIndices(A, B);
+    for (const [x, y] of pairs || []) {
       for (; i < x; i++) ops.push(["del", head + i, -1]);
       for (; j < y; j++) ops.push(["add", -1, head + j]);
       ops.push(["same", head + i++, head + j++]);
@@ -162,7 +168,8 @@ export function diffRuns(A, B, options) {
 // its "add". The common tail is not matched first (diffIndices' `tail`),
 // so a text that is the start of the other, changed, ends in what the
 // other has past it, added, even where the other ends in its last word:
-// a quote cut short (pdf/highlightReview.js quoteDiff's `clipped`).
+// a quote cut short (pdf/highlightReview.js quoteDiff's `clipped`, which
+// cuts the other short enough that Myers' diff never gives up on it).
 export function wordDiff(a, b) {
   const A = tokens(a), B = tokens(b);
   const out = [];
