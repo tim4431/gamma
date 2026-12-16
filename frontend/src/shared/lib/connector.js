@@ -19,6 +19,13 @@ import { useEffect, useRef } from "react";
 // this page — so nothing here can tell, and callers treat it as unknown.
 export const IS_DESKTOP = typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
 
+// Whether the desktop app's shell takes the page ask `type` (vault/useVault.js
+// askShell): its page preload names those it passes on on the page's root
+// (desktop/preload.js, `data-gamma-shell-asks`), so a menu offers an ask
+// only to an app that takes it, not to one released before it.
+export const shellTakes = (type) => IS_DESKTOP && typeof document !== "undefined"
+  && (document.documentElement.dataset.gammaShellAsks || "").split(" ").includes(type);
+
 export function askConnectorHere({ tries = [0, 1500, 3000], timeout = 4500 } = {}) {
   return new Promise((resolve) => {
     if (typeof window === "undefined") { resolve(false); return; }

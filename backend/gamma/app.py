@@ -54,6 +54,7 @@ from .routers import (
     notices,
     ocr as ocr_router,
     page_reading as page_reading_router,
+    page_text,
     pages,
     pdf,
     prefs,
@@ -78,6 +79,7 @@ from .routers import remote_servers as remote_servers_api
 from .routers import folder_links as folder_links_api
 from .routers import local_agents as local_agents_api
 from .seed import ensure_admin_seed
+from .work_folders import marks
 
 # Worker threads for sync endpoints, streamed replies and file responses
 # (AnyIO's default limiter holds 40). Slow outbound work — the PDF proxy, an
@@ -370,6 +372,10 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": exc.detail, "error": "workspace_deleting", "workspace": exc.ws},
                             status_code=exc.status_code, headers=exc.headers)
 
+    @app.exception_handler(marks.NotKeeper)
+    async def not_keeper(request: Request, exc: marks.NotKeeper):
+        return JSONResponse({"error": "not_keeper"}, status_code=409)
+
     @app.exception_handler(page_reading.PageReading)
     async def page_reading_refused(request: Request, exc: page_reading.PageReading):
         # A person's write to a page they set to Reading (gamma/page_reading.py):
@@ -423,6 +429,7 @@ def create_app() -> FastAPI:
     app.include_router(recordings.router)
     app.include_router(blocks.router)
     app.include_router(pages.router)
+    app.include_router(page_text.router)
     app.include_router(ocr_router.router)
     app.include_router(trash_router.router)
     app.include_router(imports.router)

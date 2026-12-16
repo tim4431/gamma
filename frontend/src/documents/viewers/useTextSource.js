@@ -8,18 +8,22 @@ import { fileHash } from "../pageDocument.js";
 import { cutLinesOf, loadText } from "./textLoad.js";
 
 // A linked asset may name a revision just replaced on disk. Prefer the
-// editor's authoritative GET, but let a stalled access check fall back
-// to the ordinary reader.
+// session's authoritative GET (/api/pages/<id>/text), but let a stalled
+// one fall back to the ordinary reader.
 const READER_FALLBACK_MS = 1200;
 
-export function useTextSource({ doc, fileUrl, pageId, writable, checkingAccess, retain, keepPlace }) {
+// `writable`: the reader holds the file's complete session (an editor of a
+// work folder's text file); `locked`: but may not change it now (the file
+// set to Reading), so a switch to Reading and back keeps the session, the
+// view and its history rather than falling back to the display read.
+export function useTextSource({ doc, fileUrl, pageId, writable, locked = false, retain, keepPlace }) {
   const docHash = fileHash(doc);
   const editing = writable && !!pageId && !!fileUrl;
   const session = useMemo(() => editing ? textSession(pageId) : retain ? pendingTextSession(pageId) : null, [editing, retain, pageId]);
   const saving = useTextSession(session);
   const live = saving?.phase === "ready" && (editing || saving.pending);
-  const editable = live && editing && saving.editable;
-  const opening = checkingAccess || (editing && ["idle", "loading"].includes(saving.phase));
+  const editable = live && editing && saving.editable && !locked;
+  const opening = editing && ["idle", "loading"].includes(saving.phase);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -30,6 +34,15 @@ export function useTextSource({ doc, fileUrl, pageId, writable, checkingAccess, 
     else session.open();
     return release;
   }, [session, editing]);
+  // A save refused while the file was set to Reading leaves the session
+  // read-only with the typing held: lifting Reading checks the disk again
+  // and saves it.
+  const wasLocked = useRef(locked);
+  useEffect(() => {
+    const lifted = wasLocked.current && !locked;
+    wasLocked.current = locked;
+    if (lifted && editing && session?.getState().phase === "ready" && !session.getState().editable) session.open();
+  }, [session, editing, locked]);
   const seenHash = useRef(docHash);
   useEffect(() => {
     if (seenHash.current === docHash) return;

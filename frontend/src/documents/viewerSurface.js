@@ -16,8 +16,12 @@ import { EXTENSIONS } from "./formats.js";
 // onHighlightAction(id, action, value) is the bar over one just made, and
 // onChatSelection(text, additive, {line, end, file}) hands the chat a
 // selection of lines ("" for a plain click, which clears the chat's set).
+// onFileFlush(pageId, surface, mode) and onStatus(text) serve the code view's
+// own Editing / Reviewing / Reading switcher (editor/ReviewMode.jsx
+// FileMode), left out without them (a viewer, a share link).
 const HANDLERS = ["onZoomTo", "onEffectiveScale", "onPlace", "onMarkDone", "onRegion", "onRegionJump", "onRegionContext",
-  "onRegionThread", "onMarginLost", "onAskRegion", "onReveal", "onAnchor", "onHighlightAction", "onChatSelection"];
+  "onRegionThread", "onMarginLost", "onAskRegion", "onReveal", "onAnchor", "onHighlightAction", "onChatSelection",
+  "onFileFlush", "onStatus"];
 
 // The extensions a replacement of `doc` may bring, for the file picker's
 // accept: the registry rows of the document's format (formats.js), "" for
@@ -27,16 +31,14 @@ export function replaceAccept(doc) {
   return Object.entries(EXTENSIONS).filter(([, row]) => row.format === doc.format).map(([ext]) => ext).join(",");
 }
 
-// `state`: {doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, checkingAccess, scale
+// `state`: {doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, scale
 // (App's pdfScale), mark, regions (the placed highlights: a picture's
 // regions, a text file's ranges), anchors, flashId, regionMode, moveMode,
-// commentMargin, marginRef, scrollRef, captureRef}; `review` how the page's
-// suggestions show (App's: "decide", "draw" on a page set to Reading, null
-// for a viewer or a share link), which the code view draws an agent's
-// changes to its file by; `writable` the code view may edit its file (a
-// work folder's on this computer's server, the reader an editor there:
-// TextViewer.jsx); `checkingAccess` the local file's first permission
-// lookup is still pending; `moveMode` a highlight
+// commentMargin, marginRef, scrollRef, captureRef}; `review` how the
+// suggestions of the page's file show (App's: "decide", "draw" on a file set
+// to Reading, null for a viewer or a share link), which the code view draws
+// the changes to its file by; `writable` the code view may edit its file
+// (TextViewer.jsx); `moveMode` a highlight
 // waits to be moved to the next selection (App's moveHighlightId, the
 // PDF's moveMode); `mark` a line link's target on this
 // page ({kind: "line", line, to, quote}, or `scrollOnly` for Back's return
@@ -52,12 +54,12 @@ export function useViewerSurface(state, handlers) {
   const fns = useRef(handlers);
   fns.current = handlers;
   const given = HANDLERS.map((k) => !!handlers[k]);
-  const { doc, fileUrl, pageId, readOnly, hidden, phone, review = null, writable = false, checkingAccess = false, scale, mark = null, regions, anchors,
+  const { doc, fileUrl, pageId, readOnly, hidden, phone, review = null, writable = false, scale, mark = null, regions, anchors,
     flashId, regionMode, moveMode = false, commentMargin, marginRef, scrollRef, captureRef } = state;
   const surface = useMemo(() => {
     const call = (k) => (fns.current[k] ? (...args) => fns.current[k]?.(...args) : null);
     return {
-      doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, checkingAccess,
+      doc, fileUrl, pageId, readOnly, hidden, phone, review, writable,
       scale: { value: scale, onZoomTo: call("onZoomTo"), onEffectiveScale: call("onEffectiveScale") },
       place: fns.current.placeOf?.() ?? null, onPlace: call("onPlace"), reportRef,
       mark, onMarkDone: call("onMarkDone"),
@@ -66,9 +68,10 @@ export function useViewerSurface(state, handlers) {
       commentMargin, marginRef, onMarginLost: call("onMarginLost"), scrollRef, captureRef,
       onAskRegion: call("onAskRegion"), onReveal: call("onReveal"),
       onAnchor: call("onAnchor"), onHighlightAction: call("onHighlightAction"), onChatSelection: call("onChatSelection"),
+      onFileFlush: call("onFileFlush"), onStatus: call("onStatus"),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `given` stands for the handlers' presence
-  }, [doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, checkingAccess, scale, mark, regions, anchors, flashId, regionMode, moveMode,
+  }, [doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, scale, mark, regions, anchors, flashId, regionMode, moveMode,
     commentMargin, marginRef, scrollRef, captureRef, ...given]);
   return { surface, reportRef };
 }

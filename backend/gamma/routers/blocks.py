@@ -11,8 +11,8 @@ from fastapi.responses import JSONResponse
 from fractional_indexing import generate_key_between
 from pydantic import BaseModel
 
-from ..auth import (actor_of, link_ratelimit, person_of, require_ws, require_ws_writer, resolve_ws, share_scope,
-                    share_via, writer_client)
+from ..auth import (DISK_CLIENT, actor_of, link_ratelimit, person_of, require_ws, require_ws_writer, resolve_ws,
+                    share_scope, share_via, writer_client)
 from ..blocks_store import (
     BLOCK_COLUMNS,
     FOLDERS,
@@ -49,10 +49,10 @@ from ..blocks_store import (
     valid_block_id,
     write_lock,
 )
-from .. import authorship, cloud_auth, comments, ocr_auto, page_reading, storage, trash, upload_gc
+from .. import authorship, cloud_auth, comments, file_changes, ocr_auto, page_reading, storage, trash, upload_gc
 from ..db import connect_pages_db, page_now
 from ..ink import upload_name
-from ..documents.model import document_props
+from ..documents.model import document_props, file_hash, page_document
 from ..json_response import OrjsonResponse
 from ..markdown_export import build_tree
 from ..ops import (MAX_CONTENT, SERVER_KEYS, OpError, StorableBody, after_commits, apply_each, client_ops, client_props,
@@ -60,7 +60,7 @@ from ..ops import (MAX_CONTENT, SERVER_KEYS, OpError, StorableBody, after_commit
                    trash_pages)
 from ..storage import upload_refs
 from ..textnorm import fuzzy_pattern, literal_runs
-from ..work_folders import filing as work_filing
+from ..work_folders import filing as work_filing, marks
 from ..work_folders.library import SQL_IN_LISTING
 from .search import scope_pages
 
@@ -615,8 +615,8 @@ def ub_get_subtree(block_id: str, request: Request):
     """The block with its whole subtree. For a page — or the pseudo-page
     ``folders`` / ``labels``, a member's read of a whole tree — ``seq`` is
     the op log's position this tree reflects: the live session catches up
-    from it. A page's carries ``reading``: whether the caller set it to
-    Reading (gamma/page_reading.py), never through a share link."""
+    from it. A page's carries ``reading`` and ``file_reading``: whether the
+    caller set its notes or source file to Reading, never through a share link."""
     scope = share_scope(request)
     with connect_pages_db(resolve_ws(request)) as conn:
         if _reach(conn, block_id, scope) is None:
@@ -629,7 +629,10 @@ def ub_get_subtree(block_id: str, request: Request):
         rows = fetch_subtree(conn, block_id)
         page = bool(rows) and rows[0][1] == "root"
         seq = latest_seq(conn, block_id) if page or (rows and block_id in TREES) else None
-        reading = page and scope is None and page_reading.reading(conn, request.state.user_id or "", block_id)
+        if page:
+            account = request.state.user_id if scope is None else ""
+            reading = page_reading.reading(conn, account, block_id)
+            file_reading = page_reading.reading(conn, account, block_id, surface="file")
         conn.rollback()
     if not rows:
         raise HTTPException(status_code=404, detail="block not found")
@@ -638,6 +641,7 @@ def ub_get_subtree(block_id: str, request: Request):
         out["seq"] = seq
     if page:
         out["reading"] = reading
+        out["file_reading"] = file_reading
     return OrjsonResponse(out)
 
 
@@ -846,7 +850,7 @@ def _put_block(block_id: str, payload: UBUpdateRequest, request: Request, ws: st
 
 
 @router.delete("/blocks/{block_id}")
-def ub_delete_block(block_id: str, request: Request):
+def ub_delete_block(block_id: str, request: Request, base: str | None = None):
     if block_id == "root":
         raise HTTPException(status_code=400, detail="cannot delete root block")
     ws = require_ws_writer(request)
@@ -863,6 +867,17 @@ def ub_delete_block(block_id: str, request: Request):
             if scope is not None:
                 raise HTTPException(status_code=403, detail="share editors cannot delete the shared page")
             actor, client = actor_of(request), writer_client(request)
+            if client == DISK_CLIENT and base is not None:
+                # An online save since the scan takes precedence over a removal on disk.
+                write_lock(conn)
+                marks.check_page_keeper(conn, block_id)
+                row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ? AND parent_id = 'root'",
+                                   (block_id,)).fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="block not found")
+                current = file_hash(page_document(load_props(row[0])))
+                if current != base:
+                    return JSONResponse(file_changes.changed(current).body(), status_code=409)
             if cloud_auth.settings()["share_host"]:
                 delete_page(ws, conn, block_id, actor=actor, client=client)
                 return {"ok": True, "id": block_id}
@@ -1044,7 +1059,10 @@ def ub_put_children(block_id: str, payload: UBPutChildrenRequest, request: Reque
             if page_id is None:
                 raise HTTPException(status_code=404, detail="block not found")  # in Recently deleted
             old_rows = [r for r in fetch_subtree(conn, block_id) if r[0] != block_id]
-            _made_here(ws, conn, rows, old_rows, actor_of(request), writer_client(request), now)
+            client = writer_client(request)
+            if work_filing.writer_of(client) == "vault":
+                marks.check_page_keeper(conn, page_id)
+            _made_here(ws, conn, rows, old_rows, actor_of(request), client, now)
             old_refs = subtree_refs(old_rows)
             delete_children(conn, block_id)
             try:

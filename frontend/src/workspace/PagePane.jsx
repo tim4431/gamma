@@ -117,6 +117,7 @@ export default function PagePane({ pageId, title, dock = false, overlay, scroll,
     apiJson(`${API}/blocks/${pageId}/subtree`).then((data) => {
       if (!on) return;
       pageReading.knowReading(pageId, data.reading, since);
+      pageReading.knowReading(pageId, data.file_reading, since, "file");
       const children = data.block?.children || [];
       setPage({ id: pageId, block: data.block, children: overlay ? overlay(pageId, children) : children, error: "" });
     }, (err) => { if (on) setPage((p) => (p.id ? p : { id: pageId, block: null, children: EMPTY, error: err?.message || String(err) })); });

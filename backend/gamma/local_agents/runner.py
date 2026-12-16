@@ -112,6 +112,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import Future
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1227,7 +1228,8 @@ class _ChatTurn:
         self.built = False
         self.copy = None                # its work folder's text files as it found them (file_changes.checkpoint)
         self.notes = None               # (link id, its notes' hashes as it found them, folder_links.note_hashes)
-        self.reviewing = False          # the account it is for was Reviewing as it started
+        self.review_notes = False       # the account's modes when the turn started
+        self.review_files = False
         self.files: list[dict] = []     # what its journal wrote, for its card (file_changes.journal)
         self.tracked: set[str] = set()  # the vault's files, by path folded: what the vault's detail may name
         self.end = {"state": "failed", "error": "", "record": ""}
@@ -1268,8 +1270,11 @@ class _ChatTurn:
             self._stopping()
             self._journal()
             self._close()
-            if self.home.remote and (self.changes or self.built):
-                self._push()
+            if self.home.remote:
+                with _lock:
+                    self.run["claimed"] = False  # the last snapshot is complete, the round may install files
+                if self.changes or self.built:
+                    self._push()
 
     def _close(self) -> None:
         """The turn's end written: its message (with the threads its agent
@@ -1317,11 +1322,11 @@ class _ChatTurn:
     def _journal(self) -> None:
         """The turn's changes to the files of its copy journaled, once,
         however the turn ended (``file_changes.journal``): open rows when
-        the account it is for was Reviewing as it started, else kept; what
+        the account was Reviewing files as it started, else kept; what
         it wrote goes on the turn's card (``files``). Each note it changed
         is marked as its own (``folder_links.credit_notes``), while the run
         still holds the folder's notes, so the round after merges it as the
-        agent's: a suggestion in Reviewing, drawn in the note and not on
+        agent's: a suggestion when Reviewing notes, drawn in the note and not on
         the card. Nothing for a vault that is gone meanwhile. Never raises:
         the turn's end is written after it, and its changes are then listed
         as before."""
@@ -1341,7 +1346,7 @@ class _ChatTurn:
         if copy is not None:
             try:
                 turn = file_changes.Turn(account=self.person, agent=stamp, turn=self.turn_id,
-                                         conversation=self.conversation_id, reviewing=self.reviewing)
+                                         conversation=self.conversation_id, reviewing=self.review_files)
                 self.files = file_changes.journal(self.ws, copy, turn)
             except Exception as e:  # noqa: BLE001 — the turn ends; its changes are listed, not reviewed
                 log.warning(f"[agents] journaling what {self.turn_id} changed: {e}")
@@ -1349,22 +1354,23 @@ class _ChatTurn:
             try:
                 folder_links.credit_notes(link, self.root, notes[1], {"source": agent_changes.COMPUTER,
                                                                       "account": self.person, "agent": stamp},
-                                          self.reviewing)
+                                          self.review_notes)
             except Exception as e:  # noqa: BLE001 — the turn ends; its notes merge as the folder's rule says
                 log.warning(f"[agents] marking the notes {self.turn_id} changed: {e}")
 
     def _review(self, link: dict | None, context: dict) -> dict | None:
         """What the prompt says of the review of the turn's changes, in a
-        work folder of this server: whether its account was Reviewing as it
-        started, and where the conversation's changes were undone since its
+        work folder of this server: the account's notes and file modes as
+        it started, and where the conversation's changes were undone since its
         last turn (``file_changes.undone_since``: places alone)."""
         from .. import agent_changes, file_changes, folder_links
 
         if link is None or self.home.remote or not folder_links.work_folder_link(link):
             return None
-        self.reviewing = agent_changes.reviewing(self.person)
+        self.review_notes = agent_changes.reviewing(self.person)
+        self.review_files = agent_changes.file_reviewing(self.person)
         undone = file_changes.undone_since(self.ws, self.person, self.conversation_id, context.get("since") or "")
-        return {"reviewing": self.reviewing, "undone": undone}
+        return {"notes": self.review_notes, "files": self.review_files, "undone": undone}
 
     def _tools(self) -> None:
         """Gamma's tools for the turn, once. A turn of this server mints them
@@ -1514,7 +1520,7 @@ class _ChatTurn:
             link = folder_links.get_link(self.link_id)
             if link is None or link["status"].get(folder_links.PAUSED) or folder_links.choosing(link):
                 return
-            folder_links.run_in_background(self.link_id, direction="push")
+            folder_links.run_in_background(self.link_id, direction="push", wake=True)
         except Exception as e:  # noqa: BLE001 — the next round pushes it
             log.warning(f"[agents] pushing what {self.turn_id} of vault {self.link_id} changed: {e}")
 
@@ -1575,6 +1581,8 @@ class _ChatTurn:
         if place["path"] and _place(place["path"]) != self.run["dir"]:   # moved while it waited: not its queue
             self._fail("The directory this conversation works in moved on this computer: send this again.")
         link = place["link"]
+        if self.home.remote and link and link["id"] != self.link_id:
+            self._fail(home.NOT_KEPT)  # a new vault at the same path owns a different lock
         if link is not None and (link["status"].get(folder_links.PAUSED) or folder_links.choosing(link)):
             self._fail("The synced folder is paused on this computer: send this again once it syncs.")
         self.owner = self.home.whose(link, context)
@@ -1616,10 +1624,14 @@ class _ChatTurn:
         self.root = Path(place["path"])
         if place["kind"] == "own":
             self.root.mkdir(parents=True, exist_ok=True)   # its first turn makes it
-        self.tracked = {path.casefold() for path in vault_store.files(link["id"])} if link is not None else set()
-        with _lock:
-            self.run["claimed"] = True
-            self.run["since"] = page_now()
+        # A remote turn and an online edit cannot both take the directory.
+        # Let the current round finish before claiming it for the agent.
+        with folder_links._holding(link["id"]) if link and self.home.remote else nullcontext():
+            self._check_stop()
+            self.tracked = {path.casefold() for path in vault_store.files(link["id"])} if link is not None else set()
+            with _lock:
+                self.run["claimed"] = True
+                self.run["since"] = page_now()
         store.turn_running(self.turn_id)
         self._show(force=True, state="running")
         self._check_stop()

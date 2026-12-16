@@ -27,7 +27,6 @@ let elsewhere = false;
 //             is of: until the next page's comes, that page has none, so it
 //             never shows the last page's chip, banner or notes lock; the same
 //             page asked again (a `vault` message) keeps its own meanwhile.
-//   checking  the first lookup of this page is still pending on this server
 //   refresh   asks again for the page open when it runs, so a handler that
 //             awaited something first asks for the page open by then (stable)
 //   banner    the page's banner (vaultState.vaultBanner) until it is
@@ -123,13 +122,12 @@ export function useVault(pageId, enabled, { track = "", tick = "", setStatus = n
     trackLink(track, tick);
   }, [track, tick, enabled, trackLink]);
   const state = held.pageId === pageId ? held.state : null;
-  const checking = IS_DESKTOP && !elsewhere && enabled && !!pageId && held.pageId !== pageId;
   const banner = vaultBanner(state);
   const key = bannerKey(pageId, banner);
   const dismissBanner = useCallback(() => setDismissed(key), [key]);
   const closeTracking = useCallback(() => setTracking(null), []);
   return {
-    state, checking, refresh, banner: key !== dismissed ? banner : null, dismissBanner,
+    state, refresh, banner: key !== dismissed ? banner : null, dismissBanner,
     adding, setAdding, addingFile, setAddingFile, editing, setEditing,
     links, refreshLinks, tracking, track: trackLink, closeTracking, watchRound,
   };
@@ -140,7 +138,8 @@ export function useVault(pageId, enabled, { track = "", tick = "", setStatus = n
 // directory), `follow-file-on-disk {page}` (push from a file), `reveal-on-disk
 // {page}`, `relocate-file {page}`, `carry-to-server {page}` (an opened PDF to
 // another server's library), `copy-file {page}` (its file on the clipboard),
-// each for the workspace open here. The first two
+// `add-synced-folder` (a directory made a folder, the library menu's, offered
+// when shellTakes it), each for the workspace open here. The first two
 // keep their names from before synced vaults, the only ones a desktop app
 // released before them passes on: it may show a page of a server updated
 // since. The shell answers the page nothing: what it does reaches the page

@@ -1,29 +1,72 @@
 """The folder tree as the work-folder rules read it (docs/dev/work_folders.md
 "The mark"). A work folder's root folder W carries the mark,
-``properties.vault = {pull, library}``, written by its vault alone: ``pull``
+``properties.vault = {pull, library, edit, keeper}``, written by its vault alone: ``pull``
 whether a person's changes to its notes reach the disk, ``library``
-whether the files it makes pages of are library documents too. W(f), the
+whether the files it makes pages of are library documents too, ``edit``
+whether their text can be edited online and ``keeper`` the token of the
+computer that keeps the folder. W(f), the
 work folder a folder is in, is the nearest folder on f's chain, f
 included, that carries the mark; none for a library folder and for an id
 that names no folder. Twin of frontend/src/explorer/workFolders.js
 ``treeOf`` / ``workOf`` / ``markOf``."""
 
 import json
+import time
+from contextvars import ContextVar
 
 from .. import blocks_store  # a module import: blocks_store's page writers import this module
+from ..db import connect_users_db
+
+
+# Bound by auth.session_middleware. An in-process vault (including the
+# workspace owner's Detach) has no token.
+request_token = ContextVar("request_token", default="")
+
+
+class NotKeeper(Exception):
+    """A request from a different vault than the folder's."""
+
+
+def check_keeper(mark: dict | None, *, claim_by: str = "") -> None:
+    """Only the keeper writes. A claim can replace a dead token or
+    another token of the claiming account."""
+    token = request_token.get()
+    if not token or not mark or not mark["keeper"] or mark["keeper"] == token:
+        return
+    if claim_by:
+        with connect_users_db() as conn:
+            keeper = conn.execute("SELECT user_id FROM integration_tokens WHERE id = ? AND expires_at > ?",
+                                  (mark["keeper"], int(time.time()))).fetchone()
+        if not keeper or keeper[0] == claim_by:
+            return
+    raise NotKeeper()
+
+
+def check_page_keeper(conn, page_id: str) -> bool:
+    """Refuse a different keeper, even for a batch of notes alone. Only
+    a local vault or a token named on the mark may claim external edits."""
+    if not request_token.get():
+        return True
+    row = conn.execute("SELECT f.properties FROM unified_blocks p JOIN unified_blocks f ON f.id = p.work_folder "
+                       "WHERE p.id = ?", (page_id,)).fetchone()
+    mark = mark_of(blocks_store.load_props(row[0])) if row else None
+    check_keeper(mark)
+    return bool(mark and mark["keeper"])
 
 
 def mark_of(props) -> dict | None:
-    """A folder's mark from its properties, ``{pull, library}``; None for a
-    folder that carries none."""
+    """A folder's mark, or None. An older mark grants no online edits."""
     mark = props.get("vault") if isinstance(props, dict) else None
-    return {"pull": mark.get("pull") is True, "library": mark.get("library") is True} if isinstance(mark, dict) else None
+    if not isinstance(mark, dict):
+        return None
+    return {"pull": mark.get("pull") is True, "library": mark.get("library") is True,
+            "edit": mark.get("edit") is True, "keeper": mark["keeper"] if isinstance(mark.get("keeper"), str) else ""}
 
 
 class Tree:
     """The folder tree from ``tree_rows(conn, FOLDERS)``: ``parent`` (id ->
     parent id, ``FOLDERS`` at the top), ``names`` (id -> name), ``marks``
-    (W -> {"pull", "library"}) and ``order`` (ids, parents first)."""
+    (W -> its mark) and ``order`` (ids, parents first)."""
 
     def __init__(self, parent: dict, names: dict, marks: dict, order: list):
         self.parent, self.names, self.marks, self.order = parent, names, marks, order

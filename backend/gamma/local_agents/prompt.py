@@ -303,18 +303,19 @@ def _how(agent: str, owner: str, place: dict, ask: bool, tools: bool, review: di
 
 
 def _reviewed(owner: str, review: dict | None) -> list[str]:
-    """What the agent is told of the review of its changes to the files
-    (gamma/file_changes.py): in Reviewing, that each is a suggestion
+    """What the agent is told of the modes for notes and source files:
+    in Reviewing, that each change is a suggestion
     ``owner`` accepts or rejects; and where its earlier changes in the
     conversation were put back since its last turn, by place alone (never
     a line of a file: a secret file's are not the model's), as data."""
     if not review:
         return []
-    out = []
-    if review.get("reviewing"):
-        out.append(f"- {owner} reviews your changes to the files in Gamma: each stands as you wrote it until {owner} "
-                   "accepts or rejects it, and a rejected one is put back in the file as it was. Make each change "
-                   "once.")
+    notes = "Reviewing" if review["notes"] else "Editing"
+    files = "Reviewing" if review["files"] else "Editing"
+    out = [f"- Gamma uses {notes} for Markdown notes and {files} for source files."]
+    if review["notes"] or review["files"]:
+        out.append(f"- In Reviewing, each change is a suggestion. It stands as written until {owner} accepts or "
+                   "rejects it. Rejecting it restores the earlier text. Make each change once.")
     if review.get("undone"):
         out.append(f"- Since your last turn, {owner} put back these of your earlier changes in the files, as they "
                    f"were before you changed them: {json.dumps(_safe(review['undone']), ensure_ascii=False)}. Read "

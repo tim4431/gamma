@@ -22,6 +22,20 @@ import "./shared/lib/pointer.js";
 // (app/boot.js): the app takes their answers as it mounts.
 const boot = startBootReads();
 
+// The desktop app's tracking dialog over its window (desktop/main.js
+// openTrackOverlay): ?dialog=track&link=<id>&ws=<workspace>[&tick=][&theme=],
+// this page in the host's own session. It boots as the app does, then shows
+// the dialog alone on a transparent ground, the window showing through
+// (explorer/trackOverlay.jsx). The splash goes at once: the view shows once
+// the page has loaded, maybe before the dialog has.
+const params = new URLSearchParams(window.location.search);
+const trackLink = params.get("dialog") === "track" ? params.get("link") : null;
+if (trackLink) {
+  const root = document.getElementById("root");
+  for (const el of [document.documentElement, document.body, root]) el.style.background = "transparent";
+  root.replaceChildren();
+}
+
 // The formulas' fonts start loading now, beside the app's code, and a
 // formula whose faces are still loading stays hidden until they are in, so
 // a formula (a comment's thread, the LaTeX preview) always draws whole
@@ -56,12 +70,16 @@ Promise.all([loadLocale(resolveLocale(stored)).catch(() => ({})), languageSeen(s
       catalog = await loadLocale(locale).catch(() => ({}));
     }
     setLocale(locale, catalog);
-    return import("./app/App.jsx");
-  })
-  .then(({ default: App }) => {
-    ReactDOM.createRoot(document.getElementById("root")).render(
-      <React.StrictMode>
-        <App />
-      </React.StrictMode>
-    );
+    if (trackLink) {
+      // a module that could not load still closes the overlay
+      return import("./explorer/trackOverlay.jsx").then((m) => m.renderTrackDialog(trackLink, params, boot.session))
+        .catch(() => window.postMessage({ source: "gamma-app", type: "track-done", link: trackLink }, window.location.origin));
+    }
+    return import("./app/App.jsx").then(({ default: App }) => {
+      ReactDOM.createRoot(document.getElementById("root")).render(
+        <React.StrictMode>
+          <App />
+        </React.StrictMode>
+      );
+    });
   });

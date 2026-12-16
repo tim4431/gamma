@@ -58,8 +58,9 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
-import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
+import { editingModes } from "../editor/editingModes.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
 import { BacklinksPanel } from "../editor/BacklinksPanel";
@@ -262,7 +263,7 @@ import { useGuide } from "../guide/useGuide";
 import { guideEvents } from "../guide/events";
 import { useHelp } from "../help/useHelp.js";
 import { useWhatsNew } from "../help/useWhatsNew.js";
-import { askConnectorHere, IS_DESKTOP, useConnectorOpen } from "../shared/lib/connector.js";
+import { askConnectorHere, IS_DESKTOP, shellTakes, useConnectorOpen } from "../shared/lib/connector.js";
 import { Empty, StorageRing } from "../settings/SettingsKit";
 import { LazyBoundary, lazySurface, useLatch, whenIdle } from "../shared/ui/lazy";
 import { libraryAccess } from "../library/libraryAccess";
@@ -612,11 +613,12 @@ function captureViewerSnapshot(root) {
   try { return out.toDataURL("image/jpeg", SNAP_QUALITY); } catch { return null; }
 }
 
-// The agents' suggestions and the account's Editing / Reviewing mode, and
-// the pages it set to Reading, reach the server through the API
-// (chat/noteReview.js and editor/pageReading.js stay free of the browser,
-// for their tests).
+// The agents' suggestions, the account's Editing / Reviewing mode per
+// surface and the pages it set to Reading reach the server through the API
+// (chat/noteReview.js, editor/editingModes.js and editor/pageReading.js stay
+// free of the browser, for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
+editingModes.setRequest((path, init) => apiJson(`${API}${path}`, init));
 pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
 // The code view's save owners (documents/textSessions.js) likewise, each
 // sending only while the tab is still its account's and workspace's.
@@ -626,7 +628,7 @@ configureTextSessions({
 });
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
-window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
+editingModes.listen(window);
 
 // Horizontal card strip. No arrow chrome: the wheel pans it sideways.
 function CardCarousel({ label, children, className, guide }) {
@@ -713,7 +715,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const initialLabel = params.get("unlabelled") ? NO_LABEL : (params.get("label") || "");
   const initialFolder = params.get("folder") || "";
   // The desktop app's hand-over once it made a work folder (desktop/lib/vaults.js
-  // addDirectoryVault): its vault's tracking dialog opens (vault/useVault.js);
+  // workFolderOf): its vault's tracking dialog opens (vault/useVault.js);
   // `tick`, a file of its directory opened with Gamma that it does not track
   // yet, by its path there, which the dialog ticks (explorer/TrackDialog.jsx).
   const initialTrack = params.get("track") || "";
@@ -1109,17 +1111,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return link?.kind === "citation" || link?.kind === "line" ? link : null;
   });
   const [focusedBlockId, setFocusedBlockId] = useState("");
-  // The open page set to Reading by this account (editor/pageReading.js:
-  // known in the batch that loads the page, so it flips with the page), and
-  // so read-only as a viewer's is. `review`: how its suggestions show
-  // (editor/BlockTree.jsx, markup/ReviewLayer.jsx): decided, drawn alone on
-  // a Reading page, none for a viewer or through a share link, which has no
-  // journal to read. `readingPages`: every page set so, which the
-  // library's rename and the Move to page picker leave alone.
+  // The open page's notes set to Reading by this account (editor/
+  // pageReading.js: known in the batch that loads the page, so it flips
+  // with the page), and so read-only as a viewer's is: every note, ink,
+  // picture and PDF tool, and the ranges drawn in the code view, which are
+  // blocks too. `review`: how its note suggestions show (editor/
+  // BlockTree.jsx, markup/ReviewLayer.jsx): decided, drawn alone on a
+  // Reading page, none for a viewer or through a share link, which has no
+  // journal to read. The page's file has its own Reading (`fileReadingHere`)
+  // and so its own `fileReview`, for the code view's text and hunks alone.
+  // `readingPages`: every page whose notes are set so, which the library's
+  // rename and the Move to page picker leave alone.
   const readingPages = useReadingPages();
   const readingHere = useReading(focusedBlockId) && !shareMode;
+  const fileReadingHere = useReading(focusedBlockId, "file") && !shareMode;
   const readOnly = viewOnly || readingHere;
   const review = viewOnly || shareMode ? null : readingHere ? "draw" : "decide";
+  const fileReview = viewOnly || shareMode ? null : fileReadingHere ? "draw" : "decide";
   const [focusedBlock, setFocusedBlock] = useState(null);
   // The open page's document (documents/pageDocument.js): THE switch for
   // layout and page-level affordances. `docId`: the hash of the PDF it owns
@@ -5927,9 +5935,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const data = await apiJson(`${API}/blocks/${blockId}/subtree`);
       if (!current()) return;
       pageReading.knowReading(blockId, data.reading, since);
+      pageReading.knowReading(blockId, data.file_reading, since, "file");
       const children = collabRef.current.overlay(blockId, data.block?.children || []);
       loadedSeqRef.current = data.seq ?? null;
       setBlocks(loaded(children));
+      // The page's own document as fetched: a version replaced while this
+      // tab missed its op (a file saved online, pulled from a disk) reaches
+      // the viewer as the op would have brought it, so the code view reads
+      // the new text.
+      const doc = data.block?.properties?.doc;
+      if (doc && JSON.stringify(doc) !== JSON.stringify(focusedBlock?.properties?.doc)) {
+        applyRemoteRef.current?.([{ op: "set", id: blockId, props: { doc } }], blockId);
+      }
       r.tries = 0;
       postPill("refresh", null);
     } catch (err) {
@@ -7138,6 +7155,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // shows it locks it (`readingHere`), and this open's choices go by it;
       // a switch of it since the read was sent stands.
       pageReading.knowReading(blockId, subtreeData.reading, since);
+      pageReading.knowReading(blockId, subtreeData.file_reading, since, "file");
       const locked = viewOnly || pageReading.reading(blockId);
 
       setMissingPage(null);
@@ -8559,36 +8577,70 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     clearInkRuler();
     clearInkZoom();
   }
-  // Reading set on the open page (editor/ReviewMode.jsx), once what is
-  // being written has landed, since the server refuses this account's
-  // writes to the page from then on: the row editor closed (its close may
-  // tidy a table), the text box and the picture let go, the lasso cleared
-  // and the ink tools put down, at once (flushSync: what they leave is
-  // queued before the flush), a note's or a highlight's wait for a press
-  // ended, then the page's queued edits, the handwriting and the typing in
-  // its file's code view sent (documents/textSessions.js). A save
-  // that does not get through leaves the page as it was, and says so
-  // (ReviewMode's status), as a recording running on the page does: its
-  // writes go on until it is stopped.
-  async function enterReading(pageId) {
-    if (recorderStore.coarseNow()?.pageId === pageId) throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
+  // What is being written on a surface of a page lands before the surface
+  // takes another mode (editor/ReviewMode.jsx, editingModes.choose), so it
+  // is saved under the mode it was typed in, and before Reading, since the
+  // server refuses this account's writes to it from then on. The file's,
+  // the notes untouched (documents/textSessions.js): before Reading, which
+  // is this file's alone, its own typing sent; before Editing or Reviewing,
+  // the account's for every file, every file's typing sent, but this one's
+  // while it is set to Reading (refused there, it is sent once the lift
+  // comes), and none when only this file's Reading lifts, the mode staying.
+  // The notes': the page's queued edits and the handwriting sent,
+  // the file's typing going on; before Reading, first the row editor closed
+  // (its close may tidy a table), the text box and the picture let go, the
+  // lasso cleared and the ink tools put down, at once (flushSync: what they
+  // leave is queued before the flush), a note's or a highlight's wait for a
+  // press ended. Between Editing and Reviewing the tools and the selection
+  // stay. Leaving Reading has nothing to send: the server refused this
+  // account's writes there, and a code view holding a refused save saves it
+  // once Reading lifts (useTextSource). A save that does not get through
+  // leaves the surface as it was, and says so (ReviewMode's status), as a
+  // recording running on the page does for Reading: its writes go on until
+  // it is stopped.
+  async function flushSurface(pageId, surface, mode) {
+    const reading = pageReading.reading(pageId, surface);
+    if (surface === "file") {
+      if (reading && (mode === "reviewing") === editingModes.reviewing("file")) return;
+      // Typing refused as too large to keep as a suggestion goes under
+      // Editing, as its refusal asks: sent once that mode is in place.
+      const held = await flushHeldFiles(mode === "editing", mode === "reading" ? { only: pageId } : { except: reading ? pageId : "" });
+      if (held.left.includes(pageId)) throw new Error(t("Your latest edits to this file are not saved yet, so its mode was not changed."));
+      if (held.left.length) {
+        // named as the library knows them, else as the server does; one count for the rest
+        const unknown = held.left.filter((id) => !pagesById.get(id)?.content);
+        const read = unknown.length ? await apiJson(`${API}/pages/summaries`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: unknown }),
+        }).catch(() => null) : null;
+        const titles = new Map((read?.pages || []).map((p) => [p.id, p.content]));
+        const names = held.left.map((id) => pagesById.get(id)?.content || titles.get(id)).filter(Boolean);
+        const rest = held.left.length - names.length;
+        const files = [...names, ...(rest ? [tn("{n} other file", "{n} other files", rest)] : [])].join(", ");
+        throw new Error(t("Your latest edits to {files} are not saved yet, so the mode of source files was not changed.", { files }));
+      }
+      return held.resend;
+    }
+    if (reading) return;
+    if (mode === "reading" && recorderStore.coarseNow()?.pageId === pageId) {
+      throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
+    }
     if (pageId === focusedBlockId) {
-      flushSync(() => {
-        setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
-        textBoxes.actions.onBoxDeselect();
-        pictures.deselect();
-        clearInkSelection();
-        closeInkStrip();
-        hlWait.end();
-      });
+      if (mode === "reading") {
+        flushSync(() => {
+          setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
+          textBoxes.actions.onBoxDeselect();
+          pictures.deselect();
+          clearInkSelection();
+          closeInkStrip();
+          hlWait.end();
+        });
+      }
       await collabRef.current.flush();
       await flushInk();
-      const fileSaved = await flushFile(pageId);
-      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
-        throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      if (collabRef.current.hasPending(pageId) || inkPending()) {
+        throw new Error(t("Your latest edits are not saved yet, so this page's mode was not changed."));
       }
     }
-    await pageReading.setReading(pageId, true);
   }
   // The strip's keys while it is open (ink/useStripKeys.js; the table is
   // ink/stripKeys.js): in the capture phase, so the page's block undo
@@ -9602,10 +9654,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         return undefined;
     }
   }
-  // The Save command and the viewer use the same work folder permissions.
-  const textVault = vault.state?.vault;
-  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
-    && textVault.text_editor === true;
+  // The Save command and the viewer use the same permission: an editor of
+  // the workspace on a work folder's text file, on whichever server keeps it
+  // (in place on this computer's, stored on another's); the session's read
+  // (GET /api/pages/<id>/text) says the rest: a paused vault, a folder whose
+  // computer has not allowed online edits, a file past the editor's limits.
+  const fileWritable = !!fileReview && !!workFolderOf(focusedBlock) && doc?.format === "text";
   bindingsRef.current = keybindings;
   appCmdRef.current = {
     shareMode, homeMode, readOnly, hasPage: !!focusedBlockId, hasPdf: !!pdfUrl && !homeMode, hasDoc: !!doc && !homeMode, commentsOn,
@@ -9628,7 +9682,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // The tab the strip shows active: a pressed one whose page is still on
     // its way, else the open page's.
     closeTab: () => closeTab(tabPick || focusedBlockId),
-    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileCanSave(focusedBlockId),
+    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileReview === "decide"
+      && fileCanSave(focusedBlockId),
     saveTextFile: () => { requestFileSave(focusedBlockId); },
     mouseBack: () => {
       if (navStackLen) goBackNavRef.current?.();
@@ -10766,13 +10821,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone). The code view edits a work folder's text file where
-  // this computer's server keeps the folder, unpaused and done choosing,
-  // and offers the editor (`vault.text_editor`, useVault: the desktop app),
-  // for an editor of the workspace on a page not set to Reading.
+  // the desktop alone). The code view edits a work folder's text file for
+  // an editor of the workspace (`fileWritable`); read-only while the file is
+  // set to Reading (`review` "draw"), which its own switcher in the code
+  // view's bar sets (`onFileFlush`), apart from the notes'.
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, writable: fileWritable, checkingAccess: vault.checking && review === "decide" && inPlace(doc), scale: pdfScale,
+    review: fileReview, writable: fileWritable, scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
@@ -10798,6 +10853,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onMarginLost: marginLost,
     onAskRegion: shareMode ? null : (position) => addChatPicture(regionPicture("area", focusedBlockId, 1, regionBox(position))),
     onReveal: IS_DESKTOP && focusedFile ? () => askShell("reveal-on-disk", { page: focusedBlockId }) : null,
+    // the file's own Editing / Reviewing / Reading switcher, for an editor
+    // of a work folder's text file (where the file's mode takes effect)
+    onFileFlush: fileWritable ? flushSurface : null,
+    onStatus: setStatus,
   });
   // Kept by identity while the colours are the same (highlights are rebuilt
   // from the tree on every edit): a row prop of every block.
@@ -11712,7 +11771,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     the way out of it; a step to one lands where it shows
                     (landOnChange) */}
                 {!viewOnly ? (
-                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onReading={enterReading} onStatus={setStatus} />
+                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onFlush={flushSurface} onStatus={setStatus} />
                 ) : null}
                 {hasSheets && !notebook ? (
                   // the way to the notebook view that stays in sight, opening at the sheet in view
@@ -13305,6 +13364,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               <MenuItem icon={FolderIcon} disabled={loading}
                 onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
                 title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            ) : null}
+            {shellTakes("add-synced-folder") ? (
+              <MenuItem icon={HardDriveIcon} disabled={loading}
+                onClick={() => { setOpenPopover(null); askShell("add-synced-folder", {}); }}
+                title={t("A directory on this computer becomes a folder of Gamma, its files kept in step with it")}>{t("Add a synced folder…")}</MenuItem>
             ) : null}
             <MenuItem icon={FilePlusIcon} data-guide="add.newPage" onClick={() => createPage()}>{t("New page")}</MenuItem>
             <MenuItem icon={NotebookIcon} data-guide="add.newNotebook" onClick={() => createNotebook()}

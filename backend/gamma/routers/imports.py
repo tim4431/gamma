@@ -2253,7 +2253,7 @@ def _commit_zotero(ws, actor, data, meta, selection, progress=jobs.no_progress):
                 try:
                     there = _zotero_existing_page(conn, item)
                     if there and page_reading.reading(conn, actor, there[0]):
-                        skip(item, page_reading.DETAIL)  # its page takes nothing in
+                        skip(item, page_reading.DETAIL["notes"])  # its page takes nothing in
                         return
                     prep = _zotero_prepare(conn, ws, zf, item, dest, report)
                     if prep["created"]:

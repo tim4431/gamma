@@ -468,7 +468,7 @@ def test_a_turn_pushes_nothing_while_its_vault_is_paused_or_gone(lab, nas):
     assert nas.pushed == []
     folder_links.set_paused(f.id, False)
     runner._ChatTurn._push(turning)
-    assert nas.pushed == [(f.id, {"direction": "push"})]
+    assert nas.pushed == [(f.id, {"direction": "push", "wake": True})]
 
 
 def test_stop_showing_leaves_the_computers_agents_be(lab, nas):
@@ -717,7 +717,7 @@ def test_the_makers_message_there_runs_here_and_its_reply_is_written_there(lab, 
     assert "Weight decay" in (f.root / "main.tex").read_text(encoding="utf-8")
     raw = json.dumps(_chat(lab.owner, f.page))
     assert json.dumps(str(nas.root))[1:-1] not in raw and str(nas.root).replace("\\", "/") not in raw
-    assert nas.pushed and nas.pushed[-1] == (f.id, {"direction": "push"})   # what it changed goes there now
+    assert nas.pushed and nas.pushed[-1] == (f.id, {"direction": "push", "wake": True})   # what it changed goes there now
 
     # what the agent was told: the message, the file here, the passage's source line computed on this disk
     text, message = _told(nas.log)
@@ -847,7 +847,7 @@ def test_a_comment_sent_there_runs_here_and_is_answered_in_its_thread_there(lab,
         (f.root / rel).resolve() for rel in named]
     assert (f.root / annotation_files.DIR / ".gitignore").read_bytes() == annotation_files.GITIGNORE
     assert "Weight decay" in (f.root / "main.tex").read_text(encoding="utf-8")
-    assert nas.pushed and nas.pushed[-1] == (f.id, {"direction": "push"})
+    assert nas.pushed and nas.pushed[-1] == (f.id, {"direction": "push", "wake": True})
     # offline: refused, the comment stored
     registry.reset()
     away = lab.owner.post(f"/api/pages/{f.page}/comments", json={"body": "Again.", "thread_id": passage,

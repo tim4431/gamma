@@ -16,8 +16,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ChangeSet } from "@codemirror/state";
 import {
-  configureTextSessions, fileCanSave, fileHasPending, flushFile, pendingTextSession, registerFileEditor, requestFileSave,
-  resetTextSessions, stepFileHistory, textSession,
+  configureTextSessions, fileCanSave, flushHeldFiles, pendingTextSession, registerFileEditor,
+  requestFileSave, resetTextSessions, stepFileHistory, textSession,
 } from "../src/documents/textSessions.js";
 import { noteReview } from "../src/chat/noteReview.js";
 
@@ -41,7 +41,7 @@ function harness(text = "one\ntwo\n") {
   const request = async (method, path, body, signal) => {
     h.asked.push([method, body]);
     h.log.push(`file ${method}`);
-    const own = h.answer?.(method, body, signal);
+    const own = h.answer?.(method, body, signal, path);
     if (own !== undefined) return own;
     if (method === "GET") return { text: h.disk.text, hash: h.disk.hash, path: "main.tex" };
     if (body.hash !== h.disk.hash) throw refusal(409, { detail: "The file changed since.", conflict: "file_changed", hash: h.disk.hash });
@@ -72,8 +72,8 @@ function harness(text = "one\ntwo\n") {
 
 // A viewer's text: what the session gives it applied, the person's typing
 // handed to the session as CodeMirror's own changes.
-async function opened(h) {
-  const session = textSession(PAGE);
+async function opened(h, page = PAGE) {
+  const session = textSession(page);
   await session.open();
   const view = { doc: session.doc(), given: [] };
   const sink = { apply: (changes) => { view.doc = changes.apply(view.doc); view.given.push(changes); } };
@@ -101,7 +101,7 @@ test("the typing is saved 1.5 s after the last edit on the hash it started from,
   assert.equal(session.getState().status, "saved");
   assert.equal(session.getState().hash, "h2");
   assert.equal(h.store.size, 0, "the draft goes once the save is acknowledged");
-  assert.equal(fileHasPending(PAGE), false);
+  assert.equal(session.hasPending(), false);
 });
 
 test("typing that goes on is saved at most every 10 s", async () => {
@@ -336,6 +336,113 @@ test("a save refused as too large says the server's sentence and is not tried ag
   assert.equal(h.disk.text, "yxone\ntwo\n");
 });
 
+test("typing refused as too large to keep as a suggestion holds back another mode, and is sent once Editing is in place", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  let reviewing = true; // the server refuses it while the account reviews the file
+  h.answer = (method) => (method === "PUT" && reviewing
+    ? Promise.reject(refusal(400, { detail: "Too large to keep as a suggestion.", reason: "untrackable" })) : undefined);
+  view.type(0, "x");
+  await h.tick(1500);
+  assert.equal(session.refusal(), "untrackable");
+  assert.deepEqual((await flushHeldFiles(false)).left, [PAGE], "not to Editing: left, the mode stays");
+  view.type(0, "y"); // one more key: its flush meets the same refusal, which still decides
+  const held = await flushHeldFiles(true);
+  assert.deepEqual(held.left, [], "to Editing: nothing holds the switch back");
+  assert.equal(h.puts().length, 3);
+  reviewing = false;
+  held.resend();
+  await h.tick(0);
+  assert.equal(h.puts().length, 4);
+  assert.equal(h.disk.text, "yxone\ntwo\n");
+  assert.equal(session.refusal(), "", "saved: no refusal left");
+  assert.equal(session.getState().status, "saved");
+});
+
+test("a refusal is the last save's: one too large before, then a changed file whose read failed, holds the switch back", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(400, { detail: "Too large to keep as a suggestion.", reason: "untrackable" })) : undefined);
+  view.type(0, "x");
+  await h.tick(1500);
+  assert.equal(session.refusal(), "untrackable");
+  h.external("changed on disk\n");
+  h.answer = (method) => (method === "GET" ? Promise.reject(refusal(500, { detail: "busy" })) : undefined);
+  view.type(0, "y"); // cut down: kept as a suggestion now, but the file changed and its read fails
+  assert.deepEqual((await flushHeldFiles(true)).left, [PAGE], "not sent under Editing for a refusal of before");
+  assert.equal(session.refusal(), "");
+});
+
+test("before a file's own Reading only its typing is saved, and a file set to Reading is left out of a mode switch", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  const other = await opened(h, "page2");
+  h.answer = (method, body, signal, path) => (method === "PUT" && path.includes("page2")
+    ? Promise.reject(refusal(409, { detail: "An agent is working on it.", conflict: "agent_working" })) : undefined);
+  other.view.type(0, "b");
+  view.type(0, "a");
+  assert.deepEqual((await flushHeldFiles(false, { only: PAGE })).left, [], "Reading on this file waits for no other");
+  assert.equal(h.puts().length, 1, "the other file is not asked");
+  assert.equal(session.hasPending(), false);
+  view.type(0, "c");
+  assert.deepEqual((await flushHeldFiles(true, { except: PAGE })).left, ["page2"], "the others are saved first");
+  assert.equal(session.hasPending(), true, "the file in Reading keeps its typing for the lift");
+});
+
+test("a held file set to Reading elsewhere, whose save meets that Reading in the flush, keeps its typing and holds no switch back", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(409, { detail: "An agent is working on it.", conflict: "agent_working" })) : undefined);
+  view.type(0, "x");
+  await h.tick(1500);
+  assert.equal(session.getState().editable, true, "waiting on the agent, still editable");
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  assert.deepEqual((await flushHeldFiles(false)).left, [], "sent once its Reading lifts, as one refused before");
+  assert.equal(session.getState().status, "reading");
+  assert.equal(session.hasPending(), true);
+});
+
+test("before the file mode changes every held file's typing is saved, and one that does not land is named", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  const other = await opened(h, "page2");
+  h.answer = (method, body, signal, path) => (method === "PUT" && path.includes("page2")
+    ? Promise.reject(refusal(409, { detail: "An agent is working on it.", conflict: "agent_working" })) : undefined);
+  other.view.type(0, "b");
+  view.type(0, "a");
+  const held = await flushHeldFiles(true);
+  assert.deepEqual(held.left, ["page2"], "the other file's typing did not land");
+  assert.equal(session.hasPending(), false, "the open file's typing is saved");
+  assert.equal(other.session.hasPending(), true, "the other file keeps its typing");
+});
+
+test("a file the server shows but takes no save of (editing off on the folder's computer, a clone's copy) is read-only with the server's reason", async () => {
+  const h = harness();
+  h.answer = (method) => (method === "GET" ? { text: h.disk.text, hash: h.disk.hash, editable: false, reason: "Turn on editing there." } : undefined);
+  const session = textSession(PAGE);
+  await session.open();
+  assert.deepEqual([session.getState().phase, session.getState().editable, session.getState().reason], ["readonly", false, "Turn on editing there."]);
+});
+
+test("a refresh saying the file is no longer editable keeps the typing as a draft, sends nothing, and saves it once editing is allowed again", async () => {
+  const h = harness();
+  const { session, view } = await opened(h);
+  view.type(0, "mine ");
+  h.answer = (method) => (method === "GET" ? { text: h.disk.text, hash: h.disk.hash, editable: false, reason: "Turn on editing there." } : undefined);
+  await session.refresh();
+  assert.equal(session.getState().editable, false);
+  assert.equal(session.getState().status, "unavailable");
+  assert.equal(session.getState().note, "Turn on editing there.");
+  assert.equal(JSON.parse([...h.store.values()][0]).text, "mine one\ntwo\n");
+  await h.tick(60000);
+  assert.equal(await session.flush(), false);
+  assert.equal(h.puts().length, 0, "nothing sent while editing is off");
+  h.answer = null;
+  await session.open();
+  await h.tick(2000);
+  assert.equal(h.disk.text, "mine one\ntwo\n");
+});
+
 test("a save whose answer was lost is found written, not written twice", async () => {
   const h = harness();
   const { session, view } = await opened(h);
@@ -448,8 +555,8 @@ test("a decision on the page's file hunks waits for its save, and stops when the
   await noteReview.decide("c3", "keep");
   assert.deepEqual(h.log, ["file PUT", "decide /ai/changes/c3"], "a change the store does not hold is decided all the same");
   h.answer = null;
-  assert.equal(await flushFile(PAGE), true, "Reading's flush: saved");
-  assert.equal(fileHasPending(PAGE), false);
+  assert.equal(await textSession(PAGE).flush(), true, "Reading's flush: saved");
+  assert.equal(textSession(PAGE).hasPending(), false);
   noteReview.drop(PAGE);
 });
 
@@ -463,7 +570,7 @@ test("a flush of a page set to Reading resolves false at once, so a decision on 
   await h.tick(1500);
   assert.equal(textSession(PAGE).getState().status, "reading");
   const hung = () => h.tick(0).then(() => "still waiting");
-  assert.equal(await Promise.race([flushFile(PAGE), hung()]), false);
+  assert.equal(await Promise.race([textSession(PAGE).flush(), hung()]), false);
   assert.match(await Promise.race([noteReview.decide("c1", "keep").catch((err) => err.message), hung()]), /not saved yet/);
   noteReview.drop(PAGE);
 });
@@ -656,7 +763,7 @@ test("overlap pauses publishing, blocks flush and ties the decision to both comp
   assert.equal(h.disk.text, "version 4");
   assert.equal(view.doc.toString(), "version 2!");
   assert.equal(h.puts().length, 1, "no automatic overwrite");
-  assert.equal(await flushFile(PAGE), false);
+  assert.equal(await session.flush(), false);
   assert.equal(await session.choose(session.compare(), false), true);
   assert.deepEqual(h.puts().at(-1), { text: "version 2!", hash: "h3" });
   assert.equal(h.disk.text, view.doc.toString());
@@ -1135,7 +1242,7 @@ test("manual Save opens a paused comparison but background flush cannot pick a s
   view.type(0, "mine", 3);
   h.external("theirs");
   await session.refresh();
-  assert.equal(await flushFile(PAGE), false);
+  assert.equal(await session.flush(), false);
   assert.deepEqual(shown, []);
   requestFileSave(PAGE);
   assert.equal(shown[0].mine.toString(), "mine");

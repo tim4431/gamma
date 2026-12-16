@@ -2331,8 +2331,8 @@ papers with a helper** (`gamma-ai-delegate-reads`, default on) offers
 its cited answer ([ai_tools.md](ai_tools.md#read_paper)). Both are
 account-wide, not per-chat-kind: they change how a tool's work runs rather
 than what a chat may reach. Whether an agent's note and drawing changes
-ask first or land as suggestions is the account's review mode, set from
-the page header, not here ([Reviewing changes](#reviewing-changes)).
+ask first or land as suggestions depends on the notes mode in the
+page header ([Reviewing changes](#reviewing-changes)).
 
 Which tools a chat may use is configured per chat KIND — there are three
 (`CHAT_KINDS` in `app/prefDefs.js`, their names `CHAT_KIND_TEXT` in `chat/toolCatalog.js`):
@@ -2993,25 +2993,27 @@ export writes the plan after the steps as a Markdown task list under
 
 ### Reviewing changes
 
-The account takes changes to its pages in one of two modes, Editing or
-Reviewing, as Overleaf's editor and Word's Track Changes offer them. In
-Reviewing, the person's own edits and their agents' are suggestions. Gamma
-AI's changes in the chat, an assistant's over MCP
-([mcp.md](mcp.md#undoing-a-change)) and a person's own are one kind of
-change, in one journal. Every place that decides one decides the same
-change: where it is drawn, the page header's menu, the reply's row in the
-chat, the connection's Changes in Settings and MCP's `undo_change`. In a
-shared workspace every member who edits sees and decides every suggestion
-on a page, whoever made it (below). A third choice in the same menu,
-Reading, locks one page for the account alone ([Reading a page](#reading-a-page)).
-The survey behind the journal, and the design this mode replaced, is
-[research/ai-change-review.md](../research/ai-change-review.md).
+A page's notes and its source file have independent modes. For example,
+you can review changes to `main.tex` while editing its notes directly.
+The content decides which mode applies. Highlighting lines of code adds
+a block to the notes. Typing on those lines changes the file.
 
-**The two modes.** The mode is the account pref `ai-review`
-(`agent_changes.REVIEW_PREF_KEY`, in `db.USER_PREF_KEYS`). `true` is
-Reviewing; `false` or unset is Editing. The server reads it with
-`agent_changes.reviewing(account)`, and no account (a share link's
-visitor) is Editing.
+| Content | Account preference | Server reader |
+|---|---|---|
+| Notes, including annotations, drawings and tracked Markdown notes | `ai-review` | `agent_changes.reviewing(account)` |
+| A text document's source bytes | `file-review` | `agent_changes.file_reviewing(account)` |
+
+Both preferences live in `users.db` (`db.USER_PREF_KEYS`). Each applies
+to one account across workspaces on this server. `true` means Reviewing.
+`false`, an unset preference or no account means Editing. Step 75 starts
+files in the account's previous mode. [Reading](#reading-a-page) overrides
+either choice for just that part of one page.
+
+Both kinds of suggestion go in one journal. A decision on a suggestion
+applies everywhere it appears, including the page, chat, Settings and
+MCP. In a shared workspace every member who edits can see and decide
+every suggestion, whoever made it. See the
+[survey behind the journal](../research/ai-change-review.md).
 
 - **Editing**, the default.
   - A person's edit goes through untracked. It closes the suggestions it
@@ -3042,16 +3044,18 @@ visitor) is Editing.
   lands. They are `edit_block`, `create_block`, `move_block`,
   `delete_block`, `highlight`, `draw`, `add_text_box`, `place_picture` and
   `add_sheet`.
-- **When the mode is read.** The chat reads it once per request
-  (`_chat_scope`'s `reviewing`), MCP once per tracked call (`call_tool`),
-  and a person's write once per request (`auth.person_of`). A suggestion
-  stays one after the account goes back to Editing, until it is decided.
-- **Where it is set.** The page header's switch sets it
-  (`editor/ReviewMode.jsx`, below), through `/api/prefs/ai-review`
-  ([api.md](api.md)). A write of it tells the account's open tabs
-  `{t: "review_mode"}` (`routers/prefs.write_pref`), and each reads the
-  mode again. It never syncs to Gamma Cloud: the suggestions are this
-  server's.
+- **When Gamma reads the modes.** Gamma AI and MCP tools edit notes only.
+  Chat reads the notes mode once per request (`_chat_scope`), MCP once
+  per tracked call. A person's note edit uses `auth.person_of` and a code
+  view save uses `file_changes.write_text`. A local agent captures both
+  modes at the start of its turn. For external edits set to *While
+  Reviewing*, the round reads the link maker's modes when it opens.
+  A suggestion stays open across a switch to Editing.
+- **Where to set them.** The page header sets the notes mode through
+  `/api/prefs/ai-review`. The code view sets the file mode through
+  `/api/prefs/file-review`. Each write sends `{t: "review_mode", key}`
+  to the account's tabs (`routers/prefs.write_pref`). Neither preference
+  syncs to Gamma Cloud.
 
 **What the model is told.**
 
@@ -3083,7 +3087,7 @@ visitor) is Editing.
 `gamma/ops.py`).
 
 - **Who is a person.** `ops.Person(account, tracked)` names the account a
-  batch is from and whether it was Reviewing when the request came. Only a
+  batch is from and whether it was Reviewing notes when the request came. Only a
   person's own session routes pass one: `POST /pages/{id}/ops`, the
   `/blocks` routes and the cross-page reorder
   ([collab.md](collab.md#who-a-batch-is-from)). `auth.person_of` answers
@@ -3262,8 +3266,9 @@ are its editors'.
 - Accepting is a session's. An integration token gets 403
   (`auth.TOKEN_REFUSAL`) for it, and undoes or redoes only the changes made
   for its own account (404 for another's), as its `undo_change` does.
-- A decision on a page the caller set to Reading, or an undo or redo that
-  would write one, is refused ([Reading a page](#reading-a-page)).
+- Accept, Reject, Undo and Redo check [Reading](#reading-a-page) for
+  the change's kind. A `file` row checks the source file. Every other
+  row checks the notes, including both pages of a move on undo or redo.
 
 **The routes** ([api.md](api.md)):
 
@@ -3293,8 +3298,8 @@ are its editors'.
     folded into the suggestion before is taken back with it, and one after
     finds it decided. A row gone meanwhile is 404 "That change is gone."
 - `POST /api/ai/changes/keep` with `{ids}` accepts several (Accept all) and
-  answers the ids it kept. A row on a page the caller set to Reading stays
-  open and is left out.
+  answers the ids it kept. It skips rows whose surface the caller set
+  to Reading, even when both kinds share a page.
 - An accepted `delete` row closes the open rows on the blocks it took as
   undone (`change_tracking.close_deleted`).
 
@@ -3318,8 +3323,9 @@ the design is [research/file-review.md](../research/file-review.md)). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
-The turn uses the account's mode independently of the folder's setting
-for external edits. An external save
+The turn uses the account's file mode for hunks and notes mode for
+Markdown merges, independently of the folder's setting for external edits.
+An external save
 ([work_folders.md](work_folders.md#reviewing-external-edits)) and a
 person's save from Gamma's text editor (below) share the journal.
 
@@ -3330,7 +3336,7 @@ person's save from Gamma's text editor (below) share the journal.
   `computer` (`agent_changes.COMPUTER`), `kind` `file` (`FILE`), `tool`
   `edit_file`, `block_id` and `page_id` the file's page, `account` the
   account the turn is for, `agent` the agent's stamp, `token_id` `""`. It
-  is open when that account was Reviewing as the turn started, else kept.
+  is open if that account was Reviewing files at turn start, else kept.
   A file journals all its hunks or none (UTF-8 text, at most 1 MiB, no line
   of a hunk's own past the code view's 10,000 characters, at most 500 rows
   a turn); a longer unchanged line beside a hunk only cuts its context.
@@ -3403,17 +3409,17 @@ person's save from Gamma's text editor (below) share the journal.
   the computer's disk.
 - **A person's save from the text editor** (`file_changes.write_text`,
   [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
-  own change, in their mode: in Reviewing each hunk is their suggestion
+  own change. When Reviewing files, each hunk is their suggestion
   (`source` `person`, `account` the person, `agent` `{}`), drawn and
   decided as an agent's; in Editing it makes no row, and the rows it
   changed close (kept, or undone where it typed their lines back). A
   Reviewing save whose suggestion could not be journaled is refused
   before it writes. Decided person rows prune as notes' do
   (`change_tracking.KEEP_PER_PERSON`).
-- **What the agent is told.** In Reviewing, that each of its changes is
-  a suggestion the owner accepts or rejects; and, at the next turn of the
-  conversation, where its changes were put back since, by place alone
-  (`undone_since`: never a line of a file).
+- **What the agent is told.** The prompt names both modes and explains
+  how suggestions work when either is Reviewing. The next turn also
+  hears where earlier file changes were undone (`undone_since` gives
+  locations only).
 
 **Scope limits.**
 
@@ -3425,7 +3431,8 @@ person's save from Gamma's text editor (below) share the journal.
   note suggestion as kept; a file's stays open while its page is in the
   restored copy (`keep_open`: its lines are the disk's).
 - [External edit tracking](work_folders.md#reviewing-external-edits)
-  covers editors and agents run outside Gamma in local work folders.
+  covers editors and agents run outside Gamma in work folders on either
+  server (the policy of another server's is in that section).
   The source is `external`, with no author or agent. Markdown merges
   produce note suggestions. A local agent's own Markdown edits and saves
   from Gamma's file editor are no external edit: their writer mark
@@ -3440,20 +3447,17 @@ person's save from Gamma's text editor (below) share the journal.
   the next turn's copy or the next round, even if its timestamp stays the
   same.
   These suggestions cover content edits to existing files. Pictures,
-  file additions, deletions and renames, and folders of another server
-  remain outside this review.
+  file additions, deletions and renames remain outside this review.
 
-**The client** keeps one store every surface reads (`chat/noteReview.js`).
-It holds:
+**The client** keeps the account's two modes in `editor/editingModes.js`.
+`load(surface)` reads the corresponding preference. `setReviewing(surface,
+on)` shows the change immediately and restores the old mode on failure
+unless a newer write was sent. Each surface ignores reads superseded by
+a newer read or overlapping a write. The `gamma:review-mode` event reloads
+the mode named by `key`, or both on reconnect or when the key is missing.
 
-- The account's mode (`reviewing`, `useReviewing`). `loadMode` reads
-  `/api/prefs/ai-review`; `setReviewing(on)` shows the switch at once,
-  writes it, and puts it back when the write fails. The `review_mode` nudge
-  reaches it as the window event `gamma:review-mode`, which App turns into
-  `loadMode()`, and so does a socket's rejoin.
-  - A read is left when a newer read was sent, or when a write was on its
-    way as it was sent or was sent since, so a read never undoes a switch.
-    A failed write puts the mode back unless a newer write was sent.
+**The shared journal store** (`chat/noteReview.js`)
+
 - The suggestions of the pages on screen (`pages`, read through `watch`,
   below), each row with its `author`.
 - A reply's change as it lands in this tab (`landed`, `source` `chat`, the
@@ -3505,9 +3509,9 @@ The store's rules:
   - A file's hunk (kind `file`) is a change of its own, of type `file`
     (`{pageId, line, hash, path, before, after}`; its record's `unplaced`,
     the version it could not be measured on, when set), keyed `file:<change id>`
-    (`fileKey`) since no block holds it: it never chains with another, and
-    the header counts it, steps to it after the page's notes by its line,
-    and accepts and rejects it with them. `changeLanding` of one is
+    (`fileKey`) since no block holds it. The code view's strip counts,
+    navigates and decides hunks separately from note suggestions.
+    `changeLanding` of one is
     `{file: key}`, App's `pageTarget` of kind `hunk`, which the code view
     lands on once it draws it.
 - **Rows ride the batches.** `noteReview.merge(pageId, changes)` applies a
@@ -3517,7 +3521,8 @@ The store's rules:
 - **Accept** (`accept`, `acceptBlock`, `acceptPage`) keeps a change's open
   steps, in requests of at most `MAX_IDS` (500) ids. **Reject**
   (`rejectBlock`, `rejectPage`) undoes its steps newest first, and stops at
-  the first that stops.
+  the first that stops. The `only` filter limits both bulk actions to
+  note changes in the header and file hunks in the code view.
 - **A decision settles by the server's word.** One change goes by the
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
@@ -3558,9 +3563,9 @@ unwatch; `useWatchPage(pageId, enabled)` in a component).
 **Where it is drawn.** A suggestion is drawn until it is decided, whatever
 the mode is since. The change shown from a reply's row is drawn the same
 way, until Esc, a press outside it or its Hide hides it, or it is decided.
-What draws one reads App's `review`: `"decide"` draws it with its buttons,
-`"draw"` (a page the account set to Reading) draws it with a quiet label
-instead, and null (a viewer, a share link) draws nothing.
+App supplies `review` for notes and `fileReview` for source files.
+`"decide"` draws buttons, `"draw"` on a surface set to Reading shows a
+quiet label and null for a viewer or share link draws nothing.
 
 - **In the note** (`editor/BlockTree.jsx`, `editor/mdDiff.js`,
   `editor/PictureDiff.jsx`). An edit is drawn as tracked changes while the
@@ -3694,23 +3699,15 @@ instead, and null (a viewer, a share link) draws nothing.
     highlighter armed, or a stylus where a pen writes), a change whose
     authors are all the viewer is framed without its tag, so the pen never
     meets ✓ or ✗.
-- **The page header's switch** (`editor/ReviewMode.jsx`, among
-  `app/App.jsx`'s page actions, none through a share link or for a viewer).
-  It reads "Editing ▾", "Reviewing ▾" or "Reading ▾" (`.reviewModeBtn`,
-  in the accent in Reviewing and Reading).
-  - Its menu has the three choices, each with a line saying what it does
-    (Reviewing: "Your edits and AI edits become suggestions others can
-    accept or reject"; Reading: "This page, for you only: neither you nor
-    your AI can change it"). The mode is read again as the button mounts and
-    as the menu opens, so a switch in another tab or on another device
-    shows.
-  - Choosing Reading sets the page to Reading (`onReading`, App's
-    `enterReading`). Choosing Editing or Reviewing on a Reading page lifts
-    its Reading and sets the account's mode.
-  - While the page has suggestions, the menu adds "3 suggestions on this
-    page", **Previous suggestion**, **Next suggestion**, **Accept all** and
-    **Reject all**. Accept all and Reject all decide everyone's suggestions
-    on the page. On a Reading page only Previous and Next show.
+- **The mode switches** share `ModeMenu` in `editor/ReviewMode.jsx`.
+  The page header controls notes and the code view's bar controls the
+  source file, even with the notes pane hidden. Each reloads its mode
+  when it mounts and when its menu opens. Choosing Editing or Reviewing
+  lifts Reading on that surface alone.
+  - The header counts and steps through note suggestions. Its **Accept
+    all** and **Reject all** apply to notes only. In Reading it keeps
+    **Previous suggestion** and **Next suggestion**. File hunks have their
+    own controls in the code view's review strip.
   - Previous and Next step through them in the order of the page's tree,
     notes under a folded one included, a deleted note at its old place. They
     keep the menu open.
@@ -3731,10 +3728,9 @@ instead, and null (a viewer, a share link) draws nothing.
   - The head's **Accept all** accepts the reply's suggestions, shown while
     it has one. One that fails says why under the head, as a row's Accept
     does.
-  - On a page the account set to Reading, a row's Accept, Undo, Redo and
-    forced undo are disabled, titled "This page is set to Reading", and
-    Accept all leaves its changes out. The **Undo…** dialog
-    (`chat/RevertChanges.jsx`) neither ticks nor undoes them.
+  - If the account set the row's surface to Reading, its Accept, Undo,
+    Redo and forced undo are disabled. Accept all and the **Undo…** dialog
+    (`chat/RevertChanges.jsx`) skip it.
   - A highlight's row undoes and redoes it as a note the agent made.
     `chat/aiRevert.js` takes it back as a new block, as
     `agent_changes.revert_kind` does.
@@ -3772,8 +3768,8 @@ change's link in a reply opens where it landed and shows its diff there
   (`noteReview.hide`), and so does deciding it.
 - In Settings → AI → Integrations, a connection's change in the open
   workspace has **Open**. It reads the change (`GET /api/ai/changes/{id}`),
-  closes Settings and opens it as a reply's row does. On a page the account
-  set to Reading its Accept, Undo and forced undo are disabled.
+  closes Settings and opens it as a reply's row does. The row's `kind`
+  determines which Reading lock disables Accept, Undo and forced undo.
 
 The guide's hint on the first suggestion drawn with buttons (`note.aiChange`,
 from the note's row or a deleted note's ghost row; anchor `notes.review`,
@@ -3783,45 +3779,39 @@ collaborator's or the AI's, and that ✓ accepts one and ✗ rejects it
 
 ### Reading a page
 
-Reading locks one page for one account: "this page, for me only". On a
-page the account set to Reading, nothing it does changes the page, and its
-agents (Gamma AI in the chat, an MCP connection, a computer agent) are
-refused when a call would change it. Collaborators are unaffected. It is
-the third choice of the page header's menu beside Editing and Reviewing
-([Reviewing changes](#reviewing-changes)), which stay account-wide.
+Reading locks the notes or the source file of one page for one account.
+You can lock either, both or neither. Collaborators keep their own modes.
+The account's [Editing or Reviewing](#reviewing-changes) preference for
+each surface stays in effect on other pages.
 
-**Stored** (`gamma/page_reading.py`). A row per account and page of the
-workspace's `page_reading` table (`db.PAGES_SCHEMA`: `user_id`, `page_id`,
-`at`). The table is additive, with no migration step
-([migrations.md](migrations.md)).
+**Storage and routes** (`gamma/page_reading.py` and
+`routers/page_reading.py`, [API](api.md))
 
-- It is the account's own, as its prefs are: a backup carries none
-  (`ws_backup.PRIVATE_TABLES`), and the rows go with its membership
-  (`db.delete_workspace_prefs`).
-- A page keeps its rows through Recently deleted and back. Deleting it for
-  good deletes them (`ops._purge`).
-- `page_reading.reading(conn, account, page_id)` reads one;
-  `pages(ws, account)` lists the account's; `set_reading(ws, account,
-  page_id, on)` writes one and tells the account's open tabs
-  `{t: "reading", ws, page_id, on}` (`collab.publish_account`).
-
-**The routes** (`routers/page_reading.py`, [api.md](api.md)):
-
-- `GET /api/reading` → `{pages}`, the ids of the account's Reading pages in
-  the workspace, for any member's session.
-- `PUT /api/pages/{page_id}/reading` with `{on}` → `{page_id, on}`, for a
-  member whose role edits. 404 for a block that is no page, or a page in
-  Recently deleted.
-- Both are 403 through a share link and to an integration token
-  (`TOKEN_REFUSAL`): an agent never lifts the lock it is held to.
-- `GET /api/blocks/{id}/subtree` answers `reading` for the caller, so the
-  page is known in the answer that loads it. Through a share link it is
-  false.
+- `page_reading` holds notes locks and `file_reading` holds source file
+  locks. Both tables in `pages.db` store `user_id`, `page_id` and `at`.
+  [Step 75](migrations.md) copies existing Reading locks on text documents
+  to the file table, including documents in Recently deleted.
+- A workspace backup omits both sets (`ws_backup.PRIVATE_TABLES`). They
+  survive trash and restore. Removing the member (`db.delete_workspace_prefs`)
+  or permanently deleting the page (`ops._purge`) removes the matching rows.
+- `reading(conn, account, page_id)` checks notes. Pass `surface="file"`
+  for the source file. `pages` and `set_reading` take the same option.
+- `GET /api/reading` returns `{pages: [ids], files: [ids]}` for a member's
+  session in this workspace. Both lists contain page ids, oldest first.
+- `PUT /api/pages/{page_id}/reading` takes `{on, surface}` and returns
+  `{page_id, on}`. The surface defaults to `"notes"`. The only other value
+  is `"file"`. Invalid values return 422. A member who edits can switch a
+  live page. Other blocks and trashed or missing pages return 404.
+  The account's tabs hear `{t: "reading", ws, page_id, on, surface}`.
+- Both routes refuse share links and integration tokens with 403.
+  `GET /api/blocks/{id}/subtree` includes `reading` and `file_reading`
+  in the page's snapshot. Both are false through a share link.
 
 **What the server refuses.** Every check reads the lock when it runs, never
 once per request, so a lock set while a reply runs stops its next write.
 
-- **The account's agents.**
+- **The account's agents.** Gamma AI and MCP check the notes lock for
+  every page write, including annotations on a source file.
   - The TOOLS entries that change a page carry `page_write: True`: the
     tracked tools, `rename_page` and `delete_page`. `run_agent_tool` and
     `approval_preview` put `writes_page` on the scope.
@@ -3843,7 +3833,10 @@ once per request, so a lock set while a reply runs stops its next write.
     (`routers/integrations.undo_token_change`), when the undo would write a
     Reading page.
 - **The account's own session.**
-  - `ops._apply` refuses a person's batch on a Reading page before its op
+  - `file_changes.write_text` checks only the file lock. A save of
+    a tracked Markdown note (`folder_links.write_note`) checks only the
+    notes lock, even though the editor writes a file on disk.
+  - `ops._apply` checks the notes lock before the batch's op
     loop: 423 `page_reading` (`page_reading.PageReading`), never a 409 or a
     `conflict` ([collab.md](collab.md#who-a-batch-is-from)).
   - It allows a set of the page root with no text whose keys are all
@@ -3852,17 +3845,16 @@ once per request, so a lock set while a reply runs stops its next write.
     `UNTRACKED_PROPS` (a fold, a recording under way saving), and an empty
     set.
   - The cross-page reorder checks both pages.
-- **Decisions and reverts.** `page_reading.record_lock` answers the first
-  Reading page among those an undo, a redo or a reply's revert would
-  write: the page a change is drawn on, its block's page, a move's both
-  pages, a create's or a deletion's parent, and a page tool's named or
-  renamed pages (filing aside). It is read under the revert's write lock.
-  - It refuses `POST /api/ai/changes/{id}`, `POST /api/ai/revert`,
-    Settings' undo and MCP's `undo_change`. The decision routes answer 403
-    with the `page_reading` body.
-  - Accept all leaves the caller's Reading pages out
-    (`agent_changes.keep`).
-- **Gamma Connector and imports.**
+- **Decisions and reverts.** `kind: "file"` checks the file lock, all
+  other kinds the notes lock. `agent_changes.keep` checks each row in
+  Accept all and leaves locked suggestions open. A single decision,
+  undo or redo on a locked surface returns 403.
+  - `file_changes.revert` checks before writing the file. For notes,
+    `page_reading.record_lock` finds the first locked page a revert
+    would write under the write lock. It checks the recorded page, the
+    block's current page, both ends of a move, a creation or deletion's
+    parent and the pages a page tool would change (filing aside).
+- **Gamma Connector and imports.** These check the notes lock.
   - The clip's append into an existing page with a selection, and
     `/clip/note` into an existing page, answer 423
     ([extension.md](extension.md)). A re-clip without a selection still
@@ -3872,10 +3864,11 @@ once per request, so a lock set while a reply runs stops its next write.
   - The PDF annotations import and Logseq's answer 423. A Zotero import
     skips an item that would merge into a Reading page, with the reason
     `page_reading.DETAIL` ([import_export.md](import_export.md)).
-- **The answer.** `PageReading(page_id, status=423)` is answered
-  `{detail: "You set this page to Reading.", error: "page_reading",
-  page_id}` with the header `X-Gamma-Page-Reading: <page>` (the app's
-  `page_reading_refused`, as `workspace_deleting` is).
+- **The answer.** `PageReading` carries `X-Gamma-Page-Reading: <page id>`
+  and the body `{detail: "You set this page to Reading.", error:
+  "page_reading", page_id}`. Only a file refusal adds
+  `X-Gamma-Reading-Surface: file`. Both 423 writes and 403 decisions
+  use these headers. The local text save also includes `conflict: "reading"`.
 
 **What stays allowed.** Comments on the page and its notes, replies and
 resolving; `clip_region`; `create_page` under it; `move_page`,
@@ -3883,28 +3876,24 @@ resolving; `clip_region`; `create_page` under it; `move_page`,
 The machines are never refused: the vault, a mirror and the background
 jobs.
 
-**The client** (`editor/pageReading.js`, the store of the account's
-Reading pages in the open workspace).
+**The client** (`editor/pageReading.js`) keeps both sets in the open
+workspace. `useReading(pageId, surface)` and `useReadingPages(surface)`
+default to notes.
 
-- `loadReading()` reads `GET /api/reading` as a workspace is applied, on
-  each socket hello and as the window regains focus. Only the newest read
-  is taken.
-- `knowReading(pageId, on, since)` learns one page from its tree's answer,
-  in the batch that loads the page. A read is stamped when sent
-  (`pageReading.mark()`), and its answer is left when the page was
-  switched, heard of or had a switch answered since.
-- The `reading` nudge reaches it as `gamma:reading {ws, pageId, on}`
-  (another workspace's is ignored), and a refusal as `gamma:page-reading
-  {pageId}`: the fetch wrapper (`shared/lib/utils.js`) fires it for any
-  answer with the header, 423 or 403.
-- `setReading(pageId, on)` shows at once, writes through `PUT
-  /api/pages/<id>/reading` and is put back when the write fails, unless a
-  newer switch was sent. While a write is on its way, nothing heard of the
-  page counts.
-- Hooks: `useReadingStore` (App's), `useReading(pageId)`,
-  `useReadingPages()`.
+- `loadReading()` reads both sets on workspace change, socket hello and
+  window focus. Only the latest read counts. The page load calls
+  `knowReading(pageId, on, since, surface)` for both flags in the tree.
+- A nudge arrives as `gamma:reading {ws, pageId, on, surface}`. The fetch
+  wrapper turns refusal headers into `gamma:page-reading {pageId, surface}`.
+- `setReading(pageId, on, surface)` updates the display immediately and
+  rolls back a failed write unless a newer switch was sent. Stamps are per
+  page and surface, so late answers cannot undo a newer switch or nudge.
 
-**App's lock.** App keeps the role's lock as `viewOnly` and derives
+**App's locks.** The code view uses `fileReadingHere` and `fileReview`
+for source edits and hunk decisions. File Reading keeps the session,
+history and selection while preventing changes to the text.
+
+For notes, App keeps the role's lock as `viewOnly` and derives
 `readOnly = viewOnly || readingHere`, where `readingHere` is
 `useReading(focusedBlockId)` outside a share link. `readOnly` locks the
 page's tools as a viewer's are: the notes, typing, the title, the PDF
@@ -3923,21 +3912,35 @@ tools, ink, text boxes, pictures and pages of paper.
   says "This page is set to Reading, so that edit was not saved." Nothing
   waits for the lift.
 
-**Entering Reading** (App's `enterReading`).
+**Changing modes.** App's `flushSurface` saves pending work on the
+chosen surface before any switch, so it lands under the mode it was made
+in. Reading is one file's, so before Reading only that file's typing is
+saved. Editing and Reviewing are the account's for every file, so a switch
+between them saves the typing of every file this tab holds for the account
+and workspace (`textSessions.flushHeldFiles`), even from a file set to
+Reading, whose own refused typing waits for the lift; leaving a file's
+Reading for the mode the account has already saves nothing. A file whose
+Reading refused a save keeps its typing for later. The notes switch flushes the
+collaboration queue and ink; before Reading it first closes the row
+editor, deselects text boxes and pictures, clears the lasso, closes the
+ink strip and ends a highlight's wait for a note. Between Editing and
+Reviewing the tools and the selection stay. If work remains unsaved, the
+mode stays as it was, and the error says so of the file on screen or
+names the other files, with one exception: typing the server refused as too large to keep
+as a suggestion (400 `untrackable`, read after the flush, so a key typed
+since does not hide it) does not block the switch to Editing its refusal
+asks for; `editingModes.choose` sends it once Editing is in place (the
+flush's `resend`). Leaving Reading sends nothing of that page or file:
+the server refused the surface's writes there. Setting Reading shows at
+once; a lift shows once the server took it (`pageReading.setReading`), so
+no save goes out that the server still refuses. A code view that holds a
+save refused by the file's Reading (423) keeps the typing and saves it
+once Reading lifts, from any tab (`useTextSource` reopens the session). A
+running recording also prevents switching the notes to Reading.
 
-- It is refused while a recording runs on the page ("A recording is
-  running on this page: stop it first, then set the page to Reading.").
-- On the open page it lands what is being written first: it closes the row
-  editor, deselects the text box and the picture, clears the lasso, closes
-  the ink strip and ends a highlight's wait for a note. Then `await
-  collab.flush()` and `flushInk()`.
-- When this page's edits (`collab.hasPending(pageId)`) or ink are still
-  unsaved, it says "Your latest edits are not saved yet, so this page was
-  not set to Reading." and does not lock.
+**When the notes are set to Reading**
 
-**The rest of the client on a Reading page.**
-
-- A tab group's view of it is a viewer's (`PagePane`'s `canWrite`).
+- A tab group's view shows the page as a viewer sees it (`PagePane`'s `canWrite`).
 - An agent's live preview (`progress`) is not drawn on it
   ([Watching the agent work](#watching-the-agent-work-live-footprint)).
 - The library does not rename it (F2 says "This page is set to Reading, so

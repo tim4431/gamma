@@ -22,7 +22,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { t, tn } from "../../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "../../shared/ui/Icons";
-import { CHANGE_STATES, noteReview, useFileChanges } from "../../chat/noteReview.js";
+import { CHANGE_STATES, isFileChange, noteReview, useFileChanges } from "../../chat/noteReview.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { HunkRows } from "../../chat/FileReview.jsx";
 import { hunkPlace } from "../fileHunks.js";
@@ -86,7 +86,7 @@ export default function FileReviewStrip({ pageId, decide, shownHash, onJump }) {
     if (!(await noteReview.accept(ids))) setNote(STALE());
   });
   const rejectAll = () => run(async () => {
-    const stop = await noteReview.rejectPage(pageId, { refused: refusedOnBar, only: (c) => c.type === "file" });
+    const stop = await noteReview.rejectPage(pageId, { refused: refusedOnBar, only: isFileChange });
     if (!stop) return;
     const { change, why } = stop;
     if (shownHash && change.unplaced === shownHash) {

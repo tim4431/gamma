@@ -130,8 +130,9 @@ export const APP_COMMANDS = [
   // command declines there.
   cmd("app.undo", t("Undo"), GROUP_PAGE, "Mod-z", (c) => c.undo(false)),
   cmd("app.redo", t("Redo"), GROUP_PAGE, ["Mod-y", "Mod-Shift-z"], (c) => c.undo(true)),
+  // the file's own permission (App's canSaveText), never the notes' Reading
   cmd("app.saveTextFile", t("Save text file"), GROUP_PAGE, "Mod-s", (c) => c.saveTextFile(),
-    { edits: true, when: (c) => !!c.canSaveText?.() }),
+    { when: (c) => !!c.canSaveText?.() }),
   cmd("app.renameTitle", t("Rename page"), GROUP_PAGE, "F2", (c) => {
     if (isTextField(document.activeElement) && !document.activeElement.closest(".cm-editor")) return false;
     c.renameTitle();

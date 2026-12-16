@@ -1,22 +1,19 @@
 // The page's suggestions as one store every surface reads, in the words of
-// a diff, and the account's way of taking edits (Overleaf's Editing /
-// Reviewing, Word's Track Changes).
+// a diff (Overleaf's tracked changes, Word's Track Changes).
 //
-// - The mode (`reviewing`, the account pref "ai-review"): in Editing (false,
-//   the default) an AI edit goes through as the permissions say, asking
-//   first where they ask (on the chat's approval card, or in an
-//   assistant's own question over MCP, as the connection's switch says),
-//   and is journaled kept, and the person's own edits go through as they
-//   are. Reviewing (true) makes an AI edit that can be drawn where it lands
-//   (a note written, added, moved or deleted, a highlight, a drawing, a
-//   text box, a picture, a page of paper) at once, without asking, as a
-//   suggestion: journaled open, until it is accepted or rejected; and every
-//   edit the person makes on a page is written at once and journaled as
-//   their own suggestion, many saves of their work on one block one
-//   suggestion. The server reads the same pref (gamma/agent_changes.py
-//   reviewing; gamma/change_tracking.py) for each batch; editor/ReviewMode.jsx
-//   switches it, and another tab's or device's switch is heard
-//   (`loadMode` on the window event gamma:review-mode).
+// - The mode is editor/editingModes.js's, one per surface: in Editing an AI
+//   edit goes through as the permissions say, asking first where they ask
+//   (on the chat's approval card, or in an assistant's own question over
+//   MCP, as the connection's switch says), and is journaled kept, and the
+//   person's own edits go through as they are. Reviewing makes an AI edit
+//   that can be drawn where it lands (a note written, added, moved or
+//   deleted, a highlight, a drawing, a text box, a picture, a page of
+//   paper) at once, without asking, as a suggestion: journaled open, until
+//   it is accepted or rejected; and every edit the person makes on that
+//   surface is written at once and journaled as their own suggestion, many
+//   saves of their work on one block, or one region of a file, one
+//   suggestion. The server reads the pref of the surface an edit changes
+//   (gamma/agent_changes.py; gamma/change_tracking.py) for each batch.
 // - Suggestions: the server's journal (gamma/agent_changes.py,
 //   /api/ai/changes) holds every change an agent made, Gamma AI's in the
 //   chat and an assistant's over MCP, and every tracked edit of a person's;
@@ -66,9 +63,9 @@ const EMPTY = [];
 // `change_id`); shown: the change shown from a reply's row ({blockId, ids,
 // rows}) while it shows, or null; changes: block id → the change it draws
 // (`chains`); refusals: block id → {text, force, diff} of the Reject or the
-// Accept that stopped there; reviewing: the account's mode.
+// Accept that stopped there.
 let snapshot = {
-  pages: new Map(), shown: null, changes: new Map(), states: new Map(), refusals: new Map(), reviewing: false,
+  pages: new Map(), shown: null, changes: new Map(), states: new Map(), refusals: new Map(),
 };
 // The clock a failed read waits by; a test hands its own.
 const SYSTEM_CLOCK = { now: () => Date.now() };
@@ -245,10 +242,13 @@ const byAt = (x, y) => (x.at > y.at ? 1 : x.at < y.at ? -1 : 0);
 // the step carries none), {stamp}.
 const authorOf = (row) => (row.source === "person" ? { person: String(row.author || "") }
   : { stamp: row.agent?.name ? row.agent : null });
-// An external edit has no known author. For an agent's file change, name
-// every turn whose lines it holds (its record's `turns`).
+// An external edit has no known author; a conflict is the disk's version
+// of a file edited online meanwhile (gamma/file_changes.py Author.external).
+// For an agent's file change, name every turn whose lines it holds (its
+// record's `turns`).
 function authorsOf(row) {
   if (row.source === "external") return [{ external: true }];
+  if (row.source === "conflict") return [{ external: true, conflict: true }];
   const turns = row.tool === FILE_TOOL && Array.isArray(row.revert?.turns) ? row.revert.turns.filter((x) => x?.agent?.name) : [];
   return turns.length ? turns.map((x) => ({ stamp: x.agent })) : [authorOf(row)];
 }
@@ -448,17 +448,6 @@ function mergedRows(rows, changes, pageId) {
   const replaced = new Set(fresh.map((r) => r.change_id));
   return [...rows.filter((r) => !off.has(r.change_id) && !replaced.has(r.change_id)), ...fresh].sort(byAt);
 }
-// The mode's reads and writes: the newest read sent, the newest write sent
-// and how many writes are on their way. A read's answer is left when a
-// newer read was sent, or when a write was on its way as it was sent or
-// was sent since (the server may have answered it before the write), so a
-// switch is never undone by a read; a failed write puts the mode back
-// unless a newer write was sent.
-let modeRead = 0;
-let modeWrite = 0;
-let modeWriting = 0;
-const MODE_PATH = "/prefs/ai-review";
-
 // Where a surface is: a PDF page by its page and number, a page of paper
 // by its id.
 export const surfaceKey = (pageId, surface) => (typeof surface === "number" ? `${pageId}:${surface}` : String(surface || ""));
@@ -887,8 +876,8 @@ export const noteReview = {
   // why), those `only(change)` holds alone where it is given (the code
   // view's strip: the file's). Reject all resolves to {change, why}, the
   // change it stopped at and why (rejectBlock's), or null.
-  acceptPage(pageId) {
-    return noteReview.accept(pageChanges(pageId).flatMap(waitingIds));
+  acceptPage(pageId, { only = null } = {}) {
+    return noteReview.accept(pageChanges(pageId).filter((c) => !only || only(c)).flatMap(waitingIds));
   },
   async rejectPage(pageId, { refused, only = null } = {}) {
     const all = pageChanges(pageId).filter((c) => !only || only(c)).sort((a, b) => (b.at > a.at) - (b.at < a.at));
@@ -904,38 +893,6 @@ export const noteReview = {
     if (!id || wanted.has(id) || !unread(id)) return;
     wanted.add(id);
     if (!reading) reading = Promise.resolve().then(readStates);
-  },
-  // The account's mode, read again (GET /api/prefs/ai-review: true is
-  // Reviewing); the server away leaves it as last known, as does an answer
-  // a write may have overtaken.
-  async loadMode() {
-    const seq = ++modeRead;
-    const since = modeWriting ? -1 : modeWrite;
-    let answer;
-    try {
-      answer = await request(MODE_PATH);
-    } catch {
-      return;
-    }
-    if (seq !== modeRead || modeWriting || since !== modeWrite) return;
-    if ((answer?.value === true) !== snapshot.reviewing) set({ ...snapshot, reviewing: answer?.value === true });
-  },
-  // Switch the mode: shown at once, written to the account (PUT
-  // /api/prefs/ai-review), and put back as it was when the write fails,
-  // whose error it throws.
-  async setReviewing(on) {
-    const was = snapshot.reviewing;
-    const seq = ++modeWrite;
-    modeWriting += 1;
-    set({ ...snapshot, reviewing: !!on });
-    try {
-      await send("PUT", MODE_PATH, { value: !!on });
-    } catch (err) {
-      if (seq === modeWrite) set({ ...snapshot, reviewing: was });
-      throw err;
-    } finally {
-      modeWriting -= 1;
-    }
   },
 };
 
@@ -983,8 +940,6 @@ export function useChangesOf(ids) {
     return next;
   });
 }
-// The account's mode (true: Reviewing).
-export const useReviewing = () => useSelect(() => snapshot.reviewing);
 // Where a placed block made or changed sits by its record (`objectFrame`):
 // its latest step that tells, a block made in a paste (a page of paper's
 // drawing) by its own row of it.
@@ -1033,11 +988,15 @@ export const useSurfaceChanges = (key) => useSelect(() => noteReview.onSurface(k
 // The changes of a page's highlights (made, recoloured, a passage moved),
 // for a PDF page to frame each where it draws it now.
 export const useHighlightChanges = (pageId) => useSelect(() => noteReview.highlightsOn(pageId));
-// The block ids of a page's suggestions and how many there are (an object
-// stable until they change), for the header's Editing / Reviewing menu.
+// Whether a change is a hunk of a page's source file (the code view's
+// surface) rather than a change of its notes.
+export const isFileChange = (change) => change?.type === "file";
+// The block ids of a page's note suggestions and how many there are (an
+// object stable until they change), for the notes' mode menu; the file's
+// hunks are the code view's (useFileChanges).
 let pageCache = new Map();
 export const usePageChanges = (pageId) => useSelect(() => {
-  const ids = pageChanges(pageId).map((c) => c.blockId);
+  const ids = pageChanges(pageId).filter((c) => !isFileChange(c)).map((c) => c.blockId);
   const cached = pageCache.get(pageId);
   if (cached && cached.ids.length === ids.length && cached.ids.every((id, i) => id === ids[i])) return cached;
   const value = { ids, open: ids.length };

@@ -248,21 +248,21 @@ this section describes.
   commands and reports no patch.
 - **Its changes to the work folder's files, reviewed** (`gamma/file_changes.py`,
   [ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
-  file"). A turn in a work folder of this server copies the folder's
-  tracked text files after its snapshot and before its agent starts
+  file"). At turn start, `_review` captures the account's two modes.
+  In a work folder of this server the turn copies the folder's tracked
+  text files after its snapshot and before its agent starts
   (`_checkpoint`: the page it is about first, then the newest, each at most
   1 MiB, 64 MiB and 3 s in all, never a cloud placeholder, held in memory
   under the vault's file lock, which a decision that writes a file takes
   too), and at its end, however it ended (`go`'s `finally`, `_journal`),
   compares each with the disk: each changed run of lines a row of the
-  journal, open when the account the turn is for was Reviewing as it
-  started (read once, `_review`), else kept. What it wrote is the message's
+  journal, open when `review_files` is true, otherwise kept. What it wrote is the message's
   `files` (below), the turn's card's rows. Its notes are not copied: the
   checkpoint also keeps each note's stat and hash
   (`folder_links.note_hashes`, 3 s at most), the vault's rounds hold the
   folder's note merges while the turn runs (`runner.at_work`), and at its
   end each note whose bytes changed takes a writer mark with the turn's
-  author and its `reviewing` (`folder_links.credit_notes`, before the run
+  author and `review_notes` (`folder_links.credit_notes`, before the run
   lets go of the folder), so the next round merges the change as the
   agent's: a note suggestion *Edited by* the agent in Reviewing, on the
   page and not on the card, untracked in Editing
@@ -310,12 +310,12 @@ rebuild with the project's own build (latexmk, make, a script), its
 commands running in a sandbox with no network, Claude Code that it cannot
 run commands and the owner's own build picks up its changes (with asking
 on, that each command is asked of the owner first); never edit anything
-under `.gamma/`; in a work folder of this server (`prompt._reviewed`), in
-Reviewing, that the owner accepts or rejects each of its changes to the
-files in Gamma and a rejected one is put back, and where the
-conversation's changes were put back since its last turn (the claim's
-`since`, `file_changes.undone_since`: `file:line` alone, never a line of a
-file); open a comment's `pictures` when it is about how
+under `.gamma/`. In a work folder of this server, `prompt._reviewed`
+names the mode for Markdown notes and the mode for source files. If
+either is Reviewing it explains how the owner accepts or rejects
+suggestions. It lists the locations of file changes undone since the last
+turn (`file_changes.undone_since` gives `file:line` only). The prompt also
+asks the agent to open a comment's `pictures` when it is about how
 something looks. A thread's entry (`prompt._item`) is `{thread_id, file,
 place, page, quote, note, was?, source: {file, line, end?, as: "current" |
 "commented"} | null, pictures: [".gamma/annotations/img/<key>.jpg"],
@@ -2381,7 +2381,7 @@ nobody else learns it exists), 403 for a token or the guest
   with its place, a press on an open one landing on it in the code view,
   and its own decision. A hunk the journal no longer holds shows its lines
   and no button. With several such files the card's head has Accept all
-  for their waiting hunks (`AgentChanges.jsx` `AcceptAll`). On a page the
+  for their waiting hunks (`AgentChanges.jsx` `AcceptAll`). On a file the
   account set to Reading the buttons are disabled and say why; for a
   reader who decides nothing (a viewer, a share link: the transcript's
   `changes.onReverted` null) there are none. Then the other files, the

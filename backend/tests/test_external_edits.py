@@ -43,10 +43,10 @@ def test_default_follows_the_maker_and_baselines_advance_in_editing(lab, disk):
     w = _folder(lab, disk, mode=None)
     assert w.link["external_review"] == "reviewing"
     assert _open(lab.owner, w.page) == []
-    assert lab.editor.put("/api/prefs/ai-review", json={"value": True}).is_success
+    assert lab.editor.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         assert _save(lab, w, "before\n") == []
-        assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
+        assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
         (row,) = _save(lab, w, "after\n")
         assert (row["source"], row["agent"], row["author"]) == ("external", {}, "")
         assert row["revert"]["before"] == "before\n" and row["revert"]["turns"] == []
@@ -56,7 +56,21 @@ def test_default_follows_the_maker_and_baselines_advance_in_editing(lab, disk):
         assert store.review_base(w.id, w.page) is None
     finally:
         for who in (lab.owner, lab.editor):
-            who.put("/api/prefs/ai-review", json={"value": False})
+            who.put("/api/prefs/file-review", json={"value": False})
+
+
+@pytest.mark.parametrize("key, path", [("ai-review", "notes.md"), ("file-review", "main.tex")])
+def test_while_reviewing_follows_the_makers_mode_for_each_edit_in_one_round(lab, disk, key, path):
+    w = _folder(lab, disk, mode="reviewing", **{"notes.md": "The first draft.\n"})
+    assert lab.owner.put(f"/api/prefs/{key}", json={"value": True}).is_success
+    try:
+        _put(w.root / "notes.md", "The second draft.\n")
+        _put(w.root / "main.tex", MAIN.replace("part 1.", "part one."))
+        status = _sync(lab.owner, w.id)
+        assert not status["last_error"] and not status["kept"], status
+        assert [r["path"] for r in _folder_rows(lab.owner, w)] == [path]
+    finally:
+        lab.owner.put(f"/api/prefs/{key}", json={"value": False})
 
 
 def test_repeat_saves_revert_and_old_decisions_cannot_touch_new_content(lab, disk):
@@ -98,10 +112,10 @@ def test_folder_shows_only_external_rows_and_decisions_respect_reading_and_unsyn
     assert [(r["path"], r["id"]) for r in _folder_rows(lab.editor, w)] == [
         ("main.tex", row["id"]), ("sub/test.tex", sub["id"])]
     assert _folder_rows(lab.viewer, w) == []
-    page_reading.set_reading(lab.ws, lab.user, w.page, True)
+    page_reading.set_reading(lab.ws, lab.user, w.page, True, surface="file")
     _decide(lab.owner, row["id"], "undo", 403)
     assert agent_changes.keep(lab.ws, [row["id"]], by=lab.user) == []
-    page_reading.set_reading(lab.ws, lab.user, w.page, False)
+    page_reading.set_reading(lab.ws, lab.user, w.page, False, surface="file")
     later = both.replace("part 3.", "part three.")
     _put(w.root / "main.tex", later, age=1)
     assert _decide(lab.owner, row["id"], "undo", 409)["conflict"] == "file_changed"
@@ -303,7 +317,7 @@ def test_a_save_before_a_turn_in_editing_is_taken_whether_or_not_the_agent_edits
     saved = MAIN.replace("Text of part 1.", "Text of part one.")
     _put(w.root / "main.tex", saved)      # no round yet; the maker is Editing
     copy = file_changes.checkpoint(lab.ws, folder_links.get_link(w.id), w.root, first=w.page)
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
+    assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         if touched:
             _put(w.root / "main.tex", saved.replace("Text of part 6.", "Text of part six."), age=1)
@@ -312,7 +326,7 @@ def test_a_save_before_a_turn_in_editing_is_taken_whether_or_not_the_agent_edits
         befores = [r["revert"]["before"] for r in _open(lab.owner, w.page)]
         assert befores == (["Text of part 6.\n"] if touched else []), "the save, made in Editing, is taken"
     finally:
-        lab.owner.put("/api/prefs/ai-review", json={"value": False})
+        lab.owner.put("/api/prefs/file-review", json={"value": False})
 
 
 def test_a_deletion_survives_a_change_two_lines_below_from_another_author(lab, disk):

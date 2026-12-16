@@ -1,9 +1,11 @@
 """What a round that died left in the journal, settled when the next one opens
 (``_recover``, then ``_recover_moved`` once the scan is read).
 
-**Crash safety** is a journal (gamma/vault/store.py): before any effect a
-file's row holds ``pending``, what its base is about to be, under a token;
-after the effect it is promoted. A push names its first batch's log row with
+**Crash safety** is a journal (gamma/vault/store.py). A file's row holds
+``pending``, what its base is about to be, under a token. A keeper's final
+text PUT records that token in the page log. When it landed, promote
+the bytes the computer read, even if the server has since changed
+them. The disk install has its own pull entry. A plan records its first batch's log row with
 the token (``page_ops.batch_id``), and a round that finds the pending
 promotes it when that row is there or, where the log no longer says, the page
 holds what the plan wrote (a block it made, or each block it wrote as it
@@ -31,6 +33,7 @@ import os
 import time
 
 from ..documents.model import is_listed, page_document
+from ..storage import content_digest
 from ..logbuf import log
 from . import disk, kinds, store
 from .remote import Refused
@@ -59,7 +62,7 @@ def _recover(rnd) -> None:
         try:
             if op == "push":
                 page_id = pending.get("page_id")
-                done = page_id and (_doc_landed(rnd, page_id, pending["hash"], fields.get("size"))
+                done = page_id and (_doc_landed(rnd, page_id, pending)
                                     if kinds.by_kind(row["kind"]).in_place else _plan_landed(rnd, page_id, pending))
                 if done:
                     store.promote(rnd.id, path, token, **fields)
@@ -85,18 +88,22 @@ def _recover(rnd) -> None:
             log.warning(f"[vault] {path}: the journal could not be settled yet: {e!r}")
 
 
-def _doc_landed(rnd, page_id: str, hash: str, size) -> bool:
-    """Whether a push of a document read in place landed: the page's
-    document is the bytes ``hash``; for a listed file (no hash: a work
-    folder's file past the keep limit, pushed as a document of ``size``
-    with no bytes) the page's document is listed at that size."""
-    if rnd.remote.doc_of(page_id) != hash:
+def _doc_landed(rnd, page_id: str, pending: dict) -> bool:
+    """Look for the text save in the log since the seq read before saving,
+    even after a Reject. Where the log cannot say, compare the document
+    with the bytes sent, as for attachments. A listed file has only a size."""
+    if "sent" in pending:
+        landed = rnd.remote.landed(page_id, pending["token"], pending.get("at"))
+        if landed is not None:
+            return landed
+    digest = pending.get("sent", pending["hash"])
+    if rnd.remote.doc_of(page_id) != digest:
         return False
-    if hash:
+    if digest:
         return True
     page = rnd.remote.page(page_id)
     view = page_document(page.blocks[page_id]["props"]) if page and page_id in page.blocks else None
-    return is_listed(view) and view["size"] == size
+    return is_listed(view) and view["size"] == pending["fields"]["size"]
 
 
 def _plan_landed(rnd, page_id: str, pending: dict) -> bool | None:
@@ -179,7 +186,14 @@ def _recover_write(rnd, row: dict, path: str, pending: dict, fields: dict) -> No
     _kept_history(rnd, path, pending.get("kept") or "", row["hash"])
     at = pending.get("path") or path
     try:
-        data = disk.read(rnd.root, at)
+        if row["kind"] == kinds.FILE.name and pending["op"] == "pull":
+            from .. import external_edits
+
+            data = external_edits._read(rnd.root, at)
+            if data is None and disk.lstat(rnd.root, at) is None:
+                raise FileNotFoundError
+        else:
+            data = disk.read(rnd.root, at)
     except FileNotFoundError:
         if pending["op"] == "pull" and pending.get("file_id"):
             rnd.unsettled.append((path, pending))
@@ -193,7 +207,8 @@ def _recover_write(rnd, row: dict, path: str, pending: dict, fields: dict) -> No
             store.promote(rnd.id, path, pending["token"])
         return
     st = os.stat(disk.path(rnd.root, at))
-    if disk.sha(data) == pending["hash"]:
+    digest = content_digest if row["kind"] == kinds.FILE.name else disk.sha
+    if data is not None and digest(data) == pending["hash"]:
         store.promote(rnd.id, path, pending["token"], **fields, size=st.st_size, mtime_ns=st.st_mtime_ns,
                             file_id=str(st.st_ino), read_at=time.time())
     elif pending.get("file_id") and str(st.st_ino) == pending["file_id"] or _carries(row, pending, data):

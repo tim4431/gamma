@@ -68,11 +68,9 @@ turns to open it there, whose conversation is then the session's here. The
 announce says it answers them (``sessions``); a release before this step
 never does.
 
-A work folder of that server detached there (gamma/work_folders/detach.py)
-wakes the poll with ``{wake: ["let_go"]}``: each work folder of that server
-kept here has a round at once (``_let_go``), which finds the mark gone and
-records it (``folder_links.LET_GO_THERE``); the desktop app forgets such a
-vault at its next look. A computer offline then finds it at its next round.
+An online edit wakes the poll with ``files:<folder_id>`` for a round of
+that work folder. A detach (``let_go``) checks every work folder this
+channel announced for a missing mark (``_sync_folders``).
 """
 
 import base64
@@ -502,8 +500,11 @@ class _Channel:
         elif isinstance(got.get("wake"), list):
             if "chat" in got["wake"]:
                 self._chats(server, link)
+            edited = {r.removeprefix("files:") for r in got["wake"] if isinstance(r, str) and r.startswith("files:")}
             if "let_go" in got["wake"]:
-                self._let_go(link)
+                self._sync_folders(link)
+            elif edited:
+                self._sync_folders(link, edited)
             if "sessions" in got["wake"]:
                 self._sessions(server, link)
         # A poll answered at once (nothing, or announce again: a server that always asks so) rests a moment.
@@ -598,19 +599,15 @@ class _Channel:
                 threading.Thread(target=_answer_session, args=(link["id"], ask), daemon=True,
                                  name=f"computer-sessions-{link['id'][:8]}").start()
 
-    def _let_go(self, link: dict) -> None:
-        """That server detached a work folder a vault here keeps (``{wake:
-        ["let_go"]}``): each work folder of that server kept here, unless
-        paused, has a round now, in the background, which finds its mark
-        gone there (``folder_links.LET_GO_THERE``) and stops, its agent's run
-        too; the desktop app then forgets that vault as Detach… does. A paused one
-        finds it at its next round, as the tick holds. Never raises."""
+    def _sync_folders(self, link: dict, folders: set[str] | None = None) -> None:
+        """Check the edited folders, or all this channel's work folders after a detach."""
         try:
             for vault in vaults_of(link):
-                if folder_links.work_vault(vault) and not vault["status"].get(folder_links.PAUSED):
-                    folder_links.run_in_background(vault["id"])
+                if (folder_links.work_vault(vault) and not vault["status"].get(folder_links.PAUSED)
+                        and (folders is None or vault["folder_id"] in folders)):
+                    folder_links.run_in_background(vault["id"], wake=True)
         except Exception:  # noqa: BLE001 — a round never stops the channel
-            log.exception(f"[computers] the rounds of channel {link['id']} after a detach there")
+            log.exception(f"[computers] the rounds of channel {link['id']} after a wake")
 
     def _settle(self, link: dict) -> None:
         """That server reached again: the turns of this channel left open

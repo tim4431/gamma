@@ -12,7 +12,7 @@ import { ALL_COMMANDS, GROUPS, commandById, commandChord, fixedKeys } from "../s
 import { PREFS, readProfile } from "../src/app/prefDefs.js";
 import { APP_COMMANDS } from "../src/app/appCommands.js";
 import { BLOCK_COMMANDS } from "../src/editor/blockCommands.js";
-import { chordLabel, conflicts, effectiveKeys, normalizeChord } from "../src/shared/lib/hotkeys.js";
+import { chordLabel, conflicts, dispatch, effectiveKeys, normalizeChord } from "../src/shared/lib/hotkeys.js";
 import {
   EMPTY_VIEW, addSiblingBlock, makeNewBlock, mergeIntoAbove, moveSibling, removeBlockKeepChildren, visibleNeighbor,
 } from "../src/shared/model/blockModel.js";
@@ -396,11 +396,19 @@ test("toggleTodoLine adds, checks and unchecks a checkbox on the caret's line", 
   assert.equal(toggleTodoLine("hello", 5).pos, 11);
 });
 
-test("Save text file respects the visible editor, account binding and read-only access", () => {
+test("Save text file respects the visible editor, account binding and the file's own access", () => {
   const id = "app.saveTextFile", cmd = commandById(id);
   assert.equal(commandChord(id, {}), "Mod-s");
   assert.equal(commandChord(id, { [id]: "Mod-Alt-s" }), "Mod-Alt-s");
-  assert.equal(cmd.edits, true);
+  // the notes set to Reading (ctx.readOnly) leave the file's Save: Mod-s through the dispatcher still saves a writable file
+  const ctrlS = () => ({ code: "KeyS", key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+    preventDefault() {}, stopPropagation() {} });
+  let saved = 0;
+  const notesRead = { readOnly: true, canSaveText: () => true, saveTextFile: () => { saved++; } };
+  assert.equal(dispatch(APP_COMMANDS, ctrlS(), notesRead, {}, false)?.id, id);
+  assert.equal(saved, 1);
+  assert.equal(dispatch(APP_COMMANDS, ctrlS(), { ...notesRead, canSaveText: () => false }, {}, false), null);
+  assert.equal(saved, 1);
   assert.equal(cmd.when({}), false);
   let active = false, writes = 0;
   const ctx = { canSaveText: () => active, saveTextFile: () => { writes++; } };

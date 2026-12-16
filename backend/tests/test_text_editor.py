@@ -1,6 +1,6 @@
 """Gamma's text editor on a work folder's text file (gamma/file_changes.py
 ``read_text``, ``write_text``; ``GET``/``PUT
-/api/folder-links/page/{id}/text``; docs/dev/work_folders.md "Editing a
+/api/pages/{id}/text``; docs/dev/work_folders.md "Editing a
 text file"): the snapshot a save names, and saves as the person's own. In
 Reviewing each is the person's suggestion, folded into one per region,
 a changed one under a new id, typed back gone; in Editing nothing is
@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import doc_props, fresh_client, make_page, token_for
-from gamma import agent_changes, file_changes, folder_links, page_reading, storage
+from gamma import agent_changes, file_changes, folder_links, storage
 from gamma.documents.model import stored_name
 from gamma.local_agents import runner
 from gamma.storage import content_digest
@@ -27,36 +27,33 @@ from gamma.vault import disk as vault_disk, store as vault_store
 from test_external_edits import _folder
 from test_file_changes_disk import MAIN, OWNER, _agent, _decide, _doc_hash, _open, _text, lab  # noqa: F401
 from test_local_agents_runner import disk  # noqa: F401
+from test_page_text import _read, _write, reviewing  # noqa: F401
 from test_vault_routes import _page_of, _put, _sync
-
-
-def _read(who, page, status=200) -> dict:
-    r = who.get(f"/api/folder-links/page/{page}/text")
-    assert r.status_code == status, r.text
-    return r.json()
-
-
-def _write(who, page, text, base=None, status=200) -> dict:
-    base = base or _read(who, page)["hash"]
-    r = who.put(f"/api/folder-links/page/{page}/text", json={"text": text, "hash": base})
-    assert r.status_code == status, r.text
-    return r.json()
-
-
-@pytest.fixture
-def reviewing(lab):
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
-    yield
-    lab.owner.put("/api/prefs/ai-review", json={"value": False})
 
 
 def test_the_snapshot_names_the_bytes_it_read_and_the_page_says_it_is_editable(lab, disk):
     w = _folder(lab, disk, mode="off")
     found = _read(lab.owner, w.page)
-    assert found["text"] == MAIN and found["hash"] == content_digest(MAIN.encode())
-    assert found["path"] == str(w.root / "main.tex")
-    vault = lab.owner.get(f"/api/folder-links/page/{w.page}").json()["vault"]
-    assert vault["text_editor"] is True and vault["work_folder"] is True
+    assert found == {"text": MAIN, "hash": content_digest(MAIN.encode()), "editable": True}
+
+
+def test_in_place_text_is_read_only_while_paused_or_choosing(lab, disk):
+    w = _folder(lab, disk, mode="off")
+    reason = "The synced folder is paused or choosing its files. Resume it to edit the file here."
+    snapshot = {"text": MAIN, "hash": content_digest(MAIN.encode())}
+
+    def read_only():
+        assert _read(lab.owner, w.page) == {**snapshot, "editable": False, "reason": reason}
+        refused = _write(lab.owner, w.page, "new\n", base=snapshot["hash"], status=409)
+        assert refused["conflict"] == "vault_paused"
+
+    folder_links.set_paused(w.id, True)
+    read_only()
+    link = folder_links.set_paused(w.id, False)
+    assert _read(lab.owner, w.page) == {**snapshot, "editable": True}
+    # Exercise choosing independently of the pause that usually accompanies it.
+    folder_links.keep_state(w.id, {**link["state"], folder_links.CHOOSING: True})
+    read_only()
 
 
 def test_in_reviewing_a_save_is_the_persons_suggestion_folded_per_region(lab, disk, reviewing):
@@ -108,11 +105,32 @@ def test_in_editing_a_save_journals_nothing_and_closes_what_it_changed(lab, disk
     _agent(lab, w, edited)
     _sync(lab.owner, w.id)
     two, five = _open(lab.owner, w.page)
-    assert agent_changes.reviewing(lab.user) is False
+    assert agent_changes.file_reviewing(lab.user) is False
     mine = edited.replace("Text of part two.", "Part two, mine.").replace("Text of part five.", "Text of part 5.")
     _write(lab.owner, w.page, mine.replace("\\section{Part 1}", "% a note\n\\section{Part 1}"))
     assert _open(lab.owner, w.page) == []
     assert agent_changes.states(lab.ws, [two["id"], five["id"]]) == {two["id"]: "kept", five["id"]: "undone"}
+
+
+def test_reading_locks_only_the_file_or_only_the_notes_on_the_same_page(lab, disk):
+    w = _folder(lab, disk, mode="off")
+    c = lab.owner
+    url = f"/api/pages/{w.page}/reading"
+    assert c.put(url, json={"on": True, "surface": "file"}).is_success
+    base = _read(c, w.page)["hash"]
+    r = c.put(f"/api/pages/{w.page}/text", json={"text": "x\n", "hash": base})
+    assert r.status_code == 423 and r.json()["conflict"] == "reading" and r.json()["error"] == "page_reading"
+    assert r.headers["X-Gamma-Page-Reading"] == w.page and r.headers["X-Gamma-Reading-Surface"] == "file"
+    assert _text(w) == MAIN
+    note = c.post("/api/blocks", json={"parent_id": w.page, "content": "a note", "properties": {}})
+    assert note.is_success, note.text
+    assert c.put(url, json={"on": False, "surface": "file"}).is_success
+    assert c.put(url, json={"on": True}).is_success
+    r = c.put(f"/api/blocks/{note.json()['id']}", json={"content": "a revision"})
+    assert r.status_code == 423 and r.headers["X-Gamma-Page-Reading"] == w.page
+    assert "X-Gamma-Reading-Surface" not in r.headers
+    _write(c, w.page, "x\n", base=base)
+    assert _text(w) == "x\n"
 
 
 def test_a_save_is_refused_where_it_cannot_write_and_the_file_keeps_its_bytes(lab, disk, monkeypatch):
@@ -126,22 +144,15 @@ def test_a_save_is_refused_where_it_cannot_write_and_the_file_keeps_its_bytes(la
     with monkeypatch.context() as m:
         m.setattr(runner, "at_work", lambda link_ids: {w.id: {}})
         assert _write(lab.owner, w.page, "x\n", base=base, status=409)["conflict"] == "agent_working"
-    page_reading.set_reading(lab.ws, lab.user, w.page, True)
-    try:
-        r = lab.owner.put(f"/api/folder-links/page/{w.page}/text", json={"text": "x\n", "hash": base})
-        assert r.status_code == 423 and r.json()["conflict"] == "reading" and r.json()["error"] == "page_reading"
-    finally:
-        page_reading.set_reading(lab.ws, lab.user, w.page, False)
     for text, reason in (("a\x00b\n", "binary"), ("y" * (file_changes.FILE_MAX + 1) + "\n", "too_large"),
                          ("z" * (file_changes.LINE_MAX + 1) + "\n", "long_line")):
         assert _write(lab.owner, w.page, text, base=base, status=400)["reason"] == reason
     script = fresh_client()
     script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
                            "X-Gamma-Workspace": lab.ws})
-    assert script.get(f"/api/folder-links/page/{w.page}/text").status_code == 403
-    assert script.put(f"/api/folder-links/page/{w.page}/text", json={"text": "x\n", "hash": base}).status_code == 403
-    assert lab.viewer.put(f"/api/folder-links/page/{w.page}/text", json={"text": "x\n", "hash": base}
-                          ).status_code == 403
+    for who in (script, lab.viewer):
+        _read(who, w.page, status=403)
+        _write(who, w.page, "x\n", base=base, status=403)
     assert "Saved elsewhere." in _text(w), "nothing written"
 
 
@@ -169,12 +180,12 @@ def test_a_reviewing_save_too_large_to_keep_as_a_suggestion_is_refused_before_it
     w = _folder(lab, disk, mode="off")
     big = MAIN.replace("Text of part 3.", "A long paragraph. " * 40)
     monkeypatch.setattr(file_changes, "RECORD_MAX", 300)
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
+    assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         assert _write(lab.owner, w.page, big, status=400)["reason"] == "untrackable"
         assert _text(w) == MAIN
     finally:
-        lab.owner.put("/api/prefs/ai-review", json={"value": False})
+        lab.owner.put("/api/prefs/file-review", json={"value": False})
     _write(lab.owner, w.page, big)
     assert _text(w) == big, "in Editing the same save is written"
 

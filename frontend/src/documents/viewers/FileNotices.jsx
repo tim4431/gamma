@@ -46,6 +46,15 @@ function ConflictNotice({ conflict, compareId }) {
   );
 }
 
+function RetryButton({ retrying, onRetry }) {
+  return (
+    <TextButton variant="outline" aria-disabled={!!retrying} onClick={() => { if (!retrying) onRetry(); }}>
+      <Icon name={retrying ? "spinner" : "retry"} />
+      {retrying ? t("Retrying…") : t("Retry")}
+    </TextButton>
+  );
+}
+
 function ErrorNotice({ error }) {
   if (!error) return null;
   return (
@@ -55,20 +64,7 @@ function ErrorNotice({ error }) {
       role="alert"
       title={error.title || t("Couldn’t save")}
       body={error.message}
-      actions={(
-        <>
-          {error.onRetry ? (
-            <TextButton
-              variant="outline"
-              aria-disabled={!!error.retrying}
-              onClick={() => { if (!error.retrying) error.onRetry(); }}
-            >
-              <Icon name={error.retrying ? "spinner" : "retry"} />
-              {error.retrying ? t("Retrying…") : t("Retry")}
-            </TextButton>
-          ) : null}
-        </>
-      )}
+      actions={error.onRetry ? <RetryButton retrying={error.retrying} onRetry={error.onRetry} /> : null}
     />
   );
 }
@@ -223,7 +219,11 @@ export function FileNotices({ source, comparison, onDownload }) {
   if (!info && !conflict && !error && !storageWarning && !recoveryOffer) return null;
   return (
     <div className="ec-notices">
-      {info ? <NoticeRow className="docTextNote" tone="info" icon="history" body={info} role="status" /> : null}
+      {/* a file the server shows read-only (its folder paused, editing off
+          on the computer keeping it, no write access) is read again when
+          asked: its bytes the same, nothing re-reads it when that lifts */}
+      {info ? <NoticeRow className="docTextNote" tone="info" icon="history" body={info} role="status"
+        actions={phase === "readonly" && source.editing ? <RetryButton retrying={retrying} onRetry={retry} /> : null} /> : null}
       <ConflictNotice conflict={conflict} compareId={comparison.id} />
       <ErrorNotice error={error} />
       <StorageWarning warning={storageWarning} />

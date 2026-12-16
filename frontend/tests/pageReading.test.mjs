@@ -1,5 +1,6 @@
-// The pages the account set to Reading (editor/pageReading.js): a switch
-// shown at once and put back when its write fails, a whole read taken
+// The pages the account set to Reading (editor/pageReading.js): Reading
+// shown at once and put back when its write fails, a lift shown once the
+// server took it, a whole read taken
 // unless a switch or a fact about a page crossed it, the newest read
 // standing, and a page known from the server's word (its tree's answer, its
 // nudge, a refusal) but while a switch of it is on its way, and its tree's
@@ -20,20 +21,24 @@ function server() {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const reading = (id) => pageReading.reading(id);
 
-test("a switch shows at once, is written, and is put back when the write fails", async () => {
+test("Reading shows at once and a lift once the server took it, each put back as it was when its write fails", async () => {
   const asked = server();
   const on = pageReading.setReading("p1", true);
   assert.equal(reading("p1"), true, "shown before the server answers");
-  assert.deepEqual(asked.map(({ path, method, body }) => [path, method, body]), [["/pages/p1/reading", "PUT", { on: true }]]);
+  assert.deepEqual(asked.map(({ path, method, body }) => [path, method, body]), [["/pages/p1/reading", "PUT", { on: true, surface: "notes" }]]);
   asked[0].resolve({ page_id: "p1", on: true });
   await on;
   assert.equal(reading("p1"), true);
 
   const off = pageReading.setReading("p1", false);
-  assert.equal(reading("p1"), false);
+  assert.equal(reading("p1"), true, "a lift waits for the server: a save it let through now would be refused");
   asked[1].reject(Object.assign(new Error("offline"), { status: 0 }));
   await assert.rejects(off, /offline/);
-  assert.equal(reading("p1"), true, "back as it was");
+  assert.equal(reading("p1"), true, "still as it was");
+  const lifted = pageReading.setReading("p1", false);
+  asked[2].resolve({ page_id: "p1", on: false });
+  await lifted;
+  assert.equal(reading("p1"), false, "lifted once the server took it");
 });
 
 test("a failed write is not put back over a newer switch of the page", async () => {
@@ -42,10 +47,18 @@ test("a failed write is not put back over a newer switch of the page", async () 
   const second = pageReading.setReading("p2", false);
   asked[0].reject(new Error("refused"));
   await assert.rejects(first);
-  assert.equal(reading("p2"), false, "the newer switch stands");
+  assert.equal(reading("p2"), true, "not put back under the newer switch, a lift still on its way");
   asked[1].resolve({ page_id: "p2", on: false });
   await second;
-  assert.equal(reading("p2"), false);
+  assert.equal(reading("p2"), false, "the newer switch stands");
+  // a lift answered after a newer Reading was sent leaves that Reading
+  const lift = pageReading.setReading("p2", false);
+  const again = pageReading.setReading("p2", true);
+  asked[2].resolve({ page_id: "p2", on: false });
+  await lift;
+  assert.equal(reading("p2"), true, "the newer Reading stands");
+  asked[3].resolve({ page_id: "p2", on: true });
+  await again;
 });
 
 test("a whole read replaces the set, the newest read standing", async () => {
@@ -185,4 +198,24 @@ test("a listener hears each change once, none for a word that changes nothing", 
   pageReading.knowReading("s1", true);
   assert.equal(heard, 1);
   off();
+});
+
+test("a page's notes and its file are set to Reading apart, each read from its own set", async () => {
+  const asked = server();
+  const file = pageReading.setReading("f1", true, "file");
+  assert.deepEqual(asked.map(({ path, body }) => [path, body]), [["/pages/f1/reading", { on: true, surface: "file" }]]);
+  assert.deepEqual([reading("f1"), pageReading.reading("f1", "file")], [false, true], "the notes go on as they were");
+  asked[0].resolve({ page_id: "f1", on: true });
+  await file;
+  const loaded = pageReading.loadReading();
+  asked[1].resolve({ pages: ["n1"], files: ["f1", "f2"] });
+  await loaded;
+  assert.deepEqual([reading("n1"), pageReading.reading("n1", "file")], [true, false]);
+  assert.deepEqual([reading("f2"), pageReading.reading("f2", "file")], [false, true]);
+  // a refusal names the surface the server refused
+  const target = new EventTarget();
+  const stop = pageReading.listen(target);
+  target.dispatchEvent(new CustomEvent("gamma:page-reading", { detail: { pageId: "f3", surface: "file" } }));
+  assert.deepEqual([reading("f3"), pageReading.reading("f3", "file")], [false, true]);
+  stop();
 });

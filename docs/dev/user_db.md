@@ -87,8 +87,9 @@ All state is SQLite + files on disk under a data directory (env
   - `user_prefs` — small JSON values per `(user_id, workspace_id, key)`,
     under workspace `''`: the account-wide keys (`db.USER_PREF_KEYS`: the
     preference `profile` and its sync base `profile-base`, the model each
-    AI task uses (`ai-models`), the account's review mode (`ai-review`,
-    `true` for Reviewing, [ai.md](ai.md#reviewing-changes)), the
+    AI task uses (`ai-models`), the review modes for notes (`ai-review`)
+    and source files (`file-review`), both `true` for Reviewing
+    ([ai.md](ai.md#reviewing-changes)), the
     AI provider entries, the machine-translation and online
     search services with their secrets, the seen notices, and the connected
     Zotero account, `zotero-account`: the Zotero user, a hint of the key,
@@ -222,7 +223,30 @@ All state is SQLite + files on disk under a data directory (env
     push to everything turns it on, so their pages stay in the library).
     `state` holds the
     vault marker's id (`state.vault`) for a folder vault and what a file
-    vault's rounds know of its file. Each keeps the change-log seq the last
+    vault's rounds know of its file. A folder vault's
+    [removal guard](synced_vaults.md#push) keeps the number of removals
+    since the last quiet scan (`removed`) and the file count it compares
+    them with (`total`). `counted` remembers planned removals by page id
+    (by path for a row without a page). It distinguishes a deleted PDF
+    from its notes by kind. A quiet scan zeros `removed` and sets `total`
+    to the files still on disk, including new files and excluding
+    pending deletions. It retains entries still planned or missing in
+    `counted`, so retries count only once.
+    For a remote work folder, the state
+    keeps the server's support for text edits (`source_files`) separately
+    from the maker's consent (`online_edit`). Before claiming an older
+    mark without a keeper, the host sets `disk_wins` until a whole round
+    [reconciles the source files](synced_vaults.md#stored-files-edited-on-another-server)
+    without waits, retries or a refused source file whose server hash
+    still differs from its row. `reselected` maps the page of a
+    reselected source file whose row came back without a base to the
+    hash both sides last had in common, while that row or its tombstone
+    still has no hash. It is stored on its own as
+    soon as it is set, before the rest of the round's state
+    ([why](synced_vaults.md#stored-files-edited-on-another-server)).
+    Replacing the keeper token
+    stores the old token id in `handover_from` in the same update, until
+    the new token claims the mark. Each keeps the change-log seq the last
     round saw and its status, and for a folder or page on another Gamma
     server that server's address, a token of it (Fernet-encrypted like the
     mirrors') and the token's id. What this computer knows of a vault's
@@ -274,8 +298,8 @@ All state is SQLite + files on disk under a data directory (env
   names. Its statements (`db.VAULTS_SCHEMA`) are `CREATE ... IF NOT EXISTS`,
   applied as a connection opens and never migrated; a column a table
   gained since files were made with it is added where it is missing, as
-  the connection opens (`db.VAULTS_COLUMNS`: `vault_files.writer`). A file id is text: it
-  can pass 63 bits. Tables:
+  the connection opens. `db.VAULTS_COLUMNS` lists `vault_files.writer` and
+  `vault_history.conflict`. A file id is text because it can pass 63 bits.
   - `linked_files` — files read where they are, by `(ws, name, path)`: the
     stored name a page reads them by (`<hash><ext>`: a PDF's `.pdf`, a
     work folder's file under its own extension; the page's document at
@@ -299,16 +323,25 @@ All state is SQLite + files on disk under a data directory (env
     filing (`folder`) the base recorded, the page's change-log `seq` it is
     level with, whether pull made the file (`ours`), when a scan first
     missed it (`missing_since`), why it could not be written (`problem`),
-    the journal `pending` (JSON `{token, ...}`)
+    the journal `pending` (JSON `{token, ...}`, including the page seq
+    `at` and the hash `sent` for a keeper's final text save)
     ([synced_vaults.md](synced_vaults.md#a-round)) and a note's `writer`
     mark (JSON `{hash, author, tracked}`: who Gamma wrote its bytes for,
     [synced_vaults.md](synced_vaults.md#the-routes) "Gamma's file editor");
+  - `vault_bases` holds the zlib-compressed bytes and hash of each remote
+    text file's last synced disk version by `(link_id, page_id)`. A
+    [three-way merge](synced_vaults.md#stored-files-edited-on-another-server)
+    uses the bytes only if their digest and the stored hash match the
+    `vault_files` row's hash. Promotion writes or drops the base. Removing
+    the row or link drops it too.
   - `vault_review` holds a zlib-compressed copy of each eligible text
     file by link and page for [external review](work_folders.md#reviewing-external-edits).
     Switching tracking off or removing the link clears these copies.
   - `vault_dirs` — a vault's directories, their folders and file ids;
-  - `vault_history` — the bytes a write replaced, zlib-compressed, kept a
-    few days.
+  - `vault_history` holds zlib-compressed versions for seven days.
+    `conflict` records the digest of a server version saved before a
+    clash or deselection. These copies stay outside the rolling
+    [history size limit](synced_vaults.md#history).
 - `jobs/` — the files background jobs produce (`<id>/artifact`, downloaded
   through `/api/jobs/{id}/download`) and the uploads they read
   (`incoming/`). Swept with their rows; not metered against any quota and
@@ -558,14 +591,13 @@ All state is SQLite + files on disk under a data directory (env
     This copy's alone: no zip carries it, a restore keeps the live rows and
     closes the open ones as kept, no mirror or Gamma export carries it,
     and a page deleted for good takes its rows with it;
-  - `page_reading` — the pages each account set to Reading, locked for
-    it alone ([ai.md](ai.md#reading-a-page)): a row per account and page
-    (`user_id`, `page_id`, `at`; `WITHOUT ROWID`). Additive, from
-    `db.PAGES_SCHEMA` as the file opens (no workspace step). Each account's
-    own, like `workspace_prefs`: no zip carries it, a restore keeps the
-    live rows, and it goes with the member who leaves
-    (`db.delete_workspace_prefs`) and with the page deleted for good, not
-    while the page is in Recently deleted;
+  - `page_reading` and `file_reading` hold one account's [Reading
+    locks](ai.md#reading-a-page) for notes and source files respectively.
+    Each has one row per account and page (`user_id`, `page_id`, `at`,
+    `WITHOUT ROWID`). Step 75 copies existing locks for text documents to
+    `file_reading`. Both tables stay out of workspace backups. A restore
+    keeps the live rows. They survive Recently deleted and go when the page
+    is deleted for good or the member leaves (`db.delete_workspace_prefs`).
   - `page_follows` — who hears of every comment on a page
     ([comments.md](comments.md) "Following a page"): a row per page and
     account, `level` `all` or `replies`, `at`. A person who creates, edits

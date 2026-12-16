@@ -8,9 +8,8 @@
 // refusal a Reject or an Accept meets; a change shown from its row in the
 // chat until hidden or decided, every note of a paste; where a placed
 // block, a change of its properties and one deleted are drawn on their
-// surface; where a jump to a change lands; the account's Editing /
-// Reviewing mode, a read never undoing a switch; and the states the reply's
-// rows read.
+// surface; where a jump to a change lands; and the states the reply's rows
+// read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -616,79 +615,6 @@ test("a state is not read again while its read is on its way, nor straight after
   } finally {
     noteReview.setClock();
   }
-});
-
-test("the account's mode is read from its pref and switched at once; a failed switch is put back", async () => {
-  let stored = null;
-  let fail = false;
-  const asked = server((path, body, init) => {
-    assert.equal(path, "/prefs/ai-review");
-    if (init?.method === "PUT") {
-      if (fail) throw new Error("The server is away.");
-      stored = body.value;
-      return { key: "ai-review" };
-    }
-    return { key: "ai-review", value: stored };
-  });
-  await noteReview.loadMode();
-  assert.equal(snap().reviewing, false, "none stored: Editing");
-  const switching = noteReview.setReviewing(true);
-  assert.equal(snap().reviewing, true, "shown before the server answers");
-  await switching;
-  assert.deepEqual([asked.at(-1), stored], [["/prefs/ai-review", { value: true }], true]);
-  await noteReview.loadMode();
-  assert.equal(snap().reviewing, true);
-  fail = true;
-  await assert.rejects(noteReview.setReviewing(false), /The server is away/);
-  assert.equal(snap().reviewing, true, "the write failed: as it was");
-  // a read on its way when the mode is switched leaves the switch standing
-  fail = false;
-  stored = true;
-  const reading = noteReview.loadMode();
-  await noteReview.setReviewing(false);
-  await reading;
-  assert.equal(snap().reviewing, false);
-});
-
-test("a read of the mode sent while a switch is being written never undoes it, and a failed switch is still put back", async () => {
-  // The server answers each request when the test lets it, in any order.
-  const waiting = [];
-  server((path, body, init) => new Promise((resolve, reject) => waiting.push({ put: init?.method === "PUT", resolve, reject })));
-  const answer = (i, value) => waiting[i].resolve(waiting[i].put ? { key: "ai-review" } : { key: "ai-review", value });
-  assert.equal(snap().reviewing, false);
-  const switching = noteReview.setReviewing(true);
-  const reading = noteReview.loadMode(); // the menu opening while the write is on its way
-  answer(1, false); // the server read the pref before it wrote it
-  await flush();
-  assert.equal(snap().reviewing, true, "the read answered while the write was on its way is left");
-  answer(0);
-  await Promise.all([switching, reading]);
-  assert.equal(snap().reviewing, true);
-  // a read sent before the switch, answered after the write: left as well
-  const before = noteReview.loadMode();
-  const back = noteReview.setReviewing(false);
-  answer(3);
-  await back;
-  answer(2, true);
-  await before;
-  assert.equal(snap().reviewing, false, "the read sent before the switch was overtaken by it");
-  // a failed write puts the mode back, though a read was sent meanwhile
-  const failing = noteReview.setReviewing(true);
-  const meanwhile = noteReview.loadMode();
-  waiting[4].reject(new Error("The server is away."));
-  await assert.rejects(failing, /The server is away/);
-  assert.equal(snap().reviewing, false, "put back as it was");
-  answer(5, false);
-  await meanwhile;
-  assert.equal(snap().reviewing, false);
-  // once nothing is being written, a read stands
-  const later = noteReview.loadMode();
-  answer(6, true);
-  await later;
-  assert.equal(snap().reviewing, true, "a read with no write about stands");
-  const reset = noteReview.setReviewing(false);
-  answer(7);
-  await reset;
 });
 
 // A person's tracked edit (gamma/change_tracking.py): its author by

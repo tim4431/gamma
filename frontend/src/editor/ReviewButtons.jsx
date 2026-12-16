@@ -58,7 +58,9 @@ function worded([others, yours, both], change) {
 // Who made a change, by its kind (chat/noteReview.js noteChanges' type; a
 // placed block's is "added" when one of its steps made it, else "changed").
 export function changedBy(change) {
-  if (change.authors?.length === 1 && change.authors[0].external) return t("External edit");
+  const [only] = change.authors?.length === 1 ? change.authors : [];
+  if (only?.conflict) return t("Conflicting edit from the computer");
+  if (only?.external) return t("External edit");
   switch (change.type) {
     case "edit": case "file": return worded(DID.edit, change);
     case "move": return worded(DID.move, change);

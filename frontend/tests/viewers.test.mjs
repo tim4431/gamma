@@ -1,15 +1,15 @@
 // node --test tests/viewers.test.mjs (from frontend/) — the viewer registry
 // (documents/viewers.js): every format but markdown has a pane, every pane
-// a descriptor whose strip tools are the strip's items; and the code
-// language map (documents/codeLanguages.js), each of the registry's text
-// languages mapped to a description @codemirror/language-data has, or to
-// plain text.
+// a descriptor whose strip tools are the strip's items; and the editor
+// profiles (documents/editorProfiles.js): each of the registry's text
+// languages has one, its grammar a description @codemirror/language-data
+// has, or none for plain text.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { CODE_LANGUAGE, codeLanguageName } from "../src/documents/codeLanguages.js";
+import { PROFILES, editorProfile } from "../src/documents/editorProfiles.js";
 import { EXTENSIONS, FORMATS, NAMES } from "../src/documents/formats.js";
 import { pageDocument } from "../src/documents/pageDocument.js";
 import { FORMAT_VIEWER, VIEWERS, viewerOf } from "../src/documents/viewers.js";
@@ -41,31 +41,33 @@ test("every format but markdown has a viewer, and every viewer a descriptor the 
   assert.equal(VIEWERS.pdf.word, "PDF", "the format token stays untranslated");
 });
 
-test("every text language of the registry maps to a language-data description, or to plain text", () => {
+test("every text language of the registry has an editor profile, its grammar language-data's or none", () => {
   const found = (name) => LanguageDescription.matchLanguageName(languages, name, false);
   const registry = new Set([...Object.values(EXTENSIONS).filter((row) => row.format === "text").map((row) => row.language),
     ...Object.values(NAMES).filter(([format]) => format === "text").map(([, language]) => language),
     "markdown"]); // languageOf's word for a Markdown file read as text (an opened .md)
   for (const language of registry) {
-    const name = Object.hasOwn(CODE_LANGUAGE, language) ? CODE_LANGUAGE[language] : null;
-    if (PLAIN.has(language)) assert.equal(name, null, `${language} is shown plain`);
-    else assert.ok(name && found(name), `${language} → ${name}`);
+    assert.ok(Object.hasOwn(PROFILES, language), `${language} has a profile`);
+    const { grammar } = PROFILES[language];
+    if (PLAIN.has(language)) assert.equal(grammar, undefined, `${language} is shown plain`);
+    else assert.ok(grammar && found(grammar), `${language} → ${grammar}`);
   }
-  for (const language of Object.keys(CODE_LANGUAGE)) assert.ok(registry.has(language), `${language} is a registry language`);
-  // the map, never language-data's file-name matching, which disagrees with the registry
-  assert.equal(codeLanguageName({ language: "matlab", name: "run.m" }), "Octave", ".m is MATLAB here, Mathematica there");
-  assert.equal(codeLanguageName({ language: "ini", name: "app.cfg" }), "Properties files");
-  assert.equal(codeLanguageName({ language: "latex", name: "main.tex" }), "LaTeX");
-  assert.equal(codeLanguageName({ language: "cpp", name: "a.cc" }), "C++");
-  assert.equal(codeLanguageName({ language: "jsx", name: "a.jsx" }), "JSX");
-  assert.equal(codeLanguageName({ language: null, name: "notes.yaml", ext: ".bin" }), "YAML", "a name's own extension when the view has no language");
-  assert.equal(codeLanguageName({ language: null, name: "run-local.bat", ext: ".bin" }), null, "a blocked extension: plain");
-  assert.equal(codeLanguageName({ language: "plaintext", name: "notes.txt" }), null);
-  assert.equal(codeLanguageName({ language: "makefile", name: "Makefile" }), null);
-  assert.equal(codeLanguageName({ language: "csv", name: "d.csv" }), null);
-  assert.equal(codeLanguageName({ language: "constructor", name: "" }), null, "an object member is no language");
-  assert.equal(codeLanguageName(null), null);
+  for (const language of Object.keys(PROFILES)) assert.ok(registry.has(language), `${language} is a registry language`);
+  const grammarOf = (doc) => editorProfile(doc).grammar;
+  // the profile, never language-data's file-name matching, which disagrees with the registry
+  assert.equal(grammarOf({ language: "matlab", name: "run.m" }), "Octave", ".m is MATLAB here, Mathematica there");
+  assert.equal(grammarOf({ language: "ini", name: "app.cfg" }), "Properties files");
+  assert.equal(grammarOf({ language: null, name: "notes.yaml", ext: ".bin" }), "YAML", "a name's own extension when the view has no language");
+  assert.equal(grammarOf({ language: null, name: "run-local.bat", ext: ".bin" }), null, "a blocked extension: plain");
+  assert.equal(grammarOf({ language: "constructor", name: "" }), null, "an object member is no language");
+  assert.equal(grammarOf(null), null);
   const opened = DOCUMENT_CASES.cases.find((c) => c.note.startsWith("a Markdown file read in place as text"));
-  assert.equal(codeLanguageName(pageDocument({ properties: opened.properties })), "Markdown", "an opened .md is coloured as Markdown");
-  assert.equal(codeLanguageName({ language: null, name: "README.md", ext: ".md" }), "Markdown", "by its name when the view has none");
+  assert.equal(grammarOf(pageDocument({ properties: opened.properties })), "Markdown", "an opened .md is coloured as Markdown");
+  // presentation by format: writing wraps, code does not; a Makefile and Go indent with tabs
+  assert.equal(editorProfile({ language: "latex", name: "main.tex" }).prose, true);
+  assert.equal(editorProfile({ language: "bibtex", name: "refs.bib" }).prose, true);
+  assert.equal(editorProfile({ language: "python", name: "a.py" }).prose, false);
+  assert.equal(editorProfile({ language: "python", name: "a.py" }).indent, "    ");
+  assert.equal(editorProfile({ language: "makefile", name: "Makefile" }).indent, "\t");
+  assert.equal(editorProfile({ language: null, name: "data.unknown" }).indent, "  ", "plain text's defaults");
 });

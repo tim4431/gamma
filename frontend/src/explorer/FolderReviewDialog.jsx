@@ -7,7 +7,7 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
 import { noteReview } from "../chat/noteReview.js";
-import { useReadingPages } from "../editor/pageReading.js";
+import { useReadingSets } from "../editor/pageReading.js";
 import { SubDialog } from "../settings/DialogKit";
 import { FormNotice } from "../settings/SettingsKit";
 import { fmtMoment, t, tn } from "../shared/i18n/i18n.js";
@@ -20,7 +20,7 @@ import "./explorer.css";
 
 export default function FolderReviewDialog({ folderId, name, confirm, onClose }) {
   const nav = useContext(GammaNavContext);
-  const reading = useReadingPages();
+  const reading = useReadingSets();
   const [changes, setChanges] = useState(null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
@@ -126,7 +126,7 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
         : <div className="reportPageList">
           {files.map((file) => {
             const held = busy || file.reading;
-            const why = file.reading ? t("This page is set to Reading") : "";
+            const why = file.reading;
             const accept = t("Accept this file's suggestions"), reject = t("Reject this file's suggestions");
             return (
               <div className="folderReviewRow" key={file.pageId} role="group" aria-label={file.path}>
@@ -152,7 +152,7 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
           {recent.map((row) => {
             const redo = row.state === "undone";
             const label = redo ? t("Redo this change") : t("Undo this change");
-            const why = row.reading ? t("This page is set to Reading") : "";
+            const why = row.reading;
             // what it says, its name too: one file's decided hunks, and its
             // open edits above, are told apart
             const hint = [row.line ? t("Line {line}", { line: row.line }) : "", redo ? t("Undone") : t("Kept"), fmtMoment(row.at)]

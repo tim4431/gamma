@@ -2,8 +2,8 @@
 ``work_vault``, ``create_remote_link`` with ``choose``; step 4b of
 docs/research/agent-collab.md), over a TestClient that stands in for that
 server (test_folder_links.py ``over_http``), while this computer's own
-in-process reads and writes of that workspace fail (``far``): made of an
-empty folder there and refused otherwise, chosen in the tracking dialog here
+in-process reads and writes of that workspace fail (``far``): made with a
+new folder or of an empty one there, chosen in the tracking dialog here
 (what goes there, its secrets), its library switch written to the mark there,
 cancelled, removed (its files kept as pages there or sent to Recently deleted,
 refused and forced while that server does not answer, a cancel too, the mark
@@ -34,7 +34,7 @@ import pytest
 
 from conftest import (account_of, doc_props, fresh_client, login, make_folder, make_page, make_user, mark_work_folder,
                       thread_on, work_props, workspace_of)
-from gamma import folder_links, gamma_sync, server_options, workspaces
+from gamma import external_edits, file_changes, folder_links, gamma_sync, server_options, workspaces
 from gamma.auth import DISK_CLIENT
 from gamma.computers import channel, registry
 from gamma.blocks_store import FOLDERS, create_page, new_block_id
@@ -47,8 +47,10 @@ from gamma.vault import disk as vault_disk, http_remote as vault_http, kinds, st
 from gamma.vault.local_remote import LocalRemote
 from gamma.vault.remote import Edit
 from gamma.work_folders import elsewhere, selection, takeover
-from test_folder_links import _create, _sync, disk, over_http  # noqa: F401: the disk and over_http fixtures
+from test_file_changes_disk import _decide, _open
+from test_folder_links import REAL_BACKGROUND, _create, _sync, disk, over_http  # noqa: F401: disk and over_http
 from test_highlight_relocate import _position
+from test_page_text import _read, _write
 from test_vault_sync import insert
 
 OWNER = "rwf_owner"
@@ -111,13 +113,14 @@ def _put(path, data, age: float = 10):
 
 def _body(server, folder, root, **extra):
     token = _token()
-    return {"folder": folder, "path": str(root), "remote_url": server, "token": token["token"], "token_id": token["id"],
+    target = {"folder": folder} if folder else {"new_folder": True}
+    return {**target, "path": str(root), "remote_url": server, "token": token["token"], "token_id": token["id"],
             "push": "everything", "pull": True, "choose": True, **extra}
 
 
 def _work(c, server, folder, root, files=None, **extra):
-    """A work folder of the folder ``folder`` there made from ``root``
-    holding ``files`` ({path: text}): the link as the API answers it."""
+    """A work folder of ``folder`` there ("" for a new one) made from
+    ``root`` holding ``files`` ({path: text}): the link as the API answers it."""
     root.mkdir(parents=True, exist_ok=True)
     for rel, data in (files or {}).items():
         _put(root / rel, data)
@@ -176,6 +179,203 @@ def _saved(c, server, folder, root, files, changes=(), **body):
 
 # --- making one, choosing its files, removing it ---------------------------------------------------
 
+def test_remote_folders_of_the_same_name_are_claimed_in_the_insert_and_cancel_drops_only_an_empty_one(
+        owner, disk, over_http, far):
+    first = _work(owner, over_http, "", disk / "A" / "RWF project", workspace=far)
+    second = _work(owner, over_http, "", disk / "B" / "RWF project", online_edit=False)
+    assert first["folder_id"] != second["folder_id"]
+    batches = owner.get(f"/api/pages/{FOLDERS}/ops").json()["batches"]
+    for link, name, edit in ((first, "RWF project", True), (second, "RWF project 2", False)):
+        w = link["folder_id"]
+        assert link["status"]["folder_path"] == [name] and link["choosing"] and link["work"]
+        assert link["online_edit"] is edit and link["external_review"] == "reviewing"
+        saved = owner.get(f"/api/folder-links/{link['id']}").json()
+        assert saved["folder_id"] == w and saved["status"]["folder_path"] == [name]
+        assert folder_links.get_link(link["id"])["state"]["made"]["folder"] is True
+        [op] = [op for batch in batches for op in batch["ops"] if op.get("id") == w]
+        assert (op["op"], op["parent"], op["content"]) == ("insert", FOLDERS, name)
+        assert op["props"]["vault"] == _mark(far, w) == {
+            "pull": True, "library": False, "edit": edit, "keeper": link["token_id"]}
+
+    filled = second["folder_id"]
+    note = owner.post("/api/pages", json={"title": "RWF keep me", "folders": [filled]}).json()["id"]
+    for link in (first, second):
+        owner.delete(f"/api/folder-links/{link['id']}").raise_for_status()
+        assert owner.get(f"/api/folder-links/{link['id']}").status_code == 404
+    assert not _props(far, first["folder_id"])
+    assert _props(far, filled)["parent"] == FOLDERS and _mark(far, filled) is None
+    kept = _props(far, note)
+    assert kept["folders"] == [filled] and "work_folder" not in kept
+
+
+def test_a_new_remote_folder_never_takes_an_existing_folders_id(owner, disk, over_http, far, monkeypatch):
+    existing = make_folder(owner, "RWF already here")
+    monkeypatch.setattr(folder_links, "new_block_id", lambda: existing)
+    root = disk / "New project"
+    root.mkdir(parents=True)
+    r = owner.post("/api/folder-links", json=_body(over_http, "", root))
+    assert r.status_code == 409
+    assert _props(far, existing)["parent"] == FOLDERS and _mark(far, existing) is None
+    assert not (root / vault_disk.MARKER).exists() and not folder_links.all_links()
+
+
+def test_a_failed_remote_link_takes_back_its_folder_and_marker(owner, disk, over_http, far, monkeypatch):
+    root = disk / "RWF rollback"
+    root.mkdir(parents=True)
+    made = []
+
+    def failed(link, token):
+        assert _mark(far, link["folder_id"]) and (root / vault_disk.MARKER).is_file()
+        made.append(link["folder_id"])
+        raise folder_links.LinkError("Cannot keep the link")
+
+    monkeypatch.setattr(folder_links, "_insert", failed)
+    r = owner.post("/api/folder-links", json=_body(over_http, "", root))
+    assert r.status_code == 400 and r.json()["detail"] == "Cannot keep the link"
+    assert not _props(far, made[0]) and not (root / vault_disk.MARKER_DIR).exists()
+    assert folder_links.all_links() == []
+
+
+@pytest.mark.parametrize("revoked, with_push", [(False, False), (True, False), (False, True)])
+def test_replacing_a_work_folders_token_hands_over_the_mark(owner, disk, over_http, far, revoked, with_push):
+    link = _saved(owner, over_http, "", disk, {"a.txt": "before\n"}, changes=[{"path": "a.txt", "on": True}])
+    lid, folder = link["id"], link["folder_id"]
+    page, = _files_of(far, folder)
+    if revoked:
+        owner.delete(f"/api/integrations/tokens/{link['token_id']}").raise_for_status()
+    new = _token()
+    patch = {"token": new["token"], "token_id": new["id"]}
+    if with_push:
+        patch["push"] = "everything"
+    r = owner.patch(f"/api/folder-links/{lid}", json=patch)
+    assert r.status_code == 200 and r.json()["token_id"] == new["id"], r.text
+    assert _mark(far, folder)["keeper"] == new["id"]
+    assert folder_links.HANDOVER not in folder_links.get_link(lid)["state"]
+    _put(disk / "a.txt", "after\n")
+    status = _sync(owner, lid)
+    assert not status.get("stopped") and not status["last_error"] and folder_links.work_vault(folder_links.get_link(lid))
+    assert _read(owner, page)["text"] == "after\n"
+
+
+@pytest.mark.parametrize("failure, retry_patch", [("request", False), ("reply", False), ("request", True), ("busy", True)])
+def test_a_pending_keeper_claim_finishes_on_retry_or_the_next_round(
+        owner, disk, over_http, far, monkeypatch, failure, retry_patch):
+    link = _saved(owner, over_http, "", disk, {"a.md": "a\n"})
+    lid, folder = link["id"], link["folder_id"]
+    url, new = f"/api/folder-links/{lid}", _token()
+    patch = {"token": new["token"], "token_id": new["id"]}
+    folder_op = vault_http.HttpRemote.folder_op
+    claims = []
+
+    def interrupted(self, op):
+        claims.append(op)
+        if len(claims) == 1:
+            if failure == "busy":
+                raise OpError(429, "try later")
+            if failure == "reply":
+                folder_op(self, op)
+            raise vault_http.Unreachable("connection lost")
+        return folder_op(self, op)
+
+    monkeypatch.setattr(vault_http.HttpRemote, "folder_op", interrupted)
+    r = owner.patch(url, json=patch)
+    assert r.status_code == 502 and "pending" in r.json()["detail"], r.text
+    kept = folder_links.get_link(lid)
+    assert kept["token_id"] == new["id"] and kept["state"][folder_links.HANDOVER] == link["token_id"]
+    assert _mark(far, folder)["keeper"] == (new["id"] if failure == "reply" else link["token_id"])
+    if retry_patch:
+        owner.patch(url, json=patch).raise_for_status()
+        assert _mark(far, folder)["keeper"] == new["id"]
+        assert folder_links.HANDOVER not in folder_links.get_link(lid)["state"]
+    assert not _sync(owner, lid)["last_error"]
+    kept = folder_links.get_link(lid)
+    assert folder_links.work_vault(kept) and folder_links.HANDOVER not in kept["state"]
+    assert _mark(far, folder)["keeper"] == new["id"]
+    assert len(claims) == (1 if failure == "reply" else 2)
+
+
+def test_another_account_cannot_replace_a_live_keeper_and_the_link_keeps_its_token(owner, disk, over_http):
+    make_user("rwf_other_keeper", "pw")
+    maker, editor = account_of(OWNER), account_of("rwf_other_keeper")
+    ws = workspaces.create("RWF handover", maker, kind="shared")["id"]
+    workspaces.set_member(ws, editor, "editor", by=maker)
+    old, new = (create_token(user, ws, "rwf-keeper", 1, scope="write") for user in (maker, editor))
+    _made.extend([old["id"], new["id"]])
+    link = _work(owner, over_http, "", disk, token=old["token"], token_id=old["id"])
+    _save(owner, link)
+    lid, folder = link["id"], link["folder_id"]
+    claim = {"op": "set", "id": folder, "props": {"vault": _mark(ws, folder)}}
+    other = fresh_client()
+    other.headers.update({"Authorization": "Bearer " + new["token"], "X-Gamma-Client": DISK_CLIENT})
+    r = other.post("/api/pages/folders/ops", json={"ops": [claim]})
+    assert r.status_code == 409 and r.json() == {"error": "not_keeper"}, r.text
+    r = owner.patch(f"/api/folder-links/{lid}", json={"token": new["token"], "token_id": new["id"]})
+    assert r.status_code == 400 and folder_links.NOT_KEEPER in r.json()["detail"], r.text
+    kept = folder_links.get_link(lid, with_token=True)
+    assert kept["token"] == old["token"] and kept["token_id"] == _mark(ws, folder)["keeper"] == old["id"]
+    assert folder_links.HANDOVER not in kept["state"]
+    assert not _sync(owner, lid)["last_error"]
+
+    with connect_users_db() as conn:
+        conn.execute("UPDATE integration_tokens SET expires_at = 0 WHERE id = ?", (old["id"],))
+    other.post("/api/pages/folders/ops", json={"ops": [claim]}).raise_for_status()
+    assert _mark(ws, folder)["keeper"] == new["id"]
+
+
+def test_turning_off_online_edits_while_paused_refuses_saves_at_once(owner, disk, over_http, far):
+    link = _saved(owner, over_http, "", disk, {"a.txt": "before\n"}, changes=[{"path": "a.txt", "on": True}])
+    page, = _files_of(far, link["folder_id"])
+    url = f"/api/folder-links/{link['id']}"
+    owner.patch(url, json={"paused": True}).raise_for_status()
+    assert _read(owner, page)["editable"]
+    owner.patch(url, json={"online_edit": False}).raise_for_status()
+    assert not _mark(far, link["folder_id"])["edit"] and not folder_links.due(folder_links.get_link(link["id"]))
+    assert _write(owner, page, "too late\n", status=403)["detail"] == file_changes.ONLINE_OFF
+
+
+def test_a_remote_work_folders_settings_belong_to_its_link(owner, disk, over_http, far, monkeypatch):
+    monkeypatch.setattr(external_edits, "seed", lambda link: pytest.fail("a remote folder has no local baseline"))
+    w = make_folder(owner, "RWF settings")
+    link = _work(owner, over_http, w, disk / "Settings", online_edit=True, external_review="always")
+    assert link["online_edit"] and _mark(far, w)["edit"] and link["external_review"] == "always"
+    saved = _save(owner, link, library=True, external_review="off")
+    assert saved["external_review"] == "off" and saved["online_edit"]
+    assert _mark(far, w)["edit"] and _mark(far, w)["library"]
+
+    # The consent is saved with the selection: a refused save changes neither, an accepted one both.
+    stale = owner.put(f"/api/folder-links/{link['id']}/selection", json={
+        "selection": _selection("file", ()), "base_hash": "not the one on disk", "online_edit": False})
+    assert stale.status_code == 409 and folder_links.online_edit(folder_links.get_link(link["id"])) is True
+    rules = owner.get(f"/api/folder-links/{link['id']}/tree").json()["rules"]["hash"]
+    off = owner.put(f"/api/folder-links/{link['id']}/selection", json={
+        "selection": _selection("file", ()), "base_hash": rules, "online_edit": False})
+    assert off.status_code == 200 and off.json()["online_edit"] is False
+    assert _sync(owner, link["id"])["last_error"] == "" and not _mark(far, w)["edit"]
+    on = owner.put(f"/api/folder-links/{link['id']}/selection", json={
+        "selection": _selection("file", ()), "base_hash": rules, "online_edit": True})
+    assert on.status_code == 200 and on.json()["online_edit"] is True
+
+    # An older link has no consent, even if its folder says editing is on.
+    url = f"/api/folder-links/{link['id']}"
+    state = folder_links.get_link(link["id"])["state"]
+    state.pop("online_edit")
+    state.pop("external_review")
+    folder_links.keep_state(link["id"], state)
+    old = owner.get(url).json()
+    assert old["online_edit"] is False and old["external_review"] == "off"
+    assert _sync(owner, link["id"])["last_error"] == "" and not _mark(far, w)["edit"]
+
+    for patch in ({"online_edit": True, "external_review": "reviewing"}, {"online_edit": False}):
+        edit = patch["online_edit"]
+        changed = owner.patch(url, json=patch).json()
+        [listed] = owner.get("/api/folder-links").json()["links"]
+        for info in (changed, listed, owner.get(url).json()):
+            assert info["online_edit"] is edit and info["external_review"] == "reviewing"
+        assert _sync(owner, link["id"])["last_error"] == ""
+        assert _mark(far, w) == {"pull": True, "library": True, "edit": edit, "keeper": link["token_id"]}
+    owner.delete(url).raise_for_status()
+
+
 def test_a_work_folder_of_another_server_is_made_of_an_empty_folder_there_and_chosen_here(owner, disk, over_http,
                                                                                           far, monkeypatch):
     monkeypatch.setattr(server_options, "vault_keep_bytes", lambda: 20)
@@ -185,14 +385,10 @@ def test_a_work_folder_of_another_server_is_made_of_an_empty_folder_there_and_ch
     link = _work(owner, over_http, w, root, files, library=False)
     assert link["choosing"] is True and link["work"] is True and link["status"]["paused_at"]
     assert link["remote_url"] == over_http and "token" not in link
-    assert "external_review" not in link
-    url = f"/api/folder-links/{link['id']}"
-    assert owner.patch(url, json={"external_review": "always"}).status_code == 400
-    assert owner.put(f"{url}/selection", json={"selection": {}, "external_review": "always"}).status_code == 400
-    assert owner.get(url).json()["choosing"] is True
+    assert link["online_edit"] is False and link["external_review"] == "reviewing"
     state = folder_links.get_link(link["id"])["state"]
     assert state["made"] == {"folder": False, "marker": True, "marker_dir": True} and state[takeover.TAKEN_OVER]
-    assert _mark(far, w) == {"pull": True, "library": False}            # written there, by the vault's token
+    assert _mark(far, w) == {"pull": True, "library": False, "edit": False, "keeper": link["token_id"]}
     assert (root / vault_disk.MARKER).is_file()
 
     # the dialog runs here, its maker's alone: another account learns nothing of it
@@ -214,7 +410,7 @@ def test_a_work_folder_of_another_server_is_made_of_an_empty_folder_there_and_ch
 
     # saved with the library switch: the mark there says so, and the first round fills the folder there
     _save(owner, link, changes=ticks[2:], library=True)
-    assert _mark(far, w) == {"pull": True, "library": True}
+    assert _mark(far, w) == {"pull": True, "library": True, "edit": False, "keeper": link["token_id"]}
     status = _sync(owner, link["id"])
     assert status["last_error"] == "" and status["work_folder_at"]
     there = _files_of(far, w)
@@ -244,7 +440,7 @@ def test_a_work_folder_of_another_server_is_made_of_an_empty_folder_there_and_ch
 
     # removed: its files outside the library to Recently deleted there, the others library pages, the mark gone
     owner.patch(f"/api/folder-links/{link['id']}", json={"library": False}).raise_for_status()
-    assert _mark(far, w) == {"pull": True, "library": False}
+    assert _mark(far, w) == {"pull": True, "library": False, "edit": False, "keeper": link["token_id"]}
     said = owner.get(f"/api/folder-links/{link['id']}/removal").json()
     assert (said["files"], said["in_library"], said["pages"], said["bytes"]) == (2, 1, 2, 0)   # small.txt in no library
     assert "unreachable" not in said
@@ -288,14 +484,6 @@ def test_a_work_folder_of_another_server_is_refused_but_into_an_empty_unmarked_f
         r = owner.post("/api/folder-links", json={**_body(over_http, empty, disk / "Empty"), **extra})
         assert r.status_code == 400 and r.json()["detail"] == folder_links.REMOTE_WORK, extra
 
-    # a server older than work folders: no mark at all
-    remote = folder_links._remote
-    monkeypatch.setattr(folder_links, "_remote", lambda *a: (lambda s, who: (s, {k: v for k, v in who.items()
-                                                                               if k != "work_folders"}))(*remote(*a)))
-    r = owner.post("/api/folder-links", json=_body(over_http, empty, disk / "Empty"))
-    assert r.status_code == 400 and "keeps no synced folders" in r.json()["detail"] and _mark(far, empty) is None
-    monkeypatch.setattr(folder_links, "_remote", remote)
-
     # that server refuses the mark (a Zotero-linked workspace there): refused, nothing kept
     said = ("This workspace is kept in step with a Zotero library: a vault in it pulls, or pushes PDFs, but cannot "
             "push everything.")
@@ -313,6 +501,40 @@ def test_a_work_folder_of_another_server_is_refused_but_into_an_empty_unmarked_f
     assert r.status_code == 502 and folder_links.all_links() == []
 
 
+def test_a_server_without_source_files_keeps_existing_links_but_refuses_new_work_folders(
+        owner, disk, over_http, far, monkeypatch):
+    link = _work(owner, over_http, make_folder(owner, "RWF old link"), disk / "Old link", {"a.md": "a\n"},
+                 online_edit=True)
+    url = f"/api/folder-links/{link['id']}"
+    _save(owner, link)
+    send = gamma_sync.Server._send
+
+    def older(server, method, path, headers, body=None):
+        status, data = send(server, method, path, headers, body)
+        if path == "/api/sync/whoami":
+            who = json.loads(data)
+            del who["source_files"]
+            data = json.dumps(who).encode()
+        return status, data
+
+    monkeypatch.setattr(gamma_sync.Server, "_send", older)
+    assert _sync(owner, link["id"])["last_error"] == "" and _files_of(far, link["folder_id"])
+    assert owner.get(url).json()["online_edit"] is None
+    assert owner.patch(url, json={"online_edit": True}).status_code == 400
+    assert not _mark(far, link["folder_id"])["edit"]
+    root = disk / "RWF new"
+    root.mkdir()
+    empty = make_folder(owner, "RWF existing")
+    for folder in ("", empty):
+        r = owner.post("/api/folder-links", json=_body(over_http, folder, root))
+        assert r.status_code == 400 and r.json()["detail"] == "The other server is older than this app: update it first."
+    assert _mark(far, empty) is None and not (root / vault_disk.MARKER).exists()
+    monkeypatch.setattr(gamma_sync.Server, "_send", send)
+    assert not _sync(owner, link["id"])["last_error"]
+    assert owner.get(url).json()["online_edit"] and _mark(far, link["folder_id"])["edit"]
+    owner.delete(url).raise_for_status()
+
+
 def test_a_remote_kept_folder_that_pushes_everything_stays_one(owner, disk, over_http, far):
     folder = make_folder(owner, "RWF kept")
     owner.post("/api/pages", json={"title": "RWF kept page", "folders": [folder]}).raise_for_status()
@@ -321,6 +543,9 @@ def test_a_remote_kept_folder_that_pushes_everything_stays_one(owner, disk, over
             "token_id": token["id"]}
     kept = _create(owner, **body, push="everything")
     assert kept["work"] is False and _mark(far, folder) is None
+    assert kept["online_edit"] is None and "external_review" not in kept
+    for setting in ({"online_edit": True}, {"external_review": "always"}):
+        assert owner.patch(f"/api/folder-links/{kept['id']}", json=setting).status_code == 400
     assert _sync(owner, kept["id"])["last_error"] == "" and _mark(far, folder) is None
     assert owner.get(f"/api/folder-links/{kept['id']}/tree").status_code == 404      # no tracking dialog
     pdfs = _create(owner, **{**body, "path": str(disk / "Pdfs"), "folder": make_folder(owner, "RWF pdfs")}, push="pdfs")
@@ -427,6 +652,31 @@ def test_a_work_folder_let_go_there_stops_its_vault_for_good(owner, disk, over_h
     owner.post(f"/api/folders/{w}/detach", json={"pages": "remove"}).raise_for_status()
 
 
+@pytest.mark.parametrize("sync_first", [False, True])
+def test_removing_a_vault_never_releases_another_keepers_folder(owner, disk, over_http, far, monkeypatch, sync_first):
+    folder = make_folder(owner, "RWF another keeper")
+    link = _saved(owner, over_http, folder, disk / "Reclaimed", {"a.md": "a\n"})
+    lid, files = link["id"], _files_of(far, folder)
+    with connect_pages_db(far) as conn:
+        conn.execute("UPDATE unified_blocks SET properties = json_set(properties, '$.vault.keeper', ?) WHERE id = ?",
+                     (_token()["id"], folder))
+    mark = _mark(far, folder)
+    new = _token()
+    owner.patch(f"/api/folder-links/{lid}", json={"token": new["token"], "token_id": new["id"]}).raise_for_status()
+    owner.patch(f"/api/folder-links/{lid}", json={"library": not mark["library"]}).raise_for_status()
+    if sync_first:
+        stopped = []
+        monkeypatch.setattr(runner, "stop_link", lambda link_id, why="": stopped.append((link_id, why)))
+        for _ in range(2):
+            assert _sync(owner, lid)["stopped"] == "Another computer now keeps this folder"
+        assert stopped == [(lid, "detached")]
+        assert not folder_links.work_vault(folder_links.get_link(lid))
+    owner.delete(f"/api/folder-links/{lid}", params={"pages": "remove"}).raise_for_status()
+    assert folder_links.get_link(lid) is None
+    assert _mark(far, folder) == mark and _files_of(far, folder) == files
+    owner.post(f"/api/folders/{folder}/detach", json={"pages": "remove"}).raise_for_status()
+
+
 def test_a_removal_that_server_stops_answering_midway_says_the_mark_stays(owner, disk, over_http, far, monkeypatch):
     w = make_folder(owner, "RWF midway")
     link = _saved(owner, over_http, w, disk / "Midway", {"a.md": "a\n", "b.txt": "b\n"},
@@ -460,18 +710,31 @@ def test_a_cancel_while_that_server_does_not_answer_is_refused_unless_forced(own
     owner.post(f"/api/folders/{w}/detach", json={"pages": "remove"}).raise_for_status()
 
 
-def test_a_mark_whose_answer_was_lost_is_taken_back(owner, disk, over_http, far, monkeypatch):
-    w = make_folder(owner, "RWF lost answer")
+@pytest.mark.parametrize("new_folder", [False, True])
+def test_a_mark_whose_answer_was_lost_is_taken_back(owner, disk, over_http, far, monkeypatch, new_folder):
+    w = "" if new_folder else make_folder(owner, "RWF lost answer")
+    root = disk / "Lost answer"
+    root.mkdir(parents=True)
     folder_op = vault_http.HttpRemote.folder_op
+    marked = []
 
     def lost(self, op):
-        folder_op(self, op)
-        if op["props"].get("vault") is not None:
+        assert self.folder == op["id"]
+        result = folder_op(self, op)
+        if op.get("props", {}).get("vault") is not None:
+            marked.append(op["id"])
             raise vault_http.Unreachable("the answer was lost")
+        return result
 
     monkeypatch.setattr(vault_http.HttpRemote, "folder_op", lost)
-    r = owner.post("/api/folder-links", json=_body(over_http, w, disk / "Lost answer"))
-    assert r.status_code == 502 and _mark(far, w) is None and folder_links.all_links() == []
+    r = owner.post("/api/folder-links", json=_body(over_http, w, root))
+    assert r.status_code == 502 and folder_links.all_links() == []
+    [folder] = marked
+    if new_folder:
+        assert not _props(far, folder)
+    else:
+        assert _props(far, w)["parent"] == FOLDERS and _mark(far, w) is None
+    assert not (root / vault_disk.MARKER).exists()
 
 
 def test_the_questions_between_rounds_wait_as_questions(owner, disk, over_http, far, monkeypatch):
@@ -810,7 +1073,7 @@ def test_detaching_keeps_a_computers_files_as_pages_there_storing_nothing_new(ow
     """Keep, on the server the computer pushed to: its files' bytes are
     there already, so each file is a page filed where it was, a file too
     large to keep listed still; the computer finds the mark gone at its round
-    (``channel._Channel._let_go``: a round of each work folder of that
+    (``channel._Channel._sync_folders``: a round of each work folder of that
     server, unless paused)."""
     monkeypatch.setattr(server_options, "vault_keep_bytes", lambda: 20)
     w = make_folder(owner, "RWF keep there")
@@ -833,8 +1096,7 @@ def test_detaching_keeps_a_computers_files_as_pages_there_storing_nothing_new(ow
 
     def let_go():
         rounds.clear()
-        channel._Channel("rwf-channel")._let_go({"id": "rwf-channel", "remote_url": link["remote_url"],
-                                                 "workspace_id": link["workspace_id"], "created_by": link["created_by"]})
+        channel._Channel("rwf-channel")._sync_folders(link)
 
     owner.patch(f"/api/folder-links/{link['id']}", json={"paused": True}).raise_for_status()
     let_go()
@@ -846,6 +1108,65 @@ def test_detaching_keeps_a_computers_files_as_pages_there_storing_nothing_new(ow
     assert sorted(p.name for p in root.iterdir() if p.name != ".gamma") == [
         ".gammaignore", "a.md", "b.txt", "big.csv"]                                 # the directory as it was
     owner.delete(f"/api/folder-links/{link['id']}").raise_for_status()
+
+
+def test_online_edits_wake_a_round_but_a_pause_cancels_a_waiting_wake(owner, disk, over_http, far, monkeypatch):
+    root = disk / "RWF wake"
+    link = _saved(owner, over_http, "", root, {"a.txt": "original\n"},
+                  changes=[{"path": "a.txt", "on": True}], external_review="always")
+    other = _saved(owner, over_http, "", disk / "RWF quiet", {"b.md": "quiet\n"})
+    lid, path = link["id"], root / "a.txt"
+    page, = _files_of(far, link["folder_id"])
+    url = f"/api/pages/{page}/text"
+
+    def save(text):
+        base = owner.get(url).json()["hash"]
+        owner.put(url, json={"hash": base, "text": text}).raise_for_status()
+
+    monkeypatch.setattr(channel, "start", lambda _: None)  # run each poll here
+    monkeypatch.setattr(channel, "POLL_S", 0)
+    computer = create_token(link["created_by"], far, "rwf-wake", 1, scope="computer")
+    _made.append(computer["id"])
+    pc, _ = channel.make(over_http, far, computer["token"], computer["id"], link["created_by"])
+    try:
+        worker = channel._Channel(pc["id"])
+        worker.once()  # announce
+        rounds = []
+        monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: rounds.append(link_id))
+        registry.files_changed(far, link["folder_id"])
+        registry.wake(computer["id"], "let_go")  # a detach in the same poll checks both folders once
+        worker.once()
+        assert sorted(rounds) == sorted([lid, other["id"]])
+
+        monkeypatch.setattr(folder_links, "run_in_background", REAL_BACKGROUND)
+        save("online\n")
+        with folder_links._holding(other["id"]):
+            worker.once()
+            assert other["id"] not in folder_links._again  # the edit alone leaves the other folder quiet
+        with folder_links._holding(lid):  # the background round takes the lock before the poll returns
+            assert path.read_bytes() == b"online\n"
+
+        _put(path, "disk\n")
+        assert not _sync(owner, lid)["last_error"]
+        change, = _open(owner, page)
+        with folder_links._holding(lid):
+            save("disk\n")
+            worker.once()
+            assert lid not in folder_links._again  # neither the push nor the no-op woke us
+            _decide(owner, change["id"], "undo")
+            worker.once()
+            folder_links.run_in_background(lid, direction="push", wake=True)  # a turn finished too
+            assert folder_links._again[lid]["direction"] == "both"
+            before = folder_links.get_link(lid)["status"]["last_sync"]
+            folder_links.set_paused(lid, True)
+        with folder_links._holding(lid):
+            assert folder_links.get_link(lid)["status"]["last_sync"] == before
+            assert path.read_bytes() == b"disk\n"
+        assert not _sync(owner, lid)["last_error"]  # a manual request still runs while paused
+        assert path.read_bytes() == b"online\n"
+    finally:
+        channel.delete(pc["id"], link["created_by"])
+        registry.forget(computer["id"])
 
 
 def test_a_work_folder_kept_by_a_vault_of_this_server_is_detached_by_removing_the_vault(owner, disk):

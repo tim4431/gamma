@@ -355,9 +355,10 @@ function resealed(s, kept) {
 //   onReading(msg)            — the account set a page to Reading or lifted it ({t:
 //                               "reading", ws, page_id, on}, on any page); the hook
 //                               dispatches the window event gamma:reading
-//   onReviewMode()            — the account's Editing / Reviewing changed ({t:
-//                               "review_mode"}, on any page), or the socket joined again
-//                               after it dropped; the hook dispatches gamma:review-mode
+//   onReviewMode(key)         — the account's Editing / Reviewing of a surface changed
+//                               ({t: "review_mode", key}, on any page; `key` the pref),
+//                               or (no key) the socket joined again after it dropped;
+//                               the hook dispatches gamma:review-mode
 //   timers                — {set(fn, ms) → id, clear(id)}; default the globals
 //   fallback              — poll the op log while the socket can't connect (the
 //                           hook passes true; without it none of that is armed:
@@ -1558,7 +1559,7 @@ export function createCollabSession({ clientId, api, openSocket, keepalivePost, 
             onReading?.(msg);
             break;
           case "review_mode":
-            onReviewMode?.();
+            onReviewMode?.(msg.key);
             break;
           default:
         }

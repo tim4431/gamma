@@ -225,7 +225,7 @@ def test_a_links_running_is_a_round_holding_it_however_long_that_round_runs(owne
     finally:
         monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: kept.append(kw))
         folder_links._let_go(link["id"], lock)
-    assert kept == [{"force": "", "direction": "both", "confirm": False}]  # the sync asked meanwhile, after it
+    assert kept == [{"force": "", "direction": "both", "confirm": False, "retry_refused": True}]
     # the same mark with nothing holding the lock: what a server stopped mid-round leaves
     assert owner.get(f"/api/folder-links/{link['id']}").json()["status"]["running"] is False
     assert _due(link["id"]) == "both"  # never synced: the tick runs it now

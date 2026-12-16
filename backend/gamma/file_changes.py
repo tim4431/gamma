@@ -11,7 +11,7 @@ of the workspace's ``agent_changes`` on the file's page: source
 ``COMPUTER``, kind ``KIND``, tool ``TOOL``, its record the lines before and
 after with up to ``CONTEXT`` unchanged lines on either side (``record``).
 The account the turn is for decides the row's state as the turn starts:
-open while it is Reviewing (a suggestion), else kept. A region of a file
+open while it is Reviewing files (a suggestion), else kept. A region of a file
 has at most one open suggestion of an author (``Author``: an account and
 a source, so a person's typing never joins their agent's row): a later
 change of it by that author folds into that row (``folded``).
@@ -26,10 +26,11 @@ in its own transaction, whether or not the vault's round has taken that
 version yet.
 
 Reject (of an open row) and Undo (of a kept one) put a hunk's ``before``
-back in the file on disk, Redo its ``after`` (``revert``): at the one
-place its lines stand, under this module's lock of the vault (which the
-copy takes too, so no decision writes while an agent works), by the
-vault's atomic replace, the bytes it replaced kept in the vault's history.
+back in the file, Redo its ``after`` (``revert``), at the one place its
+lines stand. In place, the vault's atomic replace keeps the bytes it
+replaced in history. For a stored file, the document and the decision
+change in one transaction (``_store_text``). A stored file still needs a
+keeper. With online editing off, only a disk or conflict change can be redone.
 
 Gamma's text editor reads a work folder's text file (``read_text``) and
 writes it whole (``write_text``) under the same locks, a save journaled as
@@ -51,20 +52,24 @@ import time
 import zlib
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import NamedTuple
 
-from . import agent_changes
+from . import agent_changes, config, page_reading, storage
 from .agent_changes import KEPT, OPEN, UNDONE
 from .ai_revert import RevertError
-from .blocks_store import load_json, write_lock
+from .blocks_store import load_json, load_props, write_lock
 from .db import connect_pages_db, format_stamp, page_now
 from .documents import text as doctext
+from .documents.model import file_hash, page_document
 from .logbuf import log
 from .storage import content_digest
+from .work_folders import elsewhere, marks, paths
+from .work_folders.library import work_folder_of
 
 COMPUTER = agent_changes.COMPUTER
 KIND = agent_changes.FILE
@@ -156,12 +161,13 @@ class Hunk(NamedTuple):
     d: int
 
 
-def hunks(old: list[str], new: list[str]) -> list[Hunk]:
+def hunks(old: list[str], new: list[str], *, separate=False) -> list[Hunk]:
     """The hunks from ``old`` to ``new`` (``lines_of``' lines), in order:
     the common head and tail set aside, difflib's matcher (no autojunk) over
     the rest, each run of changed lines one hunk, at least one unchanged
     line between two. Past ``MAX_HUNKS``, or a middle past ``MAX_LINES``,
-    the change is one hunk from its first changed line to its last."""
+    the change is one hunk from its first changed line to its last.
+    A conflict needs a decision per hunk and refuses that shortcut."""
     ko, kn = [key(x) for x in old], [key(x) for x in new]
     head = 0
     while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
@@ -173,6 +179,8 @@ def hunks(old: list[str], new: list[str]) -> list[Hunk]:
     if a == b and c == d:
         return []
     if b - a > MAX_LINES or d - c > MAX_LINES:
+        if separate:
+            raise NotEditable(UNTRACKABLE, "Too many lines to separate the conflicts.")
         return [Hunk(a, b, c, d)]
     out: list[Hunk] = []
     for tag, i1, i2, j1, j2 in SequenceMatcher(None, ko[a:b], kn[c:d], autojunk=False).get_opcodes():
@@ -184,6 +192,8 @@ def hunks(old: list[str], new: list[str]) -> list[Hunk]:
         else:
             out.append(h)
     if len(out) > MAX_HUNKS:
+        if separate:
+            raise NotEditable(UNTRACKABLE, "Too many separate conflicts to suggest.")
         return [Hunk(out[0].a, out[-1].b, out[0].c, out[-1].d)]
     return out
 
@@ -416,9 +426,12 @@ class Author:
         return cls(COMPUTER, turn.account, turn.agent, turn.named(), open=turn.reviewing, keeps=True, stable=True)
 
     @classmethod
-    def external(cls) -> "Author":
-        """A save on disk by another program: no account, no agent."""
-        return cls(agent_changes.EXTERNAL, "", hand=True)
+    def external(cls, reviewing: bool = True, *, conflict: bool = False) -> "Author":
+        """A conflict always proposes the disk's lines over the current
+        version, even when they put back an earlier suggestion."""
+        if conflict:
+            return cls(agent_changes.CONFLICT, "")
+        return cls(agent_changes.EXTERNAL, "", open=reviewing, hand=True)
 
     @classmethod
     def person(cls, account: str, reviewing: bool) -> "Author":
@@ -431,7 +444,8 @@ class Author:
 
     def owns(self, row: dict) -> bool:
         """Whether ``row`` is one of its own, which its change folds into."""
-        return self.makes() and (row["account"], row["source"]) == (self.account, self.source)
+        return (self.makes() and self.source != agent_changes.CONFLICT
+                and (row["account"], row["source"]) == (self.account, self.source))
 
     def record(self, rec: dict, was: dict | None = None) -> dict:
         """``rec`` as its row keeps it: a turn's ``turns`` those of ``was``
@@ -558,7 +572,7 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
     others = sorted((p for p in standing if not by.owns(p[2])), key=lambda p: (p[0], p[1]))
     back = own
     base, at, where = _put_back(old.lines, back)
-    found = hunks(base, new)
+    found = hunks(base, new, separate=by.source == agent_changes.CONFLICT)
     undone: set[str] = set()
     if by.hand:
         for i, j, row in others:
@@ -605,6 +619,15 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
 
 _OPEN_FILES = ("SELECT id, account, source, at, revert FROM agent_changes WHERE page_id = ? AND kind = ? "
                "AND kept_at = '' AND undone_at = '' ORDER BY at, id")
+
+
+def can_suggest(before: bytes, after: bytes) -> bool:
+    """Preflight the second PUT before publishing the first one. A conflict
+    never folds, so earlier open rows cannot change what has to fit."""
+    old = Text.of(_editable(before)[0], content_digest(before))
+    new = lines_of(_editable(after)[0])
+    changes = folded(old, new, [], by=Author.external(conflict=True), path="", hash=content_digest(after))
+    return 0 < len(changes.rows) <= TURN_MAX and all(fits(rec) for _, rec in changes.rows)
 
 
 def _open_rows(conn, page_id: str) -> list[dict]:
@@ -698,8 +721,6 @@ class Copy:
 def text_pages(ws: str, page_ids) -> set[str]:
     """The pages among ``page_ids`` whose document is a text file with its
     bytes (format ``text``, not listed): its stored format, not its name's."""
-    from .documents.model import page_document
-
     ids, out = list(page_ids), set()
     with connect_pages_db(ws) as conn:
         for k in range(0, len(ids), 500):
@@ -749,7 +770,7 @@ def checkpoint(ws: str, link: dict, root, first: str = "") -> Copy:
     with lock(link["id"]):
         current = folder_links.get_link(link["id"])
         review = current is not None and folder_links.external_review(current) != "off"
-        track = review and external_edits.reviewing(current)
+        track = review and external_edits.reviewing(current, surface="file")
         for path in order:
             row = rows[path]
             try:
@@ -930,69 +951,96 @@ def _skipped_change(ws: str, copy: Copy, path: str, was: Skipped, by: Author, le
     return written
 
 
-def journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, by: Author, left: int) -> Journaled:
-    """One file's change from ``old`` to ``new`` by ``by`` (a turn, an
-    external save, a person's save) written in one transaction: its fold
-    (``folded``) into the page's open rows, the rows its hunks are in the
-    file's order, the dropped ones deleted, other authors' met ones kept,
-    those a hand write put back undone; and the page's other open rows
-    measured on ``new`` (those the fold did not take where it says they
-    stand), those whose lines no longer stand there closed (``settled``):
-    the change settles the page whether or not its round has taken the
-    version yet. A person in Editing makes no rows; the rest is the same.
-    Planned on the page's open rows, written under the write lock once
-    they are read again unchanged (else planned again), the author's
-    decided rows pruned (a person's by ``change_tracking.KEEP_PER_PERSON``).
-    → ``Journaled``: what it wrote, or why it wrote nothing (``NO_CHANGE``,
-    ``TOO_LARGE``: a record that does not fit, ``TOO_MANY``: more rows than
-    ``left``, ``MOVING``)."""
-    from .change_tracking import KEEP_PER_PERSON  # local: it builds on agent_changes, as this module does
+class _Replan(Exception):
+    """An open suggestion changed while we measured this version."""
 
-    for _attempt in range(3):
-        with connect_pages_db(ws) as conn:
-            rows = _open_rows(conn, page_id)
-        fold = folded(old, new.lines, rows, by=by, path=path, hash=new.hash)
-        if len(fold.rows) > left:
-            return Journaled(why=TOO_MANY)
-        if not all(fits(rec) for _, rec in fold.rows):
-            return Journaled(why=TOO_LARGE)
-        planned = [(row_id or agent_changes.new_id(), not row_id, rec) for row_id, rec in fold.rows]
-        ours, gone = {row_id for row_id, _, _ in planned}, {*fold.dropped, *fold.kept, *fold.undone}
-        others = [r for r in rows if r["id"] not in ours and r["id"] not in gone]
-        measured, closed = settled(new, [*others, *({"id": i, "revert": rec} for i, _, rec in planned)],
-                                   at=fold.moved)
-        planned = [(row_id, made, measured.get(row_id, rec)) for row_id, made, rec in planned]
-        closing = {**{i: s for i, s in closed.items() if i not in ours},
-                   **{i: KEPT for i in fold.kept}, **{i: UNDONE for i in fold.undone}}
-        remeasured = {r["id"]: measured[r["id"]] for r in others if r["id"] in measured}
-        if not (planned or fold.dropped or closing or remeasured):
-            return Journaled(why=NO_CHANGE)
+
+@dataclass
+class _JournalPlan:
+    """A file's hunks and the other rows they move or close. The open
+    rows are the base of this plan, as the file hash is of the save."""
+    rows: list[dict]
+    planned: list[tuple[str, bool, dict]] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
+    measured: dict = field(default_factory=dict)
+    closed: dict = field(default_factory=dict)
+    why: str = ""
+
+    def persist(self, conn, page_id: str, by: Author | None) -> Journaled:
+        """Under the caller's write lock, in the same transaction as a
+        stored file's new version. A decision only settles other rows."""
+        from .change_tracking import KEEP_PER_PERSON
+
+        if _open_rows(conn, page_id) != self.rows:
+            raise _Replan()
+        if self.why:
+            return Journaled(why=self.why)
         now = datetime.now(timezone.utc)
-        at = iter(_stamps(now, len(planned)))
-        with connect_pages_db(ws) as conn:
-            write_lock(conn)
-            if [(r["id"], r["raw"]) for r in _open_rows(conn, page_id)] != [(r["id"], r["raw"]) for r in rows]:
-                conn.rollback()
+        for (row_id, made, rec), stamp in zip(self.planned, _stamps(now, len(self.planned))):
+            if not made:
+                conn.execute("UPDATE agent_changes SET revert = ?, summary = ? WHERE id = ?",
+                             (json.dumps(rec), _summary(rec), row_id))
                 continue
-            for row_id, made, rec in planned:
-                stamp = next(at)
-                if not made:
-                    conn.execute("UPDATE agent_changes SET revert = ?, summary = ? WHERE id = ?",
-                                 (json.dumps(rec), _summary(rec), row_id))
-                    continue
-                conn.execute("INSERT INTO agent_changes (id, account, source, token_id, agent, at, tool, kind, "
-                             "block_id, page_id, summary, revert, kept_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, "
-                             "?, ?)", (row_id, by.account, by.source, json.dumps(by.agent), stamp, TOOL, KIND,
-                                       page_id, page_id, _summary(rec), json.dumps(rec), "" if by.open else stamp))
-            if fold.dropped:
-                conn.execute(f"DELETE FROM agent_changes WHERE id IN ({', '.join('?' * len(fold.dropped))})",
-                             fold.dropped)
-            _write_rows(conn, remeasured, closing, page_now())
+            conn.execute("INSERT INTO agent_changes (id, account, source, token_id, agent, at, tool, kind, "
+                         "block_id, page_id, summary, revert, kept_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, "
+                         "?, ?)", (row_id, by.account, by.source, json.dumps(by.agent), stamp, TOOL, KIND,
+                                   page_id, page_id, _summary(rec), json.dumps(rec), "" if by.open else stamp))
+        if self.dropped:
+            conn.execute(f"DELETE FROM agent_changes WHERE id IN ({', '.join('?' * len(self.dropped))})",
+                         self.dropped)
+        _write_rows(conn, self.measured, self.closed, page_now())
+        if by is not None:
             agent_changes.prune(conn, by.account, by.source, "", now,
                                 keep=KEEP_PER_PERSON if by.source == agent_changes.PERSON else None)
-            conn.commit()
+        return Journaled([i for i, _, _ in self.planned], [rec for _, _, rec in self.planned])
+
+
+def _plan_file(ws: str, page_id: str, path: str, old: Text, new: Text, by: Author | None,
+               left: int, *, deciding: str = "") -> _JournalPlan:
+    """Fold the author's change into the open rows and settle the rest on
+    the new version, before the write lock. An inverse makes no suggestion."""
+    with connect_pages_db(ws) as conn:
+        rows = _open_rows(conn, page_id)
+    if deciding:
+        measured, closed = settled(new, [r for r in rows if r["id"] != deciding])
+        return _JournalPlan(rows, measured=measured, closed=closed)
+    fold = folded(old, new.lines, rows, by=by, path=path, hash=new.hash)
+    if len(fold.rows) > left:
+        return _JournalPlan(rows, why=TOO_MANY)
+    if not all(fits(rec) for _, rec in fold.rows):
+        return _JournalPlan(rows, why=TOO_LARGE)
+    planned = [(row_id or agent_changes.new_id(), not row_id, rec) for row_id, rec in fold.rows]
+    ours, gone = {row_id for row_id, _, _ in planned}, {*fold.dropped, *fold.kept, *fold.undone}
+    others = [r for r in rows if r["id"] not in ours and r["id"] not in gone]
+    measured, closed = settled(new, [*others, *({"id": i, "revert": rec} for i, _, rec in planned)],
+                               at=fold.moved)
+    planned = [(row_id, made, measured.get(row_id, rec)) for row_id, made, rec in planned]
+    closing = {**{i: s for i, s in closed.items() if i not in ours},
+               **{i: KEPT for i in fold.kept}, **{i: UNDONE for i in fold.undone}}
+    remeasured = {r["id"]: measured[r["id"]] for r in others if r["id"] in measured}
+    if not (planned or fold.dropped or closing or remeasured):
+        return _JournalPlan(rows, why=NO_CHANGE)
+    return _JournalPlan(rows, planned, fold.dropped, remeasured, closing)
+
+
+def journal_file(ws: str, page_id: str, path: str, old: Text, new: Text, by: Author, left: int,
+                 *, plan: _JournalPlan | None = None) -> Journaled:
+    """Journal a write already made on disk. Reuse the editor's preflight
+    plan while its rows still stand, else plan again."""
+    for _attempt in range(3):
+        plan = plan or _plan_file(ws, page_id, path, old, new, by, left)
+        if plan.why:
+            return Journaled(why=plan.why)
+        try:
+            with connect_pages_db(ws) as conn:
+                write_lock(conn)
+                result = plan.persist(conn, page_id, by)
+                conn.commit()
+        except _Replan:
+            plan = None
+            continue
         agent_changes.nudge(by.account, ws, page_id)
-        return Journaled([row_id for row_id, _, _ in planned], [rec for _, _, rec in planned])
+        return result
     log.warning(f"[file-changes] {path}: the page's suggestions kept moving; the change is not journaled")
     return Journaled(why=MOVING)
 
@@ -1006,7 +1054,6 @@ def _page_text(ws: str, page_id: str) -> tuple[Text | None, str] | None:
     for a version that is there but no such text (past ``FILE_MAX``, not
     strict UTF-8: nothing measures on it); None otherwise (no text file, a
     round on its way)."""
-    from .documents.model import file_hash, page_document
     from .documents.text_anchors import version_bytes  # local: it imports the PDF run, which imports much
 
     with connect_pages_db(ws) as conn:
@@ -1080,14 +1127,12 @@ def settle(ws: str, page_id: str) -> None:
 def _write_settled(ws: str, page_id: str, hash: str, rows: list[dict], measured: dict, closed: dict) -> bool:
     """``settle``'s write; False when the page's document or a row moved
     since they were read (nothing written)."""
-    from .documents.model import file_hash, page_document
 
     with connect_pages_db(ws) as conn:
         write_lock(conn)
         row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (page_id,)).fetchone()
-        now = {r["id"]: r["raw"] for r in _open_rows(conn, page_id)}
-        if not row or file_hash(page_document(load_json(row[0] or "{}") or {})) != hash or any(
-                now.get(r["id"]) != r["raw"] for r in rows):
+        if (not row or file_hash(page_document(load_props(row[0]))) != hash
+                or _open_rows(conn, page_id) != rows):
             conn.rollback()
             return False
         _write_rows(conn, measured, closed, page_now())
@@ -1103,17 +1148,31 @@ class Refused(RevertError):
     forced, ``detail`` in English, a revert's answer as every route that
     decides a change gives it (``ai_revert.RevertError``)."""
 
-    def __init__(self, conflict: str, detail: str, status: int = 409, *, hash: str = ""):
+    def __init__(self, conflict: str, detail: str, status: int = 409, *, hash: str | None = None):
         super().__init__(status, detail, conflict)
         self.hash = hash
 
     def body(self) -> dict:
         """``RevertError``'s answer, with ``hash``, the digest of what the file
         holds now, where it is known (the text editor's ``file_changed``)."""
-        return {**super().body(), **({"hash": self.hash} if self.hash else {})}
+        return {**super().body(), **({"hash": self.hash} if self.hash is not None else {})}
 
 
-def _vault(ws: str, page_id: str) -> tuple[dict, str]:
+def changed(hash: str) -> Refused:
+    """The current revision for a stale text save or attachment replacement."""
+    return Refused(FILE_CHANGED, "The file changed since it was read.", hash=hash)
+
+
+_PAUSED = "The synced folder is paused or choosing its files."
+
+
+def _paused(link: dict) -> bool:
+    from . import folder_links
+
+    return bool(link["status"].get(folder_links.PAUSED)) or folder_links.choosing(link)
+
+
+def _vault(ws: str, page_id: str, *, missing_ok: bool = False) -> tuple[dict, str] | None:
     """The work folder of this server that keeps the page, and the page's
     file's path in it (``folder_links.page_file``, its directory checked to
     be the vault's own); Refused where Gamma writes none now: its directory
@@ -1127,10 +1186,12 @@ def _vault(ws: str, page_id: str) -> tuple[dict, str]:
     except folder_links.LinkError as e:
         raise Refused(VAULT_OFFLINE, str(e)) from e
     if found is None or not folder_links.work_folder_link(found[0]):
+        if missing_ok:
+            return None
         raise Refused(VAULT_REFUSED, "This file is not kept by a synced folder on this computer.")
     link, rel = found
-    if link["status"].get(folder_links.PAUSED) or folder_links.choosing(link):
-        raise Refused(VAULT_PAUSED, "The synced folder is paused or choosing its files.")
+    if _paused(link):
+        raise Refused(VAULT_PAUSED, _PAUSED)
     if not folder_links.may_edit(ws, link["created_by"]):
         raise Refused(VAULT_REFUSED, "The synced folder's maker can no longer edit this workspace.")
     try:
@@ -1158,9 +1219,15 @@ def _restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
     return out
 
 
-def _check_writable(target: Path) -> None:
-    if not (target.stat().st_mode & 0o222) or not os.access(target, os.W_OK):
+def _check_writable(target: Path, *, new: bool = False) -> None:
+    """Atomic replacement needs write access to the directory. A restore
+    creates any missing directories below the nearest existing one."""
+    if not new and (not (target.stat().st_mode & 0o222) or not os.access(target, os.W_OK)):
         raise Refused(FILE_UNREADABLE, "The file is read-only on disk. Check its write permissions.")
+    if os.name == "posix":
+        parent = next(p for p in target.parents if p.exists()) if new else target.parent
+        if not (parent.stat().st_mode & 0o222) or not os.access(parent, os.W_OK):
+            raise Refused(FILE_UNREADABLE, "The folder is read-only on disk. Check its write permissions.")
 
 
 def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes, after: bytes) -> None:
@@ -1185,7 +1252,7 @@ def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes,
                 vault_store.keep(link["id"], rel, current, always=True)
             folder_links.mark(ws, page_id, at_once=True)
             raise Refused(FILE_CHANGED, "The file changed since it was read.",
-                          hash=content_digest(current) if len(current) <= limit else "")
+                          hash=content_digest(current) if len(current) <= limit else None)
         _check_writable(target)
 
     # The first attempt publishes the edit. Only restore over bytes we
@@ -1210,91 +1277,121 @@ def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes,
     raise Refused(FILE_CHANGED, "The file kept changing as it was written. Check the vault's history.")
 
 
+def _decision_row(conn, change_id: str):
+    return conn.execute("SELECT revert, kept_at, undone_at FROM agent_changes WHERE id = ?", (change_id,)).fetchone()
+
+
+class _Decision(NamedTuple):
+    id: str
+    row: tuple
+    redo: bool
+    source: str
+
+    def persist(self, conn) -> None:
+        if self.redo:
+            conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?", (page_now(), self.id))
+        else:
+            conn.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (page_now(), self.id))
+
+
 def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False) -> dict:
-    """Reject (an open row) or Undo (a kept one) of a file row, or with
-    ``redo`` Redo of an undone one: the hunk's ``before`` (``after`` for a
-    redo) written back in the file, at the one place the other side stands
-    now (``place``), every other byte as it was, by the vault's atomic
-    replace with the file's mode, the lines in the line ends the file uses
-    there now (``_restored``); the vault's history keeps the bytes the
-    first of a burst of writes replaced (``vault_store.keep``). Under the
-    vault's ``lock``, refused while an agent works there. A save met between
-    the read and the rename is written back and kept, and refused. Then
-    the row's state is written while concurrent accepts wait. An open_only
-    rejection skips an already accepted change. Mark the page for sync,
-    which takes the bytes at once (``external_edits.wrote``): its new
-    version settles the page's other rows. ``reader``: the account
-    deciding, refused (403) on a page it set to Reading. → ``{page_id,
-    noop, state}``; Refused otherwise."""
-    from . import external_edits, folder_links, page_reading
+    """Reject or Undo puts the hunk's before lines back, Redo its after
+    lines. Serialize the read and write with saves and Accept. The local
+    vault also excludes an agent's turn. A stored version and the decision
+    commit together, with no new suggestion for the inverse."""
+    from . import folder_links
     from .local_agents import runner
-    from .vault import disk as vault_disk, store as vault_store
 
     page_id = change["page_id"]
-    link, rel = _vault(ws, page_id)
-    root = folder_links.dest_of(link)
-    side, other = ("before", "after") if redo else ("after", "before")
-    with lock(link["id"]), agent_changes.decision_lock(ws):
-        if runner.at_work([link["id"]]):
-            raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
+    with _saving_text(ws, page_id) as page_lock, page_lock:
         with connect_pages_db(ws) as conn:
-            row = conn.execute("SELECT revert, kept_at, undone_at FROM agent_changes WHERE id = ?",
-                               (change["id"],)).fetchone()
-            if reader and page_reading.reading(conn, reader, page_id):
-                raise page_reading.PageReading(page_id, status=403)
-        if row is None:  # joined into another, or dropped, by a turn meanwhile
-            raise Refused(FILE_CHANGED, agent_changes.GONE)
-        state = UNDONE if row[2] else KEPT if row[1] else OPEN
-        if agent_changes.noop(state, redo) or (open_only and state != OPEN):
-            return {"page_id": page_id, "noop": True, "state": state}
-        rec = json.loads(row[0])
-        try:
-            folder_links.not_in_the_cloud(root, rel)
-            data = vault_disk.read(root, rel)
-        except folder_links.LinkError as e:
-            raise Refused(FILE_UNREADABLE, str(e)) from e
-        except OSError as e:  # vault_disk.Outside among them
-            raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-        if external_edits.pending(link, page_id, data):
-            folder_links.mark(ws, page_id, at_once=True)
-            raise Refused(FILE_CHANGED, "The file has new changes. Review them after sync.")
-        decoded = strict(data)
-        if decoded is None:
-            raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
-        text, mark = decoded
-        lines = lines_of(text)
-        span = _span(Text(lines, content_digest(data)), rec, side)
-        if span is None:
-            settle(ws, page_id)
-            raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")
-        i, j = span
-        put = _restored(lines, i, j, rec[side], rec[other])
-        written = mark + "".join([*lines[:i], put, *lines[j:]]).encode("utf-8")
-        # Each external save can be a new version even within the vault's
-        # normal history window. Preserve it before a destructive write.
-        external = change.get("source") == agent_changes.EXTERNAL
-        if external:
-            vault_store.keep(link["id"], rel, data, always=True)
-        try:
-            _replace_checked(ws, page_id, link, rel, data, written)
-        except PermissionError as e:
-            raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
-        except OSError as e:
-            raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-        if not external:
-            vault_store.keep(link["id"], rel, data)
-        external_edits.remember(link["id"], page_id, rel, written)
-        external_edits.wrote(link["id"], rel, written)
-        stamp = page_now()
-        with connect_pages_db(ws) as conn:
-            if redo:
-                conn.execute("UPDATE agent_changes SET undone_at = '', kept_at = ? WHERE id = ?", (stamp, change["id"]))
+            source = _source(conn, page_id)
+        if source is None:
+            raise Refused(VAULT_REFUSED, "This page no longer holds a synced text file.")
+        local = _vault(ws, page_id) if source.doc["at"] == "path" else None
+        with (lock(local[0]["id"]) if local else nullcontext()), agent_changes.decision_lock(ws):
+            if local and runner.at_work([local[0]["id"]]):
+                raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
+            with connect_pages_db(ws) as conn:
+                row = _decision_row(conn, change["id"])
+                if page_reading.reading(conn, reader, page_id, surface="file"):
+                    raise page_reading.PageReading(page_id, status=403, surface="file")
+            if row is None:
+                raise Refused(FILE_CHANGED, agent_changes.GONE)
+            state = UNDONE if row[2] else KEPT if row[1] else OPEN
+            if agent_changes.noop(state, redo) or (open_only and state != OPEN):
+                return {"page_id": page_id, "noop": True, "state": state}
+            decision = _Decision(change["id"], row, redo, change["source"])
+            if local:
+                _revert_local(ws, page_id, decision, *local)
             else:
-                conn.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (stamp, change["id"]))
-            conn.commit()
+                reason = source.readonly(ws, False, decision=decision)
+                if reason:
+                    raise Refused("", reason, 403)
+                try:
+                    data = _stored_bytes(ws, source.doc)
+                    old, written = _inverse(ws, page_id, decision, data)
+                    _store_text(ws, page_id, source, old, written, account=reader, decision=decision)
+                except NotEditable as e:
+                    raise Refused(FILE_UNREADABLE, e.detail) from e
     agent_changes.nudge(change.get("account") or "", ws, page_id)
-    folder_links.mark(ws, page_id, at_once=True)
+    if local:
+        folder_links.mark(ws, page_id, at_once=True)
     return {"page_id": page_id, "noop": False, "state": KEPT if redo else UNDONE}
+
+
+def _inverse(ws: str, page_id: str, decision: _Decision, data: bytes) -> tuple[Text, bytes]:
+    """Replace only the lines that still stand, with today's line ends."""
+    decoded = strict(data)
+    if decoded is None:
+        raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
+    text, mark = decoded
+    old = Text.of(text, content_digest(data))
+    rec = json.loads(decision.row[0])
+    side, other = ("before", "after") if decision.redo else ("after", "before")
+    span = _span(old, rec, side)
+    if span is None:
+        settle(ws, page_id)
+        raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")
+    i, j = span
+    put = _restored(old.lines, i, j, rec[side], rec[other])
+    return old, mark + "".join([*old.lines[:i], put, *old.lines[j:]]).encode("utf-8")
+
+
+def _revert_local(ws: str, page_id: str, decision: _Decision, link: dict, rel: str) -> None:
+    from . import external_edits, folder_links
+    from .vault import disk as vault_disk, store as vault_store
+
+    root = folder_links.dest_of(link)
+    try:
+        folder_links.not_in_the_cloud(root, rel)
+        data = vault_disk.read(root, rel)
+    except folder_links.LinkError as e:
+        raise Refused(FILE_UNREADABLE, str(e)) from e
+    except OSError as e:
+        raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
+    if external_edits.pending(link, page_id, data):
+        folder_links.mark(ws, page_id, at_once=True)
+        raise Refused(FILE_CHANGED, "The file has new changes. Review them after sync.")
+    _, written = _inverse(ws, page_id, decision, data)
+    # Each external save can be a new version even within the vault's
+    # normal history window. Preserve it before a destructive write.
+    external = decision.source == agent_changes.EXTERNAL
+    if external:
+        vault_store.keep(link["id"], rel, data, always=True)
+    try:
+        _replace_checked(ws, page_id, link, rel, data, written)
+    except PermissionError as e:
+        raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
+    except OSError as e:
+        raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
+    if not external:
+        vault_store.keep(link["id"], rel, data)
+    external_edits.remember(link["id"], page_id, rel, written)
+    external_edits.wrote(link["id"], rel, written)
+    with connect_pages_db(ws) as conn:
+        decision.persist(conn)
+        conn.commit()
 
 
 # --- the text editor ----------------------------------------------------------------------
@@ -1345,35 +1442,117 @@ def _bounded(root: Path, rel: str) -> bytes | None:
         return None
 
 
-def _text_file(ws: str, page_id: str) -> tuple[dict, str] | None:
-    """The local work folder and path of the page's text file
-    (``folder_links.page_file``), None for a page with none here: no text
-    page, not a work folder's file, another computer's. LinkError where the
-    vault's directory cannot be used now."""
+# A disconnected PUT keeps running in its worker. Recovery must see the
+# result of every outstanding save, including one still preparing its bytes.
+_text_idle = threading.Condition()
+_text_writers: dict[tuple[str, str], tuple[int, threading.Lock]] = {}
+
+
+@contextmanager
+def _saving_text(ws: str, page_id: str):
+    key = ws, page_id
+    with _text_idle:
+        n, page_lock = _text_writers.get(key, (0, threading.Lock()))
+        _text_writers[key] = n + 1, page_lock
+    try:
+        yield page_lock
+    finally:
+        with _text_idle:
+            n, _ = _text_writers[key]
+            if n == 1:
+                del _text_writers[key]
+                _text_idle.notify_all()
+            else:
+                _text_writers[key] = n - 1, page_lock
+
+
+ONLINE_OFF = ("Update Gamma on the computer that keeps this folder, or turn on editing there, "
+              "to edit its files here.")
+
+
+class _Source(NamedTuple):
+    folder: str
+    doc: dict
+    mark: dict | None
+    path: str
+
+    def readonly(self, ws: str, disk: bool, *, decision: _Decision | None = None) -> str:
+        if disk:
+            marks.check_keeper(self.mark)
+            if self.doc["at"] != "store" or not (self.mark and self.mark["keeper"]):
+                raise Refused("", "Only the folder's keeper may send files.", 403)
+        reason = elsewhere.kept_elsewhere(ws)
+        restore = decision and (not decision.redo or decision.source in (agent_changes.EXTERNAL, agent_changes.CONFLICT))
+        if not disk and not reason and self.doc["at"] == "store" and not (
+                self.mark and self.mark["keeper"] and (self.mark["edit"] or restore)):
+            return ONLINE_OFF
+        return reason
+
+
+def _source(conn, page_id: str) -> _Source | None:
+    """Only a live work-folder page whose document is text. Use the
+    document's recorded format even for a name with no extension."""
+    row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ? AND parent_id = 'root' "
+                       "AND work_folder IS NOT NULL", (page_id,)).fetchone()
+    props = load_props(row[0]) if row else {}
+    folder, doc = work_folder_of(props), page_document(props)
+    if not folder or not doc or doc["format"] != "text":
+        return None
+    if doc["at"] == "path" and config.folder_links_enabled():
+        return _Source(folder, doc, None, "")
+    if doc["at"] not in ("store", "listed"):
+        return None
+    tree = marks.Tree.read(conn)
+    return _Source(folder, doc, tree.mark(folder), paths.page_path(tree, props) or doc["name"])
+
+
+def _stored_bytes(ws: str, doc: dict) -> bytes:
+    from .documents.text_anchors import version_bytes
+
+    if doc["at"] == "listed" or (doc["size"] or 0) > FILE_MAX:
+        raise NotEditable(TOO_LARGE, "The file is larger than Gamma edits (1 MiB).")
+    try:
+        return version_bytes(ws, doc, doc["hash"], FILE_MAX)
+    except (ValueError, OSError) as e:
+        if (storage.size(ws, doc["file"]) or 0) > FILE_MAX:
+            raise NotEditable(TOO_LARGE, "The file is larger than Gamma edits (1 MiB).") from e
+        raise Refused(FILE_UNREADABLE, "The stored file cannot be read now.") from e
+
+
+def read_text(ws: str, page_id: str, *, disk: bool = False) -> dict | None:
+    """One complete, bounded read after pending saves. The hash includes
+    the byte-order mark and exact line ends, the text omits the mark.
+    A paused or choosing vault still serves its files read-only."""
     from . import folder_links
 
-    if page_id not in text_pages(ws, [page_id]):
+    with _text_idle:
+        if not _text_idle.wait_for(lambda: (ws, page_id) not in _text_writers, timeout=folder_links.ROUND_WAIT_S):
+            raise Refused("", "A save is still in progress. Try again in a moment.", 503)
+    with connect_pages_db(ws) as conn:
+        source = _source(conn, page_id)
+    if source is None:
         return None
-    found = folder_links.page_file(ws, page_id, "file")
-    return found if found is not None and folder_links.work_folder_link(found[0]) else None
+    reason = source.readonly(ws, disk)
+    if source.doc["at"] == "path":
+        found = folder_links.page_file(ws, page_id, "file")
+        if found is None or not folder_links.work_folder_link(found[0]):
+            return None
+        link, rel = found
+        if _paused(link):
+            reason = _PAUSED + " Resume it to edit the file here."
+        data = _read_local(folder_links.dest_of(link), rel)
+        if data is None:
+            return None
+    else:
+        data = _stored_bytes(ws, source.doc)
+    text, _ = _editable(data)
+    return {"text": text, "hash": content_digest(data), "editable": not reason, **({"reason": reason} if reason else {})}
 
 
-def read_text(ws: str, page_id: str) -> dict | None:
-    """The page's text file as it is on disk, for Gamma's text editor: ``{text,
-    hash, path}``, ``hash`` the digest of the bytes of one bounded read
-    (``content_digest``), the base a save names (``write_text``), ``text``
-    without the byte-order mark. None for a page with no text file of a
-    local work folder; NotEditable for one the editor does not edit (a
-    cloud placeholder, ``_editable``); LinkError where the vault's
-    directory cannot be used now."""
+def _read_local(root: Path, rel: str) -> bytes | None:
     from . import folder_links
     from .vault import disk as vault_disk
 
-    found = _text_file(ws, page_id)
-    if found is None:
-        return None
-    link, rel = found
-    root = folder_links.dest_of(link)
     try:
         st = vault_disk.lstat(root, rel)
         if st is not None and vault_disk._placeholder(st):
@@ -1382,10 +1561,7 @@ def read_text(ws: str, page_id: str) -> dict | None:
         data = None if st is None else _bounded(root, rel)
     except OSError as e:  # vault_disk.Outside among them
         raise folder_links.LinkError(f"The file cannot be read now: {e}.") from e
-    if data is None:
-        return None
-    text, _ = _editable(data)
-    return {"text": text, "hash": content_digest(data), "path": str(root / rel)}
+    return data
 
 
 def _with_ends(old: list[str], text: str) -> str:
@@ -1418,23 +1594,129 @@ def _with_ends(old: list[str], text: str) -> str:
     return "".join(out)
 
 
-def _trackable(ws: str, page_id: str, path: str, old: Text, new: Text, by: Author) -> bool:
-    """Whether ``by``'s change from ``old`` to ``new`` can be journaled as it
-    stands (``journal_file``'s checks, nothing written): planned before a
-    Reviewing save writes, so a save whose suggestion would not fit is
-    refused and the disk keeps its bytes."""
-    with connect_pages_db(ws) as conn:
-        rows = _open_rows(conn, page_id)
-    fold = folded(old, new.lines, rows, by=by, path=path, hash=new.hash)
-    return len(fold.rows) <= TURN_MAX and all(fits(rec) for _, rec in fold.rows)
+def _candidate(old: str, mark: bytes, text: str | bytes, *, exact: bool) -> bytes:
+    """The keeper sends the bytes it will compare next round. A person's
+    text carries neither a reliable line ending nor a byte-order mark."""
+    if isinstance(text, bytes):
+        return text
+    try:
+        return text.encode() if exact else mark + _with_ends(lines_of(old), text).encode()
+    except UnicodeEncodeError as e:
+        raise NotEditable(BINARY, "The text holds characters a file cannot keep.") from e
 
 
-def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, reviewing: bool) -> dict | None:
-    """The page's text file written whole with ``text`` from Gamma's text
-    editor, a save of ``account``'s (a person's, ``Author.person``), the
-    file still the bytes ``base`` names: → ``{hash, noop}``, the digest of
-    what the file holds now, ``noop`` where those were its bytes already.
-    None for a page with no text file of a local work folder.
+def _save_plan(ws: str, page_id: str, path: str, old: Text, new: Text, by: Author | None,
+               deciding: str = "") -> _JournalPlan:
+    plan = _plan_file(ws, page_id, path, old, new, by, TURN_MAX, deciding=deciding)
+    if plan.why in (TOO_MANY, TOO_LARGE):
+        raise NotEditable(UNTRACKABLE, "This change is too large to track as a suggestion; switch to "
+                                       "Editing to save it.")
+    return plan
+
+
+def write_text(ws: str, page_id: str, text: str | bytes, base: str, *, account: str, by: Author,
+               batch_id: str = "") -> dict | None:
+    """Save a work folder's text against one exact version. Prepare the
+    stored bytes before taking either the page or the decision lock."""
+    disk = by.source != agent_changes.PERSON
+    with _saving_text(ws, page_id) as page_lock:
+        with connect_pages_db(ws) as conn:
+            source = _source(conn, page_id)
+            if source is None:
+                return None
+            reason = source.readonly(ws, disk)
+            if reason:
+                raise Refused("", reason, 403)
+            if not disk and source.doc["at"] == "store" and page_reading.reading(conn, account, page_id, surface="file"):
+                raise page_reading.PageReading(page_id, surface="file")
+        if source.doc["at"] == "path":
+            return _write_local(ws, page_id, text, base, account, by)
+        if source.doc["at"] != "listed" and base != source.doc["hash"]:
+            raise changed(source.doc["hash"])
+        old, mark = _editable(_stored_bytes(ws, source.doc))
+        written = _candidate(old, mark, text, exact=disk)
+        with page_lock:
+            return _store_text(ws, page_id, source, Text.of(old, base), written,
+                               account=account, by=by, batch_id=batch_id)
+
+
+def _store_text(ws: str, page_id: str, source: _Source, old: Text, written: bytes, *, account: str,
+                by: Author | None = None, decision: _Decision | None = None, batch_id: str = "") -> dict:
+    """Publish a new stored version and its journal together. The caller
+    holds the page lock. A decision holds the decision lock already."""
+    from . import folder_links, upload_gc
+    from .auth import DISK_CLIENT
+    from .computers import registry
+    from .ops import OpError
+    from .routers import pages
+
+    disk = by is not None and by.source != agent_changes.PERSON
+    digest = content_digest(written)
+    noop = digest == old.hash and not decision
+    new = Text.of(_editable(written)[0], digest) if not noop else None
+
+    def check(conn):
+        live = _source(conn, page_id)
+        if not live or live.folder != source.folder:
+            raise Refused(VAULT_REFUSED, "This file is no longer in the synced folder.")
+        reason = live.readonly(ws, disk, decision=decision)
+        if reason or not folder_links.may_edit(ws, account):
+            raise Refused("", reason or "You can no longer edit this workspace.", 403)
+        if live.doc != source.doc:
+            raise changed(live.doc["hash"])
+        if not disk and page_reading.reading(conn, account, page_id, surface="file"):
+            raise page_reading.PageReading(page_id, status=403 if decision else 423, surface="file")
+        if decision and _decision_row(conn, decision.id) != decision.row:
+            raise Refused(FILE_CHANGED, "The suggestion changed since it was read.")
+        return not noop
+
+    def rows(conn):
+        plan.persist(conn, page_id, by)
+        if decision:
+            decision.persist(conn)
+
+    staged = ""
+    try:
+        for attempt in range(3):
+            if not noop:
+                plan = _save_plan(ws, page_id, source.path, old, new, by, decision.id if decision else "")
+                if not attempt:
+                    try:
+                        name, existed = storage.store_file(ws, written, source.doc["ext"])
+                    except OSError as e:
+                        raise Refused(FILE_UNREADABLE, "The file cannot be stored now.") from e
+                    if not existed:
+                        staged = name
+            try:
+                with nullcontext() if decision else agent_changes.decision_lock(ws):
+                    pages.replace_attachment(ws, page_id, digest, actor=account, owner=account,
+                                             client=DISK_CLIENT if disk else "text", format="text",
+                                             ext=source.doc["ext"], size=len(written), keep_format=True,
+                                             check_held=False, check=check, rows=rows,
+                                             text_save=True, settle_files=False, batch_id=batch_id)
+                staged = ""
+                break
+            except _Replan:
+                continue
+        else:
+            raise Refused(FILE_CHANGED, "The file's suggestions kept changing. Try again.", hash=old.hash)
+    except OpError as e:
+        raise Refused(e.conflict, e.detail, e.status) from e
+    finally:
+        if staged:  # a lost comparison must not leave a month's worth of failed autosaves
+            try:
+                upload_gc.retain(ws, staged, keep_s=3600)
+            except Exception as e:
+                log.warning(f"[uploads] {page_id}: could not shorten the life of {staged}: {e}")
+    if not noop and by is not None:
+        agent_changes.nudge(by.account, ws, page_id)
+    if not disk and digest != old.hash:
+        registry.files_changed(ws, source.folder)
+    return {"hash": digest, "noop": noop}
+
+
+def _write_local(ws: str, page_id: str, text: str, base: str, account: str, by: Author) -> dict | None:
+    """Write the file in place.
 
     Under the vault's round lock (as ``folder_links.write_note``, waited
     for ``ROUND_WAIT_S``), then its review ``lock``, then the decision
@@ -1442,10 +1724,10 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
     an agent works there, where Gamma writes none now (``_vault``), for a
     file that cannot be read, and where the disk holds other bytes than
     ``base`` (``file_changed`` with their digest; the page's round marked);
-    PageReading (423) on a page ``account`` set to Reading. The new bytes
+    PageReading (423) on a file ``account`` set to Reading. The new bytes
     keep the file's byte-order mark and line ends (``_with_ends``), and
     must be text the editor edits (``_editable``: NotEditable otherwise),
-    as must, in Reviewing, the suggestion they make (``_trackable``:
+    as must, in Reviewing, the suggestion they make (``_save_plan``:
     ``untrackable``), both checked before anything is written. An external
     save still to be reviewed is observed first (``external_edits``), so it
     keeps its own credit. The vault's history keeps the bytes replaced
@@ -1458,16 +1740,14 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
     the bytes accounted for (``external_edits.remember``), the round's
     shortcut set (``external_edits.wrote``) and the page's round marked at
     once."""
-    from . import external_edits, folder_links, page_reading
+    from . import external_edits, folder_links
     from .local_agents import runner
     from .vault import disk as vault_disk, store as vault_store
 
-    try:
-        if _text_file(ws, page_id) is None:   # as read_text: no text file of a local work folder
-            return None
-    except folder_links.LinkError as e:
-        raise Refused(VAULT_OFFLINE, str(e)) from e
-    link_id = _vault(ws, page_id)[0]["id"]
+    found = _vault(ws, page_id, missing_ok=True)
+    if found is None:
+        return None
+    link_id = found[0]["id"]
     round_lock = folder_links._lock(link_id)
     if not round_lock.acquire(timeout=folder_links.ROUND_WAIT_S):
         raise Refused(VAULT_OFFLINE, "The synced folder is syncing: try again in a moment.")
@@ -1479,8 +1759,8 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
             if runner.at_work([link_id]):
                 raise Refused(AGENT_WORKING, "An agent is working in this synced folder now.")
             with connect_pages_db(ws) as conn:
-                if page_reading.reading(conn, account, page_id):
-                    raise page_reading.PageReading(page_id)
+                if page_reading.reading(conn, account, page_id, surface="file"):
+                    raise page_reading.PageReading(page_id, surface="file")
             root = folder_links.dest_of(link)
             try:
                 folder_links.not_in_the_cloud(root, rel)
@@ -1496,27 +1776,20 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
             digest = content_digest(data)
             if digest != base:
                 folder_links.mark(ws, page_id, at_once=True)
-                raise Refused(FILE_CHANGED, "The file changed since it was read.", hash=digest)
+                raise changed(digest)
             old_text, mark = _editable(data)
-            new_text = _with_ends(lines_of(old_text), text)
-            try:
-                written = mark + new_text.encode("utf-8")
-            except UnicodeEncodeError as e:
-                raise NotEditable(BINARY, "The text holds characters a file cannot keep.") from e
+            written = _candidate(old_text, mark, text, exact=False)
             if written == data:
                 return {"hash": digest, "noop": True}
             try:
                 _check_writable(vault_disk.path(root, rel))
             except OSError as e:
                 raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-            _editable(written)
+            new_text, _ = _editable(written)
             if external_edits.pending(link, page_id, data):
                 external_edits.observe(link, page_id, rel, data, track=True)
-            by = Author.person(account, reviewing)
             old, new = Text.of(old_text, digest), Text.of(new_text, content_digest(written))
-            if reviewing and not _trackable(ws, page_id, rel, old, new, by):
-                raise NotEditable(UNTRACKABLE, "This change is too large to track as a suggestion; switch to "
-                                               "Editing to save it.")
+            plan = _save_plan(ws, page_id, rel, old, new, by)
             vault_store.keep(link_id, rel, data, always=external_edits.last_written(link_id, rel) != digest)
             try:
                 _replace_checked(ws, page_id, link, rel, data, written)
@@ -1526,7 +1799,7 @@ def write_text(ws: str, page_id: str, text: str, base: str, *, account: str, rev
                 raise Refused(FILE_UNREADABLE, "Another program holds the file: try again in a moment.") from e
             except OSError as e:
                 raise Refused(FILE_UNREADABLE, f"The file cannot be written now: {e}.") from e
-            journaled = journal_file(ws, page_id, rel, old, new, by, TURN_MAX)
+            journaled = journal_file(ws, page_id, rel, old, new, by, TURN_MAX, plan=plan)
             if journaled.why and journaled.why != NO_CHANGE:
                 log.warning(f"[file-changes] {rel}: a save from the text editor is not journaled ({journaled.why})")
             external_edits.remember(link_id, page_id, rel, written)

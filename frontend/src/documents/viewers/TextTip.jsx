@@ -139,12 +139,14 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
       setTimeout(() => sync(opts), 10);
     }
     // The host's own edit menu (the iPad's) covers the popup: off while the
-    // selection is the code's, as over the PDF's text; the popup carries
-    // Copy in its place.
+    // selection is the code's and the popup shows (a selection to anchor),
+    // as over the PDF's text; the popup carries Copy in its place. Without
+    // the popup (notes set to Reading, unsaved typing) the menu stays, with
+    // its Copy and Paste.
     const hostMenu = Boolean(nativeHost()?.editMenu);
     let menuOff = false;
     function syncHostMenu() {
-      const off = inCode(window.getSelection(), view.dom);
+      const off = !!latest.current.onAnchor && inCode(window.getSelection(), view.dom);
       if (!hostMenu || off === menuOff) return;
       menuOff = off;
       postToHost({ type: "editMenu", shown: !off }).catch(() => {});

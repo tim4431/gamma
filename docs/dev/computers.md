@@ -300,7 +300,14 @@ close it there first."). The listing's `ours` is this server's: a session
 whose `conversation` is one of the account's here with that computer's
 agent, titled as it is.
 
-### A work folder detached here
+### A work folder edited or detached here
+
+When a person saves a [stored text file](work_folders.md#editing-a-text-file)
+online, the server wakes each computer that announced its work folder
+(`registry.files_changed`, after the commit). A poll answers
+`{wake: ["files:<folder_id>"]}` with one entry per edited folder. Reject,
+Undo and Redo do the same when they change the bytes. A save of identical
+bytes and a push from the computer send no wake.
 
 A work folder of this server that a computer keeps (an announced folder
 vault of its root) leaves Gamma by its Detach, on this server, from any
@@ -462,13 +469,18 @@ conversation id that server named unless this computer knows that id
 already, its messages without ids, the newest within 2 MiB. The state
 says `sessions: true`.
 
-A poll answered `{wake: ["let_go"]}` (a work folder of that server
-detached there) gives each work folder of that server kept here a round
-at once, in the background (`_Channel._let_go`): it finds the mark gone,
-stops, and records it (`folder_links.LET_GO_THERE`, the list's `let_go`),
-and the desktop shell forgets the vault (below). Paused ones wait, as the
-tick holds them: a paused vault learns of the detach at its next round, a
-sync asked for in the sync panel or the tick's once it is resumed.
+A `files:<folder_id>` wake prompts a background round of just that folder's
+vaults on this channel (`_Channel._sync_folders`). A `let_go` in the same
+poll or on its own checks every work folder on the channel. Neither wake
+carries paths or file contents. Under the link's lock the host checks
+again that the vault is active, its files chosen and its token still the keeper.
+A pause cancels a waiting wake. A manual sync still runs while paused.
+
+The [round](synced_vaults.md#a-round) picks up edits. If the server
+detached a folder, its round finds the mark gone, stops and records it
+(`folder_links.LET_GO_THERE`, the list's `let_go`). The desktop shell
+then forgets the vault. If a wake is lost or the channel is down, the
+host still polls the change feed every 60 seconds.
 
 **An address move** (`POST /api/remote-servers/move`, the shell's word,
 `gamma/remote_servers.py`; [https.md](https.md)) re-points the account's
@@ -674,7 +686,8 @@ folder detached there forgotten with its token revoked; Settings' *Add a
 server…* with no vault, its server and workspace asked, signed out
 offering to sign in, *Reconnect…*, the switch asked first with the shell's
 word, *Remove*). `backend/tests/test_migrations.py` `test_v67_*`, `test_v68_*`, `test_v69_*`. `backend/tests/test_remote_work_folders.py`:
-a work folder a computer keeps detached here, by the workspace's owner or
+an online save reaches disk through a wake for its folder alone, a queued wake
+cancelled by a pause, a work folder a computer keeps detached here, by the workspace's owner or
 the computer's account alone, the computer named to its own account, online
 or not, and woken (`let_go`); the woken channel's round of each work folder
 of that server. `frontend/tests/vaultState.test.mjs`

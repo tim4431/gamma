@@ -36,6 +36,7 @@ from .blocks_store import (folder_subtree_ids, page_ancestors, page_descendants,
 from .db import account_names, connect_pages_db, connect_users_db, parse_stamp, share_token_workspace
 from .jobs import share_owner
 from .logbuf import log
+from .work_folders import marks
 
 SESSION_COOKIE = "session"
 SESSION_MAX_AGE = 365 * 24 * 3600
@@ -319,9 +320,11 @@ async def session_middleware(request: Request, call_next):
                       and not request.state.is_guest and not request.query_params.get("share")
                       else None)
     publisher_token = publisher_sessions.current_user.set(publisher_user)
+    writer_token = marks.request_token.set(request.state.token_id)
     try:
         response = await call_next(request)
     finally:
+        marks.request_token.reset(writer_token)
         publisher_sessions.current_user.reset(publisher_token)
     if expired_guest:
         response.delete_cookie(SESSION_COOKIE)
@@ -730,10 +733,8 @@ def writer_client(request: Request, claimed: str = "") -> str:
     The vault's ``disk`` and the mirror's ``sync``, which the work-folder
     rule lets change a work folder's files, are taken only from an
     integration token on a request with no ``?share=``, and are "" from
-    anyone else; any other name is the writer's own (a tab's id). A token
-    that claims ``disk`` is trusted as a vault: an integrity rule for the
-    app's own writers, not a guard against a script that holds a token
-    (docs/dev/work_folders.md)."""
+    anyone else; any other name is the writer's own (a tab's id). A vault's
+    token must also match its folder's keeper (work_folders.marks)."""
     client = (claimed or request.headers.get(CLIENT_HEADER, ""))[:32]
     if client in _RULED_CLIENTS and not (is_token(request) and not request.query_params.get("share")):
         return ""

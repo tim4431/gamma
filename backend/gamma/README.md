@@ -146,11 +146,11 @@ ai_plan.py         a reply's plan, the checklist under its steps: one shape for 
 ai_permissions.py  the chat tools' Allow / Ask / Off states and the approvals a reply waits on
 ai_steer.py        the messages a user steers into their chat reply while it runs
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
-agent_changes.py   the journal of every agent's changes, the chat's and MCP's, and a person's, and the account's Editing or Reviewing mode: kept, undone, or a suggestion a page's editors accept or reject
+agent_changes.py   the journal of changes by agents and people, and the account's separate Editing or Reviewing choices for notes and source files
 change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
-file_changes.py    work folder text changes by line, the copy before an agent runs, folding suggestions, measuring them on new versions and writing Reject, Undo or Redo to disk
+file_changes.py    work folder text files in place and in uploads, version checks and saves, the copy before an agent runs, folding suggestions, measuring them on new versions and writing Reject, Undo or Redo
 external_edits.py  local work folder review settings at sync, baselines for text read in place and external changes in the file journal
-page_reading.py    Reading: a page one account set to read only, for itself, and the refusals of its writes and its agents'
+page_reading.py    Reading for one account on a page's notes or source file and the refusals of writes to either
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache
 openalex.py        OpenAlex: a registry search_papers asks, the citation graph behind related_papers
 search_services.py online search: the engines behind search_web (Brave, Tavily, SearXNG, the chat's AI connection), their adapters, and the account's settings

@@ -43,6 +43,19 @@ test("review mode alone updates the link without writing .gammaignore or resumin
   }
 });
 
+test("online editing of another server's work folder: alone a PATCH of the link, with a selection in the same Save", () => {
+  const link = { remote_url: "https://nas.example", library: false, online_edit: false };
+  const draft = { selection: body(initial("file")), library: false, onlineEdit: true };
+  assert.deepEqual(savePlan(link, draft), { changed: true, reviewOnly: true, settings: { online_edit: true } });
+  const fresh = { ...draft, selection: body(initial("preset")) };
+  assert.deepEqual(savePlan(link, fresh), { changed: true, reviewOnly: false, settings: { online_edit: true } },
+    "consent saved with the selection, so a refused Save changes neither");
+  assert.deepEqual(savePlan({ ...link, online_edit: true }, { ...fresh, onlineEdit: false }).settings, { online_edit: false });
+  assert.equal(savePlan({ ...link, online_edit: true }, { ...draft }).changed, false, "as the link has it");
+  assert.equal(savePlan({ library: false, online_edit: null }, draft).changed, false, "a vault of this server has no such setting");
+  assert.equal(savePlan({ ...link, online_edit: null }, draft).changed, false, "nor one of a server that cannot edit text online");
+});
+
 test("the base, then each change in order", () => {
   const start = initial("preset");
   assert.deepEqual(start, { base: "preset", changes: [] });

@@ -147,10 +147,12 @@ on the server.
 
 ## Editing, Reviewing or Reading
 
-The page header's switch says how edits reach a page, as Overleaf's editor
-and Word's Track Changes do. Editing and Reviewing are your account's: they
-hold for your own edits, Gamma AI's and every assistant's over MCP, in
-every tab and on every device.
+Choose a mode for notes and annotations in the page header. Choose
+another for source files in the code view. For example, you can review
+changes to a script while typing notes directly. Highlighting lines of
+the script follows the notes mode. Editing and Reviewing follow your
+account on this server, across tabs and devices. Gamma AI and assistants
+connected over MCP use the notes mode.
 
 - **Editing**, the default: your edits go through as you make them, and an
   AI's once you allow it, on the chat's card or in the assistant's own
@@ -164,16 +166,17 @@ every tab and on every device.
     in green, a deleted note struck through at its old place, an object on
     the PDF in a green frame, strokes added and erased on a drawing.
   - Each has ✓ Accept and ✗ Reject at its right edge, and names who made
-    it. The header's menu steps through the page's suggestions, and accepts
-    or rejects them all.
+    it. The header's menu steps through note suggestions and accepts
+    or rejects them together.
   - Many saves of one person's work on one block are one suggestion, and a
     Reject never takes someone else's work with it.
   - Other AI changes, such as renaming pages or making one, still ask. A
     change too large to put back is refused rather than made untracked.
-- **Reading**: one page, for you alone. Neither you nor your AI can change
-  it: the notes, the title, the PDF's marks, handwriting, text boxes,
-  pictures and pages of paper. You still read, copy, translate, comment,
-  file and fold. Its suggestions are drawn without ✓ and ✗.
+- **Reading** locks one page's notes or source file for you alone.
+  Locking the notes also protects the title, highlights, handwriting,
+  text boxes, pictures and pages of paper. Locking the file prevents
+  typing in the code view. You can still read, copy, translate, comment,
+  file and fold. Suggestions on the locked part appear without ✓ and ✗.
 
 **Shared review.** In a shared workspace a page's suggestions are its
 editors': every owner and editor sees them, named by their author, and any
@@ -181,19 +184,18 @@ of them may accept or reject any suggestion. A viewer and a share link see
 none. Typing in Editing keeps your own suggestions and your AI's, since the
 words are yours; someone else's stays a suggestion.
 
-**An agent's changes to a synced folder's files.** The same switch decides
-what an agent on your computer (Codex, Claude Code) changes in a synced
-folder's text files: a `.tex` source, a `.bib`, a script, a data file. It
-writes the file at once, as it always does, and Gamma compares each file
-with the copy it took as the agent's turn began.
+**An agent's changes to a synced folder's files.** Gamma remembers
+both modes when a local agent starts its turn. Changes to Markdown
+notes follow the notes mode. Changes to a `.tex` source, a `.bib`,
+a script or a data file follow the file mode. The agent writes to disk
+and Gamma compares each file with the copy it took at turn start.
 
 - In **Reviewing** each changed run of lines is a suggestion, drawn in the
   file's view as Overleaf draws a tracked change: what came marked green
   where it is, what went struck through in red at the place it went (only
   the letters that changed, where only some did), with ✓ Accept and ✗
-  Reject above it. The header's menu steps through them with
-  the page's other suggestions. Reject puts the old lines back in the file
-  on your disk, and only those lines.
+  Reject above it. The code view's review strip steps through the file's
+  changes. Reject puts only the old lines back in the file on disk.
 - In **Editing** the changes are kept and nothing is drawn. The turn's
   card in the chat lists each file it changed with its diff, and Undo puts
   a file's lines back.
@@ -203,14 +205,15 @@ with the copy it took as the agent's turn began.
   the old line back yourself, as rejected.
 - Gamma never writes a file while an agent works in its folder, nor when
   the lines changed there since: it says so and leaves the file as it is.
-- A change no turn of Gamma's made (your own editor, an agent you run in a
-  terminal) is not a suggestion, and a Markdown note, a picture or a PDF
-  build is not reviewed this way.
+- For saves made outside Gamma, the folder's setting controls whether
+  to suggest them. *While Reviewing* checks the folder maker's mode
+  for the content that changed.
 
 Off still blocks a tool in either mode. A suggestion stays one after you
-switch back to Editing, until it is decided. The agent is told its edit is
-a suggestion, so it does not make it again, and that a page set to Reading
-cannot change. A page's title, its filing and folds are never suggestions.
+switch back to Editing, until it is decided. Gamma tells the agent when
+it has made a suggestion so it doesn't repeat the edit. It also tells
+the agent when Reading blocks an edit to the notes. A page's title,
+its filing and folds are never suggestions.
 
 ## What the AI may never do
 

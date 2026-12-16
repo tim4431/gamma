@@ -317,6 +317,9 @@ def test_a_vaults_db_made_before_the_writer_mark_gains_its_column():
     conn.execute("CREATE TABLE vault_files (link_id TEXT NOT NULL, path TEXT NOT NULL, pending TEXT, "
                  "PRIMARY KEY (link_id, path))")
     conn.execute("INSERT INTO vault_files (link_id, path) VALUES ('v', 'notes.md')")
+    conn.execute("CREATE TABLE vault_history (id INTEGER PRIMARY KEY, data BLOB)")
+    conn.execute("INSERT INTO vault_history (data) VALUES (X'00')")
     db._added_vault_columns(conn)
     db._added_vault_columns(conn)            # each connection that opens runs it: once added, left alone
     assert conn.execute("SELECT path, writer FROM vault_files").fetchall() == [("notes.md", None)]
+    assert conn.execute("SELECT data, conflict FROM vault_history").fetchall() == [(b"\0", None)]

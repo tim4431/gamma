@@ -169,13 +169,14 @@ def token_workspaces(user_id: str, token_id: str) -> list[str]:
 def token_changes(token_id: str, request: Request, response: Response):
     """The changes the connection made through MCP in the workspaces it
     reads (gamma/agent_changes.py), newest first, the latest 100: each one's
-    id, workspace, time, tool, summary, page, whether it was undone and its
+    id, workspace, time, tool, kind (``file`` for a file's text, whose
+    Reading is the file's), summary, page, whether it was undone and its
     state (kept, undone, or open: a suggestion that waits for the person)."""
     user_id, _ws = _owner(request)
     response.headers["Cache-Control"] = "no-store"
     names = {w["id"]: w["name"] for w in list_for_user(user_id)}
     found = [{"id": c["id"], "workspace_id": ws, "workspace": names.get(ws, ""), "at": c["at"], "tool": c["tool"],
-              "summary": c["summary"], "page_id": c["page_id"], "page_title": c["page_title"], "undone": c["undone"],
+              "kind": c["kind"], "summary": c["summary"], "page_id": c["page_id"], "page_title": c["page_title"], "undone": c["undone"],
               "state": c["state"]}
              for ws in token_workspaces(user_id, token_id) for c in agent_changes.listed(ws, token_id, 100)]
     return {"changes": sorted(found, key=lambda c: c["at"], reverse=True)[:100]}

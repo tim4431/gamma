@@ -232,7 +232,7 @@ More: [Outline and links between pages](user_guide.md#outline-and-links-between-
 
 Suggest changes for someone else to accept, or read without editing.
 
-1. Press **Editing** among the page's buttons, choose **Reviewing**
+1. Press **Editing** among the page's buttons, choose **Reviewing** (a text file's code view has its own, in its bar)
 2. Edit a note as usual: an accent edge runs down its left
 3. Click away: what went is struck out, what came is tinted
 4. Anyone who edits the page can accept **✓** or reject **✗** it
@@ -417,7 +417,7 @@ A library folder and a folder on your disk, kept in step.
 **Work in a project folder**
 
 1. **Open with Gamma** on a folder, then tick files in **Choose files**
-2. On this computer, set **Track external file changes** to **While Reviewing** and press **Save**
+2. Set **Track external file changes** to **While Reviewing** and press **Save**
 3. Open a file in the tree or pick **Review external changes…** from the folder menu
 4. Select lines and press the speech bubble to comment on them
 

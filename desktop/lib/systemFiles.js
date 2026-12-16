@@ -392,7 +392,10 @@ async function openVaultFile(r, file) {
     if (!link.mine) throw new Error(`Only the account that made the synced folder “${W}” chooses what it tracks: ask it to track ${name}.`);
     landOn(r, name);
     await ctx.chooseFiles(r.srv.id, link.id, r.rel);
-    ctx.showNotice(`${name} is not tracked by “${W}” yet: tick it and save to open it.`);
+    // one of another server's opens there, once a round took it
+    ctx.showNotice(link.remote_url
+      ? `${name} is not tracked by “${W}” yet: tick it and save; it opens on ${hostName(link.remote_url)} after the synced folder's next round.`
+      : `${name} is not tracked by “${W}” yet: tick it and save to open it.`);
     return { workspace: link.workspace, folder: link.folder, track: link.id, tick: r.rel };
   }
   if (!link.work) return readFile(file);

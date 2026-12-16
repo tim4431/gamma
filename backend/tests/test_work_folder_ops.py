@@ -26,8 +26,9 @@ from gamma.blocks_store import (FOLDERS, create_page, folder_by_path, folder_ins
                                 insert_page_tree)
 from gamma.db import connect_pages_db
 from gamma.documents.model import document
-from gamma.integrations import create_token
+from gamma.integrations import create_token, drop
 from gamma.ops import LOCKED, SYNC_CLIENT, OpError, commit_ops, restore_page, trash_page, tree_deletion
+from gamma.work_folders import marks, takeover
 from gamma.work_folders.filing import refusal_text
 
 USER, PASSWORD = "wfo_owner", "pw-wfo-1"
@@ -284,6 +285,113 @@ def _first_key(w, folder):
 
 
 MARK = {"pull": True, "library": True}
+
+
+def test_a_released_hosts_mark_allows_a_replacement_token_without_a_claim(w):
+    folder = make_folder(w.owner, "WFO released")
+    old = create_token(w.account, w.ws, "wfo-released", 90, scope="write")
+    mark = {"op": "set", "id": folder, "props": {"vault": MARK}}
+    fresh_client().post("/api/pages/folders/ops", headers={"Authorization": "Bearer " + old["token"]},
+                        json={"client": DISK_CLIENT, "ops": [mark]}).raise_for_status()
+    assert _props(w, folder)["vault"]["keeper"] == ""
+    drop(old["id"])
+    directory = {"op": "insert", "id": secrets.token_urlsafe(9), "parent": folder, "content": "figures"}
+    _send(w, VAULT, FOLDERS, [directory]).raise_for_status()
+    # The upgraded host claims the mark even if online editing stays off.
+    mark["props"]["vault"] = {**MARK, "edit": False}
+    _send(w, VAULT, FOLDERS, [mark]).raise_for_status()
+    assert _props(w, folder)["vault"]["keeper"] == w.token.get("/api/sync/whoami").json()["token_id"]
+
+
+def test_a_disk_mark_names_the_calling_token(w):
+    folder = secrets.token_urlsafe(9)
+    asked = {**MARK, "edit": True, "keeper": "forged"}
+    r = _send(w, VAULT, FOLDERS, [{"op": "insert", "id": folder, "parent": FOLDERS, "content": "WFO project",
+                                   "props": {"vault": asked}}])
+    keeper = w.token.get("/api/sync/whoami").json()["token_id"]
+    expected = {**asked, "keeper": keeper}
+    assert keeper and r.json()["ops"][0]["props"]["vault"] == expected
+    with _conn(w) as cx:
+        assert marks.Tree.read(cx).mark(folder) == expected
+    # An old host changing just the library switch cannot silently turn
+    # off the requirement to send a base.
+    changed = {"pull": True, "library": False}
+    r = _send(w, VAULT, FOLDERS, [{"op": "set", "id": folder, "props": {"vault": changed}}])
+    assert r.json()["ops"][0]["props"]["vault"] == {**expected, **changed} == takeover.mark_of(changed, expected)
+
+    # Until a second token of the same account claims the mark, it may
+    # neither remove it nor change anything else, even alongside a claim.
+    other = fresh_client()
+    token = create_token(w.account, w.ws, "wfo-second", 90, scope="write")
+    other.headers.update({"Authorization": "Bearer " + token["token"], "X-Gamma-Client": DISK_CLIENT})
+    # A mark-only write from another token of the account can claim only with edit present.
+    other.post("/api/pages/folders/ops", json={"ops": [
+        {"op": "set", "id": folder, "props": {"vault": changed}}]}).raise_for_status()
+    assert _props(w, folder)["vault"] == {**expected, **changed}
+    props = work_props(folder, "note.md")
+    page = _vault_page(w, "note", props)
+    for response in (
+        other.post("/api/pages/folders/ops", json={"ops": [{"op": "set", "id": folder, "props": {"vault": None}}]}),
+        other.post("/api/pages/folders/ops", json={"ops": [{"op": "set", "id": folder, "content": "Other",
+                                                            "props": {"vault": asked}}]}),
+        other.post("/api/pages/folders/ops", json={"ops": [{"op": "insert", "id": secrets.token_urlsafe(9),
+                                                           "parent": folder, "content": "a directory"}]}),
+        other.post("/api/pages", json={"title": "Other", "properties": work_props(folder, "other.md")}),
+        other.post(f"/api/pages/{page}/plan", json={"seq": 0, "ops": [{"op": "insert", "parent": page,
+                                                                    "id": secrets.token_urlsafe(9)}]}),
+        other.delete(f"/api/blocks/{page}"),
+    ):
+        assert response.status_code == 409 and response.json() == {"error": "not_keeper"}, response.text
+    assert _props(w, folder)["vault"] == {**expected, **changed}
+    assert _row(w, page)[0] == "root"
+
+
+def test_a_mirror_can_rename_and_move_a_kept_folder_but_cannot_change_its_keeper(w):
+    folder = make_folder(w.owner, "WFO mirrored")
+    mark = {"op": "set", "id": folder, "props": {"vault": {**MARK, "edit": False}}}
+    _send(w, VAULT, FOLDERS, [mark]).raise_for_status()
+    keeper = _props(w, folder)["vault"]["keeper"]
+    token = create_token(w.account, w.ws, "wfo-mirror", 90, scope="write")
+    mirror = fresh_client()
+    mirror.headers["Authorization"] = "Bearer " + token["token"]
+    for op in ({"op": "set", "id": folder, "content": "Renamed"}, {"op": "move", "id": folder, "parent": w.L}):
+        r = mirror.post("/api/pages/folders/ops", json={"client": SYNC_CLIENT, "ops": [op]})
+        assert r.status_code == 200, r.text
+    assert _row(w, folder)[:2] == (w.L, "Renamed")
+    mark["props"]["vault"] = {**MARK, "keeper": token["id"]}
+    _refused(mirror.post("/api/pages/folders/ops", json={"client": SYNC_CLIENT, "ops": [mark]}))
+    for target in (folder, w.L):
+        delete = {"op": "delete", "id": target}
+        _refused(mirror.post("/api/pages/folders/ops", json={"client": SYNC_CLIENT, "ops": [delete]}))
+        _refused(mirror.delete(f"/api/folders/{target}", headers={"X-Gamma-Client": SYNC_CLIENT}))
+    assert _props(w, folder)["vault"]["keeper"] == keeper
+
+
+def test_a_batch_cannot_overwrite_an_online_version(w, monkeypatch):
+    folder = make_folder(w.owner, "WFO source")
+    mark = {**MARK, "edit": True, "keeper": "forged"}
+    _send(w, VAULT, FOLDERS, [{"op": "set", "id": folder, "props": {"vault": mark}}]).raise_for_status()
+    assert _props(w, folder)["vault"]["keeper"] == w.token.get("/api/sync/whoami").json()["token_id"]
+    doc = document(secrets.token_hex(12), name="Makefile", ext=".bin", format="text", size=2)
+    page = _vault_page(w, "Makefile", work_props(folder, "Makefile", doc=doc))
+    for changed in ({**doc, "hash": secrets.token_hex(12), "size": 4}, {**doc, "hash": "", "at": "listed"}, None):
+        ops = [{"op": "set", "id": page, "props": {"doc": changed}}]
+        for writer in (PERSON, VAULT, MIRROR):
+            _refused(_send(w, writer, page, ops))
+        for who in (w.owner, w.token):
+            _refused(who.post(f"/api/pages/{page}/plan", json={
+                "client": "disk", "text_save": True, "conditional": True, "seq": 0, "ops": ops}))
+    # Taking the stamp off first, even in a previous chunk of a plan,
+    # leaves the version protected until the whole plan commits.
+    unstamp = {"op": "set", "id": page, "props": {"work_folder": None, "file_name": None}}
+    overwrite = {"op": "set", "id": page, "props": {"doc": {**doc, "hash": secrets.token_hex(12)}}}
+    for writer in (VAULT, MIRROR):
+        _refused(_send(w, writer, page, [unstamp, overwrite]))
+    monkeypatch.setattr("gamma.ops.MAX_OPS", 1)
+    _refused(w.token.post(f"/api/pages/{page}/plan", json={"client": "disk", "seq": 0,
+                                                           "ops": [unstamp, overwrite]}))
+    assert _props(w, page)["doc"] == doc and _props(w, page)["work_folder"] == folder
+
 
 # (row, the ops on the tree, {writer: allowed})
 TREE_CASES = [

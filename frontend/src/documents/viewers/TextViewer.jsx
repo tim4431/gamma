@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, indentWithTab, selectAll } from "@codemirror/commands";
-import { LanguageDescription, bracketMatching, syntaxHighlighting } from "@codemirror/language";
+import { LanguageDescription, bracketMatching, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { gotoLine, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import FindPanel, { findPanelOf } from "./FindPanel.jsx";
@@ -26,7 +26,7 @@ import { registerFileEditor } from "../textSessions.js";
 import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
-import { codeLanguageName } from "../codeLanguages.js";
+import { editorProfile } from "../editorProfiles.js";
 import { useMarkTools } from "../../pdf/MarkTools.jsx";
 import { useFileChanges, useWatchPage } from "../../chat/noteReview.js";
 import { ReviewButtons } from "../../editor/ReviewButtons.jsx";
@@ -76,12 +76,15 @@ const lineMarkField = StateField.define({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
-// The text read-only, or editable: CodeMirror's history (its Undo and Redo
-// come through the app's commands, App's undo routing the code view's to
-// it: textSessions.js stepFileHistory), the default keys and Tab to indent.
+// The text read-only, or editable: the default keys and Tab to indent.
+// CodeMirror's history (its Undo and Redo come through the app's commands,
+// App's undo routing the code view's to it: textSessions.js
+// stepFileHistory) stays installed in both, so a switch to Reading and
+// back keeps the file's undo steps, as it keeps the selection and the
+// place (the text received from elsewhere is never recorded in it).
 const READ_ONLY = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
 const EDITABLE = [
-  fileHistory, keymap.of([...defaultKeymap, indentWithTab,
+  keymap.of([...defaultKeymap, indentWithTab,
     // CodeMirror moves by word or syntax. Keep the app's Back out of
     // this keystroke even when the caret is already at the start.
     { key: "Alt-ArrowLeft", preventDefault: true, stopPropagation: true },
@@ -145,23 +148,33 @@ function markWords(got, mark, count, whole) {
 // no bar); `onChatSelection(text, additive, {line, end, file})` a
 // selection for the chat ("" clears); `moveMode` a range waits to be moved
 // to the next selection (the popup offers Move here alone). `readOnly`: the
-// ranges draw, no popup; `preview` (a tab group's view): the ranges alone.
+// ranges (the notes' blocks) draw, no popup, the file's text kept to
+// `writable`; `preview` (a tab group's view): the ranges alone.
 // The changes of the page `pageId`'s file are drawn as `review` says (App's:
-// "decide", "draw" on a page set to Reading, none for a viewer): decided
+// "decide", "draw" on a file set to Reading, none for a viewer): decided
 // here only with "decide" and not in a preview, else their buttons say who
-// made them. `writable`: the file is a work folder's on this computer's
-// server and the reader may edit it here (App's: the desktop app, an editor
-// of the workspace, the page not set to Reading, the server's
-// `vault.text_editor`): the view edits it once the server's read says it
-// can be edited (documents/textSessions.js), not in a preview.
+// made them. `writable`: the reader may edit the file here (App's: an
+// editor of the workspace, a work folder's text file), once the server's
+// read says it can be edited (documents/textSessions.js) and while `review`
+// is "decide" (the file not set to Reading: a Reading file keeps its
+// session and view read-only, so its history and selection survive the
+// switch), not in a preview. `onFileFlush(pageId,
+// surface, mode)` and `onStatus(text)`: the file's own mode switcher in the bar
+// (editor/ReviewMode.jsx FileMode), drawn with them, not in a preview.
 export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,
-  reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null, writable = false, checkingAccess = false,
+  reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null, writable = false,
   regions = EMPTY, anchors = EMPTY, flashId = null, commentMargin = null, marginRef = null, onMarginLost = null, scrollRef = null,
   onRegionJump = null, onRegionContext = null, onRegionThread = null, onAnchor = null, onHighlightAction = null,
-  onChatSelection = null, moveMode = false }) {
+  onChatSelection = null, onFileFlush = null, onStatus = null, moveMode = false }) {
   const host = useRef(null);
   const viewRef = useRef(null);
-  const [wrap, setWrap] = useState(phone);
+  // How the document's format is shown (documents/editorProfiles.js): its
+  // grammar, its indent unit, and whether its lines wrap until the Wrap
+  // button says otherwise (by default on a phone too).
+  const profile = editorProfile(doc);
+  const wrapsFirst = phone || profile.prose;
+  const [wrap, setWrap] = useState(wrapsFirst);
+  useEffect(() => { setWrap(wrapsFirst); }, [wrapsFirst]);
   const keepLine = useRef(place?.line || 0); // the line to show once the text is in
   const standRef = useRef(place?.line || 0); // the top line as it last stood in view
   const hiddenRef = useRef(hidden);
@@ -184,8 +197,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const keepPlace = useCallback(() => {
     if (viewRef.current && !hiddenRef.current) keepLine.current = topLine(viewRef.current);
   }, []);
-  const source = useTextSource({ doc, fileUrl, pageId, writable: writable && !preview && !readOnly,
-    checkingAccess: checkingAccess && !preview, retain: !preview && !!review, keepPlace });
+  const source = useTextSource({ doc, fileUrl, pageId, writable: writable && !preview, locked: review !== "decide",
+    retain: !preview && !!review, keepPlace });
   const { load, read, readingAll, ready, whole, hash, stale, pending: unsaved, cutLines, session, live, editable, filePane, retry } = source;
   const liveRef = useRef(live);
   liveRef.current = live;
@@ -224,6 +237,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
           syntaxHighlighting(HLJS_CLASSES),
           search({ top: true, literal: true, createPanel: findPanelOf(setFindBox) }),
           keymap.of([...FIND_KEYS, { key: "Mod-a", run: selectAll }]),
+          fileHistory,
           compartments.edit.of(READ_ONLY),
           EditorState.phrases.of(phrases),
           highlightField,
@@ -255,15 +269,19 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     keepLine.current = 0;
   }, [ready, load.text, live]);
   // The session can still hold unsaved work after a refusal. Keep that
-  // text on screen even when the user can no longer edit it.
+  // text on screen even when the user can no longer edit it, and follow
+  // the versions the session takes meanwhile (a file set to Reading still
+  // shows what the disk or a collaborator writes): a read-only view
+  // attaches to receive them, an editable one to type and review too.
   useLayoutEffect(() => {
     if (!cm) return undefined;
     cm.dispatch({ effects: compartments.edit.reconfigure(editable ? EDITABLE : READ_ONLY) });
     if (!live) return undefined;
     const changes = changesBetween(cm.state.doc, session.doc());
     receiveText(cm, changes);
-    if (!editable) return undefined;
-    const sink = { apply: (incoming, options) => receiveText(cm, incoming, options), review: showChoice };
+    const apply = (incoming, options) => receiveText(cm, incoming, options);
+    if (!editable) return session.attach({ apply });
+    const sink = { apply, review: showChoice };
     const typed = (u) => {
       for (const tr of u.transactions) if (tr.docChanged && !tr.annotation(sessionEdit)) session.edit(tr.changes, sink);
     };
@@ -403,18 +421,20 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const armed = markTools.armedId ? markTools.presets.find((p) => p.id === markTools.armedId) : null;
   const tint = !readOnly && !preview && onAnchor && !moveMode && !stale && !unsaved ? selectionTint(armed) : "";
 
-  // The language, by the registry's word: a grammar's chunk fetched on first
-  // use; a chunk that fails to come (a deploy under an open tab) leaves the
-  // text plain. The bar names it as the Format column does (formatLabel).
-  const language = codeLanguageName(doc);
+  // The profile's grammar, a chunk fetched on first use (one that fails to
+  // come, a deploy under an open tab, leaves the text plain), and its indent
+  // unit. The bar names the language as the Format column does (formatLabel).
+  const { grammar, indent } = profile;
   useEffect(() => {
     if (!ready) return undefined;
     let on = true;
-    loadLanguage(language).then((support) => {
-      if (on) viewRef.current?.dispatch({ effects: compartments.lang.reconfigure(support || []) });
+    const indentation = indentUnit.of(indent);
+    viewRef.current?.dispatch({ effects: compartments.lang.reconfigure(indentation) });
+    loadLanguage(grammar).then((support) => {
+      if (on && support) viewRef.current?.dispatch({ effects: compartments.lang.reconfigure([support, indentation]) });
     }, (err) => { console.warn("Could not load the language's grammar; the text shows plain.", err); });
     return () => { on = false; };
-  }, [language, ready, compartments]);
+  }, [grammar, indent, ready, compartments]);
 
   // Where it stands: reported as it scrolls and when the host asks, the
   // line it last showed while the pane is closed; shown again as it opens.
@@ -566,7 +586,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const pane = (
     <div className={`docTextView ec-root${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style} onKeyDown={findInFile}>
       <TextFileBar doc={doc} fileUrl={fileUrl} source={source} view={cm} updates={updates} wrap={wrap} onWrap={() => setWrap(!wrap)}
-        findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} onJump={landOnHunk} />
+        findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} onJump={landOnHunk}
+        onFileFlush={preview ? null : onFileFlush} onStatus={onStatus} />
       {ready ? (
         <div className={`docMarkNotice${marked?.shown || hunkNote ? "" : " srOnly"}`} role="status" aria-live="polite">
           {marked?.text || hunkNote}

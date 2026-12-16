@@ -597,11 +597,31 @@ test('the dialog says what the first round does: pull into the directory, push f
   assert.match(say({ untracked: 1 }).text, /1 other file stays untracked\.$/);
 });
 
+test('a new synced folder asked where says what each place does with it, and shuts on the preview\'s refusal', () => {
+  const dir = 'D:\\Paper';
+  const nas = { id: 'team', name: 'Team on NAS', remote: true };
+  const here = { id: 'this-computer', name: 'Mine on this computer', remote: false };
+  const said = (place, preview = {}) => keeping.newFolderSaid({ path: dir, folder: 'Paper', place, preview: { marker: null, refusal: '', ...preview } });
+  assert.deepEqual(said(nas), { ok: true, text: 'A new folder “Paper” is made in Team on NAS: the files you choose next are uploaded there, and what its editors change ' +
+    'there is written to D:\\Paper. Gamma adds .gamma/ there, to know the directory again, and nothing else of its own.' });
+  assert.equal(said(here).text, 'A new folder “Paper” is made in Mine on this computer, kept in step with D:\\Paper: you choose the files it tracks next. ' +
+    'Gamma adds .gamma/ there, to know the directory again, and nothing else of its own.');
+  // a marker no link holds is taken up by the host's own vault only: another server's places shut
+  const orphan = { marker: { id: 'm1', link_id: '' } };
+  assert.match(said(here, orphan).text, /D:\\Paper was a synced folder before: it is taken up again\.$/);
+  assert.deepEqual(said(nas, orphan), { ok: false, text: 'D:\\Paper was a synced folder before: only this computer takes it up again. Choose This computer, or pick another directory.' });
+  assert.equal(say(orphan, { push: 'pdfs' }).ok, true, 'one of this computer\'s takes it up');
+  // a server that takes no synced folder shuts its places with why
+  assert.deepEqual(said({ ...nas, refusal: 'NAS is older than this app: update it first' }), { ok: false, text: 'NAS is older than this app: update it first.' });
+  const refusal = 'D:\\Paper holds the marker of the synced folder E:\\Paper: was it copied?';
+  assert.deepEqual(said(nas, { refusal }), { ok: false, text: refusal });
+});
+
 test('the dialog shuts Sync for a vault that would be refused, and says why', () => {
   assert.deepEqual(say({}, { pull: false, push: 'off' }), { ok: false, text: 'A vault pulls, pushes, or both: turn one of them on.' });
   assert.equal(say({}, { remote: true, push: 'everything' }).ok, false);
   assert.deepEqual(say({}, { remote: true, pull: false, push: 'pdfs' }), { ok: false, text: keeping.REMOTE_RULE }, 'the rule the vault\'s switches keep to');
-  assert.equal(keeping.REMOTE_RULE, 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from an empty folder.');
+  assert.equal(keeping.REMOTE_RULE, 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from a new or an empty folder.');
   assert.equal(say({}, { remote: true, push: 'pdfs' }).ok, true, 'a remote\'s folder may push its PDFs');
   assert.deepEqual(say({}, { whole: true, push: 'everything' }), { ok: false, text: keeping.WHOLE_RULE }, 'the server\'s words');
   assert.equal(say({ notes: 2 }, { whole: true, push: 'pdfs' }).ok, true, 'the whole library pulls, and pushes PDFs');

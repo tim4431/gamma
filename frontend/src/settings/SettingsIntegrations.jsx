@@ -27,7 +27,7 @@ import { ProviderLogo } from "../ai/ProviderLogo.jsx";
 import { openChange } from "../chat/AgentChanges.jsx";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
 import { CHANGE_STATES } from "../chat/noteReview.js";
-import { useReadingPages } from "../editor/pageReading.js";
+import { heldBy, useReadingSets } from "../editor/pageReading.js";
 import { codexSetupCommand, claudeConnectCommand, claudePluginInstallCommands, dshSetupCommand,
   claudeRemoveCommands, codexRemoveCommands, dshRemoveCommand } from "./assistantSetup";
 import { WorkspacePicker } from "./WorkspacePicker";
@@ -236,12 +236,13 @@ function ChangeDetail({ change, doing, failed, why, onOpen, onAccept, onUndo }) 
 // which closes Settings and opens where it landed with its diff shown
 // there, as its row in a reply does (chat/AgentChanges.jsx openChange),
 // from the journal's record of it (GET /api/ai/changes/<id>). One on a page
-// of the open workspace the account set to Reading (editor/pageReading.js)
-// has Accept and Undo disabled, saying why.
+// of the open workspace whose surface it changes (a file's text, else the
+// notes) the account set to Reading (editor/pageReading.js) has Accept and
+// Undo disabled, saying why.
 function ConnectionChanges({ item, name, workspaceId, closeSettings }) {
   const url = `${API}/integrations/tokens/${item.id}/changes`;
   const nav = React.useContext(GammaNavContext);
-  const readingPages = useReadingPages();
+  const reading = useReadingSets();
   const [changes, setChanges] = React.useState(null);
   const [failed, setFailed] = React.useState(null);  // {id, text, force?}: the last action's failure; id "" for the list's
   const [doing, setDoing] = React.useState(null);  // {id, action}: "accept", "undo" or "open"
@@ -278,7 +279,7 @@ function ConnectionChanges({ item, name, workspaceId, closeSettings }) {
   if (!changes.length) return <Empty icon={HistoryIcon}>{t("It has changed nothing yet.")}</Empty>;
   const chosenId = selected === undefined ? changes[0].id : selected;
   const chosen = changes.find((change) => change.id === chosenId) || null;
-  const why = chosen && chosen.workspace_id === workspaceId && readingPages.has(chosen.page_id) ? t("This page is set to Reading") : null;
+  const why = (chosen && chosen.workspace_id === workspaceId && heldBy(reading, chosen)) || null;
   const detail = chosen ? <ChangeDetail change={chosen} doing={doing} failed={failed?.id === chosen.id ? failed : null} why={why}
     onOpen={canOpen(chosen) ? open : null} onAccept={accept} onUndo={undo} /> : null;
   return (

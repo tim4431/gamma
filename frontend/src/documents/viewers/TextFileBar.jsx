@@ -8,6 +8,7 @@ import { t, tn } from "../../shared/i18n/i18n.js";
 import { fmtBytes } from "../../shared/lib/format.js";
 import { ariaShortcut, chordLabel } from "../../shared/lib/hotkeys.js";
 import { saveUrl } from "../../shared/lib/saveFile.js";
+import { FileMode } from "../../editor/ReviewMode.jsx";
 import { toCodePoints } from "./textAnchors.js";
 import { Icon, IconButton, cx, number, usePrevious } from "./FileControls.jsx";
 import { downloadText, FileNotices } from "./FileNotices.jsx";
@@ -145,7 +146,7 @@ export function FilePosition({ view, updates }) {
 }
 
 export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap: onToggleWrap, findOpen, comparison,
-  review, pageId, decide, onJump }) {
+  review, pageId, decide, onJump, onFileFlush, onStatus }) {
   const { session, saving, size: byteCount, hash, ready } = source;
   const saveShortcut = commandChord("app.saveTextFile", useContext(KeybindingsContext));
   const lineCount = useFileSnapshot(updates, () => ready ? view?.state.doc.lines : null);
@@ -188,6 +189,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
         />
 
         <div className="ec-header__actions" role="group" aria-label={t("Editor actions")}>
+          {pageId && onFileFlush ? <FileMode pageId={pageId} onFlush={onFileFlush} onStatus={onStatus} /> : null}
           {onToggleWrap ? (
             <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onToggleWrap} />
           ) : null}

@@ -504,6 +504,7 @@ def test_files_and_folders_are_counted_apart(owner, disk, monkeypatch):
     folder = _create(owner, folder=make_folder(owner, "DP limits"), path=str(disk / "Limits"))   # a folder still fits
     r = owner.post("/api/folder-links", json={"folder": make_folder(owner, "DP limits"), "path": str(disk / "Limits 2")})
     assert r.status_code == 400 and "synced folders." in r.json()["detail"]
+    assert "error_kind" not in r.json(), "a vault that pushes less is refused it too"
     for l in (first, folder):
         owner.delete(f"/api/folder-links/{l['id']}").raise_for_status()
 

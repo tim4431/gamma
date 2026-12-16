@@ -20,8 +20,9 @@
 // head accepts the reply's suggestions, and says why under the head when
 // it fails; "Undo…" opens the dialog that takes back several changes at
 // once, this reply's or any of the conversation's (chat/RevertChanges.jsx).
-// A change on a page the account set to Reading (editor/pageReading.js) is
-// neither accepted, undone nor redone from here: its buttons are disabled,
+// A change whose surface (a file's text, else a page's notes) the account
+// set to Reading (editor/pageReading.js) is neither accepted, undone nor
+// redone from here: its buttons are disabled,
 // and Accept all leaves it.
 import React, { useContext, useState, useSyncExternalStore } from "react";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
@@ -38,7 +39,7 @@ import { noteChangeText } from "./agentSteps";
 import { canRedo, canRevert, refusalCopy, revertKind, revertRefusal } from "./aiRevert.js";
 import { WordDiff } from "./ApprovalShell";
 import { CHANGE_STATES, changeLanding, isUndone, noteReview, useChangeState } from "./noteReview.js";
-import { useReading, useReadingPages } from "../editor/pageReading.js";
+import { heldBy, useReadingSets } from "../editor/pageReading.js";
 
 // The icon of each action kind, in this list and on the tool chips under the
 // pill (chat/ChatTranscript.jsx), each chip expanding to the raw call the
@@ -169,7 +170,8 @@ export function FileChanges({ files, canAct }) {
   const edited = <PencilIcon size={14} />;
   const head = vault ? (n ? t("Changed in the synced folder · {n}", { n }) : t("Changed in the synced folder"))
     : n ? t("Changed in its directory · {n}", { n }) : t("Changed in its directory");
-  const hunks = reviewed.flatMap((f) => f.ids.map((id) => ({ change_id: id, page_id: f.page_id })));
+  // a file's hunks, held by the file's Reading (pageReading.heldBy)
+  const hunks = reviewed.flatMap((f) => f.ids.map((id) => ({ change_id: id, page_id: f.page_id, kind: "file" })));
   const tail = canAct && reviewed.length > 1 ? (
     <AcceptAll list={hunks} disabled={false} onStart={() => setAllRefusal(null)}
       onFailed={(err) => setAllRefusal(revertRefusal(err))} />
@@ -221,15 +223,15 @@ export function ThreadsOpened({ threads }) {
 }
 
 // Accept all in a reply's head: accepts those of the journaled changes
-// `list` (actions) that are still suggestions, but on a Reading page, shown
+// `list` (actions) that are still suggestions, but on a Reading surface, shown
 // while one is. Each id's row asks for its state (ChangeRow).
 // `onFailed(err)`: the accept failed (the server away, say), which the card
 // then says, as a row's Accept does; `onStart()` clears it.
 function AcceptAll({ list, disabled, onStart, onFailed }) {
   const states = useSyncExternalStore(noteReview.subscribe, () => noteReview.getSnapshot().states);
-  const reading = useReadingPages();
+  const reading = useReadingSets();
   const [busy, setBusy] = useState(false);
-  const open = list.filter((a) => states.get(a.change_id) === CHANGE_STATES.OPEN && !reading.has(a.page_id)).map((a) => a.change_id);
+  const open = list.filter((a) => states.get(a.change_id) === CHANGE_STATES.OPEN && !heldBy(reading, a)).map((a) => a.change_id);
   if (!open.length) return null;
   const accept = async () => {
     setBusy(true);
@@ -264,18 +266,17 @@ export function openChange(nav, a) {
 // One change's row: its sentence, what was decided, and its buttons. A
 // change the journal holds (`change_id`, its state known) goes by that
 // state; another by the mark its conversation saved (`isUndone`). On a
-// Reading page the buttons are disabled and say why. `children(why)`: what
+// Reading surface the buttons are disabled and say why. `children(why)`: what
 // hangs under the row (its refusal, whose force button `why` holds too).
 function ChangeRow({ a, text, row, working, busy, canAct, onUndo, onAccept, children }) {
   const state = useChangeState(a.change_id);
-  const reading = useReading(a.page_id);
+  const why = heldBy(useReadingSets(), a) || null;
   const undone = isUndone(a, state);
   const open = state === CHANGE_STATES.OPEN;
   const Icon = ACTION_ICONS[a.kind] || PencilIcon;
   const label = undone ? t("Redo this change") : t("Undo this change");
   const ButtonIcon = undone ? RedoIcon : UndoIcon;
-  const held = working || busy || !!row?.refusal || reading;
-  const why = reading ? t("This page is set to Reading") : null;
+  const held = working || busy || !!row?.refusal || !!why;
   return (
     <>
       <div className={`chatChange${undone ? " reverted" : ""}`}>
