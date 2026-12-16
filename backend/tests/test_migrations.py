@@ -45,6 +45,11 @@ def _after(version: int, steps=None) -> list[str]:
     return [name for v, name, _ in (migrations.STEPS if steps is None else steps) if v > version]
 
 
+def _newest_workspace_step() -> int:
+    """The stamp of a pages.db that has run every workspace step."""
+    return max(v for v, _, _ in migrations.WORKSPACE_STEPS)
+
+
 def ids_by_name() -> dict:
     with connect_users_db() as conn:
         return dict(conn.execute("SELECT username, id FROM users").fetchall())
@@ -1568,7 +1573,7 @@ def test_a_workspace_with_version_1_files_serves_version_2_after_its_first_open(
     assert new_url.rsplit("/", 1)[1] == f"{storage.content_digest(served.content)}.ink", "named by its bytes"
     assert c.get(old_url).status_code == 200, "the old file stays for the orphan cleanup"
     with closing(sqlite3.connect(str(config.WORKSPACES_DIR / ws / "pages.db"))) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 75  # the newest workspace step's own version
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == _newest_workspace_step()
     files_after = sorted(p.name for p in uploads.iterdir() if p.is_file())
     assert files_after == sorted([old_name, new_url.rsplit("/", 1)[1]])
 
@@ -1632,7 +1637,7 @@ def test_a_data_directory_at_40_gets_only_the_ink_upgrade(data_dir, monkeypatch)
         assert props == {"ink_url": f"/api/uploads/{new_name}", "ink_strokes": 2}
         assert (config.WORKSPACES_DIR / ws / "uploads" / new_name).is_file()
         with closing(sqlite3.connect(str(config.WORKSPACES_DIR / ws / "pages.db"))) as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 75
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == _newest_workspace_step()
     assert migrations.ensure_current()["applied"] == [] and not migrations.workspaces_behind()
 
 
@@ -1937,7 +1942,6 @@ def test_v52_moves_the_workspace_format():
     assert (52, "page_documents", migrations._v52_page_documents) in migrations.WORKSPACE_STEPS
     assert 52 not in [v for v, _, _ in migrations.STEPS]  # a workspace step only
     assert 52 not in migrations.DERIVED_STEPS | migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72  # steps 55 and 72 moved it again
 
 
 def test_v53_turns_the_switch_on_for_the_vaults_that_become_work_folders(data_dir):
@@ -1975,7 +1979,7 @@ def test_v53_turns_the_switch_on_for_the_vaults_that_become_work_folders(data_di
     assert migrations.data_version() == SCHEMA_VERSION
     assert (53, "work_folders", migrations._v53_folder_links_library) in migrations.STEPS
     assert (53, "work_folders", migrations._v53_work_folders) in migrations.WORKSPACE_STEPS
-    assert 53 in migrations.DERIVED_STEPS and migrations.workspace_format() == 72
+    assert 53 in migrations.DERIVED_STEPS
 
 
 def test_v53_gives_blocks_the_work_folder_columns():
@@ -2049,7 +2053,6 @@ def test_v54_gives_inbox_items_their_agent(data_dir):
     assert (54, "feedback", migrations._v54_inbox_agent) in migrations.STEPS
     assert (54, "feedback", migrations._v54_comment_agents) in migrations.WORKSPACE_STEPS
     assert 54 in migrations.LOCAL_STEPS and 54 not in migrations.DERIVED_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v54_leaves_the_workspace_format_through_local_steps(monkeypatch):
@@ -2119,7 +2122,6 @@ def test_v55_rebuilds_the_kind_column_with_its_position_cases():
     assert (55, "positions", migrations._v55_positions) in migrations.WORKSPACE_STEPS
     assert 55 not in [v for v, _, _ in migrations.STEPS]  # a workspace step only
     assert 55 not in migrations.DERIVED_STEPS | migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v56_lets_no_token_edit_yet(data_dir):
@@ -2154,7 +2156,7 @@ def test_v56_lets_no_token_edit_yet(data_dir):
     with connect_users_db() as conn:
         assert conn.execute("SELECT asks FROM integration_tokens").fetchall() == [(1,)]  # step 57: it asks
     assert not {56, 57} & {v for v, _, _ in migrations.WORKSPACE_STEPS}
-    assert migrations.data_version() == SCHEMA_VERSION and migrations.workspace_format() == 72
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v61_makes_a_feedback_token_a_read_token_that_comments(data_dir):
@@ -2194,7 +2196,7 @@ def test_v61_makes_a_feedback_token_a_read_token_that_comments(data_dir):
     fresh = sqlite3.connect(":memory:")
     fresh.execute([st for st in USERS_SCHEMA if "TABLE IF NOT EXISTS integration_tokens" in st][0])
     assert upgraded == migrations._columns(fresh, "integration_tokens")
-    assert 61 not in {v for v, _, _ in migrations.WORKSPACE_STEPS} and migrations.workspace_format() == 72
+    assert 61 not in {v for v, _, _ in migrations.WORKSPACE_STEPS}
 
 
 def test_v70_lets_no_token_delete_notes_yet(data_dir):
@@ -2351,6 +2353,8 @@ def test_v72_gives_a_record_the_issue_and_month_its_cached_entry_holds():
     migrations._v72_citation_fields("ws", conn, None)  # re-runnable: nothing to do
     assert list(conn.iterdump()) == dump
     migrations._v72_citation_fields("", sqlite3.connect(":memory:"), None)  # a copy without the table
+    assert (72, "citations", migrations._v72_citation_fields) in migrations.WORKSPACE_STEPS
+    assert 72 not in migrations.DERIVED_STEPS | migrations.LOCAL_STEPS  # it moves the workspace format
 
 
 def test_v72_gives_the_mirror_bases_the_same_fields():
@@ -2490,7 +2494,7 @@ def test_v67_lets_no_server_answer_what_a_computers_agents_ask(data_dir):
         assert upgraded[table] == migrations._columns(fresh, table)
     migrations._v67_computer_asks(sqlite3.connect(":memory:"))  # a users.db without the tables
     assert (67, "computer_asks", migrations._v67_computer_asks) in migrations.STEPS
-    assert 67 not in {v for v, _, _ in migrations.WORKSPACE_STEPS} and migrations.workspace_format() == 72
+    assert 67 not in {v for v, _, _ in migrations.WORKSPACE_STEPS}
 
 
 def test_v68_names_what_a_computer_offers_and_the_computer_each_far_chat_talks_to(data_dir):
@@ -2558,7 +2562,6 @@ def test_v68_names_what_a_computer_offers_and_the_computer_each_far_chat_talks_t
         assert migrations._columns(pages, table) == migrations._columns(fresh, table)
     assert (68, "far_chats", migrations._v68_computer_dirs) in migrations.STEPS
     assert (68, "far_chats", migrations._v68_far_chats) in migrations.WORKSPACE_STEPS and 68 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v69_keeps_the_answers_given_here_to_a_far_turn():
@@ -2585,7 +2588,7 @@ def test_v69_keeps_the_answers_given_here_to_a_far_turn():
         fresh.execute(statement)
     assert migrations._columns(pages, "computer_chat_runs") == migrations._columns(fresh, "computer_chat_runs")
     assert (69, "far_answers", migrations._v69_far_answers) in migrations.WORKSPACE_STEPS and 69 in migrations.LOCAL_STEPS
-    assert 69 not in {v for v, _, _ in migrations.STEPS} and migrations.workspace_format() == 72
+    assert 69 not in {v for v, _, _ in migrations.STEPS}
     assert migrations.data_version() == SCHEMA_VERSION
 
 
@@ -2615,7 +2618,7 @@ def test_v73_keeps_every_change_made_before_review_came():
     migrations._v73_agent_changes("", sqlite3.connect(":memory:"), None)  # a copy without the table
     assert (73, "agent_changes", migrations._v73_agent_changes) in migrations.WORKSPACE_STEPS
     assert 73 in migrations.LOCAL_STEPS and 73 not in {v for v, _, _ in migrations.STEPS}
-    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v74_keeps_what_waited_for_review_and_drops_the_marks():
@@ -2660,7 +2663,7 @@ def test_v74_keeps_what_waited_for_review_and_drops_the_marks():
     assert pages.execute(indexes).fetchall() == fresh.execute(indexes).fetchall()
     assert (74, "review_mode", migrations._v74_review_mode) in migrations.WORKSPACE_STEPS
     assert 74 in migrations.LOCAL_STEPS and 74 not in {v for v, _, _ in migrations.STEPS}
-    assert migrations.workspace_format() == 72 and migrations.data_version() == SCHEMA_VERSION
+    assert migrations.data_version() == SCHEMA_VERSION
 
 
 def test_v75_starts_files_in_the_accounts_mode_unless_already_chosen(data_dir):
@@ -2694,7 +2697,8 @@ def test_v75_direct_upgrade_keeps_reading_on_live_and_trashed_text_files(with_re
             ("ann", "pdf", OLD), ("bob", "note", OLD)])
     pages.commit()
     migrations.run_workspace_steps("ws1", pages, None, migrations.workspace_steps_after(72))
-    assert pages.execute("PRAGMA user_version").fetchone()[0] == 75 and migrations.workspace_format() == 72
+    assert pages.execute("PRAGMA user_version").fetchone()[0] == _newest_workspace_step()
+    assert 75 in migrations.LOCAL_STEPS
     read = "SELECT user_id, page_id, at FROM file_reading ORDER BY user_id, page_id"
     rows = [("ann", "live", OLD), ("bob", "gone", OLD), ("bob", "live", OLD)] if with_reading else []
     assert pages.execute(read).fetchall() == rows
@@ -2721,7 +2725,6 @@ def test_v58_says_how_each_send_was_made():
     migrations._v58_request_via("", sqlite3.connect(":memory:"), None)  # a copy without the table
     assert (58, "request_via", migrations._v58_request_via) in migrations.WORKSPACE_STEPS
     assert 58 not in [v for v, _, _ in migrations.STEPS] and 58 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v59_gives_the_computer_chats_a_bucket_and_a_directory():
@@ -2774,7 +2777,6 @@ def test_v59_gives_the_computer_chats_a_bucket_and_a_directory():
         assert migrations._columns(conn, table) == migrations._columns(fresh, table)
     assert (59, "computer_chat_buckets", migrations._v59_computer_chat_buckets) in migrations.WORKSPACE_STEPS
     assert 59 not in [v for v, _, _ in migrations.STEPS] and 59 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 # The Sends' tables as releases 58 to 64 made them (step 65 drops them).
@@ -2838,7 +2840,6 @@ def test_v60_names_a_computer_agents_comments_by_their_computer(data_dir, monkey
         "computer::codex", "computer", "Codex"), "an unknown computer's agent reads as the agent alone"
     assert (60, "comment_agent_ids", migrations._v60_comment_agent_ids) in migrations.WORKSPACE_STEPS
     assert 60 not in [v for v, _, _ in migrations.STEPS] and 60 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v62_gives_the_computer_chats_a_thread():
@@ -2871,7 +2872,6 @@ def test_v62_gives_the_computer_chats_a_thread():
         column for column in migrations._columns(fresh, "computer_chats") if column not in ("owner", "computer")]
     assert (62, "computer_chat_threads", migrations._v62_computer_chat_threads) in migrations.WORKSPACE_STEPS
     assert 62 not in [v for v, _, _ in migrations.STEPS] and 62 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v63_gives_each_computer_chat_its_owner():
@@ -2905,7 +2905,6 @@ def test_v63_gives_each_computer_chat_its_owner():
         column for column in migrations._columns(fresh, "computer_chats") if column != "computer"]
     assert (63, "computer_chat_owners", migrations._v63_computer_chat_owners) in migrations.WORKSPACE_STEPS
     assert 63 not in [v for v, _, _ in migrations.STEPS] and 63 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v64_gives_each_comment_its_agents_owner():
@@ -2938,7 +2937,6 @@ def test_v64_gives_each_comment_its_agents_owner():
     assert migrations._columns(conn, "comments") == migrations._columns(fresh, "comments")
     assert (64, "comment_agent_owners", migrations._v64_comment_agent_owners) in migrations.WORKSPACE_STEPS
     assert 64 not in [v for v, _, _ in migrations.STEPS] and 64 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_v65_drops_the_sends_tables():
@@ -2961,7 +2959,6 @@ def test_v65_drops_the_sends_tables():
     migrations._v65_drop_requests("", sqlite3.connect(":memory:"), None)  # a copy without the tables
     assert (65, "drop_requests", migrations._v65_drop_requests) in migrations.WORKSPACE_STEPS
     assert 65 not in [v for v, _, _ in migrations.STEPS] and 65 in migrations.LOCAL_STEPS
-    assert migrations.workspace_format() == 72
 
 
 def test_a_backup_made_before_step_65_restores_without_the_sends(data_dir):
@@ -3100,7 +3097,7 @@ def test_v66_names_a_resolving_agent_by_its_id():
     fresh.execute(COMMENTS_SCHEMA[0])
     assert migrations._columns(conn, "comments") == migrations._columns(fresh, "comments")
     assert (66, "agent_ids", migrations._v66_resolved_agents) in migrations.WORKSPACE_STEPS
-    assert 66 in migrations.LOCAL_STEPS and migrations.workspace_format() == 72
+    assert 66 in migrations.LOCAL_STEPS
 
 
 def _comments_53(conn) -> None:
@@ -3216,7 +3213,7 @@ def test_v52_lazy(data_dir):
     assert page_document(block["properties"])["file"] == "d1.pdf"
     db.close_workspace_connections(ws)
     with closing(sqlite3.connect(str(pages_db))) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 75
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == _newest_workspace_step()
         assert conn.execute("SELECT doc_id FROM unified_blocks WHERE id = ?", (page["id"],)).fetchone() == ("d1",)
     snap = backups.info(Path(result["backup"]).name)
     assert f"workspaces/{ws}/pages.db" in snap["files"]
