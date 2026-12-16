@@ -547,8 +547,8 @@ export function changeLanding(change) {
 // the set of its flushes, each resolving once its typing is saved and
 // throwing why it could not be. A decision on a hunk of a file is made on
 // the version the server holds, so it waits for the page's save first,
-// whichever surface asks (the hunk's pill, the code view's strip, the
-// header's Accept all and Reject all, a turn's card, the folder's dialog):
+// whichever surface asks (the hunk's pill, the code view's strip, a
+// turn's card, the folder's dialog):
 // Accept and Reject never act on lines the person changed and has not
 // saved. Each comes with a `reread`, which reads the disk again: a Reject,
 // Undo or Redo writes the file, and the page may name no new version of it

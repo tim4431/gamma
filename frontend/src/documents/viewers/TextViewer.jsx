@@ -575,8 +575,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     view.dispatch({ effects });
     setMarked(markWords(got, mark, lines.length, !!whole));
   }, [mark, ready, hidden, hash, load.text, whole, load.tooLarge, read, unmark]);
-  // A jump to a hunk (`mark` {kind: "hunk", change}: the header's Previous
-  // and Next, a file's row in the chat; the strip's ‹ ›, `landOnHunk`):
+  // A jump to a hunk (`mark` {kind: "hunk", change}: a file's row in the
+  // chat, the folder dialog; the strip's ‹ ›, `landOnHunk`):
   // once it is drawn, where it is drawn now (moved by the typing or a new
   // version), shown whole with the caret at its start (textDiff.js
   // revealHunk), flashed, made the review's cursor (chat/reviewOrder.js),

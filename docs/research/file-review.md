@@ -26,18 +26,18 @@ are read-only in Gamma). The mechanics it extends are
 [dev/documents.md](../dev/documents.md) "Viewers" and
 [dev/work_folders.md](../dev/work_folders.md).
 
-**Update for step 75.** The original choice of one mode below has been
-superseded. [Notes and files now have independent modes](../dev/ai.md#reviewing-changes).
+**Update, 2026-12-15 (migration step 75).** The one mode chosen below was
+split: [notes and files have independent modes](../dev/ai.md#reviewing-changes).
 The page header controls notes (`ai-review`) and the code view controls
-source files (`file-review`). Both still use the same journal.
+source files (`file-review`). Both use the same journal.
 
 ## The answer in short
 
 - **The original choice was one mode.** The page header's menu set
   `ai-review` for both notes and files. In Reviewing, a local agent's
   changes to a work folder's text file became suggestions. In Editing,
-  Gamma kept them with a diff and an Undo in the chat. The same choices
-  now apply to files through `file-review`.
+  Gamma kept them with a diff and an Undo in the chat. Since step 75 the
+  same choices apply to files through `file-review`.
 - **The base is the turn, not git.** A suggestion is what one turn of the
   agent changed: the file as the turn found it (a copy Gamma takes as the
   turn starts) against the file as the turn left it. Git's index or HEAD
