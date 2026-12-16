@@ -7,6 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
+import { deleteCharBackward, history, undo } from "@codemirror/commands";
 import { diffDecorations, diffField, drawnHeads, hunkHolding, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
 import { pendingPieces } from "../src/documents/pendingEdits.js";
 import { changesBetween } from "../src/documents/viewers/textEdit.js";
@@ -296,21 +297,61 @@ test("typing in a saved hunk, once it is drawn or before: a line split in it or 
   }
 });
 
-test("a saved hunk's text deleted, then a word typed a letter at a time, keeps its line while the break after it stands, at the file's end too", () => {
-  // Once drawn, each keystroke its own transaction: its text gone leaves
-  // one empty line, which is still its own (its lines all gone end it at
-  // its head, above).
-  const cases = [
+// Keystrokes at the caret, each its own transaction as in Editing: the
+// letters of `text` typed, or `back` Backspaces.
+const typeIn = (state, text) => {
+  for (const letter of text) state = state.update(state.replaceSelection(letter)).state;
+  return state;
+};
+const backspaces = (state, back) => {
+  for (let k = 0; k < back; k++) deleteCharBackward({ state, dispatch: (tr) => { state = tr.state; } });
+  return state;
+};
+const caretAt = (state, anchor, head = anchor) => state.update({ selection: { anchor, head } }).state;
+
+test("a saved hunk's text deleted, then typed again a keystroke at a time, keeps the lines typed while the break after it stands, at the file's end too", () => {
+  // Its text gone leaves one empty line, which is still its own (its lines
+  // all gone end it at its head, above); a letter deleted from what is
+  // typed there never takes the line from it.
+  const places = [
     ["before other lines", THREE, three],
     ["at the file's end", "top\nAgent one.\nAgent two.\nAgent three.", change("file:a", 2, "old\n", "Agent one.\nAgent two.\nAgent three.")],
   ];
-  for (const [where, text, hunk] of cases) {
-    let state = fieldWith({ changes: [hunk], fileHash: "v2" }, text);
-    state = state.update({ changes: { from: state.doc.line(2).from, to: state.doc.line(4).to } }).state;
-    for (const letter of "New") state = state.update({ changes: { from: state.doc.line(2).to, insert: letter } }).state;
-    assert.deepEqual(linesHeld(state), [2, 2], where);
-    assert.equal(holding(state, state.doc.line(2).to), "file:a", `${where}: the word typed in its line`);
-    if (state.doc.lines > 2) assert.equal(holding(state, state.doc.line(3).from + 1), "", `${where}: the line after it`);
+  const sequences = [
+    ["a word", (s) => typeIn(s, "New"), [2, 2]],
+    ["a typo fixed", (s) => typeIn(backspaces(typeIn(s, "Mew"), 3), "New"), [2, 2]],
+    ["a word typed over", (s) => typeIn(caretAt(typeIn(s, "New"), s.doc.line(2).from, s.doc.line(2).from + 3), "Other"), [2, 2]],
+    ["a word, a line more", (s) => typeIn(s, "New\nSecond"), [2, 3]],
+  ];
+  for (const [where, text, hunk] of places) {
+    for (const [what, keys, lines] of sequences) {
+      let state = fieldWith({ changes: [hunk], fileHash: "v2" }, text);
+      state = caretAt(state.update({ changes: { from: state.doc.line(2).from, to: state.doc.line(4).to } }).state, state.doc.line(2).from);
+      state = keys(state);
+      assert.deepEqual(linesHeld(state), lines, `${where}, ${what}`);
+      for (let n = lines[0]; n <= lines[1]; n++) assert.equal(holding(state, state.doc.line(n).to), "file:a", `${where}, ${what}: line ${n}`);
+      if (state.doc.lines > lines[1]) assert.equal(holding(state, state.doc.line(lines[1] + 1).from + 1), "", `${where}, ${what}: the line after it`);
+    }
+  }
+  // An agent's blank line, typed in: its typo fixed leaves it its own.
+  let state = fieldWith({ changes: [change("file:b", 2, "", "\n")], fileHash: "v2" }, "top\n\nafter\nlast\n");
+  state = typeIn(backspaces(typeIn(caretAt(state, state.doc.line(2).from), "Hx"), 2), "Hi");
+  assert.equal(hunkHolding(drawnHeads(state), state.doc.line(2).to), "file:b", "the blank line typed in");
+  assert.equal(hunkHolding(drawnHeads(state), state.doc.line(3).from + 1), "", "the line after it");
+});
+
+test("a saved hunk's text deleted and put back, by Undo or a paste, holds its lines again", () => {
+  let state = EditorState.create({ doc: THREE, extensions: [diffField, history()] }).update({ effects: setDiff.of({ changes: [three], fileHash: "v2" }) }).state;
+  const cut = state.sliceDoc(state.doc.line(2).from, state.doc.line(4).to);
+  state = state.update({ changes: { from: state.doc.line(2).from, to: state.doc.line(4).to } }).state;
+  let undone = null;
+  undo({ state, dispatch: (tr) => { undone = tr.state; } });
+  const pasted = state.update({ changes: { from: state.doc.line(2).from, insert: cut } }).state;
+  for (const [how, back] of [["Undo", undone], ["a paste", pasted]]) {
+    assert.equal(back.doc.toString(), THREE, how);
+    assert.deepEqual(linesHeld(back), [2, 4], how);
+    assert.equal(holding(back, back.doc.line(4).to), "file:a", `${how}: its last line`);
+    assert.equal(holding(back, back.doc.line(5).from + 1), "", `${how}: the line after it`);
   }
 });
 

@@ -330,10 +330,14 @@ class EolWidget extends WidgetType {
 // line begun after its last line stays out of it, and an extent whose
 // text all goes stays, empty. At its end its break (`HunkBreak`), which
 // CodeMirror drops with the line break after it (MapMode.TrackAfter; at
-// the file's end there is none to go): an empty extent whose break stands
-// is the line its text was deleted from, still its own; one whose break
-// went had its lines deleted, and the line that took their place is not
-// its own. A pure deletion holds no line and has neither.
+// the file's end there is none to go). Its sides are 1, so what is typed
+// at it goes before it and it stays before that line break: once the
+// extent's text all went, the hunk's lines run from the extent to its
+// break, the empty line left and what was typed or put back there (a word
+// and its typos fixed, a line more, the text back by Undo or a paste), as
+// is a line begun after its last line before its text went. An extent
+// whose break went had its lines deleted, and the line that took their
+// place is not its own. A pure deletion holds no line and has neither.
 class HunkExtent extends RangeValue {
   constructor(key) {
     super();
@@ -346,6 +350,7 @@ class HunkExtent extends RangeValue {
 }
 HunkExtent.prototype.startSide = HunkExtent.prototype.endSide = -1;
 class HunkBreak extends HunkExtent {}
+HunkBreak.prototype.startSide = HunkBreak.prototype.endSide = 1;
 HunkBreak.prototype.mapMode = MapMode.TrackAfter;
 
 // Every decoration of a hunk names its key (`hunk`), so the field can keep
@@ -559,17 +564,18 @@ export const diffField = StateField.define({
 // pendingDiff.js pendingSet), each `{key, at, end, pending, after, widget,
 // set}`: `at` its head's offset (its first line's start), `end` the end of
 // its last line (a saved hunk's the line holding its mapped extent's end,
-// its head once its lines all went: the extent empty, its break gone; the
-// typing's, redrawn from the text shown, by its count of lines; a pure
-// deletion's its head), `after` drawn past the last line, `set` the
-// decorations it was read from. The steps, the count and the caret's hunk
-// all read these, never the store's line numbers.
+// or, the extent empty, its break; its head once its lines all went: the
+// extent empty, its break gone; the typing's, redrawn from the text shown,
+// by its count of lines; a pure deletion's its head), `after` drawn past
+// the last line, `set` the decorations it was read from. The steps, the
+// count and the caret's hunk all read these, never the store's line
+// numbers.
 export function drawnHeads(state, pending = Decoration.none) {
   const doc = state.doc;
   const field = state.field(diffField, false) || BLANK;
-  const extents = new Map(), breaks = new Set();
+  const extents = new Map(), breaks = new Map();
   field.extents.between(0, doc.length, (from, to, value) => {
-    if (value instanceof HunkBreak) breaks.add(value.key);
+    if (value instanceof HunkBreak) breaks.set(value.key, from);
     else extents.set(value.key, [from, to]);
   });
   const heads = [];
@@ -578,7 +584,7 @@ export function drawnHeads(state, pending = Decoration.none) {
     if (!(widget instanceof HunkWidget)) return;
     const key = value.spec.hunk, extent = extents.get(key);
     const lines = linesOf(widget.change.after).length;
-    const end = extent ? (extent[0] < extent[1] || breaks.has(key) ? doc.lineAt(extent[1]).to : from)
+    const end = extent ? (extent[0] < extent[1] ? doc.lineAt(extent[1]).to : breaks.has(key) ? doc.lineAt(breaks.get(key)).to : from)
       : lines ? doc.line(Math.min(doc.lineAt(from).number + lines - 1, doc.lines)).to : from;
     heads.push({ key, at: from, end, pending: isPending, after: value.spec.side > 0, widget, set });
   });
