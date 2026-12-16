@@ -106,10 +106,12 @@ function codeNeedle([code, needle, select]) {
 
 // In the page: the code view's line whose text is `text`, brought 40 px clear
 // of the scroller's edges, read by its characters' boxes: `cut` the offset
-// its second row starts at (0 when it does not wrap), `last` the offset of
-// the first row's last word's last character, and the points a click goes
-// to: `mark` on that character's right half, `blank` right of the first
-// row, `end` past the line's last character (each null without room).
+// its second row starts at (0 when it does not wrap), and the points a
+// click goes to: `mark` on the right half of the first row's last
+// character (the space it wraps at), below its box in the row's leading,
+// where the press's target is the line and no mark (`leading`), so the
+// range is read from the point; `blank` right of the first row, `end` past
+// the line's last character (each null without room).
 function wrapPoints([code, text]) {
   const line = [...document.querySelectorAll(`${code} > .cm-line`)].find((l) => l.textContent === text);
   if (!line) return null;
@@ -123,22 +125,21 @@ function wrapPoints([code, text]) {
       const r = document.createRange();
       r.setStart(n, i);
       r.setEnd(n, i + 1);
-      const rects = r.getClientRects();
-      chars.push(rects[rects.length - 1]);
+      const rects = [...r.getClientRects()];
+      chars.push(rects.find((b) => b.width > 0 && b.height > 0) || rects.pop());
     }
   }
   const right = line.getBoundingClientRect().right - 2;
   const mid = (r) => Math.round((r.top + r.bottom) / 2);
   const cut = chars.findIndex((r) => r.top >= chars[0].bottom - 1);
   if (cut <= 0) return { cut: 0 };
-  let last = cut - 1;
-  while (last > 0 && text[last] === " ") last--;
-  const c = chars[last], rowEnd = chars[cut - 1].right, lineEnd = chars[chars.length - 1];
+  const c = chars[cut - 1], rowEnd = c.right, lineEnd = chars[chars.length - 1];
   const blankX = Math.min(rowEnd + 10, right);
+  // halfway down the leading under the row's text, which is half the gap to the next row's
+  const mark = { x: c.left + (c.right - c.left) * 0.75, y: c.bottom + (chars[cut].top - c.bottom) / 4 };
   return {
-    cut, last,
-    mark: { x: c.left + (c.right - c.left) * 0.75, y: mid(c) },
-    blank: blankX >= rowEnd + 4 ? { x: blankX, y: mid(chars[cut - 1]) } : null,
+    cut, mark, leading: document.elementFromPoint(mark.x, mark.y) === line,
+    blank: blankX >= rowEnd + 4 ? { x: blankX, y: mid(c) } : null,
     end: lineEnd.right + 12 <= right ? { x: lineEnd.right + 12, y: mid(lineEnd) } : null,
   };
 }
@@ -661,13 +662,14 @@ export async function textAnchorScenarios(env) {
     // the code view scrolled to the file's end, where the lines below are drawn
     const toEnd = (page) => page.evaluate((scroller) => { const el = document.querySelector(scroller); el.scrollTop = el.scrollHeight; }, SCROLLER);
 
-    await step("text anchors: a click at a soft wrap is the range's under it: on a mark's last character it is, in the blank right of the row or past the line's end it is none", async () => {
-      // every word of line 43 a range, so the words either side of its wrap are both marked
+    await step("text anchors: a click at a soft wrap is the range's under it: under the right half of the marked space a row wraps at it is, in the blank right of the row or past the line's end it is none", async () => {
+      // every word of line 43 a range with the space after it, so the words
+      // either side of its wrap are both marked, the space it wraps at too
       const n = 43, text = linesNow[n - 1];
       assert(text.startsWith("Larger data sets"), `line ${n}: ${text}`);
       const hash = await docHash(main.id);
       const words = new Map();
-      for (const m of text.matchAll(/\S+/g)) {
+      for (const m of text.matchAll(/\S+ ?/g)) {
         const block = await rangeOn(linesNow, hash, { line: n, col: m.index, end: n, end_col: m.index + m[0].length });
         words.set(m.index, { id: block.id, quote: m[0] });
       }
@@ -686,9 +688,10 @@ export async function textAnchorScenarios(env) {
         const points = () => held(page, wrapPoints, [CODE, text], `line ${n} to hold still`);
         const p = await points();
         assert(p.cut > 0 && p.blank && p.end, `line ${n} wraps, with room right of its first row and past its end: ${JSON.stringify(p)}`);
-        const ends = text.slice(0, p.last + 1).match(/\S+$/);
-        const rowEnd = words.get(ends.index), next = words.get(p.cut);
-        assert(rowEnd && next, `a marked word ends the first row and one starts the second: ${JSON.stringify(p)}`);
+        assert(p.leading, `the first row's leading under its last character is the line's, no mark's: ${JSON.stringify(p)}`);
+        const ends = text.slice(0, p.cut).match(/\S+ $/);
+        const rowEnd = ends && words.get(ends.index), next = words.get(p.cut);
+        assert(rowEnd && next, `a marked word and its space end the first row and one starts the second: ${JSON.stringify(p)}`);
         // the view focused first, on another line: the press that focuses it
         // draws the line under it again, and Chrome sends no click then
         const other = await held(page, codeNeedle, [CODE, "or doubled", false], "line 41 to hold still");
@@ -697,17 +700,18 @@ export async function textAnchorScenarios(env) {
         const press = async (at) => { await page.mouse.click(at.x, at.y); };
         const hit = async (what) => {
           await press((await points()).mark);
-          await until(async () => (await chips.count()) === 1 && (await chips.first().innerText()).includes(rowEnd.quote),
-            { what: `${what}: "${rowEnd.quote}"'s chip` });
+          const want = rowEnd.quote.trim();
+          await until(async () => (await chips.count()) === 1 && (await chips.first().locator(".chatSelChipText").innerText()).trim() === want,
+            { what: `${what}: "${want}"'s chip, not "${next.quote.trim()}"'s` });
         };
         const none = async (at, what) => {
           await press((await points())[at]);
           await until(async () => (await chips.count()) === 0, { timeout: 3000, what: `${what} clears the chat's passages` });
         };
-        await hit("a click on the right half of the first row's last marked character");
+        await hit("a click under the right half of the space the first row wraps at");
         await none("end", "a click past the line's end");
         await hit("again");
-        await none("blank", `a click right of the first row, though "${next.quote}" starts the second`);
+        await none("blank", `a click right of the first row, though "${next.quote.trim()}" starts the second`);
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

@@ -217,10 +217,11 @@ export function highlightAt(state, pos, side = 1) {
 // The range at a DOM event in `view`: {id, el} of the mark or the tag the
 // event's target lies in, else of the mark over the character at the
 // event's point, as CodeMirror's posAndSideAtCoords names it (soft wraps
-// and right-to-left text included); null off every range, and off that
-// character's own box (coordsForChar): the blank past a line's end, right
-// of a wrapped row or before a line's start is no character, though
-// CodeMirror names the nearest one there.
+// and right-to-left text included), the press in the row's leading above
+// or below the mark's box among them; null off every range, and left or
+// right of that character's own box (coordsForChar): the blank past a
+// line's end, right of a wrapped row or before a line's start is no
+// character, though CodeMirror names the nearest one there.
 export function highlightOfEvent(view, e) {
   const own = e.target?.closest?.("[data-hl-id]");
   if (own && view.contentDOM.contains(own)) return { id: own.getAttribute("data-hl-id"), el: own };
