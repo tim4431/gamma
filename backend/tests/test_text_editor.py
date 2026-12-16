@@ -6,9 +6,10 @@ Reviewing each is the person's suggestion, folded into one per region,
 a changed one under a new id, typed back gone; in Editing nothing is
 journaled, the rows it changed closed. Typing over an agent's suggestion
 keeps it and makes the person's own on top; typing its lines back closes
-it undone. The refusals: the file changed since, an agent at work, a page
+it undone. The refusals: the file changed since, an agent at work, a file
 set to Reading, a text a file cannot be, a suggestion too large to keep
-(before anything is written), a token, a viewer. The file's byte-order
+(before anything is written); a token's and a viewer's are
+test_page_text.py's. The file's byte-order
 mark and line ends kept, no echo after the round, and an external save
 not synced yet keeping its own credit."""
 
@@ -18,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import doc_props, fresh_client, make_page, token_for
+from conftest import doc_props, make_page
 from gamma import agent_changes, file_changes, folder_links, storage
 from gamma.documents.model import stored_name
 from gamma.local_agents import runner
@@ -147,12 +148,6 @@ def test_a_save_is_refused_where_it_cannot_write_and_the_file_keeps_its_bytes(la
     for text, reason in (("a\x00b\n", "binary"), ("y" * (file_changes.FILE_MAX + 1) + "\n", "too_large"),
                          ("z" * (file_changes.LINE_MAX + 1) + "\n", "long_line")):
         assert _write(lab.owner, w.page, text, base=base, status=400)["reason"] == reason
-    script = fresh_client()
-    script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
-                           "X-Gamma-Workspace": lab.ws})
-    for who in (script, lab.viewer):
-        _read(who, w.page, status=403)
-        _write(who, w.page, "x\n", base=base, status=403)
     assert "Saved elsewhere." in _text(w), "nothing written"
 
 
