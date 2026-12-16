@@ -22,8 +22,9 @@ import { movePast } from "./pdf.mjs";
 // the popup comments on a selection in the popover and the badge opens it.
 // A row's dot brings a range drawn just past the screen into view; a click
 // at a soft wrap is the range's under it, never the blank beside it; a
-// badge stands at its mark's end, on a right-to-left word too and beside
-// the text a suggestion struck.
+// badge stands at its mark's end, on right-to-left text too (a dash in the
+// mark, a line past 4096 characters) and beside the text a suggestion
+// struck.
 // The vaults recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user
 // agent).
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
@@ -716,21 +717,27 @@ export async function textAnchorScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("text anchors: a range's badge stands at its mark's end, on a right-to-left word too, not past the text a suggestion struck right after it", async () => {
+    await step("text anchors: a range's badge stands at its mark's end, on right-to-left text too, not past the text a suggestion struck right after it", async () => {
       // "equation" in "equation~\eqref{eq:loss}", the reference after it to
-      // go; and a line of right-to-left text put at the file's end, whose
-      // first word's last letter is drawn at the word's left
+      // go; and two lines of right-to-left text put at the file's end, each
+      // with a range whose last letter is drawn at the mark's left: the last
+      // word of a line longer than the 4096 characters CodeMirror's bidi
+      // analysis takes, and "— עולם", whose dash it counts as left-to-right
       const n = 35, text = linesNow[n - 1], word = "equation", cut = "~\\eqref{eq:loss}";
       assert(text.includes(word + cut), `line ${n}: ${text}`);
-      const rtl = "% שלום עולם and more", hebrew = "שלום";
-      const lines = [...linesNow, rtl];
+      const rtl = [[`% ${"מילה ".repeat(830)}סוף`, "סוף"], ["% שלום — עולם and more", "— עולם"]];
+      const lines = [...linesNow, ...rtl.map(([line]) => line)];
       const was = await docHash(main.id);
       write(path.join(paperDir, "main.tex"), `${lines.join("\n")}\n`);
       await sync();
       const hash = await until(async () => { const h = await docHash(main.id); return h !== was && h; }, { timeout: 30000, what: "main.tex's new version" });
-      const col = text.indexOf(word), rtlCol = rtl.indexOf(hebrew);
+      const col = text.indexOf(word);
       const { id } = await rangeOn(lines, hash, { line: n, col, end: n, end_col: col + word.length }, "Which equation?");
-      const { id: rtlId } = await rangeOn(lines, hash, { line: lines.length, col: rtlCol, end: lines.length, end_col: rtlCol + hebrew.length }, "Which word?");
+      const rtlMarks = [];
+      for (const [k, [line, mark]] of rtl.entries()) {
+        const ln = linesNow.length + k + 1, c = line.indexOf(mark);
+        rtlMarks.push({ mark, id: (await rangeOn(lines, hash, { line: ln, col: c, end: ln, end_col: c + mark.length }, "Which word?")).id });
+      }
       const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
       await reviewing(true);
       const ctx = await desktop();
@@ -739,10 +746,17 @@ export async function textAnchorScenarios(env) {
         await codeShown(page);
         await page.locator(`${CODE}[contenteditable="true"]`).waitFor();
         await toEnd(page);
+        // each right-to-left mark's badge right of it, not over it
+        const off = [];
+        for (const { mark, id: rtlId } of rtlMarks) {
+          const beside = await held(page, badgeBeside, [CODE, rtlId], `"${mark}"'s badge to hold still`);
+          if (Math.abs(beside.badge - beside.mark - 2) > 2) off.push({ quote: mark, ...beside });
+        }
+        assert(!off.length, `the badges at their right-to-left marks' right edges: ${JSON.stringify(off)}`);
+        // back at the top: the long line's rows put line 35 out of the lines
+        // CodeMirror draws near the end
+        await page.evaluate((scroller) => { document.querySelector(scroller).scrollTop = 0; }, SCROLLER);
         await page.locator(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`).waitFor({ timeout: 10000 });
-        // the right-to-left word's badge right of its mark, not over it
-        const beside = await held(page, badgeBeside, [CODE, rtlId], "the right-to-left word's badge to hold still");
-        assert(Math.abs(beside.badge - beside.mark - 2) <= 2, `the badge at the right-to-left mark's right edge: ${JSON.stringify(beside)}`);
         // the reference deleted from the keyboard (a press beside the mark
         // would meet its badge): the caret at the line's start, then past
         // the word

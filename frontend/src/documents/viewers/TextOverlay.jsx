@@ -184,35 +184,44 @@ function badgeEnd(view, place, box) {
 
 const middle = (r) => (r.top + r.bottom) / 2;
 
+// A letter of a right-to-left script (Hebrew, Arabic, Syriac, Thaana, NKo
+// and the rest to U+08FF, their presentation forms, the astral ones) or a
+// control that starts right-to-left text (RLE, RLO, RLI).
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u202b\u202e\u2067\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
 // The box of the last character of the mark `place` ({from, to}) by
 // CodeMirror's coordsForChar, so the struck text or the insertion bar an
 // agent's change draws at the range's end does not push the badge on; the
 // line breaks at its end stepped over (a mark whose last line's text went
-// ends past them). On a line with right-to-left text, the bidi order may
-// draw that character anywhere on its row: the right is that of the mark's
-// rightmost character on the row. In each bidi span the characters run one
-// way, so that is a span's first in the mark (right-to-left) or its last,
-// from the row's first character of the mark on (found by halving: rows
-// follow the text's order).
+// ends past them). On a line with right-to-left text the bidi order may draw
+// that character anywhere on its row: the right is then the rightmost of the
+// browser's own boxes of the mark's text on that row (those holding the
+// character's middle, not a line gap's 2 px spacer), read with one DOM Range
+// from the row's first character of the mark (found by halving: rows follow
+// the text's order) through the last, ending one code unit past
+// domAtPos(at, 1) inside its text node, where domAtPos(to, -1) would end
+// past the struck text or the bar at `to`. Not by CodeMirror's bidiSpans:
+// its analysis counts an emoji, a dash or a curly quote as left-to-right
+// where the browser does not, and gives a line past 4096 characters one
+// left-to-right span.
 function lastBox(view, { from, to }) {
   const { doc } = view.state;
   let at = to - 1;
   while (at >= from && doc.sliceString(at, at + 1) === "\n") at--;
   if (at < from) return null;
-  const last = view.coordsForChar(at);
-  const line = doc.lineAt(at), spans = view.bidiSpans(line);
-  if (!last || (spans.length === 1 && !spans[0].level)) return last;
+  const last = view.coordsForChar(at), line = doc.lineAt(at);
+  if (!last || !RTL.test(line.text)) return last;
   let row = Math.max(from, line.from), hi = at;
   while (row < hi) {
     const m = (row + hi) >> 1, r = view.coordsForChar(m);
     if (!r || middle(r) > last.top) hi = m;
     else row = m + 1;
   }
+  const a = view.domAtPos(row, 1), b = view.domAtPos(at, 1), range = document.createRange();
+  range.setStart(a.node, a.offset);
+  range.setEnd(b.node, b.offset + 1);
+  const mid = middle(last);
   let right = last.right;
-  for (const s of spans) {
-    const a = Math.max(row, line.from + s.from), b = Math.min(at, line.from + s.to - 1);
-    const r = a <= b && view.coordsForChar(s.level % 2 ? a : b);
-    if (r) right = Math.max(right, r.right);
-  }
+  for (const r of range.getClientRects()) if (r.width && r.top < mid && r.bottom > mid) right = Math.max(right, r.right);
   return { top: last.top, right };
 }
