@@ -4070,12 +4070,12 @@ which file or page holds it.
   pictures, clears the lasso, closes the ink strip and ends a highlight's
   wait for a note. A running recording prevents Reading. Between Editing
   and Reviewing the tools and the selection stay.
-- **Leaving Reading.** Nothing is sent, as the server refused the
-  surface's writes there. Reading shows at once; a lift shows once the
-  server took it (`pageReading.setReading`), so no save goes out that the
-  server still refuses. A code view holding a save refused by the file's
-  Reading (423) saves it once Reading lifts, from any tab (`useTextSource`
-  reopens the session).
+- **Leaving Reading.** Nothing of that page or file is sent, as the
+  server refused the surface's writes there. Reading shows at once; a
+  lift shows once the server took it (`pageReading.setReading`), so no
+  save goes out that the server still refuses. A code view holding a save
+  refused by the file's Reading (423) saves it once Reading lifts, from
+  any tab (`useTextSource` reopens the session).
 
 **When the notes are set to Reading**
 
