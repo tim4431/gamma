@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import agent_changes, file_changes, folder_links, page_reading
+from .. import agent_changes, file_changes, file_writes, folder_links, page_reading
 from ..auth import DISK_CLIENT, TOKEN_REFUSAL, is_token, require_ws, writer_client
 
 router = APIRouter(prefix="/api/pages", tags=["pages"])
@@ -40,7 +40,7 @@ def _editor(request: Request) -> tuple[str, str, bool]:
 def _answer(action):
     try:
         result = action()
-    except file_changes.Refused as e:
+    except file_writes.Refused as e:
         return JSONResponse(e.body(), status_code=e.status)
     except file_changes.NotEditable as e:
         return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
@@ -58,7 +58,7 @@ def _answer(action):
 def page_text(page_id: str, request: Request):
     """The complete text, its hash and whether the folder allows editing."""
     ws, _, disk = _editor(request)
-    return _answer(lambda: file_changes.read_text(ws, page_id, disk=disk))
+    return _answer(lambda: file_writes.read_text(ws, page_id, disk=disk))
 
 
 @router.put("/{page_id}/text")
@@ -82,5 +82,5 @@ def write_page_text(page_id: str, payload: FileText, request: Request):
         by = file_changes.Author.person(account, agent_changes.file_reviewing(account))
     if text is None:
         raise HTTPException(400, "The file's text is required.")
-    return _answer(lambda: file_changes.write_text(ws, page_id, text, payload.hash, account=account, by=by,
-                                                  batch_id=payload.token if disk else ""))
+    return _answer(lambda: file_writes.write_text(ws, page_id, text, payload.hash, account=account, by=by,
+                                                 batch_id=payload.token if disk else ""))

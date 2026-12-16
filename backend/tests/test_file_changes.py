@@ -8,10 +8,10 @@ write put back closed undone, a person's typing apart from their agent's;
 a page's suggestions measured on a new version and closed when their
 lines no longer stand, a version nothing measures on stamped; a context
 cut before a long line; line ends kept by a decision and by the text
-editor. The journal, the settle and the decisions on a work folder on
-disk are test_file_changes_disk.py's."""
+editor (gamma/file_writes.py). The journal, the settle and the
+decisions on a work folder on disk are test_file_changes_disk.py's."""
 
-from gamma import file_changes as fc
+from gamma import file_changes as fc, file_writes
 from gamma.documents.text import split_lines
 from gamma.file_changes import KEPT, UNDONE, Text, folded, hunks, lines_of, place, records, settled
 
@@ -339,7 +339,7 @@ def test_a_side_recorded_at_a_files_end_without_a_newline_gains_one_where_lines_
 
 
 def test_the_text_editor_keeps_the_files_line_ends():
-    assert fc._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
-    assert fc._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
+    assert file_writes._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
+    assert file_writes._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
     mixed = lines_of("a\r\nb\nc\r\nd\r\n")
-    assert fc._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"
+    assert file_writes._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"

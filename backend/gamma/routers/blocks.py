@@ -49,7 +49,7 @@ from ..blocks_store import (
     valid_block_id,
     write_lock,
 )
-from .. import authorship, cloud_auth, comments, file_changes, ocr_auto, page_reading, storage, trash, upload_gc
+from .. import authorship, cloud_auth, comments, file_writes, ocr_auto, page_reading, storage, trash, upload_gc
 from ..db import connect_pages_db, page_now
 from ..ink import upload_name
 from ..documents.model import document_props, file_hash, page_document
@@ -877,7 +877,7 @@ def ub_delete_block(block_id: str, request: Request, base: str | None = None):
                     raise HTTPException(status_code=404, detail="block not found")
                 current = file_hash(page_document(load_props(row[0])))
                 if current != base:
-                    return JSONResponse(file_changes.changed(current).body(), status_code=409)
+                    return JSONResponse(file_writes.changed(current).body(), status_code=409)
             if cloud_auth.settings()["share_host"]:
                 delete_page(ws, conn, block_id, actor=actor, client=client)
                 return {"ok": True, "id": block_id}

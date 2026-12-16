@@ -34,7 +34,7 @@ import pytest
 
 from conftest import (account_of, doc_props, fresh_client, login, make_folder, make_page, make_user, mark_work_folder,
                       thread_on, work_props, workspace_of)
-from gamma import external_edits, file_changes, folder_links, gamma_sync, server_options, workspaces
+from gamma import external_edits, file_writes, folder_links, gamma_sync, server_options, workspaces
 from gamma.auth import DISK_CLIENT
 from gamma.computers import channel, registry
 from gamma.blocks_store import FOLDERS, create_page, new_block_id
@@ -330,7 +330,7 @@ def test_turning_off_online_edits_while_paused_refuses_saves_at_once(owner, disk
     assert _read(owner, page)["editable"]
     owner.patch(url, json={"online_edit": False}).raise_for_status()
     assert not _mark(far, link["folder_id"])["edit"] and not folder_links.due(folder_links.get_link(link["id"]))
-    assert _write(owner, page, "too late\n", status=403)["detail"] == file_changes.ONLINE_OFF
+    assert _write(owner, page, "too late\n", status=403)["detail"] == file_writes.ONLINE_OFF
 
 
 def test_a_remote_work_folders_settings_belong_to_its_link(owner, disk, over_http, far, monkeypatch):

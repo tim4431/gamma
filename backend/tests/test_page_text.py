@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 
 from conftest import fresh_client, login, make_user, token_for, work_props
-from gamma import agent_changes, file_changes, page_reading, storage, sync_engine, workspaces
+from gamma import agent_changes, file_changes, file_writes, page_reading, storage, sync_engine, workspaces
 from gamma.blocks_store import new_block_id
 from gamma.db import connect_pages_db, page_now
 from gamma.documents.model import document, stored_name
@@ -229,7 +229,7 @@ def test_a_disk_change_can_be_rejected_and_redone_with_online_editing_off(lab, k
     (change,) = _open(lab.owner, page)
     folder = lab.owner.get(f"/api/blocks/{page}").json()["properties"]["work_folder"]
     _turn_editing_off(keeper, folder)
-    assert _write(lab.owner, page, "online\n", status=403)["detail"] == file_changes.ONLINE_OFF
+    assert _write(lab.owner, page, "online\n", status=403)["detail"] == file_writes.ONLINE_OFF
     _decide(lab.owner, change["id"], "undo")
     assert _read(lab.owner, page)["text"] == "old\n"
     _decide(lab.owner, change["id"], "redo")
@@ -249,7 +249,7 @@ def test_an_editor_cannot_redo_a_rejected_online_edit_after_editing_is_turned_of
     folder = lab.owner.get(f"/api/blocks/{page}").json()["properties"]["work_folder"]
     _turn_editing_off(keeper, folder)
     refused = _decide(lab.editor, change["id"], "redo", status=403)
-    assert refused["detail"] == file_changes.ONLINE_OFF
+    assert refused["detail"] == file_writes.ONLINE_OFF
     assert _read(lab.editor, page)["text"] == "old\n"
 
 

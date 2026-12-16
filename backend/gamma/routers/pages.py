@@ -27,8 +27,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import (comments, config, file_changes, folder_links, highlight_relocate, jobs, linked_files, ocr_auto,
-               ocr_citation, pdf_meta, pdf_ocr, publish, storage, upload_gc)
+from .. import (comments, config, file_changes, file_writes, folder_links, highlight_relocate, jobs, linked_files,
+               ocr_auto, ocr_citation, pdf_meta, pdf_ocr, publish, storage, upload_gc)
 from ..auth import (DISK_CLIENT, actor_of, is_token, link_ratelimit, require_user_id, require_ws, require_ws_writer,
                     resolve_ws, share_scope, writer_client)
 from ..blocks_store import (
@@ -688,7 +688,7 @@ def replace_pdf(page_id: str, payload: AttachRequest, request: Request):
                                   keep_old_days=payload.keep_old_days, format=format, ext=ext, size=size,
                                   keep_format=client != DISK_CLIENT, base=payload.base,
                                   at="listed" if payload.listed else None)
-    except file_changes.Refused as e:
+    except file_writes.Refused as e:
         return JSONResponse(e.body(), status_code=e.status)
     except HeldElsewhere as e:
         return e.answer()
@@ -836,9 +836,9 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                     if mark and mark["edit"] and (reason := elsewhere.kept_elsewhere(ws)):
                         raise OpError(403, reason)
                 if mark and mark["edit"] and base is None:
-                    raise file_changes.changed(outgoing)
+                    raise file_writes.changed(outgoing)
             if base is not None and base != outgoing:
-                raise file_changes.changed(outgoing)
+                raise file_writes.changed(outgoing)
             if keep_format and old_doc is not None and old_doc["format"] != format:
                 raise OpError(400, f"This page's document is {old_doc['format']}; detach it first")
             if check_held and hash and hash != old:
