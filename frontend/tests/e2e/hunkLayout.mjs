@@ -1,6 +1,6 @@
 // Standalone browser regression: the code view's file hunks as the reader
 // meets them, no backend or saved data. Real CodeMirror and textDiff.js,
-// the real ReviewButtons portaled into each hunk's head as TextViewer does,
+// the real ReviewButtons portaled into each hunk's head as useCodeReview.jsx does,
 // the review strip in the bar, the store (chat/noteReview.js) fed by a fake
 // server, laid out by Chromium with the real tokens.css, viewers.css and
 // app.css. Run from frontend: npm run e2e:hunks
