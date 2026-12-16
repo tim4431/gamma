@@ -1374,15 +1374,19 @@ own suggestions in Reviewing ("Editing a work folder's text file",
 below). The code view reads the page's open hunks
 (`chat/noteReview.js` `useFileChanges`, by the surface's `pageId`, the
 page watched while `review` is set) and draws those the server measured
-on the version it shows (their record's `hash` the text's). One measured
-on another version than the one shown keeps what was drawn of it, moved
+on the version it shows (their record's `hash` the text's,
+`gamma/file_hunks.py` `settled`). One measured on another version than
+the one shown keeps what was drawn of it, moved
 with the text, until rows measured on the version shown arrive (the new
 text and the new rows reach the view apart, in either order), and one
 never drawn waits, as a range measured on another version reads pending.
 One the server could not measure on the version shown (the file went
 past 1 MiB or stopped being UTF-8 since: the record's `unplaced` names
 that version, `gamma/file_changes.py` settle) is drawn nowhere in the
-text; the strip lists it (below).
+text; the strip lists it (below). The view's part of all this is
+`viewers/useCodeReview.jsx`, a hook TextViewer calls with its view and
+session: it feeds the drawing, holds the typing's, lands the jumps and
+renders each head's buttons.
 
 - *The drawing* (`viewers/textDiff.js`, no React): one state field fed
   `setDiff({changes, fileHash, flash, onHead, layout, base?, local?})`, which draws
@@ -1536,7 +1540,7 @@ text; the strip lists it (below).
   decided ([ui-design.md](ui-design.md) "The code view"). After a
   decision the keys stay on the strip's same button; where it went (the
   strip goes with the last suggestion, a pill with its hunk) they go back
-  to the text (`onDecided`, TextViewer's `backToText`), so Ctrl+Z
+  to the text (`onDecided`, `useCodeReview.jsx` `backToText`), so Ctrl+Z
   reaches the file.
 - *The review's cursor* (`chat/reviewOrder.js`): one per page,
   `{key, pos}`, that the header's Previous and Next step from

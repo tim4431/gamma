@@ -67,6 +67,9 @@ export function usePrevious(value) {
   return ref.current;
 }
 
+// How long what a jump lands on flashes in a file's view (ms; the PDF's).
+export const FLASH_MS = 1200;
+
 // A state that goes back to `empty` `ms` after each new value: a jump's
 // flash, a passing notice.
 export function useFleeting(ms, empty = null) {
