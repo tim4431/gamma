@@ -1,10 +1,11 @@
 # Sync and offline
 
 Gamma keeps the same notes in step in several ways: between people editing
-at once, between a server and an offline copy, between the library and a
-folder on your disk, and with a Zotero library. Each has its own rule for
-who wins a clash. Between two copies, what loses is kept where you can
-take it back; between people editing at once, the edits are merged.
+at once, between a server and an offline copy, between a workspace's folder
+and a folder on your disk, and with a Zotero library. Each has its own
+rule for who wins a clash. Between two copies, what loses is kept where
+you can take it back; between people editing at once, the edits are
+merged.
 
 | Between | When both sides changed the same thing |
 |---|---|
@@ -102,7 +103,7 @@ pulls:
 ```mermaid
 flowchart LR
   accTitle: A synced folder's two switches
-  lib["A folder of the library"]
+  lib["A folder of a workspace"]
   dir["A directory on your disk"]
   lib -->|"Pull: each page as Title.md"| dir
   dir -->|"Push: its PDFs, or every file"| lib
