@@ -8,7 +8,7 @@
 // took its place (it keeps its own pressed line where it was).
 
 import { useLayoutEffect, useRef } from "react";
-import { scrollingAncestor } from "../shared/lib/scroller.js";
+import { scrollBox } from "../shared/ui/placement.js";
 import { DRAG_MIN } from "../shared/ui/press.js";
 
 // What a press may land on and must be left to: its click comes on the
@@ -44,7 +44,7 @@ function watchPresses() {
 export function headOf(row) {
   if (!row) return null;
   watchPresses();
-  const list = scrollingAncestor(row, { overflowing: false }) || document.scrollingElement;
+  const list = scrollBox(row) || document.scrollingElement;
   return list ? { row, list, top: row.getBoundingClientRect().top - viewTop(list) } : null;
 }
 
