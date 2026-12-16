@@ -2,10 +2,12 @@
 // textEdit.js): a new version of the file as the change from the text shown
 // (whole lines diffed, each changed run narrowed to the characters that
 // differ, line ends as CodeMirror reads them, the final break a difference
-// of its own, far-apart edits of a long file kept apart); a version laid
+// of its own, far-apart edits of a long file kept apart, the line diff a
+// synced folder's merge runs, tests/shared/lineruns.json); a version laid
 // under typing not saved yet, neither side lost; when the typing is saved.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { EditorState, Transaction } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import {
@@ -43,6 +45,12 @@ test("two edits far apart in a long file stay two small changes", () => {
   assert.equal(got.length, 2);
   assert.ok(got.every(([from, to, ins]) => to - from <= "line 29000".length && ins.length <= 20));
   assert.deepEqual(lineRuns(["a", "b", "c", "d"], ["a", "x", "c", "d", "e"]), [[1, 2, 1, 2], [4, 4, 4, 5]]);
+});
+
+test("the line diff is a synced folder's merge's, run for run, where repeated lines could place an edit two ways", () => {
+  // backend/gamma/vault/text_merge.py _runs wrote these runs.
+  const { cases } = JSON.parse(readFileSync(new URL("../../tests/shared/lineruns.json", import.meta.url), "utf8"));
+  for (const { a, b, runs } of cases) assert.deepEqual(lineRuns(a, b), runs, JSON.stringify([a, b]).slice(0, 300));
 });
 
 test("a version laid under typing keeps both: a word changed on each side of one line", () => {

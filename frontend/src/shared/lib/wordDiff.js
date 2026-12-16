@@ -4,7 +4,11 @@
 // The tracked changes, a note's (editor/mdDiff.js) and a file's
 // (documents/fileHunks.js), compare words with `diffRuns`, then look at
 // each change letter by letter (`refineChange`), as Overleaf marks an edit.
-// Pure, so node tests it through its users.
+// All of them, and the conflict card's attribution (`matched`), go through
+// `diffRuns`: the common head and tail, then an LCS table, or Myers' diff
+// (`matches`) where the table would be too large. The code view's line
+// diff (`lineRuns`) is that Myers' diff over lines. Pure and free of
+// CodeMirror, so node tests it.
 
 // Word-level tokens: runs of non-space and runs of space, so a diff never
 // splits a word and the coloured spans keep their spacing.
@@ -12,8 +16,8 @@ export function tokens(s) {
   return (s || "").match(/\s+|[^\s]+/g) || [];
 }
 
-// The LCS table of two token arrays (a classic DP; block texts are short).
-export function lcs(A, B) {
+// The LCS table of two token arrays (a classic DP), for what fits TABLE_MAX.
+function lcs(A, B) {
   const n = A.length, m = B.length;
   const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
   for (let i = n - 1; i >= 0; i--) {
@@ -24,38 +28,86 @@ export function lcs(A, B) {
   return dp;
 }
 
-// A git-style word diff from `a` to `b`: runs tagged "same", "del" (only
-// in a) and "add" (only in b), whitespace kept.
-export function wordDiff(a, b) {
-  const A = tokens(a), B = tokens(b);
-  const n = A.length, m = B.length;
-  const dp = lcs(A, B);
-  const out = [];
-  const push = (text, tag) => {
-    const prev = out[out.length - 1];
-    if (prev && prev.tag === tag) prev.text += text;
-    else out.push({ text, tag });
-  };
+// Past this many cells the LCS table is not built (4 MB of table): Myers'
+// diff (`matches`) compares instead.
+export const TABLE_MAX = 1_000_000;
+
+// Past this many steps of Myers' diff (lines or words changed, roughly)
+// the middle between the common head and tail goes out and comes in whole:
+// a file rewritten end to end, which no rebase keeps apart anyway.
+const MAX_STEPS = 2000;
+
+// The runs that differ between arrays `a` and `b`, the code view's lines
+// (documents/viewers/textEdit.js): [[i, i2, j, j2]], a[i..i2) replaced by
+// b[j..j2), in order, between them items that are the same. Myers' O(ND)
+// diff on what is left once the common head and tail are matched; past
+// MAX_STEPS, that middle as one run. A synced folder's merge diffs lines
+// the same way (backend gamma/vault/text_merge.py `_runs`), so both
+// choices of a conflict mean the same lines (tests/shared/lineruns.json).
+export function lineRuns(a, b) {
+  const n = a.length, m = b.length;
+  let head = 0;
+  while (head < n && head < m && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < n - head && tail < m - head && a[n - 1 - tail] === b[m - 1 - tail]) tail++;
+  const A = a.slice(head, n - tail), B = b.slice(head, m - tail);
+  if (!A.length && !B.length) return [];
+  const pairs = matches(A, B);
+  if (!pairs) return [[head, n - tail, head, m - tail]];
+  const runs = [];
   let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (A[i] === B[j]) { push(A[i], "same"); i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) { push(A[i], "del"); i++; }
-    else { push(B[j], "add"); j++; }
+  for (const [x, y] of [...pairs, [A.length, B.length]]) {
+    if (x > i || y > j) runs.push([head + i, head + x, head + j, head + y]);
+    i = x + 1;
+    j = y + 1;
   }
-  while (i < n) push(A[i++], "del");
-  while (j < m) push(B[j++], "add");
-  return out;
+  return runs;
 }
 
-// Past this many cells the LCS table is not built: what differs goes out
-// and comes in whole (4 MB of table).
-export const TABLE_MAX = 1_000_000;
+// The items `A` and `B` keep in common, as [i, j] pairs in order (Myers'
+// greedy diff, its path read back from each step's furthest points); null
+// past MAX_STEPS.
+function matches(A, B) {
+  const n = A.length, m = B.length, max = Math.min(n + m, MAX_STEPS);
+  const off = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace = [];
+  for (let d = 0; d <= max; d++) {
+    trace.push(v.slice(off - d - 1, off + d + 2));
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && A[x] === B[y]) { x++; y++; }
+      v[off + k] = x;
+      if (x >= n && y >= m) return backtrack(trace, A, B, d, k);
+    }
+  }
+  return null;
+}
+
+function backtrack(trace, A, B, d, k) {
+  const pairs = [];
+  let x = A.length, y = B.length;
+  for (; d > 0; d--) {
+    const snap = trace[d], at = (kk) => snap[kk + d + 1];
+    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
+    const pk = down ? k + 1 : k - 1;
+    const px = at(pk), py = px - pk;
+    const sx = down ? px : px + 1;
+    while (x > sx && y > sx - k) { x--; y--; pairs.push([x, y]); }
+    x = px;
+    y = py;
+    k = pk;
+  }
+  while (x > 0 && y > 0) { x--; y--; pairs.push([x, y]); }
+  return pairs.reverse();
+}
 
 // The diff of two token arrays one token at a time: ["same", i, j] (A[i]
 // is B[j]), ["del", i, -1] (only in A), ["add", -1, j] (only in B), in
-// order. The common head and tail are matched before the table, so an
-// edit to one place of a long text costs that place; a middle too large
-// for the table is all deleted, then all added.
+// order. The common head and tail are matched first, so an edit to one
+// place of a long text costs that place; the middle goes through the LCS
+// table, or Myers' diff where it is too large for the table.
 function diffIndices(A, B) {
   const n = A.length, m = B.length;
   let head = 0;
@@ -72,6 +124,12 @@ function diffIndices(A, B) {
       if (a[i] === b[j]) { ops.push(["same", head + i, head + j]); i++; j++; }
       else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push(["del", head + i, -1]); i++; }
       else { ops.push(["add", -1, head + j]); j++; }
+    }
+  } else {
+    for (const [x, y] of matches(a, b) || []) {
+      for (; i < x; i++) ops.push(["del", head + i, -1]);
+      for (; j < y; j++) ops.push(["add", -1, head + j]);
+      ops.push(["same", head + i++, head + j++]);
     }
   }
   for (; i < a.length; i++) ops.push(["del", head + i, -1]);
@@ -94,6 +152,28 @@ export function diffRuns(A, B) {
     if (tag !== "del") run.b[1] = ++j;
   }
   return runs;
+}
+
+// A git-style word diff from `a` to `b`: runs tagged "same", "del" (only
+// in a) and "add" (only in b), whitespace kept, a change's "del" before
+// its "add".
+export function wordDiff(a, b) {
+  const A = tokens(a), B = tokens(b);
+  const out = [];
+  const push = (text, tag) => { if (text) out.push({ text, tag }); };
+  for (const run of diffRuns(A, B)) {
+    push(A.slice(...run.a).join(""), run.same ? "same" : "del");
+    if (!run.same) push(B.slice(...run.b).join(""), "add");
+  }
+  return out;
+}
+
+// For every token of `a`, whether the diff with `b` keeps it: which side
+// wrote each word of a conflict card's merged text (MergeResolver.jsx).
+export function matched(a, b) {
+  const out = new Array(a.length).fill(false);
+  for (const run of diffRuns(a, b)) if (run.same) out.fill(true, ...run.a);
+  return out;
 }
 
 const joined = (x, y) => ({ same: false, a: [x.a[0], y.a[1]], b: [x.b[0], y.b[1]] });

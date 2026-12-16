@@ -1,8 +1,17 @@
-"""Stored text files. The two choices mirror frontend/tests/textEdit.test.mjs."""
+"""Stored text files. The two choices mirror frontend/tests/textEdit.test.mjs,
+and the line diff under them is the editor's: tests/shared/lineruns.json,
+which this module writes (``python -m tests.test_vault_text_merge`` in
+backend/) and checks."""
+
+import json
+import random
+from pathlib import Path
 
 import pytest
 
-from gamma.vault.text_merge import merge3
+from gamma.vault.text_merge import _runs, merge3
+
+LINE_RUNS = Path(__file__).resolve().parents[2] / "tests" / "shared" / "lineruns.json"
 
 
 @pytest.mark.parametrize("base,disk,server,result", [
@@ -59,3 +68,46 @@ def test_distant_edits_in_a_long_file_stay_separate():
     server = base.replace(b"line 12000\n", b"middle\n")
     both = disk.replace(b"line 12000\n", b"middle\n")
     assert merge3(base, disk, server) == (both, both)
+
+
+def _line_run_cases():
+    """Pairs of line lists and text_merge's runs between them: random edits
+    of short files whose lines repeat, where two Myers' diffs could place an
+    edit differently (a fixed seed), and the steps' limit from both sides."""
+    rng = random.Random(11)
+    kinds = [[f"l{i}\n" for i in range(12)], ["\n", "\n", "x\n", "}\n"],
+             ["\\item a\n", "\\item b\n", "\n", "%\n", "end"]]
+    pairs = [(["a", "b", "c", "d"], ["a", "x", "c", "d", "e"]), ([], []), ([], ["a\n"]), (["a\n", "b"], [])]
+    for n in range(240):
+        kind = kinds[n % 3]
+        a = [rng.choice(kind) for _ in range(rng.randint(0, 16))]
+        b = list(a)
+        for _ in range(rng.randint(1, 4)):
+            at = rng.randint(0, len(b))
+            b[at:at + rng.randint(0, 3)] = [rng.choice(kind) for _ in range(rng.randint(0, 3))]
+        pairs.append((a, b))
+    # 2,000 steps find the line both keep; at 2,001 the whole is one run.
+    for n in (999, 1000):
+        pairs.append((["x"] * 999 + ["k", "x"], ["y"] * n + ["k", "y"]))
+    return [{"a": a, "b": b, "runs": [list(r) for r in _runs([x.encode() for x in a], [x.encode() for x in b])]}
+            for a, b in pairs]
+
+
+def test_the_line_diff_is_the_editors():
+    """Both choices of a conflict mean the same lines here and in the
+    editor only while text_merge._runs and the editor's lineRuns
+    (frontend/src/shared/lib/wordDiff.js) answer alike: the runs in the
+    shared cases are this side's, and frontend/tests/textEdit.test.mjs
+    checks lineRuns against them."""
+    assert json.loads(LINE_RUNS.read_text(encoding="utf-8"))["cases"] == _line_run_cases()
+
+
+if __name__ == "__main__":
+    about = ("The line diff a synced folder's merge (gamma/vault/text_merge.py _runs) and the code view's "
+             "editing (frontend/src/shared/lib/wordDiff.js lineRuns) share, Myers' over whole lines after "
+             "the common head and tail, one run past MAX_STEPS (2000): runs [i, end, j, last] replace "
+             "a[i:end] with b[j:last]. Written by backend/tests/test_vault_text_merge.py "
+             "(python -m tests.test_vault_text_merge in backend/), which checks _runs against it; "
+             "frontend/tests/textEdit.test.mjs checks lineRuns.")
+    cases = ",\n".join("    " + json.dumps(c, ensure_ascii=False) for c in _line_run_cases())
+    LINE_RUNS.write_text(f'{{\n  "about": {json.dumps(about)},\n  "cases": [\n{cases}\n  ]\n}}\n', encoding="utf-8")

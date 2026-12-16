@@ -18,8 +18,10 @@ class _Edit(NamedTuple):
     last: int
 
 
-# Like the editor's lineRuns, after this many insertions and deletions
-# count the middle between the common head and tail as a single rewrite.
+# Like the editor's lineRuns (frontend/src/shared/lib/wordDiff.js), after
+# this many insertions and deletions count the middle between the common
+# head and tail as a single rewrite. tests/shared/lineruns.json holds the
+# two to the same runs.
 MAX_STEPS = 2000
 
 
