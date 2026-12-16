@@ -131,6 +131,21 @@ def test_reject_undo_and_redo_write_versions_but_accept_writes_none(lab, keeper,
     assert _doc_hash(lab, page) == saved["hash"] and _open(lab.owner, page) == []
 
 
+def test_a_stored_files_reject_and_accept_reopen_as_they_do_on_disk(lab, keeper, reviewing):
+    page = _file(lab, keeper)
+    saved = _write(lab.owner, page, "first\n")
+    (row,) = _open(lab.owner, page)
+    rejected = _decide(lab.owner, row["id"], "undo", open_only=True)
+    assert _read(lab.owner, page)["text"] == "old\n"
+    assert _decide(lab.owner, row["id"], "reopen", stamp=rejected["stamp"])["state"] == "open"
+    assert _doc_hash(lab, page) == saved["hash"] and [r["id"] for r in _open(lab.owner, page)] == [row["id"]]
+    kept = _decide(lab.owner, row["id"], "keep")
+    before = _log(lab.owner, page)
+    assert _decide(lab.owner, row["id"], "reopen", stamp=kept["stamp"])["state"] == "open"
+    assert _log(lab.owner, page) == before and _read(lab.owner, page)["text"] == "first\n"
+    assert [r["id"] for r in _open(lab.owner, page)] == [row["id"]]
+
+
 @pytest.mark.parametrize("decision", [False, True])
 def test_a_failed_journal_write_rolls_back_the_document_and_op(lab, keeper, reviewing, decision):
     page = _file(lab, keeper)

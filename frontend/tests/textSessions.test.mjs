@@ -14,9 +14,11 @@
 // file's text alone.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ChangeSet } from "@codemirror/state";
+import { ChangeSet, EditorState, Transaction } from "@codemirror/state";
+import { history } from "@codemirror/commands";
+import { changesBetween, fileHistory, receiveText } from "../src/documents/viewers/textEdit.js";
 import {
-  configureTextSessions, fileCanSave, flushHeldFiles, pendingTextSession, registerFileEditor,
+  configureTextSessions, fileCanSave, fileHistoryDepths, flushHeldFiles, pendingTextSession, registerFileEditor,
   requestFileSave, resetTextSessions, stepFileHistory, textSession,
 } from "../src/documents/textSessions.js";
 import { noteReview } from "../src/chat/noteReview.js";
@@ -575,6 +577,28 @@ test("a flush of a page set to Reading resolves false at once, so a decision on 
   noteReview.drop(PAGE);
 });
 
+test("a clean session lets Undo Reject through and reads the lines put back on disk", async (t) => {
+  const h = harness("xone\ntwo\n");
+  const { view } = await opened(h);
+  t.after(() => noteReview.drop(PAGE));
+  noteReview.setRequest(async (path, init) => {
+    if (!init) return { changes: [hunkRow("h")], reopen: true };
+    if (JSON.parse(init.body).decision === "reopen") {
+      h.external("xone\ntwo\n");
+      return { state: "open", page_id: PAGE };
+    }
+    h.external("one\ntwo\n");
+    return { state: "undone", page_id: PAGE, stamp: "s" };
+  });
+  await noteReview.load(PAGE);
+  await noteReview.decide("h", "reject");
+  await settle();
+  assert.equal(view.doc.toString(), "one\ntwo\n");
+  assert.deepEqual(await noteReview.undoStep(noteReview.topStep(PAGE, "file")), { ok: true });
+  assert.equal(view.doc.toString(), "xone\ntwo\n");
+  assert.equal(h.puts().length, 0);
+});
+
 test("a viewer holds its session: let go of by the live toggle, it stays the page's, and goes once the viewer lets go", async () => {
   harness();
   const session = textSession(PAGE);
@@ -731,6 +755,120 @@ test("the app's Undo reaches the file's history from its text alone, not Find's 
   } finally {
     off();
   }
+});
+
+test("file history depths take the largest undo and redo counts among the page's open views", () => {
+  const empty = EditorState.create({ extensions: [history()] });
+  const state = empty.update({ changes: { from: 0, insert: "typed" } }).state;
+  const text = {};
+  const view = { state, contentDOM: { contains: (el) => el === text }, dispatch: (tr) => { view.state = tr.state; } };
+  const off = registerFileEditor(view, PAGE);
+  const second = registerFileEditor({ state }, PAGE);
+  const other = registerFileEditor({ state }, "page2");
+  try {
+    assert.deepEqual(fileHistoryDepths(PAGE), { undo: 1, redo: 0 });
+    assert.equal(stepFileHistory(text, false), true);
+    assert.deepEqual(fileHistoryDepths(PAGE), { undo: 1, redo: 1 });
+    second();
+    assert.deepEqual(fileHistoryDepths(PAGE), { undo: 0, redo: 1 });
+    off();
+    assert.deepEqual(fileHistoryDepths(PAGE), { undo: 0, redo: 0 });
+  } finally {
+    off();
+    second();
+    other();
+  }
+});
+
+// The code view's update listeners hear each transaction, including the
+// ones receiveText sends to replace the file's typing history.
+function fileView(t) {
+  const updates = new Set();
+  const view = {
+    state: EditorState.create({ doc: "one\n", extensions: [fileHistory] }),
+    contentDOM: { contains: (el) => el === view.contentDOM },
+    dispatch: (spec) => {
+      const tr = spec instanceof Transaction ? spec : view.state.update(spec);
+      view.state = tr.state;
+      for (const update of updates) update({ view, transactions: [tr] });
+    },
+    type: () => view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.paste" }),
+    undo: () => stepFileHistory(view.contentDOM, false),
+  };
+  view.close = registerFileEditor(view, PAGE, updates);
+  t.after(view.close);
+  return view;
+}
+
+async function reviewingFile(t) {
+  harness();
+  noteReview.configureHistory({ depths: (id) => ({ file: fileHistoryDepths(id), notes: { undo: 0, redo: 0 } }) });
+  t.after(() => { noteReview.configureHistory(); noteReview.drop(PAGE); });
+  noteReview.setRequest(async (path, init) => {
+    if (!init) return { changes: [hunkRow("file")], reopen: true };
+    const decision = JSON.parse(init.body).decision;
+    if (decision === "reopen") return { state: "open", page_id: PAGE };
+    return { state: decision === "keep" ? "kept" : "undone", page_id: PAGE, stamp: "s" };
+  });
+  await noteReview.load(PAGE);
+  return fileView(t);
+}
+
+test("typing after Reject's reread goes before the decision even when the history reset during Reject", async (t) => {
+  const view = await reviewingFile(t);
+  view.type();
+  t.after(noteReview.registerFileFlush(PAGE, () => true, () => receiveText(view, changesBetween(view.state.doc, "one\n"))));
+  await noteReview.decide("file", "reject");
+  assert.equal(fileHistoryDepths(PAGE).undo, 0);
+  const step = noteReview.topStep(PAGE, "file");
+  assert.equal(step.kind, "reject");
+  view.type();
+  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(view.undo(), true);
+  assert.equal(noteReview.topStep(PAGE, "file"), step);
+});
+
+test("a fresh file editor puts the decision below new typing without resetting a second view's history", async (t) => {
+  const first = await reviewingFile(t);
+  first.type();
+  await noteReview.accept(["file"]);
+  const step = noteReview.topStep(PAGE, "file");
+  const second = fileView(t);
+  assert.equal(noteReview.topStep(PAGE, "file"), step, "the first editor is still open");
+  first.close();
+  second.close();
+  const fresh = fileView(t);
+  fresh.type();
+  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(fresh.undo(), true);
+  assert.equal(noteReview.topStep(PAGE, "file"), step);
+});
+
+test("the last file view with history keeps the decision in place until that view closes", async (t) => {
+  const first = await reviewingFile(t);
+  const second = fileView(t);
+  first.type();
+  second.type();
+  await noteReview.accept(["file"]);
+  const step = noteReview.topStep(PAGE, "file");
+  receiveText(second, changesBetween(second.state.doc, "one\n"));
+  assert.equal(noteReview.topStep(PAGE, "file"), step, "the first view still holds its older typing");
+  first.close();
+  second.type();
+  assert.equal(noteReview.topStep(PAGE, "file"), null);
+});
+
+test("when CodeMirror trims old edits, only the newer typing goes before the decision", async (t) => {
+  const view = await reviewingFile(t);
+  for (let i = 0; i < 120; i++) view.type();
+  await noteReview.accept(["file"]);
+  const step = noteReview.topStep(PAGE, "file");
+  assert.equal(step.depths.file.undo, 120);
+  view.type();
+  assert.equal(fileHistoryDepths(PAGE).undo, 102);
+  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(view.undo(), true);
+  assert.equal(noteReview.topStep(PAGE, "file"), step);
 });
 
 test("a file that cannot be edited is read-only, with the server's reason", async () => {

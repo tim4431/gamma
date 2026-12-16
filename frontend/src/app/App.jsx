@@ -28,6 +28,7 @@ import { basePixels } from "../pdf/pageRaster";
 import { DEFAULT_HIGHLIGHT, LINK_COLOR, highlightColor, normalizeColor } from "../shared/model/palette.js";
 import { presetName, withStyle } from "../shared/model/markStyle.js";
 import { PaletteContext } from "../shared/ui/paletteContext.js";
+import { DiffLayoutContext } from "../documents/diffLayout.js";
 import { MarkMenuRows, MarkToolsContext } from "../pdf/MarkTools.jsx";
 import { HighlighterMenu, HighlighterRows, HighlighterStrip } from "../pdf/HighlighterStrip.jsx";
 import { useTextHighlighter } from "../pdf/useTextHighlighter.js";
@@ -58,7 +59,9 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
 import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { editingModes } from "../editor/editingModes.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
@@ -3481,6 +3484,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the account-scoped ones follow the account through its profile
   // (useProfileSync). A guest's account is thrown away, so theirs stay local.
   const appPrefs = useAppPrefs();
+  // How a text file's suggestions are drawn (documents/diffLayout.js), for
+  // the code view, its strip and the chat's card.
+  const diffLayout = useMemo(() => ({ layout: appPrefs.fileDiffLayout, setLayout: appPrefs.setFileDiffLayout }),
+    [appPrefs.fileDiffLayout, appPrefs.setFileDiffLayout]);
   // The account's presets replaced this browser's own edited list on load
   // (prefs.js `onReplaced`): one question a session offers to push the
   // local list instead (docs/dev/handwriting.md "Presets follow the
@@ -4778,8 +4785,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
+  // The review's cursor (chat/reviewOrder.js) on a change landed on, its
+  // page's or another's: Previous and Next go on from there.
+  const cursorOnChange = (pageId, where) => {
+    if (where.key && reviewCursor(pageId)?.key !== where.key) setReviewCursor(pageId, { key: where.key, pos: null });
+  };
   const landOnChange = (where) => {
     if (!where?.blockId) return;
+    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
       setPdfHidden(false);
@@ -4885,6 +4898,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     enabled: !readOnly && !!focusedBlockId,
     caretRef,
     caretBeforeRef,
+    // the review decisions' place among this history's entries
+    onHistoryDrop: (count) => noteReview.historyDropped(null, "notes", count),
     onCaret: (caret) => { pendingCaretRef.current = caret; },
     // a run of typing in a box's editor merges like one in a row's, and
     // an undo there keeps that editor, not the box's row, open
@@ -5627,6 +5642,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
+    cursorOnChange(pageId, where);
     if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
@@ -9551,6 +9567,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       run();
     } });
   }
+  // Accept and Reject as steps of the page's undo, each said with Undo
+  // beside it; Ctrl+Z (or the code view's own Undo) takes back the page's
+  // last one while no typing newer than it stands in the surface pressed in
+  // (chat/useDecisionUndo.js), Ctrl+Shift+Z decides it again.
+  const decisionFirst = useDecisionUndo({ account: authUser?.user, setStatus, sayUndoable, focusedPageRef: focusedBlockIdRef,
+    notesDepths: () => blockHistory.depths(), undoCommand: (redo) => appCmdRef.current?.undo?.(redo) });
   // The block history's: its Undo runs the app.undo command, so the
   // message names no key.
   function undoableStatus(msg) {
@@ -9692,19 +9714,27 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     undo: (redo) => {
       const active = document.activeElement;
       // The code view's own history while its text has the focus
-      // (`.docTextContent`, or a hunk's buttons drawn in it): the file's
-      // typing (documents/textSessions.js stepFileHistory), never the
-      // notes'; a read-only code view has nothing to undo. Find's field
-      // and a comment's editor beside the text keep their own undo, and
-      // the rest of the view (its bar, the cards' buttons) is the notes'.
+      // (`.docTextContent`, or a hunk's buttons drawn in it) or one of the
+      // file's controls (its bar, the review strip, the list under it):
+      // the file's typing (documents/textSessions.js stepFileHistory),
+      // never the notes'; a read-only code view has nothing to undo. Find's
+      // field and a comment's editor beside the text keep their own undo,
+      // and the rest of the view (the cards' buttons) is the notes'. The
+      // page's last Accept or Reject comes first where no typing in that
+      // surface is newer (`decisionFirst`).
       const codeView = active?.closest?.(".docTextView");
-      if (active?.closest?.(".cm-content")?.classList.contains("docTextContent")) {
-        if (!stepFileHistory(active, redo)) setStatus(redo ? t("Nothing to redo in this file.") : t("Nothing to undo in this file."));
+      const text = active?.closest?.(".cm-content")?.classList.contains("docTextContent")
+        || (active?.closest?.(".docTextBar, .docReviewList") && !isTextField(active))
+        ? codeView?.querySelector(".docTextContent") : null;
+      if (text) {
+        if (decisionFirst("file", redo, codeView.dataset.pageId)) return true;
+        if (!stepFileHistory(text, redo)) setStatus(redo ? t("Nothing to redo in this file.") : t("Nothing to undo in this file."));
         return true;
       }
       if (codeView && isTextField(active)) return false;
       const inEditor = !codeView && !!active?.closest?.(".cm-editor");
       if (!inEditor && isTextField(active)) return false;
+      if (decisionFirst("notes", redo)) return true;
       const applied = stepBlockHistory(redo, inEditor);
       if (applied || inEditor || !active || active === document.body) reportUndo(applied, redo);
       // Always swallowed in an editor: the browser's native contenteditable
@@ -14099,6 +14129,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <ThreadPlaceContext.Provider value={placeOf}>
     <RecordingContext.Provider value={recordingCtx}>
     <PaletteContext.Provider value={palette}>
+    <DiffLayoutContext.Provider value={diffLayout}>
     <MarkToolsContext.Provider value={textHighlighter.markTools}>
     <MentionContext.Provider value={mentionPeople}>
     <MentionClock.Provider value={reminders.now}>
@@ -15039,6 +15070,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setSmoothWheel,
           pdfFlow,
           setPdfFlow,
+          fileDiffLayout: appPrefs.fileDiffLayout,
+          setFileDiffLayout: appPrefs.setFileDiffLayout,
           // the server's relocate-highlights run reads these from the profile
           relocateMinMatch: appPrefs.relocateMinMatch,
           setRelocateMinMatch: appPrefs.setRelocateMinMatch,
@@ -15871,6 +15904,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     </MentionClock.Provider>
     </MentionContext.Provider>
     </MarkToolsContext.Provider>
+    </DiffLayoutContext.Provider>
     </PaletteContext.Provider>
     </RecordingContext.Provider>
     </ThreadPlaceContext.Provider>

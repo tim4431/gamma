@@ -166,8 +166,12 @@ connected over MCP use the notes mode.
     in green, a deleted note struck through at its old place, an object on
     the PDF in a green frame, strokes added and erased on a drawing.
   - Each has ✓ Accept and ✗ Reject at its right edge, and names who made
-    it. The header's menu steps through note suggestions and accepts
-    or rejects them together.
+    it. The header's menu steps through note suggestions from the one you
+    last landed on, and accepts or rejects them together.
+  - An Accept or a Reject says so with *Undo* beside it, and Ctrl+Z takes
+    it back once any typing you did after it is undone; Ctrl+Shift+Z makes
+    it again. Only your own decision is undone, and only while no one has
+    decided or changed that suggestion since.
   - Many saves of one person's work on one block are one suggestion, and a
     Reject never takes someone else's work with it.
   - Other AI changes, such as renaming pages or making one, still ask. A
@@ -194,8 +198,13 @@ and Gamma compares each file with the copy it took at turn start.
   file's view as Overleaf draws a tracked change: what came marked green
   where it is, what went struck through in red at the place it went (only
   the letters that changed, where only some did), with ✓ Accept and ✗
-  Reject above it. The code view's review strip steps through the file's
-  changes. Reject puts only the old lines back in the file on disk.
+  Reject above it. Or, as you choose, line by line as git shows a diff:
+  the removed lines in red rows above the new ones in green. The code
+  view's review strip steps through the file's changes. Reject puts only
+  the old lines back in the file on disk; its Undo puts the suggested
+  lines back.
+- Typing in a file's view while Reviewing is drawn as your suggestion as
+  you type; its buttons come once it is saved.
 - In **Editing** the changes are kept and nothing is drawn. The turn's
   card in the chat lists each file it changed with its diff, and Undo puts
   a file's lines back.

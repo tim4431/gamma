@@ -347,6 +347,10 @@
      on a green tint, what went struck on a red one. */
   --diff-ins-word: color-mix(in srgb, var(--ok) 26%, transparent);
   --diff-del-word: color-mix(in srgb, var(--danger) 18%, transparent);
+  /* Line by line (documents/diffLayout.js "unified"), as git draws a hunk:
+     the lines that came on a green line tint, a step under their words';
+     those that went on --danger-bg. */
+  --diff-ins-bg: color-mix(in srgb, var(--ok) 10%, transparent);
   /* The tones as words (a warning tag, a tile's "1 error", an ok check, an
      accent link in a line of text): the tone itself in the dark scheme;
      the light recipe takes it toward the ink until it reads 4.5:1 on a

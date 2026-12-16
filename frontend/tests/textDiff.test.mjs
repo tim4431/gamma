@@ -7,7 +7,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
-import { diffDecorations, diffField, hunkAt, setDiff } from "../src/documents/viewers/textDiff.js";
+import { diffDecorations, diffField, hunkAt, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
+import { pendingPieces } from "../src/documents/pendingEdits.js";
 import { changesBetween } from "../src/documents/viewers/textEdit.js";
 
 const TEXT = ["\\section{Intro}", "Weight decay helps.", "", "It is old.", "\\end{document}"].join("\n");
@@ -99,25 +100,31 @@ test("a hunk drawn again from the store's new objects keeps its widget, one with
   assert.ok(!widgetOf(one).eq(widgetOf({ ...one, before: "Another line.\n" })));
 });
 
-test("a jump's flash changes the class on the hunk's DOM, never draws it again", () => {
+test("a jump's flash changes the classes on the hunk's DOM, never draws it again, and a second jump starts it again", () => {
   const one = change("file:a", 2, "Weight decay is old.\n", "Weight decay helps.\n");
   const widgetOf = (flash) => {
     let out = null;
     diffDecorations(doc, { changes: [one], fileHash: "v2", flash }).between(0, doc.length + 1, (f, t, v) => { if (v.spec.widget?.constructor.name === "HunkWidget") out ??= v.spec.widget; });
     return out;
   };
-  const still = widgetOf(null), lit = widgetOf("file:a");
+  const still = widgetOf(null), lit = widgetOf({ key: "file:a", nonce: 2 }), again = widgetOf({ key: "file:a", nonce: 3 });
   assert.ok(!lit.eq(still), "the flash is drawn");
+  assert.ok(!again.eq(lit), "a second jump is drawn too");
   const classes = new Set(["docDiffHunk"]);
   const dom = { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
   assert.equal(lit.updateDOM(dom, null, still), true, "on the DOM drawn: its head, and the buttons portaled there, stay");
-  assert.ok(classes.has("docDiffFlash"));
-  assert.equal(still.updateDOM(dom, null, lit), true);
-  assert.ok(!classes.has("docDiffFlash"));
+  assert.ok(classes.has("docDiffFlash") && !classes.has("flashB"));
+  assert.equal(again.updateDOM(dom, null, lit), true);
+  assert.ok(classes.has("docDiffFlash") && classes.has("flashB"), "the other animation's name, so it starts again");
+  assert.equal(still.updateDOM(dom, null, again), true);
+  assert.ok(!classes.has("docDiffFlash") && !classes.has("flashB"));
   const other = widgetOf(null).constructor;
   assert.equal(new other({ ...one, before: "Another line.\n" }, null, null).updateDOM(dom, null, still), false, "other lines are drawn anew");
-  const ringed = list(diffDecorations(doc, { changes: [one], fileHash: "v2", flash: "file:a" })).filter(([kind]) => kind === "line");
-  assert.deepEqual(ringed, [["line", at(2), "docDiffFlash"]], "while it flashes its lines are ringed, and only then");
+  const band = list(diffDecorations(doc, { changes: [one], fileHash: "v2", flash: { key: "file:a", nonce: 2 } })).filter(([kind]) => kind === "line");
+  assert.deepEqual(band, [["line", at(2), "docDiffFlash"]], "while it flashes its lines are in the band, and only then");
+  const gone = change("file:d", 3, "A line that went.\n", "");
+  const deleted = list(diffDecorations(doc, { changes: [gone], fileHash: "v2", flash: { key: "file:d", nonce: 2 } })).filter(([kind]) => kind === "line");
+  assert.deepEqual(deleted, [], "a deletion's band is its head and rows: the line after it is not the hunk's");
 });
 
 // The field over the text, fed `input` (setDiff's).
@@ -176,4 +183,54 @@ test("a final line break that went or came is tagged at the end of its own side'
   const f = EditorState.create({ doc: "a\nb\nc\n" }).doc;
   const appended = list(diffDecorations(f, { changes: [change("file:p", 2, "b", "b\nc\n")], fileHash: "v2" }), f).filter(([kind]) => kind === "eol");
   assert.deepEqual(appended, [["eol", f.line(2).to, "del"]], "a line appended to a file that had no final break: the tag where the old file ended");
+});
+
+test("the typing not saved yet is drawn as a hunk is, with no head, in either layout", () => {
+  const shown = EditorState.create({ doc: TEXT.replace("helps.", "helps a lot.").replace("It is old.\n", "") }).doc;
+  const edits = pendingPieces({ base: doc, doc: shown, local: changesBetween(doc, shown.toString()) });
+  const typed = shown.line(2).from + "Weight decay helps".length;
+  assert.deepEqual(list(pendingDecorations(shown, edits), shown), [["came", typed, " a lot"], ["rows", shown.line(4).from, "It is old.\n"]]);
+  const rows = list(pendingDecorations(shown, edits, "unified"), shown);
+  assert.deepEqual(rows.map(([kind, from]) => [kind, from]), [
+    ["rows", shown.line(2).from], ["line", shown.line(2).from], ["came", typed], ["rows", shown.line(4).from],
+  ], "the line before above the line now, tinted, its words marked; the line that went where it stood");
+  assert.equal(rows[1][2], "docDiffAdd");
+});
+
+test("line by line, typing in the reader's own suggestion draws no removed row: its changed lines tinted, what came marked", () => {
+  const cases = [
+    ["top\ncat\n", [[4, 8]], "top\ndog\n", 2, "dog"],
+    ["hello world", [[0, 11]], "hello there", 1, "there"],
+    ["hello world", [[0, 11]], "hello world there", 1, " there"],
+  ];
+  for (const [before, own, after, line, typed] of cases) {
+    const base = EditorState.create({ doc: before }).doc, shown = EditorState.create({ doc: after }).doc;
+    const edits = pendingPieces({ base, doc: shown, local: changesBetween(base, after), own });
+    const from = shown.line(line).from;
+    assert.deepEqual(list(pendingDecorations(shown, edits, "unified"), shown),
+      [["line", from, "docDiffAdd"], ["came", from + after.split("\n")[line - 1].indexOf(typed), typed]], after);
+  }
+});
+
+test("line by line, the tag of an old side that lacked the final break ends its removed row, as git's diff has it", () => {
+  const e = EditorState.create({ doc: "a\nlast\n" }).doc;
+  const gave = list(diffDecorations(e, { changes: [change("file:m", 2, "last", "last\n")], fileHash: "v2", layout: "unified" }), e);
+  assert.deepEqual(gave.filter(([kind]) => kind === "eol"), [], "not at the end of the line that came");
+  const [, , , headRows] = gave.find(([kind]) => kind === "head");
+  assert.deepEqual(headRows.at(-1).eol, "del", "on the old side's last row");
+  const shown = list(diffDecorations(EditorState.create({ doc: "a\nlast" }).doc, { changes: [change("file:n", 2, "last\n", "last")], fileHash: "v2", layout: "unified" }),
+    EditorState.create({ doc: "a\nlast" }).doc);
+  assert.deepEqual(shown.filter(([kind]) => kind === "eol").map(([, , kind]) => kind), ["ins"], "the version shown's lack stays at its line's end");
+});
+
+test("on a switch of layout the hunks measured on the version shown are drawn again in it, one kept from another version waits", () => {
+  const ours = change("file:a", 2, "Weight decay is old.\n", "Weight decay helps.\n");
+  const theirs = change("file:b", 4, "It was old.\n", "It is old.\n");
+  let state = fieldWith({ changes: [ours, theirs], fileHash: "v2" });
+  state = state.update({ effects: setDiff.of({ changes: [ours, { ...theirs, hash: "v1" }], fileHash: "v2" }) }).state;
+  assert.notEqual(hunkAt(state, "file:b"), null, "kept where it was drawn");
+  state = state.update({ effects: setDiff.of({ changes: [ours, { ...theirs, hash: "v1" }], fileHash: "v2", layout: "unified" }) }).state;
+  assert.equal(hunkAt(state, "file:a"), state.doc.line(2).from);
+  assert.equal(hunkAt(state, "file:b"), null);
+  assert.deepEqual(tintedLines(state), [2]);
 });

@@ -6152,6 +6152,14 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 }
 .chatHunkRow { padding: 0 var(--space-2); }
 .chatHunkRow.ctx { color: var(--text-muted); }
+/* Line by line (documents/diffLayout.js "unified"), as git draws a hunk: a
+   sign before each row, what went on --danger-bg, what came on the green
+   line tint (--diff-ins-bg), their changed words marked as in the text. */
+.chatHunkRows.unified > .chatHunkRow::before { display: inline-block; width: 2ch; color: var(--text-muted); content: " "; }
+.chatHunkRows.unified > .chatHunkRow.del { background: var(--danger-bg); }
+.chatHunkRows.unified > .chatHunkRow.del::before { content: "−"; }
+.chatHunkRows.unified > .chatHunkRow.ins { background: var(--diff-ins-bg); }
+.chatHunkRows.unified > .chatHunkRow.ins::before { content: "+"; }
 .chatHunkMore { margin-top: var(--space-3); color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); }
 /* Agent tool calls (folder/paper chat): one row per call, click to expand the
    arguments and the output the model got back. */

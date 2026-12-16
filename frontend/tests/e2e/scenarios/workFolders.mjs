@@ -403,6 +403,263 @@ export async function workFolderScenarios(env) {
       }
     });
 
+    // The review in the code view (docs/dev/ai.md "Reviewing changes"): the
+    // typing drawn as it is typed, the two layouts, Accept and Reject as
+    // steps of the undo, and the strip's Previous and Next. Each step leaves
+    // main.tex as it found it with nothing open (the folder tracks every
+    // save, so its put-back is a suggestion, kept through the API).
+    const texPath = path.join(paperDir, "main.tex");
+    const texPage = () => fileNamed(link.folder_id, "main.tex");
+    const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
+    const openOn = async (id) => (await user.api(`/api/ai/changes?page_id=${id}`)).changes.filter((c) => (c.state || "open") === "open");
+    const keepOpen = async (id) => {
+      const ids = (await openOn(id)).map((c) => c.id);
+      if (ids.length) await user.api("/api/ai/changes/keep", { method: "POST", body: { ids } });
+    };
+    // main.tex with twelve more lines, then (Reviewing) the lines `changed`
+    // of those edited on disk: one suggestion per line.
+    const numbered = (original, changed = []) => original + Array.from({ length: 12 }, (_, k) =>
+      `% line ${k + 1}${changed.includes(k + 1) ? " changed" : ""}\n`).join("");
+    const seed = async (id, original, changed) => {
+      write(texPath, numbered(original));
+      await sync(link);
+      await keepOpen(id);
+      await reviewing(true);
+      write(texPath, numbered(original, changed));
+      await sync(link);
+      await until(async () => (await openOn(id)).length > 0, { what: "the edits on disk are suggestions" });
+    };
+    const putBack = async (id, original) => {
+      await reviewing(false);
+      write(texPath, original);
+      await sync(link);
+      await keepOpen(id);
+    };
+    const nextFrames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    // the code view and its parts
+    const codeView = (page) => {
+      const view = page.locator(".docTextView");
+      const strip = view.locator(".docReviewStrip");
+      return {
+        view, strip,
+        content: view.locator(".cm-content[contenteditable=true]"),
+        bar: view.locator(".docTextBar"),
+        hunk: view.locator(".docDiffHunk"),
+        count: strip.locator(".docReviewCount"),
+        ins: (text) => view.locator(".cm-line .diffIns", { hasText: text }),
+        stripBtn: (name) => strip.getByRole("button", { name, exact: true }),
+      };
+    };
+
+    await step("work-folders: in Reviewing the typing is drawn as a suggestion while it is typed, before its save reaches the server; the save's answer adds the hunk's head and buttons, the text still drawn; in Editing nothing is drawn while typing", async () => {
+      const tex = await texPage();
+      const original = fs.readFileSync(texPath, "utf8");
+      await reviewing(true);
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(tex.id));
+      // the code view's saves (documents/textSessions.js), held until released
+      const held = [];
+      let release = () => {};
+      const gate = new Promise((r) => { release = r; });
+      const saves = (url) => url.pathname === `/api/pages/${tex.id}/text`;
+      await page.route(saves, async (route) => {
+        if (route.request().method() !== "PUT") return route.continue();
+        held.push(route.request());
+        await gate;
+        await route.continue();
+      });
+      try {
+        const { view, content, bar, hunk, ins } = codeView(page);
+        await content.waitFor({ timeout: 20000 });
+        await content.click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.type("% drawn live\n");
+        // drawn at once, with no head: that comes with the save
+        await ins("% drawn live").waitFor({ timeout: 5000 });
+        assertEq(held.length, 0, "drawn before the save was even sent");
+        assertEq(await view.locator(".docDiffHead").count(), 0, "no head while the typing is not saved");
+        // the save is sent and held: the drawing stays, the disk and the rows as they were
+        await until(() => held.length > 0, { timeout: 10000, what: "the save's PUT sent" });
+        await nextFrames(page);
+        assertEq(await ins("% drawn live").count(), 1, "still drawn while the save is on its way");
+        assertEq(await view.locator(".docDiffHead").count(), 0, "still no head");
+        assert(!fs.readFileSync(texPath, "utf8").includes("% drawn live"), "the disk has not got it");
+        assertEq((await openOn(tex.id)).length, 0, "nor the server a suggestion");
+        release();
+        await view.locator(".docDiffHead .reviewBtns").waitFor({ timeout: 20000 });
+        await hunk.getByText("Edited by you", { exact: true }).waitFor();
+        assertEq(await ins("% drawn live").count(), 1, "the typed text stays drawn under its head");
+        assert(fs.readFileSync(texPath, "utf8").includes("% drawn live"), "the save wrote the disk");
+        await page.unroute(saves);
+        await hunk.getByRole("button", { name: "Reject", exact: true }).click();
+        await until(() => !fs.readFileSync(texPath, "utf8").includes("% drawn live"), { timeout: 15000, what: "Reject took it off the disk" });
+        await hunk.waitFor({ state: "detached", timeout: 10000 });
+
+        // Editing: the typing is plain text, drawn as nothing before or after its save
+        await reviewing(false);
+        // (the code view reads the file's mode itself, with no notes header shown)
+        const modeRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/prefs/file-review", { timeout: 20000 });
+        await page.reload();
+        await modeRead;
+        await content.waitFor({ timeout: 20000 });
+        await content.click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.type("% typed plainly\n");
+        await nextFrames(page);
+        assertEq(await view.locator(".diffIns").count(), 0, "nothing drawn while typing in Editing");
+        await until(() => fs.readFileSync(texPath, "utf8").includes("% typed plainly"), { timeout: 15000, what: "the Editing save on disk" });
+        await bar.getByText("Saved", { exact: true }).waitFor({ timeout: 10000 });
+        await nextFrames(page);
+        assertEq(await view.locator(".diffIns, .docDiffHunk").count(), 0, "nor once saved");
+        assertNoProblems(page);
+      } finally {
+        release();
+        await ctx.close();
+        await putBack(tex.id, original);
+      }
+    });
+
+    await step("work-folders: the review strip's switch draws the suggestions line by line, the old lines in rows above the new ones, and back in the text; the choice is the account's and survives a reload", async () => {
+      const tex = await texPage();
+      const original = fs.readFileSync(texPath, "utf8");
+      const ctx = await desktop();
+      try {
+        await seed(tex.id, original, [3]);
+        const page = await openPage(ctx, at(tex.id));
+        const { view, hunk, ins, stripBtn } = codeView(page);
+        const oldRow = view.locator(".docDiffRows.old .docDiffRow.del", { hasText: "% line 3" });
+        const newLine = view.locator(".cm-line.docDiffAdd", { hasText: "% line 3 changed" });
+        const profile = async () => (await user.api("/api/prefs/profile")).value || {};
+        await hunk.first().waitFor({ timeout: 20000 });
+        // in the text (the default): the words that came marked in their line, no rows, no tint
+        await ins("changed").waitFor();
+        assertEq(await stripBtn("In the text").getAttribute("aria-pressed"), "true", "In the text by default");
+        assertEq(await view.locator(".docDiffRows.old, .cm-line.docDiffAdd").count(), 0, "no line-by-line drawing");
+        // line by line: the old line in a row of its own above the new one, tinted
+        await stripBtn("Line by line").click();
+        await oldRow.waitFor({ timeout: 5000 });
+        await newLine.waitFor();
+        const [above, below] = [await oldRow.boundingBox(), await newLine.boundingBox()];
+        assert(above.y + above.height <= below.y + 1, `the removed line stands above the new one (${above.y}+${above.height} vs ${below.y})`);
+        assertEq(await stripBtn("Line by line").getAttribute("aria-pressed"), "true", "the switch says so");
+        await until(async () => (await profile()).fileDiffLayout === "unified", { timeout: 15000, what: "the layout in the account's profile" });
+        // a reload keeps it
+        await page.reload();
+        await oldRow.waitFor({ timeout: 20000 });
+        await newLine.waitFor();
+        assertEq(await stripBtn("Line by line").getAttribute("aria-pressed"), "true", "Line by line after the reload");
+        // in the text again
+        await stripBtn("In the text").click();
+        await oldRow.waitFor({ state: "detached", timeout: 5000 });
+        assertEq(await view.locator(".cm-line.docDiffAdd").count(), 0, "no line tinted");
+        await ins("changed").waitFor();
+        await until(async () => (await profile()).fileDiffLayout === "inline", { timeout: 15000, what: "In the text in the account's profile" });
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { fileDiffLayout: "inline" } } }).catch(() => {});
+        await putBack(tex.id, original);
+      }
+    });
+
+    await step("work-folders: Accept of a file's suggestion says so with Undo; Undo, and Ctrl+Z in the code view's text, reopen it, drawn again and open on the server; Ctrl+Shift+Z accepts it again", async () => {
+      const tex = await texPage();
+      const original = fs.readFileSync(texPath, "utf8");
+      const ctx = await desktop();
+      try {
+        await seed(tex.id, original, [6]);
+        const page = await openPage(ctx, at(tex.id));
+        const { content, hunk, ins } = codeView(page);
+        const notice = (text) => page.locator(".statusPill", { hasText: text });
+        const accepted = notice("Suggestion accepted.");
+        const isOpen = (n, what) => until(async () => (await openOn(tex.id)).length === n, { timeout: 10000, what });
+        const accept = async () => {
+          await hunk.getByRole("button", { name: "Accept", exact: true }).click();
+          await hunk.waitFor({ state: "detached", timeout: 10000 });
+          await isOpen(0, "the suggestion kept on the server");
+          await accepted.getByRole("button", { name: "Undo", exact: true }).waitFor({ timeout: 5000 });
+        };
+        await hunk.waitFor({ timeout: 20000 });
+        await ins("changed").waitFor();
+        await accept();
+        // the notice's Undo
+        await accepted.getByRole("button", { name: "Undo", exact: true }).click();
+        await hunk.waitFor({ timeout: 10000 });
+        await ins("changed").waitFor();
+        await isOpen(1, "the notice's Undo reopened it on the server");
+        // Ctrl+Z with the focus in the text
+        await accept();
+        await content.focus();
+        await page.keyboard.press("Control+z");
+        await hunk.waitFor({ timeout: 10000 });
+        await ins("changed").waitFor();
+        await isOpen(1, "Ctrl+Z reopened it on the server");
+        await notice("Undone: accepting the suggestion.").waitFor({ timeout: 5000 });
+        // Ctrl+Shift+Z accepts it again
+        await page.keyboard.press("Control+Shift+z");
+        await hunk.waitFor({ state: "detached", timeout: 10000 });
+        await isOpen(0, "Ctrl+Shift+Z kept it again");
+        await notice("Redone: accepting the suggestion.").waitFor({ timeout: 5000 });
+        assert(fs.readFileSync(texPath, "utf8").includes("% line 6 changed"), "the accepted line stays on disk throughout");
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await putBack(tex.id, original);
+      }
+    });
+
+    await step("work-folders: the review strip's Next and Previous visit each drawn suggestion in line order and wrap, counting \"k of N\"; Enter on Next only steps; its Accept lands on the next one", async () => {
+      const tex = await texPage();
+      const original = fs.readFileSync(texPath, "utf8");
+      const ctx = await desktop();
+      try {
+        await seed(tex.id, original, [2, 6, 10]);
+        const page = await openPage(ctx, at(tex.id));
+        const { view, hunk, count, strip, stripBtn } = codeView(page);
+        await until(async () => (await hunk.count()) === 3, { timeout: 20000, what: "three hunks drawn" });
+        assertEq((await count.innerText()).trim(), "3 suggestions", "the strip counts them");
+        // the hunks in line order, as the text draws them
+        const keys = await hunk.evaluateAll((els) => els.map((el) => el.dataset.hunk));
+        const lands = async (k, n, key, how) => {
+          await until(async () => (await count.innerText()).trim() === `${k} of ${n}`, { timeout: 5000, what: `"${k} of ${n}" after ${how}` });
+          await view.locator(`.docDiffHunk.docDiffFlash[data-hunk="${key}"]`).waitFor({ timeout: 1000 });
+        };
+        await stripBtn("Next suggestion").click();
+        await lands(1, 3, keys[0], "the first Next");
+        await stripBtn("Next suggestion").click();
+        await lands(2, 3, keys[1], "Next");
+        await stripBtn("Next suggestion").click();
+        await lands(3, 3, keys[2], "Next");
+        await stripBtn("Next suggestion").click();
+        await lands(1, 3, keys[0], "Next past the last (wrapped)");
+        await stripBtn("Previous suggestion").click();
+        await lands(3, 3, keys[2], "Previous before the first (wrapped)");
+        await stripBtn("Previous suggestion").click();
+        await lands(2, 3, keys[1], "Previous");
+        // Enter twice on Next steps twice: a landing takes no focus, so the
+        // second Enter accepts nothing
+        await stripBtn("Next suggestion").focus();
+        await page.keyboard.press("Enter");
+        await lands(3, 3, keys[2], "Enter on Next");
+        await page.keyboard.press("Enter");
+        await lands(1, 3, keys[0], "Enter on Next again (wrapped)");
+        assertEq((await openOn(tex.id)).length, 3, "Enter on Next decided nothing");
+        await stripBtn("Next suggestion").click();
+        await lands(2, 3, keys[1], "Next");
+        // the strip's Accept keeps the second and lands on the third
+        await strip.locator(".reviewBtns").getByRole("button", { name: "Accept", exact: true }).click();
+        await lands(2, 2, keys[2], "the strip's Accept");
+        await view.locator(`.docDiffHunk[data-hunk="${keys[1]}"]`).waitFor({ state: "detached", timeout: 5000 });
+        await until(async () => (await openOn(tex.id)).length === 2, { what: "two left open on the server" });
+        await stripBtn("Accept all").click();
+        await strip.waitFor({ state: "detached", timeout: 10000 });
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await putBack(tex.id, original);
+      }
+    });
+
     await step("work-folders: a browser reviews the folder, accepts a file and rejects the remaining edits on disk", async () => {
       const tex = path.join(paperDir, "main.tex"), refs = path.join(paperDir, "refs.bib");
       const next = fs.readFileSync(tex, "utf8").replace("Hello", "Hello again");

@@ -114,7 +114,7 @@ def test_folder_shows_only_external_rows_and_decisions_respect_reading_and_unsyn
     assert _folder_rows(lab.viewer, w) == []
     page_reading.set_reading(lab.ws, lab.user, w.page, True, surface="file")
     _decide(lab.owner, row["id"], "undo", 403)
-    assert agent_changes.keep(lab.ws, [row["id"]], by=lab.user) == []
+    assert agent_changes.keep(lab.ws, [row["id"]], by=lab.user) == ([], "")
     page_reading.set_reading(lab.ws, lab.user, w.page, False, surface="file")
     later = both.replace("part 3.", "part three.")
     _put(w.root / "main.tex", later, age=1)

@@ -2449,7 +2449,7 @@ Reading there (`page_reading.record_lock`):
 | property change (`props`) | `ai_revert._plan_props`: an ink group's `before` drawing merged over the strokes drawn since (`base_props {ink_url: after}`), a text box's or a picture's frame key by key (`ops.placed_again`), any other key set back | an ink merge never stops; a frame every part of which changed since, or a plain key whose stored value is neither side's, is `changed` (`preview.keys`); forceable |
 | made page | moving it to Recently deleted (`ops.trash_page`, kind `made`); a redo restores it (`ops.restore_page`) | `filled` (`preview.page`): it holds notes, pages or comment threads; forceable, since Recently deleted keeps it. A page deleted for good is `gone` for a redo |
 | move | moving it back to the old parent at the old key, re-keyed if a sibling took it (across pages: `ops.move_across_pages`) | `moved`: it was moved on since |
-| deletion | inserting the subtree again with the same ids, parents and keys (a no-op when the block is back already); a redo deletes it again | `gone`: the parent it was under was deleted |
+| deletion | inserting the subtree again with the same ids, parents and keys (a no-op when the block is back already); a redo deletes it again | `gone`: the parent it was under was deleted. A redo stops at a block added under it since (`filled`, `preview.children` their count) or a block's text changed since (`changed`), with `preview.diff`; forceable |
 | deleted folder or label | inserting the blocks again with the same ids, parents and keys, filing the library pages that carried them again and moving the folders' chats back into their histories (`routers/chats.chats_back`); a redo runs `ops.delete_tree` again | `gone`: the folder it was in was deleted, a folder or label of that name is there again, or (redo) the folder is shared now |
 | deleted or restored pages | in one step, `kind: "trash"`, no `block_id`: each page goes back where the call found it, one `ops.restore_page` or `ops.trash_page` each, with the pages inside it; a page already there is passed by; a redo makes the call again | never forced. A page deleted for good since is counted (`kept`); when that is every page, it answers 409 `kept` |
 | renamed, moved or relabelled pages | in one step, `kind: "pages"`, no `block_id`. A title is set back where the page still reads as the call left it. Folders and labels go by set delta: the ids the call put on come off, the ones it took off go back where they exist, and a filing made since stays | never forced. A page changed since, deleted or in Recently deleted is left and counted (`kept`), and so is a page whose folders to go back to were all deleted, which would be filed in none. When that is every page, nothing is written and it answers 409 `kept`, so the row is not marked. A redo is the same the other way |
@@ -2464,9 +2464,9 @@ a second revert finds them too. A restored folder's creation time is the
 revert's. A page moved to Recently deleted after the
 deletion is not filed back: it lost the id in the deletion, and a revert
 cannot write to a trashed page. A redo deletes the folder as it is then,
-subfolders added since included (as `delete_block`'s redo deletes the
-notes added since), and a later revert puts back what the first deletion
-took.
+subfolders added since included (a forced redo of `delete_block` deletes
+the notes added since the same way), and a later revert puts back what the
+first deletion took.
 
 Typing elsewhere in an edited block survives the merge. So two edits to
 different parts of one block revert independently. The merge works on
@@ -2534,5 +2534,8 @@ of the actions it sends (`chat/aiRevert.js` `forReplay`). The replay puts "the u
 change afterwards" before a reverted action's result, so the model does not
 build on it ([ai.md](ai.md) "Replay across turns"). An action without
 `revert`, saved by an older version, shows no button. Ctrl+Z does not
-reach any of this: the agent's writes and the reverts both arrive as remote
-ops, which the undo history never records ([collab.md](collab.md)).
+reach an undo or a redo: the agent's writes and the reverts both arrive as
+remote ops, which the undo history never records ([collab.md](collab.md)).
+A suggestion's Accept, or its Reject, from a row or anywhere else, is a step
+of its page's decision log, which Ctrl+Z on that page and the notice's Undo
+take back ([ai.md](ai.md#reviewing-changes) "Undo and redo of decisions").

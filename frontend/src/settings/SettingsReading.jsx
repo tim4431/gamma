@@ -16,6 +16,7 @@ import {
   ArrowUpDownIcon, BookIcon, ChevronRightIcon, CloudDownloadIcon, CornerDownLeftIcon, FolderPlusIcon, HardDriveIcon, HighlightIcon,
   HistoryIcon, LinkIcon, MicIcon, MoveHorizontalIcon, MoveVerticalIcon, PagesIcon, PaperIcon, TextCursorIcon, TextSearchIcon,
 } from "../shared/ui/Icons";
+import { DIFF_LAYOUTS } from "../documents/diffLayout.js";
 import "./reading.css";
 
 // Highlight matching: one slider, how alike a replaced PDF's changed text
@@ -182,6 +183,17 @@ export function ReadingPane({ value }) {
         checked={value.backlinksVisible}
         onChange={value.setBacklinksVisible}
       />
+    </Section>
+    <Section title={t("Text files")} scope="account" prefs={SECTION_PREFS.reading["Text files"]}>
+      {/* The code view's strip has the same switch (documents/diffLayout.js). */}
+      <Row
+        icon={TextSearchIcon}
+        label={t("Suggestions in text files")}
+        hint={t("Marked in the text, or line by line as git shows them")}
+        title={t("How a suggested change to a work folder's text file is drawn, in the code view and in the chat. In the text marks what was added and strikes what was removed where it stands, as Overleaf and Word track changes. Line by line puts the removed lines above the lines that replaced them, as git and GitHub show a diff.")}
+      >
+        <Segmented value={value.fileDiffLayout} onChange={value.setFileDiffLayout} options={DIFF_LAYOUTS} />
+      </Row>
     </Section>
     <Section title={t("Recordings")} scope="account" prefs={SECTION_PREFS.reading["Recordings"]}>
       <Row

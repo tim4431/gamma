@@ -196,7 +196,10 @@ next press or selection is for while a note's ⊕ or a highlight waits for
 one: a link, a new place, another passage) and `citations/useCitations.js`
 (the account's citation style, language and Quick Copy format as they
 apply here, the bibliography answers and every copy of a citation,
-[citations.md](citations.md)) are. State that must
+[citations.md](citations.md)) and `chat/useDecisionUndo.js` (Accept and
+Reject as steps of the page's undo: the notice with its Undo, the
+typing histories the decision log orders a step against, the code
+view's own Undo routed to App's, [ai.md](ai.md#reviewing-changes)) are. State that must
 outlive a component, or be read outside React, is a store with listeners
 that components read through `useSyncExternalStore` (`pdf/translateState.js`,
 `recording/recorderStore.js`, `replay/playback.js`,
@@ -213,8 +216,9 @@ added styles, which the copies, Settings and the Export dialog share). App calls
   `explorer/directoryRows.js` under `useDirectoryRows.js`, `layoutKeeping`
   in `useFilesWindow.js`, `explorer/fileSearch.js` under
   `useFileSearch.js`, `pdf/highlightWait.js` under
-  `useHighlightWait.js`, `ai/modelsSync.js` under `useAiModels.js` and
-`citations/citeRules.js` under `useCitations.js`.
+  `useHighlightWait.js`, `ai/modelsSync.js` under `useAiModels.js`,
+`citations/citeRules.js` under `useCitations.js` and
+`chat/decisionWords.js` under `useDecisionUndo.js`.
 - **An owner is narrow.** It takes the few inputs it reads and returns
   state and stable commands. A hook that takes App's variables wholesale
   moves code without giving it an owner.

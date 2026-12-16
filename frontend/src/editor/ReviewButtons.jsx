@@ -77,15 +77,19 @@ const stop = (e) => e.stopPropagation();
 // `change`: chat/noteReview.js useNoteChange's; `blockId` the block it is
 // drawn on (its own by default); `decide` whether the viewer may accept or
 // reject it here.
-export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true }) {
+export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true, bare = false, onDecided = null }) {
   const [busy, setBusy] = useState(false);
-  const refusal = useRefusal(blockId);
+  const held = useRefusal(blockId);
+  const refusal = bare ? null : held;
   // Accept and Reject resolve with why they stopped, which the store holds
-  // and the card then shows (`refusal`); neither throws.
+  // and the card then shows (`refusal`); neither throws. `onDecided`: told
+  // once one went through. `bare`: the two buttons alone, as the code
+  // view's strip draws them for the suggestion it stands on, whose pill in
+  // the text names its author and shows a refusal.
   const run = async (fn) => {
     setBusy(true);
     try {
-      await fn();
+      if (!(await fn())) onDecided?.();
     } finally {
       setBusy(false);
     }
@@ -110,7 +114,7 @@ export function ReviewButtons({ change, blockId = change.blockId, changedSince =
           <EyeOffIcon size={14} />
         </button>
       ) : <>
-        {change.type === "file" ? <span className="reviewBy" title={who}>{what}</span> : null}
+        {change.type === "file" && !bare ? <span className="reviewBy" title={who}>{what}</span> : null}
         <button type="button" className="ctlBtn reviewAccept" disabled={busy} title={t("Accept: {change}", { change: who })}
           aria-label={t("Accept")} onClick={() => run(() => noteReview.acceptBlock(blockId))}>
           <CheckIcon size={14} />

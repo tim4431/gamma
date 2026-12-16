@@ -30,10 +30,16 @@ export function row(page, text) {
 // instead (clickToSource.js gapInSource). Halfway across, the press misses an
 // object narrower than the row (a table), whose press would select it.
 export async function pressToEdit(body) {
-  const piece = body.locator(".blockRendered > :not([data-markdown-copy-ignore])").first();
-  if (!(await piece.count())) return body.click();
-  const [b, k] = [await body.boundingBox(), await piece.boundingBox()];
-  await body.click({ position: { x: b.width / 2, y: k.y - b.y + k.height / 2 } });
+  // Read both rectangles in one frame. Inserting a sibling can move the
+  // row between two Playwright calls and put the offset in the next row.
+  const position = await body.evaluate((el) => {
+    const piece = el.querySelector(".blockRendered > :not([data-markdown-copy-ignore])");
+    if (!piece) return undefined;
+    const b = el.getBoundingClientRect();
+    const k = piece.getBoundingClientRect();
+    return { x: b.width / 2, y: k.y - b.y + k.height / 2 };
+  });
+  await body.click({ position });
 }
 
 // Click a rendered block to open its editor, caret at the end.
@@ -2471,10 +2477,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p3.keyboard.press("Escape");
       await p3.locator(".blockRow.selected").first().waitFor();
       await paste(p3, copied, "body");
-      await p3.getByText("Pasted 4 blocks.").waitFor();
-      await until(async () => (await tree(alice2, pg.id)).slice(2, 5).map((b) => b.content).join("|") === "target|plain top|- its own\n- list",
-        { what: "after the selected note" });
-      assertEq((await p3.locator(".blockRow.selected .blockRendered").allInnerTexts()).length, 4, "the pasted notes are selected");
+      // The first paste already put a copy after target and its toast can
+      // still be up. Wait for both copies on disk and the new selection.
+      await until(async () => same((await tree(alice2, pg.id)).slice(2), [n("target"), top, own, top, own]),
+        { what: "two copies after the selected note" });
+      await until(async () => (await p3.locator(".blockRow.selected .blockRendered").count()) === 4,
+        { what: "the pasted notes are selected" });
       assertNoProblems(p2);
       assertNoProblems(p3);
     } finally {

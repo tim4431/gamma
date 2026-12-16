@@ -233,8 +233,11 @@ Gamma wrote (`kind` `newer`):
   workspace-export job's shape so the page shows it as Settings shows one
   (`TaskBlock`), then downloads it from `GET /api/standby/export/file`
   through `saveUrl`, the browser's download or the iPad's and Android's
-  own save. The copy lives in this process's temp folder until the next
-  one. An up-to-date Gamma restores each export from Settings →
+  own save. The page that requested the copy downloads it once, even if
+  the first status read already shows it finished. On a later visit the
+  admin can use Download to save it again. The copy lives in the server's
+  temp folder until the next export. An up-to-date Gamma restores each
+  export from Settings →
   Workspaces, a row's ⋯ menu under Data. A member is told to ask an admin: the newer files
   may hold tables of each member's own, or rules on who sees what, that
   this build does not know, while an admin holds the files already. On a
