@@ -172,15 +172,47 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
 }
 
 // Where a range's badge stands, {x, y} in the content's px, from `place`
-// (highlightPlaces' {from, to}, a lost range's tag at from = to): past its
-// mark's last character (CodeMirror's coordsForChar, so the struck text or
-// the insertion bar an agent's change draws at the range's end does not
-// push it on; a mark whose last line's text went ends at that line's
-// start), or a lost range's past its tag; null while that line is not
-// drawn (CodeMirror draws the lines near the view alone).
+// (highlightPlaces' {from, to}, a lost range's tag at from = to): right of
+// its mark's last character (lastBox), or a lost range's past its tag; null
+// for a mark with no character left and while that line is not drawn
+// (CodeMirror draws the lines near the view alone).
 function badgeEnd(view, place, box) {
   if (!place) return null;
-  const r = place.from === place.to ? view.coordsAtPos(place.from, -1)
-    : view.coordsForChar(place.to - 1) || view.coordsAtPos(place.to, -1);
+  const r = place.from === place.to ? view.coordsAtPos(place.from, -1) : lastBox(view, place);
   return r && { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
+}
+
+const middle = (r) => (r.top + r.bottom) / 2;
+
+// The box of the last character of the mark `place` ({from, to}) by
+// CodeMirror's coordsForChar, so the struck text or the insertion bar an
+// agent's change draws at the range's end does not push the badge on; the
+// line breaks at its end stepped over (a mark whose last line's text went
+// ends past them). On a line with right-to-left text, the bidi order may
+// draw that character anywhere on its row: the right is that of the mark's
+// rightmost character on the row. In each bidi span the characters run one
+// way, so that is a span's first in the mark (right-to-left) or its last,
+// from the row's first character of the mark on (found by halving: rows
+// follow the text's order).
+function lastBox(view, { from, to }) {
+  const { doc } = view.state;
+  let at = to - 1;
+  while (at >= from && doc.sliceString(at, at + 1) === "\n") at--;
+  if (at < from) return null;
+  const last = view.coordsForChar(at);
+  const line = doc.lineAt(at), spans = view.bidiSpans(line);
+  if (!last || (spans.length === 1 && !spans[0].level)) return last;
+  let row = Math.max(from, line.from), hi = at;
+  while (row < hi) {
+    const m = (row + hi) >> 1, r = view.coordsForChar(m);
+    if (!r || middle(r) > last.top) hi = m;
+    else row = m + 1;
+  }
+  let right = last.right;
+  for (const s of spans) {
+    const a = Math.max(row, line.from + s.from), b = Math.min(at, line.from + s.to - 1);
+    const r = a <= b && view.coordsForChar(s.level % 2 ? a : b);
+    if (r) right = Math.max(right, r.right);
+  }
+  return { top: last.top, right };
 }

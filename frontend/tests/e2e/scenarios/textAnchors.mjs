@@ -22,7 +22,8 @@ import { movePast } from "./pdf.mjs";
 // the popup comments on a selection in the popover and the badge opens it.
 // A row's dot brings a range drawn just past the screen into view; a click
 // at a soft wrap is the range's under it, never the blank beside it; a
-// badge stands at its mark's end beside the text a suggestion struck.
+// badge stands at its mark's end, on a right-to-left word too and beside
+// the text a suggestion struck.
 // The vaults recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user
 // agent).
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
@@ -140,6 +141,15 @@ function wrapPoints([code, text]) {
     blank: blankX >= rowEnd + 4 ? { x: blankX, y: mid(chars[cut - 1]) } : null,
     end: lineEnd.right + 12 <= right ? { x: lineEnd.right + 12, y: mid(lineEnd) } : null,
   };
+}
+
+// In the page: the right edge of the range `id`'s mark (the rightmost of its
+// boxes) and the left edge of its badge, in px; null until both are drawn.
+function badgeBeside([code, id]) {
+  const boxes = [...document.querySelectorAll(`${code} [data-hl-id="${id}"]`)].flatMap((el) => [...el.getClientRects()]);
+  const anchor = document.querySelector(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`)?.closest(".pdfNoteAnchor");
+  if (!boxes.length || !anchor) return null;
+  return { mark: Math.round(Math.max(...boxes.map((b) => b.right))), badge: Math.round(anchor.getBoundingClientRect().left) };
 }
 
 // `fn(arg)` read in the page until two readings agree: a view still
@@ -702,12 +712,21 @@ export async function textAnchorScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("text anchors: a range's badge stands at its mark's end, not past the text a suggestion struck right after it", async () => {
-      // "equation" in "equation~\eqref{eq:loss}", the reference after it to go
+    await step("text anchors: a range's badge stands at its mark's end, on a right-to-left word too, not past the text a suggestion struck right after it", async () => {
+      // "equation" in "equation~\eqref{eq:loss}", the reference after it to
+      // go; and a line of right-to-left text put at the file's end, whose
+      // first word's last letter is drawn at the word's left
       const n = 35, text = linesNow[n - 1], word = "equation", cut = "~\\eqref{eq:loss}";
       assert(text.includes(word + cut), `line ${n}: ${text}`);
-      const col = text.indexOf(word);
-      const { id } = await rangeOn(linesNow, await docHash(main.id), { line: n, col, end: n, end_col: col + word.length }, "Which equation?");
+      const rtl = "% שלום עולם and more", hebrew = "שלום";
+      const lines = [...linesNow, rtl];
+      const was = await docHash(main.id);
+      write(path.join(paperDir, "main.tex"), `${lines.join("\n")}\n`);
+      await sync();
+      const hash = await until(async () => { const h = await docHash(main.id); return h !== was && h; }, { timeout: 30000, what: "main.tex's new version" });
+      const col = text.indexOf(word), rtlCol = rtl.indexOf(hebrew);
+      const { id } = await rangeOn(lines, hash, { line: n, col, end: n, end_col: col + word.length }, "Which equation?");
+      const { id: rtlId } = await rangeOn(lines, hash, { line: lines.length, col: rtlCol, end: lines.length, end_col: rtlCol + hebrew.length }, "Which word?");
       const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
       await reviewing(true);
       const ctx = await desktop();
@@ -717,6 +736,9 @@ export async function textAnchorScenarios(env) {
         await page.locator(`${CODE}[contenteditable="true"]`).waitFor();
         await toEnd(page);
         await page.locator(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`).waitFor({ timeout: 10000 });
+        // the right-to-left word's badge right of its mark, not over it
+        const beside = await held(page, badgeBeside, [CODE, rtlId], "the right-to-left word's badge to hold still");
+        assert(Math.abs(beside.badge - beside.mark - 2) <= 2, `the badge at the right-to-left mark's right edge: ${JSON.stringify(beside)}`);
         // the reference deleted from the keyboard (a press beside the mark
         // would meet its badge): the caret at the line's start, then past
         // the word
