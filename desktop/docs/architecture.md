@@ -541,7 +541,8 @@ Any other vault dialog shows *Local* (the path), *Remote* (server · workspace �
 folder, or "a new folder “name”"), *Found* (the preview's notes, PDFs,
 pictures and untracked files, or an empty directory), the switch **Pull**,
 **Push** as *off / PDFs / everything* (*everything* shut for a remote's
-folder and for the whole library, which starts pulling only), one sentence
+folder and for the whole library, which starts pulling only, with the rule
+as its tooltip), one sentence
 saying what the first round does, and *Cancel* and *Sync*. The sentences
 are `keeping.firstRound`'s, made in `lib/vaults.js` for each setting of the two
 switches before the dialog shows. One that is not `ok` says why and shuts
@@ -826,7 +827,9 @@ other asks for a directory (`shell:add-folder-vault` → `addFolderVault`).
 and *State* (the state's tooltip on it), and for a folder's vault the two
 switches as the dialog has them: a remote's folder keeps *Pull* on and
 *everything* shut (`keeping.REMOTE_RULE`, which `setPull` and `setPush`
-refuse too). A work folder adds the switch *Add its PDFs and notes to the
+refuse too). *Push*'s shut buttons, and the shut *Pull* of a work folder
+of another server, say their rule as their tooltip (the state's
+`keeping.rules`). A work folder adds the switch *Add its PDFs and notes to the
 library* (`setLibrary`, `PATCH {library}`): whether the files it finds from
 now on are library documents too; the files it holds keep theirs. On a
 server that runs agents, the vault's maker (`item.mine`) reads under the
@@ -966,8 +969,10 @@ Gamma's sync pill reads them (`mirrorState` in
 `frontend/src/collaboration/syncLinks.js` reads them,
 [docs/dev/zotero_sync.md](../../docs/dev/zotero_sync.md#frontend)):
 the same states in the same order, so the two never disagree. Change both
-together. The result is the shell state's `keeping` (`{items, summary}`).
-The panel's rows act through `shell:keeping-action` (kind, server, id,
+together. The result is the shell state's `keeping` (`{items, summary,
+rules}`). `rules` are the sentences a vault's switches keep to
+(`keeping.REMOTE_RULE`, `REMOTE_WORK_RULE` and `WHOLE_RULE`), which the
+bar says on the switches they shut. The panel's rows act through `shell:keeping-action` (kind, server, id,
 action, value), so they need no open server.
 
 Each local server is read in a cookie jar of its own

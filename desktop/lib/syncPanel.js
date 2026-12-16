@@ -19,7 +19,10 @@ let ctx = null;
 
 const KEEPING_MS = 15_000;
 const KEEPING_BUSY_MS = 2_000;
-let keepingState = { items: [], summary: keeping.summarize([]) };
+// The rules a vault's switches keep to, which the panel's shut switches
+// say in their tooltips (ui/bar.html pushSeg).
+const RULES = { remote: keeping.REMOTE_RULE, remoteWork: keeping.REMOTE_WORK_RULE, whole: keeping.WHOLE_RULE };
+let keepingState = { items: [], summary: keeping.summarize([]), rules: RULES };
 let asksWanted = false; // whether the last reading of the host wanted its asks followed (refreshKeeping)
 let keepingTimer = null;
 let keepingRead = null; // the reading in flight
@@ -103,7 +106,7 @@ function refreshKeeping() {
     if (asksHere !== null) asksWanted = asksHere;
     if (asksHere === true) ctx.followAsks(host.id);
     else if (asksHere === false) ctx.stopAsks();
-    keepingState = { items, summary: keeping.summarize(items) };
+    keepingState = { items, summary: keeping.summarize(items), rules: RULES };
     ctx.pushState();
     for (const item of detached) ctx.forgetDetached(item);
   })().finally(() => {
