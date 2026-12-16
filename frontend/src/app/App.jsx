@@ -60,7 +60,7 @@ import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
-import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, flushFile, pendingTextSession, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
@@ -8600,7 +8600,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       await collabRef.current.flush();
       await flushInk();
       const fileSaved = await flushFile(pageId);
-      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
+      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || pendingTextSession(pageId)) {
         throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
       }
     }

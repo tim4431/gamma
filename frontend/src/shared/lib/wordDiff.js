@@ -56,7 +56,7 @@ export const TABLE_MAX = 1_000_000;
 // order. The common head and tail are matched before the table, so an
 // edit to one place of a long text costs that place; a middle too large
 // for the table is all deleted, then all added.
-export function diffIndices(A, B) {
+function diffIndices(A, B) {
   const n = A.length, m = B.length;
   let head = 0;
   while (head < n && head < m && A[head] === B[head]) head++;
@@ -115,6 +115,19 @@ export function foldKept(runs, folds) {
 const GRAPHEMES = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 export const characters = (s) => (GRAPHEMES ? Array.from(GRAPHEMES.segment(s), (g) => g.segment) : Array.from(s));
 
+// Whether offset `x` of `s` falls between two characters as `characters`
+// counts them, never inside an emoji or under an accent.
+export const characterBreak = (s, x) => x <= 0 || x >= s.length || (GRAPHEMES
+  ? GRAPHEMES.segment(s).containing(x).index === x
+  : !(/[\ud800-\udbff]/.test(s[x - 1]) && /[\udc00-\udfff]/.test(s[x])));
+
+// The UTF-16 length of `units[from, to)`.
+export const width = (units, [from, to]) => {
+  let n = 0;
+  for (let k = from; k < to; k++) n += units[k].length;
+  return n;
+};
+
 // Past this many cells a change is not compared letter by letter.
 export const REFINE_MAX = 250_000;
 const WORDISH = /^[\p{L}\p{N}\p{M}]+$/u;
@@ -135,13 +148,8 @@ const WORDISH = /^[\p{L}\p{N}\p{M}]+$/u;
 // the change is past REFINE_MAX.
 export function refineChange(a, b) {
   if (!a.length || !b.length || a.length * b.length > REFINE_MAX) return null;
-  const len = (units, [from, to]) => {
-    let n = 0;
-    for (let k = from; k < to; k++) n += units[k].length;
-    return n;
-  };
-  const widest = (run) => Math.max(len(a, run.a), len(b, run.b));
-  const fold = (runs) => foldKept(runs, (kept, left, right) => len(a, kept.a) <= Math.min(widest(left), widest(right)));
+  const widest = (run) => Math.max(width(a, run.a), width(b, run.b));
+  const fold = (runs) => foldKept(runs, (kept, left, right) => width(a, kept.a) <= Math.min(widest(left), widest(right)));
   // How many units of a kept run go with the change beside it (`step` -1:
   // the change after it, from its end; 1: the change before it, from its
   // start): its letters next to the change, the rest of the word the
@@ -150,7 +158,7 @@ export function refineChange(a, b) {
   // side (a whole word kept, "works" before " well" or "."). The rest of
   // the run stays kept ("\\textbf{" of "\\textbf{Lorem}").
   const cut = (kept, change, step) => {
-    if (!change || change.same || !len(a, change.a) || !len(b, change.b)) return 0;
+    if (!change || change.same || !width(a, change.a) || !width(b, change.b)) return 0;
     const next = (units, [from, to]) => units[step > 0 ? to - 1 : from];
     if (!WORDISH.test(next(a, change.a)) && !WORDISH.test(next(b, change.b))) return 0;
     let units = 0, word = 0;
