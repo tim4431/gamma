@@ -675,9 +675,8 @@ def test_the_hot_loop_writes_a_marked_work_folders_annotation_files_under_its_lo
     its files written under its lock and the mark settled; a lock a round
     holds keeps the mark, as does a pass that left something for the next;
     a paused link drops it; a page of no work folder marks nothing; every
-    whole round writes, and the removal takes the files. The app's own hot
-    loop runs beside the tests (``HOT_S`` apart), so the pass is driven
-    directly but for the tick's one check."""
+    whole round writes, and the removal takes the files. The first tick
+    finds the mark, then the test drives the annotations pass directly."""
     dest = disk / "FL feedback"
     dest.mkdir(parents=True)
     (dest / "Thoughts.md").write_text("a thought\n", encoding="utf-8")
@@ -703,7 +702,7 @@ def test_the_hot_loop_writes_a_marked_work_folders_annotation_files_under_its_lo
     with pytest.MonkeyPatch.context() as hot:
         hot.setattr(folder_links, "HOT_S", 0)
         folder_links.hot_tick()
-    assert written and set(written) == {(link["id"], True)} and (ws, w) not in annotation_files.due(0)
+    assert written == [(link["id"], True)] and (ws, w) not in annotation_files.due(0)
     n = len(written)
     annotation_files.mark(ws, page)
     lock = folder_links._lock(link["id"])

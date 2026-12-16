@@ -47,7 +47,7 @@ def disk(tmp_path, monkeypatch):
     """This server as the desktop app runs it, a place on "this computer",
     files settled at once and a missing file removed at its second scan, and
     no round but the test's own: none in the background, none from the app's
-    tick (``due``) or its hot loop (``HOT_S``). The links a test leaves go
+    tick (``due``) or its hot loop (``session_client``). The links a test leaves go
     with their rows."""
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
@@ -546,11 +546,7 @@ def test_a_page_written_in_gamma_has_a_round_of_its_own_once_its_writes_rest(own
     with folder_links._lock(link["id"]):                        # a round of the vault runs: the mark waits
         folder_links.hot_tick()
     assert (root / "h.md").read_text(encoding="utf-8") == "first\n" and (ws, page) in folder_links._dirty
-    for _ in range(50):          # the app's hot loop runs too now
-        folder_links.hot_tick()
-        if (root / "h.md").read_text(encoding="utf-8") == "typed in gamma\n":
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()
     assert (root / "h.md").read_text(encoding="utf-8") == "typed in gamma\n" and (ws, page) not in folder_links._dirty
     assert (root / "other.md").read_text(encoding="utf-8") == "other\n"
     # the vault's own writes mark nothing; a page of no vault's loses its mark
@@ -574,11 +570,7 @@ def test_a_page_open_in_a_window_follows_its_file_without_a_scan(owner, disk, mo
     assert _texts(link, page) == ["on screen"]
     _put(root / "o.md", "saved in an editor\n", age=4)
     os.remove(root / "gone.md")
-    for _ in range(50):
-        folder_links.hot_tick()
-        if _texts(link, page) == ["saved in an editor"]:
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()
     assert _texts(link, page) == ["saved in an editor"]
     remote = LocalRemote(link["workspace_id"], link["folder_id"], link["created_by"])
     assert remote.state(gone) == "live"                        # a hot round never removes
@@ -782,11 +774,7 @@ def test_a_notes_file_is_read_and_written_from_gamma_through_the_write_path(owne
     assert r.status_code == 200 and r.json() == {"hash": _sha(root / "E.md"), "path": got["path"]}
     assert (root / "E.md").read_text(encoding="utf-8") == "# Title\n\nline two\n"
     assert [h["data"] for h in vault_store.history(link["id"], "E.md")] == [b"# Title\n\nline one\n"]
-    for _ in range(50):          # its page's round comes at the next hot tick (the app's own may take it)
-        folder_links.hot_tick()
-        if _texts(link, page) == ["# Title", "line two"]:
-            break
-        time.sleep(0.05)
+    folder_links.hot_tick()     # the editor's write is due at the next tick
     assert _texts(link, page) == ["# Title", "line two"]
 
     assert owner.get(f"/api/folder-links/page/{_page_of(link, 'Paper.pdf')}/file").status_code == 404
@@ -1019,12 +1007,8 @@ def test_a_page_round_that_finds_its_file_being_written_keeps_its_mark(owner, di
     folder_links.hot_tick()
     assert (ws, page) in folder_links._dirty and _texts(link, page) == ["s"]
     monkeypatch.setattr(kinds, "SETTLE_NOTE_S", 0)
-    for _ in range(50):
-        folder_links.hot_tick()
-        if (ws, page) not in folder_links._dirty:
-            break
-        time.sleep(0.05)
-    assert _texts(link, page) == ["s, from the editor"]
+    folder_links.hot_tick()
+    assert (ws, page) not in folder_links._dirty and _texts(link, page) == ["s, from the editor"]
 
 
 def test_a_tick_asked_for_while_one_runs_runs_again_after_it(monkeypatch):

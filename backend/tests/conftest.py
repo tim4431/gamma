@@ -272,8 +272,14 @@ def session_client():
     session ends (``pytest_sessionfinish``)."""
     c = _SESSION.get("client")
     if c is None:
+        from gamma import folder_links
         from gamma.app import app
-        c = _SESSION["client"] = TestClient(app).__enter__()
+        # The lifespan captures its timer callbacks at startup. Give only
+        # the page timer a no-op so a background round cannot take the
+        # vault lock between a test's edit and its explicit hot_tick().
+        with pytest.MonkeyPatch.context() as startup:
+            startup.setattr(folder_links, "hot_tick", lambda: None)
+            c = _SESSION["client"] = TestClient(app).__enter__()
     return c
 
 
