@@ -14926,9 +14926,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 return;
               }
               // A file opened from this computer (?tick=) in a work folder of
-              // this server: left unticked, said so; ticked, its page opens
-              // once the round read it.
-              const lands = tick && !link.remote_url ? ticked : null;
+              // this server (a folder of another server is tracked over the
+              // window, explorer/trackOverlay.jsx): left unticked, said so;
+              // ticked, its page opens once the round read it.
+              const lands = tick ? ticked : null;
               const file = baseName(tick);
               setStatus(lands === false ? t("{file} was left unticked, so it is not a page of this synced folder.", { file })
                 : t("Saved. The synced folder reads its files now."));
