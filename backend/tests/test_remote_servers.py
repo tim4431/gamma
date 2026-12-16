@@ -47,6 +47,7 @@ def nas(owner, tmp_path, monkeypatch):
     path)`` (``(status, a JSON value or bytes)``), ``down`` the origins
     not reached. No channel's thread runs
     (``started`` the ones a move restarts). What a test made goes with it."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setenv("GAMMA_SHELL_SECRET", SECRET)
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
@@ -264,8 +265,16 @@ def test_the_moves_and_the_pins_take_the_shells_word(owner, nas, monkeypatch):
     monkeypatch.setenv("GAMMA_SHELL_SECRET", SECRET)
     monkeypatch.delenv("GAMMA_FOLDER_LINKS")                              # a server that keeps no links
     assert _move(owner, dry_run=True).status_code == 404
-    assert owner.get("/api/remote-servers/pins", headers=SHELL).status_code == 404
     assert owner.post("/api/remote-servers/check", json={"url": NAS}).status_code == 404
+    # Pins live in users.db. They need the desktop role and secret even
+    # without folder links, and folder links alone never enable them.
+    assert owner.get("/api/remote-servers/pins").status_code == 403
+    assert owner.put("/api/remote-servers/pins", json={"pins": [PIN]}, headers=SHELL).status_code == 200
+    assert owner.get("/api/remote-servers/pins", headers=SHELL).status_code == 200
+    monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
+    monkeypatch.delenv("GAMMA_DESKTOP_SERVER")
+    assert owner.get("/api/remote-servers/pins", headers=SHELL).status_code == 404
+    assert owner.put("/api/remote-servers/pins", json={"pins": []}, headers=SHELL).status_code == 404
 
 
 def test_the_pins_are_the_shells_list_whole(owner, nas, monkeypatch):

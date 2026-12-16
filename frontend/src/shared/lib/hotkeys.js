@@ -109,6 +109,16 @@ export function chordLabel(chord, mac = IS_MAC) {
   return mac ? parts.join("") : parts.join("+");
 }
 
+// aria-keyshortcuts uses DOM key names, even on a Mac. Use the same
+// binding as the visible shortcut, including the account's overrides.
+export function ariaShortcut(chord, mac = IS_MAC) {
+  const normalized = normalizeChord(chord);
+  if (!normalized) return undefined;
+  const { mods, key } = splitChord(normalized);
+  const names = { Mod: mac ? "Meta" : "Control", Ctrl: "Control" };
+  return [...mods.map((mod) => names[mod] || mod), key].join("+");
+}
+
 // The chords a command answers to under these bindings: the override when
 // the preference names the command (null → none), else its defaults.
 export function effectiveKeys(command, bindings) {

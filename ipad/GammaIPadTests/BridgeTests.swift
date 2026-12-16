@@ -262,7 +262,7 @@ final class BridgeTests: XCTestCase {
     func testTheUserScriptDeclaresTheHost() {
         let script = HostInfo(version: "0.2.0").userScript
         XCTAssertTrue(script.contains(
-            #"{"editMenu":true,"haptics":true,"hold":true,"ink":true,"inkLooks":["pressure","dash","blend","stabilize","pencil","calligraphy","snap"],"keepAwake":true,"openFiles":true,"pencil":true,"pencilPhases":true,"pencilRoll":true,"platform":"ipad","shellBar":true,"version":"0.2.0"}"#
+            #"{"editMenu":true,"filterExtensions":false,"haptics":true,"hold":true,"ink":true,"inkLooks":["pressure","dash","blend","stabilize","pencil","calligraphy","snap"],"keepAwake":true,"openFiles":true,"pencil":true,"pencilPhases":true,"pencilRoll":true,"pickFolder":false,"platform":"ipad","shellBar":true,"version":"0.2.0"}"#
         ), script)
         XCTAssertTrue(script.contains(#"setAttribute("data-host", "ipad")"#))
         XCTAssertTrue(script.contains("queue.push({ msg, resolve, reject })"), "the stub queues until host.js drains it")

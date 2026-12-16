@@ -255,9 +255,11 @@ to Reading, and a Zotero library import skips an item that would merge
 into one, with the reason "You set this page to Reading." and goes on
 with the others ([ai.md](ai.md#reading-a-page)).
 A source with a `folderLabel` (Zotero, Obsidian) picks its folder first
-where the browser can (`folderZip.js` `canPickFolder`: not Safari on an
-iPhone or iPad, not the Android app), the `.zip` a link beside it, and a
-double-click on a card without a review step does what its button does
+where the picker preserves relative paths. Add → Upload folder uses the
+same `canPickFolder` check in `shared/lib/pickFiles.js`. The native host
+can specify `pickFolder` and `filterExtensions` independently. The latter
+decides whether to filter unfamiliar note formats. A `.zip` link appears
+beside the folder picker, and a double-click on a card without a review step does what its button does
 (`ImportDialog`'s `request`). The folder goes up as a `.zip` the browser
 packs (`zipFolder`); Obsidian's (`filterFolder`) leaves out first what a
 dropped directory does (`fileRouting.js` `dropFilter`): every dot-path, so
@@ -266,8 +268,8 @@ go up. Which sources go through the review is `importApi.js`
 `reviewsImport`.
 The note apps' picker takes several files, which go up as one
 `.zip` (`folderZip.js` `filesUpload`, a name picked twice numbered), and takes
-any file on an iPhone or iPad, whose Safari greys out a `.note` or a
-`.goodnotes`.
+any file where the picker would grey out a `.note` or a `.goodnotes`,
+including the Android app and iOS Safari.
 The two note apps share one card. Its source, `note-apps`
 (`note_app_import.import_note_apps`), walks the upload once and finds
 Notability's notes (`notability.find_bundles`) and GoodNotes' notebooks

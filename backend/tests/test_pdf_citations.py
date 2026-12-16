@@ -9,7 +9,8 @@ import pymupdf
 import pytest
 
 from conftest import doc_props, login, make_page, make_user
-from gamma import ai_context, pdf_text
+from ocr_fixtures import chinese_scan_pdf, printed_scan_pdf
+from gamma import ai_context, ocr_engine, pdf_text
 from gamma import highlight_relocate as hr
 
 W, H, SIZE = 612, 792, 11
@@ -163,6 +164,55 @@ def test_cite_looks_on_the_pages_beside_the_named_one():
     assert hr.cite(_pdf(["Only here is it."], ["x"], ["y"]), "Only here is it.", 3) == {"status": "missing"}
 
 
+def _chinese_pdf(*lines):
+    doc = pymupdf.open()
+    page = doc.new_page(width=W, height=H)
+    for i, line in enumerate(lines):
+        page.insert_text((72, 100 + 20 * i), line, fontname="china-s", fontsize=SIZE)
+    return doc.tobytes()
+
+
+def test_cite_finds_a_mixed_chinese_line_despite_spacing_and_line_breaks():
+    paper = _chinese_pdf("接着将Boltzmann方程代入", "上 式 得 到如下")
+    quote = "将 Boltzmann 方程代入上式得到"
+    answer = hr.cite(paper, quote, 1)
+    assert (answer["status"], answer["match"]) == ("matched", 1.0)
+    first, second = answer["rects"]
+    assert first[0] == pytest.approx((72 + 2 * SIZE) / W, abs=0.002)
+    assert second[2] == pytest.approx((72 + 7 * SIZE) / W, abs=0.002)
+    assert first[3] < second[1]
+    assert hr.place_quote(paper, quote, 1)[1] == "将Boltzmann方程代入 上 式 得 到"
+    assert hr.cite(paper, "Boltzmann", 1)["match"] == 1.0
+    assert hr.cite(paper, "方程代入", 1)["match"] == 1.0
+
+
+def test_cite_aligns_a_misread_han_character_and_refuses_competing_copies():
+    quote = "将Boltzmann方程代入上式得到"
+    misread = "将 Boltzmann 方 程 代 人 上 式 得 到"
+    answer = hr.cite(_chinese_pdf(misread), quote, 1)
+    assert (answer["status"], answer["match"]) == ("matched", 0.94)
+    for line in (misread, misread.replace("人", "入")):
+        assert hr.cite(_chinese_pdf(line, line.replace(" ", "")), quote, 1) == {"status": "ambiguous", "page": 1}
+
+
+@pytest.mark.parametrize(("quote", "misread"), [
+    ("将 Boltzmann 方程代入上式得到", "将 Boltzrnann 方程代人上式得到"),
+    ("首先将该方程代入上式得到以下结果", "首先将该方程代人上式得到以下结果"),
+])
+def test_cite_finds_the_misread_line_even_when_another_line_has_the_name(quote, misread):
+    paper = _chinese_pdf("其中是 Boltzmann 方程的任一取值为正的解", "假设系统不受外力", misread)
+    answer = hr.cite(paper, quote, 1)
+    assert answer["status"] == "matched" and hr.ROUGH_APPLY <= answer["match"] < 1
+    [(_, top, _, bottom)] = answer["rects"]
+    assert 120 / H < top < 140 / H < bottom
+
+
+def test_cite_keeps_short_quotes_exact_and_latin_words_and_numbers_whole():
+    paper = _chinese_pdf("将Boltzmann方程代入上式得到图12")
+    for quote in ("程 代", "方 程 代 人 上 式 得 到", "mann方程", "将Bolt", "得到图1", "图1 2"):
+        assert hr.cite(paper, quote, 1) == {"status": "missing"}, quote
+
+
 def test_cite_matches_roughly_and_says_how_alike():
     for quote in ("We measured 53 atoms in the trap at a temperature of 4 K.",  # an editorial pointer left out
                   "We measured 70 atoms in the trap at a temperature of 4 K (Methods).",  # a number misquoted
@@ -231,3 +281,89 @@ def test_a_share_reads_the_pages_it_reaches_and_no_other(tim, anon):
     other = tim.post(f"/api/share/{tim.notes}").json()["token"]
     assert _cite(anon, tim.paper, "The qubit relaxes", 1, share=other).status_code == 403
     assert _cite(anon, tim.paper, "The qubit relaxes", 1).status_code == 401
+
+
+QUOTE = "将 Boltzmann 方程代入上式得到"
+
+
+def _scan(c, data):
+    up = c.post("/api/uploads", files={"file": ("scan.pdf", data, "application/pdf")})
+    assert up.status_code == 200
+    doc = up.json()["doc_id"]
+    return make_page(c, "A scan", properties=doc_props(doc))["id"], doc
+
+
+def test_real_scan_lookup_reuses_page_words_without_changing_the_document(tim, monkeypatch):
+    pytest.importorskip("tesserocr")
+    monkeypatch.setenv("GAMMA_OCR", "on")
+    monkeypatch.delenv("GAMMA_OCR_ENGINE", raising=False)
+    page, doc = _scan(tim, chinese_scan_pdf())
+    before = tim.get(f"/api/ocr/{doc}").json()
+    answer = _cite(tim, page, QUOTE, 1).json()
+    assert (answer["status"], answer["page"], answer["match"]) == ("matched", 1, 1.0)
+    [(x1, y1, x2, y2)] = answer["rects"]
+    assert x1 == pytest.approx(72 / W, abs=0.01) and x2 == pytest.approx(300 / W, abs=0.01)
+    assert 540 / H < y1 < 570 / H < y2 < 590 / H
+    monkeypatch.setattr(ocr_engine, "recognize", lambda *a, **kw: pytest.fail("already read"))
+    fuzzy = _cite(tim, page, "将Boltzrnann方程代人上式得到", 1).json()
+    assert hr.ROUGH_APPLY <= fuzzy["match"] < 1 and fuzzy["rects"] == answer["rects"]
+    assert _cite(tim, page, "另一个毫不相关的文档中的引文", 1).json() == {"status": "missing"}
+    assert tim.get(f"/api/ocr/{doc}").json() == before
+    monkeypatch.setenv("GAMMA_OCR", "off")
+    assert _cite(tim, page, QUOTE, 1).json() == {"status": "missing"}
+
+
+def test_only_a_missed_scan_in_a_member_session_gets_a_fresh_read(tim, anon, monkeypatch):
+    monkeypatch.setenv("GAMMA_OCR", "on")
+    monkeypatch.setenv("GAMMA_OCR_ENGINE", "window")
+    page, _ = _scan(tim, printed_scan_pdf(layer="true", dpi=72))
+    token = tim.post(f"/api/share/{page}").json()["token"]
+    assert _cite(anon, page, QUOTE, 1, share=token).json() == {"status": "missing"}
+    assert _cite(tim, tim.paper, QUOTE, 1).json() == {"status": "missing"}
+    assert _cite(tim, page, "Quantum Zeno dynamics", 1).json()["status"] == "matched"
+    answer = _cite(tim, page, QUOTE, 1).json()
+    assert answer["status"] == "missing" and answer["ocr"]["langs"] == "chi_sim+eng"
+    models = answer["ocr"]["models"]
+    assert tim.get(f"{models}/chi_sim.traineddata").status_code == 200
+    assert tim.get(f"{models}/fra.traineddata").status_code == 404
+    assert _cite(tim, page, "Unrelated quotation", 1).json()["ocr"]["langs"] == ocr_engine.LANGS
+
+
+def test_failed_recognition_is_retried_and_never_hides_a_text_hit(tim, monkeypatch):
+    page, _ = _scan(tim, printed_scan_pdf(layer="true", dpi=72))
+    monkeypatch.setattr(ocr_engine, "capability", lambda: {"where": "server"})
+    calls = []
+
+    def read(raster, *, langs, **options):
+        calls.append(langs)
+        if len(calls) == 1:
+            return None
+        return [[("Additional", 20, 40, 150, 70, 88), ("words", 160, 40, 240, 70, 95)]]
+
+    monkeypatch.setattr(ocr_engine, "recognize", read)
+    assert _cite(tim, page, "Quantum Zeno dynamics", 1).json()["status"] == "matched"
+    assert not calls
+    assert _cite(tim, page, "Additional words", 1).json() == {"status": "missing"}
+    assert _cite(tim, page, "Additional words", 1).json()["status"] == "matched"
+    assert calls == [ocr_engine.LANGS, ocr_engine.LANGS]
+
+
+def test_window_words_use_the_same_fuzzy_matcher_and_are_bounded(tim, anon, guest, monkeypatch):
+    monkeypatch.setenv("GAMMA_OCR", "on")
+    monkeypatch.setenv("GAMMA_OCR_ENGINE", "window")
+    path = "/api/ocr/citation"
+    words = [["将", 500, 1010, 600, 1100, 91], ["Boltzmann", 600, 1010, 1050, 1100, 98],
+             ["方程代人上式得到", 1100, 1010, 1900, 1100, 85]]
+    payload = {"quote": QUOTE, "page": 31, "lines": [words]}
+    assert tim.post(path, json=payload).json() == {
+        "status": "matched", "page": 31, "match": 0.94, "rects": [[0.05, 0.101, 0.19, 0.11]]}
+    assert tim.post(path, json={**payload, "lines": [words, words]}).json() == {"status": "ambiguous", "page": 31}
+    for bad in ({"quote": " "}, {"page": 0}, {"lines": [[["text", -1, 1, 2, 3, 88]]]}):
+        assert tim.post(path, json={**payload, **bad}).status_code == 422
+    long_line = [["w" * 200, 0, 1, 2, 3, 88]] * 501
+    assert tim.post(path, json={**payload, "lines": [long_line]}).status_code == 422
+    assert tim.post(path, content=b"x" * (2**20 + 1)).status_code == 413
+    assert guest.post(path, json=payload).status_code == 403
+    assert anon.post(path, json=payload).status_code == 401
+    monkeypatch.setenv("GAMMA_OCR", "off")
+    assert tim.post(path, json=payload).status_code == 409

@@ -30,6 +30,7 @@ export default {
         { beat: 0, text: T("With **Ask first** on, it asks on a card before it runs more") },
         { beat: 1, text: T("Scroll a long command to its end: **Allow** waits until you've seen it all") },
         { beat: 3, text: T("**Allow once**, **Allow in this chat**, or **Don't allow** with a note") },
+        { text: T("Open **Chat settings** to choose which Gamma tools this agent can use. Choose **Ask** to review each call.") },
       ] },
     { clip: "agent-setup", title: T("Turn an agent on"),
       steps: [

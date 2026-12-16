@@ -129,7 +129,7 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
   - *Ruler*, *Shapes* and *Zoom window* are each ticked while on.
   - *Zoom window* is greyed, titled "The zoom window works on PDF pages",
     while the viewer shows no PDF page (the notebook view, the PDF hidden,
-    a page without one). It is left out on a phone.
+    a page without one). It is left out when the panel cannot fit.
   - The first two rows are the catalog commands `ink.paste` and
     `ink.selectAll` drawn as `CommandMenuItem`s, so a rebound chord shows
     there too. R, S and Z are the strip's own keys, named on their rows.
@@ -407,8 +407,8 @@ Download SVG are [handwriting_ai.md](handwriting_ai.md).
     is never a new text box.
   - In the iPad app the shell draws the line along the edge under the
     Pencil too ([ipad.md](ipad.md) "The pen").
-- **Zoom window** (More → *Zoom window*, or `Z`; PDF pages only, and not
-  on a phone): a panel docked along the bottom of the viewer, the pages
+- **Zoom window** (More → *Zoom window*, or `Z`) on PDF pages needs at least
+  320 × 480 CSS pixels in the viewer. A panel docks along the bottom of the viewer, with the pages
   scrolling above it. It shows a strip of a page two, three or four times
   as large as at 100 %, so small handwriting is written large.
   - The panel shows the page, its pictures and its handwriting, not its
@@ -3843,7 +3843,7 @@ The time is the drawing device's clock, as the replay's is.
       page colours).
   - `.inkZoomPanel` (`role="region"`, aria-label "Zoom window",
     `data-guide="ink.zoom"`, `data-page`, `data-mag`, the surface's
-    `armedClasses`; `useInkZoom` closes it under the phone layout) holds
+    `armedClasses`; `useInkZoom` closes it if the viewer becomes too small) holds
     the grip, the bar and the view.
   - The grip `.inkZoomGrip`: `role="separator"`,
     `aria-orientation="horizontal"`, aria-label "Zoom window height",
@@ -4618,15 +4618,17 @@ The time is the drawing device's clock, as the replay's is.
     - It is one entry, then `undoableInkStatus(t("Line stamped along the
       ruler."))`.
 - `ink/useInkZoom.js`: the zoom window, `useInkZoom({focusedBlockId,
-  readOnly, isPhone, pdfHidden, notebook, inkZoomHeight, viewerWrapRef,
-  pasteTarget, setStatus}) → {inkZoom, toggleInkZoom, inkZoomNewLine,
+  readOnly, stripOpen, pdfHidden, notebook, inkZoomHeight, viewerWrapRef,
+  pasteTarget, setStatus}) → {inkZoom, zoomFits, toggleInkZoom, inkZoomNewLine,
   changeInkZoom, handleInkZoom, clearInkZoom}`, which App calls after
   the ruler.
   - `inkZoom` (`{page, x, y, w, h, mag, line, x0}`, or null) is session
     state, gone when the strip closes (`closeInkStrip()` runs
     `clearInkZoom()`) and when the open page changes.
   - The window also closes when the PDF is hidden, the notebook view
-    opens or the layout turns to a phone's.
+    opens or the viewer becomes too small. `ResizeObserver` measures the
+    wrapper so the panel itself cannot change the decision. At maximum
+    panel height (320 px) the page still has 160 px above it.
   - `toggleInkZoom()` opens `openWindow` on the PDF page in view, or
     closes it.
     - The window's middle goes at the middle of what shows of the page

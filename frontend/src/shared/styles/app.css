@@ -394,23 +394,24 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   background: var(--bg-input);
 }
 
-/* The notes: a Notes window's body (.dockWindowBody .sidebar) or, with no
-   viewer showing, the center (.main.pdfHidden .sidebar), which size it. */
+/* The Library and Notes share this pane. Keep horizontal spacing inside
+   the title and list so the scrollbar sits at the pane edge, as in PDFs. */
 .sidebar {
-  min-width: 300px !important;
+  min-width: 0;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
   background: var(--bg-surface);
-  padding: 12px !important;
+  padding: var(--space-5) 0 !important;
   position: relative !important;
 }
 
 .pageTitleRow {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: var(--space-2) calc(var(--space-4) + var(--space-1));
+  margin: 0 var(--space-5) var(--space-5);
   /* A narrow row keeps the review switch's icon alone (.reviewModeLabel). */
   container: pageTitleRow / inline-size;
 }
@@ -432,11 +433,7 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
      the scrollbar appears. */
   scrollbar-gutter: stable;
   min-height: 0;
-  padding-bottom: 24px;
-  /* Its box reaches the pane's edge, so that a top-level row's "+" is not
-     clipped there. Its content stays where the pane's padding puts it. */
-  margin-left: -12px;
-  padding-left: 12px;
+  padding: 0 var(--space-5) var(--space-7);
 }
 
 .blockRowWrap {
@@ -449,6 +446,8 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 .blockRow {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 2px;
   padding: 2px 6px 2px 2px;
   border-radius: var(--radius-md);
@@ -542,8 +541,11 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 }
 
 .blockBody {
-  flex: 1;
+  /* Give the trailing tools a line of their own before they squeeze
+     the text out of a narrow pane or a deeply nested note. */
+  flex: 1 1 min(6em, 60%);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .blockMeta {
@@ -867,6 +869,47 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
   white-space: normal;
   cursor: text;
   position: relative;
+}
+/* Hit testing and repaint skip what a point or a change does not reach
+   (issue #194). KaTeX makes about a dozen positioned boxes per formula, and
+   Blink and WebKit test every positioned box on the page for every pointer
+   move, wheel step and key, with no bounds check except under a transformed
+   box. An identity transform (not composited: no layer is added) on each
+   rendered note, chat message and display formula lets a point outside the
+   pane that clips it skip that box, and repaints it as one unit. The clip on
+   each note row lets a point inside the notes skip every other row; its
+   margin keeps what reaches past a row drawn (focus rings, a table's handles,
+   a collaborator's caret label). A transform makes the box the containing
+   block of a fixed descendant, so a popup drawn inside one of these boxes is
+   portaled to <body>. A note showing what hangs over the notes below it,
+   an open table cell growing down (.mdTableCellInput) or a change's refused
+   Accept or Reject (.reviewRefusal), takes neither while it shows: the
+   transform would keep it under the next note, the clip would cut it off. */
+.chatBubble,
+.katex-display > .katex {
+  transform: translate(0);
+}
+/* The note's transform and the row's clip take effect only with their
+   exceptions, which are :has(). The refusal is matched anywhere in the row:
+   a notebook sheet drawn in the note (notebook/NoteSheet.jsx) hangs its
+   frames' cards inside it; the rows under a note are its siblings, so
+   theirs never match. */
+@supports selector(:has(*)) {
+  .blockRendered {
+    transform: translate(0);
+  }
+  .blockRendered:has(.mdTableCellInput) {
+    transform: none;
+  }
+  @supports (overflow-clip-margin: 1px) {
+    .blockList .blockRow {
+      overflow: clip;
+      overflow-clip-margin: 24px;
+    }
+    .blockList .blockRow:has(.mdTableCellInput, .reviewRefusal) {
+      overflow: visible;
+    }
+  }
 }
 /* The hover line in the gap between two of the rendered view's blocks
    (BlockTree's gapLine): the whole gap is its hit area, the line its middle;
@@ -1244,6 +1287,19 @@ html[data-shell] .app { padding-bottom: env(safe-area-inset-bottom); }
 }
 .lightboxCaption { margin-top: 10px; font-size: var(--fs-sm); color: #ddd; }
 .blockRendered .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+/* A display formula away from the view is not rendered: the browser skips
+   its style, layout, paint and hit testing, standing it at the height
+   KaTeX's struts give (--math-h, in em, so it holds at any text size;
+   shared/lib/mathRender.js displayHeight). Not `auto`: a height remembered
+   in pixels would go stale when the text size changes. Only where the
+   formula is as wide as the column (in a box that shrinks to its content,
+   a text box or a tooltip, a skipped one would be as wide as nothing), and
+   only where the page is marked for it (data-lazy-math,
+   mathRender.js skipsFormulasAway). */
+[data-lazy-math] :is(.blockRendered, .chatBubble.ai) .katex-display.mathLazy {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--math-h);
+}
 /* GFM task items: hide the list bullet, the checkbox is the marker. */
 .blockRendered li:has(> .mdTaskCheckbox) { list-style: none; margin-left: -18px; }
 .mdTaskCheckbox {
@@ -1878,9 +1934,9 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .reviewBtns > .ctlBtn { width: var(--ctl-close-sm); height: 100%; border-radius: var(--radius-full); }
 .reviewBtns > .ctlBtn.reviewAccept { color: var(--ok); }
 .reviewBtns > .ctlBtn.reviewAccept:hover:not(:disabled) { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-/* Where the viewer reads the page and decides nothing (a page they set to
-   Reading), the pill says who made the change, quietly, in its place. */
-.reviewBtns.reviewWho {
+/* The code view labels the source beside its buttons. On a page set
+   to Reading, the label takes the place of the buttons. */
+.reviewBtns .reviewBy, .reviewBtns.reviewWho {
   display: inline-block;
   max-width: 16rem;
   line-height: calc(var(--ctl-icon-btn-xs) - 2px);
@@ -1892,6 +1948,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   text-overflow: ellipsis;
   cursor: default;
 }
+.reviewBtns .reviewBy { padding-inline: var(--space-4) var(--space-2); font-family: var(--font-sans); }
 /* In a note's row it gives way to the note: a part of the row at most,
    shortened with an ellipsis (its title says it whole), the text keeping
    the rest however narrow the pane. */
@@ -1917,6 +1974,44 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 }
 .reviewRefusal > .chatApprovalDiff { margin-top: 0; }
 .reviewRefusalActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* A file hunk's edit in place, as Overleaf draws a tracked change, the
+   same in the chat card (chat/FileReview.jsx) and the code view
+   (documents/viewers/textDiff.js), in the diff tints (tokens.css --diff-*):
+   what went struck in red on the red word tint (.diffDel, isolated so a
+   direction mark in it never turns the text beside it; an empty line a
+   struck blank), what came on the green word tint (.diffIns, underlined in
+   forced colours, where the tints go), the bar where a line came that
+   shows nothing (an empty line, a line split in two). A hunk whose one
+   side lacks the final break the other has (git's rule) ends its last line
+   in a small tag, git's "No newline at end of file" (fileHunks.js
+   newlineChange), struck when the old side lacked it, marked as come when
+   the new one does; no text of the file. */
+.diffEol {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--bg-active);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.diffEol.del { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.diffEol.ins { background: var(--diff-ins-word); }
+.diffBar { margin-left: -1px; border-left: 2px solid var(--ok); }
+.diffDel {
+  color: var(--danger);
+  background: var(--diff-del-word);
+  text-decoration: line-through;
+  unicode-bidi: isolate;
+}
+.diffDel.diffBlank { display: inline-block; min-width: 1ch; }
+.diffIns { background: var(--diff-ins-word); text-decoration: none; }
+@media (forced-colors: active) { .diffIns { text-decoration: underline; } }
 .aiDeletedWrap .rowToolStandIn { visibility: hidden; pointer-events: none; }
 /* The page header's Editing / Reviewing switch (editor/ReviewMode.jsx): a
    page action with its mode's name, in the accent while Reviewing; in its
@@ -1950,12 +2045,6 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   }
   100% {
     background: var(--highlight-color);
-  }
-}
-
-@media (max-width: 900px) {
-  .sidebar {
-    min-width: 220px !important;
   }
 }
 
@@ -2078,9 +2167,9 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 /* Notion's handles, side by side on the row's first line: "+" (add a block),
    then ⋮⋮ (drag / menu), then the row. Invisible at rest, appear on row hover,
    and get a rounded pill background when hovered themselves. They stand 6px
-   left of the row's box, in the indent at depth and in the pane's padding at
-   the top level, which the .blockList reaches into; further left is the sash's
-   6px hit margin, where a press would resize the pane. The drop rule in
+   left of the row's box, in the indent at depth and in .blockList's padding
+   at the top level. Further left is the sash's 6px hit margin, where a
+   press would resize the pane. The drop rule in
    App's onBlockDragOver counts the 30px that stay inside the box.
    --row-line is the height of the row's first line, so that they sit level
    with it at any text size; a heading's is taller. */
@@ -3675,9 +3764,7 @@ mark.searchMark {
   flex-direction: column;
   overflow: hidden;
 }
-/* The Notes and Chat windows fill their body, as narrow as their slot is:
-   min-width beats .sidebar's own floor, so the notes wrap rather than run
-   under the slot's edge. */
+/* The Notes and Chat windows fill their body, as narrow as their slot is. */
 .dockWindowBody .sidebar,
 .dockWindowBody .chatPanel {
   flex: 1 1 auto;
@@ -4051,8 +4138,11 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   align-items: flex-end;
   gap: 4px;
   flex-shrink: 0;
+  max-width: 100%;
   margin-left: auto;
 }
+/* Docked Notes puts the buttons in the window header. */
+.pageHeadSide:empty { display: none; }
 /* Line the stack up with the buttons' icons, not with their wider boxes. */
 .pageHeadSide .presenceBar { margin-left: 0; margin-right: calc((var(--ctl-icon-btn) - 16px) / 2); }
 /* page action buttons on the title line: AI title, metadata, delete */
@@ -4060,6 +4150,9 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
   display: flex;
   flex-direction: row;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: 2px;
   flex-shrink: 0;
   margin-left: auto;
@@ -4152,6 +4245,7 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 .chatSettingsPop .setSlider { width: 100%; }
 .chatSettingsPop .setRange { flex: 1; min-width: 0; }
 .chatSetSection .settingRow { padding: 0; }
+.chatGrantList { overflow-wrap: anywhere; max-height: 6em; overflow-y: auto; }
 /* Chat history popover (header clock): search box over the bucket's earlier
    conversations; the active one leads, highlighted. Layout only — rows are
    plain hover rows with a menu each ("⋯", .rowMenuHost), rename is an
@@ -5183,7 +5277,25 @@ a.shareBrand:hover { background: var(--bg-hover); }
 }
 .chatQueue + .chatComposer { z-index: 1; }
 .chatQueueList { position: relative; display: flex; flex-direction: column; }
-.chatQueueNote { padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--fs-2xs); color: var(--text-dim); }
+.chatQueueNote {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+  font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary);
+}
+.chatQueueNote > span { margin-right: auto; }
+.chatQueueMessage { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.chatQueueMessage .chatQueueEdit { flex: none; }
+.chatFollowUps {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3);
+  padding-block: var(--space-1) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid var(--border-light);
+}
+.chatFollowUpReason { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.35; }
+.chatFollowUps .chatFollowUpReason { margin-right: auto; padding-inline-start: var(--space-2); }
+.chatFollowUps .uiBtn { flex: none; gap: var(--space-2); }
+.chatFollowUps kbd { font: inherit; font-size: var(--fs-2xs); opacity: 0.82; margin-inline-start: var(--space-1); }
+@container composer (max-width: 18rem) {
+  .chatFollowUps kbd { display: none; }
+}
 .chatQueueRow {
   display: flex;
   align-items: center;
@@ -5243,6 +5355,7 @@ a.shareBrand:hover { background: var(--bg-hover); }
    model chip, mic). The box takes the field focus ring while anything inside
    has focus. */
 .chatComposer {
+  container: composer / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -5611,8 +5724,10 @@ a.shareBrand:hover { background: var(--bg-hover); }
 
 /* --- page header: title with category chips below, buttons at the right --- */
 .pageTitleMain {
-  flex: 1;
+  /* Let the actions move below the title based on their actual width. */
+  flex: 1 1 8rem;
   min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -6006,10 +6121,11 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 .chatChangeItems > div { margin-top: 2px; }
 /* A file a computer agent's turn changed and Gamma journaled
    (chat/FileReview.jsx): its lines counted after its path, then its hunks
-   unfolded as a unified diff, each under its place, its state and its
-   button, in the code view's monospace and its diff tints (tokens.css
-   --diff-*): its context muted, what went on --danger-bg, what came on
-   the green line tint, their changed words a step stronger. */
+   unfolded, each under its place, its state and its button, drawn as the
+   code view draws it, in its monospace and its diff tints (tokens.css
+   --diff-*): its context muted, then its lines with what went struck and
+   what came marked in place (fileHunks.js hunkRows), whole lines that went
+   as struck rows, no row tinted. */
 .chatFileLines { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .chatChangeItems.chatFileHunks { margin: var(--space-1) 0 var(--space-2) 21px; /* ds-allow: the row's icon and gap, as .chatRevertAsk */ }
 .chatChangeItems.chatFileHunks[open] { max-height: 24em; }
@@ -6030,14 +6146,15 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
   white-space: pre;
 }
 .chatHunkRow { padding: 0 var(--space-2); }
-.chatHunkRow::before { display: inline-block; width: 1.5ch; color: var(--text-muted); content: " "; }
 .chatHunkRow.ctx { color: var(--text-muted); }
-.chatHunkRow.del { background: var(--danger-bg); }
-.chatHunkRow.del::before { content: "−"; }
-.chatHunkRow.ins { background: var(--diff-ins-bg); }
-.chatHunkRow.ins::before { content: "+"; }
-.chatHunkRow del { background: var(--diff-del-word); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
-.chatHunkRow ins { background: var(--diff-ins-word); text-decoration: none; }
+/* Line by line (documents/diffLayout.js "unified"), as git draws a hunk: a
+   sign before each row, what went on --danger-bg, what came on the green
+   line tint (--diff-ins-bg), their changed words marked as in the text. */
+.chatHunkRows.unified > .chatHunkRow::before { display: inline-block; width: 2ch; color: var(--text-muted); content: " "; }
+.chatHunkRows.unified > .chatHunkRow.del { background: var(--danger-bg); }
+.chatHunkRows.unified > .chatHunkRow.del::before { content: "−"; }
+.chatHunkRows.unified > .chatHunkRow.ins { background: var(--diff-ins-bg); }
+.chatHunkRows.unified > .chatHunkRow.ins::before { content: "+"; }
 .chatHunkMore { margin-top: var(--space-3); color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--text-scale, 1)); }
 /* Agent tool calls (folder/paper chat): one row per call, click to expand the
    arguments and the output the model got back. */
@@ -7736,7 +7853,7 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 /* Same shape as a settings PaneHead: an icon chip leading a title + one line
    of explanation, over a right-aligned action row. */
 .confirmModal { width: min(420px, calc(100vw - 32px)); }
-.confirmHead { display: flex; align-items: flex-start; gap: 11px; }
+.confirmHead { display: flex; align-items: flex-start; gap: 11px; overflow-y: auto; overflow-wrap: anywhere; }
 .confirmIcon {
   display: inline-flex;
   align-items: center;

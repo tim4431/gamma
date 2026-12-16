@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { TabGroups } from "../workspace/TabGroups";
 import PagePane, { keepPaneTree } from "../workspace/PagePane";
-import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder } from "../workspace/tabLayout.js";
+import { activate as activateGroupIn, activeGroup, groupById, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile as reconcileGroups, removeGroup, removeTab, reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder } from "../workspace/tabLayout.js";
 import { gatherPanes, isDragged, landTab, moveInStrip, normalizeTabs, stepTarget, takeGroups } from "../workspace/stripGroups.js";
 import { useStripGroups } from "../workspace/useStripGroups.jsx";
 import PdfViewer, { openPdfDocument, preloadPdfEngine } from "../pdf/PdfViewer";
@@ -28,6 +28,7 @@ import { basePixels } from "../pdf/pageRaster";
 import { DEFAULT_HIGHLIGHT, LINK_COLOR, highlightColor, normalizeColor } from "../shared/model/palette.js";
 import { presetName, withStyle } from "../shared/model/markStyle.js";
 import { PaletteContext } from "../shared/ui/paletteContext.js";
+import { DiffLayoutContext } from "../documents/diffLayout.js";
 import { MarkMenuRows, MarkToolsContext } from "../pdf/MarkTools.jsx";
 import { HighlighterMenu, HighlighterRows, HighlighterStrip } from "../pdf/HighlighterStrip.jsx";
 import { useTextHighlighter } from "../pdf/useTextHighlighter.js";
@@ -41,7 +42,7 @@ import { byteProgress, bytesInfo, progressText, relocationSummary, taskTitle } f
 import { isActive } from "../tasks/taskModel.js";
 import { isSourceLink, parseGammaLink } from "../shared/model/gammaLinks.js";
 import { pageHostUser, publicPath } from "../shared/lib/slug.js";
-import { API, apiJson, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
+import { API, apiJson, jsonInit, assetUrl, getShareToken, setShareView, withShare, withWorkspace, blockLinkUrl, setCurrentWorkspace, getCurrentWorkspace, setLinkName, makeId, fmtBytes, getDocIdForUrl, metaSourceInfo, resolvePdfUrl, probePdfUrl, setExpectedUser, getExpectedUser, usePersistedState, usePersistedFlag, copyFlavours, copyText, copyRich, escapeHtml } from "../shared/lib/utils";
 import {
   AutoGrowTextarea,
   BlockDropIndicator,
@@ -55,8 +56,12 @@ import {
 } from "../shared/ui/Widgets";
 import { OpenTabs } from "../workspace/OpenTabs.jsx";
 import { BlockTree, _dragState } from "../editor/BlockTree";
+import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
+import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
@@ -94,8 +99,8 @@ import { backdropPress, menuPress, triggerPress } from "../shared/ui/press.js";
 import { lastPointer, touchScreen, touchTyping } from "../shared/lib/pointer.js";
 import { appShell, nativeHost, postToHost } from "../shared/lib/host.js";
 import { dispositionName, saveBlob } from "../shared/lib/saveFile.js";
-import { pickFiles } from "../shared/lib/pickFiles.js";
-import { canPickFolder, filesUpload, folderPick } from "../transfers/folderZip.js";
+import { canFilterExtensions, canPickFolder, pickFiles } from "../shared/lib/pickFiles.js";
+import { filesUpload, folderPick } from "../transfers/folderZip.js";
 import { reviewsImport } from "../transfers/importApi.js";
 import { doneWithOpenedFile, hostOpensFiles, listOpenedFiles, onFilesOpened, openedKind, placeOpenedFiles,
   readOpenedFile } from "../transfers/openedFiles.js";
@@ -205,7 +210,7 @@ import { useBlockHistory } from "../editor/blockHistory.js";
 import { useMarks } from "../markup/MarkupLayers";
 import { PageToolsContext } from "../markup/PageTools";
 import { makeStableActions, useStableActions } from "../shared/lib/stableActions.js";
-import { keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
+import { keepEach, keepIfSame, keepIfSameJson, sameItems, sameMap, sameObject } from "../shared/lib/keepIfSame.js";
 import { blocksById, commentAnchors, pageHighlights, recordingList, sheetNumbersOf, stampedList } from "./treeDerived.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";
 import { useTextBoxes } from "../markup/useTextBoxes";
@@ -355,6 +360,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
+import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { DialogOverlay, Popover } from "../shared/ui/Surfaces";
 import { preloadSvgSanitizer } from "../shared/ui/DiagramFigure";
 import { IconSwap, MorphText } from "../shared/ui/MotionWidgets";
@@ -410,6 +416,7 @@ const FolderPickerDialog = lazySurface(() => import("../vault/FolderPickerDialog
 const TrackDialog = lazySurface(() => import("../explorer/TrackDialog"));
 // Detach of a synced folder (explorer/DetachDialog.jsx), while open.
 const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
+const FolderReviewDialog = lazySurface(() => import("../explorer/FolderReviewDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
 const FilesWindow = lazySurface(() => import("../explorer/FilesWindow.jsx"));
@@ -614,6 +621,12 @@ function captureViewerSnapshot(root) {
 // for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
 pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
+// The code view's save owners (documents/textSessions.js) likewise, each
+// sending only while the tab is still its account's and workspace's.
+configureTextSessions({
+  request: (method, path, body, signal) => apiJson(`${API}${path}`, { ...jsonInit(method, body), signal }),
+  identity: () => ({ account: getExpectedUser() || "", ws: getCurrentWorkspace() }),
+});
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
 window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
@@ -628,6 +641,10 @@ function CardCarousel({ label, children, className, guide }) {
     </div>
   );
 }
+
+// The drop line over the notes, the one reader of its store
+// (editor/blockDrop.js): a dragover that moves the line renders this alone.
+const BlockDropLine = () => <BlockDropIndicator target={useBlockDrop()} />;
 
 // The share popover's invite box: the account directory as a picker, fetched
 // only while the popover is open (the box mounts with it).
@@ -2666,10 +2683,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (focusedBlockId) goHome(true, true);
     }
   }
-  // A group's tabs as its strip shows them: the list's, in its order, which
-  // the arrangement follows (reconcile) and a strip must not wait for: a
-  // strip group's change reorders the list in one render.
-  const groupTabs = (group) => openTabs.filter((tab) => group.tabs.includes(tab.id));
+  // A group's tabs as its strip shows them (tabLayout.js stripTabs): the
+  // list's, in its order, so a strip group's change reorders the list in
+  // one render, and the same array while they read the same.
+  const keptStripTabs = useMemo(stripTabs, []);
+  const groupTabs = (group) => keptStripTabs(openTabs, group);
   const activateTabGroup = (groupId, tabId, target) => applyLayout(activateGroupIn(tabLayoutRef.current, groupId, tabId), { target });
   // A tab moved into another pane lands in the strip group it is dropped
   // inside, or keeps or leaves its own (landTab).
@@ -3458,6 +3476,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // the account-scoped ones follow the account through its profile
   // (useProfileSync). A guest's account is thrown away, so theirs stay local.
   const appPrefs = useAppPrefs();
+  // How a text file's suggestions are drawn (documents/diffLayout.js), for
+  // the code view, its strip and the chat's card.
+  const diffLayout = useMemo(() => ({ layout: appPrefs.fileDiffLayout, setLayout: appPrefs.setFileDiffLayout }),
+    [appPrefs.fileDiffLayout, appPrefs.setFileDiffLayout]);
   // The account's presets replaced this browser's own edited list on load
   // (prefs.js `onReplaced`): one question a session offers to push the
   // local list instead (docs/dev/handwriting.md "Presets follow the
@@ -4497,8 +4519,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // with how many files each work folder's directory holds (folderMeta)
         // and which were written lately (the Files window's reads again)
         libTreeRef.current = { ...libraryTree(data), workCounts: data.work_counts || {}, workChanges: data.work_changes || null };
-        if (still) for (const read of [children, libTreeRef.current]) homeReadRef.current.add(read);
-        setHomeBlocks(children);
+        if (still) homeReadRef.current.add(libTreeRef.current);
+        // A row that reads the same keeps its object, and the list itself
+        // when they all do (keepEach): a wake that brings nothing new
+        // renders no row that takes the pages.
+        setHomeBlocks((prev) => { const kept = keepEach(prev, children); if (still) homeReadRef.current.add(kept); return kept; });
         setLibTree(libTreeRef.current);
         setHomeLoaded(true);
         setHomeFailed(false);
@@ -4548,12 +4573,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // `highlights`); a request on the open page bumps pdfJumpReq.
   const pendingJumpRef = useRef(null);
   const [pdfJumpReq, setPdfJumpReq] = useState(0);
-  // Phase B2a: drop indicator state
-  const [dropTarget, setDropTarget] = useState(null); // { targetId, above, rect }
-  const dragLeaveTimer = useRef(null);
-
+  // The drop line over the notes: editor/blockDrop.js's store, which only
+  // the line reads (BlockDropLine), and BlockTree.jsx's rows and editor
+  // reach through window._gammaSetDropTarget.
   useEffect(() => {
-    window._gammaSetDropTarget = (dt) => { clearTimeout(dragLeaveTimer.current); setDropTarget(dt); };
+    window._gammaSetDropTarget = blockDrop.show;
     // The indicator is fixed to the viewport, so a drag end the rows miss (a
     // row re-rendered under the pointer, the dragend of a handle the move
     // detached) would leave a line hanging over the notes (#88). Every drag
@@ -4565,9 +4589,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       _dragState.draggingIds = null;
       _dragState.fragment = null;
       _dragState.dropTarget = null;
-      setDropTarget(null);
+      blockDrop.show(null);
     };
-    const hide = () => setDropTarget(null);
+    const hide = () => blockDrop.show(null);
     window.addEventListener("dragstart", reset, true);
     window.addEventListener("dragend", reset, true);
     window.addEventListener("drop", hide, true);
@@ -4749,13 +4773,22 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its parent and the parent's folded ones unfolded for it, and flashes
   // (the scroll effect below). A hunk of the page's file (an agent's change,
   // `where.file`) is the code view's to land on once it draws it: a
-  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx). The
+  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx), the
+  // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
+  // The review's cursor (chat/reviewOrder.js) on a change landed on, its
+  // page's or another's: Previous and Next go on from there.
+  const cursorOnChange = (pageId, where) => {
+    if (where.key && reviewCursor(pageId)?.key !== where.key) setReviewCursor(pageId, { key: where.key, pos: null });
+  };
   const landOnChange = (where) => {
     if (!where?.blockId) return;
+    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -4857,6 +4890,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     enabled: !readOnly && !!focusedBlockId,
     caretRef,
     caretBeforeRef,
+    // the review decisions' place among this history's entries
+    onHistoryDrop: (count) => noteReview.historyDropped(null, "notes", count),
     onCaret: (caret) => { pendingCaretRef.current = caret; },
     // a run of typing in a box's editor merges like one in a row's, and
     // an undo there keeps that editor, not the box's row, open
@@ -5111,7 +5146,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     },
     act: (action, ids, data) => blockSelectionAction(action, ids, data),
   });
-  useEffect(() => {
+  // Before the frame paints: a page opened draws its notes where they land,
+  // never a frame at their top (nor, at the landing place, a frame of
+  // display formulas the browser had skipped there, app.css .mathLazy).
+  useLayoutEffect(() => {
     const land = landingRef.current;
     if (!land) return;
     landingRef.current = null;
@@ -5596,9 +5634,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
-    if (where.file) { // a hunk of its file: the code view lands on it once it draws it
+    cursorOnChange(pageId, where);
+    if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
+      setPdfHidden(false);
+      setPhonePanel(null);
       return;
     }
     if (where.struck) {
@@ -8137,11 +8178,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       else if (o.pick === "folder") pickFiles({ directory: true }, (files) => review(folderPick(files, { filter: filterFolder })));
       else if (multiple) {
         // Notes picked together go up as one .zip named after the source.
-        // Safari on an iPhone or iPad and the Android app (no folder
-        // picker: canPickFolder) grey out a file whose extension they have
-        // no type for, a .note, .ntb or .goodnotes among them, so there the
-        // picker takes any file and the server says what it cannot read.
-        pickFiles({ accept: canPickFolder() ? accept : "", multiple: true },
+        // Some pickers cannot select unknown note formats through a filter.
+        pickFiles({ accept: canFilterExtensions() ? accept : "", multiple: true },
           (files) => review(files.length === 1 ? files[0] : filesUpload(files, t(label))));
       } else pickFiles({ accept }, ([file]) => review(file));
       return;
@@ -8527,11 +8565,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const { inkRuler, toggleInkRuler, clearInkRuler, inkRulerOptions, stampRulerLine, onRuler } = useInkRuler({
     focusedBlockId, readOnly, inkStale, pdfHidden, notebook, inkUi, inkVisible, inkPen, setInkRulerUnits,
     pasteTarget, openRulerRow, closeRulerRow, handleInkStroke, undoableInkStatus });
-  // The zoom window (ink/useInkZoom.js): opened on the PDF page in view,
-  // its New line, the panel's and the layers' changes; another page, the
-  // PDF hidden, the notebook view or a phone's layout close it.
-  const { inkZoom, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
-    focusedBlockId, readOnly, isPhone, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
+  const { inkZoom, zoomFits, toggleInkZoom, inkZoomNewLine, changeInkZoom, handleInkZoom, clearInkZoom } = useInkZoom({
+    focusedBlockId, readOnly, stripOpen: inkUi.open, pdfHidden, notebook, inkZoomHeight: appPrefs.inkZoomHeight, viewerWrapRef,
     pasteTarget, setStatus });
   // The strip closes (its ✕, Esc, the viewer's pen button): the tools
   // disarm, the ruler goes and the zoom window closes.
@@ -8546,7 +8581,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // tidy a table), the text box and the picture let go, the lasso cleared
   // and the ink tools put down, at once (flushSync: what they leave is
   // queued before the flush), a note's or a highlight's wait for a press
-  // ended, then the page's queued edits and the handwriting sent. A save
+  // ended, then the page's queued edits, the handwriting and the typing in
+  // its file's code view sent (documents/textSessions.js). A save
   // that does not get through leaves the page as it was, and says so
   // (ReviewMode's status), as a recording running on the page does: its
   // writes go on until it is stopped.
@@ -8563,7 +8599,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       });
       await collabRef.current.flush();
       await flushInk();
-      if (collabRef.current.hasPending(pageId) || inkPending()) throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      const fileSaved = await flushFile(pageId);
+      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
+        throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
+      }
     }
     await pageReading.setReading(pageId, true);
   }
@@ -9226,8 +9265,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // rows get one stable wrapper per name that calls the latest one
   // (shared/lib/stableActions.js), so a memoized row re-renders only when
   // one of its data props changed; a name that is null or undefined (a
-  // feature the row gates on) stays so.
+  // feature the row gates on) stays so. The notes' sheets take their
+  // context the same way (noteSheetCtx, made after the early returns).
   const stableRowProps = useMemo(makeStableActions, []);
+  const stableSheetCtx = useMemo(makeStableActions, []);
   useEffect(() => { if (!notebook) setPaperMenu(false); }, [notebook]);
   // Turning scribble-to-erase on explains the gesture, once a session.
   const scribbleHintRef = useRef(true);
@@ -9474,6 +9515,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       run();
     } });
   }
+  // Accept and Reject as steps of the page's undo, each said with Undo
+  // beside it; Ctrl+Z (or the code view's own Undo) takes back the page's
+  // last one while no typing newer than it stands in the surface pressed in
+  // (chat/useDecisionUndo.js), Ctrl+Shift+Z decides it again.
+  const decisionFirst = useDecisionUndo({ account: authUser?.user, setStatus, sayUndoable, focusedPageRef: focusedBlockIdRef,
+    notesDepths: () => blockHistory.depths(), undoCommand: (redo) => appCmdRef.current?.undo?.(redo) });
   // The block history's: its Undo runs the app.undo command, so the
   // message names no key.
   function undoableStatus(msg) {
@@ -9577,6 +9624,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         return undefined;
     }
   }
+  // The Save command and the viewer use the same work folder permissions.
+  const textVault = vault.state?.vault;
+  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
+    && textVault.text_editor === true;
   bindingsRef.current = keybindings;
   appCmdRef.current = {
     shareMode, homeMode, readOnly, hasPage: !!focusedBlockId, hasPdf: !!pdfUrl && !homeMode, hasDoc: !!doc && !homeMode, commentsOn,
@@ -9599,14 +9650,36 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // The tab the strip shows active: a pressed one whose page is still on
     // its way, else the open page's.
     closeTab: () => closeTab(tabPick || focusedBlockId),
+    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileCanSave(focusedBlockId),
+    saveTextFile: () => { requestFileSave(focusedBlockId); },
     mouseBack: () => {
       if (navStackLen) goBackNavRef.current?.();
       else if (!homeMode) goHome();
     },
     undo: (redo) => {
       const active = document.activeElement;
-      const inEditor = !!active?.closest?.(".cm-editor");
+      // The code view's own history while its text has the focus
+      // (`.docTextContent`, or a hunk's buttons drawn in it) or one of the
+      // file's controls (its bar, the review strip, the list under it):
+      // the file's typing (documents/textSessions.js stepFileHistory),
+      // never the notes'; a read-only code view has nothing to undo. Find's
+      // field and a comment's editor beside the text keep their own undo,
+      // and the rest of the view (the cards' buttons) is the notes'. The
+      // page's last Accept or Reject comes first where no typing in that
+      // surface is newer (`decisionFirst`).
+      const codeView = active?.closest?.(".docTextView");
+      const text = active?.closest?.(".cm-content")?.classList.contains("docTextContent")
+        || (active?.closest?.(".docTextBar, .docReviewList") && !isTextField(active))
+        ? codeView?.querySelector(".docTextContent") : null;
+      if (text) {
+        if (decisionFirst("file", redo, codeView.dataset.pageId)) return true;
+        if (!stepFileHistory(text, redo)) setStatus(redo ? t("Nothing to redo in this file.") : t("Nothing to undo in this file."));
+        return true;
+      }
+      if (codeView && isTextField(active)) return false;
+      const inEditor = !codeView && !!active?.closest?.(".cm-editor");
       if (!inEditor && isTextField(active)) return false;
+      if (decisionFirst("notes", redo)) return true;
       const applied = stepBlockHistory(redo, inEditor);
       if (applied || inEditor || !active || active === document.body) reportUndo(applied, redo);
       // Always swallowed in an editor: the browser's native contenteditable
@@ -10088,8 +10161,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   useEffect(() => { setPhonePanel(null); }, [focusedBlockId, homeMode]);
   // what each page is filed in (a sub-page in its top's folders), where it
   // is, how many pages it holds and whether it reads a file on this computer
-  // (libraryUtils.pageBlocksOf)
-  const pageBlocks = useMemo(() => pageBlocksOf(knownBlocks, libTree), [knownBlocks, libTree]);
+  // (libraryUtils.pageBlocksOf). Each listing read makes a new tree, which
+  // also tells the summaries to read again (useSummaries' `version`), so
+  // the rows are kept here instead (keepEach): a read that changed nothing
+  // hands the notes' rows, the link cards and the pickers the same list.
+  const pageBlocksPrev = useRef(null);
+  const pageBlocks = useMemo(() => (pageBlocksPrev.current = keepEach(pageBlocksPrev.current, pageBlocksOf(knownBlocks, libTree))), [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
   // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
   // "Flags"): the marks every row, card, tab and the open page draw, and
@@ -10126,6 +10203,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const work = useWorkFolderActions({
     tree: workTree, pages: pagesById, focusedId: focusedBlockId, focusedBlock, vault, setStatus, confirm: setConfirmBox, openPage, tasks,
     menuFolder: homeMenu?.kind === "folder" ? homeMenu.id : "", listing: libTree, signedIn: !shareMode && !!authUser?.user && !authUser?.is_guest,
+    canEdit: lib.organize,
     reload: async (ids) => {
       await fetchHomeBlocks();
       if (ids.includes(focusedBlockIdRef.current)) loadBlocksForBlock(focusedBlockIdRef.current);
@@ -10718,10 +10796,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone).
+  // the desktop alone). The code view edits a work folder's text file where
+  // this computer's server keeps the folder, unpaused and done choosing,
+  // and offers the editor (`vault.text_editor`, useVault: the desktop app),
+  // for an editor of the workspace on a page not set to Reading.
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, scale: pdfScale,
+    review, writable: fileWritable, checkingAccess: vault.checking && review === "decide" && inPlace(doc), scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
@@ -11149,11 +11230,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     textHighlighter.off();
     openInkStrip();
   };
-  const noteSheetCtx = notebook ? null : {
+  // The same object while the marks, the strip's state and whether there
+  // are sheets read the same, so its provider around BlockTree changes
+  // nothing for a key typed elsewhere.
+  const noteSheetCtx = notebook ? null : stableSheetCtx({
     marks, inkOpen: inkUi.open,
     onPen: openInkTools, onPenPreload: MarkupToolbar.preload, onPaper: setSheetPaper, onPaperAll: applyPaperToAll, onAddAfter: addSheetAfter,
     onNotebookView: hasSheets ? (sheetId) => setNotebookView(focusedBlockId, true, { id: sheetId, fy: 0 }) : undefined,
-  };
+  });
   const markupToolbar = (
     <LazyBoundary>
       <MarkupToolbar
@@ -11184,8 +11268,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           if ("return" in patch) setInkEraserReturn(patch.return);
         }}
         onLasso={setInkLassoMode} lassoPictures={inkLassoPictures} onLassoPictures={setInkLassoPictures}
-        // the zoom window: on a PDF page in view, never on a phone
-        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} phone={isPhone} onToggleZoom={toggleInkZoom}
+        zoomOpen={!!inkZoom} zoomAvailable={docView.viewer === "pdf" && !docView.notebook && !pdfHidden} onToggleZoom={zoomFits ? toggleInkZoom : null}
         onClose={closeInkStrip}
       />
     </LazyBoundary>
@@ -12623,10 +12706,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onBlockDragOver: (e, block) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
-                    clearTimeout(dragLeaveTimer.current);
                     // Only a block's ⋮⋮ drag or an object frame's drag shows
                     // where it lands: a link or text selection dragged over
                     // the notes has no dragend to take the line away again.
+                    // A line moves only when the target, side, depth or
+                    // rectangle changed (blockDrop.show), so a dragover that
+                    // changes none of them renders nothing.
                     const frag = _dragState.fragment;
                     if (!_dragState.draggingId && !frag) return;
                     const wrap = e.currentTarget.closest(".sortableBlockWrap");
@@ -12645,7 +12730,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                           const rr = rendered.getBoundingClientRect();
                           const dt = { targetId: block.id, inside: true, offset: gap.offset, rect: { top: gap.y, left: rr.left, width: rr.width } };
                           _dragState.dropTarget = dt;
-                          setDropTarget(dt);
+                          blockDrop.show(dt);
                           return;
                         }
                       }
@@ -12655,23 +12740,17 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     const nested = (px - r.left) > 62;
                     const dt = { targetId: block.id, above, depth: nested ? td + 1 : td, rect: { top: r.top, left: r.left, width: r.width, bottom: r.bottom } };
                     _dragState.dropTarget = dt;
-                    setDropTarget(dt);
+                    blockDrop.show(dt);
                   },
-                  // Hides the line, deferred: a dragleave is followed by
-                  // the next row's dragover within a frame when the pointer
-                  // just crossed rows (and in some engines its relatedTarget
-                  // is null, which would read as "left the notes"). The
+                  // Hides the line, deferred (blockDrop.hideSoon). The
                   // computed target stays — a drop right after a leave still
                   // lands where the line was; a drop elsewhere goes through
                   // the window's drop/dragend reset instead.
-                  onBlockDragLeave: () => {
-                    clearTimeout(dragLeaveTimer.current);
-                    dragLeaveTimer.current = setTimeout(() => setDropTarget(null), 80);
-                  },
+                  onBlockDragLeave: () => blockDrop.hideSoon(),
                   onBlockDrop: (e, block) => {
                     e.preventDefault();
                     const dt = _dragState.dropTarget;
-                    setDropTarget(null);
+                    blockDrop.show(null);
                     _dragState.dropTarget = null;
                     _dragState.draggingId = null;
                     const frag = _dragState.fragment;
@@ -12747,7 +12826,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                       {notesTail}
                     </ListMotion>
                     {notesReplayDock}
-                    <BlockDropIndicator target={dropTarget} />
+                    <BlockDropLine />
                   </>
                 );
               })()
@@ -13252,9 +13331,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
             <MenuItem icon={UploadIcon} disabled={loading} data-guide="add.upload"
               onClick={() => pickFiles({ multiple: true }, (files) => { setOpenPopover(null); uploadFiles([...files]); })}>{t("Upload files…")}</MenuItem>
-            <MenuItem icon={FolderIcon} disabled={loading}
-              onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
-              title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            {canPickFolder() ? (
+              <MenuItem icon={FolderIcon} disabled={loading}
+                onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
+                title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            ) : null}
             <MenuItem icon={FilePlusIcon} data-guide="add.newPage" onClick={() => createPage()}>{t("New page")}</MenuItem>
             <MenuItem icon={NotebookIcon} data-guide="add.newNotebook" onClick={() => createNotebook()}
               title={t("A page of blank paper to write on, with pages added as you go")}>{t("New notebook")}</MenuItem>
@@ -13984,6 +14065,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     <ThreadPlaceContext.Provider value={placeOf}>
     <RecordingContext.Provider value={recordingCtx}>
     <PaletteContext.Provider value={palette}>
+    <DiffLayoutContext.Provider value={diffLayout}>
     <MarkToolsContext.Provider value={textHighlighter.markTools}>
     <MentionContext.Provider value={mentionPeople}>
     <MentionClock.Provider value={reminders.now}>
@@ -14652,17 +14734,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         // data-popover keeps an open popover (e.g. search) alive while the dialog is up
         <DialogOverlay data-popover="confirm" {...backdropPress(cancelConfirm)}>
           <div
-            className="reportModal confirmModal"
+            className="reportModal confirmModal" role="alertdialog" aria-modal="true"
+            aria-labelledby="confirmTitle" aria-describedby="confirmMessage"
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); cancelConfirm(); }
+              trapDialogTab(e);
+            }}
           >
             <div className="confirmHead">
               <span className={`confirmIcon ${confirmBox.danger ? "danger" : ""}`}>
                 {confirmBox.danger ? <AlertCircleIcon size={16} /> : <InfoIcon size={16} />}
               </span>
               <span className="settingText">
-                <span className="reportModalTitle">{t(confirmBox.title)}</span>
-                <span className="confirmMessage">{t(confirmBox.message)}</span>
+                <span id="confirmTitle" className="reportModalTitle">{t(confirmBox.title)}</span>
+                <span id="confirmMessage" className="confirmMessage">{t(confirmBox.message)}</span>
               </span>
             </div>
             <div className="reportModalBtns">
@@ -14759,13 +14845,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           <DetachDialog {...work.detachDialog} />
         </LazyBoundary>
       ) : null}
+      {work.reviewDialog ? (
+        <LazyBoundary>
+          <FolderReviewDialog {...work.reviewDialog} />
+        </LazyBoundary>
+      ) : null}
       {vault.tracking ? (
         <LazyBoundary>
           <TrackDialog link={vault.tracking.link} fresh={vault.tracking.fresh} tick={vault.tracking.tick} setStatus={setStatus}
             onClose={vault.closeTracking}
-            onSaved={(ticked) => {
+            onSaved={(ticked, reviewOnly) => {
               const { link, tick } = vault.tracking;
               vault.closeTracking();
+              if (reviewOnly) {
+                vault.refreshLinks();
+                setStatus(t("Saved"));
+                return;
+              }
               // A file opened from this computer (?tick=) in a work folder of
               // this server: left unticked, said so; ticked, its page opens
               // once the round read it.
@@ -14879,7 +14975,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         onOpenFile={(row) => { files.remember(row); openPage(row.id); }}
       /></LazyBoundary> : null}
       {guideMounted ? <LazyBoundary><GuideOverlay guide={guide} keybindings={keybindings} /></LazyBoundary> : null}
-      {helpMounted ? <LazyBoundary><HelpPanel guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
+      {helpMounted ? <LazyBoundary><HelpPanel localAgents={localAgents} pageComputers={pageComputers} guide={guide} isPhone={isPhone} keybindings={keybindings} openSettings={openSettingsPane}
         showTips={suggestTours} setShowTips={setSuggestTours} version={authUser?.build?.version}
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
@@ -14910,6 +15006,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           setSmoothWheel,
           pdfFlow,
           setPdfFlow,
+          fileDiffLayout: appPrefs.fileDiffLayout,
+          setFileDiffLayout: appPrefs.setFileDiffLayout,
           // the server's relocate-highlights run reads these from the profile
           relocateMinMatch: appPrefs.relocateMinMatch,
           setRelocateMinMatch: appPrefs.setRelocateMinMatch,
@@ -15504,6 +15602,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               const [up, down] = [folderNeighbour(libTree, id, -1), folderNeighbour(libTree, id, 1)];
               const stepping = lib.organize && homeMode && homeSort === "manual" && folders.length === 1 && !inWork;
               const choose = folders.length === 1 && lib.organizeIn(id).chooseFiles ? work.chooser(id) : null;
+              const review = folders.length === 1 ? work.reviewOf(id) : null;
               // A synced folder's root: Stop syncing with {computer}…, a
               // danger row, for its vault's maker and the workspace's owner
               // (its plan read ahead), disabled while that is read and, with
@@ -15522,6 +15621,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   choose && (
                     <MenuItem key="track" icon={SquareCheckIcon} title={t("Choose which files of its directory the synced folder tracks")}
                       onClick={() => { setHomeMenu(null); choose(); }}>{t("Choose files…")}</MenuItem>
+                  ),
+                  review && (
+                    <MenuItem key="review" icon={TextSearchIcon} onPointerEnter={FolderReviewDialog.preload}
+                      onClick={() => { setHomeMenu(null); review(); }}>{t("Review external changes…")}</MenuItem>
                   ),
                 ],
                 [
@@ -15737,6 +15840,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     </MentionClock.Provider>
     </MentionContext.Provider>
     </MarkToolsContext.Provider>
+    </DiffLayoutContext.Provider>
     </PaletteContext.Provider>
     </RecordingContext.Provider>
     </ThreadPlaceContext.Provider>

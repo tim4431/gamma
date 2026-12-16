@@ -63,6 +63,8 @@ def _recover(rnd) -> None:
                                     if kinds.by_kind(row["kind"]).in_place else _plan_landed(rnd, page_id, pending))
                 if done:
                     store.promote(rnd.id, path, token, **fields)
+                    if row["kind"] == kinds.FILE.name:
+                        rnd._promoted(path)
                 elif done is not None or not page_id:     # None: settled when the push brings the page back
                     store.drop(rnd.id, path, token)
             elif op == "create":

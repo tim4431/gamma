@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  FORMATS, body, boxOf, initial, isSelected, ofFormat, tickChange, toggle, toggleAll, toggleFormat,
+  FORMATS, body, boxOf, initial, isSelected, ofFormat, savePlan, tickChange, toggle, toggleAll, toggleFormat,
 } from "../src/explorer/trackSelection.js";
 
 // A paper's directory as the tree route lists it under the preset: build/
@@ -27,6 +27,21 @@ const byPath = new Map(entries.map((e) => [e.path, e]));
 const at = (path) => byPath.get(path);
 const chosen = (state) => entries.filter((e) => !e.directory && isSelected(state, e)).map((e) => e.path);
 const box = (state, path) => boxOf(state, path === "" ? { path: "", directory: true } : at(path), byPath);
+
+test("review mode alone updates the link without writing .gammaignore or resuming a paused folder", () => {
+  const link = { external_review: "off", library: true };
+  const draft = { selection: body(initial("file")), library: true, externalReview: "always" };
+  const mode = { external_review: "always" };
+  assert.deepEqual(savePlan(link, draft), { changed: true, reviewOnly: true, settings: mode });
+  for (const change of [{ selection: body(initial("preset")) }, { tick: "main.tex" },
+    { selection: body(toggle(initial("file"), at("main.tex"), true)) }, { library: false }]) {
+    assert.deepEqual(savePlan(link, { ...draft, ...change }), { changed: true, reviewOnly: false, settings: mode });
+  }
+  for (const current of [link, { library: true, remote_url: "https://nas.example" }, { library: true }]) {
+    assert.deepEqual(savePlan(current, { ...draft, externalReview: current.external_review }),
+      { changed: false, reviewOnly: false, settings: {} }, "unchanged or unavailable: keep the server's setting");
+  }
+});
 
 test("the base, then each change in order", () => {
   const start = initial("preset");

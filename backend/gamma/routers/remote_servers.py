@@ -10,8 +10,9 @@ the shell's word, with no secret configured refused too
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import folder_links, remote_servers, tls_trust
-from .shell import account, shell_strict
+from .. import config, folder_links, remote_servers, tls_trust
+from ..auth import require_personal_user_id
+from .shell import SIGN_IN, account, require_shell_secret, shell_strict
 
 router = APIRouter(prefix="/api/remote-servers", tags=["remote-servers"])
 
@@ -81,13 +82,12 @@ def move(payload: Move, request: Request):
         raise HTTPException(status_code=e.status, detail=str(e))
 
 
-def _pins_kept_here(request: Request) -> str:
-    """``shell_strict``, on a server that keeps pins (``tls_trust.enabled``:
-    not a hosted one), else 404."""
-    user_id = shell_strict(request, SHELL_ONLY)
+def _pins_kept_here(request: Request) -> None:
+    """The desktop sidecar, a signed-in account and the shell's secret."""
     if not tls_trust.enabled():
         raise HTTPException(status_code=404, detail="This server trusts no certificate by its fingerprint.")
-    return user_id
+    require_personal_user_id(request, SIGN_IN)
+    require_shell_secret(request, SHELL_ONLY)
 
 
 @router.get("/pins")
@@ -113,5 +113,6 @@ def replace_pins(payload: Pins, request: Request):
         pins = tls_trust.replace_pins([pin.model_dump() for pin in payload.pins])
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    folder_links.certificates_changed()
+    if config.folder_links_enabled():
+        folder_links.certificates_changed()
     return {"pins": pins}

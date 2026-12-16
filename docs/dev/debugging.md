@@ -797,9 +797,12 @@ pure exports. A few tests render React itself. The markdown ones
 `textBoxShown`) render to static markup, and `leave` and `inert` mount a
 React root in jsdom. Node runs React's development build, so StrictMode's
 double ref attach shows there, as it does in `npm run dev`. Other React
-rendering and interactions are exercised by the browser suite below, plus one standalone
-browser regression: `npm run e2e:latex` bundles the block
-editor with esbuild over an in-memory fixture ([latex_editing.md](latex_editing.md)).
+rendering and interactions are exercised by the browser suite below, plus two standalone
+browser regressions that bundle real components with esbuild over an
+in-memory fixture: `npm run e2e:latex`, the block editor
+([latex_editing.md](latex_editing.md)), and `npm run e2e:hunks`, the code
+view's file hunks, their pills and the review strip
+([ui-design.md](ui-design.md#the-code-view)).
 
 ### Order and timing
 
@@ -907,25 +910,6 @@ Failures seen once that a rerun cleared, not yet fixed: what was seen and
 what is known of the cause. The `merge` skill adds one when it reruns
 instead of fixing; the fix removes its entry.
 
-- **local-agents: on main.tex of the synced folder a passage commented
-  with Send to Codex ticked is answered…**
-  (`frontend/tests/e2e/scenarios/localAgents.mjs:471`, this machine,
-  2026-11-15): `assertNoProblems` met `GET` and `HEAD
-  /api/uploads/<hash>.tex` answered 404, the URL of main.tex's version
-  from before Codex's edit replaced it: the code view reads the old
-  version once more after the vault's round took it (the GET's 404 turns
-  the pane to its file card, whose HEAD 404s too). Seen while several
-  groups ran at once, on dev's tip as well as with changes beside it (3
-  of 5 such runs); the group run alone passed.
-- **settings: administrators see their own account separately from all
-  users** (`frontend/tests/e2e/scenarios/settings.mjs:2747`, this machine,
-  2026-11-16): the third quota commit ("1200" typed, Enter) sent no PUT,
-  so the wait for the server's 1200 timed out; the server log has the
-  first two PUTs back to back, then the page's idle chunks (pdf.js, Quick
-  Open, the palette) loading. Seen in 2 of 3 full runs of a branch that
-  does not touch Settings → Users or `UnitInput`, while 5 other groups
-  ran beside it; dev's tip passed one such run, and the group run alone
-  passed.
 - **test_remote_asks: a remote turn waits ten minutes at most past its
   deadline** (`backend/tests/test_remote_asks.py:352`, this machine,
   2026-11-23): `_card` timed out after 30 s waiting for the shell's poll to
@@ -1588,6 +1572,20 @@ The scenarios live in `tests/e2e/scenarios/`:
   that does not pull and pushes everything, a PDF opened through `/open` added to the library
   from its tab menu, and the folder and Document menu items, whose
   messages to the shell an init script records. `--group vaults`.
+- `viewers.mjs` includes an editable LaTeX file in a disposable work
+  folder. Run it with `--group viewers`. To check an invisible caret,
+  compare a small screenshot at the collapsed selection with Playwright's
+  usual caret-free screenshot. Use `caret: "initial"` on the first one,
+  retry through the blink cycle and compare vertical pixel runs. A
+  bracket outline can tint some of those pixels. Computed CSS alone
+  cannot show whether the insertion point is actually painted.
+  The same group exercises a failing display request, IME composition,
+  a moving disk conflict, a draft in another window, undo after an
+  incoming change and a review decision. It verifies the bytes on disk.
+  For deterministic timing and merge cases use `textSessions.test.mjs`
+  and `textEdit.test.mjs`. The server's `test_text_editor.py` exercises
+  revision and permission changes during a write, including a failed
+  rename followed by an external replacement or deletion.
 - `textAnchors.mjs`: highlights and threads in a text file
   ([highlight_relocation.md](highlight_relocation.md#text-files),
   [comments.md](comments.md) "The margin"), the vaults recipe over the

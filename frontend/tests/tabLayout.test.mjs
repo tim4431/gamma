@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activate, activeGroup, groupOf, groupsOf, isSingle, joinAll, moveTab, moveTabs, normalizeLayout, reconcile, removeGroup, removeTab,
-  reorderGroup, resizeSplit, singleLayout, splitGroup, tabOrder,
+  reorderGroup, resizeSplit, singleLayout, splitGroup, stripTabs, tabOrder,
 } from "../src/workspace/tabLayout.js";
 
 const ids = (layout) => groupsOf(layout).map((g) => g.tabs.join(","));
@@ -238,4 +238,22 @@ test("a split keeps the sizes its sash was dragged to, within half a percent", (
   assert.equal(resizeSplit(two, two.root.id, [1, 2, 3]), two, "the wrong count is ignored");
   assert.equal(resizeSplit(two, "nope", [50, 50]), two);
   assert.deepEqual(ids(two), ["a", "b"]);
+});
+
+test("a strip is handed the same tabs while they read the same, and new ones for a rename, a pin or a collapsed group", () => {
+  const tabsOf = stripTabs();
+  const [left, right] = groupsOf(splitGroup(singleLayout(["a", "b", "c"], "a"), "g1", "right", "c"));
+  const list = [{ id: "a", title: "A" }, { id: "b", title: "B" }, { id: "c", title: "C" }];
+  const first = tabsOf(list, left);
+  assert.deepEqual(first.map((tab) => tab.id), ["a", "b"]);
+  assert.equal(tabsOf(list.map((tab) => ({ ...tab })), left), first, "the same tabs, read back as new objects");
+  assert.deepEqual(tabsOf(list, right).map((tab) => tab.id), ["c"]);
+  assert.equal(tabsOf(list, left), first, "each group keeps its own");
+  for (const change of [{ title: "Renamed" }, { pinned: true }, { group: { id: "s1", title: "", color: "blue", collapsed: true } }]) {
+    const fresh = stripTabs();
+    const before = fresh(list, left);
+    const after = fresh(list.map((tab) => (tab.id === "b" ? { ...tab, ...change } : tab)), left);
+    assert.notEqual(after, before, JSON.stringify(change));
+    assert.deepEqual(after[1], { ...list[1], ...change });
+  }
 });

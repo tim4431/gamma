@@ -28,9 +28,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import (comments, config, file_changes, folder_links, highlight_relocate, jobs, linked_files, ocr_auto,
-               pdf_meta, pdf_ocr, publish, storage, upload_gc)
-from ..auth import (DISK_CLIENT, actor_of, link_ratelimit, require_user_id, require_ws, require_ws_writer, resolve_ws,
-                    share_scope, writer_client)
+               ocr_citation, pdf_meta, pdf_ocr, publish, storage, upload_gc)
+from ..auth import (DISK_CLIENT, actor_of, is_token, link_ratelimit, require_user_id, require_ws, require_ws_writer,
+                    resolve_ws, share_scope, writer_client)
 from ..blocks_store import (
     BLOCK_COLUMNS,
     FOLDERS,
@@ -245,7 +245,9 @@ def page_citation(page_id: str, pdf_page: int, quote: str, request: Request):
     by. Any member, or a share that reaches the page; a member's request
     fetches a PDF shown from a URL and not yet stored, as the chat does
     when it reads one (``ai_context.pdf_path``), a share's reads only what
-    is stored. 400 for an empty quote or one past ``CITE_MAX_QUOTE``, a
+    is stored. After a miss a non-guest member session can try transient
+    OCR on the cited scan (``ocr_citation.lookup``). 400 for an empty
+    quote or one past ``CITE_MAX_QUOTE``, a
     page without a PDF or a ``pdf_page`` it does not have, 404 for no such
     live page or a PDF not stored (``NOT_STORED``), 403 as ``family``'s."""
     if not quote.strip() or len(quote) > highlight_relocate.CITE_MAX_QUOTE:
@@ -263,9 +265,12 @@ def page_citation(page_id: str, pdf_page: int, quote: str, request: Request):
     if path is None:
         raise HTTPException(status_code=404, detail=NOT_STORED)
     try:
-        return highlight_relocate.cite(path, quote, pdf_page)
+        answer = highlight_relocate.cite(path, quote, pdf_page)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
+    if answer["status"] == "missing" and scope is None and not request.state.is_guest and not is_token(request):
+        return ocr_citation.lookup(path, pdf_page, quote, require_user_id(request))
+    return answer
 
 
 class DocsLookup(BaseModel):
@@ -705,7 +710,7 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                        actor: str, client: str = "", owner, check_held: bool = True, props: dict | None = None,
                        check=None, rows=None, check_zotero: bool = True,
                        keep_old_days: int | None = None, format: str = "pdf", ext: str | None = None,
-                       size: int | None = None, keep_format: bool = False) -> dict | None:
+                       size: int | None = None, keep_format: bool = False, settle_files: bool = True) -> dict | None:
     """Make the file ``hash`` / ``url`` named ``name``, of ``format`` with
     the stored extension ``ext`` and ``size`` bytes (a PDF's by default:
     the callers that name a PDF pass nothing), the page's document, in
@@ -871,7 +876,7 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                                             format="text")
         else:
             relocation, reason = _relocate_text(owner, ws, page["id"], incoming)
-    if swapped and texts:
+    if swapped and texts and settle_files:  # a local vault folds external saves before settling, after promotion
         file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
     return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
             "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,

@@ -171,32 +171,24 @@ class Clones(
         running()
         held(origin, ws)?.let { return open(it.workspace) }
         val token = tokens.mint(origin.string, ws, user, tokenName)
-        val made = try {
-            api.post("/api/mirrors", linkedMapOf("remote_url" to origin.string, "token" to token.token, "name" to "$name (clone)"),
-                     signIn = true)
-        } catch (e: ServerRefused) {
-            // The server answered: no clone holds this token. One made meanwhile (in Settings) opens instead.
+        val clone = try {
+            val made = api.post("/api/mirrors", linkedMapOf("remote_url" to origin.string, "token" to token.token, "name" to "$name (clone)"),
+                                signIn = true)
+            Keeping.clonesOf(listOf(made)).firstOrNull() ?: throw IOException("This device's server answered with no clone")
+        } catch (e: IOException) {
+            // An unanswered POST can still be running when we read the list.
+            // The local API's 502 is a refusal during the remote check.
+            val refused = e is ServerRefused && (e.status == 0 || e.status in 400..499 || e.status == 502)
             val there = try {
                 held(origin, ws)
             } catch (unread: IOException) {
                 null
             }
-            val revoked = tokens.revoke(origin.string, ws, user, token.id)
+            val revoked = refused && tokens.revoke(origin.string, ws, user, token.id)
             if (there != null) return open(there.workspace)
-            throw Refusal(said(e.message, revoked, origin))
-        } catch (e: IOException) {
-            // No answer: a clone made with this token keeps it; one nobody can see either way keeps it too.
-            val there = try {
-                held(origin, ws)
-            } catch (unread: IOException) {
-                throw Refusal("${e.message ?: "This device's server did not answer"}. Gamma cannot tell whether the clone was made: " +
-                    "open This device to see. ${leftWith(origin)}")
-            }
-            if (there != null) return open(there.workspace)
-            throw Refusal(said(e.message, tokens.revoke(origin.string, ws, user, token.id), origin))
+            if (refused) throw Refusal(said(e.message, revoked, origin))
+            throw uncertain(e.message, origin)
         }
-        val clone = Keeping.clonesOf(listOf(made)).firstOrNull()
-            ?: throw Refusal("This device's server answered with no clone.")
         keeping.hosting(clone)
         open(clone.workspace)
     }
@@ -227,6 +219,10 @@ class Clones(
     /** Why no clone came, and of the token minted for it when it could not be taken back. */
     private fun said(why: String?, revoked: Boolean, origin: Origin): String =
         (why?.takeIf { it.isNotBlank() } ?: "No clone was made.") + if (revoked) "" else " ${leftWith(origin)}"
+
+    private fun uncertain(why: String?, origin: Origin) =
+        Refusal("${why ?: "This device's server did not answer"}. Gamma cannot tell whether the clone was made. " +
+            "Check This device before removing “$tokenName” in Settings → Integrations on ${origin.host}.")
 
     private fun leftWith(origin: Origin) =
         "A token made for it may be left on ${origin.host}: remove “$tokenName” in its Settings → Integrations."

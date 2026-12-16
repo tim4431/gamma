@@ -88,6 +88,9 @@ def _insert(block_id, parent, content="", **props):
 def synctex(monkeypatch):
     """The SyncTeX map stood in for: ``found`` is what ``source_for``
     answers, ``asked`` the places it was asked about."""
+    # A comment from setup or the previous test can still be recording
+    # its source. Finish those lookups before installing this test's map.
+    assert kept.wait()
     fake = SimpleNamespace(found=None, asked=[])
 
     def source_for(ws, conn, page_id, props, place):

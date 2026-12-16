@@ -20,7 +20,7 @@ import pytest
 
 from conftest import (account_of, doc_props, login, make_folder, make_page, make_user, mark_work_folder, work_props,
                       workspace_of)
-from gamma import folder_links, server_options, workspaces
+from gamma import folder_links, server_options, storage, workspaces
 from gamma.vault import disk as vault_disk, store as vault_store, sync as vault_sync
 from gamma.auth import DISK_CLIENT
 from gamma.blocks_store import create_page, new_block_id
@@ -370,6 +370,61 @@ def test_the_preview_counts_what_a_selection_tracks_and_what_leaves(owner, disk,
     assert r.status_code == 400
 
 
+def test_review_mode_is_saved_with_the_selection_only_when_it_succeeds(owner, disk, rounds):
+    root = disk / "Review"
+    link = _choosing(owner, root, {"paper.tex": "start\n"})
+    url = f"/api/folder-links/{link['id']}"
+    assert link["external_review"] == "reviewing"
+    assert _save(owner, link, external_review="unknown").status_code == 422
+    assert _save(owner, link, base_hash="0" * 64, external_review="always").status_code == 409
+    assert owner.get(url).json()["external_review"] == "reviewing" and rounds == []
+    saved = _save(owner, link, external_review="always").json()
+    assert saved["external_review"] == "always" and not saved["choosing"]
+    assert _sync(owner, link["id"])["last_error"] == ""
+    # A selection saved by an older client leaves the mode unchanged.
+    assert _save(owner, link, base_hash=_tree(owner, link)["rules"]["hash"]).json()["external_review"] == "always"
+    assert owner.get(url).json()["external_review"] == "always"
+
+
+def test_review_mode_clears_copies_across_off_and_only_then(owner, disk):
+    root = disk / "Existing"
+    link = _vault(owner, root, {".gammaignore": "!*.tex\n", "paper.tex": "start\n"}, external_review="off")
+    assert link["external_review"] == "off"
+    link_id = link["id"]
+    url = f"/api/folder-links/{link_id}"
+    page = _page_of(link, "paper.tex")
+    assert vault_store.review_base(link_id, page) is None
+    state = folder_links.get_link(link_id)["state"]
+    state.pop("external_review")
+    folder_links.keep_state(link_id, state)      # an older work folder
+    assert owner.get(url).json()["external_review"] == "off"
+    assert owner.patch(url, json={"external_review": "unknown"}).status_code == 422
+    assert owner.patch(url, json={"external_review": "always", "push": "pdfs"}).status_code == 400
+    assert owner.get(url).json()["push"] == "everything"
+    before = _files(root)
+    assert owner.patch(url, json={"external_review": "always"}).json()["external_review"] == "always"
+    assert vault_store.review_base(link_id, page) == b"start\n"
+    assert _files(root) == before
+    _put(root / "paper.tex", "a save before the next round\n")
+    assert owner.patch(url, json={"external_review": "reviewing"}).json()["external_review"] == "reviewing"
+    assert vault_store.review_base(link_id, page) == b"start\n"
+    assert owner.patch(url, json={"external_review": "off"}).json()["external_review"] == "off"
+    assert vault_store.review_base(link_id, page) is None
+    assert _sync(owner, link_id)["last_error"] == ""
+    base = _tree(owner, link)["rules"]["hash"]
+    assert _save(owner, link, base_hash=base, external_review="reviewing").status_code == 200
+    assert vault_store.review_base(link_id, page) == b"a save before the next round\n"
+    # Only a folder whose files are in the library may stop pushing everything.
+    storage.store_file(link["workspace_id"], (root / "paper.tex").read_bytes(), ".tex")
+    commit_ops(link["workspace_id"], page, [{"op": "set", "id": page, "props": {"library": True}}],
+               actor=link["created_by"])
+    lowered = owner.patch(url, json={"push": "pdfs"})
+    assert lowered.status_code == 200 and "external_review" not in lowered.json()
+    assert vault_store.review_base(link_id, page) is None
+    assert owner.patch(url, json={"external_review": "always"}).status_code == 400
+    assert owner.patch(url, json={"push": "everything"}).json()["external_review"] == "off"
+
+
 def test_saving_writes_the_gammaignore_and_runs_the_first_round_confirmed(owner, disk, rounds):
     root = disk / "Saved"
     link = _choosing(owner, root, {".gitignore": "build/\n*.pdf\n", "main.tex": "tex\n", "main.pdf": _pdf("main"),
@@ -508,6 +563,14 @@ def test_only_the_vaults_maker_uses_its_tracking_dialog(lab, disk, rounds, monke
     link = _choosing(alice, disk / "Alice's", {"a.md": "a\n"})
     f = _put(disk / "alone.pdf", _pdf("alone"))
     file_link = _create(alice, kind="file", page=make_page(alice, "TR alone")["id"], path=str(f))
+    assert "external_review" not in file_link
+    assert alice.patch(f"/api/folder-links/{file_link['id']}", json={"external_review": "always"}).status_code == 400
+    url = f"/api/folder-links/{link['id']}"
+    for who in (alice, bob, vera):
+        listed = next(row for row in who.get("/api/folder-links").json()["links"] if row["id"] == link["id"])
+        assert ("external_review" in listed) == ("external_review" in who.get(url).json()) == (who is alice)
+    assert bob.patch(url, json={"external_review": "always"}).status_code == 403
+    assert "external_review" not in bob.patch(url, json={"paused": True}).json()
     calls = (("GET", "tree", None), ("POST", "selection/preview", {"selection": _selection()}),
              ("PUT", "selection", {"selection": _selection(), "base_hash": ""}))
     for method, path, body in calls:

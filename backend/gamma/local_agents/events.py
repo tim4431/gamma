@@ -593,6 +593,7 @@ class Turn:
         self.pid = 0
         self.cwd = cwd
         self.ask = ask
+        self.waiting_for_tools = False  # a Gamma MCP approval waits in the chat
         self.gamma_url = gamma.url if gamma else ""
         if gamma:
             env = {**(env or {}), TOKEN_ENV: gamma.token}
@@ -769,7 +770,7 @@ class Turn:
             now = time.monotonic()
             if deadline is not None and now >= deadline:
                 return None
-            if self._asks:  # the agent waits for a person: its silence is no idleness
+            if self._asks or self.waiting_for_tools:  # the agent waits for a person: its silence is no idleness
                 quiet_since = now
             if now - quiet_since >= TURN_IDLE_S:
                 raise _Idle

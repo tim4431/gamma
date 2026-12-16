@@ -1,66 +1,58 @@
-// The code view (docs/dev/documents.md "Viewers"): a text document read
-// in a read-only CodeMirror view, coloured in the notes' code palette by the
-// registry's language (codeLanguages.js, each grammar fetched on first use
-// from @codemirror/language-data), with line numbers, Find (CodeMirror's
-// search, its panel the app's find row at the top: FindPanel.jsx), Wrap,
-// Download and Ctrl+wheel text size. The file's head comes first
-// (textLoad.js: one Range request), the rest on Show all;
-// a new version of the file (a new fileUrl) reloads and keeps the top line.
-// A line link opens it at its lines, marked (textMark.js). The page's
-// highlights of the file (text_position) are drawn over its text
-// (textMarks.js: a mark, a lost one's tag, the line cue), a selection makes
-// one through the popup (TextTip.jsx) and reaches the chat, and their
-// comment cards stand in a column beside the text, or their badges at their
-// ends (TextOverlay.jsx); a new version of the file draws them where the
-// server placed them again, the client never placing one itself. An
-// agent's open changes to the file (a turn's hunks, chat/noteReview.js type
-// "file") are drawn as git draws them, each with its Accept and Reject
-// (textDiff.js, editor/ReviewButtons.jsx), where the server measured them
-// on the version shown; a jump to one (`mark` of kind "hunk") waits for it.
-// A file that is binary after all, or whose bytes are elsewhere, hands over
-// to the file pane. The CodeMirror packages the view brings are imported here and
-// in its Find row alone, so they come in this chunk, which imports nothing
-// of pdf.js (DocumentPane.jsx).
+// The code view (docs/dev/documents.md "Viewers"). One CodeMirror view
+// serves both the range reader and the complete editable document.
+// useTextSource chooses the text and revision for the controls, file
+// changes, line links and annotations. The session owns every write.
+// The language grammar loads on demand and plain text works without it.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Compartment, EditorState } from "@codemirror/state";
-import { Decoration, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
-import { selectAll } from "@codemirror/commands";
-import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
+import { defaultKeymap, indentWithTab, selectAll } from "@codemirror/commands";
+import { LanguageDescription, bracketMatching, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { gotoLine, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import FindPanel, { findPanelOf } from "./FindPanel.jsx";
 import { HLJS_CLASSES } from "./hljsTags.js";
-import { cutLinesOf, loadText } from "./textLoad.js";
+import { useTextSource } from "./useTextSource.js";
 import { placeMark } from "./textMark.js";
 import { rangeOf } from "./textAnchors.js";
-import { MARGIN_W, highlightField, highlightOfEvent, inCode, setHighlights } from "./textMarks.js";
-import { diffField, drawsOn, setDiff } from "./textDiff.js";
+import { MARGIN_W, highlightField, highlightOfEvent, highlightPlaces, inCode, setHighlights } from "./textMarks.js";
+import { diffField, drawsOn, hunkHolding, revealHunk, setDiff } from "./textDiff.js";
+import { pendingDiff, refreshPending } from "./pendingDiff.js";
+import { pendingPieces } from "../pendingEdits.js";
+import { linesOf } from "../fileHunks.js";
+import { changesBetween, fileHistory, receiveText, sessionEdit } from "./textEdit.js";
+import TextFileBar, { FilePosition } from "./TextFileBar.jsx";
+import { useFileComparison } from "./FileComparison.jsx";
+import { useFileFocus } from "./FileControls.jsx";
+import { registerFileEditor, runFileUndo } from "../textSessions.js";
+import { useDiffLayout } from "../diffLayout.js";
 import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
 import { codeLanguageName } from "../codeLanguages.js";
-import { fileHash } from "../pageDocument.js";
-import { formatLabel } from "../../library/libraryUtils.js";
 import { useMarkTools } from "../../pdf/MarkTools.jsx";
-import { useFileChanges, useWatchPage } from "../../chat/noteReview.js";
+import { noteReview, useFileChanges, useReviewing, useWatchPage } from "../../chat/noteReview.js";
+import { isYou } from "../../chat/agents.js";
+import { caretCursor, fileOrder, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
 import { ReviewButtons } from "../../editor/ReviewButtons.jsx";
 import { textSpan } from "../../shared/model/blockModel.js";
 import { selectionTint } from "../../shared/model/markStyle.js";
 import { useTextScale } from "../../shared/ui/Widgets";
 import { MorphText } from "../../shared/ui/MotionWidgets";
 import { menuPress } from "../../shared/ui/press.js";
-import { DownloadIcon, SearchIcon } from "../../shared/ui/Icons";
-import { chordLabel } from "../../shared/lib/hotkeys.js";
-import { saveLinkClick } from "../../shared/lib/saveFile.js";
 import { fmtBytes } from "../../shared/lib/format.js";
+import { chordFromEvent, composing } from "../../shared/lib/hotkeys.js";
 import { t, tn } from "../../shared/i18n/i18n.js";
+import "./textEditor.css";
 import "./viewers.css";
 
 const noop = () => {};
 const EMPTY = Object.freeze([]);
 // How long a range a jump landed on flashes (ms; the PDF's).
 const FLASH_MS = 1200;
+// How long the notice of a jump to a hunk drawn nowhere stays (ms).
+const NOTE_MS = 8000;
 // A language's support, once per description (its chunk is fetched once;
 // one that failed to come is asked again by the next file of it).
 const LOADED = new Map();
@@ -72,13 +64,6 @@ const loadLanguage = (name) => {
   }
   return LOADED.get(desc.name);
 };
-// The lines CodeMirror splits the text into (\r\n, \r or \n ends one).
-const countLines = (text) => {
-  let n = 1;
-  const breaks = /\r\n?|\n/g;
-  while (breaks.exec(text)) n++;
-  return n;
-};
 // The line at the top of the view, 1-based.
 const topLine = (view) => view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).number;
 const showLine = (view, n) => {
@@ -86,6 +71,64 @@ const showLine = (view, n) => {
   view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "start" }) });
 };
 const LINE_MARK = Decoration.line({ class: "docLineMark" });
+// The typing drawn as you type goes no further than a record can hold
+// (gamma/file_changes.py RECORD_MAX): a save past it is no suggestion.
+const LIVE_CAP = 1_000_000;
+// Where the reader's own suggestions' new lines stand in `base`, the
+// version they are measured on (`hash`): deleting in them just removes.
+function ownSpans(base, changes, hash) {
+  const spans = [];
+  for (const c of changes) {
+    if (!drawsOn(c, hash) || !c.authors?.length || !c.authors.every(isYou)) continue;
+    const first = Number(c.line) || 0;
+    if (first < 1 || first > base.lines + 1) continue;
+    const from = first > base.lines ? base.length : base.line(first).from;
+    const last = first + linesOf(c.after).length;
+    spans.push([from, last > base.lines ? base.length : base.line(last).from]);
+  }
+  return spans;
+}
+// A line link must move with edits too. A static decoration can end up
+// past the new document's end and break the next edit or undo.
+const setLineMark = StateEffect.define();
+const lineMarkField = StateField.define({
+  create: () => Decoration.none,
+  update(ranges, tr) {
+    for (const effect of tr.effects) if (effect.is(setLineMark)) return effect.value;
+    return ranges.map(tr.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+// The text read-only, or editable: CodeMirror's history (its Undo and Redo
+// come through the app's commands, App's undo routing the code view's to
+// it: textSessions.js stepFileHistory, after the page's last Accept or
+// Reject when no typing is newer; the editor's own Undo, a `beforeinput`
+// CodeMirror's history would take, goes the same way), the default keys
+// and Tab to indent.
+const READ_ONLY = [EditorState.readOnly.of(true), EditorView.editable.of(false)];
+const EDITABLE = [
+  fileHistory,
+  Prec.highest(EditorView.domEventHandlers({
+    beforeinput: (e) => {
+      if (e.inputType !== "historyUndo" && e.inputType !== "historyRedo") return false;
+      if (!runFileUndo(e.inputType === "historyRedo")) return false;
+      e.preventDefault();
+      return true;
+    },
+  })),
+  keymap.of([...defaultKeymap, indentWithTab,
+    // CodeMirror moves by word or syntax. Keep the app's Back out of
+    // this keystroke even when the caret is already at the start.
+    { key: "Alt-ArrowLeft", preventDefault: true, stopPropagation: true },
+  ]),
+  // Leave files and Gamma objects to the page's drop handlers. Otherwise
+  // CodeMirror also inserts their contents or text fallback into the file.
+  EditorView.domEventHandlers({
+    drop: (e) => !!e.dataTransfer?.files?.length || Array.from(e.dataTransfer?.types || [])
+      .some((type) => type === "Files" || type.startsWith("application/x-gamma-")),
+  }),
+  highlightActiveLine(), highlightActiveLineGutter(), bracketMatching(),
+];
 // CodeMirror's search keys but Go to line, whose dialog is CodeMirror's own
 // field and buttons, not the app's.
 const FIND_KEYS = searchKeymap.filter((b) => b.run !== gotoLine);
@@ -95,6 +138,7 @@ const sameSpan = (a, b) => {
 };
 // Whether the offset `pos` stands in the part of the text in view.
 const inSight = (view, pos) => view.visibleRanges.some((r) => pos >= r.from && pos <= r.to);
+
 // What the notice says of a mark (placeMark's answer for `mark`, `count`
 // lines loaded, `whole` whether that is the file): {text, shown}, `shown`
 // false for the plain sentence, which a screen reader alone is told.
@@ -140,17 +184,19 @@ function markWords(got, mark, count, whole) {
 // The changes of the page `pageId`'s file are drawn as `review` says (App's:
 // "decide", "draw" on a page set to Reading, none for a viewer): decided
 // here only with "decide" and not in a preview, else their buttons say who
-// made them.
+// made them. `writable`: the file is a work folder's on this computer's
+// server and the reader may edit it here (App's: the desktop app, an editor
+// of the workspace, the page not set to Reading, the server's
+// `vault.text_editor`): the view edits it once the server's read says it
+// can be edited (documents/textSessions.js), not in a preview.
 export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,
-  reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null,
+  reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null, writable = false, checkingAccess = false,
   regions = EMPTY, anchors = EMPTY, flashId = null, commentMargin = null, marginRef = null, onMarginLost = null, scrollRef = null,
   onRegionJump = null, onRegionContext = null, onRegionThread = null, onAnchor = null, onHighlightAction = null,
   onChatSelection = null, moveMode = false }) {
   const host = useRef(null);
   const viewRef = useRef(null);
   const [wrap, setWrap] = useState(phone);
-  // {status: "loading" | "ready" | "binary" | "gone", text, bad, cut, size, read, whole, tooLarge}
-  const [load, setLoad] = useState({ status: "loading" });
   const keepLine = useRef(place?.line || 0); // the line to show once the text is in
   const standRef = useRef(place?.line || 0); // the top line as it last stood in view
   const hiddenRef = useRef(hidden);
@@ -161,7 +207,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     if (v && !hiddenRef.current) standRef.current = topLine(v);
     return standRef.current;
   };
-  const compartments = useMemo(() => ({ lang: new Compartment(), wrap: new Compartment(), mark: new Compartment() }), []);
+  const compartments = useMemo(() => ({ lang: new Compartment(), wrap: new Compartment(), edit: new Compartment() }), []);
   const textScale = useTextScale();
   // What CodeMirror itself still says: a match announced to a screen reader
   // ("Current match. … on line 4."), a control character's title.
@@ -170,48 +216,24 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   }), []);
   const [findBox, setFindBox] = useState(null); // Find's panel while it is open, FindPanel drawn into it
 
-  // The file's head, again for a new version of the file, which keeps the
-  // top line; Show all reads the rest. One read at a time: a new one (a new
-  // version, Show all) cancels the one under way. A new version is read
-  // whole again for a mark past its head (`wholeFor`, below). The text
-  // keeps the stem of the version it is (`hash`): until a new version's
-  // text is in, the view shows the old one's, which the ranges are drawn
-  // and measured against.
-  const readCtl = useRef(null);
+  const keepPlace = useCallback(() => {
+    if (viewRef.current && !hiddenRef.current) keepLine.current = topLine(viewRef.current);
+  }, []);
+  const source = useTextSource({ doc, fileUrl, pageId, writable: writable && !preview && !readOnly,
+    checkingAccess: checkingAccess && !preview, retain: !preview && !!review, keepPlace });
+  const { load, read, readingAll, ready, whole, hash, stale, pending: unsaved, cutLines, session, live, editable, filePane, retry } = source;
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const wholeFor = useRef(null); // the mark the whole file was read for, in this version
-  const docHash = fileHash(doc);
-  const [readingAll, setReadingAll] = useState(false); // a whole read under way: Show all says Loading…
-  const read = useCallback((whole) => {
-    readCtl.current?.abort();
-    const ctl = new AbortController();
-    readCtl.current = ctl;
-    setReadingAll(whole);
-    if (viewRef.current) keepLine.current = standing();
-    loadText(fileUrl, { whole, signal: ctl.signal }).then((got) => {
-      if (ctl.signal.aborted) return;
-      setReadingAll(false);
-      setLoad(got.binary ? { status: "binary" } : { status: "ready", ...got, url: fileUrl, hash: docHash });
-    }, (err) => {
-      if (ctl.signal.aborted) return;
-      setReadingAll(false);
-      if (err?.tooLarge) setLoad((prev) => ({ ...prev, tooLarge: true }));
-      else setLoad({ status: "gone", httpStatus: err?.status || 0 });
-    });
-  }, [fileUrl, docHash]);
-  useEffect(() => {
-    wholeFor.current = null;
-    if (fileUrl) read(false);
-    return () => readCtl.current?.abort();
-  }, [read, fileUrl]);
+  useEffect(() => { wholeFor.current = null; }, [read]);
 
-  // The view, once the first text is in, opened at the kept line; later
-  // texts (Show all, a new version) replace the document and keep it, the
-  // marked lines placed on the new text again (below).
-  const ready = load.status === "ready";
   const textRef = useRef("");
-  textRef.current = ready ? load.text : "";
+  textRef.current = live ? session.doc() : load.text ?? "";
   const [cm, setCm] = useState(null); // the view, for the layers drawn over it
   const updates = useMemo(() => new Set(), []); // what hears the view's updates (TextOverlay)
+  const comparison = useFileComparison(source, cm, updates, doc.name);
+  useFileFocus(cm, comparison.open, !!findBox);
+  const showChoice = comparison.show;
   const [beside, setBeside] = useState(false); // the comment column stands
   // What a press on a range does (rangeEvents, below, reads the latest).
   const regionsRef = useRef(regions);
@@ -226,20 +248,22 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       state: EditorState.create({
         doc: textRef.current,
         extensions: [
-          EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
-          EditorView.contentAttributes.of({ tabindex: "0", "aria-label": t("The file's text") }),
+          // `docTextContent`: the file's own text, where App's Undo is the
+          // file's (not Find's row nor a comment's editor in the view)
+          EditorView.contentAttributes.of({ class: "docTextContent", tabindex: "0", "aria-label": t("The file's text") }),
           lineNumbers(),
           highlightSpecialChars(),
           compartments.lang.of([]),
           compartments.wrap.of([]),
-          compartments.mark.of([]),
+          lineMarkField,
           syntaxHighlighting(HLJS_CLASSES),
-          search({ top: true, createPanel: findPanelOf(setFindBox) }),
+          search({ top: true, literal: true, createPanel: findPanelOf(setFindBox) }),
           keymap.of([...FIND_KEYS, { key: "Mod-a", run: selectAll }]),
+          compartments.edit.of(READ_ONLY),
           EditorState.phrases.of(phrases),
           highlightField,
           diffField,
+          pendingDiff(() => typingRef.current?.()),
           rangeEvents(rangeActs),
           EditorView.updateListener.of((u) => { for (const fn of updates) fn(u); }),
         ],
@@ -252,25 +276,75 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     keepLine.current = 0;
     return () => { textScale.ref(null); view.destroy(); viewRef.current = null; setCm(null); };
   }, [ready, compartments, phrases, textScale.ref, updates]);
+  // A new text read-only is applied as the change from the text shown
+  // (textEdit.js changesBetween), so the ranges and the hunks drawn are
+  // mapped through it rather than dropped and drawn again; while editing,
+  // the session's text is shown instead (below), and the text loaded only
+  // says the file's size.
   useLayoutEffect(() => {
     const view = viewRef.current;
-    if (!view || !ready || view.state.doc.length === load.text.length && view.state.doc.toString() === load.text) return;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: load.text }, effects: compartments.mark.reconfigure([]) });
+    if (!view || !ready || live) return;
+    const changes = changesBetween(view.state.doc, load.text);
+    if (changes.empty) return;
+    receiveText(view, changes);
     if (keepLine.current > 1) showLine(view, keepLine.current);
     keepLine.current = 0;
-  }, [ready, load.text, compartments]);
+  }, [ready, load.text, live]);
+  // The session can still hold unsaved work after a refusal. Keep that
+  // text on screen even when the user can no longer edit it.
+  useLayoutEffect(() => {
+    if (!cm) return undefined;
+    cm.dispatch({ effects: compartments.edit.reconfigure(editable ? EDITABLE : READ_ONLY) });
+    if (!live) return undefined;
+    const changes = changesBetween(cm.state.doc, session.doc());
+    receiveText(cm, changes);
+    if (!editable) return undefined;
+    const sink = { apply: (incoming, options) => receiveText(cm, incoming, options), review: showChoice };
+    const typed = (u) => {
+      for (const tr of u.transactions) if (tr.docChanged && !tr.annotation(sessionEdit)) session.edit(tr.changes, sink);
+    };
+    updates.add(typed);
+    const detach = session.attach(sink);
+    const start = () => session.composition(sink, true);
+    const end = () => session.composition(sink, false);
+    const content = cm.contentDOM;
+    content.addEventListener("compositionstart", start, true);
+    content.addEventListener("compositionend", end);
+    content.addEventListener("blur", end);
+    const unregister = registerFileEditor(cm, pageId, updates);
+    return () => {
+      content.removeEventListener("compositionstart", start, true);
+      content.removeEventListener("compositionend", end);
+      content.removeEventListener("blur", end);
+      updates.delete(typed);
+      detach();
+      unregister();
+    };
+  }, [cm, live, editable, session, updates, compartments, showChoice, pageId]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: compartments.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
   }, [wrap, ready, compartments]);
 
   // The ranges drawn (textMarks.js): again as they, the active card or the
-  // flash change; a new text redraws them from what was last said. One the
-  // server measured on another version than the text shown reads pending.
+  // flash change; a new text or the typing moves them with their text. One
+  // the server measured on another version than the text shown keeps where
+  // it was drawn, or reads pending.
   // While a new version's text is on its way (`stale`) the popup makes no
   // range: its lines would be the old text's, stamped as the new one's.
-  const hash = ready ? load.hash || "" : "";
-  const stale = ready && load.url !== fileUrl;
-  const cutLines = useMemo(() => (ready ? cutLinesOf(load.text) : null), [ready, load.text]);
+  // While editing, the version shown is the session's base, and the
+  // popup and the chat take no selection while the text differs from it
+  // (`unsaved`): its lines would be the typing's, stamped as the saved
+  // version's. The lines the display cut short do not apply to the
+  // session's text, which has none.
+  const hashRef = useRef(hash);
+  hashRef.current = hash;
+  // What the decorations are measured on while the typing is not saved:
+  // the base's text and the typing since, read when an input is given
+  // (the session and the view hold the same text then).
+  const onTyping = () => {
+    const base = live ? session?.base() : null;
+    return base ? { base: base.text, local: session.local() } : null;
+  };
   const target = commentMargin?.target || null;
   const activeId = target && (target.compose || (regions.find((h) => h.id === target.blockId)?.threadCount || 0) > 0) ? target.blockId : null;
   const [flash, setFlash] = useState(null); // {id, nonce}: a jump's
@@ -281,7 +355,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   }, [flash]);
   const flashing = flash?.id || flashId || null;
   useLayoutEffect(() => {
-    cm?.dispatch({ effects: setHighlights.of({ highlights: regions, active: activeId, flash: flashing, fileHash: hash }) });
+    cm?.dispatch({ effects: setHighlights.of({ highlights: regions, active: activeId, flash: flashing, fileHash: hash, ...onTyping() }) });
   }, [cm, regions, activeId, flashing, hash]);
 
   // An agent's changes to the file (textDiff.js): those the server measured
@@ -300,15 +374,48 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     else return;
     queueMicrotask(() => setHeadsSeen((n) => n + 1)); // the widgets are drawn inside CodeMirror's update
   }, []);
-  const [hunkFlash, setHunkFlash] = useState(null);
+  const [hunkFlash, setHunkFlash] = useState(null); // {key, nonce}: a jump's (textDiff.js flashOf)
+  const flashes = useRef(0);
   useEffect(() => {
     if (!hunkFlash) return undefined;
     const timer = setTimeout(() => setHunkFlash(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [hunkFlash]);
+  const { layout } = useDiffLayout();
   useLayoutEffect(() => {
-    cm?.dispatch({ effects: setDiff.of({ changes: fileChanges, fileHash: hash, flash: hunkFlash, onHead }) });
-  }, [cm, fileChanges, hash, hunkFlash, onHead]);
+    cm?.dispatch({ effects: setDiff.of({ changes: fileChanges, fileHash: hash, flash: hunkFlash, onHead, layout, ...onTyping() }) });
+  }, [cm, fileChanges, hash, hunkFlash, onHead, layout]);
+  // In Reviewing, the typing not saved yet drawn as the reader's
+  // suggestion (pendingDiff.js), on the session's base and its rows; held
+  // while a row is measured on another version (one the server could not
+  // place on this version never will be), and after the reader's own save
+  // until a row measured on its version comes (a save's answer comes before
+  // the page's rows, which the first suggestion of a file has none of yet).
+  // The account's mode is read where it is switched (editor/ReviewMode.jsx,
+  // the notes' header); a code view shown without that header reads it
+  // itself, or its typing would never be drawn.
+  const reviewing = useReviewing();
+  const canTrack = !!review && editable && !preview;
+  useEffect(() => { if (canTrack) noteReview.loadMode(); }, [canTrack]);
+  const liveOn = reviewing && canTrack && live;
+  const typingRef = useRef(null);
+  typingRef.current = () => {
+    const base = liveOn ? session?.base() : null;
+    const doc = viewRef.current?.state.doc;
+    const local = base && session.local();
+    if (!base || !doc || local.length !== base.text.length || local.newLength !== doc.length) return null;
+    // The rows and the text disagree: one is measured on an older version,
+    // or the reader's save made this one and no row on it came yet.
+    const onBase = (c) => drawsOn(c, base.hash) || c.unplaced === base.hash;
+    return {
+      hold: fileChanges.some((c) => !onBase(c)) || (!!base.saved && !fileChanges.some(onBase)),
+      layout,
+      edits: (memo) => pendingPieces({ base: base.text, doc, local, own: ownSpans(base.text, fileChanges, base.hash), cap: LIVE_CAP, memo }),
+    };
+  };
+  useEffect(() => {
+    cm?.dispatch({ effects: refreshPending.of(null) });
+  }, [cm, liveOn, fileChanges, hash, layout]);
   const decide = review === "decide" && !preview;
 
   // App's jump to a range (`scrollRef`: a thread opened, a row's dot): its
@@ -322,16 +429,21 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const jump = useCallback((position) => {
     const view = viewRef.current, got = loadRef.current, span = textSpan(position);
     if (!span) return;
-    if (!view || got.status !== "ready" || got.url !== fileUrl || hiddenRef.current) { pendingJump.current = position; return; }
-    if (span.line > view.state.doc.lines && !got.whole && !got.tooLarge) {
+    if (!view || (!liveRef.current && (got.status !== "ready" || got.url !== fileUrl)) || hiddenRef.current) {
+      pendingJump.current = position;
+      return;
+    }
+    if (!liveRef.current && span.line > view.state.doc.lines && !got.whole && !got.tooLarge) {
       pendingJump.current = position;
       read(true);
       return;
     }
-    const at = rangeOf(view.state.doc, position);
+    // where its range is drawn now (moved by the typing or a new version),
+    // else where its position says
+    const hit = regionsRef.current.find((h) => sameSpan(h.position, position));
+    const at = (hit && highlightPlaces(view.state).get(hit.id)) || rangeOf(view.state.doc, position);
     if (!at) return;
     if (!inSight(view, at.from)) view.dispatch({ effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
-    const hit = regionsRef.current.find((h) => sameSpan(h.position, position));
     if (hit) setFlash({ id: hit.id, nonce: Date.now() });
   }, [fileUrl, read]);
   useEffect(() => {
@@ -341,15 +453,15 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   }, [scrollRef, jump]);
   useEffect(() => {
     const position = pendingJump.current;
-    if (!position || !cm || !ready || hidden || load.url !== fileUrl) return;
+    if (!position || !cm || !ready || hidden || (!live && load.url !== fileUrl)) return;
     pendingJump.current = null;
     jump(position);
-  }, [cm, ready, hidden, load.text, load.url, fileUrl, jump]);
+  }, [cm, ready, hidden, live, load.text, load.url, fileUrl, jump]);
   // A flash from App (a row's dot, a deep link): its range brought into
   // view when it is not.
   useEffect(() => {
     const h = flashId && regionsRef.current.find((x) => x.id === flashId);
-    const at = h && cm ? rangeOf(cm.state.doc, h.position) : null;
+    const at = h && cm ? highlightPlaces(cm.state).get(h.id) || rangeOf(cm.state.doc, h.position) : null;
     if (at && !hiddenRef.current && !inSight(cm, at.from)) cm.dispatch({ effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
   }, [flashId, cm]);
 
@@ -357,7 +469,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   // (markStyle.js selectionTint, as over the PDF's text).
   const markTools = useMarkTools();
   const armed = markTools.armedId ? markTools.presets.find((p) => p.id === markTools.armedId) : null;
-  const tint = !readOnly && !preview && onAnchor && !moveMode ? selectionTint(armed) : "";
+  const tint = !readOnly && !preview && onAnchor && !moveMode && !stale && !unsaved ? selectionTint(armed) : "";
 
   // The language, by the registry's word: a grammar's chunk fetched on first
   // use; a chunk that fails to come (a deploy under an open tab) leaves the
@@ -410,13 +522,12 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const [marked, setMarked] = useState(null); // {text, shown}: the notice of the mark shown
   const placedRef = useRef(null); // the mark scrolled to
   useEffect(() => () => { if (placedRef.current) onMarkDoneRef.current?.(placedRef.current); }, []);
-  const filePane = !fileUrl || load.status === "binary" || load.status === "gone";
   useEffect(() => { if (mark && filePane) onMarkDoneRef.current?.(mark); }, [mark, filePane]);
   const unmark = useCallback(() => {
-    if (placedRef.current) viewRef.current?.dispatch({ effects: compartments.mark.reconfigure([]) });
+    if (placedRef.current) viewRef.current?.dispatch({ effects: setLineMark.of(Decoration.none) });
     placedRef.current = null;
     setMarked(null);
-  }, [compartments]);
+  }, []);
   useEffect(() => {
     const view = viewRef.current;
     if (!mark || mark.kind === "hunk") { unmark(); return; }
@@ -431,34 +542,108 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     const lines = view.state.doc.toJSON();
     if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
     const got = placeMark(lines, mark);
-    if ((got.past || got.lost) && !load.whole && !load.tooLarge && wholeFor.current !== mark) {
+    if ((got.past || got.lost) && !whole && !load.tooLarge && wholeFor.current !== mark) {
       wholeFor.current = mark;
       read(true);
       return;
     }
     const first = placedRef.current !== mark;
     placedRef.current = mark;
-    const effects = [compartments.mark.reconfigure(got.past ? [] : EditorView.decorations.of(Decoration.set(
-      Array.from({ length: got.to - got.from + 1 }, (_, i) => LINE_MARK.range(view.state.doc.line(got.from + i).from)))))];
+    const ranges = got.past ? Decoration.none : Decoration.set(
+      Array.from({ length: got.to - got.from + 1 }, (_, i) => LINE_MARK.range(view.state.doc.line(got.from + i).from)));
+    const effects = [setLineMark.of(ranges)];
     if (first && !got.past) {
       effects.push(EditorView.scrollIntoView(view.state.doc.line(got.from).from, { y: got.to > got.from ? "start" : "center", yMargin: 48 }));
     }
     view.dispatch({ effects });
-    setMarked(markWords(got, mark, lines.length, !!load.whole));
-  }, [mark, ready, hidden, load.text, load.whole, load.tooLarge, read, compartments, unmark]);
+    setMarked(markWords(got, mark, lines.length, !!whole));
+  }, [mark, ready, hidden, hash, load.text, whole, load.tooLarge, read, unmark]);
   // A jump to a hunk (`mark` {kind: "hunk", change}: the header's Previous
-  // and Next, a file's row in the chat): once it is drawn, its first line
-  // centred and the hunk flashed, and the jump ends; until then it waits
-  // (the page's changes read, the version the server measured it on shown).
+  // and Next, a file's row in the chat; the strip's ‹ ›, `landOnHunk`):
+  // once it is drawn, where it is drawn now (moved by the typing or a new
+  // version), shown whole with the caret at its start (textDiff.js
+  // revealHunk), flashed, made the review's cursor (chat/reviewOrder.js),
+  // and the jump ends; the focus stays where it was, so Enter on Next steps
+  // again. Until it is drawn it waits (the page's changes read, the version
+  // the server measured it on shown); a later jump or a move of the caret
+  // ends a jump still waiting, and one whose hunk was decided ends once
+  // the page's changes are read. One the server could not measure on the
+  // version shown (`unplaced`: the file went past 1 MiB or stopped being
+  // UTF-8) is drawn nowhere: the jump ends at once and says so; the strip
+  // lists it.
+  const [hunkNote, setHunkNote] = useState("");
+  // A decision takes its pill away with the hunk: the keys go back to the
+  // text, so Ctrl+Z reaches the file's undo and the steps go on from there.
+  const backToText = useCallback(() => requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) viewRef.current?.contentDOM.focus({ preventScroll: true });
+  }), []);
+  const markRef = useRef(mark);
+  markRef.current = mark;
+  const dropWaiting = useCallback((key = "") => {
+    const waiting = markRef.current;
+    if (waiting?.kind === "hunk" && waiting.change !== key) onMarkDoneRef.current?.(waiting);
+  }, []);
+  const landOnHunk = useCallback((change) => {
+    const view = viewRef.current;
+    if (!view) return false;
+    if (!revealHunk(view, change.blockId)) {
+      if (!drawsOn(change, hashRef.current)) return false;
+      const doc = view.state.doc;
+      view.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(Math.max(change.line, 1), doc.lines)).from, { y: "center" }) });
+    }
+    flashes.current += 1;
+    setHunkFlash({ key: change.blockId, nonce: flashes.current });
+    setHunkNote("");
+    setReviewCursor(pageId, fileOrder([change])[0]);
+    dropWaiting(change.blockId);
+    return true;
+  }, [pageId, dropWaiting]);
+  // The reader's caret, once moved, is where the steps start: inside a
+  // hunk, from that hunk; else from its line of the version shown (the
+  // typing mapped back to it).
+  const byKeyRef = useRef(byKey);
+  byKeyRef.current = byKey;
+  useEffect(() => {
+    if (!cm) return undefined;
+    const moved = (u) => {
+      if (!u.selectionSet || !u.transactions.some((tr) => tr.isUserEvent("select") || tr.isUserEvent("input") || tr.isUserEvent("delete"))) return;
+      dropWaiting();
+      if (!byKeyRef.current.size) return;
+      const head = u.state.selection.main.head;
+      const key = hunkHolding(u.state, head);
+      const change = key && byKeyRef.current.get(key);
+      const base = liveRef.current ? session?.base() : null;
+      const local = base && session.local();
+      const line = local && local.newLength === u.state.doc.length
+        ? base.text.lineAt(local.invertedDesc.mapPos(head, -1)).number : u.state.doc.lineAt(head).number;
+      const next = change ? fileOrder([change])[0] : caretCursor(line);
+      const was = reviewCursor(pageId);
+      if (was?.key !== next.key || was?.pos?.[1] !== next.pos[1]) setReviewCursor(pageId, next);
+    };
+    updates.add(moved);
+    return () => updates.delete(moved);
+  }, [cm, updates, pageId, session, dropWaiting]);
   useEffect(() => {
     if (mark?.kind !== "hunk" || !cm || !ready || hidden) return;
     const change = byKey.get(mark.change);
-    if (!change || !drawsOn(change, hash)) return;
-    const doc = cm.state.doc;
-    cm.dispatch({ effects: EditorView.scrollIntoView(doc.line(Math.min(Math.max(change.line, 1), doc.lines)).from, { y: "center" }) });
-    setHunkFlash(change.blockId);
-    onMarkDoneRef.current?.(mark);
-  }, [mark, cm, ready, hidden, byKey, hash]);
+    if (!change) {
+      if (noteReview.getSnapshot().pages.has(pageId)) onMarkDoneRef.current?.(mark); // decided since
+      return;
+    }
+    if (change.unplaced && change.unplaced === hash) {
+      setHunkNote(t("This suggestion can't be shown on this version of the file. It is listed under the bar, where you can decide it."));
+      onMarkDoneRef.current?.(mark);
+      return;
+    }
+    if (landOnHunk(change)) onMarkDoneRef.current?.(mark);
+  }, [mark, cm, ready, hidden, byKey, hash, landOnHunk, pageId]);
+  useEffect(() => { setHunkNote(""); }, [pageId]);
+  useEffect(() => {
+    if (!hunkNote) return undefined;
+    const timer = setTimeout(() => setHunkNote(""), NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [hunkNote]);
 
   // Escape, or a press outside the marked lines, ends the mark (the PDF
   // citation's rule, PdfViewer.jsx).
@@ -475,45 +660,38 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     };
   }, [marked, unmark]);
 
-  // A read that failed but for a 404 (the bytes elsewhere: the file pane's
-  // own sentence) offers Try again, which reads the head again.
-  const retry = load.status === "gone" && load.httpStatus !== 404 && fileUrl
-    ? () => { setLoad({ status: "loading" }); read(false); } : null;
   if (filePane) return <FilePane doc={doc} fileUrl={fileUrl} onReveal={onReveal} onRetry={retry} />;
-  const lines = ready ? countLines(load.text) : 0;
-  const word = formatLabel(doc);
   const style = { ...textScale.style, "--doc-margin-w": `${MARGIN_W}px`, ...(tint ? { "--selection-color": tint } : null) };
-  return (
-    <div className={`docTextView${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style}>
-      <div className="docTextBar">
-        <span className="docTextLang">{word}</span>
-        {ready ? (
-          <span className="docTextMeta">
-            {tn("{n} line", "{n} lines", lines)}{load.size != null ? ` · ${fmtBytes(load.size)}` : ""}
-          </span>
-        ) : null}
-        <span className="docTextSpacer" />
-        <button type="button" className={`uiBtn sm ghost${wrap ? " on" : ""}`} aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{t("Wrap")}</button>
-        <button type="button" className="uiBtn sm ghost" disabled={!ready} title={t("{label} ({hint})", { label: t("Find"), hint: chordLabel("Mod-f") })}
-          onClick={() => { const v = viewRef.current; if (v) { openSearchPanel(v); } }}>
-          <SearchIcon size={14} /> {t("Find")}
-        </button>
-        <a className="uiBtn sm ghost" href={fileUrl} download={doc.name} onClick={saveLinkClick(fileUrl, doc.name)}>
-          <DownloadIcon size={14} /> {t("Download")}
-        </a>
-      </div>
-      {ready && load.bad ? <div className="docTextNote" role="note">{t("Some bytes are not UTF-8 and show as �.")}</div> : null}
-      {ready ? <div className={`docMarkNotice${marked?.shown ? "" : " srOnly"}`} role="status" aria-live="polite">{marked?.text || ""}</div> : null}
+  // Ctrl+F also belongs to the file while its controls hold focus.
+  const findInFile = (event) => {
+    if (cm && !event.defaultPrevented && !composing(event) && chordFromEvent(event) === "Mod-f") {
+      event.preventDefault();
+      event.stopPropagation();
+      openSearchPanel(cm);
+    }
+  };
+  const pane = (
+    <div className={`docTextView ec-root${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style} onKeyDown={findInFile}
+      data-page-id={pageId || undefined}>
+      <TextFileBar doc={doc} fileUrl={fileUrl} source={source} view={cm} updates={updates} wrap={wrap} onWrap={() => setWrap(!wrap)}
+        findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} onJump={landOnHunk} onDecided={backToText} />
+      {ready ? (
+        <div className={`docMarkNotice${marked?.shown || hunkNote ? "" : " srOnly"}`} role="status" aria-live="polite">
+          {marked?.text || hunkNote}
+        </div>
+      ) : null}
       <div className="docTextBody">
         {textScale.badge}
         {ready ? null : <div className="docViewHint loadingHint">{t("Loading…")}</div>}
         <div className="docTextHost" ref={host} aria-busy={!ready || undefined} />
       </div>
-      {ready && !load.whole ? (
+      {comparison.panel}
+      {ready && !whole ? (
         <div className="docTextFoot">
           {load.tooLarge ? t("Too large to show here. Download it to read it all.") : (
             <>
-              <span>{t("Showing the first {shown} of {size}", { shown: fmtBytes(load.read), size: fmtBytes(load.size ?? load.read) })}</span>
+              <span>{load.size == null ? t("Showing the first {shown}", { shown: fmtBytes(load.read) })
+                : t("Showing the first {shown} of {size}", { shown: fmtBytes(load.read), size: fmtBytes(load.size) })}</span>
               <button type="button" className="uiBtn sm" disabled={readingAll} onClick={() => read(true)}>
                 <MorphText>{readingAll ? t("Loading…") : t("Show all")}</MorphText>
               </button>
@@ -524,8 +702,8 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       {cm && !preview ? (
         <>
           <TextTip view={cm} hash={hash} cutLines={cutLines} file={doc.name} highlights={regions} moveMode={moveMode}
-            onAnchor={readOnly || stale ? null : onAnchor} onHighlightAction={readOnly ? null : onHighlightAction}
-            onChatSelection={onChatSelection} />
+            onAnchor={readOnly || stale || unsaved ? null : onAnchor} onHighlightAction={readOnly ? null : onHighlightAction}
+            onChatSelection={stale || unsaved ? null : onChatSelection} />
           <TextOverlay view={cm} updates={updates} phone={phone} regions={regions} anchors={anchors} commentMargin={commentMargin}
             marginRef={marginRef} onMarginLost={onMarginLost} onRegionJump={onRegionJump} onRegionContext={onRegionContext}
             onRegionThread={onRegionThread} onBeside={setBeside} />
@@ -534,10 +712,11 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       {cm && findBox ? createPortal(<FindPanel view={cm} updates={updates} />, findBox) : null}
       {cm ? [...headsRef.current].map(([key, el]) => {
         const change = byKey.get(key);
-        return change ? createPortal(<ReviewButtons change={change} decide={decide} />, el, key) : null;
+        return change ? createPortal(<ReviewButtons change={change} decide={decide} onDecided={backToText} />, el, key) : null;
       }) : null}
     </div>
   );
+  return <>{pane}{editable && cm ? <FilePosition view={cm} updates={updates} /> : null}</>;
 }
 
 // A press on a range drawn in the text (textMarks.js), read through `acts`

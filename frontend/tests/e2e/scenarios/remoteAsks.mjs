@@ -95,7 +95,7 @@ export async function remoteAskScenarios(env) {
   const secret = crypto.randomBytes(24).toString("hex");
   const nas = new Server();
   const computer = new Server({ env: {
-    GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: secret, GAMMA_LOCAL_AGENTS: "1",
+    GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: secret, GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
     GAMMA_AGENT_CLAUDE: path.join(disk, "no-claude.exe"),
     // every turn asks to fetch the bibliography, and its reply says what it

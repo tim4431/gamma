@@ -58,7 +58,7 @@ does not show comes in chunks of its own, through `lazySurface` and
 | pdf.js and its worker | `loadPdfEngine()` in `pdf/PdfViewer.jsx`, awaited just before `getDocument` | the viewer's skeleton and status pill |
 | The code highlighter (`highlight.js/lib/common`, its ~37 languages; 165 KB, 40 KB in Brotli) | through the one literal `import()` in `editor/codeHighlight.js` (`loadCodeHighlight`), asked for by the first fence that names a language; App preloads it with a deep-linked page's tree and once the library is idle | the code as plain text (the unknown language's fallback), coloured in place once it lands: the notes' and chat's code re-render through `useCodeHighlightReady`, the editor's code card refills its own code |
 | The citation engine (`citations/cslCore.js` with citeproc and `cslAssets.js`; DOMPurify it shares with `shared/lib/svgSanitize.js`), and each bundled style and CSL locale as a raw chunk of its own (`import.meta.glob` with `?raw`), fetched the first time a render needs it | through the one literal `import("./cslCore.js")` in `citations/render.js`, which nothing else may bypass; `preloadCitations()` fetches it on pointer-enter or focus of what renders (the page and selection menus' citation rows, the highlight menu's Copy with citation), as the share popover or the metadata popover's Reference line opens, and as the Export dialog's Bibliography card is picked; `preloadStyle(id)` a style's XML as its row is hovered ([citations.md](citations.md#the-engine-behind-a-lazy-boundary)) | the surface's "Formatting…" or nothing; a copy waits inside its click (`copyPayload`) |
-| The window's text recognition (`pdf/ocrTab.js` with tesseract.js and `pdf/ocrLoop.js`; 73 KB, 17 KB in Brotli), its worker script (111 KB, 28 KB) and its one core (`tesseract-core-simd-lstm.wasm.js`, 3.9 MB, 1.1 MB), the last two hashed assets fetched by the engine itself | when a scan's pages are first read in the window: `pdf/ocrRuns.js`, which is small and in the `App` chunk, imports it, through a loader its tests replace ([pdf_loading.md](pdf_loading.md#recognized-words)) | nothing: the Document menu's row and the task's row show the run |
+| The window's text recognition (`pdf/ocrTab.js` with tesseract.js and `pdf/ocrLoop.js`; 73 KB, 17 KB in Brotli), its worker script (111 KB, 28 KB) and its one core (`tesseract-core-simd-lstm.wasm.js`, 3.9 MB, 1.1 MB), the last two hashed assets fetched by the engine itself | when a scan's pages are first read in the window by `pdf/ocrRuns.js` or a single-page lookup in `pdf/pdfCitation.js` ([pdf_loading.md](pdf_loading.md#recognized-words)) | nothing: the Document menu's row and the task's row show the run |
 
 Mermaid was already loaded this way (`shared/lib/mermaidRenderer.js`), and
 so is the SVG diagrams' sanitizer (`shared/lib/svgSanitize.js` with
@@ -196,7 +196,10 @@ next press or selection is for while a note's ⊕ or a highlight waits for
 one: a link, a new place, another passage) and `citations/useCitations.js`
 (the account's citation style, language and Quick Copy format as they
 apply here, the bibliography answers and every copy of a citation,
-[citations.md](citations.md)) are. State that must
+[citations.md](citations.md)) and `chat/useDecisionUndo.js` (Accept and
+Reject as steps of the page's undo: the notice with its Undo, the
+typing histories the decision log orders a step against, the code
+view's own Undo routed to App's, [ai.md](ai.md#reviewing-changes)) are. State that must
 outlive a component, or be read outside React, is a store with listeners
 that components read through `useSyncExternalStore` (`pdf/translateState.js`,
 `recording/recorderStore.js`, `replay/playback.js`,
@@ -213,8 +216,9 @@ added styles, which the copies, Settings and the Export dialog share). App calls
   `explorer/directoryRows.js` under `useDirectoryRows.js`, `layoutKeeping`
   in `useFilesWindow.js`, `explorer/fileSearch.js` under
   `useFileSearch.js`, `pdf/highlightWait.js` under
-  `useHighlightWait.js`, `ai/modelsSync.js` under `useAiModels.js` and
-`citations/citeRules.js` under `useCitations.js`.
+  `useHighlightWait.js`, `ai/modelsSync.js` under `useAiModels.js`,
+`citations/citeRules.js` under `useCitations.js` and
+`chat/decisionWords.js` under `useDecisionUndo.js`.
 - **An owner is narrow.** It takes the few inputs it reads and returns
   state and stable commands. A hook that takes App's variables wholesale
   moves code without giving it an owner.

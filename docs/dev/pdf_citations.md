@@ -131,7 +131,8 @@ place ([documents.md](documents.md#recognized-text),
 - **Exact** is exact as the finder folds text: case, dashes, quotes,
   ligatures, a word hyphenated at a line's end and the spaces. A hyphen inside
   a word may be missing from the page ("Carr-Purcell-Meiboom" where a line's
-  end joined "Purcell-" and "Meiboom"). A reference mark the quote leaves
+  end joined "Purcell-" and "Meiboom"). Han characters can touch their
+  neighbours or have spaces or line breaks beside them. A reference mark the quote leaves
   out does not count either: "sequence." for "sequence¹⁵⁹˒¹⁶⁰." The mark
   must be several digits, a list or a range, set smaller and raised after a
   word of three letters and before its punctuation. A mark at the quote's
@@ -147,11 +148,12 @@ place ([documents.md](documents.md#recognized-text),
   (`Match.twin`: two copies, exact or rough), nothing is marked and the
   notice says "More than one passage on this page matches this quote." A
   citation has no context to tell them apart.
-- **Missing.** Nothing alike enough on the three pages, a PDF the server
-  does not hold, or a failed request: the page stays open with "Opened the
-  cited page; the quote could not be found on it or the pages beside it." A
-  scan without a text layer and without recognized text opens its page this
-  way.
+- **Scans.** When the three pages yield no match, a signed-in member's
+  session can try OCR on the cited page alone. This handles both an image
+  without a text layer and a layer that misread the words. See below.
+- **Missing.** If the quote still cannot be found, the server lacks the
+  PDF or the request fails, the viewer leaves the cited page open with a
+  notice and no highlight.
 
 The answer is `{status: "matched", page, match, rects}` (`match` 1 for an
 exact copy, else two decimals up to 0.99; `rects` fractions of the page as
@@ -161,6 +163,28 @@ that the server has not stored yet, as the chat does when it reads one. A
 share's request reads only what is stored, so a share link never starts a
 download.
 
+**A single scanned page.** After a miss, `ocr_citation.lookup` uses the
+[document OCR scan rules](documents.md#recognized-text) on the cited
+page. With OCR enabled, a quote containing Han characters uses Simplified
+Chinese and English (`chi_sim+eng`). Other quotes use the usual
+`eng+fra+deu`. Shares, guest sessions and integration tokens use only
+the existing text. A custom models folder can omit `chi_sim`, in which
+case the extra lookup for Han quotes is unavailable.
+
+On the server, the request shares the OCR engine pool with document jobs
+and reuses up to eight recently read pages in memory, keyed by file,
+size, modification time, page and model set. When OCR runs in the window,
+the server adds `ocr: {models, langs}` to the missing response. The viewer
+loads `ocrTab.js` on demand, renders the page without annotations and sends
+the words and boxes to `POST /api/ocr/citation`. It skips this step while
+the window is already running a document OCR job. Both paths call
+`highlight_relocate.cite_lines` with the same thresholds and ambiguity
+check. Neither starts a job, changes the document text or writes highlights.
+
+After half a second the viewer shows “Looking for the quote…”. Escape,
+a click outside the passage or another citation cancels the pending
+lookup in the viewer and terminates any temporary browser worker.
+
 `PdfCitationOverlay` draws the rectangles as percentages of the page, so a
 zoom carries them without a lookup. They are the glyph boxes the finder
 read, one per line (MuPDF's, or the recognized words' on a recognized page),
@@ -169,7 +193,9 @@ translation shimmer) ignore pointer input and never touch the annotation or
 note store. A click outside the passage or Escape removes them; there is no
 close button.
 
-Coverage: `frontend/tests/gammaLinks.test.mjs` (the classifier, the line
+Coverage: `frontend/tests/pdfCitation.test.mjs` and the Chinese scan in
+`frontend/tests/e2e/scenarios/scanLayer.mjs` (both OCR paths),
+`frontend/tests/gammaLinks.test.mjs` (the classifier, the line
 kind), `frontend/tests/coverage.test.mjs` (the context pill in pages and in
 lines), the citation scenarios in `frontend/tests/e2e/scenarios/pdf.mjs`, and
 `backend/tests/test_pdf_citations.py` (the finder's cases and the route).

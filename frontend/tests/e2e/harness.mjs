@@ -820,3 +820,19 @@ export async function until(fn, { timeout = 8000, every = 100, what = "condition
   }
   throw new Error(`timed out waiting for ${what}${last instanceof Error ? `: ${last.message}` : ""}`);
 }
+
+// The window coming back later: what reads again on a wake does so at most
+// every 15 s (App's listing and pulls, the notices and reminders,
+// shared/lib/wake.js), so the page's clock is put 20 s on, then it takes
+// the focus.
+export function wakeLater(page) {
+  return page.evaluate(() => {
+    if (window.__e2eSkew === undefined) {
+      const real = Date.now.bind(Date);
+      window.__e2eSkew = 0;
+      Date.now = () => real() + window.__e2eSkew;
+    }
+    window.__e2eSkew += 20000;
+    window.dispatchEvent(new Event("focus"));
+  });
+}

@@ -144,6 +144,7 @@ HOT_S = 2              # how often the hot loop looks, and how long a page's las
 REMOTE_POLL_S = 60     # how often a link asks its remote server whether anything changed
 ASK_TIMEOUT_S = 15     # how long that question, or the check of a new link's token, may wait
 ROUND_WAIT_S = 30      # how long a request that needs a round's result waits for one already running
+NOTE_HASH_S = 3.0      # the longest ``note_hashes`` reads, as an agent's turn starts
 MAX_LINKS = 10         # folders per workspace
 MAX_FILE_LINKS = 50    # files followed per workspace
 RETRY_S = 300          # a link whose last round failed waits this long for the next try
@@ -173,6 +174,8 @@ _ticking = threading.Lock()      # one tick at a time: the loop's, or one a hint
 _tick_asked = threading.Event()  # a tick asked for since the running one began: it runs once more
 PAUSED = "paused_at"   # the status key of a pause: the user's, which no round writes
 CHOOSING = "choosing"  # the state key of a work folder made with ``choose`` whose files are not chosen yet
+EXTERNAL_REVIEW = "external_review"  # in local work folders' state only, absent on older links
+EXTERNAL_REVIEW_ONLY = "Only a synced folder of this server that pushes everything can review external edits."
 CHOOSE_FIRST = "choose its files first"   # what every way into a round answers a choosing vault
 CHOOSES_ONLY = "Only a vault that pushes everything chooses its files."
 # The words of a work folder of another server (``work_vault``): what makes one, and what stays as it was made
@@ -246,6 +249,13 @@ def work_folder_link(link: dict) -> bool:
     stamps, which it writes."""
     return (link["kind"] == "folder" and not link["remote_url"] and link["folder_id"] != folder_sync.ROOT
             and link["push"] == PUSH_ALL)
+
+
+def external_review(link: dict) -> str:
+    """When this computer reviews outside edits. Older links stay off until
+    their maker opts in, and only local work folders have the setting."""
+    mode = link["state"].get(EXTERNAL_REVIEW) if work_folder_link(link) else None
+    return mode if mode in ("reviewing", "always") else "off"
 
 
 def work_vault(link: dict) -> bool:
@@ -548,6 +558,14 @@ def dest_of(link: dict) -> Path:
 def _lock(link_id: str) -> threading.Lock:
     with _guard:
         return _locks.setdefault(link_id, threading.Lock())
+
+
+def _review_lock(link_id: str) -> threading.Lock:
+    """Serialize changes to review settings and copies with agents and
+    Reject. Always take the round lock first, as a sync does."""
+    from . import file_changes
+
+    return file_changes.lock(link_id)
 
 
 def _round_held(link_id: str) -> bool:
@@ -902,7 +920,7 @@ def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str
                 except OSError as e:
                     raise LinkError(f"Cannot write {root}: {e}") from e
                 made_marker = True
-            state = {"vault": marker["id"]}
+            state = {**link["state"], "vault": marker["id"]}
             if work and (made_folder or remote is not None or not _holds_pages(link)):
                 state[takeover.TAKEN_OVER] = page_now()
             if choose:
@@ -1048,7 +1066,8 @@ def _take_in_one(link: dict, remote, other: dict) -> None:
 
 
 def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, push: str = "off", pull: bool = True, *,
-                new_folder: bool = False, adopt: bool = False, choose: bool = False, library: bool = False) -> dict:
+                new_folder: bool = False, adopt: bool = False, choose: bool = False, library: bool = False,
+                external_review: str | None = None) -> dict:
     """A new vault of a folder of this server's workspace ``ws``: the path is
     cleaned (``clean_path``) and must not be another link's, and the link
     passes ``check_vault``. ``push`` (``push_value``) is what goes back to
@@ -1064,7 +1083,8 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
     that folder's again, taken onto the engine at its first round
     (gamma/vault/upgrade.py). ``library`` is a work folder's switch; with
     ``choose`` (a work folder only) its files wait for its tracking dialog,
-    no round running before (``_make_vault``)."""
+    no round running before (``_make_vault``). A new work folder reviews
+    external edits while its maker is Reviewing unless set otherwise."""
     path, push, pull = clean_path(path), push_value(push), bool(pull)
     if not pull and not push:
         raise LinkError("A vault pulls, pushes, or both.")
@@ -1080,6 +1100,10 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
     link = _new(ws, path, user_id, folder_id=folder_id, notes=bool(notes) or new_folder or push == PUSH_ALL, push=push,
                 pull=int(pull), library=bool(library))
     _whole_library(link)
+    if work_folder_link(link):
+        link["state"][EXTERNAL_REVIEW] = external_review or "reviewing"
+    elif external_review is not None:
+        raise LinkError(EXTERNAL_REVIEW_ONLY)
     if choose and not work_folder_link(link):
         raise LinkError(CHOOSES_ONLY)
     check_vault(link)
@@ -1381,14 +1405,18 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
     after = {**link, "push": push}
     if push != link["push"]:
         _whole_library(after)
-    if work_folder_link(link) and not work_folder_link(after) and _outside_library(link):
+    lowered = work_folder_link(link) and not work_folder_link(after)
+    if lowered and _outside_library(link):
         raise LinkError("This synced folder's files are not in the library: detach it, or add them to the "
                         "library first.")
     check_vault(after)
     if link["remote_url"] and (push or token):
         _check_token(link, token or link["token"], bool(push))
     raised = work_folder_link(after) and not work_folder_link(link)
-    with _holding(link_id) if raised else nullcontext():
+    with (_holding(link_id) if raised or lowered else nullcontext(),
+          _review_lock(link_id) if lowered else nullcontext()):
+        if lowered:
+            vault_store.clear_review(link_id)
         with connect_users_db() as conn:
             conn.execute("UPDATE folder_links SET push = ? WHERE id = ?", (push, link_id))
             if link["remote_url"] and token:
@@ -1396,7 +1424,11 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
             if raised:
                 state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k != takeover.TAKEN_OVER}
                 conn.execute("UPDATE folder_links SET library = 1, state = ? WHERE id = ?", (json.dumps(state), link_id))
-    if work_folder_link(link) and not work_folder_link(after):
+            elif lowered:
+                state = (get_link(link_id) or link)["state"]
+                state.pop(EXTERNAL_REVIEW, None)
+                conn.execute("UPDATE folder_links SET state = ? WHERE id = ?", (json.dumps(state), link_id))
+    if lowered:
         _stop_agent(link_id)  # no work folder now: its agent works there no more
     if push == PUSH_ALL and not link["notes"]:
         set_notes(link_id, True)
@@ -1475,6 +1507,42 @@ def set_library(link_id: str, on: bool) -> dict | None:
         conn.execute("UPDATE folder_links SET library = ? WHERE id = ?", (int(bool(on)), link_id))
     _mark_again(get_link(link_id, with_token=True))
     return get_link(link_id)
+
+
+def check_external_review(link: dict) -> None:
+    if not work_folder_link(link):
+        raise LinkError(EXTERNAL_REVIEW_ONLY)
+
+
+def _keep_tracking(link: dict, state: dict, mode: str | None) -> None:
+    """Persist the selection and its optional review setting under the vault
+    lock. Drop old copies across an off interval. Turning it on starts from
+    the files already tracked, before the next round can read a save."""
+    was_enabled = external_review(link) != "off"
+    if mode is not None:
+        state[EXTERNAL_REVIEW] = mode
+    updated = {**link, "state": state}
+    enabled = external_review(updated) != "off"
+    with _review_lock(link["id"]) if mode is not None else nullcontext():
+        if was_enabled != enabled:
+            vault_store.clear_review(link["id"])
+        keep_state(link["id"], state)
+    if enabled and not was_enabled and not choosing(link):
+        from . import external_edits
+
+        external_edits.seed(updated)
+
+
+def set_external_review(link_id: str, mode: str) -> dict | None:
+    """Change just external edit tracking, leaving .gammaignore and pause alone."""
+    with _holding(link_id):
+        link = get_link(link_id)
+        if link is None:
+            return None
+        check_external_review(link)
+        if mode != external_review(link):
+            _keep_tracking(link, dict(link["state"]), mode)
+        return get_link(link_id)
 
 
 def agents_changed() -> None:
@@ -1567,17 +1635,18 @@ def set_paused(link_id: str, paused: bool) -> dict | None:
     return get_link(link_id)
 
 
-def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | None = None) -> dict | None:
+def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | None = None,
+                   external_review: str | None = None) -> dict | None:
     """What the vault tracks, saved from its tracking dialog
     (gamma/work_folders/selection.py): ``chosen`` evaluated, refused when the
     ``.gammaignore`` is not the one the dialog read (``base_hash``) or it
     tracks too many files; then, under the link's lock, the vaults of one
     file inside it taken in, the new ``.gammaignore`` written, its hash kept
     as the one the rounds read (``vault.sync.SELECTION``), a vault that was
-    choosing no longer, and none paused; the library switch set with it when
-    given. Then a round, confirmed: the dialog has said what leaves. → the
-    link; None for no such link. ``selection.SelectionError`` for a refusal,
-    LinkError for a library switch refused."""
+    choosing no longer, and none paused; the library switch and external
+    review mode set when given. Then a round, confirmed: the dialog has
+    said what leaves. → the link; None for no such link.
+    ``selection.SelectionError`` for a refusal, LinkError for a setting refused."""
     from .vault import sync as vault_sync  # local: it imports this module
     from .work_folders import selection
 
@@ -1587,12 +1656,14 @@ def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | N
         link = get_link(link_id)
         if link is None:
             return None
+        if external_review is not None:
+            check_external_review(link)
         found = selection.evaluate(link, chosen)
         selection.check(link, found, base_hash)
         _take_in(link)
         written = selection.write(link, found)
         state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k not in (CHOOSING, "made")}
-        keep_state(link_id, {**state, vault_sync.SELECTION: written})
+        _keep_tracking(link, {**state, vault_sync.SELECTION: written}, external_review)
         set_paused(link_id, False)
         if library is not None:
             set_library(link_id, library)
@@ -1872,10 +1943,11 @@ def _store_in_place(link: dict, root: Path, *, every: bool) -> None:
 
 def _forget(link: dict) -> None:
     """The row and what this computer kept of the link."""
-    with connect_users_db() as conn:
-        conn.execute("DELETE FROM folder_links WHERE id = ?", (link["id"],))
-    if engine(link):
-        vault_store.forget_link(link["id"])
+    with _review_lock(link["id"]) if work_folder_link(link) else nullcontext():
+        with connect_users_db() as conn:
+            conn.execute("DELETE FROM folder_links WHERE id = ?", (link["id"],))
+        if engine(link):
+            vault_store.forget_link(link["id"])
     _polled.pop(link["id"], None)
     _annotations_read.pop(link["id"], None)
     _vaults_changed()
@@ -2312,7 +2384,10 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
     first (``_halted``), ``conflicts`` the clashes the file won that are
     open; ``work_folder`` whether the vault is one, ``choosing`` whether its
     files wait to be chosen, ``library`` its library switch, ``mine``
-    whether ``user_id`` made the vault, and ``page``
+    whether ``user_id`` made the vault, ``text_editor`` that this server
+    reads and writes a work folder's text file for Gamma's text editor
+    (``GET``/``PUT /api/folder-links/page/{id}/text``, gamma/file_changes.py
+    ``read_text``, ``write_text``), and ``page``
     the page's own stamps: whether it is in the library, and its file's
     name. On a server that runs agents, ``agent`` too: the work folder's
     agent on this computer (``local_agents.info``: its run's detail for
@@ -2341,6 +2416,7 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
            "pull": bool(link["pull"]), "push": push_word(link["push"]), "problem": _halted(link) or problem,
            "conflicts": clashes, "paused": bool(link["status"].get(PAUSED)), "work_folder": work_folder_link(link),
            "choosing": choosing(link), "library": bool(link["library"]), "mine": link["created_by"] == user_id,
+           "text_editor": True,
            "page": {"library": props.get("library") is True, "file_name": str(props.get("file_name") or "")}}
     if local_agents.enabled():
         out["agent"] = agent_info.agent_info(link, can_act=shown)
@@ -2428,7 +2504,7 @@ def read_note(ws: str, page_id: str) -> dict | None:
     return {"text": text, "hash": vault_disk.sha(data), "path": str(target)}
 
 
-def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
+def write_note(ws: str, page_id: str, text: str, hash: str, person=None) -> dict | None:
     """The page's notes file written whole with ``text`` from Gamma's file
     editor, as a person's editor would save it, and its page's round
     marked: the file must still be the bytes ``hash`` names (NoteMoved with
@@ -2437,8 +2513,22 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     be a cloud placeholder (``not_in_the_cloud``), and the write is
     ``vault_disk.replace_note``, the bytes it replaced kept in the vault's
     history. Only a vault that pushes everything takes it: the file is then
-    what the page becomes. → ``{hash, path}``; None for a page with no notes
-    file."""
+    what the page becomes. Under the vault's round lock, refused while an
+    agent works there (``file_changes.Refused``, ``agent_working``), as
+    the text editor's save is: the turn's end marks each note it changed
+    as the agent's (``credit_notes``). ``person`` (``ops.Person``, the
+    session's account and whether it reviews): who saved, so that the
+    round's merge of these bytes is theirs (``_credit_write``) where the
+    file held only merged bytes or their own earlier save
+    (``_merged_or_own``); on top of another program's save no round has
+    merged yet the write is marked for no one (a mark there let go), so
+    the round merges both as the folder's rule for outside edits says.
+    A page they set to Reading refuses the save
+    (``page_reading.PageReading``), as it refuses their ops. → ``{hash,
+    path}``; None for a page with no notes file."""
+    from . import file_changes, page_reading
+    from .agent_changes import PERSON
+    from .local_agents import runner
     from .vault.pages import fits  # local: it imports this module
 
     found = page_file(ws, page_id)
@@ -2447,6 +2537,10 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     link, rel = found
     if link["push"] != PUSH_ALL:
         raise LinkError("This vault does not push notes, so its files are not edited from Gamma.")
+    if person is not None:
+        with connect_pages_db(ws) as conn:
+            if page_reading.reading(conn, person.account, page_id):
+                raise page_reading.PageReading(page_id)
     root, data = dest_of(link), text.encode("utf-8")
     doc = md_lens.parse(text)
     try:
@@ -2459,6 +2553,9 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
     if not lock.acquire(timeout=ROUND_WAIT_S):
         raise LinkError("The vault is syncing: try again in a moment.")
     try:
+        if runner.at_work([link["id"]]):
+            raise file_changes.Refused(file_changes.AGENT_WORKING, "An agent is working in this synced folder "
+                                                                   "now: save when it is done.")
         not_in_the_cloud(root, rel)
         try:
             current = vault_disk.read(root, rel)
@@ -2466,6 +2563,7 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
             return None
         if vault_disk.sha(current) != hash:
             raise NoteMoved(vault_disk.sha(current))
+        own = person is not None and data != current and _merged_or_own(link, rel, current, person.account)
         try:
             written = vault_disk.replace_note(root, rel, data)
         except FileNotFoundError:
@@ -2474,10 +2572,113 @@ def write_note(ws: str, page_id: str, text: str, hash: str) -> dict | None:
             raise LinkError(f"Cannot write {root / rel}: {e}") from e
         if written.replaced is not None:     # always when it was not what the editor read: a save meanwhile
             vault_store.keep(link["id"], rel, written.replaced, always=vault_disk.sha(written.replaced) != hash)
+        if own:
+            _credit_write(link, rel, data, {"source": PERSON, "account": person.account, "agent": None},
+                          person.tracked)
+        elif data != current and (row := vault_store.get(link["id"], rel)) and row.get("writer"):
+            vault_store.clear_writer(link["id"], rel, row["writer"])   # it names bytes no longer there
     finally:
         _let_go(link["id"], lock)
     mark(ws, page_id, at_once=True)
     return {"hash": vault_disk.sha(data), "path": str(root / rel)}
+
+
+def _merged_or_own(link: dict, rel: str, data: bytes, account: str) -> bool:
+    """Whether the note ``rel``'s bytes ``data`` hold nothing but what its
+    page has merged and ``account``'s own saves from Gamma: they are the
+    row's base, or the bytes a writer mark of that person names (an
+    earlier save of theirs not merged yet). Bytes another program saved
+    and no round merged yet are not, so a save on top of them is marked
+    for no one and merges as the folder's rule says (``write_note``)."""
+    from .agent_changes import PERSON
+
+    row = vault_store.get(link["id"], rel)
+    if row is None:
+        return False
+    digest, writer = vault_disk.sha(data), row.get("writer")
+    if digest == row["hash"]:
+        return True
+    if not isinstance(writer, dict) or writer.get("hash") != digest:
+        return False
+    author = writer.get("author") or {}
+    return author.get("source") == PERSON and author.get("account") == account
+
+
+def _credit_write(link: dict, rel: str, data: bytes, author: dict, tracked: bool) -> bool:
+    """The writer mark of the note ``rel`` (gamma/vault/store.py): Gamma
+    wrote ``data`` there for ``author`` (``{source, account, agent}``),
+    a suggestion when ``tracked``, so the round that reads those bytes
+    merges them as that author's. Bytes the row's base holds already
+    merge nothing and are marked for no one, and so are a vault's of
+    another server, whose merges are written there. → whether it marked."""
+    if link["remote_url"]:
+        return False
+    digest, row = vault_disk.sha(data), vault_store.get(link["id"], rel)
+    return row is not None and row["hash"] != digest and vault_store.set_writer(
+        link["id"], rel, {"hash": digest, "author": author, "tracked": tracked})
+
+
+def note_hashes(link: dict, root: Path) -> dict:
+    """``{path: (size, mtime_ns, read_at, hash)}`` of the vault's notes
+    that have a page, as they are on disk as an agent's turn starts there
+    (gamma/local_agents/runner.py): a note whose stat is its row's takes
+    the row's hash, any other is read and hashed; a cloud placeholder is
+    left out, and so is what ``NOTE_HASH_S`` leaves no time for. Held in
+    memory for the turn, for ``credit_notes`` at its end."""
+    out, end = {}, time.monotonic() + NOTE_HASH_S
+    for path, row in vault_store.files(link["id"]).items():
+        if row["kind"] != "notes" or not row["page_id"] or time.monotonic() > end:
+            continue
+        try:
+            st = vault_disk.lstat(root, path)
+            if st is None or vault_disk._placeholder(st):
+                continue
+            read_at = time.time()
+            if (st.st_size, st.st_mtime_ns) == (row["size"], row["mtime_ns"]) and row["hash"] \
+                    and not vault_disk.racy(row["mtime_ns"], row["read_at"] or 0):
+                digest = row["hash"]
+            else:
+                digest = vault_disk.sha(vault_disk.read(root, path))
+        except OSError:  # vault_disk.Outside among them
+            continue
+        out[path] = (st.st_size, st.st_mtime_ns, read_at, digest)
+    return out
+
+
+def credit_notes(link: dict, root: Path, before: dict, author: dict, tracked: bool) -> list:
+    """At an agent's turn's end, while it still holds its folder's notes
+    (``vault.pages._agent_at_work``): each note of ``before``
+    (``note_hashes``) whose bytes changed marked as written by ``author``
+    (the turn's ``{source: computer, account, agent}``), a suggestion when
+    ``tracked`` (the account was Reviewing as the turn started), so the
+    next round merges the turn's change as the agent's. Under the vault's
+    round lock (waited for ``ROUND_WAIT_S``), as ``write_note``: a round
+    that read a note before the turn's last write finishes first, its
+    merge still held, and never lets the newer mark go. A lock not had in
+    time marks nothing, logged: the notes merge as the folder's rule says.
+    → the paths marked."""
+    lock = _lock(link["id"])
+    if not lock.acquire(timeout=ROUND_WAIT_S):
+        log.warning(f"[folders] {link['path']} kept syncing as a turn ended: its notes are not marked as "
+                    f"the agent's")
+        return []
+    marked = []
+    try:
+        for path, (size, mtime_ns, read_at, digest) in before.items():
+            try:
+                st = vault_disk.lstat(root, path)
+                if st is None or vault_disk._placeholder(st):
+                    continue
+                if (st.st_size, st.st_mtime_ns) == (size, mtime_ns) and not vault_disk.racy(mtime_ns, read_at):
+                    continue
+                data = vault_disk.read(root, path)
+            except OSError:
+                continue
+            if vault_disk.sha(data) != digest and _credit_write(link, path, data, author, tracked):
+                marked.append(path)
+    finally:
+        _let_go(link["id"], lock)
+    return marked
 
 
 def _vault_pages(link_id: str) -> set:

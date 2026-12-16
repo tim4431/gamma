@@ -1,5 +1,16 @@
 {
   "_doc": "The rows a local server keeps of other servers (GET /api/mirrors' mirrors), as every shell reads them: desktop/ui/kept.js, which the desktop and the bar of the iPad and Android apps run (desktop/test/keeping.test.js), the Android app's app/Keeping.kt (KeepingTest) and the iPad's App/Keeping.swift (KeptTests). publication: a mirror with a page filter, an empty one too, which publishes pages to a share host and is no clone; detached: paused by its owner (the panel's pause), its mode off; busy: a round running, which has the next reading come sooner. A round only asked for waits for its turn as on the desktop.",
+  "recovery": [
+    {"case": "refused", "status": 400, "list": "empty", "open": false, "revoke": true},
+    {"case": "refused, list unavailable", "status": 400, "list": "unavailable", "open": false, "revoke": true},
+    {"case": "incomplete success reply after commit", "status": 200, "list": "copy", "open": true, "revoke": false},
+    {"case": "remote refused during validation", "status": 502, "list": "empty", "open": false, "revoke": true},
+    {"case": "someone else made a copy", "status": 400, "list": "copy", "open": true, "revoke": true},
+    {"case": "reply lost after commit", "status": null, "list": "copy", "open": true, "revoke": false},
+    {"case": "error after commit", "status": 500, "list": "copy", "open": true, "revoke": false},
+    {"case": "POST could still be running", "status": null, "list": "empty", "open": false, "revoke": false},
+    {"case": "no reply or follow-up read", "status": null, "list": "unavailable", "open": false, "revoke": false}
+  ],
   "mirrors": [
     {
       "case": "a clone",

@@ -26,7 +26,8 @@ install `store`, in the Mac App Store build `mas`, which also sets
 `GAMMA_UPDATE_CHECK=off`: who installs a newer release, for the Server dashboard,
 [user_db.md](user_db.md) "Server dashboard and log"), `GAMMA_CLOUD_DEFAULT_ISSUER` (Gamma Cloud, so sign-in with
 it is on until the admin saves another account server or none,
-[cloud_accounts.md](cloud_accounts.md)), `GAMMA_FOLDER_LINKS` (this server keeps
+[cloud_accounts.md](cloud_accounts.md)), `GAMMA_DESKTOP_SERVER=1` (the desktop sidecar role used by
+certificate pins, Zotero sign-in and local agents), `GAMMA_FOLDER_LINKS` (this server keeps
 synced vaults and reads PDFs where they are, anywhere the user picks,
 [synced_vaults.md](synced_vaults.md#the-desktop-app)), `GAMMA_SHELL_SECRET`
 (made anew at each start of the app: the routes that take a path on this
@@ -135,16 +136,16 @@ settings" reads the `*_proxy` variables, else the Windows or macOS proxy
 settings, and never PAC. The pane says so on the desktop.
 
 The iPad and Android apps run the same sidecar model: the same backend
-inside the app, started with these variables except `GAMMA_FOLDER_LINKS`
+inside the app, started with these variables except `GAMMA_DESKTOP_SERVER`, `GAMMA_FOLDER_LINKS`
 and `GAMMA_SHELL_SECRET` ([ipad.md](ipad.md#the-local-server), [android.md](android.md)). They
 also wear the shell's chrome: `desktop/ui/bar.html` and `launcher.html`
 are copied into each app and answered by a `gammaShell` of its own, in
 Swift and in Kotlin ([ipad.md](ipad.md#the-chrome)), so a change to
-either page is a change to all three shells. The apps hide what only the
-desktop does by their state (no `update` or `settings`) and by one rule
-in `ui/theme.css` (`body[data-touch] .desktopOnly`; each page's `SHELLS`
-table sets `data-touch` for the `ipad` and `android` platforms), which
-takes away the synced folders' adders. The bar's hide chevron is the
+either page is a change to all three shells. The pages check the bridge for `addLocal`,
+`canRemoveLocal` and `addVault`, and state for `update` and `settings`.
+`ui/shell.js` sets device names and touch sizing on both pages. It also
+supplies the accelerators used by Electron's menu and the bar hints.
+The bar's hide chevron is the
 apps' alone, shown by a key only their state has (`barHideable`), and so
 is `kept`: the rows of the app's own server, which the bar words with
 `ui/kept.js` into the desktop's `keeping`, so its clone chips and sync

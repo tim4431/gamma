@@ -10,6 +10,17 @@ connection, no stamp) until someone accepts or rejects it, as an agent's
 change is (gamma/ai_revert.py takes it back). The page's title, its
 filing and folds are never journaled.
 
+An opted-in work folder journals a Markdown merge with the same steps.
+The source is EXTERNAL and the account empty, so no save is attributed
+to the folder maker or folded into a person's own suggestion. A merge of
+bytes Gamma wrote on disk itself is its writer's (``ops.Credit``, the
+note's writer mark, gamma/vault/store.py): a person's save from Gamma's
+file editor goes as that person's batch would, and an agent's turn on
+this computer in Reviewing journals its steps with ``source``
+``agent_changes.COMPUTER``, the account the turn was for and the agent's
+stamp, so its note is drawn *Edited by* that agent. Its rows fold and
+prune as an agent's (``agent_changes.prune``).
+
 The op path (gamma/ops.py ``_Batch``) collects a Reviewing person's steps
 while it holds each one's before and after, and ``track`` journals them
 on the batch's own connection, under its write lock, before it commits:
@@ -63,8 +74,8 @@ first. A row whose record would pass ``PERSON_REVERT_MAX`` characters (a
 huge paste or deletion) refuses the op that made it, for a new row the
 first (a paste's top, so the client drops the paste whole), else the op
 that last changed it (``ops.UNTRACKABLE``), and the rest of the batch
-goes. A new row prunes the author's decided rows (``KEEP_PER_PERSON``,
-``agent_changes.KEEP_DAYS``); a fold does not.
+goes. A new row prunes the author's decided rows by the time of the
+decision (``KEEP_PER_PERSON``, ``agent_changes.KEEP_DAYS``). A fold does not.
 
 Every other batch (``settle``: an Editing person's, an agent's, a
 machine's, a revert's) goes through untracked and closes what it makes
@@ -90,7 +101,8 @@ import json
 import secrets
 from datetime import timedelta
 
-from .agent_changes import KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
+from . import agent_changes
+from .agent_changes import COMPUTER, DECIDED_AT, EXTERNAL, KEEP_DAYS, KEPT, OPEN, PERSON, UNDONE, nudge, wire_rows
 from .blocks_store import write_lock
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
 from .ops import UNTRACKABLE, UNTRACKED_PROPS, OpError
@@ -186,8 +198,8 @@ class _Row:
         if not self.new:
             self.index = index
 
-    def own(self, account: str) -> bool:
-        return self.source == PERSON and self.account == account and self.live
+    def own(self, account: str, source: str) -> bool:
+        return self.source == source and self.account == account and self.live
 
     def blocks(self) -> list | None:
         """A create's or a deletion's block rows (``[id, parent, position,
@@ -272,10 +284,14 @@ class _Journal:
     """The page's open rows for one batch of the person ``account``, read
     once, changed step by step in memory and written at the end (``flush``).
     ``also``: another page whose open rows a step may fold into (the page a
-    block moved to this one from); the rows made are this page's."""
+    block moved to this one from); the rows made are this page's.
+    ``agent``: the stamp (JSON) of the agent whose turn for ``account``
+    the batch is, its rows then ``COMPUTER``'s."""
 
-    def __init__(self, conn, account: str, page_id: str, now: str, also: str = ""):
+    def __init__(self, conn, account: str, page_id: str, now: str, also: str = "", agent: str = ""):
         self.conn, self.account, self.page_id = conn, account, page_id
+        self.source = COMPUTER if agent else PERSON if account else EXTERNAL
+        self.agent = agent or "{}"
         pages = (page_id, also) if also and also != page_id else (page_id,)
         self.rows = [_Row(*r) for r in conn.execute(
             f"SELECT {_COLUMNS} FROM agent_changes WHERE page_id IN ({', '.join('?' * len(pages))}) AND {_OPEN} "
@@ -294,7 +310,7 @@ class _Journal:
         for row in reversed(self.rows):
             if not row.covers(block_id):
                 continue
-            if not row.own(self.account):
+            if not row.own(self.account, self.source):
                 return None
             if row.kind in kinds:
                 return row
@@ -303,7 +319,7 @@ class _Journal:
     def _own_create(self, block_id: str) -> _Row | None:
         """The author's newest open create on the block: a block made under
         it joins it."""
-        return next((r for r in reversed(self.rows) if r.kind == "create" and r.own(self.account)
+        return next((r for r in reversed(self.rows) if r.kind == "create" and r.own(self.account, self.source)
                      and r.covers(block_id)), None)
 
     # --- writing ---------------------------------------------------------------
@@ -311,8 +327,8 @@ class _Journal:
     def add(self, kind: str, step: dict, revert: dict) -> _Row:
         stamp = format_stamp(self.start + timedelta(microseconds=self.count))
         self.count += 1
-        row = _Row(secrets.token_urlsafe(9), self.account, PERSON, "", "{}", stamp, _tool(step.get("kind"), kind),
-                   kind, step["id"], "", "")
+        row = _Row(secrets.token_urlsafe(9), self.account, self.source, "", self.agent, stamp,
+                   _tool(step.get("kind"), kind), kind, step["id"], "", "")
         row._revert, row.new, row.index = revert, True, step["index"]
         self.rows.append(row)
         return row
@@ -391,7 +407,8 @@ class _Journal:
         if block in self.restored:
             return
         undone = next((r for r in reversed(self.rows) if r.kind == "delete" and r.block_id == block and r.live), None)
-        if undone is not None and undone.own(self.account):  # their own deletion put back (an undo): nothing to review
+        if undone is not None and undone.own(self.account, self.source):
+            # their own deletion put back (an undo): nothing to review
             self.restored |= undone.ids()
             return self.withdraw(undone)
         if undone is not None:  # someone else's: it no longer stands, and putting it back is this author's change
@@ -463,7 +480,7 @@ class _Journal:
         gone = {r[0] for r in rows}
         on = [r for r in self.rows if r.touches(gone)]
         made = {e[0]: e for r in on if r.kind == "create" for e in r.entries()} \
-            if all(r.own(self.account) for r in on) and not step.get("threads") else {}
+            if all(r.own(self.account, self.source) for r in on) and not step.get("threads") else {}
         # each block as the author's own create left it: its text, and the properties anyone sees
         mine = all(b[0] in made and made[b[0]][3] == b[3] and _seen(made[b[0]][4]) == _seen(b[4]) for b in rows)
         if not mine:
@@ -498,6 +515,10 @@ class _Journal:
                 e = OpError(403, TOO_LARGE, conflict=UNTRACKABLE)
                 e.index = row.index
                 raise e
+            if not row.new and row.source == EXTERNAL:
+                # A stale folder decision must not include a new save.
+                dropped.append(row.id)
+                row.id, row.new = secrets.token_urlsafe(9), True
             row.summary = _summary(row.kind, row.tool, row.revert)
             (made if row.new else changed).append((row, text))
         if not (made or changed or dropped or closed):
@@ -518,14 +539,15 @@ class _Journal:
                 "made": [r.id for r, _ in made]}
 
     def _prune(self) -> None:
-        """The author's decided rows past KEEP_PER_PERSON or KEEP_DAYS go."""
+        """Prune the author's decided rows by age and count. As for agents,
+        the count limit spares the last day's decisions for Undo."""
+        if self.source == COMPUTER:
+            return agent_changes.prune(self.conn, self.account, COMPUTER, "", self.start)
         cutoff = format_stamp(self.start - timedelta(days=KEEP_DAYS))
         mine = "account = ? AND source = ? AND token_id = ''"
-        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND at < ? AND NOT ({_OPEN})",
-                          (self.account, PERSON, cutoff))
-        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND NOT ({_OPEN}) AND id NOT IN (SELECT id FROM "
-                          f"agent_changes WHERE {mine} AND NOT ({_OPEN}) ORDER BY at DESC LIMIT ?)",
-                          (self.account, PERSON, self.account, PERSON, KEEP_PER_PERSON))
+        self.conn.execute(f"DELETE FROM agent_changes WHERE {mine} AND {DECIDED_AT} < ? AND NOT ({_OPEN})",
+                          (self.account, self.source, cutoff))
+        agent_changes.prune_count(self.conn, self.account, self.source, "", self.start, KEEP_PER_PERSON)
 
     def _wire(self, rows: list) -> list:
         return wire_rows([
@@ -543,17 +565,21 @@ def _close(conn, closed: dict, now: str) -> None:
                          (now, *ids))
 
 
-def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str = "") -> dict:
-    """A Reviewing person's steps on the page (gamma/ops.py ``_Batch``)
+def track(conn, *, person, page_id: str, steps: list[dict], now: str, also: str = "", credit=None) -> dict:
+    """A Reviewing person's steps or a tracked Markdown merge (person None)
     journaled as their suggestions on the batch's connection ``conn``, in
     its transaction (the module doc): ``{rows, dropped, closed, made}``, {}
     for no steps or nothing journaled. ``also``: the page a move brought a
-    block from, whose open rows a step may fold into too. Raises
-    ``OpError`` (403 ``UNTRACKABLE``, the op's index) for a change too large
-    to keep as one."""
+    block from, whose open rows a step may fold into too. ``credit``: the
+    merge's writer (``ops.Credit``), an agent's turn journaled as its own.
+    Raises ``OpError`` (403 ``UNTRACKABLE``, the op's index) for a change
+    too large to keep as one."""
     if not steps:
         return {}
-    journal = _Journal(conn, person.account, page_id, now, also)
+    if credit is not None and credit.agent:
+        journal = _Journal(conn, credit.account, page_id, now, also, agent=credit.agent)
+    else:
+        journal = _Journal(conn, person.account if person else "", page_id, now, also)
     for step in steps:
         journal.step(step)
     return journal.flush()
@@ -595,26 +621,36 @@ def settle(conn, *, person, page_id: str, typed=(), deleted=(), inserted=(), joi
     return {"rows": [], "dropped": [], "closed": closed, "made": []}
 
 
-def close_deleted(ws: str, page_id: str, block_ids) -> dict:
+def close_deleted(ws: str, page_id: str, block_ids, *, now: str = "", conn=None) -> dict:
     """An agent's deletion on the page that stands (journaled kept, or not
     journaled at all; gamma/ai_tools/registry.py, once ``record`` ran): the
     open rows on the blocks it took (``block_ids``, its revert record's)
     that are still gone closed as undone, as ``settle`` closes a deletion's,
     and the page's watchers nudged. A deletion journaled as a suggestion
-    leaves them open: its row covers them until someone decides it.
+    leaves them open until someone decides it. Accept passes its own
+    connection and stamp so the rows close in its transaction, with its
+    stamp, and nudges the page itself.
     ``{id: UNDONE}`` of the rows closed."""
     ids = sorted({i for i in block_ids if isinstance(i, str) and i})
     if not ids:
         return {}
+
+    def close(conn):
+        gone = [r[0] for r in conn.execute(
+            "SELECT value FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM unified_blocks b WHERE b.id = j.value)",
+            (json.dumps(ids),))]
+        changes = settle(conn, person=None, page_id=page_id, deleted=gone, now=now or page_now())
+        return changes.get("closed", {})
+
+    if conn is not None:
+        return close(conn)
     with connect_pages_db(ws) as conn:
         write_lock(conn)
-        gone = [r[0] for r in conn.execute("SELECT value FROM json_each(?) j WHERE NOT EXISTS "
-                                           "(SELECT 1 FROM unified_blocks b WHERE b.id = j.value)", (json.dumps(ids),))]
-        changes = settle(conn, person=None, page_id=page_id, deleted=gone, now=page_now()) if gone else {}
+        closed = close(conn)
         conn.commit()
-    if changes:
+    if closed:
         nudge("", ws, page_id)
-    return changes.get("closed", {})
+    return closed
 
 
 def carry(conn, ids, src: str, dst: str) -> int:

@@ -4,7 +4,8 @@
 // the command palette (Ctrl+Shift+P) lists the same entries, and Settings →
 // Keyboard rebinds them. Only the long-standing keys, Ctrl+Shift+P, F2,
 // Delete, Ctrl+, Ctrl+Shift+O (the translation shown or hidden) and Help's
-// F1 and Ctrl+Shift+/ have defaults, and in the desktop app Ctrl+W and Zotero's Ctrl+Shift+A / C
+// F1 and Ctrl+Shift+/ have defaults, as does Ctrl+S for an editable
+// text file, and in the desktop app Ctrl+W and Zotero's Ctrl+Shift+A / C
 // (the citation copies); the rest are palette entries until the account
 // gives them a chord.
 // ctx: { shareMode, homeMode, hasPage, hasPdf (the open page shows a PDF),
@@ -14,7 +15,7 @@
 // library may be changed: library/libraryAccess.js), citePicks (the pages a
 // citation copy takes: the home library's selection, else the open page)
 // and copyCitations(bibliography) (citations/useCitations.js), search(all),
-// palette(prefix), back(), closeTab() (the active tab), undo(redo), renameTitle(), deletePages(), toggleFlag() (the
+// palette(prefix), back(), closeTab() (the active tab), canSaveText(), saveTextFile(), undo(redo), renameTitle(), deletePages(), toggleFlag() (the
 // default flag, library/useFlags.jsx), recentlyDeleted(), toggleChat(),
 // toggleComments(), togglePdf(), toggleNotes(), toggleFiles() (the Files
 // window; on a phone its overlay), splitTab(side) and joinGroups()
@@ -55,9 +56,15 @@ const held = (id, label, keys) => cmd(id, label, GROUP_PDF, keys, () => false, {
 // Import, Export, the palette, the confirm box…) sits in a `.reportOverlay`,
 // a nested one later in the DOM than its parent. A closed one's copy on its
 // way out (data-leaving, shared/ui/leave.js), and what it holds, is not open.
+// Asked on every key: the overlays are a live collection, in document
+// order, read from the last without a query (most keys find it empty).
+let overlays = null;
 function topDialog() {
-  const all = document.querySelectorAll(".reportOverlay:not([data-leaving], [data-leaving] *)");
-  return all.length ? all[all.length - 1] : null;
+  overlays ??= document.getElementsByClassName("reportOverlay");
+  for (let i = overlays.length - 1; i >= 0; i--) {
+    if (!overlays[i].closest("[data-leaving]")) return overlays[i];
+  }
+  return null;
 }
 // While a dialog is open it owns the keys: only the commands whose
 // `inDialog(dialog)` holds dispatch. The rest act on the page behind it,
@@ -123,6 +130,8 @@ export const APP_COMMANDS = [
   // command declines there.
   cmd("app.undo", t("Undo"), GROUP_PAGE, "Mod-z", (c) => c.undo(false)),
   cmd("app.redo", t("Redo"), GROUP_PAGE, ["Mod-y", "Mod-Shift-z"], (c) => c.undo(true)),
+  cmd("app.saveTextFile", t("Save text file"), GROUP_PAGE, "Mod-s", (c) => c.saveTextFile(),
+    { edits: true, when: (c) => !!c.canSaveText?.() }),
   cmd("app.renameTitle", t("Rename page"), GROUP_PAGE, "F2", (c) => {
     if (isTextField(document.activeElement) && !document.activeElement.closest(".cm-editor")) return false;
     c.renameTitle();

@@ -60,7 +60,10 @@ export const permState = (perms, key) => normalizePerm(key, perms?.[key]);
 // The permissions a chat kind has: the folder chat all of them, a page chat
 // all but listing pages, making, renaming, moving, restoring or deleting
 // them, and organizing folders and labels.
-export const toolsForKind = (kind) => CATALOG
+// A local agent's turn token reaches the library and comments only
+// (gamma/local_agents/permissions.py). Its CLI access is separate.
+const LOCAL_TOOLS = ["list", "read", "block_read", "view", "search", "comment"];
+export const toolsForKind = (kind) => kind === "local" ? LOCAL_TOOLS : CATALOG
   .filter(([, , folderOnly]) => kind === "folder" || !folderOnly).map(([key]) => key);
 
 // The reading permissions (the web included) and the changing ones: whether
@@ -69,8 +72,9 @@ export const READ_TOOLS = PERMISSION_KEYS.filter((key) => GROUP[key] !== "edit")
 export const WRITE_TOOLS = PERMISSION_KEYS.filter(changesLibrary);
 
 // Presets, from least to most the assistant may do without asking.
-const PRESETS = ["library", "read", "ask", "all"];
+export const presetsForKind = (kind) => kind === "local" ? ["off", "library", "ask", "all"] : ["library", "read", "ask", "all"];
 function presetState(preset, key) {
+  if (preset === "off") return "off";
   const group = GROUP[key];
   if (group === "library") return "allow";
   if (group === "web") return preset === "library" ? "off" : "allow";
@@ -84,6 +88,6 @@ export function presetPermissions(kind, preset) {
 // The preset a chat kind's permissions match, else "custom".
 export function permissionPreset(kind, permissions = {}) {
   const keys = toolsForKind(kind);
-  return PRESETS.find((preset) => keys.every((key) => permState(permissions, key) === presetState(preset, key)))
+  return presetsForKind(kind).find((preset) => keys.every((key) => permState(permissions, key) === presetState(preset, key)))
     || "custom";
 }

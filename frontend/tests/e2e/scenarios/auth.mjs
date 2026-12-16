@@ -22,8 +22,17 @@ export async function authScenarios({ server, browser, alice, step, until, asser
     const page = await openPage(ctx, `${server.base}/`);
     await page.waitForSelector(".loginInput");
     assert((await page.textContent(".loginFoot")).includes("Accounts are made by the person who runs this server."), "who makes accounts");
-    await page.fill(".loginInput >> nth=0", "alice");
-    await page.fill("input[type=password]", "nope");
+    const form = page.locator("form#login-form[method=post]");
+    const username = form.getByLabel("Username", { exact: true });
+    const password = form.getByLabel("Password", { exact: true });
+    for (const [field, name, hint] of [[username, "username", "username"], [password, "password", "current-password"]]) {
+      assertEq(await field.getAttribute("name"), name);
+      assertEq(await field.getAttribute("autocomplete"), hint);
+      assert(await field.evaluate((input) => input.required && input.labels[0]?.htmlFor === input.id && !!input.id),
+        `the ${name} field is required and has an associated label`);
+    }
+    await username.fill("alice");
+    await password.fill("nope");
     await page.click(".loginBtn");
     await page.waitForSelector(".loginError");
     assert((await page.textContent(".loginError")).includes("That username and password don't match."), "names the mismatch");
@@ -38,8 +47,8 @@ export async function authScenarios({ server, browser, alice, step, until, asser
     await page.click(".loginBtn");
     await until(async () => (await page.textContent(".loginError")).includes("Can't reach the server."), { what: "the network message" });
     await page.unroute("**/api/login");
-    await page.fill("input[type=password]", "alice-pw");
-    await page.click(".loginBtn");
+    await password.fill("alice-pw");
+    await password.press("Enter");
     await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
     assertNoProblems(page, [/401/, /429/]);
     await ctx.close();

@@ -4,7 +4,7 @@
 // row or its frame, apart from the row's own tools, as Overleaf's
 // suggestion card has them.
 //
-// - A suggestion (a person's edit made while they review, or an AI's): ✓
+// - A suggestion (a person's, an AI's or an external edit): ✓
 //   Accept and ✗ Reject, their tooltips naming who made it (a person by
 //   username, the viewer as "you", an agent as the app names one; every
 //   author of a block's steps) and when. When the note no longer says what
@@ -58,6 +58,7 @@ function worded([others, yours, both], change) {
 // Who made a change, by its kind (chat/noteReview.js noteChanges' type; a
 // placed block's is "added" when one of its steps made it, else "changed").
 export function changedBy(change) {
+  if (change.authors?.length === 1 && change.authors[0].external) return t("External edit");
   switch (change.type) {
     case "edit": case "file": return worded(DID.edit, change);
     case "move": return worded(DID.move, change);
@@ -74,15 +75,19 @@ const stop = (e) => e.stopPropagation();
 // `change`: chat/noteReview.js useNoteChange's; `blockId` the block it is
 // drawn on (its own by default); `decide` whether the viewer may accept or
 // reject it here.
-export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true }) {
+export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true, bare = false, onDecided = null }) {
   const [busy, setBusy] = useState(false);
-  const refusal = useRefusal(blockId);
+  const held = useRefusal(blockId);
+  const refusal = bare ? null : held;
   // Accept and Reject resolve with why they stopped, which the store holds
-  // and the card then shows (`refusal`); neither throws.
+  // and the card then shows (`refusal`); neither throws. `onDecided`: told
+  // once one went through. `bare`: the two buttons alone, as the code
+  // view's strip draws them for the suggestion it stands on, whose pill in
+  // the text names its author and shows a refusal.
   const run = async (fn) => {
     setBusy(true);
     try {
-      await fn();
+      if (!(await fn())) onDecided?.();
     } finally {
       setBusy(false);
     }
@@ -107,6 +112,7 @@ export function ReviewButtons({ change, blockId = change.blockId, changedSince =
           <EyeOffIcon size={14} />
         </button>
       ) : <>
+        {change.type === "file" && !bare ? <span className="reviewBy" title={who}>{what}</span> : null}
         <button type="button" className="ctlBtn reviewAccept" disabled={busy} title={t("Accept: {change}", { change: who })}
           aria-label={t("Accept")} onClick={() => run(() => noteReview.acceptBlock(blockId))}>
           <CheckIcon size={14} />

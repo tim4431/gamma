@@ -21,9 +21,9 @@
 // text}], `changes`
 // the folder's relative paths it named (at most 200), `changed` how many
 // files changed in all, `error` the server's English sentence, `fresh`
-// when a follow-up could not resume the agent's session. While the folder
-// lets its agent ask (the vault's agent `runs: "ask"`), a running turn's
-// message also has `asks`, what the agent waits on the person for:
+// when a follow-up could not resume the agent's session. A running turn's
+// `asks` hold Gamma tool approvals (kind "gamma", perm, tool, args,
+// preview) and requests from the CLI while `runs` is "ask"
 // [{id, kind: "command" | "files" | "tool", command, cwd, paths, diff,
 // reason, host, at}], `cwd` and `paths` relative to the folder, "outside"
 // or "~", `diff` a unified diff, `host` the network address a command
@@ -52,6 +52,7 @@ import { agentWorking, sinceText } from "../../vault/vaultState.js";
 import { GAMMA, agentChoice, agentLabel } from "../agents.js";
 import { stepsSummary, toolWords } from "../agentSteps.js";
 import { skillsOf } from "../skills.js";
+import { permissionText } from "../toolCatalog.js";
 
 // How long a message may be (the server's cap).
 export const TEXT_MAX = 20000;
@@ -115,7 +116,7 @@ const passages = (selections) =>
 // What a message posts (POST /api/local-agents/chat/turns): the id the
 // client minted (the same on a retry, so the turn is made once), the
 // bucket, the text trimmed, the PDF passages selected, and what was chosen
-// for the conversation (`choice`: {agent, model, effort, speed, dir}): the
+// for the conversation (`choice`: {agent, conversation, model, effort, speed, dir}): the
 // agent picked, the model, effort and speed, none sent when it is the
 // agent's default, and where a conversation that begins works (`dir`: an
 // offered directory's id, "" for one of its own; null, not sent, for the
@@ -126,6 +127,8 @@ export function turnBody(id, bucket, text, selections = [], choice = null, skill
     id, bucket, text: String(text || "").trim(), selections: passages(selections),
     ...(skills?.length ? { skills } : {}),
     ...(choice?.agent ? { agent: choice.agent } : {}),
+    // A different tab may have replaced the active chat since we read it.
+    ...(choice?.conversation ? { expected_conversation: choice.conversation } : {}),
     ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}),
     ...(choice?.speed ? { speed: choice.speed } : {}),
     ...(choice?.dir != null ? { dir: choice.dir } : {}),
@@ -190,7 +193,7 @@ export function canContinue(info, conversation) {
 }
 
 // The path an answer to an ask posts to, and what it posts: the decision
-// ("once", "chat" or "deny") and, for a decline, the note when one was
+// ("once", "chat", "always" or "deny") and, for a decline, the note when one was
 // written.
 export const askPath = (turnId, askId) =>
   `/local-agents/chat/turns/${encodeURIComponent(turnId)}/asks/${encodeURIComponent(askId)}`;
@@ -413,6 +416,10 @@ export const freshLine = (label) =>
 
 // What an ask's card is headed: "Codex wants to run a command".
 export function askTitle(ask, agent) {
+  if (ask?.kind === "gamma") {
+    const permission = permissionText(ask.perm);
+    if (permission) return t("{agent} wants to use “{permission}”", { agent, permission: t(permission.label) });
+  }
   if (ask?.kind === "command") return t("{agent} wants to run a command", { agent });
   if (ask?.kind === "files") return t("{agent} wants to change files outside its sandbox", { agent });
   return t("{agent} wants to use a tool", { agent });

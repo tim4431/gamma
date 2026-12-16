@@ -272,7 +272,9 @@ All state is SQLite + files on disk under a data directory (env
   a path that a restored server could be made to read; a server backup and
   the integrity check take it beside users.db, whose `folder_links` rows it
   names. Its statements (`db.VAULTS_SCHEMA`) are `CREATE ... IF NOT EXISTS`,
-  applied as a connection opens and never migrated. A file id is text: it
+  applied as a connection opens and never migrated; a column a table
+  gained since files were made with it is added where it is missing, as
+  the connection opens (`db.VAULTS_COLUMNS`: `vault_files.writer`). A file id is text: it
   can pass 63 bits. Tables:
   - `linked_files` — files read where they are, by `(ws, name, path)`: the
     stored name a page reads them by (`<hash><ext>`: a PDF's `.pdf`, a
@@ -296,9 +298,14 @@ All state is SQLite + files on disk under a data directory (env
     at}]`), the `title` and first
     filing (`folder`) the base recorded, the page's change-log `seq` it is
     level with, whether pull made the file (`ours`), when a scan first
-    missed it (`missing_since`), why it could not be written (`problem`)
-    and the journal `pending` (JSON `{token, ...}`)
-    ([synced_vaults.md](synced_vaults.md#a-round));
+    missed it (`missing_since`), why it could not be written (`problem`),
+    the journal `pending` (JSON `{token, ...}`)
+    ([synced_vaults.md](synced_vaults.md#a-round)) and a note's `writer`
+    mark (JSON `{hash, author, tracked}`: who Gamma wrote its bytes for,
+    [synced_vaults.md](synced_vaults.md#the-routes) "Gamma's file editor");
+  - `vault_review` holds a zlib-compressed copy of each eligible text
+    file by link and page for [external review](work_folders.md#reviewing-external-edits).
+    Switching tracking off or removing the link clears these copies.
   - `vault_dirs` — a vault's directories, their folders and file ids;
   - `vault_history` — the bytes a write replaced, zlib-compressed, kept a
     few days.
@@ -532,7 +539,8 @@ All state is SQLite + files on disk under a data directory (env
     from their own session, with what drawing it as a suggestion and
     taking it back need ([ai.md](ai.md#reviewing-changes), [mcp.md](mcp.md)
     "Undoing a change"): the account it was made by or for (`account`),
-    `source` (`chat`, `mcp` or `person`), the connection (`token_id`, ''
+    `source` (`chat`, `mcp`, `person`, `computer` or `external`, with an empty
+    account for external edits), the connection (`token_id`, ''
     for a person's chat and a person's own change), its stamp then
     (`agent`, `{}` for a person), `at`, `tool`, `kind`, `block_id`,
     `page_id`, `summary`, the revert record (`revert`), `kept_at` and

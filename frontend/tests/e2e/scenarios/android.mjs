@@ -127,6 +127,31 @@ export async function androidScenarios(env) {
     }
   });
 
+  await step("android shell: the zoom window survives portrait and closes when the viewer is too short", async () => {
+    const { ctx, page } = await paperOn("zoom");
+    try {
+      await page.locator(".pdfInkBar button[aria-label='More handwriting tools']").click();
+      await page.locator(".inkStripMenu").getByRole("menuitemcheckbox", { name: "Zoom window" }).click();
+      const panel = page.locator(".inkZoomPanel");
+      await panel.waitFor();
+      await page.setViewportSize({ width: 800, height: 1280 });
+      await page.waitForSelector(".app.phoneUI");
+      assert(await panel.isVisible(), "there is still room in portrait");
+      await page.keyboard.press("z");
+      await panel.waitFor({ state: "detached" });
+      await page.keyboard.press("z");
+      await panel.waitFor();
+      await page.setViewportSize({ width: 1280, height: 460 });
+      await panel.waitFor({ state: "detached" });
+      await page.keyboard.press("z");
+      await page.locator(".pdfInkBar button[aria-label='More handwriting tools']").click();
+      await page.locator(".inkStripMenu").waitFor();
+      assertEq(await panel.count(), 0, "the shortcut honors the space limit");
+      assertEq(await page.locator(".inkStripMenu").getByText("Zoom window").count(), 0, "the menu does too");
+      assertNoProblems(page);
+    } finally { await ctx.close(); }
+  });
+
   await step("android shell: a stylus stroke is claimed and committed from the host's samples with their tilt; a cancelled touch saves nothing; the pen's button and its second button switch tools, ticking", async () => {
     let ctx;
     try {
@@ -477,6 +502,10 @@ export async function androidScenarios(env) {
     const { ctx, page } = await androidPage(`${server.base}/?ws=${alice.ws}`);
     try {
       await page.waitForSelector(".folderNewBtn");
+      await page.locator('[data-guide="header.add"]').click();
+      await page.locator('[data-guide="add.upload"]').waitFor();
+      assertEq(await page.getByText("Upload folder…", { exact: true }).count(), 0, "Add also needs relative paths");
+      await page.keyboard.press("Escape");
       const openImport = async () => {
         await page.getByRole("button", { name: "View", exact: true }).click();
         await page.getByRole("menuitem", { name: "Import…", exact: true }).click();
@@ -629,6 +658,9 @@ export async function androidScenarios(env) {
       return method === "state" || method === "list" ? state : method === "keeping" ? state.kept ?? state.keeping : null;
     };
     window.gammaShell = { platform, onState: () => () => {} };
+    if (platform === "win32" || platform === "darwin") {
+      Object.assign(window.gammaShell, { addLocal: call("addLocal"), addVault: call("addVault"), canRemoveLocal: true });
+    }
     for (const m of ["state", "list", "open", "launcher", "reload", "barExpand", "hideBar", "rename", "remove", "keeping", "keepOffline",
       "openWorkspace", "openCopy", "openOriginal", "keepingAction"]) {
       window.gammaShell[m] = call(m);
@@ -701,7 +733,7 @@ export async function androidScenarios(env) {
 
       // the bar
       const bars = {};
-      for (const shell of ["android", "ipad", "win32"]) {
+      for (const shell of ["android", "ipad", "win32", "darwin"]) {
         const { ctx, page } = await chromePage("bar.html", shell);
         contexts.push(ctx);
         await until(async () => (await page.locator("#wsName").textContent()) === "This device", { what: `${shell}: the bar shows the server` });
@@ -711,6 +743,9 @@ export async function androidScenarios(env) {
         home: "All servers (Ctrl+Shift+L)", hide: "Hide this bar (Ctrl+Shift+B)", hideShown: true }), "the Android app's bar");
       assertEq(JSON.stringify(bars.ipad.look), JSON.stringify({ touch: true, height: "44px", right: "8px", top: "0px",
         home: "All servers (⌘⇧L)", hide: "Hide this bar (⌘⇧B)", hideShown: true }), "the iPad's (no inset in this browser)");
+      assertEq(bars.darwin.look.home, "All servers (⇧⌘L)", "the Mac menu shortcut");
+      assertEq(await bars.darwin.page.locator("#btnReload").getAttribute("title"), "Reload (⌘R)");
+      assert(!bars.darwin.look.touch, "Mac keys do not change the layout");
       const bare = bars.win32.look;
       assert(!bare.touch && bare.right === "146px" && bare.home === "All servers (Ctrl+Shift+L)", `the desktop's, as before: ${JSON.stringify(bare)}`);
       // the hide chevron calls the app over its port

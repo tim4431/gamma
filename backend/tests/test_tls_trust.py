@@ -140,6 +140,7 @@ def verifying(monkeypatch, tmp_path):
 @pytest.fixture
 def desktop(monkeypatch):
     """The desktop app's own server, with no pins yet."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.delenv("GAMMA_HOSTED", raising=False)
     tls_trust.replace_pins([])
@@ -244,7 +245,7 @@ def test_another_certificate_than_the_pin_is_changed(tls, certs, verifying, desk
     assert server.seen == []   # refused before a request byte, the bearer included
 
 
-@pytest.mark.parametrize("env", [{"GAMMA_HOSTED": "1"}, {"GAMMA_FOLDER_LINKS": ""}])
+@pytest.mark.parametrize("env", [{"GAMMA_HOSTED": "1"}, {"GAMMA_DESKTOP_SERVER": ""}])
 def test_a_pin_counts_only_on_the_desktop_apps_server(tls, certs, verifying, desktop, monkeypatch, env):
     server = tls(*certs["leaf"])
     _pin(server.origin, _digest(certs["leaf"][0]))

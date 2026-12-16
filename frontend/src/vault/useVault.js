@@ -27,6 +27,7 @@ let elsewhere = false;
 //             is of: until the next page's comes, that page has none, so it
 //             never shows the last page's chip, banner or notes lock; the same
 //             page asked again (a `vault` message) keeps its own meanwhile.
+//   checking  the first lookup of this page is still pending on this server
 //   refresh   asks again for the page open when it runs, so a handler that
 //             awaited something first asks for the page open by then (stable)
 //   banner    the page's banner (vaultState.vaultBanner) until it is
@@ -68,7 +69,7 @@ export function useVault(pageId, enabled, { track = "", tick = "", setStatus = n
   const refresh = useCallback(async () => {
     const { pageId, enabled } = open.current;
     const n = ++asked.current;
-    if (!IS_DESKTOP || elsewhere || !enabled || !pageId) { setHeld({ pageId, state: null }); return; }
+    if (!IS_DESKTOP || elsewhere || !enabled || !pageId) { setHeld({ pageId: "", state: null }); return; }
     try {
       const answer = await apiJson(`${API}/folder-links/page/${encodeURIComponent(pageId)}`);
       if (n === asked.current) setHeld({ pageId, state: readVault(answer) });
@@ -122,12 +123,13 @@ export function useVault(pageId, enabled, { track = "", tick = "", setStatus = n
     trackLink(track, tick);
   }, [track, tick, enabled, trackLink]);
   const state = held.pageId === pageId ? held.state : null;
+  const checking = IS_DESKTOP && !elsewhere && enabled && !!pageId && held.pageId !== pageId;
   const banner = vaultBanner(state);
   const key = bannerKey(pageId, banner);
   const dismissBanner = useCallback(() => setDismissed(key), [key]);
   const closeTracking = useCallback(() => setTracking(null), []);
   return {
-    state, refresh, banner: key !== dismissed ? banner : null, dismissBanner,
+    state, checking, refresh, banner: key !== dismissed ? banner : null, dismissBanner,
     adding, setAdding, addingFile, setAddingFile, editing, setEditing,
     links, refreshLinks, tracking, track: trackLink, closeTracking, watchRound,
   };

@@ -66,7 +66,7 @@ const SIZE_LABELS = [t("Small"), t("Medium"), t("Large")];
 // tool's `shapeKind`, `shapeFill`, onShape({kind} | {fill}),
 // onToggleShape() and `stylusPen` (the preset a stylus writes with, whose
 // look its shapes take); the zoom window's `zoomOpen`, `zoomAvailable` (a
-// PDF page is in view), `phone` and onToggleZoom(). Each shows in the second
+// PDF page is in view), and onToggleZoom() when the panel fits. Each shows in the second
 // group as a pressed button only while on, and has its row in More;
 // onToggleOptions(which) opens or closes the armed tool's row, or with
 // "ruler" the ruler's.
@@ -92,7 +92,7 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
   onOpenSettings, onStatus, cmdCtx, bindings,
   ruler = null, rulerUnits = "pt", onToggleRuler, onRulerOptions, onStampLine,
   shapeKind = "line", shapeFill = false, onShape, onToggleShape, stylusPen = null,
-  zoomOpen = false, zoomAvailable = false, phone = false, onToggleZoom }) {
+  zoomOpen = false, zoomAvailable = false, onToggleZoom }) {
   const visible = visibleTools(tools);
   const hidden = tools.filter((x) => x.hidden);
   const preset = tools.find((x) => x.id === active) || null;
@@ -328,7 +328,7 @@ export function MarkupToolbar({ tools, active, options, eraserMode, eraserSize, 
         <MenuItem icon={StampLineIcon} disabled={!ruler} title={ruler ? undefined : t("Show the ruler first")} onMouseDown={keepFocus}
           onClick={() => { closeMenu(); onStampLine?.(); }}>{t("Stamp line")}</MenuItem>
         {modifierRow(ShapesIcon, t("Shapes"), "S", active === "shape", onToggleShape)}
-        {onToggleZoom && !phone ? modifierRow(ZoomWindowIcon, t("Zoom window"), "Z", !!zoomOpen, onToggleZoom,
+        {onToggleZoom ? modifierRow(ZoomWindowIcon, t("Zoom window"), "Z", !!zoomOpen, onToggleZoom,
           { disabled: !zoomAvailable, title: zoomAvailable ? undefined : t("The zoom window works on PDF pages") }) : null}
         <MenuDivider />
         <MenuItem icon={SettingsIcon} onMouseDown={keepFocus} onClick={() => { closeMenu(); onOpenSettings?.(); }}>

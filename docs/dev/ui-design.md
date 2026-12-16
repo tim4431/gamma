@@ -1121,6 +1121,20 @@ its rect. `growFrom(x, y, pos)` is the transform-origin that makes it
 grow from the point it opens from, also when it took the other side or
 was kept inside the window.
 
+A surface opened from inside a rendered note, a chat message or a formula
+is portaled to `<body>`, or drawn beside the row as the "/", `[[`, `@` and
+merge popups are (children of `.blockRowWrap`). Those boxes carry an
+identity transform (`.blockRendered`, `.chatBubble`, `.katex-display > .katex`
+in app.css; it lets hit testing skip them, [latex_editing.md](latex_editing.md#how-formulas-are-drawn)),
+which makes each the containing block of a fixed or absolute descendant
+and a stacking context of its own, and a note row (`.blockList .blockRow`)
+clips what reaches more than 24 px past it. What hangs from a note over the
+notes below it (an open table cell growing down, a refused Accept or
+Reject's card, the note's own or one on a sheet drawn in it) turns both
+off for its note while it shows (`:has()` in app.css; a browser without
+`:has()` takes neither); a new surface of that kind joins that rule, or is
+portaled.
+
 ### Dialogs
 
 `.reportOverlay` › `.reportModal` is the one dialog surface (settingsKit's
@@ -1133,7 +1147,11 @@ growing from its middle and leaves the same way ([Motion](#motion)). Confirm-sty
 shared `confirmBox`, the external-link prompt — add a `.confirmHead`: an icon
 chip (`.confirmIcon`, `.danger` for destructive) leading a title plus one
 line of explanation, the same shape as a settings `PaneHead`, over the
-right-aligned `.reportModalBtns` row. Escape closes them.
+right-aligned `.reportModalBtns` row. Long names wrap and the heading can
+scroll while the actions stay in view. Escape closes the dialog.
+`confirmBox` opens as an alert dialog with focus on Cancel. It shares
+`trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
+in the confirmation even when another dialog opened it.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on
@@ -1436,7 +1454,14 @@ account on this server" divider. On a Gamma Cloud server (`cloud.lead` in
 `GET /api/server-config`: a hosted container or the share host, where every
 account signs in through Gamma Cloud) the cloud button is the primary
 (`.loginCloudBtn.primary`) and the password form folds behind Admin sign-in,
-as a demo server folds it behind Try the demo. A failed sign-in says why (wrong password,
+as a demo server folds it behind Try the demo.
+
+The sign-in page and the standby page share `LoginFields`. Each field has
+a stable name and ID, a translated label (`.srOnly`) and the password
+manager hint `username` or `current-password`. Both forms specify POST so
+a native submission keeps credentials out of the URL.
+
+A failed sign-in says why (wrong password,
 too many attempts, server unreachable) in a `--danger`-tinted `.loginError`
 box, and a refused password also takes the focus and a red border. A
 sign-in's outcome that is no failure — a request to join sent, or still
@@ -1785,6 +1810,13 @@ on the right, Files first on the left, which is empty by default).
   (`SASH_MARGINS` in App.jsx). react-resizable-panels' own 15 px for a
   coarse pointer reached over half a window header, grip and close button
   included.
+- **Scrollbars.** The Library and Notes share a full-width `.blockList`.
+  Its scrollbar sits at the pane edge like the PDF viewer's, even after
+  resizing. The list pads its content by 12 px on each side and reserves
+  the scrollbar gutter so the rows stay put as the list grows. The title
+  has its own 12 px side margins. The notes follow the pane's width even
+  in a narrow tab group. Page actions wrap below the title when the two
+  no longer fit together, and row tools can wrap below the text.
 - **The compact shell** neither drags nor folds a window: without
   `onGrip` the title is a plain label, with no "⠿".
 - **Tab groups.** Pages stand side by side in the dock's middle, two
@@ -1882,51 +1914,76 @@ on the right, Files first on the left, which is empty by default).
 
 ### The code view
 
-A text document's pane (`documents/viewers/TextViewer.jsx`,
-[documents.md](documents.md) "Viewers"): a read-only CodeMirror view in
-its own chunk.
+A text document opens in one CodeMirror view
+(`documents/viewers/TextViewer.jsx`). It can display an ordinary file,
+preview a tab or [edit a local work folder's text file](documents.md#viewers).
+The view keeps its selection and scroll position while file access
+resolves. `useTextSource` chooses the document and revision. Every
+control uses that choice.
 
-- **Read-only, not disabled.** `EditorState.readOnly` and
-  `EditorView.editable.of(false)`, never a contenteditable with `readOnly`:
-  a tap would raise the virtual keyboard. The content carries `tabindex="0"`
-  and an `aria-label`, so it takes the focus for Ctrl+F, Ctrl+A and copy;
-  the selection is the browser's own (no `drawSelection`), as in the block
-  editor, so it takes the theme's `--selection` as every selection does
-  (*Surfaces* above), and with a text highlighter armed the highlighter's
-  tint (`--selection-color`), as over a PDF's text.
-- **Colours.** The grammar's tokens are mapped to the `.hljs-*` classes
-  app.css colours for every theme (`viewers/hljsTags.js`, the notes' and
-  the chat's fenced code), so the view brings no colour and no
-  `EditorView.darkTheme`; its chrome and gutters are the tokens
-  (`viewers/viewers.css`).
-- **Find.** Ctrl+F opens Find at the top (the pane's foot holds the × and
-  the full-screen box; the scroller pads its bottom 56 px for them); App's
-  `app.search` declines inside `.docTextView`, so it opens alone. It is
-  CodeMirror's search with its panel built from the app's find row
-  (`viewers/FindPanel.jsx`, `search({ createPanel })`), the pieces of the
-  search popover's and the chat's: the field in `.searchInputWrap` (the
-  fields' focus ring), the count and the `searchNavBtn` arrows, the
-  `searchToggle` toggles Match case, Match whole word and Regular
-  expression, and a `uiClose uiCloseSm`; never CodeMirror's own field,
-  buttons and checkboxes. Typing goes to the first match from the
-  selection (from the top of the view when the selection is out of
-  sight); Enter and Shift+Enter step, Escape closes. CodeMirror's Go to
-  line is left out, its dialog being CodeMirror's own.
-- **Keys and touch.** A finger has no Ctrl+F, so the bar carries **Find**
-  (rule 1 under [Adding a control](#adding-a-control); its title names the
-  chord), beside **Wrap** (on by default in the phone layout; session
-  state) and **Download**. Ctrl+wheel over the view is the text size,
-  through `useTextScale` on the editor (`--text-scale`), not a page zoom.
-- **The head first.** A file opens with one Range request of its first
-  2 MiB (`viewers/textLoad.js`), cut at its last whole line (a file that is
-  one line, a minified bundle, shows that line) and at 10,000 characters a
-  line; a bar at the foot says what shows and **Show all** reads the rest,
-  up to 16 MiB. A byte-order mark picks the encoding; invalid
-  UTF-8 shows as � with a line saying so; a NUL, or more than 5% of the
-  text �, means the file was no text, and the pane hands over to the file
-  pane.
-- **The bar's word** is the Format column's (`formatLabel`: MATLAB, INI),
-  not the grammar's name.
+- **Access.** While the desktop app checks the folder and opens the
+  file, the status reads *Opening…*. A read-only view uses
+  `EditorState.readOnly` and `EditorView.editable.of(false)`. It has a
+  name and `tabindex="0"` for Find, Select All and Copy. A tap does
+  not bring up a keyboard. A pending edit stays visible if a save
+  loses permission.
+- **Caret and selection.** The browser paints both. Keep an opaque
+  `--accent-text` caret on the editable `.cm-content` and its syntax
+  spans. Transparent caret colour leaves no insertion point because
+  this view uses native selection. The focused line uses `--bg-block`
+  and its number uses `--text-primary`. Blur clears the band and
+  restores the muted gutter. Matching brackets have an outline and a
+  mismatch gets a wavy underline. The theme in `viewers/textEditor.css`
+  targets the main editor so comment editors keep their own styles.
+  Syntax uses the same `.hljs-*` classes as code in notes and chat
+  (`viewers/hljsTags.js`).
+- **Header and footer.** `TextFileBar.jsx` shows the name, format
+  (`formatLabel`), line count and, when known for this revision, byte
+  count. Metadata yields space before the name. A fixed-width status
+  slot holds an icon and a label. A short write skips *Saving…*.
+  **Wrap lines**, **Find** and **Download** stay in place. Review
+  controls move to a separate row in a narrow pane. The line, column
+  and selection count sit beside the frame's tools below the editor.
+  Lines and columns start at one and columns count Unicode code points.
+  The frame takes no extra row for a tab group's preview.
+- **Notices.** `FileNotices.jsx` explains a delay or refusal, offers
+  Retry where possible and warns when a local recovery copy failed.
+  A recovered draft can be compared, restored or discarded. Discard
+  asks for confirmation and focuses **Keep**. Download exports the
+  current buffer as UTF-8 with LF breaks when edits are pending or the
+  asset still names an earlier revision. Otherwise it saves the
+  original bytes.
+- **Compare.** `FileComparison.jsx` docks below the editor and presents
+  one differing range at a time. Each side shows the line numbers and
+  marks the differing text. A long line opens around its first change,
+  with a control to expand it. Each range needs a choice before
+  **Apply choices**. A newer disk revision resets the choices. Typing
+  closes the comparison. The comparison has a single scrolling area
+  for the text. Short panes use a compact row of controls and omit the
+  duplicate conflict notice while comparing.
+- **Find.** Ctrl+F opens `viewers/FindPanel.jsx` above the text.
+  `app.search` leaves this chord to the code view. CodeMirror's search
+  keeps backslashes literal in plain queries, including a selected
+  LaTeX command. Typing finds the next match from the selection or the
+  top of the visible text. Wrapping includes matches spanning the caret.
+  Match case, whole word and regular expression are independent toggles.
+  The count indicates a capped result and marks an invalid expression.
+  Enter in the field steps forward, Shift+Enter steps back and Escape
+  closes Find. Enter on a button activates it.
+- **Editing.** Tab indents and Escape then Tab leaves the text. Alt+Left
+  stays with the editor even at the beginning of the document. Plain
+  text drops insert text. Files and Gamma objects go to the page's drop
+  handlers. Ctrl+wheel changes text size via `useTextScale`. Wrapping
+  starts on in the phone layout. The app owns the [save and undo
+  commands](hotkeys.md). Selections from pending edits stay out of
+  chat and new highlights until their line numbers belong to a saved
+  revision.
+- **Reading large files.** `viewers/textLoad.js` reads the first 2 MiB
+  of an ordinary file. It stops at a whole line when possible and caps
+  lines at 10,000 Unicode code points. **Show all** reads up to 16 MiB.
+  A byte-order mark selects the encoding. Invalid UTF-8 shows as � with
+  a notice. A NUL or more than 5% replacement characters sends the
+  document to the file pane.
 - **Place.** The top line (`{line}`) is what the view reports and opens at,
   so a tab group's pane and the live page stand at the same line; a closed
   pane opens again at the line it showed, and Back scrolls to the line the
@@ -1936,8 +1993,8 @@ its own chunk.
   read, not found) with a 3 px accent bar at the gutter's edge, whole lines
   and every wrapped part of them; the view centres a line, and puts a
   range's first line at the top. Moved, lost
-  and past-the-end say so in `.docMarkNotice`, a bar under the toolbar in
-  the `.docTextNote` place with the same accent bar, `--bg-elevated`; the
+  and past-the-end say so in `.docMarkNotice`, a notice below the header
+  with the same accent bar on `--bg-elevated`. The
   plain "Line N marked." is for a screen reader alone (`.srOnly`). Escape
   or a press off the marked lines ends both, as the PDF's mark ends.
 - **The highlights** ([documents.md](documents.md) "A range of a text
@@ -1963,6 +2020,84 @@ its own chunk.
   in a band the scroller leaves it (a long line never runs under the
   cards), and the badges ride at the ranges' ends ([comments.md](comments.md)
   "The code view's column").
+- **A file's suggestions** ([ai.md](ai.md#reviewing-changes): an agent's
+  turn, an external save, the reader's typing in Reviewing, drawn as it is
+  typed) are drawn in one of two layouts, the account's `fileDiffLayout`
+  ([settings.md](settings.md), `documents/diffLayout.js`). In the text,
+  the default, they are drawn as Overleaf draws a
+  tracked change (`viewers/textDiff.js`, `fileHunks.js` `inlineEdit`): what
+  came on `--diff-ins-word` where it is (`.diffIns`), what went struck in
+  `--danger` on `--diff-del-word` at the place it went (`.diffDel`, the
+  chat card's classes too; inside a line on one row, a
+  break in it a "↵"; whole lines as struck rows between the lines, so the
+  gutter's numbers stay with their lines), a line that came and shows
+  nothing a green bar (`.diffBar`); no line is tinted. Each hunk has a head
+  above it, a block widget that also holds the rows that went at its seam,
+  so where two hunks meet each pill stands over its own rows. The head is one
+  line of the code tall, in the interface's font with ordinary wrapping
+  (it holds no text of the file), and holds the note rows' pill
+  (`ReviewButtons`, portaled in). Unwrapped, the head is as wide as the
+  longest line, so the pill is `position: sticky` at the pane's right edge
+  in view, whatever the horizontal scroll, Wrap or the comment column; its
+  z-index is 1 over the positioned lines, and `--z-float` while it holds a
+  refusal card (`:has(> .reviewRefusal)`), so the card lies over the next
+  hunks' pills and the highlighted lines. Where one side of a hunk lacks
+  the last line's break the other has (git's rule: a final newline added
+  on save, or a line appended to a file without one), the line that side
+  ends on carries a small tag, git's "No newline at end of file"
+  (`.diffEol`, `fileHunks.js` `endTag`), struck when the old side lacked it
+  and on the green tint when the version shown does, in the chat card's
+  rows too. Line by line, a hunk is drawn as git draws it: the lines that
+  came on a green line tint (`.cm-line.docDiffAdd`, `--diff-ins-bg`, a
+  step under `--diff-ins-word`, with a 3 px `--ok` inset bar at the
+  gutter's edge), their changed words still marked (`.diffIns`); the
+  lines they replaced in rows above them (`.docDiffRows.old >
+  .docDiffRow.del`) on `--danger-bg` in `--text-secondary` with a 3 px
+  `--danger` inset bar, the words that went struck. In forced colours,
+  where the tints go, a line that came is underlined and one that went
+  struck. The chat card and the strip's list draw the same choice as rows
+  signed − and + (`.chatHunkRows.unified`, the same two tints). A jump's
+  flash (`.docDiffFlash`) is one band over the head, the struck rows and
+  the lines: the notes' landed wash (`--accent` at 16%) with a 3 px
+  `--accent` inset bar, fading over `--dur-landed`; two animation names
+  take turns (`.flashB`), so a second jump to the same hunk starts it
+  again; with reduced motion the band stays without fading.
+- **The review strip** (`viewers/FileReviewStrip.jsx`), in the bar after
+  the file's size while the file has open suggestions: "{n} suggestions",
+  or "{k} of {n}" while the review's cursor stands on one (tabular
+  figures), Previous and Next as `ctlBtn` chevrons (they step in line
+  order through the hunks the viewer draws, those measured on an earlier
+  version still drawn where they were included, from the same cursor as
+  the header's, and land on each as the header's do; a wrap at either end
+  is said in a polite live region), and, where the reader decides, the ✓
+  and ✗ of the one it stands on (`ReviewButtons` `bare`: the pill's two
+  buttons without its author, which the pill in the text names), each
+  moving on to the next, then Accept all and Reject all
+  (`uiBtn sm`, Reject danger) for this file's suggestions alone, as
+  Overleaf's review panel has them; Reject all is the page's
+  (`noteReview.rejectPage`, kept to file hunks): newest first, stopping at
+  the first that stops, landing on it. The layout switch follows, a
+  `Segmented` In the text / Line by line (`StrikethroughIcon`,
+  `SplitRowsIcon`), each choice its icon alone, the word kept as its name
+  and tooltip, where the pane is under 520 px wide (`@container ec`). A
+  suggestion the server could not
+  place on the version shown (past 1 MiB, or not UTF-8) is counted in a
+  ghost toggle, "{n} not shown on this version", which opens a list at the
+  bar's foot (`.docReviewList`, `--bg-raised`, scrolling past 40vh so the
+  code keeps the rest of the pane): each with its place (`hunkPlace`, the
+  chat card's wording), its pill and the chat card's diff. A pill's
+  refusal card there hangs from the item's head, no wider than it, so the
+  scroller never clips it, and Reject all scrolls to the one it stopped
+  at. What the strip says when it stops is a line there too
+  (`.docReviewNote`, with Dismiss). `npm run e2e:hunks`
+  (`tests/e2e/hunkLayout.mjs`) lays all of this out in Chromium: the pill
+  in view and pressable with Wrap off and on, beside the comment column,
+  on a narrow pane; the refusal card on top and wrapping in the sans font;
+  the strip's counts, steps (while the version shown moves ahead of the
+  rows too), its Accept moving on with the keys kept on it, list and
+  Reject all, and a long list's cap with its refusal card in view; where a
+  jump puts a hunk in a long file, in either layout; and the line-by-line
+  tints.
 
 ### The image view
 
@@ -2582,8 +2717,8 @@ row's height, on its first line and level with its text at any text size, a
 heading's taller line included (`--row-line`); on a tall block that is its top.
 The gutter is 36 px wide and starts 6 px left of the row's box, so it stays
 inside the row's own span whatever the depth: at depth, over the indent and
-clear of the parent's guide line; at the top level, over the pane's padding,
-which `.blockList` reaches into so the "+" is not clipped, and clear of the
+clear of the parent's guide line. At the top level it sits over the left
+padding of `.blockList`, which keeps the "+" visible and clear of the
 6 px hit margin of the sash beside the pane, which would take the press. A
 row's text therefore stands 12 px further right than the drag/menu handle alone
 needed. A read-only row has no gutter. `onBlockDragOver` counts in the same
@@ -2927,7 +3062,7 @@ whole paste back as they were" drives it.
 | `chat/ApprovalShell.jsx` | the one shell of every card a call waits on while the user decides: Gamma AI's (`ApprovalCard`) and a computer agent's (`AskCard`, in `ApprovalCard.jsx`). The caption and head, the card's preview as children, the answers that allow as props (`[{decision, label, primary, danger, title, disabled}]`), then a spacer and the ghost **Don't allow**, which opens the line for what to do instead (focused unless `touchTyping()`; Enter declines, Escape or **Back** closes it). Once answered it says "Allowed. … goes on…" / "Not allowed. … goes on without it…", by the agent that asked (Gamma AI by name, never "the assistant"), and a refusal as an inline `role="alert"` line (`useApprovalAnswer` + `ApprovalAnswers`). Its `WordDiff` is the one word diff: a card's preview, a revert that stopped and a refused Reject by a suggestion's buttons draw it. A new card a call waits on is this shell, never a copy of its rows |
 | `chat/ApprovalCard.jsx`, `chat/approvals.js` | the card a tool call waits on while the user decides ([ai.md](ai.md#asking-before-a-call-approvals)), on `ApprovalShell`: the fetch handoff card's look (accent border and tint), a caption naming the permission, the change as a word diff (`del` on `--danger-bg`, `ins` on an `--ok` tint), then the answers (`toolAnswers`): **Allow once** primary, **Allow in this chat** and **Always allow**, and **Don't allow** ghost. The buttons never take the focus themselves. A card for a call naming several pages has a counted headline ("Rename 37 pages"), one diff line per page in the same scrolling box, and `.chatApprovalNote` lines for a folder or labels made first, the pages left out and the pages already so. A deletion's card (a `delete_*` tool) has the same answers, its **Allow once** as `uiBtn sm primary danger`. The desktop bar's card of an agent's ask on this computer (`desktop/ui/bar.html`, its words from `desktop/lib/agentAsks.js`) repeats the shell in the shell's own stylesheet: a shield before the caption, **Allow once** primary, **Don't allow** ghost at the right end, the "Scroll to the end first" line while Allow waits, the same outcome lines. A permission's state (Allow / Ask / Off) is a `MenuSelect` whose icon is tinted by state (`.agentPermState` in settings.css) |
 | `chat/AgentChanges.jsx`, `chat/aiRevert.js` | what an agent reply changed, under its steps pill ([ai_tools.md](ai_tools.md#reverting-a-note-change)): `.chatChanges` rows behind an accent rule, a note row, a deleted folder's or label's row, or pages renamed, moved, labelled, deleted or restored (one or many), ending in a frameless `ctlBtn` undo icon, before it a frameless `ctlBtn` check (Accept this suggestion) while a journaled change is a suggestion, tagged "Suggestion"; in the reply's first group's head **Accept all** (`uiBtn sm ghost`, the check), shown while some of its journaled changes are suggestions, then "Undo…" (`uiBtn sm ghost`, the undo icon); an undone row muted with its "Undone" tag and a redo icon in the undo's place; a call that changed several pages is one row whose muted "Show the pages" `<summary>` (a native `<details>`, `.chatChangeItems`) unfolds each page's one-page row in a box that scrolls past 16em; a row that stops shows its reason, the approval card's `WordDiff`, and **Undo anyway** (`uiBtn sm`; **Redo anyway**, or a move's or a deletion's own force) beside **Keep it** (ghost) — a stop that can't be forced (`gone`, the pages' `kept`) shows **Dismiss** alone; an undo or redo that left some pages as they are adds a `role="status"` note with **Dismiss** only. `ChangesCard` is the card alone (head, its tail, the rows), which the computer side lists a turn's changed files in: a `PathLink` a row, the first three then "and N more" as a `.chatChangeItems` `<details>` |
-| `chat/noteReview.js`, `editor/mdDiff.js`, `editor/PictureDiff.jsx`, `editor/ReviewButtons.jsx`, `editor/ReviewMode.jsx`, `editor/pageReading.js`, `markup/ReviewLayer.jsx`, `ink/inkReview.js` | a change shown as a diff where it lands ([ai.md](ai.md#reviewing-changes)), a person's or an agent's: a suggestion made in Reviewing until it is decided, and the change a press on its row in the chat shows until it is hidden. In the note's own rendering, the word diff's marks (`del.mdDiff` struck in the full `--danger` on `--danger-bg`, its words in `--text-secondary`; `ins.mdDiff` on an `--ok` tint), a formula or picture that only went faded (`del.mdDiff` `img` / `.katex` at 0.55), a picture replaced by another one compare frame (`.pictureDiff`: a `Segmented` Swipe / Side by side at its top right; the swipe frame outlined in `--warn` at 60%, its Before / After tags in `--danger` / `--ok` on `--bg-elevated`, the divider a 2px `--accent` line with a round `--accent` handle; side by side, each under its `--danger` / `--ok` label), a code block or display formula marked whole by a 3px `--danger` / `--ok` bar at its side (`.mdDiffBlock`), a new note's text on the inserted tint (`.mdDiffNew`). The row's left edge carries a 3px mark (`.aiReview::before`, never the row's box-shadow, which `.ai-edit`'s fade keeps): `--accent` for an edit or a move, `--ok` for what was added, `--danger` for a deletion; a move or a placed block tints its body in the mark's colour at 8%. A deleted note is a ghost row at its old place (`.aiDeletedWrap`, its handles hidden), its text struck through in `--danger` at 0.55 opacity (`.aiDeletedText`) over a muted `--fs-xs` line of the notes that went with it (`.aiDeletedUnder`). The buttons (`ReviewButtons`, `.reviewBtns`) sit at the row's right edge before its comment control, one pill apart from the row's tools (a `--border` outline, `--radius-full`, on `--bg-elevated`, `--space-1` before the comment control) in its `--ctl-icon-btn-xs` height and always shown, each a round `ctlBtn` of `--ctl-close-sm`: ✓ Accept in `--ok` (`.reviewAccept`) and ✗ Reject red under the pointer (`.ctlBtn.danger`), or Hide alone (`EyeOffIcon`) for the shown change; their tooltips name the change, its authors and when. On a page set to Reading the pill is a quiet label with that sentence and no ✓ or ✗ (`.reviewBtns.reviewWho`), which in a note row shrinks to at most `min(16rem, 30%)` of the row and ellipsizes. While the account is Reviewing, the open note editor has an accent edge outside its text (`.blockEditorCm.tracked::before`), with no layout shift. A deleted note's ghost row ends in hidden stand-ins of the comment control and the × (`.rowToolStandIn`), so its pill stands where the other rows' do. A Reject or Accept that stopped says why in a small card under them (`.reviewRefusal`, `--bg-elevated`, `--shadow-2`, over what follows), with the `WordDiff`, the force button (`uiBtn sm`) and **Keep it** or **Dismiss** (ghost). On a PDF page or a page of paper (`.reviewLayer`, z-index 7, over the ink): the block as itself in a 1.5px `--ok` frame with a 6% tint (`.reviewObjectFrame`), the buttons' pill in a tag (`.reviewTag`, the pill with `--shadow-2`) ending at the frame's right edge, under it, else over it, kept inside the page; a dashed ghost where a moved or resized block was (`.reviewObjectFrame.was`), a deleted placed block as a dashed `--danger` frame (`.reviewObjectFrame.gone`, a deleted drawing's strokes faded in it, `.reviewGoneInk`), and an ink change's strokes tinted or faded in the ink plane (`.inkReviewFlood.added` / `.erased`). In the page header, the Editing / Reviewing / Reading switch (`.pageActionBtn.reviewModeBtn`, its mode's icon and name and a chevron, `.on` in `--accent` in Reviewing and Reading) opens a `ContextMenu` (`.reviewModeMenu`): the three choices as `menuitemradio` rows with a muted line under each name (`.reviewModeHint`; Reading's icon the eye), then, while the page has suggestions, a `MenuGroup` "{n} suggestions on this page" with Previous suggestion, Next suggestion, Accept all and Reject all (danger), the last two left out on a Reading page; a suggestion stepped to flashes as a landing does (`.blockRow.landed`) |
+| `chat/noteReview.js`, `chat/reviewOrder.js`, `chat/useDecisionUndo.js`, `chat/decisionWords.js`, `editor/mdDiff.js`, `editor/PictureDiff.jsx`, `editor/ReviewButtons.jsx`, `editor/ReviewMode.jsx`, `editor/pageReading.js`, `markup/ReviewLayer.jsx`, `ink/inkReview.js`, `documents/diffLayout.js`, `documents/pendingEdits.js`, `documents/viewers/pendingDiff.js` | a change shown as a diff where it lands ([ai.md](ai.md#reviewing-changes)), a person's or an agent's: a suggestion made in Reviewing until it is decided, and the change a press on its row in the chat shows until it is hidden; the one cursor Previous and Next step from (`reviewOrder.js`), Accept and Reject as steps of the page's undo with their notice (`useDecisionUndo.js`, its words `decisionWords.js`), how a text file's suggestions are drawn (`diffLayout.js`) and the reader's unsaved typing drawn as their suggestion (`pendingEdits.js`, `pendingDiff.js`; [documents.md](documents.md#viewers) "An agent's changes to the file"). In the note's own rendering, the word diff's marks (`del.mdDiff` struck in the full `--danger` on `--danger-bg`, its words in `--text-secondary`; `ins.mdDiff` on an `--ok` tint), a formula or picture that only went faded (`del.mdDiff` `img` / `.katex` at 0.55), a picture replaced by another one compare frame (`.pictureDiff`: a `Segmented` Swipe / Side by side at its top right; the swipe frame outlined in `--warn` at 60%, its Before / After tags in `--danger` / `--ok` on `--bg-elevated`, the divider a 2px `--accent` line with a round `--accent` handle; side by side, each under its `--danger` / `--ok` label), a code block or display formula marked whole by a 3px `--danger` / `--ok` bar at its side (`.mdDiffBlock`), a new note's text on the inserted tint (`.mdDiffNew`). The row's left edge carries a 3px mark (`.aiReview::before`, never the row's box-shadow, which `.ai-edit`'s fade keeps): `--accent` for an edit or a move, `--ok` for what was added, `--danger` for a deletion; a move or a placed block tints its body in the mark's colour at 8%. A deleted note is a ghost row at its old place (`.aiDeletedWrap`, its handles hidden), its text struck through in `--danger` at 0.55 opacity (`.aiDeletedText`) over a muted `--fs-xs` line of the notes that went with it (`.aiDeletedUnder`). The buttons (`ReviewButtons`, `.reviewBtns`) sit at the row's right edge before its comment control, one pill apart from the row's tools (a `--border` outline, `--radius-full`, on `--bg-elevated`, `--space-1` before the comment control) in its `--ctl-icon-btn-xs` height and always shown, each a round `ctlBtn` of `--ctl-close-sm`: ✓ Accept in `--ok` (`.reviewAccept`) and ✗ Reject red under the pointer (`.ctlBtn.danger`), or Hide alone (`EyeOffIcon`) for the shown change; their tooltips name the change, its authors and when. On a page set to Reading the pill is a quiet label with that sentence and no ✓ or ✗ (`.reviewBtns.reviewWho`), which in a note row shrinks to at most `min(16rem, 30%)` of the row and ellipsizes. While the account is Reviewing, the open note editor has an accent edge outside its text (`.blockEditorCm.tracked::before`), with no layout shift. A deleted note's ghost row ends in hidden stand-ins of the comment control and the × (`.rowToolStandIn`), so its pill stands where the other rows' do. A Reject or Accept that stopped says why in a small card under them (`.reviewRefusal`, `--bg-elevated`, `--shadow-2`, over what follows), with the `WordDiff`, the force button (`uiBtn sm`) and **Keep it** or **Dismiss** (ghost). On a PDF page or a page of paper (`.reviewLayer`, z-index 7, over the ink): the block as itself in a 1.5px `--ok` frame with a 6% tint (`.reviewObjectFrame`), the buttons' pill in a tag (`.reviewTag`, the pill with `--shadow-2`) ending at the frame's right edge, under it, else over it, kept inside the page; a dashed ghost where a moved or resized block was (`.reviewObjectFrame.was`), a deleted placed block as a dashed `--danger` frame (`.reviewObjectFrame.gone`, a deleted drawing's strokes faded in it, `.reviewGoneInk`), and an ink change's strokes tinted or faded in the ink plane (`.inkReviewFlood.added` / `.erased`). In the page header, the Editing / Reviewing / Reading switch (`.pageActionBtn.reviewModeBtn`, its mode's icon and name and a chevron, `.on` in `--accent` in Reviewing and Reading) opens a `ContextMenu` (`.reviewModeMenu`): the three choices as `menuitemradio` rows with a muted line under each name (`.reviewModeHint`; Reading's icon the eye), then, while the page has suggestions, a `MenuGroup` "{n} suggestions on this page" ("Suggestion {k} of {n} on this page" while the review's cursor stands on one) with Previous suggestion, Next suggestion, Accept all and Reject all (danger), the last two left out on a Reading page; a suggestion stepped to flashes as a landing does (`.blockRow.landed`) |
 | `chat/RevertChanges.jsx` | the dialog that undoes several of a conversation's changes at once ([ai_tools.md](ai_tools.md#reverting-a-note-change)): a `.reportModal` titled "Undo the AI's changes" with a `.confirmHead` (undo icon), "Select all" and the page picker's checkbox rows (`.docPickerItem` in a `.reportPageList`), one per change under a muted row per message that asked (each a checkbox for its changes, mixed when some are ticked), the change's sentence as its row reads without links; a row that went back muted with its "Undone" tag; the row that stopped shows the reply row's question (`.chatRevertAsk`) with its force (**Undo anyway** for a note edit) and **Skip it**; the footer counts "N changes undone", then **Cancel** / **Done** and the primary **Undo N changes** (**Undo** while nothing is ticked) |
 | `chat/ChatSelectionTip.jsx`, `chat/chatQuotes.js`, `chat/ChipPreview.jsx` | text selected in the chat's transcript ([ai.md](ai.md#selecting-the-transcript)): the selection popup (`TipFrame` in a portal, `.plainTip.chatSelTip`: every action a button, no ⋯ — Ask about this, Create note and Structured note as `TipTool`s, Copy the `TipCopy`), and a `ContextMenu` (`.chatSelMenu`) on a right-click on the selection — Ask about this, Copy, Create note ▸ As it is / Structured by AI, the last greyed with its reason where no AI service is connected; the quote's Markdown helpers; the passage preview a chip and a sent message's `.chatUserQuote` share |
 | `chat/chatErrors.js`, `chat/agentSteps.js`, `chat/chipText.js` | pure helpers of the chat panel: the error card's copy per failure kind (also the login check's strip), the agent's steps pill and change list, a context chip's plain-text preview ([ai.md](ai.md); its words through `search/snippets.js` `plainSnippet`, the one markdown-to-words rule) |

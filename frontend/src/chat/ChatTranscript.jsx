@@ -489,7 +489,10 @@ const MessageRow = memo(function MessageRow({ m, i, isLast, responding, still, f
             <ApprovalCard key={m.approval.id} approval={m.approval} kindLabel={approvals.kindLabel}
               titleOf={titleOf} onDecide={approvals.onDecide} answered={approvals.answered.get(m.approval.id) || ""} />
           ) : null}
-          {responding ? (m.asks || []).map((ask) => (
+          {responding ? (m.asks || []).map((ask) => ask.kind === "gamma" ? (
+            <ApprovalCard key={ask.id} approval={ask} agent={m.label} titleOf={titleOf}
+              onDecide={(_, decision, note) => onAnswer(m, ask, decision, note)} />
+          ) : (
             <AskCard key={ask.id} ask={ask} label={m.label} onAnswer={(decision, note) => onAnswer(m, ask, decision, note)} />
           )) : null}
           {responding && m.handoffs?.length ? (

@@ -69,7 +69,7 @@ documentation with the code.
   get right. Tests that cannot fail, mirrors of the code and change
   detectors are not written, and are deleted when met
   ([What a test is for](debugging.md#what-a-test-is-for)).
-- **Process:** a plan for a change beyond a local fix, reviewed by GPT-6
+- **Process:** a plan for a change beyond a local fix, reviewed by GPT-6.3
   Astra; a review of the branch before `dev`; cleanup passes and doc
   patrols. See [how a change is made](workflow.md).
 

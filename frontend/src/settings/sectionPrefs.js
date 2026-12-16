@@ -48,6 +48,7 @@ export const SECTION_PREFS = Object.freeze({
     "Opening & replacing PDFs": ["embAnnots", "oaFallback", "metaAutoFetch", "pdfSaveLocal", "openAddsToLibrary",
       "relocateMinMatch", "relocateExactChars"],
     Notes: ["enterNewBlock", "doubleClickEdits", "backlinksVisible"],
+    "Text files": ["fileDiffLayout"],
     Recordings: ["replayLeadIn", "recordingTranscribe"],
   }),
   handwriting: sections({

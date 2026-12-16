@@ -1018,7 +1018,7 @@ class GlyphPages:
 
     A page whose text was recognized (``_ocr_view``, resolved on the first
     page asked for) gives the recognized words' glyphs instead
-    (``_recognized_glyphs``), never read by MuPDF; ``ocr=False`` reads the
+    (``recognized_glyphs``), never read by MuPDF; ``ocr=False`` reads the
     file's own layer on every page."""
 
     def __init__(self, src, ocr: bool = True):
@@ -1051,12 +1051,16 @@ class GlyphPages:
             return self._pages[page_no]
         lines = self._recognized(page_no)
         if lines is not None:
-            glyphs = _recognized_glyphs(lines, self.frame(page_no))
+            glyphs = recognized_glyphs(lines, self.frame(page_no))
         else:
             glyphs = self._read(page_no, _glyphs, "glyphs") or []
         if cache:
             self._pages[page_no] = glyphs
         return glyphs
+
+    def scan_kind(self, page_no: int) -> str:
+        """The scan rule of ``page_kinds`` for just this page."""
+        return self._read(page_no, _page_kind, "scan kind") or ""
 
     def _recognized(self, page_no: int):
         """Page ``page_no``'s recognized lines, None when it reads the
@@ -1173,7 +1177,7 @@ def _glyphs(page) -> list:
     return out
 
 
-def _recognized_glyphs(lines, frame) -> list:
+def recognized_glyphs(lines, frame) -> list:
     """``GlyphPages``'s glyphs of a page whose text was recognized, from
     its ``lines`` (gamma/pdf_ocr.py: words ``[text, x0, y0, x1, y1]`` in
     ``OCR_UNITS`` of the page as shown) and the page's ``frame`` (view box,

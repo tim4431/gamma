@@ -50,6 +50,8 @@ data class HostInfo(
             "pencilGestures" to PENCIL_GESTURES,
             "haptics" to haptics,
             "openFiles" to true,
+            "pickFolder" to false,
+            "filterExtensions" to false,
             "save" to true,
             "shellBar" to true,
             "keepAwake" to true,

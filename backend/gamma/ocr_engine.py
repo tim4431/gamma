@@ -3,7 +3,8 @@ carry libtesseract and Leptonica, with the fast models for English, French
 and German (``LANGS``) in backend/tessdata (``config.tessdata_dir``; the
 folder's README names their source and hashes). gamma/ocr_run.py runs it on
 the pictures of a stored PDF's scanned pages; docs/research/ocr.md, "Stage
-2", measured it against the other engines.
+2", measured it against the other engines. A citation containing Han
+characters can request Simplified Chinese and English (``HAN_LANGS``).
 
 - ``capability()``: where this server's PDFs have their text recognized,
   for /api/server-config: on the server, in the window that asks (with
@@ -39,6 +40,9 @@ from .logbuf import log
 
 LANGS = "eng+fra+deu"
 LANG_LIST = tuple(LANGS.split("+"))
+# One-page citation lookups only. Keep the document job's models and
+# stored language/version contract unchanged.
+HAN_LANGS = "chi_sim+eng"
 # The engine a window recognizes text with where the server does not
 # (frontend/package.json pins tesseract.js at this version, a test says
 # so): what its pages record, and what a window must say it runs.
@@ -63,7 +67,7 @@ _static: dict = {}           # tessdata path → probe's reason ("" none), the c
 _checked: dict = {}          # tessdata path → check's reason ("" none), the full check
 _check_lock = threading.Lock()
 _startup: threading.Thread | None = None  # start_check's
-_tag: tuple = ((), "")       # (the models' path, sizes and times; their tag): models_tag's
+_tags: dict = {}             # languages → (the models' path, sizes and times; their tag)
 
 # Why this server reads no text itself, the cheap checks' findings: plain
 # sentences without paths. Each but the missing models leaves the reading to
@@ -114,9 +118,9 @@ def _old_macos() -> bool:
         return True
 
 
-def _models(path) -> list[str]:
-    """The paths of the model files ``LANGS`` reads, in ``path``."""
-    return [os.path.join(os.fspath(path), f"{lang}.traineddata") for lang in LANG_LIST]
+def _models(path, langs=LANGS) -> list[str]:
+    """The paths of the model files ``langs`` reads, in ``path``."""
+    return [os.path.join(os.fspath(path), f"{lang}.traineddata") for lang in langs.split("+")]
 
 
 def has_models() -> bool:
@@ -198,35 +202,37 @@ def capability() -> dict | None:
     return {"where": "window", "engine": BROWSER_ENGINE, "langs": list(LANG_LIST), "models": f"/api/ocr/models/{tag}"}
 
 
-def models_tag() -> str:
+def models_tag(langs=LANGS) -> str:
     """The tag of the models in ``config.tessdata_dir()``: the first 12 hex
-    of the sha256 over the three files' bytes (``LANG_LIST``'s order), so
+    of the sha256 over the files' bytes (in ``langs`` order), so
     the URL a window fetches them by (``capability``'s ``models``) changes
     with them and a browser may keep them for a year. Hashed once per
     path, size and time of the files; "" when one cannot be read."""
-    global _tag
-    files = _models(config.tessdata_dir())
+    files = _models(config.tessdata_dir(), langs)
     try:
         mark = tuple((f, st.st_size, st.st_mtime_ns) for f, st in zip(files, map(os.stat, files)))
-        if _tag[0] != mark:
+        previous, tag = _tags.get(langs, ((), ""))
+        if previous != mark:
             digest = hashlib.sha256()
             for f in files:
                 with open(f, "rb") as fh:
                     for chunk in iter(lambda: fh.read(1 << 20), b""):
                         digest.update(chunk)
-            _tag = (mark, digest.hexdigest()[:12])
-        return _tag[1]
+            tag = digest.hexdigest()[:12]
+            _tags[langs] = (mark, tag)
+        return tag
     except OSError as e:
         log.warning(f"[ocr] the recognition models cannot be read: {e}")
         return ""
 
 
 def model_path(tag: str, lang: str) -> str | None:
-    """The model file of ``lang`` (one of ``LANG_LIST``) when ``tag`` is the
-    models' tag now (``models_tag``), else None."""
-    if lang not in LANG_LIST or not tag or tag != models_tag():
-        return None
-    return _models(config.tessdata_dir())[LANG_LIST.index(lang)]
+    """Only the languages of the requested, current model set."""
+    for langs in (LANGS, HAN_LANGS):
+        names = langs.split("+")
+        if tag and lang in names and tag == models_tag(langs):
+            return _models(config.tessdata_dir(), langs)[names.index(lang)]
+    return None
 
 
 def check() -> str | None:
@@ -323,7 +329,7 @@ def _utf8_file_names(path: str):
                 locale.setlocale(locale.LC_CTYPE, before)
 
 
-def _new_api(path):
+def _new_api(path, langs=LANGS):
     """One engine set up with the models in ``path``: page segmentation
     left to Tesseract (PSM.AUTO; the scans are papers in columns), its
     chatter on the console ("Estimating resolution", "Empty page!!") sent
@@ -331,7 +337,7 @@ def _new_api(path):
     tess = _tesserocr()
     text = os.fspath(path)
     with _utf8_file_names(text):
-        return tess.PyTessBaseAPI(path=text, lang=LANGS, psm=tess.PSM.AUTO, variables={"debug_file": os.devnull})
+        return tess.PyTessBaseAPI(path=text, lang=langs, psm=tess.PSM.AUTO, variables={"debug_file": os.devnull})
 
 
 # --- The engines -------------------------------------------------------------
@@ -339,13 +345,13 @@ def _new_api(path):
 # thread-safe, so a few are kept loaded and each is lent to one page at a
 # time: at most the ``ocr_workers`` option (server_options), made on first use. ``reset`` ends them.
 _pool = threading.Condition()
-_idle: list = []     # engines ready, of _gen
+_idle: list = []     # (languages, engine) ready, of _gen
 _made = 0            # engines of _gen alive, idle or lent
 _gen = 0             # bumped by ``reset`` and by a change of the tessdata path
 _path = None         # the tessdata path the engines of _gen were set up with
 
 
-def _take():
+def _take(langs, wait):
     """An engine for one page and the generation it belongs to, waiting
     while all ``ocr_workers`` (server_options) are lent."""
     global _made, _gen, _path
@@ -353,33 +359,38 @@ def _take():
     ended = []
     with _pool:
         if path != _path:
-            ended, _idle[:] = list(_idle), []
+            ended, _idle[:] = [api for _, api in _idle], []
             _gen, _path, _made = _gen + 1, path, 0
             _pool.notify_all()
-        while not _idle and _made >= server_options.get("ocr_workers"):
-            _pool.wait()
+        if not _pool.wait_for(lambda: _idle or _made < server_options.get("ocr_workers"), timeout=wait):
+            raise TimeoutError("all OCR workers are busy")
         gen = _gen
-        api = _idle.pop() if _idle else None
-        if api is None:
+        # Both language sets share the same worker budget. Replace an
+        # idle engine only when no slot is left for the requested set.
+        i = next((i for i, (loaded, _) in enumerate(_idle) if loaded == langs), None)
+        api = _idle.pop(i)[1] if i is not None else None
+        if api is None and _idle and _made >= server_options.get("ocr_workers"):
+            ended.append(_idle.pop()[1])
+        elif api is None:
             _made += 1
     _end(ended)
     if api is None:
         try:
-            api = _new_api(path)
+            api = _new_api(path, langs)
         except BaseException:
-            _give(None, gen, False)
+            _give(None, gen, False, langs)
             raise
     return api, gen
 
 
-def _give(api, gen: int, keep: bool) -> None:
+def _give(api, gen: int, keep: bool, langs: str) -> None:
     """An engine back from a page: kept for the next when ``keep`` and its
     generation is current, else ended."""
     global _made
     with _pool:
         current = gen == _gen
         if current and keep and api is not None:
-            _idle.append(api)
+            _idle.append((langs, api))
             _pool.notify()
             return
         if current:
@@ -400,21 +411,21 @@ def reset() -> None:
     """End every idle engine and forget the checks (tests), once the check
     at startup is through (``start_check``). An engine lent to a page now
     is ended when it comes back."""
-    global _gen, _made, _tag
+    global _gen, _made
     if _startup is not None:
         _startup.join()
     with _pool:
-        ended, _idle[:] = list(_idle), []
+        ended, _idle[:] = [api for _, api in _idle], []
         _gen, _made = _gen + 1, 0
         _pool.notify_all()
     _end(ended)
     with _check_lock:
         _static.clear()
         _checked.clear()
-        _tag = ((), "")
+        _tags.clear()
 
 
-def recognize(raster):
+def recognize(raster, *, langs=LANGS, timeout_ms=PAGE_TIMEOUT_MS, wait=None):
     """The words Tesseract reads on ``raster`` (pdf_text's ``Raster``, grey
     or RGB, drawn at ``raster.scale`` pixels per point): its lines in
     Tesseract's reading order, each a list of words ``(text, x0, y0, x1,
@@ -424,9 +435,10 @@ def recognize(raster):
     out (``PAGE_TIMEOUT_MS``) or read past ``MAX_WORDS`` words or a word
     past ``MAX_WORD_CHARS`` characters (logged). Blocking for seconds; the
     GIL is free meanwhile. ``check`` first: an engine that does not load
-    answers None here."""
+    answers None here. A foreground request can bound its wait for an
+    engine (``wait`` seconds) and its recognition time (``timeout_ms``)."""
     try:
-        api, gen = _take()
+        api, gen = _take(langs, wait)
     except Exception as e:  # noqa: BLE001 — no engine: the page has no result
         log.warning(f"[ocr] no engine for the page: {e}")
         return None
@@ -436,7 +448,7 @@ def recognize(raster):
             raise ValueError(f"a raster of {raster.channels} channels")
         api.SetImageBytes(raster.data, raster.width, raster.height, raster.channels, raster.stride)
         api.SetSourceResolution(max(1, round(72 * raster.scale)))
-        if not api.Recognize(timeout=PAGE_TIMEOUT_MS):
+        if not api.Recognize(timeout=timeout_ms):
             keep = True
             log.warning(f"[ocr] a page was not recognized (timed out or failed) at {raster.width}x{raster.height}")
             return None
@@ -456,7 +468,7 @@ def recognize(raster):
                 api.Clear()  # the page's results and picture; the models stay
             except Exception:  # noqa: BLE001
                 keep = False
-        _give(api, gen, keep)
+        _give(api, gen, keep, langs)
 
 
 class _TooMuch(Exception):

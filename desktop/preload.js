@@ -39,6 +39,7 @@ pageUrl.hash = '';
 if (process.isMainFrame && shellPages.includes(pageUrl.href)) {
   contextBridge.exposeInMainWorld('gammaShell', {
     platform: process.platform,
+    canRemoveLocal: true,
     state: () => ipcRenderer.invoke('shell:state'),
     list: () => ipcRenderer.invoke('shell:list'),
     addLocal: (name) => ipcRenderer.invoke('shell:add-local', name),

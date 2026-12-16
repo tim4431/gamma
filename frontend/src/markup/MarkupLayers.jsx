@@ -9,6 +9,7 @@ import { usePageTools } from "./PageTools";
 import { PictureLayer, StillPictures } from "./PictureLayer";
 import { ReviewLayer } from "./ReviewLayer";
 import { TextBoxLayer } from "./TextBoxLayer";
+import { keepIfSame, sameMap } from "../shared/lib/keepIfSame.js";
 
 const EMPTY = [];
 // A surface's marks: its ink groups, the lasso selection and the flashed
@@ -42,7 +43,9 @@ const sameMarks = (a, b) => sameInk(a.ink, b.ink) && a.inkSelection === b.inkSel
 // `pictures` (Map surface → its pictures), `pictureSel` (usePictures'
 // {id, cropping}) and the picture flash. A slice keeps its identity while
 // its parts are the same, so a memoized page or sheet re-renders only for
-// its own marks.
+// its own marks, and so does the Map while every slice is kept (a key
+// typed in a note rebuilds the boxes' and pictures' Maps, and the viewer
+// and the notes' sheets take this one).
 export function useMarks({ ink, inkSelection, inkFlash, boxes, boxSel, boxFlash, pictures, pictureSel, pictureFlash }) {
   const prevRef = useRef(new Map());
   return useMemo(() => {
@@ -65,8 +68,7 @@ export function useMarks({ ink, inkSelection, inkFlash, boxes, boxSel, boxFlash,
       const old = prevRef.current.get(surface);
       next.set(surface, old && sameMarks(old, slice) ? old : slice);
     }
-    prevRef.current = next;
-    return next;
+    return keepIfSame(prevRef, next, sameMap);
   }, [ink, inkSelection, inkFlash, boxes, boxSel, boxFlash, pictures, pictureSel, pictureFlash]);
 }
 

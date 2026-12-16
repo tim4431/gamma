@@ -29,6 +29,9 @@ const PAPER = path.join(ROOT, "backend", "tests", "samples", "synctex", "paper",
 const IGNORE = "*\n!*/\n!*.tex\n!*.pdf\n";
 // The code view's own text: the comment fields in its column are CodeMirror views too.
 const CODE = ".docTextView .docTextHost > .cm-editor > .cm-scroller > .cm-content";
+// Fit the entire sample for checks that address all ranges or the final
+// tag at once. CodeMirror virtualizes lines outside the visible area.
+const WHOLE_PAPER = { width: 1600, height: 1440 };
 const YELLOW = "#ffe28fa6";
 
 // main.tex's lines as the server decodes them.
@@ -67,9 +70,12 @@ function rewritten(lines) {
 function codeNeedle([code, needle, select]) {
   const line = [...document.querySelectorAll(`${code} > .cm-line`)].find((l) => l.textContent.includes(needle));
   if (!line) return null;
-  const view = line.closest(".cm-scroller").getBoundingClientRect();
+  const scroller = line.closest(".cm-scroller");
+  const view = scroller.getBoundingClientRect();
   const box = line.getBoundingClientRect();
-  if (box.top - view.top < 40 || view.bottom - box.bottom < 40) line.scrollIntoView({ block: "center" });
+  // Centre vertically only. On an unwrapped file, scrollIntoView can
+  // move the first characters of a wide line behind the sticky gutter.
+  if (box.top - view.top < 40 || view.bottom - box.bottom < 40) scroller.scrollTop += (box.top + box.bottom - view.top - view.bottom) / 2;
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   const nodes = [];
   let text = "";
@@ -222,6 +228,25 @@ export async function textAnchorScenarios(env) {
       } finally { await ctx.close(); }
     });
 
+    await step("text anchors: changing a mouse selection with the keyboard dismisses the old passage's popup", async () => {
+      const needle = "Weight decay is the oldest remedy";
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await codeShown(page);
+        await page.locator(`${CODE}[contenteditable="true"]`).waitFor();
+        const tip = page.locator(".docTextTip");
+        for (const [key, expected] of [["ArrowRight", ""], ["Shift+ArrowRight", `${needle},`]]) {
+          await dragSelectCodeText(page, needle);
+          await tip.waitFor();
+          await page.keyboard.press(key);
+          await tip.waitFor({ state: "detached" });
+          assertEq(await page.evaluate(() => window.getSelection().toString()), expected, `the selection after ${key}`);
+        }
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
     let made = null;
     await step("text anchors: a selection's popup makes a highlight of its line and columns, with the text around it and the file's version; its row's dot names the line and jumps to it", async () => {
       const needle = "Weight decay is the oldest remedy";
@@ -362,7 +387,7 @@ export async function textAnchorScenarios(env) {
     });
 
     await step("text anchors: the code view draws the moved and dashed ranges over their text and the lost ones as tags at their old lines, and the column holds every card", async () => {
-      const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
+      const ctx = await desktop({ viewport: WHOLE_PAPER });
       const page = await openPage(ctx, at(main.id));
       try {
         await codeShown(page);
@@ -435,7 +460,7 @@ export async function textAnchorScenarios(env) {
 
     await step("text anchors: a lost range takes its closest match from its menu, dashed at the new sentence, and Accept makes it solid", async () => {
       const id = ten[55].block;
-      const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
+      const ctx = await desktop({ viewport: WHOLE_PAPER });
       const page = await openPage(ctx, at(main.id));
       try {
         await codeShown(page);

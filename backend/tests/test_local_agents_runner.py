@@ -48,6 +48,7 @@ def disk(tmp_path, monkeypatch):
     """This server as the desktop app runs it, with agents on and the
     stand-in Codex as the only one on this computer (test_annotations_loop's
     fixture, and the drivers')."""
+    monkeypatch.setenv("GAMMA_DESKTOP_SERVER", "1")
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setenv("GAMMA_LOCAL_AGENTS", "1")
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
@@ -89,6 +90,7 @@ def disk(tmp_path, monkeypatch):
         conn.execute("DELETE FROM agent_conversations")
         conn.execute("DELETE FROM agent_turns")
         conn.execute("DELETE FROM agent_dir_grants")
+        conn.execute("DELETE FROM agent_tool_permissions")
         conn.execute("DELETE FROM agent_people")
     with folder_links._dirty_guard:
         folder_links._dirty.clear()

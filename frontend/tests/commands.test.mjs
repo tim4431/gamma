@@ -105,7 +105,7 @@ test("the search commands leave Ctrl+F to the chat's find and to the code view's
   const saved = globalThis.document;
   const focusIn = (classes) => {
     globalThis.document = {
-      querySelectorAll: () => [],
+      getElementsByClassName: () => [],
       activeElement: { closest: (sel) => (sel.split(",").some((s) => classes.includes(s.trim())) ? {} : null) },
     };
   };
@@ -394,4 +394,19 @@ test("toggleTodoLine adds, checks and unchecks a checkbox on the caret's line", 
   // The caret moves with the inserted marker, never before its line.
   assert.equal(toggleTodoLine("hello", 0).pos, 6);
   assert.equal(toggleTodoLine("hello", 5).pos, 11);
+});
+
+test("Save text file respects the visible editor, account binding and read-only access", () => {
+  const id = "app.saveTextFile", cmd = commandById(id);
+  assert.equal(commandChord(id, {}), "Mod-s");
+  assert.equal(commandChord(id, { [id]: "Mod-Alt-s" }), "Mod-Alt-s");
+  assert.equal(cmd.edits, true);
+  assert.equal(cmd.when({}), false);
+  let active = false, writes = 0;
+  const ctx = { canSaveText: () => active, saveTextFile: () => { writes++; } };
+  assert.equal(cmd.when(ctx), false);
+  active = true;
+  assert.equal(cmd.when(ctx), true);
+  cmd.run(ctx);
+  assert.equal(writes, 1);
 });

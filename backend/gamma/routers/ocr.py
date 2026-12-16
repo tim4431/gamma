@@ -17,6 +17,8 @@ viewer reads of it.
   page's words, its end.
 - ``GET /api/ocr/models/{tag}/{lang}.traineddata``: the models a window
   reads the pages with.
+- ``POST /api/ocr/citation``: match a quote against a window's single
+  page of transient words, without a document job or any writes.
 - ``GET /api/ocr/{doc_id}``: the file's recognition, for the Document menu
   and the viewer's text layer (frontend/src/pdf/ocrState.js).
 - ``GET /api/ocr/{doc_id}/pages?first=&last=``: the recognized lines of
@@ -37,7 +39,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .. import jobs, ocr_auto, ocr_engine, ocr_run, pdf_ocr, pdf_text, ratelimit, server_options
+from .. import (highlight_relocate, jobs, ocr_auto, ocr_citation, ocr_engine, ocr_run, pdf_ocr, pdf_text,
+                ratelimit, server_options)
 from ..auth import read_body, require_personal_user_id, require_user_id, require_ws, resolve_ws, share_scope
 from ..blocks_store import load_props
 from ..db import connect_pages_db
@@ -329,7 +332,7 @@ def _failed_now(ws: str, doc_id: str) -> frozenset:
 
 @router.get("/ocr/models/{tag}/{lang}.traineddata")
 def ocr_model(tag: str, lang: str, request: Request):
-    """A model a window reads its pages with (``LANGS``'s ``lang``, of the
+    """A model a window reads its pages with (``LANGS`` or ``HAN_LANGS``, of the
     models tagged ``tag`` now: ocr_engine ``models_tag``, the URL
     ``capability``'s ``models`` names), for a session; 404 for another tag
     or name, and unless this server leaves the reading to the window. Kept
@@ -398,6 +401,8 @@ def ocr_plan(doc_id: str, request: Request):
 _Text = Annotated[str, Field(max_length=ocr_engine.MAX_WORD_CHARS)]
 _Unit = Annotated[int, Field(ge=0, le=pdf_text.OCR_UNITS)]
 _Conf = Annotated[float, Field(ge=0, le=100)]
+_Line = Annotated[list[tuple[_Text, _Unit, _Unit, _Unit, _Unit, _Conf]], Field(max_length=ocr_engine.MAX_WORDS)]
+_Lines = Annotated[list[_Line], Field(max_length=ocr_engine.MAX_WORDS)]
 
 
 class PageWords(BaseModel):
@@ -411,9 +416,7 @@ class PageWords(BaseModel):
     engine: str = Field(max_length=100)
     langs: str = Field(max_length=100)
     ver: int
-    lines: list[Annotated[list[tuple[_Text, _Unit, _Unit, _Unit, _Unit, _Conf]],
-                          Field(max_length=ocr_engine.MAX_WORDS)]] | None = Field(
-        default=None, max_length=ocr_engine.MAX_WORDS)
+    lines: _Lines | None = None
     failed: bool = False
 
     @model_validator(mode="after")
@@ -431,6 +434,42 @@ def clean_word(text: str) -> str:
     then drop its white space, and the word when nothing is left."""
     return unicodedata.normalize("NFC", "".join(ch for ch in text if unicodedata.category(ch)
                                                 not in _DROPPED_CATEGORIES))
+
+
+class CitationWords(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    page: int = Field(ge=1, le=pdf_text.MAX_PAGES)
+    quote: str = Field(min_length=1, max_length=highlight_relocate.CITE_MAX_QUOTE)
+    lines: _Lines
+
+
+@router.post("/ocr/citation")
+async def match_citation(request: Request):
+    """Find a quote in the window's transient word boxes. This operation
+    reads no stored document and accepts no document id."""
+    user_id = require_personal_user_id(request, GUESTS)
+    ocr_citation.check_rate(user_id)
+    body = await read_body(request, MAX_PAGE_BODY, f"a page's words are at most {MAX_PAGE_BODY} bytes")
+    return await run_in_threadpool(_match_citation, body)
+
+
+def _match_citation(body: bytes):
+    capability = ocr_engine.capability()
+    if not capability or capability["where"] != "window":
+        raise HTTPException(status_code=409, detail=STALE)
+    try:
+        words = CitationWords.model_validate_json(body)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=f"a page's words: {e.errors(include_url=False)[0]['msg']}")
+    if not words.quote.strip():
+        raise HTTPException(status_code=422, detail="empty quote")
+    # Each character expands to a glyph and a box. Limit that expansion
+    # separately from the number of words or the size of the JSON.
+    if (sum(map(len, words.lines)) > ocr_engine.MAX_WORDS
+            or sum(len(w[0]) for line in words.lines for w in line) > 100_000):
+        raise HTTPException(status_code=422, detail="too much text for one page")
+    lines = pdf_ocr.clean_lines([[[clean_word(text), *rest] for text, *rest in line] for line in words.lines])
+    return highlight_relocate.cite_lines(lines, words.quote, words.page)
 
 
 @router.put("/ocr/{doc_id}/pages/{page}")

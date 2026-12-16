@@ -1,11 +1,11 @@
 ---
 name: plan-review
-description: Have GPT-6 Astra (through the Codex CLI, read-only) hunt for holes in an implementation plan before code is written — races, missing migration steps, permission edges, released clients, existing code the plan re-implements — then check each finding against the code, keep the real ones and decline the over-defensive ones. Use when a plan for a change beyond a local fix is ready, before presenting or building it.
+description: Have GPT-6.3 Astra (through the Codex CLI, read-only) hunt for holes in an implementation plan before code is written — races, missing migration steps, permission edges, released clients, existing code the plan re-implements — then check each finding against the code, keep the real ones and decline the over-defensive ones. Use when a plan for a change beyond a local fix is ready, before presenting or building it.
 ---
 
-# Plan review by GPT-6 Astra
+# Plan review by GPT-6.3 Astra
 
-Astra (`gpt-6-astra`) reviews defensively. It imagines every way a design
+Astra (`gpt-6.3-astra`) reviews defensively. It imagines every way a design
 can fail, including many that cannot happen here. That makes it a good
 finder of holes and a poor judge of which to fix. This skill uses it for
 the first job and keeps the second: Astra lists, Claude checks each item
@@ -32,7 +32,7 @@ notification says when it ends):
 
 ```bash
 codex login status || echo "codex is not signed in"
-timeout 30m codex exec -m gpt-6-astra -c model_reasoning_effort=high \
+timeout 30m codex exec -m gpt-6.3-astra -c model_reasoning_effort=high \
   -s read-only --ephemeral -C "$PWD" -o "$SCRATCH/plan-review.md" \
   "$(cat .claude/skills/plan-review/prompt.md)" \
   < "$SCRATCH/plan.md" > "$SCRATCH/plan-review.log" 2>&1

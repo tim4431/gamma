@@ -183,6 +183,46 @@ export async function reviewScenarios({ server, browser, alice, bob, makePdf, st
     }
   });
 
+  // Accept as a step of the page's undo (chat/noteReview.js, its decision
+  // log; App.jsx decisionFirst): the notes' Ctrl+Z takes back the page's
+  // last decision while no typing in the notes is newer than it.
+  await step("review: alice's Accept of a note's suggestion says so with Undo; Ctrl+Z reopens it, drawn again and open on the server; Ctrl+Shift+Z accepts it again", async () => {
+    const pg = await aliceT.api("/api/pages", { method: "POST", body: { title: "Decisions undone" } });
+    const note = { id: "rvUndoNote" };
+    await aliceT.api(`/api/pages/${pg.id}/ops`, { method: "POST", body: { client: "e2e", ops: [
+      { op: "insert", id: note.id, parent: pg.id, position: "a0", content: "A note to decide on." }] } });
+    const open = async () => (await aliceT.api(`/api/ai/changes?page_id=${pg.id}`)).changes.filter((c) => (c.state || "open") === "open").length;
+    const ctx = await aliceT.context(browser);
+    try {
+      await reviewing(aliceT, true);
+      const A = await openPage(ctx, urlOf(pg.id));
+      await rowOf(A, note.id).waitFor({ timeout: 15000 });
+      await editRow(A, "A note to decide on.");
+      await A.keyboard.type(" Twice.");
+      await closeEditor(A);
+      const drawn = rowOf(A, note.id).locator(".mdDiffView ins.mdDiff", { hasText: "Twice." });
+      await drawn.waitFor();
+      await until(async () => (await open()) === 1, { what: "her edit open on the server" });
+      await accept(rowOf(A, note.id)).click();
+      await drawn.waitFor({ state: "detached", timeout: 10000 });
+      await until(async () => (await open()) === 0, { what: "the suggestion kept" });
+      await A.locator(".statusPill", { hasText: "Suggestion accepted." }).getByRole("button", { name: "Undo", exact: true }).waitFor({ timeout: 5000 });
+      // the focus nowhere in an editor: the notes' undo, the decision first
+      await A.keyboard.press("Control+z");
+      await drawn.waitFor({ timeout: 10000 });
+      await until(async () => (await open()) === 1, { what: "Ctrl+Z reopened it on the server" });
+      await A.locator(".statusPill", { hasText: "Undone: accepting the suggestion." }).waitFor({ timeout: 5000 });
+      assertEq((await aliceT.api(`/api/blocks/${note.id}`)).content, "A note to decide on. Twice.", "the reopened edit still written");
+      await A.keyboard.press("Control+Shift+z");
+      await drawn.waitFor({ state: "detached", timeout: 10000 });
+      await until(async () => (await open()) === 0, { what: "Ctrl+Shift+Z kept it again" });
+      assertNoProblems(A);
+    } finally {
+      await ctx.close();
+      await reviewing(aliceT, false);
+    }
+  });
+
   await step("review: alice in Reviewing draws on a PDF page and moves a text box: each is framed with its buttons (none on her own while her pen is armed), the box's old place ghosted; bob's ✗ takes them back", async () => {
     const up = await aliceT.upload("/api/uploads", makePdf([["A paper marked up together", "with a line of text"]]), "review-drawn.pdf", "application/pdf");
     const paper = (await aliceT.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST",

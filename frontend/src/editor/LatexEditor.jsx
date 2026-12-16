@@ -6,7 +6,8 @@
 // their placement. editor/BlockTree.jsx owns the state and key handling.
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import katex from "katex";
+import { formulaHtml } from "../shared/lib/mathRender.js";
+import { Formula } from "../shared/ui/Formula.js";
 import { escapedAt } from "./latexInput";
 import { editBarSpace } from "./EditBar";
 import { useFloatingPosition, surfaceSize } from "../shared/ui/placement.js";
@@ -19,24 +20,6 @@ export {
 } from "./latexCompletion";
 
 // --- rendering -------------------------------------------------------------
-
-// Keystroke-hot path: memoize renders (the preview re-renders the same
-// candidates constantly while the user types).
-const _kcache = new Map();
-export function renderKatex(tex, displayMode) {
-  const key = (displayMode ? "D:" : "I:") + tex;
-  let html = _kcache.get(key);
-  if (html === undefined) {
-    try {
-      html = katex.renderToString(tex, { displayMode, throwOnError: false, strict: false });
-    } catch (_) {
-      html = null;
-    }
-    _kcache.set(key, html);
-    if (_kcache.size > 500) _kcache.delete(_kcache.keys().next().value);
-  }
-  return html;
-}
 
 const sampleFor = (c) => c.sample
   || (c.args === 2 ? `\\${c.name}{a}{b}` : c.args === 1 ? `\\${c.name}{a}` : `\\${c.name}`);
@@ -117,8 +100,8 @@ export function MathLivePreview({ tex, display, anchor, caret }) {
   const marked = src.trim() && caret != null && caret <= src.length ? withCaretMark(src, caret) : null;
   let html = null;
   if (src.trim()) {
-    html = marked ? renderKatex(marked, display) : null;
-    if (!html || html.includes("katex-error")) html = renderKatex(src, display);
+    html = marked ? formulaHtml(marked, display) : null;
+    if (!html || html.includes("katex-error")) html = formulaHtml(src, display);
   }
   const [ref, style] = useCaretAnchored(anchor, true, [tex, display, html]);
   const shown = !!html;
@@ -174,7 +157,6 @@ export function LatexAcPopup({ items, selected, anchor, onPick }) {
       style={style}
     >
       {items.map((c, i) => {
-        const glyph = renderKatex(sampleFor(c), false);
         return (
           <button
             key={c.name}
@@ -183,7 +165,7 @@ export function LatexAcPopup({ items, selected, anchor, onPick }) {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(c)}
           >
-            <span className="latexAcGlyph" dangerouslySetInnerHTML={{ __html: glyph || "" }} />
+            <span className="latexAcGlyph"><Formula tex={sampleFor(c)} /></span>
             <span className="latexAcName">
               {c.env ? "\\begin{" : "\\"}<Matched text={c.name} at={c.match?.at} />
               {c.env ? `}${c.arg}` : "{}".repeat(c.args || 0)}

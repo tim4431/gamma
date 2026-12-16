@@ -8,35 +8,46 @@
    sheet is in. */
 
 /* --- the code view ------------------------------------------------------ */
-.docTextView {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: var(--bg-surface);
-  color: var(--text-primary);
+/* The frame's floating controls would cover the line numbers and the
+   end of a long line. Keep them in one row below the scroller. A tab
+   preview has no controls, so the second row takes no space there. */
+.viewerWrap:not(.pdfHidden):has(> .docTextView) {
+  display: grid;
+  container: file-frame / inline-size;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  background: var(--bg-block);
 }
-.docTextBar {
+.viewerWrap > .docTextView { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.viewerWrap > .pdfCloseBtn ~ .docTextView { border-bottom: 1px solid var(--border); }
+.viewerWrap:has(> .docTextView) > .pdfCtlBox {
+  position: static;
+  transform: none;
+  flex-direction: row;
+  width: auto;
+  max-height: none;
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.viewerWrap:has(> .docTextView) > .pdfFullscreenBox { grid-area: 2 / 1; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay { grid-area: 2 / 2; overflow-x: auto; }
+.viewerWrap:has(> .docTextView) > .pdfZoomOverlay .stripMarks { flex-direction: row; padding: 0; border: none; }
+.viewerWrap:has(> .docTextView) > .pdfCloseBtn { grid-area: 2 / 4; position: static; margin-inline: var(--space-2); }
+.docTextPosition {
+  grid-area: 2 / 3;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-}
-.docTextLang { font-weight: 600; color: var(--text-primary); }
-.docTextMeta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.docTextBar .docTextSpacer { flex: 1; }
-.docTextNote {
-  padding: var(--space-2) var(--space-4);
+  color: var(--text-tertiary);
   font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border-subtle);
+  min-height: var(--ctl-close);
 }
+@container file-frame (max-width: 380px) {
+  .ec-footer__sel { display: none; }
+}
+.docTextView { width: 100%; }
 /* A line link's notice (TextViewer.jsx): where the mark went, when its line
    moved or is past the end; the plain "Line N marked" is for a screen reader
    alone (.srOnly). */
@@ -48,9 +59,6 @@
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.docTextBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.docTextBody .textScaleBadge { padding-right: var(--space-4); }
-.docTextHost { flex: 1; min-height: 0; }
 .docTextFoot {
   display: flex;
   align-items: center;
@@ -64,33 +72,47 @@
   background: var(--bg-raised);
 }
 
-/* CodeMirror's chrome on the tokens. The editor fills its host; the text is
-   the monospace stack at the small size, scaled by Ctrl+wheel through
-   --text-scale (shared/ui/Widgets.jsx useTextScale). The scroller keeps
-   room at its foot for the × and the full-screen box over the pane. Each
-   rule names the code's own editor by its children: the comment column
-   (TextOverlay.jsx) stands inside that editor, and its fields are
-   CodeMirror editors of their own, which none of this reaches. */
-.docTextHost > .cm-editor { height: 100%; font-size: calc(var(--fs-sm) * var(--text-scale, 1)); line-height: 1.5; color: var(--text-primary); background: var(--bg-surface); }
-.docTextHost > .cm-editor.cm-focused { outline: none; }
-.docTextHost > .cm-editor > .cm-scroller { font-family: var(--font-mono); padding-bottom: 56px; overflow: auto; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content { padding: var(--space-3) 0; caret-color: transparent; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line { padding: 0 var(--space-4); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters { background: var(--bg-surface); color: var(--text-muted); border-right: 1px solid var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-3) 0 var(--space-4); min-width: 3ch; font-variant-numeric: tabular-nums; }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content .cm-specialChar { color: var(--text-muted); }
-.docTextHost > .cm-editor > .cm-panels { background: var(--bg-raised); color: var(--text-primary); border-color: var(--border-subtle); }
-.docTextHost > .cm-editor > .cm-panels.cm-panels-top { border-bottom: 1px solid var(--border-subtle); }
-/* Find (FindPanel.jsx): the app's find row, the search popover's pieces
-   (app.css .searchInputWrap, .searchToggle, .searchNavBtn, and the fields'
-   focus ring), at the interface's size, not the text's; the field takes
-   up to 360 px and the × goes to the row's end. */
-.docFindRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font-size: var(--fs-sm); }
-.docFindRow .searchInputWrap { flex: 0 1 360px; }
-.docFindRow .uiClose { margin-left: auto; }
-.docTextView .cm-searchMatch { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 2px; }
-.docTextView .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.docTextView .cm-selectionMatch { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* The review strip (FileReviewStrip.jsx), in the bar after the file's
+   size while the file has open suggestions: the count, ‹ › as icon
+   buttons, Accept all and Reject all (danger) as small buttons, and the
+   toggle of the suggestions not shown on this version. What it says when
+   it stops, and that list, take whole lines at the bar's foot (`order`),
+   after its own buttons. The list (rare) scrolls past a part of the
+   window's height, so the code keeps the rest of the pane; each hunk in it
+   stands under its place and its pill, its diff as the chat card draws
+   it. A pill's refusal card hangs from the item's head rather than the
+   pill, no wider than the head, so the scroller never clips its side; it
+   is part of what the list scrolls, and Reject all scrolls to the card it
+   stopped at. */
+.docReviewStrip { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.docReviewCount { margin-right: var(--space-1); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.docReviewStrip > .uiBtn { gap: var(--space-1); }
+.docReviewStrip > .reviewBtns { align-self: center; margin: 0; }
+/* In a narrow pane the layout switch shows each choice's icon alone, the
+   word kept as its name and tooltip (SettingsKit Segmented), as a window
+   header's does (app.css .dockWindowHeader). */
+@container ec (max-width: 520px) {
+  .docReviewStrip > .segGroup > .uiBtn > .segLabel { display: none; }
+  .docReviewStrip > .segGroup > .uiBtn:has(> .segLabel) { padding-inline: var(--space-4); }
+}
+.docReviewNote, .docReviewList { order: 1; flex: 1 0 100%; }
+.docReviewNote { display: flex; align-items: center; gap: var(--space-2); color: var(--text-primary); }
+.docReviewList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.docReviewListHint { font-size: var(--fs-xs); color: var(--text-muted); }
+.docReviewItemHead { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--fs-xs); }
+.docReviewItemHead > .reviewBtns { position: static; }
+.docReviewItemHead .reviewRefusal { max-width: 100%; }
+
 /* The lines a line link marks: the PDF citation mark's accent wash
    (app.css .pdfCitationMark), still, with an accent bar at the gutter's
    edge; a wrapped line is marked whole. */
@@ -99,50 +121,97 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* An agent's change to the file (textDiff.js), as git draws a hunk, in the
-   diff tints (tokens.css --diff-*): the lines it added on the green line
-   tint, a bar at the gutter's edge, its changed words a step stronger;
-   above them the hunk's head, the suggestion's buttons at its right
-   (editor/ReviewButtons.jsx, .reviewBtns), and the lines it removed on
-   --danger-bg, the words that went struck through. The removed lines and
-   the head are no text of the file: never selected or copied with it
-   (textMarks.js inCode leaves them out of the popup's and the chat's
-   selection). A jump's flash rings it once, over --dur-landed. */
+/* An agent's change to the file (textDiff.js), drawn in the text as
+   Overleaf draws a tracked change (app.css .diffDel, .diffIns, .diffBar):
+   what came marked where it is; what went struck inside a line where it
+   went (one row, a break in it a "↵"), whole lines as rows of their own
+   between the lines, padded as the lines are. No line is tinted (line by
+   line, below, tints them). Above the
+   hunk its head, the suggestion's buttons at its right
+   (editor/ReviewButtons.jsx, .reviewBtns). What went and the head are no
+   text of the file: never selected or copied with it (textMarks.js inCode
+   leaves them out of the popup's and the chat's selection), and take no
+   press. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content :is(.diffDel, .docDiffRows),
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
+.docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRow { padding: 0 var(--space-6) 0 var(--space-3); } /* a line's (textEditor.css) */
+/* Line by line (diffLayout.js "unified"), as git draws a hunk: the lines
+   that came on the green line tint with a bar at the gutter's edge, their
+   changed words marked as in the text; the lines that went above them on
+   --danger-bg with a red bar, the words that went struck. In forced
+   colours, where the tints go, a line that came is underlined and one that
+   went struck. */
 .docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd {
   background: var(--diff-ins-bg);
   box-shadow: inset 3px 0 0 var(--ok);
 }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line .docDiffWord {
-  background: var(--diff-ins-word);
-  border-radius: 2px;
-}
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > .docDiffHunk { user-select: none; -webkit-user-select: none; cursor: default; }
-.docDiffHunk > .docDiffHead { display: flex; justify-content: flex-end; padding: var(--space-1) var(--space-4) 0; }
-.docDiffHunk > .docDiffDel {
+.docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRows.old > .docDiffRow.del {
   color: var(--text-secondary);
   background: var(--danger-bg);
   box-shadow: inset 3px 0 0 var(--danger);
 }
-.docDiffHunk > .docDiffDel > .docDiffDelLine { padding: 0 var(--space-4); }
-.docDiffHunk > .docDiffDel del.docDiffWord {
-  color: var(--text-primary);
-  background: var(--diff-del-word);
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent);
-  border-radius: 2px;
+@media (forced-colors: active) {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > .cm-line.docDiffAdd { text-decoration: underline; }
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content .docDiffRows.old > .docDiffRow.del { text-decoration: line-through; }
 }
-.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
-  animation: docDiffFlash var(--dur-landed) var(--ease-out);
+/* The head is one line of the code tall, the pill in that height. It
+   holds no text of the file: the
+   interface's font, and wrapping as anywhere else, so a refusal's sentence
+   wraps in its card whatever the view's Wrap says. */
+.docDiffHunk > .docDiffHead {
+  display: flex;
+  justify-content: flex-end;
+  height: 1lh;                    /* a code line's, whatever CodeMirror's line-height */
+  padding: 0 var(--space-4);
+  font-family: var(--font-sans);
+  white-space: normal;
 }
-@keyframes docDiffFlash {
-  0%, 40% { outline: 2px solid var(--accent); outline-offset: -2px; }
-  100% { outline: 2px solid transparent; outline-offset: -2px; }
+/* Unwrapped, the head is as wide as the longest line, so its pill would
+   sit past the pane's right edge: it sticks to the edge in view instead,
+   the refusal card under it moving with it. Sticky makes the pill a
+   stacking context, so it stands over the positioned lines (z-index 1),
+   and while it holds a refusal card over the next hunks' pills, the
+   highlighted lines and the comment badges (--z-float, under the gutters). */
+.docDiffHunk > .docDiffHead > .reviewBtns {
+  position: sticky;
+  right: var(--space-4);
+  z-index: 1;
+  align-items: center;
+  height: 100%;
+  margin: 0;
+}
+.docDiffHunk > .docDiffHead > .reviewBtns:has(> .reviewRefusal) { z-index: var(--z-float); }
+/* A jump's flash: one band over the head, the struck rows and the lines,
+   the notes' landed wash (app.css .blockRow.landed) with the line link's
+   bar at the gutter's edge (.docLineMark), fading over --dur-landed into
+   the part's own look (no last frame: line by line, a line that came fades
+   back to its green tint and bar). The two names take turns from one jump
+   to the next (textDiff.js flashOf), so a second jump to the same hunk
+   starts it again. In forced colours, where the wash and the bar go, the
+   band is outlined. */
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
+  animation: docDiffFlashA var(--dur-landed) var(--ease-out);
+}
+.docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash.flashB {
+  animation-name: docDiffFlashB;
+}
+@keyframes docDiffFlashA {
+  0%, 40% { background-color: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+}
+@keyframes docDiffFlashB {
+  0%, 40% { background-color: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+}
+@media (forced-colors: active) {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .cm-line).docDiffFlash {
+  .docTextHost > .cm-editor > .cm-scroller > .cm-content > :is(.docDiffHunk, .docDiffRows, .cm-line).docDiffFlash {
     animation: none;
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 

@@ -1120,6 +1120,33 @@ def test_a_client_that_can_be_asked_gets_a_session_of_its_own(client, connection
         c.delete(f"/api/integrations/tokens/{other['id']}")
 
 
+def test_a_client_that_left_before_its_body_is_answered(client, connection):
+    """A connection that edits has its POST's body read before the SDK sees
+    it (``_opens_session``). When the client left first (uvicorn's
+    ``http.disconnect``), the route still answers, which nobody reads: the
+    http middlewares around it each need an answer, else Starlette raises
+    "No response returned." in every one of them."""
+    from gamma.app import app
+
+    c, ws, item = connection
+    assert c.patch(f"/api/integrations/tokens/{item['id']}", json={"workspaces": [ws], "edit_workspaces": [ws]}).status_code == 200
+    sent = []
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": "/mcp", "raw_path": b"/mcp", "root_path": "", "query_string": b"",
+             "headers": [(b"host", b"localhost"), (b"authorization", f"Bearer {item['token']}".encode()),
+                         (b"content-type", b"application/json"), (b"content-length", b"64")],
+             "client": ("127.0.0.1", 50000), "server": ("localhost", 80), "state": client.app_state.copy()}
+    client.portal.call(app, scope, receive, send)
+    assert sent[0]["type"] == "http.response.start" and sent[0]["status"] == 400
+
+
 # --- the Comment level ----------------------------------------------------------------
 
 WRITING = {"comment", "resolve", "highlight"}

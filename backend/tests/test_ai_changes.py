@@ -10,9 +10,10 @@ who edits sees each one, named by its author, and decides it, a viewer
 sees none, and the tabs that may draw the page hear of each change. A
 change undone anywhere replays to the model as undone, and a decision
 takes back what its change holds when it decides, never an older copy. A
-deletion that stands closes the suggestions on what it took. Reading one
-change and accepting are a person's: an integration token does neither,
-and undoes or redoes only its own account's changes."""
+deletion that stands closes the suggestions on what it took. A decision's
+stamp reopens its suggestion while that decision stands. Reading one
+change, accepting and reopening are a person's. An integration token
+undoes or redoes only its own account's changes."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import account_of, fresh_client, login, make_folder, make_user, recv, recv_hello, token_for
-from gamma import agent_changes, collab, workspaces
+from gamma import agent_changes, change_tracking, collab, workspaces
 from gamma.ai_tools import notes
 from gamma.ai_tools.registry import TRACKED_TOOLS, run_agent_tool
 from gamma.db import connect_pages_db, format_stamp
@@ -107,6 +108,12 @@ def _edit_as(who, ids, block_id, content):
     return action
 
 
+def _delete(ids, block_id):
+    text, action = run_agent_tool(ids["ws"], _scope(ids), "delete_block", {"block_id": block_id})
+    assert text.startswith("ok"), text
+    return action["change_id"]
+
+
 def _suggested(c, page_id):
     """The page's suggestions, as its page reads them."""
     r = c.get("/api/ai/changes", params={"page_id": page_id})
@@ -118,8 +125,8 @@ def _states(c, *ids):
     return c.get("/api/ai/changes", params={"ids": ",".join(ids)}).json()["states"]
 
 
-def _decide(c, change_id, decision, force=False):
-    return c.post(f"/api/ai/changes/{change_id}", json={"decision": decision, "force": force})
+def _decide(c, change_id, decision, **options):
+    return c.post(f"/api/ai/changes/{change_id}", json={"decision": decision, **options})
 
 
 def _nudges(monkeypatch):
@@ -142,7 +149,10 @@ def test_in_editing_a_change_is_kept_and_no_page_draws_it(page, monkeypatch):
     # its row in the chat still shows and undoes it
     shown = c.get(f"/api/ai/changes/{change}").json()["change"]
     assert (shown["state"], shown["block_id"], shown["revert"]) == ("kept", ids["first"], action["revert"])
-    assert _decide(c, change, "undo").json()["state"] == "undone"
+    r = _decide(c, change, "reopen", stamp=shown["at"])
+    assert r.json() == {"state": "kept", "page_id": ids["page"], "noop": True}
+    r = _decide(c, change, "undo")
+    assert r.json()["state"] == "undone" and "stamp" not in r.json()
     assert props(c, ids["first"])["content"] == "the first idea"
 
 
@@ -163,26 +173,84 @@ def test_in_reviewing_a_change_is_a_suggestion_until_accepted(page, monkeypatch)
     assert _suggested(c, ids["page"]) == [] and _states(c, change) == {change: "kept"}
     assert props(c, ids["first"])["content"] == action["revert"]["after"]
     assert len(told) == 2
+    stamp = r.json()["stamp"]
+    assert stamp and _decide(c, change, "reopen", stamp=drawn["at"]).json() == {
+        "state": "kept", "page_id": ids["page"], "noop": True}
+    published = []
+    monkeypatch.setattr(collab, "publish_ops", lambda ws, result: published.append(result))
+    r = _decide(c, change, "reopen", stamp=stamp)
+    assert r.json() == {"state": "open", "page_id": ids["page"]}, r.text
+    assert _suggested(c, ids["page"]) == [drawn]
+    assert props(c, ids["first"])["content"] == action["revert"]["after"] and published == []
+    assert len(told) == 3 and told[-1] == told[0]
+
+
+@pytest.mark.parametrize("deletion", [False, True])
+def test_a_kept_suggestion_reopens_only_on_its_page(page, deletion):
+    """A note must still stand on the page, or a deleted note's parent."""
+    c, ids = page
+    if deletion:
+        assert c.post(f"/api/blocks/{ids['second']}/reorder", json={"parent_id": ids["first"]}).status_code == 200
+        change = _delete(ids, ids["second"])
+    else:
+        change = _edit(ids, ids["first"], " (accepted)")["change_id"]
+    stamp = _decide(c, change, "keep").json()["stamp"]
+    assert c.post(f"/api/blocks/{ids['first']}/reorder", json={"parent_id": ids["note"]}).status_code == 200
+    r = _decide(c, change, "reopen", stamp=stamp, force=True)
+    assert r.status_code == 409 and r.json()["conflict"] == "moved", r.text
+    assert c.delete(f"/api/blocks/{ids['first']}").status_code == 200
+    r = _decide(c, change, "reopen", stamp=stamp)
+    assert r.status_code == 409 and r.json()["conflict"] == "gone", r.text
+    assert _states(c, change) == {change: "kept"}
 
 
 def test_reject_takes_it_back_and_redo_keeps_it(page):
     c, ids = page
     action = _edit(ids, ids["second"], "plus more")
     change = action["change_id"]
-    r = _decide(c, change, "undo")
+    r = _decide(c, change, "undo", open_only=True)
     assert r.status_code == 200 and r.json()["state"] == "undone", r.text
+    stamp = r.json()["stamp"]
     assert props(c, ids["second"])["content"] == "the second idea"
     assert _suggested(c, ids["page"]) == [] and _states(c, change) == {change: "undone"}
-    assert _decide(c, change, "undo").json()["noop"] is True
+    assert _decide(c, change, "undo", open_only=True).json() == {
+        "state": "undone", "page_id": ids["page"], "noop": True}
     # an Accept still drawn somewhere keeps nothing undone, and says so
     r = _decide(c, change, "keep")
     assert r.json() == {"state": "undone", "page_id": ids["page"], "noop": True}, r.text
     assert c.post("/api/ai/changes/keep", json={"ids": [change]}).json() == {"kept": []}
     r = _decide(c, change, "redo")
     assert r.status_code == 200 and r.json()["state"] == "kept", r.text
+    assert "stamp" not in r.json()
+    assert _decide(c, change, "reopen", stamp=stamp).json() == {
+        "state": "kept", "page_id": ids["page"], "noop": True}
     assert props(c, ids["second"])["content"] == action["revert"]["after"]
     assert _suggested(c, ids["page"]) == []
     assert _decide(c, change, "keep").json() == {"state": "kept", "page_id": ids["page"], "noop": True}
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_reopening_a_reject_puts_the_change_back_even_when_reject_wrote_nothing(shared, by_hand):
+    clients, ids = shared
+    ann, bob = clients[ANN], clients[BOB]
+    change = _edit_as(ANN, ids, ids["first"], " (suggested)")["change_id"]
+    [drawn] = _suggested(ann, ids["page"])
+    if by_hand:  # Bob put the note back himself. Ann's suggestion still waits.
+        r = bob.put(f"/api/blocks/{ids['first']}", json={"content": drawn["revert"]["before"]})
+        assert r.status_code == 200, r.text
+    r = _decide(ann, change, "undo", open_only=True)
+    assert r.json()["state"] == "undone" and r.json()["noop"] is by_hand, r.text
+    stamp = r.json()["stamp"]
+    assert stamp and props(ann, ids["first"])["content"] == drawn["revert"]["before"]
+    r = _decide(ann, change, "reopen", stamp=stamp)
+    assert r.json() == {"state": "open", "page_id": ids["page"]}, r.text
+    assert props(ann, ids["first"])["content"] == drawn["revert"]["after"]
+    assert _suggested(ann, ids["page"]) == [drawn]
+    # Even another Reject of the same change gets a stamp of its own.
+    assert _decide(bob, change, "undo", open_only=True).json()["stamp"] != stamp
+    assert _decide(ann, change, "reopen", stamp=stamp).json() == {
+        "state": "undone", "page_id": ids["page"], "noop": True}
+    assert props(ann, ids["first"])["content"] == drawn["revert"]["before"]
 
 
 def test_a_reject_that_would_lose_typing_stops_until_forced(shared):
@@ -211,6 +279,10 @@ def test_accept_all_keeps_every_authors_suggestion(page):
     assert r.status_code == 200 and sorted(r.json()["kept"]) == sorted([*mine, theirs]), r.text
     assert _states(c, *mine, theirs) == {mine[0]: "kept", mine[1]: "kept", theirs: "kept"}
     assert _suggested(c, ids["page"]) == []
+    for change in r.json()["kept"]:
+        assert _decide(c, change, "reopen", stamp=r.json()["stamp"]).json() == {
+            "state": "open", "page_id": ids["page"]}
+    assert _suggested(c, ids["page"]) == drawn
 
 
 def test_the_gate_in_reviewing_asks_only_of_an_untracked_tool(org):
@@ -286,16 +358,85 @@ def test_the_prune_spares_suggestions(page, monkeypatch):
     monkeypatch.setattr(agent_changes, "KEEP_PER_CONNECTION", 1)
     waiting = _edit(ids, ids["first"], " (waits)")["change_id"]
     old_kept = _edit(ids, ids["second"], " (kept)", reviewing=False)["change_id"]
+    old = format_stamp(datetime.now(timezone.utc) - timedelta(days=agent_changes.KEEP_DAYS + 1))
     with connect_pages_db(ids["ws"]) as conn:
-        conn.execute("UPDATE agent_changes SET at = ? WHERE id IN (?, ?)",
-                     (format_stamp(datetime.now(timezone.utc) - timedelta(days=agent_changes.KEEP_DAYS + 1)),
-                      waiting, old_kept))
+        conn.execute("UPDATE agent_changes SET at = ? WHERE id = ?", (old, waiting))
+        conn.execute("UPDATE agent_changes SET at = ?, kept_at = ? WHERE id = ?", (old, old, old_kept))
         conn.commit()
     newest = _edit(ids, ids["second"], " (newest)", reviewing=False)["change_id"]
     _edit(ids, ids["second"], " (newer still)", reviewing=False)
     found = _states(c, waiting, old_kept, newest)
     assert found == {waiting: "open"}, found
     assert [x["id"] for x in _suggested(c, ids["page"])] == [waiting]
+
+
+@pytest.mark.parametrize("person", [False, True])
+def test_the_prune_spares_a_recent_accept_all(page, monkeypatch, person):
+    """Even a batch larger than the cap can be undone after the next write."""
+    c, ids = page
+    monkeypatch.setattr(agent_changes, "KEEP_PER_CONNECTION", 1)
+    monkeypatch.setattr(change_tracking, "KEEP_PER_PERSON", 1)
+    if person:
+        assert c.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
+    try:
+        for key in ("first", "second"):
+            if person:
+                assert c.put(f"/api/blocks/{ids[key]}", json={"content": key}).status_code == 200
+            else:
+                _edit(ids, ids[key], key)
+        both = [row["id"] for row in _suggested(c, ids["page"])]
+        assert len(both) == 2
+        accepted = c.post("/api/ai/changes/keep", json={"ids": both}).json()
+        assert set(accepted["kept"]) == set(both)
+        if person:
+            assert c.put(f"/api/blocks/{ids['first']}", json={"content": "one more"}).status_code == 200
+        else:
+            _edit(ids, ids["first"], "one more", reviewing=False)
+        for change in both:
+            r = _decide(c, change, "reopen", stamp=accepted["stamp"])
+            assert r.json() == {"state": "open", "page_id": ids["page"]}, r.text
+    finally:
+        if person:
+            assert c.put("/api/prefs/ai-review", json={"value": False}).status_code == 200
+
+
+@pytest.mark.parametrize("person, decision", [(False, "keep"), (True, "undo")])
+def test_the_prune_counts_from_the_decision_on_an_old_suggestion(page, monkeypatch, person, decision):
+    """The last decision wins the one place left over a decision from two
+    days ago, even on a suggestion made a month ago."""
+    c, ids = page
+    monkeypatch.setattr(agent_changes, "KEEP_PER_CONNECTION", 1)
+    monkeypatch.setattr(change_tracking, "KEEP_PER_PERSON", 1)
+
+    def suggest(block, text):
+        if not person:
+            return _edit(ids, block, text)["change_id"]
+        r = c.put(f"/api/blocks/{block}", json={"content": text})
+        assert r.status_code == 200, r.text
+        return _suggested(c, ids["page"])[-1]["id"]
+
+    if person:
+        assert c.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
+    try:
+        waiting = suggest(ids["first"], "waiting")
+        now = datetime.now(timezone.utc)
+        with connect_pages_db(ids["ws"]) as conn:
+            conn.execute("UPDATE agent_changes SET at = ? WHERE id = ?",
+                         (format_stamp(now - timedelta(days=31)), waiting))
+            conn.commit()
+        newer = suggest(ids["second"], "newer")
+        assert _decide(c, newer, "keep").json()["state"] == "kept"
+        with connect_pages_db(ids["ws"]) as conn:
+            conn.execute("UPDATE agent_changes SET at = ?, kept_at = ? WHERE id = ?",
+                         (format_stamp(now - timedelta(days=3)), format_stamp(now - timedelta(days=2)), newer))
+            conn.commit()
+        stamp = _decide(c, waiting, decision, open_only=True).json()["stamp"]
+        suggest(ids["second"], "newest")
+        assert _states(c, newer) == {}
+        assert _decide(c, waiting, "reopen", stamp=stamp).json() == {"state": "open", "page_id": ids["page"]}
+    finally:
+        if person:
+            assert c.put("/api/prefs/ai-review", json={"value": False}).status_code == 200
 
 
 def test_one_change_reads_for_an_editor(page):
@@ -473,6 +614,25 @@ def test_a_token_accepts_nothing(page):
     assert _states(c, waiting) == {waiting: "open"}
 
 
+def test_reopen_needs_a_stamp_and_a_session_that_can_write_the_page(page):
+    c, ids = page
+    change = _edit(ids, ids["first"], " (accepted)")["change_id"]
+    stamp = _decide(c, change, "keep", stamp="ignored").json()["stamp"]
+    assert _decide(c, change, "reopen").status_code == 422
+    assert _decide(c, change, "reopen", stamp=1).status_code == 422
+    assert _decide(c, "no-such-change", "reopen", stamp=stamp).status_code == 404
+    agent = fresh_client()
+    agent.headers["Authorization"] = f"Bearer {token_for(c, 'write', 'Script')}"
+    try:
+        assert _decide(agent, change, "reopen", stamp=stamp).status_code == 403
+    finally:
+        agent.close()
+    assert c.put(f"/api/pages/{ids['page']}/reading", json={"on": True}).status_code == 200
+    r = _decide(c, change, "reopen", stamp=stamp)
+    assert r.status_code == 403 and r.json()["error"] == "page_reading", r.text
+    assert _states(c, change) == {change: "kept"}
+
+
 def test_a_token_undoes_and_redoes_only_its_accounts_own_changes(shared):
     """A write token undoes and redoes the changes made for its account, as
     its undo_change does; another member's are a session's to decide (404
@@ -547,6 +707,97 @@ def test_a_deletion_that_stands_closes_the_suggestions_on_what_it_took(shared):
         ids["first"] = r.json()["id"]
 
 
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("inner_first", [False, True])
+def test_reopening_nested_deletions(page, batch, inner_first):
+    """Undo in either order within a batch, or in reverse order for two Accepts."""
+    c, ids = page
+    parent, child = ids["first"], ids["second"]
+    assert c.post(f"/api/blocks/{child}/reorder", json={"parent_id": parent}).status_code == 200
+    inner = _delete(ids, child)
+    outer = _delete(ids, parent)
+    order = [inner, outer] if inner_first else [outer, inner]
+    if batch:
+        accepted = c.post("/api/ai/changes/keep", json={"ids": order}).json()
+        assert set(accepted["kept"]) == set(order)
+        stamps = dict.fromkeys(order, accepted["stamp"])
+    else:
+        stamps = {i: _decide(c, i, "keep").json()["stamp"] for i in reversed(order)}
+        assert stamps[inner] != stamps[outer]
+        if not inner_first:
+            # A later Accept of the parent still stands until its own Undo.
+            r = _decide(c, inner, "reopen", stamp=stamps[inner])
+            assert r.status_code == 409 and r.json()["conflict"] == "gone", r.text
+    for change in order:
+        r = _decide(c, change, "reopen", stamp=stamps[change])
+        assert r.json() == {"state": "open", "page_id": ids["page"]}, r.text
+    assert [row["id"] for row in _suggested(c, ids["page"])] == [inner, outer]
+    assert children(c, ids["page"]) == []
+
+
+@pytest.mark.parametrize("named", [0, 1, 2])
+def test_reopening_an_accepted_deletion_reopens_only_the_suggestions_it_closed(page, named):
+    c, ids = page
+    parent, child = ids["first"], ids["second"]
+    assert c.post(f"/api/blocks/{child}/reorder", json={"parent_id": parent}).status_code == 200
+    earlier = _edit(ids, child, " (rejected)")["change_id"]
+    assert _decide(c, earlier, "undo", open_only=True).json()["state"] == "undone"
+    edits = [_edit(ids, block, " (open)")["change_id"] for block in (parent, child)]
+    deletion = _delete(ids, parent)
+    if named:
+        accepted = c.post("/api/ai/changes/keep", json={"ids": [deletion, *edits[:named]]}).json()
+        assert accepted["kept"] == [*edits[:named], deletion]
+        stamp = accepted["stamp"]
+    else:
+        stamp = _decide(c, deletion, "keep").json()["stamp"]
+    states = {i: "kept" if i in edits[:named] else "undone" for i in edits}
+    assert _states(c, *edits) == states
+    r = _decide(c, deletion, "reopen", stamp=stamp)
+    assert r.json() == {"state": "open", "page_id": ids["page"]}, r.text
+    assert _states(c, *edits) == {i: "kept" if i in edits[:named] else "open" for i in edits}
+    for change in reversed(edits[:named]):
+        assert _decide(c, change, "reopen", stamp=stamp).json() == {"state": "open", "page_id": ids["page"]}
+    assert [row["id"] for row in _suggested(c, ids["page"])] == [*edits, deletion]
+    assert _states(c, earlier) == {earlier: "undone"}
+    assert children(c, ids["page"]) == []
+    # Redo accepts each row separately, in the order the server returned.
+    if named:
+        for change in accepted["kept"]:
+            assert _decide(c, change, "keep").json()["stamp"]
+        assert _states(c, *edits) == states
+
+
+def test_reopening_a_rejected_deletion_deletes_the_subtree_and_leaves_the_row_open(page):
+    c, ids = page
+    assert c.post(f"/api/blocks/{ids['second']}/reorder", json={"parent_id": ids["first"]}).status_code == 200
+    deletion = _delete(ids, ids["first"])
+    [drawn] = _suggested(c, ids["page"])
+    stamp = _decide(c, deletion, "undo", open_only=True).json()["stamp"]
+    assert children(c, ids["first"]) == [ids["second"]]
+    assert _decide(c, deletion, "reopen", stamp=stamp).json() == {"state": "open", "page_id": ids["page"]}
+    assert children(c, ids["page"]) == [] and _suggested(c, ids["page"]) == [drawn]
+
+
+@pytest.mark.parametrize("conflict", ["filled", "changed"])
+def test_redo_of_a_deletion_stops_before_taking_later_work(page, conflict):
+    c, ids = page
+    parent, child = ids["first"], ids["second"]
+    assert c.post(f"/api/blocks/{child}/reorder", json={"parent_id": parent}).status_code == 200
+    deletion = _delete(ids, parent)
+    stamp = _decide(c, deletion, "undo", open_only=True).json()["stamp"]
+    if conflict == "filled":
+        r = c.post("/api/blocks", json={"parent_id": child, "content": "new", "properties": {}})
+    else:
+        r = c.put(f"/api/blocks/{child}", json={"content": "changed"})
+    assert r.status_code == 200, r.text
+    for r in (_decide(c, deletion, "reopen", stamp=stamp, force=True), _decide(c, deletion, "redo")):
+        assert r.status_code == 409 and r.json()["conflict"] == conflict, r.text
+    assert _states(c, deletion) == {deletion: "undone"}
+    assert children(c, parent) == [child]
+    assert _decide(c, deletion, "redo", force=True).json()["state"] == "kept"
+    assert children(c, ids["page"]) == []
+
+
 def test_an_editor_sees_and_decides_another_members_suggestion(shared, monkeypatch):
     """Bob's AI and Ann's suggest on Ann's page: both editors see both, each
     named by its author, and each decides the other's; Vic, who views, sees
@@ -598,6 +849,9 @@ def test_the_tabs_that_may_draw_a_page_hear_of_its_changes(shared):
     nudge = {"t": "ai_changes", "ws": ws, "page_id": page}
     visitor = fresh_client()
     try:
+        assert ann.get("/api/ai/changes", params={"page_id": page}).json()["reopen"] is True
+        r = visitor.get("/api/ai/changes", params={"page_id": page, "share": token})
+        assert r.json() == {"changes": [], "reopen": True}, r.text
         with bob.websocket_connect(f"/api/ws/page/{page}?client=rvB&ws={ws}") as b, \
                 vic.websocket_connect(f"/api/ws/page/{page}?client=rvV&ws={ws}") as v, \
                 ann.websocket_connect(f"/api/ws/page/{other}?client=rvA&ws={ws}") as a, \

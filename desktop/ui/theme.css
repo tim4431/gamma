@@ -147,13 +147,8 @@ body {
 
 /* --- the iPad and Android apps -------------------------------------------- */
 
-/* The iPad and Android apps show these two pages too. Their gammaShell
-   reports the platform ("ipad", "android"), which each page puts on
-   body[data-platform], and each page's SHELLS table marks such a shell's
-   body[data-touch]: a control only the desktop answers carries
-   .desktopOnly, and touch takes larger targets (bar.html sizes its own).
+/* shell.js marks the larger controls with body[data-touch].
    iOS would enlarge the text in landscape; the desktop never does, so that
    rule needs no scope. */
 html { -webkit-text-size-adjust: 100%; }
-body[data-touch] .desktopOnly { display: none !important; }
 body[data-touch] .ctlBtn { width: 36px; height: 36px; }

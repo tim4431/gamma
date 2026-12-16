@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
 import { nativeHost } from "../shared/lib/host.js";
+import { agentSections } from "../chat/agents.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { touchScreen } from "../shared/lib/pointer.js";
 import { BookIcon, FlagIcon, KeyboardIcon, PlayIcon, SettingsIcon, ZapIcon } from "../shared/ui/Icons";
@@ -43,7 +44,7 @@ export function Home({ query, setQuery, searchRef, go, app, guide, keybindings }
   const results = searching ? searchHelp(query, {
     topics: [...TOPICS, NEWS_ROW], tips, shortcuts, translate: t,
     settings: settingsSearch ? (q) => settingsSearch.searchSettings(q, panes,
-      { host: settingsSearch.hostCaps(nativeHost()), desktop: IS_DESKTOP, touch: touchScreen() }) : null,
+      { host: settingsSearch.hostCaps(nativeHost()), desktop: IS_DESKTOP, agents: agentSections(app.localAgents, IS_DESKTOP), touch: touchScreen() }) : null,
   }) : null;
   // The count is read out once the typing rests.
   const [announced, setAnnounced] = useState("");

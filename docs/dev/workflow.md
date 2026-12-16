@@ -8,6 +8,7 @@ merge. A feature that adds a stored shape goes through every step.
 | Step | Skill | Output |
 |---|---|---|
 | Plan, and a second opinion on it | `plan-review` | a plan with a Review section |
+| Check for platform assumptions | `/unify-design [area]` | exceptions, shared rules and regression cases |
 | Build | (none) | commits on a branch, or on `dev` |
 | Review before `dev` | `branch-review` | findings, fixed on the branch |
 | Clean what landed on `dev` | `cleanup` | `Cleanup of …` commits |
@@ -34,7 +35,7 @@ endpoints. The plan says:
   ([What a test is for](debugging.md#what-a-test-is-for));
 - what it leaves out.
 
-The `plan-review` skill then hands the plan to GPT-6 Astra through the
+The `plan-review` skill then hands the plan to GPT-6.3 Astra through the
 Codex CLI, read-only. Astra reviews defensively. It finds the race, the
 missing migration step and the permission edge, and it also asks for
 guards against states that cannot happen. Its findings are an input, not

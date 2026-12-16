@@ -320,21 +320,42 @@ class _FakeApi:
 
 def test_engines_are_lent_one_page_at_a_time_and_kept(monkeypatch):
     _FakeApi.made.clear()
-    monkeypatch.setattr(ocr_engine, "_new_api", lambda path: _FakeApi())
+    loaded = []
+
+    def load(path, langs):
+        loaded.append(langs)
+        return _FakeApi()
+
+    monkeypatch.setattr(ocr_engine, "_new_api", load)
     monkeypatch.setattr(ocr_engine, "_tesserocr", lambda: _FakeTess)
     raster, _ = pdf_text.page_raster(printed_scan_pdf(dpi=50), 1, 0.5, grey=True)
     assert ocr_engine.recognize(raster) == [] and ocr_engine.recognize(raster) == []
     (api,) = _FakeApi.made  # one engine, kept between pages
     assert api.calls[:4] == [("image", (raster.width, raster.height, 1, raster.stride)), ("ppi", 36),
                              ("recognize", ocr_engine.PAGE_TIMEOUT_MS), ("clear",)]
+    assert ocr_engine.recognize(raster, langs=ocr_engine.HAN_LANGS) == []
+    assert api.ended and not _FakeApi.made[-1].ended
+    assert ocr_engine.recognize(raster) == []
+    assert loaded == [ocr_engine.LANGS, "chi_sim+eng", ocr_engine.LANGS]
     ocr_engine.reset()
-    assert api.ended
+    assert all(api.ended for api in _FakeApi.made)
 
 
 def test_a_page_whose_recognition_fails_has_no_result(monkeypatch):
-    monkeypatch.setattr(ocr_engine, "_new_api", lambda path: _FakeApi(ok=False))
+    monkeypatch.setattr(ocr_engine, "_new_api", lambda path, langs: _FakeApi(ok=False))
     raster, _ = pdf_text.page_raster(printed_scan_pdf(dpi=50), 1, 0.5, grey=True)
     assert ocr_engine.recognize(raster) is None
+
+
+def test_a_foreground_read_can_give_up_while_a_document_uses_the_only_engine(monkeypatch):
+    monkeypatch.setattr(ocr_engine, "_new_api", lambda path, langs: _FakeApi())
+    api, gen = ocr_engine._take(ocr_engine.LANGS, None)
+    try:
+        with pytest.raises(TimeoutError):
+            ocr_engine._take(ocr_engine.HAN_LANGS, 0)
+        assert not api.ended
+    finally:
+        ocr_engine._give(api, gen, False, ocr_engine.LANGS)
 
 
 # --- The page pictures recognition reads -----------------------------------------
@@ -384,7 +405,8 @@ def test_stored_lines_are_fractions_of_the_page_as_drawn():
 def test_the_models_are_the_ones_the_readme_names():
     readme = (TESSDATA / "README.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| (\w+\.traineddata) \| (\d+) \| `([0-9a-f]{64})` \|$", readme, re.M)
-    assert sorted(name for name, *_ in rows) == sorted(f"{lang}.traineddata" for lang in ocr_engine.LANG_LIST)
+    langs = set(ocr_engine.LANG_LIST) | set(ocr_engine.HAN_LANGS.split("+"))
+    assert sorted(name for name, *_ in rows) == sorted(f"{lang}.traineddata" for lang in langs)
     for name, size, digest in rows:
         data = (TESSDATA / name).read_bytes()
         assert len(data) == int(size) and hashlib.sha256(data).hexdigest() == digest, name

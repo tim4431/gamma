@@ -13,7 +13,7 @@ import { IconChoices } from "./DialogKit";
 import { BanIcon, BookIcon, CheckIcon, CloudDownloadIcon, EyeIcon, FilePlusIcon, FileTextIcon, FolderIcon,
   FolderMinusIcon, FoldersIcon, GlobeIcon, HelpCircleIcon, HistoryIcon, ListIcon, LocateIcon, MessageSquareIcon, OutlineIcon,
   PagesIcon, PenIcon, PencilIcon, SearchIcon, ShapesIcon, ShieldIcon, SlashIcon, TrashIcon, UnlockIcon } from "../shared/ui/Icons";
-import { permGroup, permState, permStates, permissionPreset, presetPermissions, toolsForKind } from "../chat/chatSettings.js";
+import { permGroup, permState, permStates, permissionPreset, presetPermissions, presetsForKind, toolsForKind } from "../chat/chatSettings.js";
 import { CHAT_KIND_TEXT, PERMISSION_GROUPS, PERMISSION_TEXT, countsLine, permissionCounts, permissionText } from "../chat/toolCatalog.js";
 
 const ICONS = {
@@ -40,21 +40,29 @@ const STATE_OPTIONS = [
   ["off", T("Off"), BanIcon],
 ];
 
-export function changePermission(setPerms, kind, key, state) {
-  setPerms((previous) => ({ ...previous, [kind]: { ...previous?.[kind], [key]: state } }));
+export function patchPermissions(setPerms, kind, patch) {
+  setPerms((previous) => ({ ...previous, [kind]: { ...previous?.[kind], ...patch } }));
 }
+
+export const changePermission = (setPerms, kind, key, state) => patchPermissions(setPerms, kind, { [key]: state });
 
 // Journal sign-ins are part of fetching: nothing to choose while fetching is off.
 const needsFetch = (key, permissions) => key === "publisher_cookies" && permState(permissions, "web_read") === "off";
 
-function PermissionState({ kind, permKey, label, hint, perms, setPerms, disabled, ghost = false }) {
-  const state = permState(perms?.[kind], permKey);
-  const blocked = needsFetch(permKey, perms?.[kind]);
-  return <span className={`agentPermState ${state}`} title={blocked ? t("Enable Fetch documents first") : hint}>
-    <MenuSelect value={state} label={label} disabled={disabled || blocked} ghost={ghost}
-      options={STATE_OPTIONS.filter(([value]) => permStates(permKey).includes(value))}
-      onChange={(next) => { if (!disabled) changePermission(setPerms, kind, permKey, next); }} />
+export function PermissionMenu({ state, states, label, hint, disabled, ghost, onChange, labels }) {
+  return <span className={`agentPermState ${state}`} title={hint}>
+    <MenuSelect value={state} label={label} disabled={disabled} ghost={ghost}
+      options={STATE_OPTIONS.filter(([value]) => states.includes(value))
+        .map(([value, name, Icon]) => [value, labels?.[value] || name, Icon])}
+      onChange={(next) => { if (!disabled && next !== state) onChange(next); }} />
   </span>;
+}
+
+function PermissionState({ permKey, label, hint, rules, onChange, disabled, ghost = false }) {
+  const blocked = needsFetch(permKey, rules);
+  return <PermissionMenu state={permState(rules, permKey)} states={permStates(permKey)} label={label}
+    hint={blocked ? t("Enable Fetch documents first") : hint} disabled={disabled || blocked} ghost={ghost}
+    onChange={(next) => onChange(permKey, next)} />;
 }
 
 // The presets (chatSettings.js presetPermissions), least first: what each
@@ -68,8 +76,12 @@ export const PRESETS = [
   { value: "all", label: T("Allow all"), hint: T("Changes without asking"), Icon: UnlockIcon },
 ];
 
-export const applyPreset = (setPerms, kind, preset) => setPerms((previous) => ({ ...previous,
-  [kind]: { ...previous?.[kind], ...presetPermissions(kind, preset) } }));
+const LOCAL_HINTS = { library: T("No comments or highlights"), ask: T("Approve comments and highlights"), all: T("Read and comment freely") };
+const LOCAL_PRESETS = presetsForKind("local").map((value) => value === "off"
+  ? { value, label: T("Off"), hint: T("No Gamma tools"), Icon: BanIcon }
+  : { ...PRESETS.find((p) => p.value === value), hint: LOCAL_HINTS[value] });
+
+export const applyPreset = (setPerms, kind, preset) => patchPermissions(setPerms, kind, presetPermissions(kind, preset));
 
 // A group's permissions a kind has (every kind's, without `kind`).
 const groupRows = (group, kind) => PERMISSION_TEXT.filter(({ key }) => permGroup(key) === group
@@ -108,8 +120,8 @@ export function AgentToolMatrix({ perms, setPerms }) {
             {CHAT_KINDS.map(({ kind, label: kindLabel, short }) => <td key={kind} data-kind={kind}>
               <span className="agentToolMobileLabel" aria-hidden="true">{t(short)}</span>
               {toolsForKind(kind).includes(key)
-                ? <PermissionState kind={kind} permKey={key} label={t("{tool} — {kind}", { tool: t(label), kind: t(kindLabel) })}
-                  hint={t(hint)} perms={perms} setPerms={setPerms} />
+                ? <PermissionState permKey={key} label={t("{tool} — {kind}", { tool: t(label), kind: t(kindLabel) })}
+                  hint={t(hint)} rules={perms?.[kind]} onChange={(name, state) => changePermission(setPerms, kind, name, state)} />
                 : <span className="agentToolUnavailable" aria-label={t("Not available for this chat type")}>—</span>}
             </td>)}
           </tr>;
@@ -124,26 +136,27 @@ export function AgentToolMatrix({ perms, setPerms }) {
 // then Each tool, a disclosure that counts the tools in each state (the
 // words of Settings' kind columns) and opens onto grouped, named rows; it
 // starts open on a custom set.
-export function AgentToolPicker({ kind, perms, setPerms, disabled }) {
-  const preset = permissionPreset(kind, perms?.[kind]);
+export function AgentToolPicker({ kind, rules, onPatch, label = chatKindName(kind), disabled }) {
+  const preset = permissionPreset(kind, rules);
+  const options = kind === "local" ? LOCAL_PRESETS : PRESETS;
   const [each, setEach] = React.useState(preset === "custom");
   return <fieldset className="agentToolPicker" disabled={disabled}>
     <legend className="srOnly">{t("Tool permissions")}</legend>
-    <IconChoices label={t("{kind} permissions", { kind: chatKindName(kind) })} value={preset} columns={2}
-      onChange={(next) => applyPreset(setPerms, kind, next)} options={PRESETS} />
+    <IconChoices label={t("{kind} permissions", { kind: label })} value={preset} columns={2}
+      onChange={(next) => { if (next !== preset) onPatch(presetPermissions(kind, next)); }} options={options} />
     <button type="button" className="uiBtn sm ghost agentToolEach" aria-expanded={each} onClick={() => setEach((v) => !v)}>
       <Chevron open={each} dir="right" />
       <span className="agentToolEachName">{preset === "custom" ? t("Custom: each tool") : t("Each tool")}</span>
-      <span className="agentToolEachCount">{countsLine(permissionCounts(kind, perms?.[kind]))}</span>
+      <span className="agentToolEachCount">{countsLine(permissionCounts(kind, rules))}</span>
     </button>
-    {each ? PERMISSION_GROUPS.map(([group, groupLabel]) => <div key={group} className="agentToolGroupRows">
+    {each ? PERMISSION_GROUPS.filter(([group]) => groupRows(group, kind).length).map(([group, groupLabel]) => <div key={group} className="agentToolGroupRows">
       <div className="popoverSection">{t(groupLabel)}</div>
       {groupRows(group, kind).map(({ key, label, hint }) => {
         const Icon = permissionIcon(key);
         return <div key={key} className="chatToolPermRow select">
           <Icon size={14} /><span className="chatToolPermLabel">{t(label)}</span>
-          <PermissionState kind={kind} permKey={key} label={t(label)} hint={t(hint)}
-            perms={perms} setPerms={setPerms} disabled={disabled} ghost />
+          <PermissionState permKey={key} label={t(label)} hint={t(hint)}
+            rules={rules} onChange={(name, state) => onPatch({ [name]: state })} disabled={disabled} ghost />
         </div>;
       })}
     </div>) : null}

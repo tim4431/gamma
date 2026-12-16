@@ -154,30 +154,25 @@ final class Clones {
         if let existing = try await cloneHeld(origin, ws) { return open(existing.workspace) }
         guard let remote = URL(string: origin.string) else { throw Refusal(Self.openARemote) }
         let token = try await tokens.mint(origin: remote, workspace: ws, user: user, name: Self.tokenName)
-        let made: [String: Any]
+        let clone: KeptClone
         do {
-            made = try await api.post("/api/mirrors", ["remote_url": origin.string, "token": token.token, "name": "\(name) (clone)"],
-                                      signIn: true)
-        } catch let refused as ServerRefused {
-            // The server answered: no clone holds this token. One made meanwhile (in Settings) opens instead.
+            let made = try await api.post("/api/mirrors", ["remote_url": origin.string, "token": token.token, "name": "\(name) (clone)"],
+                                          signIn: true)
+            guard let parsed = Kept.clones(of: [made]).first else { throw Refusal("This iPad's server answered with no clone") }
+            clone = parsed
+        } catch {
+            // The local API's 502 is a refusal during the remote check.
+            // An unanswered POST can still be running when we read the list.
             let there = try? await cloneHeld(origin, ws)
-            let revoked = await tokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
-            if let there { return open(there.workspace) }
-            throw Refusal(said(refused.message, revoked: revoked, origin: origin))
-        } catch let lost {
-            // No answer: a clone made with this token keeps it; one nobody can see either way keeps it too.
-            let there: KeptClone?
-            do {
-                there = try await cloneHeld(origin, ws)
-            } catch {
-                throw Refusal("\(lost.localizedDescription). Gamma cannot tell whether the clone was made: open This iPad to see. "
-                    + leftWith(origin))
+            if let refusal = error as? ServerRefused,
+               refusal.status == 0 || (400...499).contains(refusal.status) || refusal.status == 502 {
+                let revoked = await tokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
+                if let there { return open(there.workspace) }
+                throw Refusal(said(refusal.message, revoked: revoked, origin: origin))
             }
             if let there { return open(there.workspace) }
-            let revoked = await tokens.revoke(origin: remote, workspace: ws, user: user, id: token.id)
-            throw Refusal(said(lost.localizedDescription, revoked: revoked, origin: origin))
+            throw uncertain(error.localizedDescription, origin)
         }
-        guard let clone = Kept.clones(of: [made]).first else { throw Refusal("This iPad's server answered with no clone.") }
         keeping.hosting(clone)
         open(clone.workspace)
     }
@@ -214,6 +209,10 @@ final class Clones {
     }
 
     /// Why no clone came, and of the token minted for it when it could not be taken back.
+    private func uncertain(_ why: String, _ origin: Origin) -> Refusal {
+        Refusal("\(why). Gamma cannot tell whether the clone was made. Check This iPad before removing “\(Self.tokenName)” in Settings → Integrations on \(origin.host).")
+    }
+
     private func said(_ why: String, revoked: Bool, origin: Origin) -> String {
         let reason = why.trimmingCharacters(in: .whitespaces).isEmpty ? "No clone was made." : why
         return revoked ? reason : "\(reason) \(leftWith(origin))"

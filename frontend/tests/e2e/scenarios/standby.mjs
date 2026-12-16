@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { Account, Server, wanted } from "../harness.mjs";
+import { Account, Server, until, wanted } from "../harness.mjs";
 
 // The page a server shows while it cannot open its library
 // (auth/StandbyPage.jsx; backend gamma/standby.py): the iPad app's own
@@ -38,10 +38,19 @@ export async function standbyScenarios({ browser, step, openPage, assert, assert
       assertEq(await page.locator(".loginCard a.uiBtn.primary").getAttribute("href"), "itms-beta://",
         "the iPad's update button opens TestFlight");
       assert((await page.$$(".folderNewBtn")).length === 0, "no library behind it");
-      await page.fill("input[autocomplete=username]", "sb-owner");
-      await page.fill("input[autocomplete=current-password]", "sb-owner-pw");
+      await page.getByLabel("Username", { exact: true }).fill("sb-owner");
+      await page.getByLabel("Password", { exact: true }).fill("sb-owner-pw");
       await page.click("form button[type=submit]");
       await page.locator(".setRow", { hasText: "sb-owner" }).waitFor();
+      // A small copy can finish before the page reads its status even once.
+      // Let the first status request through only once the real zip is ready.
+      await page.route("**/api/standby", async (route) => {
+        await until(async () => {
+          const status = await page.request.get(`${ipad.base}/api/standby`);
+          return (await status.json()).export?.state === "done";
+        }, { what: "the copy ready before the page checks" });
+        await route.continue();
+      });
       await page.click("button[aria-label='Export all']");
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 30000 }),

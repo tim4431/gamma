@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { Account, PYTHON, live, pressMouseBack, wanted } from "../harness.mjs";
+import { Account, PYTHON, live, pressMouseBack, wakeLater, wanted } from "../harness.mjs";
 import { editRow, row } from "./notes.mjs";
 import { openDialog, openedImport } from "./transfers.mjs";
 
@@ -953,15 +953,7 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
     const mover = await user.api("/api/pages", { method: "POST", body: { title: "Wake mover" } });
     const ctx = await user.context(browser);
     const page = await openPage(ctx, at(nest.id));
-    const wake = () => page.evaluate(() => {
-      if (window.__e2eSkew === undefined) {
-        const real = Date.now.bind(Date);
-        window.__e2eSkew = 0;
-        Date.now = () => real() + window.__e2eSkew;
-      }
-      window.__e2eSkew += 20000;
-      window.dispatchEvent(new Event("focus"));
-    });
+    const wake = () => wakeLater(page);
     try {
       await until(async () => (await panelRows(page).allInnerTexts()).join("|") === "Wake first", { what: "the panel lists the page inside" });
       // another client makes one inside and moves one in

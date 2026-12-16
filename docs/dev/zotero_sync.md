@@ -2564,7 +2564,7 @@ session fixation):
   CSRF can plant one.
 
 **The desktop loopback rule.** Only on the desktop app's own server
-(`config.folder_links_enabled()`, which only the app's sidecar sets) does a
+(`config.desktop_server()`, the explicit desktop sidecar role) does a
 round trip started from this machine on a loopback base connect without
 the cookie: there a loopback peer is the person at their computer, whose
 system browser holds no cookie of the app's web view. On any other server

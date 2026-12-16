@@ -31,7 +31,7 @@ async function load({ native, standalone = false, before } = {}) {
 // message port `gammaAndroidHost`.
 const ANDROID_HOST_JS = fs.readFileSync(new URL("../../android/app/src/main/assets/shell/host.js", import.meta.url), "utf8");
 const ANDROID_INFO = { haptics: true, hold: true, ink: true, inkLooks: ["pressure", "dash", "blend", "stabilize", "pencil", "calligraphy", "snap"],
-  keepAwake: true, openFiles: true, pencil: true, pencilGestures: ["tap", "squeeze"], platform: "android", save: true, shellBar: true, version: "0.1.0" };
+  keepAwake: true, openFiles: true, pickFolder: false, filterExtensions: false, pencil: true, pencilGestures: ["tap", "squeeze"], platform: "android", save: true, shellBar: true, version: "0.1.0" };
 // Native's end of that port: JSON strings both ways. A post is answered on
 // a later turn with `answer(msg)`'s value, or its throw as an error reply;
 // `send(msg)` is a message from native, resolving with what the page posts
@@ -72,7 +72,7 @@ const runAndroidScript = (window, port) => {
 // host.js hands them over as declared, and the web acts on every one but
 // inkLooks, which only says what the shell's live line can draw.
 const FLAGS = { ink: true, inkLooks: ["pressure", "dash", "blend", "stabilize", "pencil", "calligraphy", "snap"], hold: true, pencil: true,
-  pencilPhases: true, pencilRoll: true, haptics: true, openFiles: true, shellBar: true, editMenu: true, keepAwake: true };
+  pencilPhases: true, pencilRoll: true, haptics: true, openFiles: true, pickFolder: false, filterExtensions: false, shellBar: true, editMenu: true, keepAwake: true };
 function stub(fields) {
   const native = { platform: "ipad", version: "0.2.0", ...FLAGS, ...fields };
   native.receive = (msg) => new Promise((resolve, reject) => (native.queue ||= []).push({ msg, resolve, reject }));

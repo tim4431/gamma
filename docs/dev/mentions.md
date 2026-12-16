@@ -321,8 +321,12 @@ A reminder for someone in a workspace they cannot open reaches no one.
 when it is due, in the zone it runs in, so the server never compares times.
 
 **Delivery** (`app/useReminders.js`, one instance in App). It reads
-`GET /api/reminders` on load, every 5 minutes, when the window comes back,
-and 2.5 s after a "Remind me" pick (once the note is saved).
+`GET /api/reminders` on load, every 5 minutes, when the window comes back
+(once per wake, not within 15 s of a read that came back:
+`shared/lib/wake.js`), and 2.5 s after a "Remind me" pick (once the note is
+saved). A read that brings the same reminders keeps them, and moves the
+chips' clock (`MentionClock`) only to another minute, so a wake re-renders
+no note.
 `reminderState` (`app/reminders.js`) gives the reminders due and not
 dismissed, and the moment to look again: the next reminder, midnight or an
 hour on.

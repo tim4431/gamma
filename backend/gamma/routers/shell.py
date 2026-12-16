@@ -50,7 +50,12 @@ def shell_strict(request: Request, refused: str) -> str:
     decides what it trusts (routers/remote_servers.py): a server started
     with no secret refuses it too (403), so it never passes unchecked."""
     user_id = account(request)
+    require_shell_secret(request, refused)
+    return user_id
+
+
+def require_shell_secret(request: Request, refused: str) -> None:
+    """Require the app's secret in addition to the route's account and server checks."""
     secret = config.shell_secret()
     if not secret or not _said(request, secret):
         raise HTTPException(status_code=403, detail=refused)
-    return user_id

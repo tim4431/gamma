@@ -7,7 +7,9 @@ notes have? Or should review be a global setting?
 
 Status: **steps 1 to 3 are built** ("As built" says where they differ),
 after one review of the plan by GPT-6 Astra ("Review" at the end); the
-owner decided the three open questions as recommended (2026-12-06). The
+owner decided the three open questions as recommended (2026-12-06). A
+second round (2026-12-14: live drawing, a line-by-line layout, undoable
+decisions, the jump) is "Live review, line by line, undoable decisions". The
 mechanics as built are [dev/ai.md](../dev/ai.md#reviewing-changes) "An
 agent's change to a work folder's file",
 [dev/local_agents.md](../dev/local_agents.md) and
@@ -288,11 +290,23 @@ the copy (section 4).
   meets was put back by the agent itself, and is dropped: it changes
   nothing now. A row the copy does not place is left as it is, for
   `settle`.
-- **Another account's suggestion** that a hunk meets is closed kept: the
-  turn took it as it stood, and its change, the hunk's `before` being that
-  suggestion's lines, is a suggestion of its own, so a Reject never takes
-  another account's work with it (`change_tracking._Journal._foldable`'s
-  rule for a person's rows).
+- **Another author's suggestion** that a hunk runs over is closed kept:
+  the turn took it as it stood, and its change, the hunk's `before` being
+  that suggestion's lines, is a suggestion of its own, so a Reject never
+  takes another author's work with it (`change_tracking._Journal._foldable`'s
+  rule for a person's rows). The meet for another author's row is
+  stricter than for the account's own (`_takes`, not `_meet`): two runs
+  of lines must overlap, an insertion must fall strictly inside the row,
+  and a row that is a seam is met strictly inside the hunk, or where the
+  two would be seams at one place (both insertions there, or a deletion
+  reaching it, else Reject would put their lines back in either order).
+  A hunk beside another author's row leaves it open, and the fold says
+  where it moved (`Fold.moved`), so `settle` need not place it by context
+  again. An author is `(account, source)`, so a person's typing in
+  Gamma's text editor never joins their agent's row. A hand write (an
+  external save, a person's save) that puts another author's row back
+  closes it undone: the hunks of a base with that row put back too leave
+  its lines alone. A turn putting it back keeps the rule above.
 - **In Editing** a hunk that meets an open row still folds into it, which
   stays a suggestion until it is decided, as the notes' do; one that meets
   none is kept. A kept row never folds: its Undo stays the change it was.
@@ -311,7 +325,8 @@ two places a rule allows are no place.
    checked.
 2. Else its lines exactly (an empty side: the seam between `above`'s last
    line and `below`'s first) where `above` or `below` stands whole beside
-   them, once in the file.
+   them; of several places, the one whose context matches the most lines,
+   then the one strictly nearest `line` (two as near are none).
 3. Else its lines alone (a side with lines), once within `NEAR` (50) lines
    of `line`.
 4. Else nowhere.
@@ -501,7 +516,8 @@ Backend:
   start, a change of line ends alone; the context cut where the next hunk
   begins; `place`'s ladder (the version it was measured on, lines moved
   down, one side's context changed, both changed with the lines standing
-  once near, the lines gone, two copies with their context: nowhere); the
+  once near, the lines gone, two copies with their context: the one its
+  context matches most, then the nearer, two as near nowhere); the
   fold (a second turn extending a suggestion, a region put back by the
   agent dropped, a change joining two suggestions, a change splitting one,
   a co-author's turn on a suggestion closing it kept, an Editing turn on
@@ -604,6 +620,10 @@ The owner took the three recommendations:
 
 ## Left out
 
+The first item below describes the original agent-only design. Local
+work folders now support [reviewing external edits](../dev/work_folders.md#reviewing-external-edits)
+by comparing successive synced versions, including in folders without Git.
+
 - **Changes no turn of Gamma's made** (the person's editor, an agent in a
   terminal after *Continue in a terminal*, a `git pull`): only a turn
   knows its before. Step 8 shows them against the last commit. Gamma's
@@ -624,9 +644,12 @@ The owner took the three recommendations:
   opens.
 - Markdown notes, pictures and other files, files added, deleted or
   renamed, another server's work folders (steps 4 to 7). Files that are
-  not UTF-8, over 1 MiB, past the copy's limits, or changed on a line past
-  10,000 characters. A file's ACLs and extended attributes, which the
-  atomic replace does not carry (its mode it does).
+  not UTF-8, over 1 MiB, or changed on a line past 10,000 characters (a
+  long unchanged line beside a change only cuts its context). A file past
+  the copy's limits is the turn's only where its review base still is
+  the version the copy left out (external review on); otherwise its change
+  is accounted for unreviewed. A file's ACLs and extended attributes,
+  which the atomic replace does not carry (its mode it does).
 
 ## Risks
 
@@ -704,6 +727,18 @@ Where the build differs from the design above:
   first.
 - **Not built of step 3**: the Help topic *Editing, reviewing and reading*
   is unchanged (still true; its clip is the notes').
+- **The code view draws a hunk in the text as Overleaf does** (2026-12-14,
+  in place of "draws it as git does" above): what came marked green where
+  it is, what went struck in red at the place it went, whole lines as
+  struck rows between the lines, no line tinted; the chat's card draws the
+  same rows. Since the round below this is the default layout, "In the
+  text", beside a git-style "Line by line". Overleaf's editor marks an insertion over the live text and a
+  deletion as a bar, its deleted text only in the review panel's card
+  (`source-editor/extensions/ranges.ts`); its history view, which Gamma
+  follows for what went, shows the deleted text struck in place
+  (`history/extensions/highlights.ts`). Gamma's code view has no per-change
+  panel, so a bar alone would hide what went. The mechanics are
+  [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
 Tests: `backend/tests/test_file_changes.py` (the pure parts) and
 `test_file_changes_disk.py` (a work folder on disk: the journal and what
@@ -719,6 +754,48 @@ suite's `local-agents` group, its step "in Reviewing a turn's edits of
 main.tex are suggestions its code view draws as a diff" (the header's
 count and Next, Reading, Accept and Reject, the card's Show the changes
 and Undo).
+
+## Live review, line by line, undoable decisions (2026-12-14)
+
+Asked 2026-12-14, of a work folder's text file in the code view: draw the
+review while typing in Reviewing; offer a git-style line diff beside the
+Overleaf drawing; let Accept and Reject be undone (Ctrl+Z, the editor's
+own Undo, and a notice with Undo); and fix Next and Previous, which
+skipped or stalled. Built as decided; the mechanics are
+[dev/ai.md](../dev/ai.md#reviewing-changes) and
+[dev/documents.md](../dev/documents.md) "An agent's changes to the file".
+
+- **The live drawing is the client's alone.** The reader's unsaved
+  typing is drawn as their suggestion, with no buttons, from the session's
+  base and the rows measured on it (`documents/pendingEdits.js`,
+  `viewers/pendingDiff.js`). How it joins other suggestions waits for the
+  save, as before: predicting the server's fold on the client was dropped.
+- **Undo reopens by stamp.** Each Accept and Reject answers the time it
+  wrote, and `{decision: "reopen", stamp}` is a compare-and-set on it, so
+  only the decider's own decision, untouched since, is undone. A Reject
+  of a file keeps its exact splice so its Undo writes the same bytes
+  back. The tab keeps one decision log per page, which the keys and the
+  notice share, ordered against the file's and the notes' typing by their
+  history depths rather than markers in either history.
+- **One review cursor per page** (`chat/reviewOrder.js`), which the
+  header and the code view's strip both step from, set by every landing
+  and by the caret; a decided suggestion steps by its place, so none is
+  skipped.
+- **The layout is a preference** (`fileDiffLayout`, "In the text" or
+  "Line by line"), account-wide, which the code view, its strip and the
+  chat's card follow.
+
+GPT-6.3 Astra reviewed the plan (69 findings). Its findings on the live
+fold and reopen safety cut the client fold and narrowed Undo to the stamp
+of one's own decision; it also led to a check on Redo of a deletion (it
+deleted a changed subtree unchecked), no Undo for a forced Reject, and
+prune measured from the decision. Declined: a client fold, the
+large-file fix and predictions that the cut fold made moot.
+
+Deferred: the large-file "island" bug. In a file near 1 MiB,
+`file_changes.hunks` collapses the middle into one hunk past
+`MAX_LINES` / `MAX_HUNKS`, so every Reviewing save there is refused `untrackable`. Its
+fix needs a bounded partition and a per-turn budget, a change of its own.
 
 ## Review
 

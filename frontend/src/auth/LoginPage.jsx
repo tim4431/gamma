@@ -96,6 +96,44 @@ export function SessionConflictPage({ tabUser, activeUser, onReload }) {
   );
 }
 
+// Ordinary and standby sign-in use the same server credentials. Keep the
+// field names, labels and autocomplete hints stable for password managers.
+export function LoginFields({ username, password, onUsernameChange, onPasswordChange, badPassword, passwordRef, autoFocus }) {
+  return (
+    <>
+      <label className="srOnly" htmlFor="login-username">{t("Username")}</label>
+      <input
+        id="login-username"
+        name="username"
+        required
+        type="text"
+        value={username}
+        onChange={(event) => onUsernameChange(event.target.value)}
+        placeholder={t("Username")}
+        className="loginInput"
+        autoFocus={autoFocus}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        autoComplete="username"
+      />
+      <label className="srOnly" htmlFor="login-password">{t("Password")}</label>
+      <PasswordInput
+        id="login-password"
+        name="password"
+        required
+        value={password}
+        onChange={(event) => onPasswordChange(event.target.value)}
+        placeholder={t("Password")}
+        className={`loginInput${badPassword ? " invalid" : ""}`}
+        aria-invalid={badPassword || undefined}
+        inputRef={passwordRef}
+        autoComplete="current-password"
+      />
+    </>
+  );
+}
+
 // The cloud sign-in callback sends a refused sign-in back to the page it
 // started from as `?cloud_error=`, or, when the refusal asked to join
 // instead (the invited policy, gamma/join_requests.py), as `?cloud_join=`
@@ -217,28 +255,9 @@ export function LoginPage({
     </a>
   ) : null;
   const passwordForm = (
-    <form onSubmit={onSubmit}>
-      <input
-        type="text"
-        value={username}
-        onChange={(event) => onUsernameChange(event.target.value)}
-        placeholder={t("Username")}
-        className="loginInput"
-        autoFocus
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        autoComplete="username"
-      />
-      <PasswordInput
-        value={password}
-        onChange={(event) => onPasswordChange(event.target.value)}
-        placeholder={t("Password")}
-        className={`loginInput${badPassword ? " invalid" : ""}`}
-        aria-invalid={badPassword || undefined}
-        inputRef={passwordRef}
-        autoComplete="current-password"
-      />
+    <form id="login-form" method="post" onSubmit={onSubmit}>
+      <LoginFields username={username} password={password} onUsernameChange={onUsernameChange}
+        onPasswordChange={onPasswordChange} badPassword={badPassword} passwordRef={passwordRef} autoFocus />
       {errorText ? <LoginError>{errorText}</LoginError> : null}
       <button type="submit" className="uiBtn primary loginBtn" disabled={!username.trim() || !password.trim()}>
         {t("Log in")}

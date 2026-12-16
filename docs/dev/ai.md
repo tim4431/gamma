@@ -1787,50 +1787,49 @@ a press keeps an on-screen keyboard up.
 
 ### Queue and Steer
 
-Codex's follow-ups, for Gamma AI and a computer's agent alike. While a
-reply runs, Send (Enter, or the circle button, which reads Send instead of
-Stop while the box holds a message) puts the message in the
-conversation's queue (`chat/chatQueue.js`) with what goes with it: Gamma
-AI's pictures, files, PDF passages, note chips and the cursor's block, a
-computer agent's passages. A dictation goes the same way: its ↑ (stop
-and send) queues the transcript while a reply runs, deciding when the
-transcript comes back, and its ■ puts it in the box. The queue is drawn
-above the composer (`chat/ChatQueue.jsx`), one row a message in the order they go: its grip
-(drag, or the arrow keys, through `shared/ui/useDragOrder.js`), its first
-picture, its text on one line, **Steer**, Delete, and ⋯ with Edit (in the
-row: Enter keeps, Escape leaves it) and Move up / down.
+Gamma AI and computer agents use the same follow-up controls
+(`chat/ChatQueue.jsx`). While a reply runs, typing shows **Steer** and
+**Queue** above the toolbar. **Stop** stays available and leaves the draft
+in the box. Enter uses the highlighted action, normally Steer. Ctrl+Enter
+(⌘+Enter on a Mac) uses the other one. Settings → AI → Chat → Sending
+sets the default (`chatFollowUpMode`, `enterKey.js` `followUpSteers`).
+Dictation's send button uses that default when the transcript arrives.
 
-- **The next one goes when the reply ends on its own**, a reply cut off at
-  a limit included: ChatDock sends the queue's first message as an
-  ordinary one, with its own parts. A reply that was stopped or failed
-  pauses the queue ("Paused: the reply did not finish"): each row offers
-  Send instead of Steer, and any message sent resumes it. Gamma AI's reply
-  says how it ended (`chatQueue.ended`, from `sendChat`); a computer agent's
-  turn by its message's state (`lastTurnState`).
-- **The queue is the conversation's for the tab's life**, kept apart from
-  the dock (Gamma AI's by the bucket, a computer agent's by the bucket and
-  the agent). A reply that ends while the dock shows another bucket leaves
-  its queue for when the dock comes back, and the next message goes then.
-  A reload loses it, as Codex's.
-- **Steer** hands a queued message to the reply under way. What a message
-  sent while a reply runs does is the account's **follow-up** preference
-  (`chatFollowUpMode`, Settings → AI → Chat › Sending, Codex's "Follow-up behavior"):
-  Steer, the default, which queues and steers at once, or Queue. Enter, the
-  send button and a dictation's ↑ do what it says, Ctrl/⌘+Enter
-  (`enterKey.js` `othersOnEnter`) the other (`followUpSteers`), as in
-  Codex; the box's placeholder ("Steer the reply…", "Queue a follow-up…")
-  and the button's title say which. A message that cannot steer stays
-  queued. Its key, `gamma-chat-follow-up-mode`, is not the older
-  Queue-by-default preference's: a first load stores a preference's default,
-  so a stored "queue" there said nothing of a choice.
-  The stream's head ends with `{"steer": id}` (`gamma/ai_steer.py`: an
-  inbox per streamed reply, in memory, bound to its account, closed when
-  the stream ends). `POST /api/ai/chat/steer/{id}` carries the text, the
-  passages it quotes in full and its pictures (`steerBody`); a message
-  with files, attached blocks or handwriting cannot steer and says so on
-  its button. The row reads "Steering…" at the queue's front until the
-  reply takes it in, and can then be neither moved nor deleted, since the
-  agent has it.
+- **Queue** keeps the message above the composer. Both agents keep its
+  quotes, PDF selections and skills. Gamma AI also keeps the page selection,
+  notes switch, PDF switch, files, pictures, note chips and cursor block.
+  Reorder a waiting row with the grip, arrow keys or ⋯ menu. Edit it in
+  place with ⋯ → Edit. Enter saves the edit and Escape cancels it.
+  A row being edited waits for the edit to finish before it can go.
+  An oversized revision stays in its field for correction.
+- **Sending in order.** When a reply finishes on its own, including at a
+  limit, ChatDock sends the first waiting row as a new message. Stop or a
+  failure pauses the queue (`chatQueue.ended`, `lastTurnState`). Sending a
+  new prompt or retrying leaves it paused. **Resume queue** releases the
+  rows in order. **Send** on a row puts it first and resumes the rest.
+  **Clear** asks for confirmation and removes only the rows waiting
+  when the dialog opened. Any steer already in progress stays until the reply acknowledges
+  it or ends.
+- **Conversation scope.** `chat/chatQueue.js` keys the tab's queues by
+  bucket, agent and conversation. A computer agent uses the conversation id.
+  Gamma AI ties waiting rows to the prompt that started the current reply,
+  even if a save from another tab changes the first message. The next prompt
+  in that chat takes over the rows and their pause state. A queue waits while another chat is on screen. New
+  chat leaves it with the archived conversation, which can be reopened
+  from History. Discard drops it. Reloading the tab loses pending rows.
+- **Steer** hands a message to the current reply. A waiting row can also
+  be steered later. When the reply cannot take the message, the composer
+  offers Queue and explains why. Skills, files, attached blocks, handwriting
+  and changes to the running reply's page, notes or PDF settings require a
+  new turn. Gamma AI also queues messages over 32,000 characters including
+  quotes. A message queued before the reply is ready stays queued unless
+  the user chooses Steer.
+  Gamma AI announces `{"steer": id}` in the stream (`gamma/ai_steer.py`,
+  an inbox bound to the account and closed when the stream ends).
+  `POST /api/ai/chat/steer/{id}` carries the complete text, quoted passages
+  and pictures (`steerBody`). The row reads "Steering…" at the front until
+  the reply accepts it. While the agent has it, moving and deleting the
+  row are disabled.
 - **Where the reply takes it in**, at once, as Codex's instant interrupt
   (its `instant_interrupt` feature, on by default) does. The message's
   arrival ends the read of the provider turn under way (`AgentLoop._round`,
@@ -2318,7 +2317,9 @@ available here), and `run_agent_tool` refuses a changing tool called anyway.
 ### Permissions and knobs (Settings → AI → Tools & permissions)
 
 The **Assistant tools** switch (`gamma-ai-agent-enabled`, default on)
-governs tool use in every chat. The chat header's settings popover has the
+governs tool use in every Gamma AI chat. Codex and Claude Code have
+[separate permissions](local_agents.md#tool-permissions-for-a-local-chat)
+in the same picker. The Gamma AI chat header's settings popover has the
 same switch in the same words (the settings kit's `Toggle`, over the kind's
 permissions, guide anchor `chat.tools`), editing the same account
 preference; New chat does not reset it.
@@ -2663,8 +2664,8 @@ The two grants:
   first message id, the 100 most recent conversations. It is sent as
   `granted` with every request of that conversation, and the composer shows
   an **Allowed in this chat** chip (a shield; its tooltip lists the grants);
-  clicking it makes the chat ask again. A
-  new chat, or another conversation opened from history, asks again.
+  **Ask again** removes these tool grants and keeps the separate choice
+  about waiting for blocked papers. Each chat has its own grants.
 - **Always allow** sets the permission to Allow for the chat's kind in the
   account preference, the same change as in Settings.
 
@@ -3088,9 +3089,16 @@ visitor) is Editing.
   ([collab.md](collab.md#who-a-batch-is-from)). `auth.person_of` answers
   None for an integration token, a share link (`?share=`, its visitor
   signed in or not), no account and the clients `sync` and `disk`. The
-  machines never track: the mirror, the vault, Zotero, the metadata, OCR,
-  the imports, the clip, the seed, the agents (`ai`) and a revert
-  (`revert`).
+  mirror, vault, Zotero, metadata, OCR, imports, clip, seed, agents
+  (`ai`) and revert (`revert`) never write as a person. One vault
+  merge does: bytes a person saved from Gamma's file editor, which the
+  note's writer mark names, merge as `ops.Person(account, tracked)`
+  would, through `ops.Credit` (a page they set to Reading refuses the
+  save itself, not the merge). The same mark credits a local agent's
+  turn with the notes it changed: in Reviewing its steps are journaled
+  with `source` `computer`, the account and the agent's stamp, in
+  Editing they go through untracked as any agent's write. A local work
+  folder can separately [review external edits](work_folders.md#reviewing-external-edits).
 - **What a batch captures.** `ops._Batch` collects a step per op while it
   holds each one's before and after, for a tracked person, outside the
   folder and label trees and never for the page root.
@@ -3164,9 +3172,9 @@ visitor) is Editing.
   earlier batch's create past the limit does not join it: the batch's
   blocks under it are a create of their own, so a paste longer than a batch
   is one suggestion per batch past the limit.
-- **Pruning.** A new row prunes the author's decided person rows to the
-  newest `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS`. A fold
-  prunes nothing.
+- **Pruning.** A new row keeps the author's newest `KEEP_PER_PERSON`
+  (100) decided person rows and all decisions from the last 24 hours,
+  none decided longer ago than `KEEP_DAYS`. A fold prunes nothing.
 - **A move to another page** (`ops.move_across_pages`) carries the open
   rows on the subtree to the destination page (`change_tracking.carry`),
   whoever moves it. A Reviewing person's move is then journaled there,
@@ -3210,15 +3218,17 @@ workspace's `pages.db`).
     in: `open` for a tracked tool in Reviewing, else `kept`.
   - A person's rows are written by the op batch (above).
 - **A row** holds the account it was made by or for, the agent's stamp, its
-  `source` (`chat`, `mcp` or `person`), the tool, the kind, the block and
+  `source` (`chat`, `mcp`, `computer`, `person` or `external`), the tool, the kind, the block and
   page, and the revert record (before and after). Two times record what was
   decided, `kept_at` and `undone_at`, both `''` while it is a suggestion.
   The open rows of a page are read through `idx_agent_changes_open`, and the
   prune through `idx_agent_changes_bucket`.
 - **Its state.** A suggestion is **open** until someone accepts it
   (**kept**) or rejects it (**undone**). A kept change can still be undone,
-  and a redo of an undone one keeps it.
-- **The nudge.** Each change of a row (made, dropped, closed or decided,
+  and a redo of an undone one keeps it. An Accept or a Reject is named by
+  the time it wrote (its `stamp`, microseconds), and a reopen by that
+  stamp makes it a suggestion again (below).
+- **The nudge.** Each change of a row (made, dropped, closed, decided or reopened,
   not a fold) sends a content-free `{t: "ai_changes", ws, page_id}` to the
   tabs that may draw the page and to the author's
   (`agent_changes.nudge`, `collab.publish_page`,
@@ -3231,8 +3241,13 @@ workspace's `pages.db`).
   again while someone types ([collab.md](collab.md#who-a-batch-is-from)).
 - **What the journal holds.** Of the decided changes, it holds the newest
   `KEEP_PER_CONNECTION` (500) per account, source and connection, a
-  person's `KEEP_PER_PERSON` (100), none older than `KEEP_DAYS` (30). A
-  suggestion stays until it is decided.
+  person's `KEEP_PER_PERSON` (100), none decided longer ago than
+  `KEEP_DAYS` (30). Both limits go by the decision (`agent_changes.DECIDED_AT`,
+  `max(at, kept_at, undone_at)`), so a suggestion decided today after a
+  month open stays as long as one made today. For 24 hours after a
+  suggestion is decided, it stays even past the count limit so Undo can
+  reopen a whole batch. A change kept as it was made has no such grace
+  period. An open suggestion counts against neither limit.
   - The table is this copy's alone (`ws_backup.PRIVATE_TABLES`): no backup,
     mirror or Gamma export carries it. A backup restored over the
     workspace keeps every open row as kept (`agent_changes.keep_open`),
@@ -3251,8 +3266,8 @@ are its editors'.
   accept or reject any of them from a signed-in session.
 - A viewer and a share link's view read none (an empty answer, not a 403),
   so their watch stays quiet.
-- Accepting is a session's. An integration token gets 403
-  (`auth.TOKEN_REFUSAL`) for it, and undoes or redoes only the changes made
+- Accepting and reopening are a session's. An integration token gets 403
+  (`auth.TOKEN_REFUSAL`) for either, and undoes or redoes only the changes made
   for its own account (404 for another's), as its `undo_change` does.
 - A decision on a page the caller set to Reading, or an undo or redo that
   would write one, is refused ([Reading a page](#reading-a-page)).
@@ -3261,7 +3276,9 @@ are its editors'.
 
 - `GET /api/ai/changes?page_id=` lists the open rows on a page, any
   author's, oldest first, each with `state` `open` and its `author` (the
-  username of its `account`, `agent_changes.wire_rows`). `?ids=` reads the
+  username of its `account`, `agent_changes.wire_rows`). The answer includes
+  `reopen: true` beside `changes`, even for an empty list. It tells the
+  client this server can undo a decision. `?ids=` reads the
   states of those changes in the workspace instead (`{states}`), which a
   reply's rows show, for any member.
 - `GET /api/ai/changes/{id}` reads one change with its state and author,
@@ -3272,23 +3289,53 @@ are its editors'.
     It is the caller's when its `token_id` is a connection of theirs that
     reads the workspace (`routers/integrations.token_workspaces`, which the
     connection's Changes list by).
-- `POST /api/ai/changes/{id}` with `{decision: keep | undo | redo, force}`
-  decides one and answers the change's state after it. Accept is `keep`,
-  and Reject is `undo`.
-  - A decision with nothing to do answers the journal's state with `noop`:
-    a keep of a change undone or kept meanwhile, an undo of one undone, a
-    redo of one not undone. A redo is never an Accept.
-  - Undo and redo are `ai_revert.revert_change`'s, with `/api/ai/revert`'s
+- `POST /api/ai/changes/{id}` decides one change and answers its `state`
+  and `page_id`. Accept is `{decision: "keep"}`. Reject is
+  `{decision: "undo", open_only: true}`, so a change kept meanwhile stays
+  kept. Undo of a kept change leaves out `open_only`. Redo is
+  `{decision: "redo"}`.
+  - Accept and Reject of a suggestion answer with the `stamp` written
+    (`kept_at` or `undone_at`, the time from `page_now()`). Reject does so
+    even when the note already reads as it would leave it (`noop: true`).
+    A call that decided nothing answers the current state with `noop: true`
+    and no stamp. Undo of a kept change and Redo carry no stamp either.
+  - A note's undo and redo are `ai_revert.revert_change`'s, with `/api/ai/revert`'s
     409s ([ai_tools.md](ai_tools.md#reverting-a-note-change)). The change
     is read again under the revert's write lock and its new state written
     in the revert's transaction (`revert_change(prepare=)`). So a save that
     folded into the suggestion before is taken back with it, and one after
     finds it decided. A row gone meanwhile is 404 "That change is gone."
+    Redo of a deletion stops if the subtree gained a block (`filled`) or
+    a block's text changed (`changed`). Both allow `force`.
 - `POST /api/ai/changes/keep` with `{ids}` accepts several (Accept all) and
-  answers the ids it kept. A row on a page the caller set to Reading stays
-  open and is left out.
-- An accepted `delete` row closes the open rows on the blocks it took as
-  undone (`change_tracking.close_deleted`).
+  answers `{kept, stamp}`, the ids it kept and their common stamp. A row
+  on a page the caller set to Reading stays open and is left out. An
+  empty `kept` carries no stamp.
+- `POST /api/ai/changes/{id}` with `{decision: "reopen", stamp}` takes back
+  that Accept or Reject (`agent_changes.reopen`). It answers `{state:
+  "open", page_id}` and nudges the page. It is a compare-and-set on the
+  stamp: only the client that made the decision holds it, and the row
+  must still bear it (`decided_by`), so a later decision by anyone, a
+  Redo's new `kept_at` included, is never undone. Otherwise it answers the
+  current state with `noop: true`. A row kept as it was made (`kept_at ==
+  at`, Editing) and one undone after an Accept (`kept_at` set) were never
+  decisions on a suggestion and answer `noop` the same way. Reopen never
+  forces. A page the caller set to Reading is 403 `page_reading`, an
+  integration token 403.
+  - Undo Accept writes no content (`_unkeep`). Only open rows follow a
+    note to another page, so the note must still stand on the row's page
+    or be covered by an open deletion there (409 `moved` or `gone`).
+    A deleted note must still be gone (409 `moved`, "The deleted note
+    was put back since."). Its parent must be on that page or covered
+    there by another deletion, open or already accepted by the time of
+    this Accept. A batch keeps the edits it names before the deletions,
+    so Undo reopens the deletions first and Redo accepts them last.
+    A deletion closes the remaining open rows on the blocks it took as
+    undone with its own stamp (`change_tracking.close_deleted`, in
+    Accept's transaction). Only those rows reopen with it.
+  - Undo Reject puts the change back as Redo would (`_revert_note(reopen=)`),
+    with the row opened, not kept, in the revert's transaction. It stops
+    where Redo stops, with Redo's 409s.
 
 **Taking back a person's change.** Reject and Undo are the agents' revert
 ([ai_tools.md](ai_tools.md#reverting-a-note-change)).
@@ -3310,8 +3357,10 @@ the design is [research/file-review.md](../research/file-review.md)). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
-The mode decides it as for any change: one mode, no switch of the files'
-own.
+The turn uses the account's mode independently of the folder's setting
+for external edits. An external save
+([work_folders.md](work_folders.md#reviewing-external-edits)) and a
+person's save from Gamma's text editor (below) share the journal.
 
 - **The copy and the journal.** Before its agent starts, the turn copies
   the folder's tracked text files (`checkpoint`, held in the turn's memory)
@@ -3322,41 +3371,99 @@ own.
   account the turn is for, `agent` the agent's stamp, `token_id` `""`. It
   is open when that account was Reviewing as the turn started, else kept.
   A file journals all its hunks or none (UTF-8 text, at most 1 MiB, no line
-  past the code view's 10,000 characters, at most 500 rows a turn).
+  of a hunk's own past the code view's 10,000 characters, at most 500 rows
+  a turn); a longer unchanged line beside a hunk only cuts its context.
+- **Files the copy left out** (past its 3 s or 64 MiB, a cloud
+  placeholder, past 1 MiB) keep their stat (`Copy.skipped`). One the agent
+  changed is journaled from its review base as the turn's when that base
+  is still the version the vault had as the copy left it out, and its
+  bytes are accounted for either way, so the round never takes the
+  agent's change for an external edit.
 - **Its record** (`revert`): `{path, hash, line, before, after, above,
   below, turns}`: the version it was measured on (the document's stem) and
   the line its `after` starts at there, the lines exactly (their ends
-  kept), up to three unchanged lines either side cut where the next hunk
-  begins, and the turns that made it (`[{turn, conversation, agent}]`).
-- **A later turn folds in.** A region of a file has one open suggestion
-  of an account: a turn's change of it extends that row (from the lines
-  before the first turn to those after the last), joins two, keeps a
-  split's first part on the row's id, and drops one the agent put back
-  (`folded`). Another account's suggestion a turn changes closes kept: the
-  turn took it as it stood, and its change is a suggestion of its own.
+  kept, `before` in the ends the file had when it was journaled), up to
+  three unchanged lines either side cut where the next hunk begins or
+  before a line past 10,000 characters, and the turns that made it
+  (`[{turn, conversation, agent}]`; `[]` for an external save, no key for
+  a person's). `unplaced: <hash>` marks a row the version `hash` of its
+  file could not be measured on (below).
+- **A later change folds in** (`folded`, its author an `Author`:
+  `(account, source)`, so a person's typing never joins their agent's
+  row). A region of a file has one open suggestion of an author: a turn's
+  change of it extends that row (from the lines before the first turn to
+  those after the last), joins two, keeps a split's first part on the
+  row's id, and drops one the agent put back. An external save's or a
+  person's changed suggestion gets a new id, so a decision made on a
+  stale view never takes back a change it did not see; one whose lines
+  changed only their ends keeps its id. Another author's suggestion a
+  change runs over closes kept: the change took it as it stood, and the
+  hunk is a suggestion of its own. A change beside it (a line added right
+  above or below, an edit next to its deletion) leaves it open, measured
+  where the diff says it moved (`Fold.moved`); two deletions that would
+  become seams at one place meet, so their lines never go back in either
+  order. A hand write (an external save, a person's) that puts another
+  author's lines back closes that row undone, with no suggestion of its
+  own for it, and the agent's next turn hears of it; a turn putting back
+  another author's suggestion keeps the rule above (its revert is the
+  turn's suggestion).
 - **The server measures, the client draws** (`place`, `settle`). On every
-  new version of the file (`routers/pages.replace_attachment`, the text
-  ranges' hook) the page's open rows are measured again, one place or
-  none (an empty side of a record's context is no constraint: the file's
-  edge, or a neighbouring suggestion's lines); a row whose lines were put
-  back closes undone, one whose lines were edited since closes kept (an
-  agent at work there: none closes). A turn's journal measures and closes
-  the page's rows on the version it left, in the transaction that writes
-  its own, before any round takes it. The code view draws a row only on
-  the version it was measured on ([documents.md](documents.md#viewers)).
+  new version of the file that a round verified is on disk
+  (`external_edits.synced`, whatever the folder's review mode;
+  `routers/pages.replace_attachment` for the rest) the page's open rows
+  are measured again, one place or none (an empty side of a record's
+  context is no constraint: the file's edge, or a neighbouring
+  suggestion's lines; of several places the context allows, the one it
+  matches most lines of, then the strictly nearest its old line); a row
+  whose lines were put back closes undone, one whose lines were edited
+  since closes kept (an agent at work there: none closes). A version
+  nothing measures on (past 1 MiB, not strict UTF-8) stamps each row
+  `unplaced` instead, its place kept, until a version it measures on. A
+  change's journal measures and closes the page's rows on the version it
+  left, in the transaction that writes its own, before any round takes
+  it. The code view draws a row only on the version it was measured on
+  ([documents.md](documents.md#viewers)).
 - **Accept** is the journal's keep. **Reject** of an open row and **Undo**
   of a kept one put its `before` back in the file, **Redo** its `after`
   (`file_changes.revert`, never `ai_revert`): at the one place the other
   side stands now, by the vault's atomic replace with the file's mode, the
-  bytes of the first of a burst of writes kept in the vault's history; a
-  save met between the read and the rename is written back and refuses
-  it. Refused (409, a conflict the client words, none forceable:
-  `file_changed`, `file_unreadable`, `agent_working`, `vault_paused`,
-  `vault_offline`, `vault_refused`) while an agent works in the vault (a
-  lock the turn's copy takes too), the vault is paused or choosing, its
-  maker no longer edits the workspace, its directory is not its own, or
-  the lines changed there since. An integration token decides no file row
-  (403): its undo and redo write the computer's disk.
+  lines given the ends the file uses there now (an editor that rewrote
+  them since gets no line of the old kind back), the bytes of the first
+  of a burst of writes kept in the vault's history; a save met between
+  the read and the rename is written back and refuses it. The round takes
+  the written bytes at once, without the wait for a file still being
+  written (`external_edits.wrote`). Refused (409, a conflict the client
+  words, none forceable: `file_changed`, `file_unreadable`,
+  `agent_working`, `vault_paused`, `vault_offline`, `vault_refused`) while
+  an agent works in the vault (a lock the turn's copy takes too), the
+  vault is paused or choosing, its maker no longer edits the workspace,
+  its directory is not its own, or the lines changed there since. An
+  integration token decides no file row (403): its undo and redo write
+  the computer's disk.
+- **Undo Accept** (a reopen, above) writes nothing: it reopens the hunk
+  where its lines and all their context stand at exactly one place
+  (`place(whole_context=True)`, `_accepted`). The old lines must not be
+  back there, and a Reject there must not take or touch another open
+  hunk (409 `file_changed`). On a file nothing measures (past 1 MiB, not
+  UTF-8) it reopens with the place it had. It is refused while an agent
+  works in the vault, as every decision is.
+- **Undo Reject** puts back the exact bytes Reject took while the file
+  still holds what Reject wrote (`_splice`): a Reject journals the digest
+  of the file it wrote, the line index, the byte offset and both texts
+  under `rejected` in the record, which `wire_rows` leaves out of the API.
+  After another save it finds the lines as Redo does, and refuses as Redo
+  refuses. Either way the row reopens measured on the written file and
+  drops `rejected`. A row rejected before this existed has no `rejected`
+  and takes the Redo path.
+- **A person's save from the text editor** (`file_changes.write_text`,
+  [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
+  own change, in their mode: in Reviewing each hunk is their suggestion
+  (`source` `person`, `account` the person, `agent` `{}`), drawn and
+  decided as an agent's; in Editing it makes no row, and the rows it
+  changed close (kept, or undone where it typed their lines back). A
+  Reviewing save whose suggestion could not be journaled is refused
+  before it writes. Decided person rows prune as notes' do
+  (`change_tracking.KEEP_PER_PERSON`).
 - **What the agent is told.** In Reviewing, that each of its changes is
   a suggestion the owner accepts or rejects; and, at the next turn of the
   conversation, where its changes were put back since, by place alone
@@ -3371,11 +3478,24 @@ own.
   untracked on the other side, and a restored backup keeps every open
   note suggestion as kept; a file's stays open while its page is in the
   restored copy (`keep_open`: its lines are the disk's).
-- A file change no turn of Gamma's made (the person's editor, an agent in
-  a terminal) is not reviewed; nor a Markdown note, a picture or another
-  file of a work folder, a file a turn added, deleted or renamed, nor a
-  work folder of another server ([research/file-review.md](../research/file-review.md)
-  "In steps").
+- [External edit tracking](work_folders.md#reviewing-external-edits)
+  covers editors and agents run outside Gamma in local work folders.
+  The source is `external`, with no author or agent. Markdown merges
+  produce note suggestions. A local agent's own Markdown edits and saves
+  from Gamma's file editor are no external edit: their writer mark
+  credits the merge to the agent or the person (a file-editor save on
+  top of another program's unmerged save takes none, and both are
+  reviewed as external), and an agent's note
+  suggestions are decided on the page, not on its chat card. Other eligible text saves share the file
+  journal and Reject path with agent edits; Gamma's text editor saves as
+  the person, never as an external edit. A turn, a decision and the
+  editor update the comparison copy so sync does not suggest the same
+  change again. A sync during a turn leaves the file to compare again, at
+  the next turn's copy or the next round, even if its timestamp stays the
+  same.
+  These suggestions cover content edits to existing files. Pictures,
+  file additions, deletions and renames, and folders of another server
+  remain outside this review.
 
 **The client** keeps one store every surface reads (`chat/noteReview.js`).
 It holds:
@@ -3434,9 +3554,11 @@ The store's rules:
     counts and steps through it once, and its buttons are on the top block.
   - A change keeps its steps' authors (`authors`, in the order they first
     acted): `{person: username}` for a person's row, `{stamp}` for an
-    agent's; a file's hunk names the agents of its record's `turns`.
+    agent's; a file's hunk names the agents of its record's `turns`, and
+    a person's file hunk (`source` `person`) the person.
   - A file's hunk (kind `file`) is a change of its own, of type `file`
-    (`{pageId, line, hash, path, before, after}`), keyed `file:<change id>`
+    (`{pageId, line, hash, path, before, after}`; its record's `unplaced`,
+    the version it could not be measured on, when set), keyed `file:<change id>`
     (`fileKey`) since no block holds it: it never chains with another, and
     the header counts it, steps to it after the page's notes by its line,
     and accepts and rejects it with them. `changeLanding` of one is
@@ -3454,6 +3576,58 @@ The store's rules:
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
   shows as kept.
+- **Undo and redo of decisions** (`withStep`, `stepDecision`, `topStep`).
+  The tab keeps a decision log per page (`done` and `redo`), which
+  outlives the page's views and their typing histories. Each press of
+  Accept or Reject, on any surface (a note's buttons, the header's Accept
+  all or Reject all, the code view's strip, a reply's row or card, the
+  folder dialog), is one step: `{kind, decided: [{changeId, stamp, record,
+  pageId, file}], depths}`, owned by the page of its first decided row.
+  It holds only the rows whose answer carried a `stamp`, so a batch that
+  stopped partway is a step of what went through, and a content-free
+  Reject is still one. A forced Reject, an Undo of a kept change and a
+  Redo make no step. A page read whose answer lacks `reopen: true` (an
+  older server) turns steps off: no notice and no Undo of a decision.
+  - Undo reopens the step's rows newest first, each by its stamp. Redo
+    decides them again in their first order, each only while its record
+    is still the one decided ("This suggestion changed since.": a
+    person's typing folds into a row without changing its id), and keeps
+    the new stamps for the next Undo. A row the server answers `noop` for
+    stops the step ("This suggestion was decided since."), and what went
+    through before it stands. Before either, the step's pages save their
+    file typing, and a save that fails stops it with the file editor's
+    reason and leaves the step for another try. Redo compares a file
+    row's before and after text alone, as the server measures the hunk
+    again on reopen.
+  - App says each step with Undo beside it ("Suggestion accepted.", "3
+    suggestions rejected."), whatever surface decided it. That Undo takes
+    back its own step from anywhere in the log.
+  - Ctrl+Z and Ctrl+Shift+Z (App's `undo` command, and the code view's own
+    Undo: its context menu, the Edit menu, a tablet's gesture, which arrive
+    as `beforeinput` `historyUndo` / `historyRedo`) go to the focused
+    page's last decision first when no typing in the surface pressed in is
+    newer (`decisionFirst`). The surface is the file (the code view's
+    text, its bar, the strip and the list under it) or the notes. Each
+    step records both surfaces' history depths at the press
+    (`configureHistory`: the code view's CodeMirror undo depth,
+    `textSessions.fileHistoryDepths`, the deeper of two views; the notes'
+    `blockHistory.depths()` for the focused page). Undo takes the step
+    while the surface's undo depth is no deeper than then, so typing after
+    the decision is undone first and a reset history lowers the depth
+    rather than burying the decision: the notes' history
+    (`useBlockHistory`'s `onHistoryDrop`) and each code view
+    (`registerFileEditor`, which hears its transactions) report entries
+    that leave at the cap and clears to `historyDropped`, which lowers
+    every recorded depth of that surface. Redo goes likewise by the depths
+    at the Undo, and typing after an Undo drops the steps it could redo.
+    No marker goes into either history. Another account signing in in
+    the tab forgets the log, presses on their way included
+    (`forgetSteps`, from `useDecisionUndo`'s `account`).
+  - While a step of the page, or a press of Accept or Reject on it, is on
+    its way the keys do nothing more (`stepping`). The
+    status line says "Undone: accepting the suggestion." or "Can't undo
+    rejecting 2 suggestions: …", with the reason in a row's words (a
+    note's forceable conflict in the server's sentence).
 - **Its requests** come from the app (`setRequest`, in `app/App.jsx`), which
   keeps the module free of the browser for its tests.
 - **Each surface reads its own slice**, so a change elsewhere renders
@@ -3499,7 +3673,17 @@ instead, and null (a viewer, a share link) draws nothing.
   block says what its author wrote.
   - `editor/mdDiff.js` merges the two texts into one Markdown source with
     marks around what changed. It compares lines first, then the words of
-    two lines of the same shape.
+    two lines of the same shape, then each changed stretch letter by
+    letter, as Overleaf marks an edit: "Light" to "Liasdght" marks the
+    "asd" added, not the word (`shared/lib/wordDiff.js` `refineChange`).
+    Letters in common by chance leave the word whole: a kept stretch
+    between two changes no longer than either folds in (diff-match-patch's
+    semantic cleanup), and so does a kept end of a word shorter than the
+    replacement beside it ("best" to "worst", "teh" to "the").
+  - Only a plain word's letters and its emphasis runs are compared so. A
+    line keeps its letter marks only where every emphasis run in it opens
+    and closes as in the new text (`emphasis`, micromark's flanking rules);
+    elsewhere that change is marked whole.
   - A code fence, a formula across lines and a table are one unit. A
     formula, code span, link, picture, ref, mention or HTML tag is one word.
     So each construct renders whole and the new text's structure stands.
@@ -3616,6 +3800,19 @@ instead, and null (a viewer, a share link) draws nothing.
     highlighter armed, or a stylus where a pen writes), a change whose
     authors are all the viewer is framed without its tag, so the pen never
     meets ✓ or ✗.
+- **In a text file's code view** (`documents/viewers/textDiff.js`, its
+  strip `FileReviewStrip.jsx`; the mechanics are
+  [documents.md](documents.md#viewers) "An agent's changes to the file").
+  A hunk is drawn on the version it was measured on, in the account's
+  layout (`fileDiffLayout`, `documents/diffLayout.js`): "In the text"
+  marks what came and strikes what went in place, as Overleaf does; "Line
+  by line" puts the removed lines in rows above the new ones, tinted, as
+  git does. The strip's switch and Settings → Reading & editing set it,
+  and the chat's card follows it. In Reviewing, the reader's typing not
+  yet saved is drawn at once as their suggestion, with no buttons
+  (`viewers/pendingDiff.js`, `documents/pendingEdits.js`). Its buttons and
+  its place among the other suggestions come with the save, as before;
+  nothing of it reaches the server earlier.
 - **The page header's switch** (`editor/ReviewMode.jsx`, among
   `app/App.jsx`'s page actions, none through a share link or for a viewer).
   It reads "Editing ▾", "Reviewing ▾" or "Reading ▾" (`.reviewModeBtn`,
@@ -3633,9 +3830,21 @@ instead, and null (a viewer, a share link) draws nothing.
     page", **Previous suggestion**, **Next suggestion**, **Accept all** and
     **Reject all**. Accept all and Reject all decide everyone's suggestions
     on the page. On a Reading page only Previous and Next show.
-  - Previous and Next step through them in the order of the page's tree,
-    notes under a folded one included, a deleted note at its old place. They
-    keep the menu open.
+  - Previous and Next step through them in the page's order
+    (`chat/reviewOrder.js` `inTreeOrder`): the tree's, notes under a folded
+    one included, a deleted note at its old place, then notes the tree does
+    not hold, then the file's hunks by line. They keep the menu open.
+  - They step from the page's one review cursor (`reviewCursor`, per tab),
+    which the code view's strip steps from too: the suggestion last landed
+    on (here, in the strip, or from a chat card or the folder dialog, App's
+    `landOnChange`), or the code view's caret once the reader moves it
+    (inside a hunk, that hunk; else its line, `caretCursor`, before the
+    hunks that start there). A cursor whose suggestion
+    was decided steps by its place (`stepFrom`): Next to the first at or
+    after it, so the one that took its index is not passed. Past either end
+    a step wraps, and a polite live region says "Back at the first
+    suggestion" or "At the last suggestion". While the cursor stands on
+    one, the group reads "Suggestion 2 of 5 on this page".
   - Each step lands where the change shows, as a jump to a change does
     (`onLand`, App's `landOnChange`, below). Its row flashes as a landing
     does (`flashingId`, `.blockRow.landed`).

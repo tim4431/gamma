@@ -52,3 +52,19 @@ export function useLocalAgents(enabled, { withError = false } = {}) {
   const shown = enabled ? listing : null;
   return withError ? { listing: shown, error: enabled ? error : "" } : shown;
 }
+
+// Publish only a change the server accepted. A GET started before this
+// PATCH cannot overwrite it. Other readers share the same listing.
+export async function patchLocalAgent(name, patch) {
+  const entry = await apiJson(`${API}/local-agents/${encodeURIComponent(name)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+  });
+  if (held && entry.name === name) {
+    const refresh = !!onItsWay;
+    onItsWay = null;
+    failed = "";
+    held = { ...held, agents: held.agents.map((agent) => agent.name === name ? entry : agent) };
+    tell();
+    if (refresh) readLocalAgents();
+  }
+}

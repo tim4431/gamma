@@ -13,7 +13,8 @@ import {
   placeholder as cmPlaceholder,
 } from "@codemirror/view";
 import { history, historyKeymap, redo, standardKeymap, undo } from "@codemirror/commands";
-import { findMathAtCursor, renderKatex } from "./LatexEditor";
+import { findMathAtCursor } from "./LatexEditor";
+import { formulaHtml } from "../shared/lib/mathRender.js";
 import { editBarSpace } from "./EditBar";
 import { emptyLeftPair, escapedAt, leftDelimiterEdit, rightDelimiterAt } from "./latexInput";
 import { latexErrors, visibleLatexErrors } from "./latexLint";
@@ -198,12 +199,20 @@ class MathWidget extends WidgetType {
     this.selected = selected; // inside the selection: drawn as selected text is
   }
   eq(other) { return other.tex === this.tex && other.display === this.display && other.selected === this.selected; }
+  // The same formula drawn in or out of the selection keeps its DOM: only
+  // its washed look changes (a select-all and back typeset every formula of
+  // the note again). Any other change is a new widget.
+  updateDOM(dom) {
+    if (dom.mathTex !== this.tex || dom.mathDisplay !== this.display) return false;
+    dom.classList.toggle("cmMathSelected", this.selected);
+    return true;
+  }
   toDOM(view) {
     const span = document.createElement("span");
     span.className = "cmMathWidget" + (this.display ? " cmMathDisplay" : "") + (this.selected ? " cmMathSelected" : "");
-    const html = renderKatex(this.tex, this.display);
-    if (html) span.innerHTML = html;
-    else span.textContent = this.tex;
+    span.mathTex = this.tex;
+    span.mathDisplay = this.display;
+    span.innerHTML = formulaHtml(this.tex, this.display);
     span.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -1531,9 +1540,13 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
     .map(([id, r]) => `${id}:${r?.content}:${r?.page_title}:${r?.trashed ? "trashed" : ""}`)
     .concat(mentions ? [mentions.me, ...mentions.known, ...(mentions.agents || []).map((a) => `agent:${a.name}`)] : [])
     .join("\u0000");
+  // The editor was made with the labels of its first render, so that run
+  // has nothing to refresh (a third decoration pass on every open).
+  const labelsDrawn = useRef(labelsKey);
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
+    if (!view || labelsDrawn.current === labelsKey) return;
+    labelsDrawn.current = labelsKey;
     view.dispatch({ effects: chipCompartment.reconfigure(inlineRenderField(decoCtx)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [labelsKey]);

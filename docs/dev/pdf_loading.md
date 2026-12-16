@@ -716,6 +716,7 @@ the recognized words in place of their own layer, here as on the server.
   since each holds an engine of about 100 MB and a page's picture; a later
   start waits, the menu row's title then "Waiting for its turn…". tesseract.js
   7.0.0 is in `ocrTab.js`, a chunk of its own fetched by the first run
+  or a [citation lookup on a scanned page](pdf_citations.md#finding-the-quote)
   ([frontend-refactor.md](frontend-refactor.md#lazy-boundaries)). Its
   worker script and its one core (the single-file SIMD LSTM build) are
   hashed assets of this build, and the models come from the server's

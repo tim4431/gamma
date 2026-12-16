@@ -199,8 +199,8 @@ class BridgeTest {
     @Test
     fun theHostInfoDeclaresTheAndroidHost() {
         assertEquals(
-            """{"haptics":true,"hold":true,"ink":true,"inkLooks":["pressure","dash","blend","stabilize","pencil","calligraphy","snap"],"keepAwake":true,""" +
-                """"openFiles":true,"pencil":true,"pencilGestures":["tap","squeeze"],"platform":"android","save":true,"shellBar":true,"version":"0.2.0"}""",
+            """{"filterExtensions":false,"haptics":true,"hold":true,"ink":true,"inkLooks":["pressure","dash","blend","stabilize","pencil","calligraphy","snap"],"keepAwake":true,""" +
+                """"openFiles":true,"pencil":true,"pencilGestures":["tap","squeeze"],"pickFolder":false,"platform":"android","save":true,"shellBar":true,"version":"0.2.0"}""",
             HostInfo("0.2.0", haptics = true).json,
         )
         val quiet = Json.parse(HostInfo("0.2.0-dev", haptics = false).json) as Map<*, *>

@@ -289,13 +289,24 @@ class _Picture(Kind):
         return row["hash"] or None
 
 
+def _gammas_own(rnd, path, target) -> bool:
+    """Whether a file still being written by the clock holds the bytes Gamma
+    itself just wrote there whole (a decision's revert, the text editor's
+    save: gamma/external_edits.py ``wrote``), which the round takes at once."""
+    from .. import external_edits
+
+    return external_edits.written_by_gamma(rnd.id, path, target)
+
+
 class _File(Kind):
     """Any other file of a work folder, pictures included, read where it is:
     a page whose document is the file (its format read with it, its
     extension ``formats.vault_extension``), titled by its leaf, never in the
     library by the switch; one past ``server_options.vault_keep_bytes`` is *listed*,
     its page a document with no bytes (docs/dev/documents.md "The listed
-    state"). Pull writes nothing for it, and nothing ever moves it."""
+    state"). Pull writes nothing for it, and nothing ever moves it. It is
+    read once it settled, but at once when it holds what Gamma itself just
+    wrote (``_gammas_own``)."""
 
     name = "file"
     in_place = True
@@ -308,7 +319,7 @@ class _File(Kind):
 
         target = disk.path(rnd.root, path)
         why = gamma_sync.settled(target, tail=None)
-        if why:
+        if why and not (why == gamma_sync.WRITING and _gammas_own(rnd, path, target)):
             raise Waiting(why)
         read_at, leaf = time.time(), path.rsplit("/", 1)[-1]
         ext = formats.vault_extension(leaf)

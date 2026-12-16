@@ -30,10 +30,16 @@ export function row(page, text) {
 // instead (clickToSource.js gapInSource). Halfway across, the press misses an
 // object narrower than the row (a table), whose press would select it.
 export async function pressToEdit(body) {
-  const piece = body.locator(".blockRendered > :not([data-markdown-copy-ignore])").first();
-  if (!(await piece.count())) return body.click();
-  const [b, k] = [await body.boundingBox(), await piece.boundingBox()];
-  await body.click({ position: { x: b.width / 2, y: k.y - b.y + k.height / 2 } });
+  // Read both rectangles in one frame. Inserting a sibling can move the
+  // row between two Playwright calls and put the offset in the next row.
+  const position = await body.evaluate((el) => {
+    const piece = el.querySelector(".blockRendered > :not([data-markdown-copy-ignore])");
+    if (!piece) return undefined;
+    const b = el.getBoundingClientRect();
+    const k = piece.getBoundingClientRect();
+    return { x: b.width / 2, y: k.y - b.y + k.height / 2 };
+  });
+  await body.click({ position });
 }
 
 // Click a rendered block to open its editor, caret at the end.
@@ -131,7 +137,20 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
   await step("notes: New page, title, first block, reload persists (non-default workspace)", async () => {
     ctx = await alice2.context(browser);
     page = await openPage(ctx, `${server.base}/?ws=${second.id}`);
+    // The scrollbar belongs at the pane edge even when the browser hides it.
+    // Only the toolbar and rows sit in from that edge.
+    const checkList = async (selector) => {
+      const { gap, left, right } = await page.locator(selector).first().evaluate((row) => {
+        const list = row.closest(".blockList");
+        const box = list.getBoundingClientRect(), content = row.getBoundingClientRect();
+        return { gap: list.closest(".sidebar").getBoundingClientRect().right - box.right,
+          left: content.left - box.left, right: box.left + list.clientWidth - content.right };
+      });
+      assert(Math.abs(gap) < 1, `${selector} scroller ends at the pane edge (gap ${gap}px)`);
+      assert(left > 0 && Math.abs(left - right) < 1, `${selector} keeps equal space inside the scroller (${left}px, ${right}px)`);
+    };
     await page.waitForSelector(".folderNewBtn", { timeout: 15000 });
+    await checkList(".homeListBar");
     await page.click(".folderNewBtn");
     await page.waitForSelector(".titleEdit");
     await page.keyboard.type("Reading list");
@@ -149,6 +168,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
     await page.reload();
     await page.waitForSelector(".blockRow", { timeout: 15000 });
+    await checkList(".sortableBlockWrap");
     await until(async () => (await page.textContent("body")).includes("first"), { what: "content after reload" });
     assert((await page.textContent("body")).includes("Reading list"), "title after reload");
     // Opening a page is a passive landing: no row is focused (so the chat
@@ -1003,10 +1023,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: opening a block's editor keeps its height (paragraph, list, $$ math, code fence, callout, quote, table)", async () => {
+  await step("notes: opening a block's editor keeps its height (paragraph, a word longer than the line, list, $$ math, code fence, callout, quote, table)", async () => {
     const src = await alice2.api("/api/pages", { method: "POST", body: { title: "Heights" } });
     const blocks = {
       hpara: "A paragraph of prose long enough to wrap onto a second line in the notes panel, so a trailing margin under it would show as a jump.",
+      // breaks at the row's edge rendered as it does in the editor, not running past it
+      hword: `Then ${"asdf".repeat(40)} and more.`,
       hlist: "- [ ] one\n- [x] two\n- three",
       hmath: "Energy:\n$$\nE = \\sum_i n_i\n$$",
       hcode: "Code:\n```python\nprint(1)\n```",
@@ -1189,6 +1211,74 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertNoProblems(p2);
     } finally {
       await shown.close();
+    }
+  });
+
+  // A display formula away from the view is skipped by the browser
+  // (app.css .mathLazy, shared/lib/mathRender.js displayHeight).
+  await step("notes: a display formula far below the view is skipped, copies as its source before it was ever drawn, and draws at the height it stood at", async () => {
+    const source = "Far below:\n\n$$\n\\frac{a}{b} + \\sqrt{c} = \\sum_{i=1}^{n} x_i\n$$\n\nafter it";
+    const pg = await seedNotes("Far formula", [
+      ...Array.from({ length: 30 }, (_, i) => [`ff${i}`, [FILLER(i), FILLER(i), FILLER(i)].join("\n\n")]),
+      ["fF", source],
+    ]);
+    const ctxF = await alice2.context(browser);
+    const p2 = await openPage(ctxF, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      const far = p2.locator('.blockRowWrap[data-block-id="fF"] .katex-display');
+      await far.waitFor({ state: "attached", timeout: 15000 });
+      await frames(p2);
+      const away = await far.evaluate((d) => ({ lazy: d.classList.contains("mathLazy"), drawn: d.firstElementChild.checkVisibility({ contentVisibilityAuto: true }), height: d.getBoundingClientRect().height }));
+      assert(away.lazy && !away.drawn, `far below the view the formula is skipped: ${JSON.stringify(away)}`);
+      const copied = await p2.locator('.blockRowWrap[data-block-id="fF"] > .blockRow .blockRendered').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        const clipboardData = new DataTransfer();
+        el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+        getSelection().removeAllRanges();
+        return clipboardData.getData("text/plain");
+      });
+      assert(copied.includes("\\frac{a}{b} + \\sqrt{c} = \\sum_{i=1}^{n} x_i"), `the never-drawn formula copies as its source: ${JSON.stringify(copied)}`);
+      await putHeadAt(p2, "fF", 100);
+      await frames(p2);
+      const near = await far.evaluate((d) => ({ drawn: d.firstElementChild.checkVisibility({ contentVisibilityAuto: true }), height: d.getBoundingClientRect().height }));
+      assert(near.drawn, "in view, the formula is drawn");
+      assert(Math.abs(near.height - away.height) <= 2, `it draws at the height it stood at while skipped (${away.height} → ${near.height})`);
+      assertNoProblems(p2);
+    } finally {
+      await ctxF.close();
+    }
+  });
+
+  // A note row clips what reaches far past it, and a rendered note is a
+  // stacking context of its own (app.css, the hit-test containment), except
+  // a note showing what hangs over the notes below it.
+  await step("notes: an open table cell typed past its note's end is drawn whole over the note below", async () => {
+    const pg = await seedNotes("Cell over the next", [
+      ["tT", "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |"],
+      ["tN", "The note below the table, whose words lie where the cell's field grows."],
+    ]);
+    const ctxT = await alice2.context(browser);
+    const p2 = await openPage(ctxT, `${server.base}/?ws=${second.id}&page=${pg.id}`);
+    try {
+      await p2.locator('.blockRowWrap[data-block-id="tT"] td').last().click();
+      await cellField(p2).waitFor();
+      await p2.keyboard.type(Array.from({ length: 50 }, (_, i) => `word${i}`).join(" "));
+      const reach = await p2.evaluate(() => {
+        const field = document.querySelector(".mdTableCellInput").getBoundingClientRect();
+        const row = document.querySelector('.blockRowWrap[data-block-id="tT"] > .blockRow').getBoundingClientRect();
+        const x = field.left + field.width / 2, y = field.bottom - 6;
+        return { past: field.bottom - row.bottom, hit: !!document.elementFromPoint(x, y)?.closest(".mdTableCellInput") };
+      });
+      assert(reach.past > 40, `the field grew well past its note (${reach.past} px)`);
+      assert(reach.hit, "the field's last line is drawn over the note below, not under it or cut off");
+      await p2.keyboard.press("Escape");
+      await p2.locator(".mdTableCellInput").waitFor({ state: "detached" });
+      assertNoProblems(p2);
+    } finally {
+      await ctxT.close();
     }
   });
 
@@ -2392,10 +2482,12 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       await p3.keyboard.press("Escape");
       await p3.locator(".blockRow.selected").first().waitFor();
       await paste(p3, copied, "body");
-      await p3.getByText("Pasted 4 blocks.").waitFor();
-      await until(async () => (await tree(alice2, pg.id)).slice(2, 5).map((b) => b.content).join("|") === "target|plain top|- its own\n- list",
-        { what: "after the selected note" });
-      assertEq((await p3.locator(".blockRow.selected .blockRendered").allInnerTexts()).length, 4, "the pasted notes are selected");
+      // The first paste already put a copy after target and its toast can
+      // still be up. Wait for both copies on disk and the new selection.
+      await until(async () => same((await tree(alice2, pg.id)).slice(2), [n("target"), top, own, top, own]),
+        { what: "two copies after the selected note" });
+      await until(async () => (await p3.locator(".blockRow.selected .blockRendered").count()) === 4,
+        { what: "the pasted notes are selected" });
       assertNoProblems(p2);
       assertNoProblems(p3);
     } finally {

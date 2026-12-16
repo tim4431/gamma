@@ -306,6 +306,13 @@ export const PREFS = {
   // Which way a PDF's pages run (pdf/pageLayout.js): down, one under
   // another, or across, side by side and scrolled sideways.
   pdfFlow: pref("gamma-pdf-flow", ACCOUNT, "down", oneOf(["down", "across"])),
+  // How a suggestion to a work folder's text file is drawn
+  // (documents/diffLayout.js): "inline" marks what changed in the text, as
+  // Overleaf and Word track changes; "unified" puts the lines that went
+  // above the lines that replaced them, as git and GitHub show a diff. The
+  // code view, its strip's list and the chat's card follow it; notes keep
+  // their one drawing. The server never reads it.
+  fileDiffLayout: pref("gamma-file-diff-layout", ACCOUNT, "inline", oneOf(["inline", "unified"])),
 
   // --- Translation (Settings → Language & translation) ---
   // Selection translation: a translate button in the text-selection popup

@@ -3,7 +3,7 @@
 // tools by state (Settings' kind columns, the chat popover's Each tool).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PERMISSION_KEYS, presetPermissions, toolsForKind } from "../src/chat/chatSettings.js";
+import { PERMISSION_KEYS, permissionPreset, presetPermissions, presetsForKind, toolsForKind } from "../src/chat/chatSettings.js";
 import { CHAT_KIND_TEXT, PERMISSION_GROUPS, PERMISSION_TEXT, countsLine, permissionCounts, permissionText }
   from "../src/chat/toolCatalog.js";
 import { CHAT_KINDS } from "../src/app/prefDefs.js";
@@ -33,4 +33,16 @@ test("a kind's tools are counted by state, and the line leaves out a state none 
   const fresh = permissionCounts("folder", {});
   assert.ok(fresh.allow > 0 && fresh.ask > 0 && fresh.off === 0);
   assert.equal(countsLine({ allow: 1, ask: 1, off: 1 }), "1 allowed · 1 asks first · 1 off", "one tool: singular");
+});
+
+test("local presets cover only turn tools and custom permissions use the same counts", () => {
+  assert.deepEqual(toolsForKind("local"), ["list", "read", "block_read", "view", "search", "comment"]);
+  for (const preset of presetsForKind("local")) {
+    const rules = presetPermissions("local", preset);
+    assert.equal(permissionPreset("local", rules), preset);
+    assert.deepEqual(Object.keys(rules), toolsForKind("local"));
+  }
+  const custom = { ...presetPermissions("local", "ask"), search: "off", read: "ask" };
+  assert.equal(permissionPreset("local", custom), "custom");
+  assert.deepEqual(permissionCounts("local", custom), { allow: 3, ask: 2, off: 1 });
 });

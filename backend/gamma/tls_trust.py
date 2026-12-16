@@ -83,9 +83,9 @@ def use_system_store() -> str:
 # --- pins ----------------------------------------------------------------------------
 
 def enabled() -> bool:
-    """Whether this server keeps pins: the desktop app's own (GAMMA_FOLDER_LINKS),
+    """Whether this server keeps pins: the desktop app's own (GAMMA_DESKTOP_SERVER),
     never a hosted one."""
-    return config.folder_links_enabled() and not config.hosted()
+    return config.desktop_server()
 
 
 def cloud_domain() -> str:

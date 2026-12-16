@@ -135,7 +135,7 @@ test("allowing in a chat lasts for that conversation and account only", () => {
   assert.deepEqual(grantsIn(store, "bo", conversation), [], "another account on this browser asks again");
   assert.deepEqual(grantsIn(store, "ada", "m9"), [], "another conversation asks again");
   assert.deepEqual(grantsIn(store, "ada", ""), [], "a conversation without an id has no grants");
-  assert.deepEqual(grantsIn(withoutGrants(store, "ada", conversation), "ada", conversation), []);
+  assert.deepEqual(withoutGrants(store, "ada", conversation), {}, "revoking the last decision removes the entry");
   // Only the most recently used conversations are kept.
   let many = {};
   for (let i = 0; i < 120; i += 1) many = withGrant(many, "ada", `c${i}`, "move", i);
@@ -164,6 +164,11 @@ test("a conversation can stop waiting for blocked papers, without losing its gra
   store = withoutPaperWait(store, "ada", "c1", 2);
   assert.equal(waitsForPapers(store, "ada", "c1"), false);
   assert.deepEqual(grantsIn(store, "ada", "c1"), ["move"], "the grant survives the second decision");
+  const revoked = withoutGrants(store, "ada", "c1");
+  assert.deepEqual(grantsIn(revoked, "ada", "c1"), []);
+  assert.equal(waitsForPapers(revoked, "ada", "c1"), false, "Ask again leaves the paper preference alone");
+  assert.deepEqual(revoked, withoutPaperWait({}, "ada", "c1", 2), "the original timestamp is preserved");
+  assert.deepEqual(grantsIn(store, "ada", "c1"), ["move"], "the original store is unchanged");
   // Another conversation, and another account, decide for themselves.
   assert.equal(waitsForPapers(store, "ada", "c2"), true);
   assert.equal(waitsForPapers(store, "bob", "c1"), true);
@@ -183,4 +188,11 @@ test("a drawing's card names its surface, and a new page's where it goes", () =>
   assert.equal(card("create_page", { title: "Plan", to: "readout / plans" }), "Make the page “Plan” in readout / plans");
   assert.equal(card("create_page", { title: "Plan", inside: "Paper" }), "Make the page “Plan” inside “Paper”");
   assert.equal(card("create_page", { title: "Plan" }), "Make the page “Plan” at the library root");
+});
+
+test("a local tool names the agent for Always allow and a composite read only allows once", () => {
+  const choices = toolAnswers({ tool: "comment", permission: "Comments and highlights", agent: "Codex" });
+  assert.deepEqual(choices.map((a) => a.decision), ["once", "chat", "always"]);
+  assert.match(choices[2].title, /your Codex chats on this computer/);
+  assert.deepEqual(toolAnswers({ agent: "Codex", once: true }).map((a) => a.decision), ["once"]);
 });

@@ -164,6 +164,7 @@ async function start(ws, settings, appInfo, { avoid = [] } = {}) {
     GAMMA_UPDATES: appInfo?.updates || '',
     // This server keeps the synced vaults, anywhere the user picks: it
     // runs as the user, on the user's own machine.
+    GAMMA_DESKTOP_SERVER: '1',
     GAMMA_FOLDER_LINKS: '1',
     // The shell's word, made anew at each start of the app (main.js
     // SHELL_SECRET): the routes that take a path on this computer answer

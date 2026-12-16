@@ -144,6 +144,8 @@ window.gammaNative = {
   pencilRoll: true,   // the samples carry Apple Pencil Pro's barrel roll (`r`)
   haptics: true,      // the host plays `haptic`, in an Apple Pencil Pro
   openFiles: true,    // the host holds the files the system opens in the app (`files`)
+  pickFolder: false,  // the picker returns ordinary files without relative paths
+  filterExtensions: false, // allow unknown note formats through the picker
   shellBar: true,     // the host's bar can be hidden, and `shellBar` sets and reports it
   editMenu: true,     // the host turns its edit menu off over a selection while the page says (`editMenu`)
   keepAwake: true,    // the host keeps the screen on while the page says (`keepAwake`)
@@ -160,6 +162,9 @@ from `shell/Bridge.kt`; [android.md](android.md) "The bridge"):
 `shellBar` and `keepAwake`. It declares no `pencilPhases` and no `pencilRoll`: a stylus's
 buttons have no squeeze phases, and Android reports no barrel roll. Its
 script also defines `post(msg)`, the Android app's way to native (below).
+
+Both hosts declare `pickFolder` and `filterExtensions` as false. The picker
+keeps its compatibility checks for older shells missing these fields.
 
 The web app reads `platform` and the flags `ink`, `hold`, `pencil`,
 `pencilGestures`, `pencilPhases`, `pencilRoll`, `haptics`, `openFiles`,
@@ -358,17 +363,12 @@ web view never gets any of it, and keeps loading server pages only
     desktop's `keeping` it carries `kept`, This iPad's own rows, which
     the bar words itself ([Offline use](#offline-use-clones)); its sync
     button shows only while This iPad keeps something;
-  - by the pages: each page puts `gammaShell.platform` on
-    `body[data-platform]`, and its `SHELLS` table, which names the two
-    touch shells (`ipad` and `android`), marks such a shell's
-    `body[data-touch]`. One rule in `theme.css` hides a `.desktopOnly`
-    control under `data-touch`. It is on *New local server* and the
-    launcher's *Add a synced folder…*, a local card's Remove (This iPad,
-    and the Android app's This device, cannot be removed), and the sync
-    panel's *Add a synced folder…* and *Sync a folder of…*: the apps keep
-    no directories.
+  - by the pages, which check for `addLocal`, `canRemoveLocal` and
+    `addVault` on the bridge. This iPad stays in the launcher and the
+    app offers no synced folders.
 
-  The same attribute gives touch sizes. `theme.css` makes `.ctlBtn` 36 px
+  `ui/shell.js` sets `body[data-platform]` and `body[data-touch]` for
+  the touch sizes. `theme.css` makes `.ctlBtn` 36 px
   square. `bar.html`'s own touch block makes the row 44 px and the mark,
   the switcher and the menu rows about 36 px. It also keeps the status on
   one line, clipped where it does not fit, leaves out the 146 px kept for
@@ -376,7 +376,7 @@ web view never gets any of it, and keeps loading server pages only
   screen's bottom. Only the iPad's bar adds `env(safe-area-inset-top)`
   above its row (`--inset-top`), since its view reaches the screen's top
   edge; the Android app places its views below the status bar and paints
-  that strip itself. Each `SHELLS` entry carries the
+  that strip itself. `ui/shell.js` supplies the
   shell's own words. The launcher's intro says "this iPad" ("this device"
   in the Android app), its footer reads "Gamma for iPad <version>"
   ("Gamma for Android <version>"), and the shortcut hints read "⌘⇧L", "⌘R"
@@ -1247,9 +1247,9 @@ drive them over fakes.
 6. The window moves to the clone (`AppModel.open(.local, workspace:)`).
 
 A refusal of the clone takes the token back, and a clone of that
-workspace made meanwhile opens instead. A request that got no answer keeps
-the token while the clone is there, and says so when This iPad's rows
-cannot be read either. A token that could not be taken back is named in
+workspace made meanwhile opens instead. After an unanswered request, Gamma keeps
+the token and opens a matching clone. Even an empty list can arrive before
+creation finishes. If no clone can be confirmed, Gamma says where to check. A token that could not be taken back is named in
 the alert, with where to remove it (the remote's Settings →
 Integrations).
 

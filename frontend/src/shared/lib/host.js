@@ -12,7 +12,9 @@
 // both), pencilPhases (a squeeze's start and cancel come too, as
 // `squeeze`), pencilRoll (its samples carry the pen's barrel roll), haptics
 // (it plays `haptic`), openFiles (it holds the files the system opens in
-// the app), shellBar (its own bar above the page
+// the app), pickFolder (the picker preserves relative paths),
+// filterExtensions (it can select files with unknown extensions),
+// shellBar (its own bar above the page
 // can be hidden, and `shellBar` sets and reports it), save (it takes the
 // files the web saves, shared/lib/saveFile.js), editMenu (it turns its own
 // edit menu over a selection off while the page says, `editMenu`),

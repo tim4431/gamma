@@ -62,7 +62,7 @@ export function ToolAccess({ enabled, perms, setPerms }) {
   }, [open, lead]);
 
   if (!enabled) {
-    return <FormNotice tone="info">{t("Off in every chat: the assistant answers from what you send it.")}</FormNotice>;
+    return <FormNotice tone="info">{t("Tools are off in all Gamma AI chats. Gamma AI answers from what you send it.")}</FormNotice>;
   }
   const showKind = (kind) => { setOpen(true); setLead(kind); };
   const tools = new Set(CHAT_KINDS.flatMap(({ kind }) => toolsForKind(kind))).size;

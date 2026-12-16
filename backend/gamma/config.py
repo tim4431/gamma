@@ -40,11 +40,15 @@ def _env_on(name: str, default: str = "") -> bool:
     return os.environ.get(name, default).strip().lower() in ("1", "true", "yes", "on")
 
 
+def desktop_server() -> bool:
+    """A server started on the user's computer by the desktop app.
+    Disk support alone says nothing about where the server runs."""
+    return _env_on("GAMMA_DESKTOP_SERVER") and not hosted()
+
+
 def folder_links_enabled() -> bool:
     """Whether this server keeps folders on disk (gamma/folder_links.py):
-    GAMMA_FOLDER_LINKS, which only the desktop app sets, for the local
-    server it runs as the user on the user's own computer. Read when asked,
-    so a test can turn it on."""
+    GAMMA_FOLDER_LINKS controls vault storage and disk access."""
     return _env_on("GAMMA_FOLDER_LINKS")
 
 

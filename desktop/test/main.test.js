@@ -1040,6 +1040,91 @@ function computerRoutes(host, nas, { replace = null, fail = null } = {}) {
 const revoked = (nas) => nas.fake.calls.filter((c) => c.method === 'DELETE' && c.path.startsWith('/api/integrations/tokens/'))
   .map((c) => `${c.path.split('/').pop()}@${c.headers['X-Gamma-Workspace']}`);
 
+async function cloneServers(t) {
+  fresh();
+  const origin = 'https://lab.example';
+  const host = server('Local');
+  const remote = server('Lab', [], { remote: origin });
+  const view = windowOn(host.fake, [{ origin, fake: remote.fake }]);
+  view.webContents.getURL = () => view.loaded.at(-1) || origin + '/?ws=mine';
+  t.mock.method(sidecar, 'start', async () => sidecar.status(host.srv.id));
+  shell.pretendShown(remote.srv, view, appWindow);
+  const { minted } = computerRoutes(host, remote);
+  shell.refreshGamma();
+  await until(() => shell.gamma()?.user, 'signed in');
+  const copy = { workspace_id: 'copy', remote_url: origin, remote_ws: 'mine', name: 'Lab (clone)' };
+  return { host, remote, minted, copy };
+}
+
+test('the host is checked before minting, even when the registry has no copy', async (t) => {
+  const { host, minted, copy } = await cloneServers(t);
+  const routes = host.fake.routes;
+  let available = false;
+  host.fake.routes = (p, init) => {
+    if (p !== '/api/mirrors') return routes(p, init);
+    return available ? { mirrors: [copy] } : { failWith: 503 };
+  };
+  await assert.rejects(shell.keepOffline('mine'), /check this server/);
+  available = true;
+  assert.equal((await shell.keepOffline('mine')).workspace, 'copy');
+  assert.equal(minted.length, 0);
+  assert.ok(!host.fake.calls.some((c) => c.path === '/api/mirrors' && c.method === 'POST'));
+});
+
+test('a malformed token reply never sends an incomplete create or delete', async (t) => {
+  const { host, remote } = await cloneServers(t);
+  const routes = remote.fake.routes;
+  remote.fake.routes = (p, init) => p === '/api/integrations/tokens' ? {} : routes(p, init);
+  await assert.rejects(shell.keepOffline('mine'), /no usable token/);
+  assert.deepEqual(revoked(remote), []);
+  assert.ok(!host.fake.calls.some((c) => c.path === '/api/mirrors' && c.method === 'POST'));
+});
+
+test('a confirmed clone keeps its token and opens on the host', async (t) => {
+  const { host, remote, minted, copy } = await cloneServers(t);
+  const routes = host.fake.routes;
+  let created = false;
+  host.fake.routes = (p, init) => {
+    if (p !== '/api/mirrors') return routes(p, init);
+    if (init.method === 'POST') {
+      created = true;
+      return copy;
+    }
+    return { mirrors: created ? [copy] : [] };
+  };
+  assert.deepEqual(await shell.keepOffline('mine'), { workspace: 'copy', server: host.srv.id });
+  assert.equal(minted.length, 1);
+  assert.equal(minted[0].scope, 'write');
+  assert.deepEqual(revoked(remote), []);
+});
+
+// The same failed creates as the Android and iPad shells (ClonesTest, ClonesTests).
+const recovery = JSON.parse(fs.readFileSync(path.join(__dirname, '../../tests/shared/kept.json'), 'utf8')).recovery;
+for (const example of recovery) test('clone recovery: ' + example.case, async (t) => {
+  const { host, remote, copy } = await cloneServers(t);
+  const routes = host.fake.routes;
+  let attempted = false;
+  host.fake.routes = (p, init) => {
+    if (p !== '/api/mirrors') return routes(p, init);
+    if (init.method === 'POST') {
+      attempted = true;
+      if (example.status === 200) return {};
+      if (example.status) return { failWith: example.status };
+      throw new Error('lost reply');
+    }
+    if (attempted && example.list === 'unavailable') throw new Error('no list');
+    return { mirrors: attempted && example.list === 'copy' ? [copy] : [] };
+  };
+  const cloning = shell.keepOffline('mine');
+  if (example.open) assert.equal((await cloning).workspace, 'copy');
+  else await assert.rejects(cloning, example.revoke ? /HTTP/ : /Integrations/);
+  assert.ok(attempted);
+  assert.deepEqual(revoked(remote), example.revoke ? ['t1@mine'] : []);
+  for (const call of remote.fake.calls.filter((c) => c.path.startsWith('/api/integrations/tokens'))) {
+    assert.equal(call.headers['X-Gamma-User'], 'admin');
+  }
+});
+
 test('a vault of another server shows this computer there: a computer token minted with the window\'s session, handed to the host with the shell\'s word, once per server, workspace and account; a failure revokes it and the vault stays', async () => {
   fresh();
   const host = server('Host');

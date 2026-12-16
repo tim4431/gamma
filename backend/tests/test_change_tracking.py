@@ -19,7 +19,7 @@ from conftest import account_of, fresh_client, login, make_page, make_user, thre
 from gamma import agent_changes, ai_revert, change_tracking, collab, ink as inkmod, page_reading, upload_gc, workspaces
 from gamma.auth import person_of
 from gamma.db import connect_pages_db
-from gamma.ops import Person, apply_ops, commit_ops, delete_page
+from gamma.ops import Credit, Person, apply_batches, apply_ops, commit_ops, delete_page
 
 BOX = {"x": 10, "y": 10, "w": 60, "h": 23, "auto": True, "size": 12, "color": "#1f1f1f", "bg": None}
 PIC = {"url": "/api/uploads/3f2a9c.png", "x": 10, "y": 10, "w": 100, "h": 80, "angle": 0,
@@ -404,6 +404,39 @@ def test_no_machine_agent_token_or_share_is_a_person(lab):
     assert person_of(request(), "sync") is None and person_of(request(), "disk") is None
     _review(alice, False)
     assert person_of(request()) == Person(account, False)
+
+
+def test_a_vault_merge_credited_to_its_writer_is_theirs_and_an_agents_its_own_row(lab):
+    """A merge of bytes Gamma wrote on disk (``ops.Credit``): a person's is
+    theirs, even on a page they set to Reading, and folds into their own
+    row; an agent's is a row of its own with its stamp beside the person's,
+    folding into its own; in Editing an agent's goes through untracked."""
+    ws, alice, _ = lab
+    account = account_of("ct_alice")
+    page = _page(lab, "ct credited", [("ctcA", None, "one", {})])
+    stamp = json.dumps({"id": "computer:x:codex", "name": "Codex", "for": "ct_alice"})
+
+    def merge(text, credit):
+        with connect_pages_db(ws) as conn:
+            apply_batches(conn, [(page, [{"op": "set", "id": "ctcA", "content": text}])], actor="", client="disk",
+                          credit=credit)
+            conn.commit()
+
+    page_reading.set_reading(ws, account, page, True)
+    try:
+        merge("one two", Credit(account, True))
+    finally:
+        page_reading.set_reading(ws, account, page, False)
+    merge("one two three", Credit(account, True, stamp))
+    merge("one two three four", Credit(account, True, stamp))
+    person, agent = _open(ws, page)
+    assert (person["source"], person["account"], person["revert"]) == ("person", account,
+                                                                       {"before": "one", "after": "one two"})
+    assert (agent["source"], agent["account"], agent["revert"]) == (
+        "computer", account, {"before": "one two", "after": "one two three four"})
+    assert agent_changes.find(ws, agent["id"])["agent"]["name"] == "Codex"
+    merge("one two three four five", Credit(account, False, stamp))
+    assert len(_open(ws, page)) == 2 and _block(ws, "ctcA")[1] == "one two three four five"
 
 
 def test_the_journal_names_the_files_its_records_hold_until_their_page_is_purged(lab):

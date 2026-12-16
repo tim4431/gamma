@@ -44,6 +44,7 @@ if (TEST_MINIMIZED) {
   });
 }
 
+const { accelerators } = require('./ui/shell');
 const registry = require('./lib/registry');
 const sidecar = require('./lib/sidecar');
 const updater = require('./lib/updater');
@@ -649,17 +650,19 @@ function refreshGamma() {
 // stay right. Best effort.
 async function reconcileMirrors(serverId, origin, ses) {
   try {
-    const r = await ses.fetch(origin + '/api/mirrors', { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    if (!r.ok) return;
-    const mirrors = (await r.json()).mirrors || [];
-    // a publication (a mirror with a page filter) is no copy of a workspace, but syncs only while its server runs
-    registry.setServerMirrors(serverId, mirrors.filter((m) => !kept.isPublication(m)).map(mirrorEntry));
+    const { mirrors } = await serverApi(ses)(origin, '/api/mirrors', { signal: AbortSignal.timeout(5000) });
+    if (!Array.isArray(mirrors)) return null;
+    const copies = mirrors.filter((m) => !kept.isPublication(m)).map(mirrorEntry);
+    registry.setServerMirrors(serverId, copies);
     registry.setPublishHost(serverId, mirrors.some(kept.isPublication));
-  } catch {}
+    return copies;
+  } catch {
+    return null; // no answer is different from an empty list
+  }
 }
 
 function mirrorEntry(m) {
-  return { workspace: m.workspace_id, name: m.name || '', remoteUrl: m.remote_url, remoteWs: m.remote_ws, remoteName: m.remote_name || '' };
+  return { workspace: m.workspace_id, name: m.name || '', remoteUrl: registry.originOf(m.remote_url), remoteWs: m.remote_ws, remoteName: m.remote_name || '' };
 }
 
 // The switcher's cross-links on a workspace row: on a remote server, the
@@ -718,65 +721,72 @@ function startBackgroundHosts() {
   }
 }
 
-// "Keep an offline copy": a mirror of the open REMOTE server's workspace
-// on a local server (docs/dev/mirror.md). Everything happens through
-// Gamma's public API with the content session's cookies — nothing is
-// injected into any page: a write-scope integration token is minted on
-// the remote for that workspace, the local server is started (made, when
-// there is none) and signed into with its seeded credentials, the mirror
-// is created there, and the window moves to it. The first fill runs on the
-// local server in the background.
+// Check the host before minting. Only a definite refusal means the new
+// token went unused. A lost reply may come after the local commit, or
+// while it is still running (tests/shared/kept.json).
 async function keepOffline(wsId) {
   if (!current || current.type !== 'remote' || !content) throw new Error('Open a remote server first');
   const g = gamma;
   const ws = g && g.list.find((w) => w.id === wsId);
-  if (!ws) throw new Error('Unknown workspace');
+  if (!ws || !g.user) throw new Error('Unknown workspace');
+  if (g.guest || ws.role === 'viewer' || ws.mirror_of) throw new Error('This workspace cannot be cloned.');
+  if (busy) throw new Error(busy);
   const remoteOrigin = addresses.remoteOf();
   const known = registry.findMirror(remoteOrigin, wsId);
-  if (known && registry.get(known.server)) return openCopy(wsId); // one copy per workspace: open it
+  if (known && registry.get(known.server)) return openCopy(wsId);
   const ses = content.webContents.session;
   const api = serverApi(ses);
+  const headers = { 'X-Gamma-Workspace': wsId, 'X-Gamma-User': g.user };
+  const name = 'Gamma desktop offline copy';
   busy = `Cloning ${ws.name}…`;
   pushState();
-  let token = null;
-  const dropToken = () => token && revokeToken(api, remoteOrigin, wsId, token.id);
   try {
-    // The host first: it says whether a token may go to that address (beforeMint).
-    const { local, origin: localOrigin } = await ensureHost(api);
-    await addresses.beforeMint(api, localOrigin, remoteOrigin);
-    token = await api(remoteOrigin, '/api/integrations/tokens', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Gamma-Workspace': wsId },
-      body: JSON.stringify({ name: 'Gamma desktop offline copy', scope: 'write', expires_in_days: 365 }),
+    const { local, origin } = await ensureHost(api);
+    const held = async () => {
+      const copies = await reconcileMirrors(local.id, origin, ses);
+      if (!copies) throw new Error('Could not check this server for an existing clone.');
+      return copies.find((m) => m.remoteUrl === remoteOrigin && m.remoteWs === wsId);
+    };
+    const open = async (workspace) => {
+      await openServer(local.id);
+      await openGammaWorkspace(workspace);
+      buildMenu();
+      return { workspace, server: local.id };
+    };
+    const existing = await held();
+    if (existing) return await open(existing.workspace);
+    await addresses.beforeMint(api, origin, remoteOrigin);
+    const token = await api(remoteOrigin, '/api/integrations/tokens', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, scope: 'write', expires_in_days: 365 }),
     });
+    if (!token?.id || !token.token) throw new Error('The remote server returned no usable token. Check Settings → Integrations.');
     let mirror;
     try {
-      mirror = await api(localOrigin, '/api/mirrors', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      mirror = await api(origin, '/api/mirrors', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ remote_url: remoteOrigin, token: token.token, name: `${ws.name} (clone)` }),
       });
+      if (!mirror.workspace_id) throw new Error('The local server returned no clone.');
     } catch (e) {
-      // The local server already holds a copy the registry did not know
-      // (made from Gamma's Settings, or the registry was lost): open that one.
-      await reconcileMirrors(local.id, localOrigin, ses);
-      if (!registry.findMirror(remoteOrigin, wsId)) throw e;
-      await dropToken();
-      busy = null;
-      return openCopy(wsId);
+      const copy = await held().catch(() => null);
+      // 502 here is the local API refusing the remote's reply before creation.
+      const refused = (e.status >= 400 && e.status < 500) || e.status === 502;
+      const revoked = refused && await revokedToken(api, remoteOrigin, wsId, token.id, g.user);
+      if (copy) {
+        const result = await open(copy.workspace);
+        if (refused && !revoked) showNotice(`Remove the unused “${name}” token in ${remoteOrigin} → Settings → Integrations.`);
+        return result;
+      }
+      if (revoked) throw e;
+      const why = refused ? 'Gamma could not revoke the unused token.' : 'Check the local server for a clone before removing its token.';
+      throw new Error(`${e.message} ${why} Look for “${name}” in ${remoteOrigin} → Settings → Integrations.`);
     }
-    token = null; // the mirror holds it now
     registry.addMirror({ server: local.id, ...mirrorEntry(mirror) });
-    busy = null;
-    await openServer(local.id);
-    await openGammaWorkspace(mirror.workspace_id);
-    buildMenu();
+    const result = await open(mirror.workspace_id);
     offerBackground(`The clone of ${ws.name}`).catch(() => {});
     syncPanel.refreshKeeping().catch(() => {});
-    return { workspace: mirror.workspace_id, server: local.id };
-  } catch (e) {
-    await dropToken(); // a token minted for a copy that was never made
-    throw e;
+    return result;
   } finally {
     busy = null;
     pushState();
@@ -815,8 +825,10 @@ function revokeToken(api, origin, wsId, tokenId) {
 // revokeToken, saying whether the token went: false when the server could
 // not be reached, refused the window's session, or (a server that says so)
 // found no such token of the account signed in there.
-function revokedToken(api, origin, wsId, tokenId) {
-  return api(origin, `/api/integrations/tokens/${tokenId}`, { method: 'DELETE', headers: { 'X-Gamma-Workspace': wsId } })
+function revokedToken(api, origin, wsId, tokenId, user) {
+  const headers = { 'X-Gamma-Workspace': wsId };
+  if (user) headers['X-Gamma-User'] = user;
+  return api(origin, `/api/integrations/tokens/${tokenId}`, { method: 'DELETE', headers })
     .then((r) => !(r && r.revoked === false), () => false);
 }
 
@@ -1539,7 +1551,7 @@ function buildMenu() {
     {
       label: 'Server',
       submenu: [
-        { label: 'All Servers…', accelerator: 'CmdOrCtrl+Shift+L', click: () => loadLauncher() },
+        { label: 'All Servers…', accelerator: accelerators.launcher, click: () => loadLauncher() },
         { label: 'Open a PDF…', click: () => systemFiles.openPdfDialog().catch(() => {}) },
         { type: 'separator' },
         ...servers.map((ws) => ({
@@ -1558,7 +1570,7 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => wc() && wc().reload() },
+        { label: 'Reload', accelerator: accelerators.reload, click: () => wc() && wc().reload() },
         { label: 'Toggle Developer Tools', accelerator: process.platform === 'darwin' ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => wc() && wc().toggleDevTools() },
         { type: 'separator' },
         { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => wc() && wc().setZoomLevel(0) },
@@ -2189,6 +2201,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     notice: () => notice,
     loadLauncher,
     current: () => current,
+    refreshGamma,
     gamma: () => gamma,
     theme: () => currentTheme(),
     externalOpens,

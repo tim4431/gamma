@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { POLL_MS } from "../../../src/chat/computer/computerChat.js";
 import { marginLeft } from "../../../src/comments/marginLayout.js";
 import { Account, PYTHON, ROOT, Server, guideProgress, wanted } from "../harness.mjs";
 import { dragSelectPdfText, waitForPdf } from "./pdf.mjs";
@@ -120,7 +122,7 @@ export async function localAgentScenarios(env) {
   // enough to be seen working; each new session is a thread of its own id,
   // so a resumed one shows.
   const server = new Server({ env: {
-    GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
+    GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
     GAMMA_AGENT_CLAUDE: JSON.stringify([PYTHON, path.join(FAKES, "fake_claude.py")]),
     CODEX_HOME: codexHome,
@@ -198,6 +200,17 @@ export async function localAgentScenarios(env) {
     const threadsOf = async (page) => (await user.api(`/api/pages/${page}/comments?state=all`)).threads;
     const filesOf = async (folder) => (await user.api(`/api/folders/${folder}/pages?limit=500`)).pages;
     const sync = () => user.api(`/api/folder-links/${link.id}/sync?wait=1`, { method: "POST" });
+    // A round can still be taking the previous edit (e.g. rejecting a hunk)
+    // while the agent's write settles. Reloading on just any hash change
+    // then asks for bytes no longer on disk. Wait for this version of main.tex.
+    const waitForTexSync = async (id) => {
+      const bytes = fs.readFileSync(path.join(paperDir, "main.tex"));
+      const expected = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+      await until(async () => {
+        await sync();
+        return (await user.api(`/api/blocks/${id}`)).properties?.doc?.hash === expected;
+      }, { timeout: 20000, what: `main.tex's page carries the edit (${expected})` });
+    };
     const openComments = async (page) => {
       const panel = page.locator(".commentsPanel");
       if (!(await panel.count())) {
@@ -345,9 +358,8 @@ export async function localAgentScenarios(env) {
     // Settings → AI → Local agents (SettingsAgents.jsx) on the server that
     // runs this computer's agents (GET /api/local-agents says `here`): the
     // rail offers it first in the AI group, in a plain browser too, whose
-    // one notice says what it can change (turn off an agent of its own, take
-    // a person off it) and that the rest changes in Gamma on this computer;
-    // what may run is said as a tag, not a disabled control.
+    // owner can follow Tools & permissions to the Gamma tools. Letting a
+    // CLI ask for more computer access still requires the desktop app.
     await step("local-agents: Settings offers Local agents first in the AI group on this computer's server, and a browser lists Codex on, to change in Gamma on this computer", async () => {
       const ctx = await user.context(browser);
       const page = await openPage(ctx, `${server.base}/?settings=appearance`);
@@ -358,13 +370,20 @@ export async function localAgentScenarios(env) {
         await pane.waitFor();
         const panes = await rail.locator(".settingsNavBtn").allInnerTexts();
         assertEq(panes[panes.indexOf("Local agents") + 1], "Models", "first in the AI group, before Models");
-        await pane.click();
+        await rail.getByRole("button", { name: "Tools & permissions", exact: true }).click();
+        await dialog.getByRole("button", { name: "Manage agents…", exact: true }).click();
         await dialog.locator('.setSection[data-setting^="This computer"]').waitFor();
         assertEq(await dialog.getByRole("checkbox", { name: "Codex", exact: true }).isChecked(), true, "Codex is on");
         await dialog.getByText(/Change the rest in Gamma on /).first().waitFor();
         const runs = dialog.locator('.settingsPane .setRow[data-setting="What Codex may run"]');
         assertEq((await runs.locator(".uiTag").innerText()).trim(), "Sandbox only", "what it may run, said as it stands");
         assertEq(await runs.getByRole("button").count(), 0, "no control this window cannot use");
+        await dialog.getByRole("button", { name: "Gamma tools for Codex" }).click();
+        const tools = dialog.locator(".localToolSettings");
+        await tools.getByRole("button", { name: "Read library", exact: true }).click();
+        await tools.getByRole("button", { name: "Read library", pressed: true }).waitFor();
+        await tools.getByRole("button", { name: "Allow all", exact: true }).click();
+        await tools.getByRole("button", { name: "Allow all", pressed: true }).waitFor();
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -519,17 +538,8 @@ export async function localAgentScenarios(env) {
           "the reply is Codex's, for the person");
         const computer = reply.agent_on;
         assert(computer, "the reply names the computer Codex ran on");
-        // the file edited on disk, and the code view shows it once the vault's round takes it. A file
-        // written less than gamma_sync.SETTLE_S ago is still being written and waits for a later
-        // round, so the page is reloaded only once its document carries the new bytes: before, it
-        // asks for the ones the disk no longer holds (404)
         assert(fs.readFileSync(path.join(paperDir, "main.tex"), "utf8").includes(SHORT), "the edit is in the directory");
-        const was = tex.properties?.doc?.hash;
-        assert(was, `main.tex's page names its file: ${JSON.stringify(tex.properties?.doc)}`);
-        await until(async () => {
-          await sync();
-          return (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash !== was;
-        }, { timeout: 20000, what: "the vault's round took the edit" });
+        await waitForTexSync(tex.id);
         await page.reload();
         await codeShown();
         await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: SHORT }).count()) > 0,
@@ -571,20 +581,12 @@ export async function localAgentScenarios(env) {
     await step("local-agents: in Reviewing a turn's edits of main.tex are suggestions its code view draws as a diff, one accepted and one rejected, the file on disk holding the first alone; in Editing the turn's card lists the file kept, and its Undo puts the line back", async () => {
       const tex = (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.tex");
       const onDisk = () => fs.readFileSync(path.join(paperDir, "main.tex"), "utf8");
-      // a chat turn on main.tex's page, ended, and the vault's round past it: a file written less than
-      // gamma_sync.SETTLE_S ago waits for a later round, so the page is opened once its document carries
-      // the turn's bytes (before, it names the ones the disk no longer holds: 404)
-      const docHash = async () => (await user.api(`/api/blocks/${tex.id}`)).properties?.doc?.hash;
       const turn = async (text) => {
-        const was = await docHash();
         const asked = await user.api("/api/local-agents/chat/turns", { method: "POST", body: { bucket: tex.id, text } });
         const chat = async () => (await user.api(`/api/local-agents/chat?bucket=${tex.id}`)).conversation;
         await until(async () => ((await chat())?.messages || []).find((m) => m.turn_id === asked.turn.id
           && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
-        await until(async () => {
-          await sync();
-          return (await docHash()) !== was;
-        }, { timeout: 20000, what: "the vault's round took the turn's edits" });
+        await waitForTexSync(tex.id);
       };
       await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
@@ -592,29 +594,42 @@ export async function localAgentScenarios(env) {
         await turn(REVIEW_ASK);
         assert(onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[1]), "the agent's edits are in the file");
         const page = await openPage(ctx, at(tex.id));
-        const hunks = page.locator(".docTextView .docDiffHunk");
-        await until(async () => (await hunks.count()) === 2, { timeout: 20000, what: "the code view draws two hunks" });
+        // CodeMirror mounts only the hunks near the viewport. Count the
+        // suggestions in the strip and visit each one by its original text.
+        const strip = page.getByRole("group", { name: "Suggestions in this file" });
+        const next = strip.getByRole("button", { name: "Next suggestion" });
+        // Each hunk's head by its suggestion's key, found by its old text.
+        const rows = (await user.api(`/api/ai/changes?page_id=${tex.id}`)).changes;
+        const keyOf = (text) => `file:${rows.find((c) => c.revert?.before?.includes(text))?.id}`;
+        const [firstKey, secondKey] = [keyOf(REVIEW_ONE[0]), keyOf(REVIEW_TWO[0])];
+        const first = page.locator(`.docTextView .docDiffHunk[data-hunk="${firstKey}"]`);
+        const second = page.locator(`.docTextView .docDiffHunk[data-hunk="${secondKey}"]`);
+        await strip.getByText("2 suggestions", { exact: true }).waitFor({ timeout: 20000 });
         // the header counts them with the page's suggestions, and its Next lands on the first by its line
         await page.locator(".reviewModeBtn").click();
         await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
         await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
         const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
         await flashed.waitFor({ timeout: 10000 });
-        assert((await flashed.innerText()).includes(REVIEW_ONE[0]), "Next lands on the first hunk of the file");
+        assertEq(await flashed.getAttribute("data-hunk"), firstKey, "Next lands on the first hunk of the file");
         await page.keyboard.press("Escape");
         // on a page set to Reading the hunks say who made them, and decide nothing
         await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
-        await until(async () => (await page.locator(".docDiffHunk .reviewWho").count()) === 2, { timeout: 10000,
-          what: "the hunks name who made them" });
+        await first.locator(".reviewWho").waitFor({ timeout: 10000 });
+        await strip.getByRole("button", { name: "Previous suggestion" }).click();
+        await second.locator(".reviewWho").waitFor({ timeout: 10000 });
         await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
-        await until(async () => (await page.locator(".docDiffHunk .reviewAccept").count()) === 2, { timeout: 10000,
-          what: "Accept and Reject back" });
-        await hunks.nth(0).getByRole("button", { name: "Accept", exact: true }).click();
-        await until(async () => (await hunks.count()) === 1, { timeout: 10000, what: "the accepted hunk drawn plain" });
-        await hunks.nth(0).getByRole("button", { name: "Reject", exact: true }).click();
+        await strip.getByRole("button", { name: "Accept all" }).waitFor({ timeout: 10000 });
+        await next.click();
+        await first.getByRole("button", { name: "Accept", exact: true }).click();
+        await strip.getByText("1 suggestion", { exact: true }).waitFor({ timeout: 10000 });
+        await first.waitFor({ state: "detached" });
+        await next.click();
+        await second.getByRole("button", { name: "Reject", exact: true }).click();
         await until(() => onDisk().includes(REVIEW_ONE[1]) && onDisk().includes(REVIEW_TWO[0]) && !onDisk().includes(REVIEW_TWO[1]),
           { timeout: 10000, what: "the file keeps the accepted change and has the rejected one's line back" });
-        await until(async () => (await hunks.count()) === 0, { timeout: 20000, what: "no hunk left" });
+        await strip.waitFor({ state: "detached", timeout: 20000 });
+        await second.waitFor({ state: "detached" });
         await until(async () => (await page.locator(`${CODE} > .cm-line`, { hasText: REVIEW_TWO[0] }).count()) === 1,
           { timeout: 20000, what: "the code view shows the line put back" });
         assertNoProblems(page);
@@ -629,13 +644,16 @@ export async function localAgentScenarios(env) {
         await until(async () => (await row.locator(".chatChangeTag").innerText()) === "Kept", { timeout: 20000,
           what: "the card lists main.tex kept" });
         assertEq(await page.locator(".docTextView .docDiffHunk").count(), 0, "a kept change draws nothing in the file");
-        // Show the changes: its one hunk as a unified diff, the line that came marked (the disclosure
-        // opens over a transition, its content skipped until it starts: motion.css ::details-content)
+        // Show the changes: its one hunk drawn as the code view draws it, the word that went struck and
+        // the one that came marked in its line (the disclosure opens over a transition, its content
+        // skipped until it starts: motion.css ::details-content)
         const shownHunks = dock.locator(".chatFileHunks").last();
         await shownHunks.locator("summary").click();
-        const came = shownHunks.locator(".chatHunk .chatHunkRow.ins").first();
-        await until(async () => (await came.innerText()).includes(KEPT_ONE[1]), { timeout: 10000,
-          what: "the hunk's new line shown" });
+        const edited = shownHunks.locator(".chatHunk .chatHunkRow.edit", { has: page.locator("ins") }).first();
+        await until(async () => (await edited.count()) > 0 && (await edited.evaluate((row, [was, now]) => {
+          const side = (skip) => [...row.childNodes].filter((n) => n.nodeName !== skip).map((n) => n.textContent).join("");
+          return side("DEL").includes(now) && side("INS").includes(was);
+        }, KEPT_ONE)), { timeout: 10000, what: "the hunk's line shown with what went and what came" });
         await row.getByRole("button", { name: "Undo this file's changes" }).click();
         await until(() => onDisk().includes(KEPT_ONE[0]) && !onDisk().includes(KEPT_ONE[1]), { timeout: 10000,
           what: "Undo put the line back in the file" });
@@ -789,8 +807,17 @@ export async function localAgentScenarios(env) {
         dock = await codexSide(page);
         await dock.locator(".chatBubble.user", { hasText: "and the next one too" }).waitFor();
         await dock.locator(".chatSteps.live").waitFor({ timeout: 10000 });
+        // Every poll takes longer than a tick. The next tick must let it
+        // finish or the running turn never shows its reply.
+        let slowReads = 0;
+        await page.route(/\/api\/local-agents\/chat\?/, async (route) => {
+          slowReads++;
+          await sleep(POLL_MS + 300);
+          await route.continue();
+        });
         await until(async () => (await dock.locator(".chatBubble.ai", { hasText: CHAT_REPLY }).count()) === 2,
           { timeout: 40000, what: "the second reply, seen in the new tab" });
+        assert(slowReads > 0, "the new tab received the reply over a slow connection");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const since = heard().slice(before);
@@ -817,6 +844,13 @@ export async function localAgentScenarios(env) {
         // widens that.
         await until(() => heard().some((e) => e.in?.method === "turn/start" && JSON.stringify(e.in.params.input).includes(STEER_ASK)),
           { timeout: 15000, what: "Codex began its turn" });
+        // Quote the original instruction as part of the follow-up.
+        const instruction = dock.locator(".chatUserText", { hasText: STEER_ASK });
+        await instruction.click({ clickCount: 3 });
+        const rect = await instruction.boundingBox();
+        await page.mouse.move(rect.x + rect.width / 2 + 12, rect.y + rect.height + 12);
+        await page.locator(".chatSelTip").getByRole("button", { name: "Ask about this" }).click();
+        await dock.locator(".chatSelChip.isQuote", { hasText: STEER_ASK }).waitFor();
         await box.fill(STEER);
         await box.press("ControlOrMeta+Enter"); // queued: Enter would steer it at once
         const row = dock.locator(".chatQueueRow", { hasText: STEER });
@@ -826,11 +860,12 @@ export async function localAgentScenarios(env) {
         assert((await steered.innerText()).includes("Steered"), "the message says it was steered in");
         await until(async () => !(await dock.locator(".chatQueueRow").count()), { what: "it left the queue" });
         await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 40000, what: "the turn ends" });
-        await dock.locator(".chatBubble.ai", { hasText: `${STEER_REPLY}; ${STEER}` }).waitFor({ timeout: 20000 });
+        await steered.locator(".chatUserQuote", { hasText: STEER_ASK }).waitFor();
+        await dock.locator(".chatBubble.ai", { hasText: STEER_REPLY }).filter({ hasText: STEER }).waitFor({ timeout: 20000 });
         assertNoProblems(page);
       } finally { await ctx.close(); }
       const turn = (await conversation()).messages.at(-1);
-      assertEq((turn.steers || []).map((s) => s.text).join(), STEER, "stored with its turn");
+      assertEq((turn.steers || []).map((s) => s.text).join(), `> ${STEER_ASK}\n\n${STEER}`, "the quote and follow-up were stored together");
       assert(heard().some((e) => e.in?.method === "turn/steer" && e.in.params.clientUserMessageId === turn.steers[0].id),
         "Codex heard it under its id");
     });
@@ -955,18 +990,55 @@ export async function localAgentScenarios(env) {
       try {
         await waitForPdf(page, 1);
         const dock = await codexSide(page);
-        await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill("rewrite the whole method");
+        const box = dock.getByRole("combobox", { name: "Message Codex", exact: true });
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        await page.route("**/api/local-agents/chat/turns", async (route) => {
+          await held;
+          await route.continue();
+        }, { times: 1 });
+        await box.fill("rewrite the whole method");
         await dock.getByRole("button", { name: "Send", exact: true }).click();
-        await dock.getByRole("button", { name: "Stop Codex", exact: true }).click({ timeout: 10000 });
+        await box.fill("Next draft");
+        release();
+        const stop = dock.getByRole("button", { name: "Stop Codex", exact: true });
+        await stop.waitFor({ timeout: 10000 });
+        assertEq(await box.inputValue(), "Next draft", "a late response keeps the next draft");
+        for (const question of ["Original draft", GUIDE_ASK_2]) {
+          await box.fill(question);
+          await dock.getByRole("button", { name: "Queue the message" }).click();
+        }
+        await box.fill("Change direction");
+        await stop.click();
         await dock.locator(".chatBubble.ai", { hasText: "(stopped)" }).waitFor({ timeout: 20000 });
-        await dock.getByRole("button", { name: "Send", exact: true }).waitFor();
+        const resume = dock.getByRole("button", { name: "Resume queue" });
+        await resume.waitFor();
+        assertEq(await box.inputValue(), "Change direction", "a local Stop preserves the draft");
         assertEq((await conversation()).messages.at(-1).state, "stopped", "stored as stopped");
         await dock.getByRole("button", { name: "New chat", exact: true }).click();
         await dock.locator(".chatEmpty", { hasText: "Ask Codex about this file" }).waitFor();
+        assertEq(await dock.locator(".chatQueueRow").count(), 0, "the queue stays with the archived conversation");
         await dock.getByRole("button", { name: "Chat history", exact: true }).click();
         const row = page.locator(".chatHistoryPop .chatHistRow", { hasText: "tighten this sentence" });
         await row.click();
         await dock.locator(".chatBubble.user", { hasText: "rewrite the whole method" }).waitFor();
+        await resume.waitFor();
+        assertEq(await dock.locator(".chatQueueRow").count(), 2);
+        const first = dock.locator(".chatQueueRow").first();
+        await first.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+        const edit = first.locator(".chatQueueEdit");
+        const tooLong = "x".repeat(20001);
+        await edit.fill(tooLong);
+        await edit.press("Enter");
+        await resume.click();
+        assertEq((await edit.inputValue()).length, tooLong.length, "an invalid edit stays open");
+        await edit.fill(GUIDE_ASK);
+        await edit.press("Enter");
+        await resume.click();
+        await dock.locator(".chatBubble.ai", { hasText: GUIDE_REPLY_2 }).waitFor({ timeout: 20000 });
+        assertEq((await conversation()).messages.slice(-4).map((m) => m.text).join("|"),
+          [GUIDE_ASK, GUIDE_REPLY, GUIDE_ASK_2, GUIDE_REPLY_2].join("|"), "both follow-ups ran in order");
         assertNoProblems(page);
       } finally { await ctx.close(); }
       assert(await user.api("/api/local-agents/chat/history?bucket=" + main.id).then((h) => h.conversations.length === 0),
@@ -1004,8 +1076,22 @@ export async function localAgentScenarios(env) {
     };
 
     await step("local-agents: its owner lets Codex ask, and a command it asks to run in the chat waits on a card until allowed once", async () => {
-      const turned = await user.api("/api/local-agents/codex", { method: "PATCH", body: { runs: "ask" } });
-      assertEq(turned.runs, "ask", "the computer lets its agent ask");
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        const dock = await codexSide(page);
+        await recordShellAsks(page);
+        await dock.getByRole("button", { name: "Chat settings", exact: true }).click();
+        const runs = page.locator(".chatSettingsPop").getByRole("button", { name: "What Codex may run" });
+        await runs.click();
+        await page.getByRole("menuitemradio", { name: "Ask first", exact: true }).click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) =>
+          m.type === "set-agent-runs" && m.agent === "codex" && m.ask)), { what: "the request goes to the shell" });
+        assertEq((await user.api("/api/local-agents")).agents[0].runs, "never", "the page cannot enable asking");
+        await user.api("/api/local-agents/codex", { method: "PATCH", body: { runs: "ask" } }); // the shell confirms
+        await until(async () => (await runs.innerText()).trim() === "Ask first", { what: "the shell's change reached chat" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
       const before = decisions().length;
       await askAndAnswer("build it", (card) => card.getByRole("button", { name: "Allow once", exact: true }).click());
       assertEq(JSON.stringify(decisions().slice(before)), JSON.stringify(["accept"]), "Codex heard accept");
@@ -1258,9 +1344,32 @@ export async function localAgentScenarios(env) {
         await waitForPdf(page, 1);
         const dock = await openChat(page);
         await dock.locator(".computerStrip").waitFor();
+        const settings = dock.getByRole("button", { name: "Chat settings", exact: true });
+        await settings.click();
+        const pop = page.locator(".chatSettingsPop");
+        await pop.getByRole("button", { name: "Read library", exact: true }).click();
+        await pop.getByRole("button", { name: "Read library", pressed: true }).waitFor();
+        await pop.locator(".agentToolEach").click();
+        assertEq(await pop.locator(".chatToolPermRow").count(), 6, "only the Gamma tools of a turn token");
+        await pop.getByRole("button", { name: "Comments and highlights", exact: true }).click();
+        await page.locator(".uiSelectMenu").getByRole("menuitemradio", { name: "Ask", exact: true }).click();
+        await pop.getByRole("button", { name: "Ask before changes", pressed: true }).waitFor();
+        await settings.click();
         await dock.getByRole("combobox", { name: "Message Codex", exact: true }).fill(COMMENT_ASK);
         await dock.getByRole("button", { name: "Send", exact: true }).click();
+        const approval = dock.getByRole("group", { name: "Approval needed", exact: true });
+        await approval.getByText("Is noon right here?", { exact: true }).waitFor({ timeout: 15000 });
+        assertEq((await threadsOf(paper.id)).length, 0, "no change before approval");
+        await approval.getByRole("button", { name: "Allow in this chat" }).click();
         await dock.locator(".chatBubble.ai", { hasText: "Commented:" }).waitFor({ timeout: 40000 });
+        const grant = dock.getByRole("button", { name: "Allowed in this chat: Comments and highlights. Ask again" });
+        await grant.waitFor();
+        await settings.click();
+        await pop.getByRole("button", { name: "Ask again", exact: true }).click();
+        await grant.waitFor({ state: "detached" });
+        await pop.getByRole("button", { name: "Allow all", exact: true }).click();
+        await pop.getByRole("button", { name: "Allow all", pressed: true }).waitFor();
+        await settings.click();
         const called = heard().slice(before).find((e) => e.gamma === "comment");
         assert(called && called.http === 200 && !called.error && called.text.includes(`ok — commented on page 1, “${NOON}”`),
           `the call commented: ${JSON.stringify(called)}`);
