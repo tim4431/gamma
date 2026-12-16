@@ -8,9 +8,19 @@ import { Icon, IconButton, TextButton, matchShortcut, number } from "./FileContr
 import { toCodePoints } from "./textAnchors.js";
 import { downloadText } from "./FileNotices.jsx";
 
+// The other side of a comparison, by what it is: an earlier draft of the
+// typing, the file on disk (one read in place), or the server's copy (a
+// file stored for a folder another computer keeps, `doc.at` "store").
+const OTHER = {
+  draft: { name: t("Earlier draft"), use: t("Use draft"), download: t("Download draft"), prefix: "draft-" },
+  disk: { name: t("On disk"), use: t("Use disk"), download: t("Download disk version"), prefix: "disk-" },
+  server: { name: t("Server's copy"), use: t("Use server's copy"), download: t("Download server's copy"), prefix: "server-" },
+};
+
 // Keep a comparison pinned to the two snapshots the person saw. A new
 // disk revision resets the choices. Typing leaves comparison mode.
-export function useFileComparison(source, view, updates, name) {
+// `doc`: the page's document (documents/pageDocument.js).
+export function useFileComparison(source, view, updates, doc) {
   const id = useId();
   const [choice, setChoice] = useState(null);
   // Dismissing or replacing a comparison cancels its final read. Moving
@@ -61,11 +71,12 @@ export function useFileComparison(source, view, updates, name) {
     if (preview) show(preview);
     else view?.focus();
   };
+  const other = OTHER[choice?.draft ? "draft" : doc.at === "store" ? "server" : "disk"];
   const panel = choice && editable ? (
     <InlineCompare id={id} mine={choice.lines.a} other={choice.lines.b} ranges={choice.lines.runs}
-      otherKind={choice.draft ? "draft" : "disk"} baseUnknown={choice.whole} revisionKey={choice.source}
+      otherSide={other} baseUnknown={choice.whole} revisionKey={choice.source}
       onConfirm={confirm} onClose={close}
-      onDownloadOther={() => downloadText(choice.other, (choice.draft ? "draft-" : "disk-") + name)} />
+      onDownloadOther={() => downloadText(choice.other, other.prefix + doc.name)} />
   ) : null;
   return {
     id, open: !!panel, panel, show, restore: restoreDraft,
@@ -164,7 +175,7 @@ function InlineCompare({
   mine,
   other,
   ranges,
-  otherKind = "disk",
+  otherSide,
   baseUnknown = false,
   revisionKey,
   onConfirm,
@@ -210,8 +221,8 @@ function InlineCompare({
   useEffect(() => { if (hunkRef.current) hunkRef.current.scrollTop = 0; }, [idx, revisionKey]);
 
   const mineName = t("Yours");
-  const otherName = otherKind === "draft" ? t("Earlier draft") : t("On disk");
-  const useOtherText = otherKind === "draft" ? t("Use draft") : t("Use disk");
+  const otherName = otherSide.name;
+  const useOtherText = otherSide.use;
   let resolved = 0;
   for (let i = 0; i < choices.length; i += 1) if (choices[i] != null) resolved += 1;
   const allResolved = resolved === n;
@@ -402,7 +413,7 @@ function InlineCompare({
               {t("{resolved} of {total} chosen", { resolved: number(resolved), total: number(n) })}
             </span>
           ) : null}
-          <IconButton icon="download" label={(otherKind === "draft" ? t("Download draft") : t("Download disk version"))} onClick={onDownloadOther} />
+          <IconButton icon="download" label={otherSide.download} onClick={onDownloadOther} />
           <TextButton
             variant="primary"
             aria-disabled={!allResolved || isBusy}

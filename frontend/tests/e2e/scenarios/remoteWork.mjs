@@ -291,6 +291,35 @@ export async function remoteWorkScenarios(env) {
       } finally { await ctx.close(); }
     });
 
+    await step("remote-work: a save on the NAS that clashes with bob's typing pauses his saves, and the comparison names the other side the server's copy, which he takes", async () => {
+      const ctx = await bob.context(browser);
+      try {
+        const { page, editable, typeAtEnd } = await openTex(ctx);
+        await editable.waitFor({ timeout: 20000 });
+        // his first save meets another save on the NAS at the same place, the end of the file
+        let raced = false;
+        await page.route((url) => url.pathname === `/api/pages/${ids.tex}/text`, async (route) => {
+          if (route.request().method() === "PUT" && !raced) {
+            raced = true;
+            await saveOnline((text) => `${text}% saved elsewhere\n`);
+          }
+          await route.continue();
+        });
+        await typeAtEnd("% typed here\n");
+        await page.getByRole("button", { name: "Compare", exact: true }).click({ timeout: 20000 });
+        const panel = page.locator(".docTextCompare");
+        await panel.locator(".ec-tag--other", { hasText: "Server's copy" }).waitFor({ timeout: 10000 });
+        await panel.getByRole("button", { name: "Use server's copy", exact: true }).click();
+        await panel.getByRole("button", { name: "Apply choices", exact: true }).click();
+        await panel.waitFor({ state: "detached", timeout: 15000 });
+        const text = await textOf();
+        assert(text.includes("% saved elsewhere") && !text.includes("% typed here"), `the server's copy stands: ${text}`);
+        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]); // the clash, met above
+      } finally { await ctx.close(); }
+      await round();
+      assert(onDisk().includes("% saved elsewhere"), "and the computer's round writes it to the directory");
+    });
+
     await step("remote-work: on the NAS the file and the notes take their own modes: the file in Reviewing, the notes in Editing, bob's typing is his suggestion, accepted or rejected in the code view, and the computer gets what he kept", async () => {
       const ctx = await bob.context(browser);
       try {

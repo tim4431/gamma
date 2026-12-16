@@ -217,7 +217,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const [cm, setCm] = useState(null); // the view, for the layers drawn over it
   const updates = useMemo(() => new Set(), []); // what hears the view's updates (TextOverlay)
   const typingRef = useRef(null); // what the typing's drawing reads (useCodeReview.jsx)
-  const comparison = useFileComparison(source, cm, updates, doc.name);
+  const comparison = useFileComparison(source, cm, updates, doc);
   useFileFocus(cm, comparison.open, !!findBox);
   const showChoice = comparison.show;
   const [beside, setBeside] = useState(false); // the comment column stands

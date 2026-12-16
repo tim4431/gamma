@@ -1959,10 +1959,13 @@ control uses that choice.
   asset still names an earlier revision. Otherwise it saves the
   original bytes.
 - **Compare.** `FileComparison.jsx` docks below the editor and presents
-  one differing range at a time. Each side shows the line numbers and
-  marks the differing text. A long line opens around its first change,
-  with a control to expand it. Each range needs a choice before
-  **Apply choices**. A newer disk revision resets the choices. Typing
+  one differing range at a time. The other side is named for what it is:
+  *On disk* for a file read in place, *Server's copy* for a file stored
+  for a folder another computer keeps (`doc.at` `store`), *Earlier draft*
+  for a draft (`OTHER`: its tag, its choice and its download). Each side
+  shows the line numbers and marks the differing text. A long line opens
+  around its first change, with a control to expand it. Each range needs
+  a choice before **Apply choices**. A newer disk revision resets the choices. Typing
   closes the comparison. The comparison has a single scrolling area
   for the text. Short panes use a compact row of controls and omit the
   duplicate conflict notice while comparing.
