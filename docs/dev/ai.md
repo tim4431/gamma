@@ -3529,11 +3529,12 @@ It holds:
 The store's rules:
 
 - **What a change draws** comes from its revert record (`noteChanges`,
-  dispatching on `changeKind`). It is an edit's text before and after, a
-  new note's text (each block of a paste), a move, a property change of a
-  placed block (type `object`, with its `before` and `after` props), or a
-  placed block drawn as it is (a drawing, a text box, a picture, a page of
-  paper, a highlight).
+  dispatching on `changeKind`, in `chat/reviewChanges.js`, which holds
+  the store's pure rules: a row as changes, chains, frames, landings).
+  It is an edit's text before and after, a new note's text (each block of
+  a paste), a move, a property change of a placed block (type `object`,
+  with its `before` and `after` props), or a placed block drawn as it is
+  (a drawing, a text box, a picture, a page of paper, a highlight).
   - A deletion draws the note that went: its text, its parent, its sibling
     key and the notes that went with it. A deleted placed block is put on
     its surface instead.
@@ -3782,7 +3783,7 @@ instead, and null (a viewer, a share link) draws nothing.
     framed by the box of its stroke diff, else its loaded file's bounds,
     else its `pdf_position`.
   - A block the surface does not hold is framed from its revert record
-    (`objectFrame`, `placedFrame` in `chat/noteReview.js`): a highlight's or
+    (`objectFrame`, `placedFrame` in `chat/reviewChanges.js`): a highlight's or
     a drawing's `pdf_position`, or a text box's or a picture's frame, on its
     PDF page or on the page of paper it was made under.
   - A property change that moved or resized its block also draws a dashed
@@ -3894,7 +3895,7 @@ change's link in a reply opens where it landed and shows its diff there
 - An undone one shows nothing (`isUndone` in `chat/noteReview.js`: the
   journal's word, else the conversation's, the rule the row's Undone tag
   reads too).
-- Where it lands is `changeLanding` (`chat/noteReview.js`), and the jump
+- Where it lands is `changeLanding` (`chat/reviewChanges.js`), and the jump
   is App's, through `GammaNavContext`'s `openChange` (`openChangeAt`). On
   the open page it is `landOnChange`, which the header's Previous and Next
   use too:

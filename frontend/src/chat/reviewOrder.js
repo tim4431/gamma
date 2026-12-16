@@ -15,7 +15,7 @@
 // runs it in node.
 import { useSyncExternalStore } from "react";
 import { t } from "../shared/i18n/i18n.js";
-import { deletedAt } from "./noteReview.js";
+import { deletedAt } from "./reviewChanges.js";
 
 const NOTES = 0, LOOSE = 1, FILE = 2;
 

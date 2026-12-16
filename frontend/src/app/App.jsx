@@ -5623,7 +5623,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // A jump to an agent's change from a reply's row or Settings' Open
   // (GammaNavContext's openChange, chat/AgentChanges.jsx; `where` is
-  // chat/noteReview.js changeLanding's): on the open page, landOnChange;
+  // chat/reviewChanges.js changeLanding's): on the open page, landOnChange;
   // else a link jump to its page, which Back returns from, landing on the
   // note (a highlight's or a drawing's passage with it, as openBlock's
   // `block` lands), at the PDF page of a text box or a picture on one (as a

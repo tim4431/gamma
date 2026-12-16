@@ -23,7 +23,8 @@
 import React, { useState } from "react";
 import { T, fmtMoment, t } from "../shared/i18n/i18n.js";
 import { CheckIcon, EyeOffIcon, XIcon } from "../shared/ui/Icons";
-import { changeKind, noteReview, useRefusal } from "../chat/noteReview.js";
+import { noteReview, useRefusal } from "../chat/noteReview.js";
+import { changeKind } from "../chat/reviewChanges.js";
 import { namedAuthors } from "../chat/agents.js";
 import { WordDiff } from "../chat/ApprovalShell";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
@@ -55,9 +56,9 @@ function worded([others, yours, both], change) {
   return t(!you ? others : agent ? both : yours, { agent });
 }
 
-// Who made a change, by its kind (chat/noteReview.js noteChanges' type; a
+// Who made a change, by its kind (chat/reviewChanges.js noteChanges' type; a
 // placed block's is "added" when one of its steps made it, else "changed").
-export function changedBy(change) {
+function changedBy(change) {
   if (change.authors?.length === 1 && change.authors[0].external) return t("External edit");
   switch (change.type) {
     case "edit": case "file": return worded(DID.edit, change);
