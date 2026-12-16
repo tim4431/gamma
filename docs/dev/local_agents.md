@@ -3003,7 +3003,7 @@ are drawn in the bar over the whole window and answered with `POST
   every agent). Desktop:
   `desktop/test/keeping.test.js` (the running row, a problem kept beside a
   run, *Agent working*, the questions and what they came to) and
-  `desktop/test/main.test.js` (the page's asks, the questions first, the
+  `desktop/test/thisComputer.test.js` (the page's asks, the questions first, the
   PATCH and the PUT carrying `X-Gamma-Shell`, off and never without it, a
   remote's page refused).
 - The browser group `local-agents` (`frontend/tests/e2e/scenarios/localAgents.mjs`,
