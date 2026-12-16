@@ -406,11 +406,11 @@ local agent is working in the folder.
 
 Online edits are safe only if the computer that syncs the folder merges
 them instead of overwriting them. The server cannot see which engine a
-computer runs, so the keeper is the proof: only a host that merges sets
-`edit` on the mark, and the server then stamps that host's token as
-`keeper`. From then on, every write the vault makes into the folder must
-come from that token. A stale computer or a second one cannot overwrite
-the keeper's merges. Another account can claim the folder only once the
+computer runs, so the keeper is the proof. Only a host that merges sets
+`edit` on the mark, and the server stamps that host's token as `keeper`.
+From then on, every write the vault makes into the folder must come from
+that token. A stale computer or a second one cannot overwrite the keeper's
+merges. Another account can claim the folder only once the
 keeper's token has expired or been deleted.
 
 ```mermaid
@@ -487,13 +487,13 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |
-| `backend/gamma/routers/page_text.py`, `file_changes.py` | The text API, suggestions, the edit checks |
+| `backend/gamma/routers/page_text.py`, `backend/gamma/file_changes.py` | The text API, suggestions, the edit checks |
 | `backend/gamma/computers/` | The channel and wakes |
 | `frontend/src/documents/textSessions.js` | Edit sessions and saving |
 | `frontend/src/editor/editingModes.js`, `pageReading.js` | The two modes and Reading |
 | `frontend/src/documents/editorProfiles.js` | How each text format is shown |
 | `frontend/src/explorer/TrackDialog.jsx` | The file dialog |
-| `desktop/lib/vaults.js` | Adding folders from the desktop app |
+| `desktop/lib/vaults.js`, `remoteFolders.js` | Adding folders from the desktop app, `remoteFolders.js` on another server |
 | `backend/tests/test_vault_sources.py`, e2e group `remote-work` | The main tests: merges and conflicts, and the flow between two real servers |
 
 ## Known limits
@@ -510,5 +510,3 @@ The computer gives up what it cannot prove, and older parts keep working:
 - When another computer takes over a folder, the notice says "detached".
 - The remote flow is tested between two real servers, but not with the
   real desktop app.
-- [Sync and offline](../design/sync.md) still describes the older "the
-  file wins" design.
