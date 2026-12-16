@@ -202,8 +202,8 @@ work in such a folder for that server's chats and comments
 - **Removing** (the sync panel's *Stop syncing…*, with its choice, below), and
   cancelling one still choosing, reads the files from that server (asked
   with the dialog's 15 s, not a round's 120 s); while it cannot be reached
-  either is refused (409 "The other server cannot be reached: remove the
-  vault when it can, or detach the synced folder there."), unless forced
+  either is refused (409 "The other server cannot be reached: stop syncing
+  it once it answers, or stop syncing the synced folder there."), unless forced
   (`?force=1`: the link forgotten, `mark_stays: true`, which also comes
   back when that server stopped answering or refused midway). A mark
   written whose answer was lost is taken off again.
