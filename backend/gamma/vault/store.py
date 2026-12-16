@@ -56,6 +56,7 @@ reads and writes here between its page transactions, never inside one, so that
 a slow disk under vaults.db never holds every writer of a workspace.
 """
 
+import base64
 import json
 import time
 import zlib
@@ -134,6 +135,47 @@ def clear_writer(link_id: str, path: str, mark: dict) -> None:
                      (link_id, path, json.dumps(mark)))
 
 
+def source_base(row: dict) -> bytes | None:
+    """Only the bytes of this file's last common version can anchor a merge."""
+    from ..storage import content_digest
+
+    with connect_vaults_db() as conn:
+        found = conn.execute("SELECT data FROM vault_bases WHERE link_id = ? AND page_id = ? AND hash = ?",
+                             (row["link_id"], row["page_id"], row["hash"])).fetchone()
+    if found:
+        try:
+            data = zlib.decompress(found[0])
+        except zlib.error:
+            return None
+        if content_digest(data) == row["hash"]:
+            return data
+    return None
+
+
+def seed_sources(link_id: str, files) -> None:
+    """Fill missing bases a batch at a time, only for rows still at that hash."""
+    def write(batch):
+        with connect_vaults_db() as conn:
+            conn.executemany("INSERT OR REPLACE INTO vault_bases (link_id, page_id, hash, data) "
+                             "SELECT link_id, page_id, hash, ? FROM vault_files "
+                             "WHERE link_id = ? AND path = ? AND hash = ? AND was = '' AND kind = 'file'", batch)
+
+    batch = []
+    for path, digest, data in files:
+        batch.append((zlib.compress(data, 1), link_id, path, digest))
+        if len(batch) == 16:
+            write(batch)
+            batch.clear()
+    if batch:
+        write(batch)
+
+
+def source_pending(data: bytes | None) -> dict:
+    """Carry a file's base through the JSON journal until promotion, even
+    if a person saves again before the next round settles the write."""
+    return {"source": base64.b64encode(zlib.compress(data, 1)).decode()} if data is not None else {}
+
+
 def review_base(link_id: str, page_id: str) -> bytes | None:
     """Last observed bytes, including a turn or decision ahead of the next sync."""
     with connect_vaults_db() as conn:
@@ -175,9 +217,10 @@ def clear_review(link_id: str) -> None:
 
 
 def _forget_base(conn, link_id, path):
-    conn.execute("DELETE FROM vault_review WHERE link_id = ? AND page_id = "
-                 "(SELECT page_id FROM vault_files WHERE link_id = ? AND path = ? AND kind = 'file')",
-                 (link_id, link_id, path))
+    for table in ("vault_review", "vault_bases"):
+        conn.execute(f"DELETE FROM {table} WHERE link_id = ? AND page_id = "
+                     "(SELECT page_id FROM vault_files WHERE link_id = ? AND path = ? AND kind = 'file')",
+                     (link_id, link_id, path))
 
 
 def forget(link_id: str, path: str) -> None:
@@ -194,6 +237,7 @@ def forget_kind(link_id: str, kind: str) -> None:
     with connect_vaults_db() as conn:
         if kind == "file":
             conn.execute("DELETE FROM vault_review WHERE link_id = ?", (link_id,))
+            conn.execute("DELETE FROM vault_bases WHERE link_id = ?", (link_id,))
         conn.execute("DELETE FROM vault_files WHERE link_id = ? AND kind = ?", (link_id, kind))
 
 
@@ -205,7 +249,7 @@ def forget_link(link_id: str) -> None:
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM agent_dir_grants WHERE conversation_id IN "
                      "(SELECT conversation_id FROM agent_conversations WHERE link_id = ?)", (link_id,))
-        for table in ("vault_files", "vault_dirs", "vault_history", "vault_review", "agent_conversations"):
+        for table in ("vault_files", "vault_dirs", "vault_history", "vault_review", "vault_bases", "agent_conversations"):
             conn.execute(f"DELETE FROM {table} WHERE link_id = ?", (link_id,))
         conn.execute("DELETE FROM agent_turns WHERE link_id = ? AND ended_at IS NOT NULL", (link_id,))
 
@@ -224,6 +268,7 @@ def take(link_id: str, files: dict, dirs: dict) -> None:
     synced vaults starts from (gamma/vault/upgrade.py)."""
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM vault_files WHERE link_id = ?", (link_id,))
+        conn.execute("DELETE FROM vault_bases WHERE link_id = ?", (link_id,))
         conn.execute("DELETE FROM vault_dirs WHERE link_id = ?", (link_id,))
         for path, fields in files.items():
             keys = list(fields)
@@ -277,6 +322,13 @@ def promote(link_id: str, path: str, token: str, **fields) -> dict | None:
             _repath(conn, link_id, path, at, tree=False)
         conn.execute(f"UPDATE vault_files SET {', '.join(f'{k} = ?' for k in base)} WHERE link_id = ? AND path = ?",
                      (*(_stored(k, v) for k, v in base.items()), link_id, at))
+        if row["kind"] == "file" and "hash" in base:
+            page = base.get("page_id", row["page_id"])
+            if packed := row["pending"].get("source"):
+                conn.execute("INSERT OR REPLACE INTO vault_bases (link_id, page_id, hash, data) VALUES (?, ?, ?, ?)",
+                             (link_id, page, base["hash"], base64.b64decode(packed)))
+            else:
+                conn.execute("DELETE FROM vault_bases WHERE link_id = ? AND page_id = ?", (link_id, page))
         return _row(conn.execute(f"{_SELECT} WHERE link_id = ? AND path = ?", (link_id, at)).fetchone())
 
 
@@ -336,12 +388,14 @@ def on_disk(row: dict) -> str:
     return row["was"] if in_place(row) else row["path"]
 
 
-def unbury(link_id: str, trash: str, path: str) -> None:
+def unbury(link_id: str, trash: str, path: str, *, doc_id: str | None = None) -> None:
     """A tombstone back as the file at ``path``: its page was restored, or the
-    same file came back."""
+    same file came back. Given a restored document, drop a mismatched
+    base in the same transaction that brings the row back."""
     with connect_vaults_db() as conn:
-        conn.execute("UPDATE vault_files SET path = ?, was = '', missing_since = 0 WHERE link_id = ? AND path = ?",
-                     (path, link_id, trash))
+        conn.execute("UPDATE vault_files SET path = ?, was = '', missing_since = 0, "
+                     "hash = CASE WHEN hash != ? THEN '' ELSE hash END WHERE link_id = ? AND path = ?",
+                     (path, doc_id, link_id, trash))
 
 
 def mark_missing(link_id: str, paths, now: float | None = None) -> None:
@@ -454,29 +508,37 @@ def _stamp(now: float) -> str:
     return format_stamp(_EPOCH + timedelta(seconds=now))
 
 
-def keep(link_id: str, path: str, data: bytes, now: float | None = None, *, always: bool = False) -> bool:
+def keep(link_id: str, path: str, data: bytes, now: float | None = None, *, always: bool = False,
+         conflict: str = "") -> bool:
     """The bytes a write replaced at ``path``, kept: unless an entry of that
     path is younger than ``HISTORY_EVERY_S``, which holds what the file was
     before Gamma's writes of those minutes. ``always``: these bytes are not
     one of those writes but a person's save, which nothing else holds. Older
     entries go after ``KEEP_HISTORY_DAYS``, and the oldest while the vault's
-    history passes ``HISTORY_BYTES``. Whether these bytes were kept."""
+    history passes ``HISTORY_BYTES``. A server version with its digest in
+    ``conflict`` is always kept, outside the rolling size budget. Repeating the
+    conditional write refreshes that copy. Whether these bytes were kept."""
     now = time.time() if now is None else now
     packed = zlib.compress(data, 6)
-    if len(packed) > HISTORY_BYTES:
+    if not conflict and len(packed) > HISTORY_BYTES:
         return False
     with connect_vaults_db() as conn:
         newest = conn.execute("SELECT MAX(at) FROM vault_history WHERE link_id = ? AND path = ?",
                               (link_id, path)).fetchone()[0]
-        if newest and newest > _stamp(now - HISTORY_EVERY_S) and not always:
+        if newest and newest > _stamp(now - HISTORY_EVERY_S) and not always and not conflict:
             return False
-        conn.execute("INSERT INTO vault_history (link_id, path, at, data) VALUES (?, ?, ?, ?)",
-                     (link_id, path, _stamp(now), packed))
+        if conflict:
+            conn.execute("DELETE FROM vault_history WHERE link_id = ? AND path = ? AND conflict = ?",
+                         (link_id, path, conflict))
+        conn.execute("INSERT INTO vault_history (link_id, path, at, data, conflict) VALUES (?, ?, ?, ?, ?)",
+                     (link_id, path, _stamp(now), packed, conflict or None))
         conn.execute("DELETE FROM vault_history WHERE link_id = ? AND at < ?",
                      (link_id, _stamp(now - KEEP_HISTORY_DAYS * 86400)))
-        total = conn.execute("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM vault_history WHERE link_id = ?",
+        total = conn.execute("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM vault_history "
+                             "WHERE link_id = ? AND conflict IS NULL",
                              (link_id,)).fetchone()[0]
-        for entry_id, size in conn.execute("SELECT id, LENGTH(data) FROM vault_history WHERE link_id = ? ORDER BY at, id",
+        for entry_id, size in conn.execute("SELECT id, LENGTH(data) FROM vault_history "
+                                           "WHERE link_id = ? AND conflict IS NULL ORDER BY at, id",
                                            (link_id,)).fetchall():
             if total <= HISTORY_BYTES:
                 break

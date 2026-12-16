@@ -26,16 +26,23 @@ are read-only in Gamma). The mechanics it extends are
 [dev/documents.md](../dev/documents.md) "Viewers" and
 [dev/work_folders.md](../dev/work_folders.md).
 
+**Update, 2026-12-15 (migration step 75).** The one mode chosen below was
+split: [notes and files have independent modes](../dev/ai.md#reviewing-changes).
+The page header controls notes (`ai-review`) and the code view controls
+source files (`file-review`). Both use the same journal. The header's menu
+counts, steps through and decides note suggestions only. A file's hunks,
+and the typing drawn as suggestions, belong to the code view's review
+strip, which steps through the heads its view draws
+(`viewers/useHeadSteps.js`). Where this page says the header steps to a
+hunk, read the strip.
+
 ## The answer in short
 
-- **No switch of its own, per viewer or in Settings.** The review mode is
-  global already: Editing and Reviewing are the account's (the pref
-  `ai-review`), set from the page header's menu, which every page shows, a
-  work folder's `.tex` file included. That one mode extends to the files.
-  In Reviewing, what an agent on this computer changes in a work folder's
-  text file is a suggestion, as an agent's note edit is; in Editing it is
-  kept, with its diff and an Undo in the chat. What differs per viewer is
-  how a change is drawn, which needs no switch.
+- **The original choice was one mode.** The page header's menu set
+  `ai-review` for both notes and files. In Reviewing, a local agent's
+  changes to a work folder's text file became suggestions. In Editing,
+  Gamma kept them with a diff and an Undo in the chat. Since step 75 the
+  same choices apply to files through `file-review`.
 - **The base is the turn, not git.** A suggestion is what one turn of the
   agent changed: the file as the turn found it (a copy Gamma takes as the
   turn starts) against the file as the turn left it. Git's index or HEAD
@@ -787,9 +794,10 @@ skipped or stalled. Built as decided; the mechanics are
   notice share, ordered against the file's and the notes' typing by their
   history depths rather than markers in either history.
 - **One review cursor per page** (`chat/reviewOrder.js`), which the
-  header and the code view's strip both step from, set by every landing
-  and by the caret; a decided suggestion steps by its place, so none is
-  skipped.
+  header steps from, set by every landing and by the caret; a decided
+  suggestion steps by its place, so none is skipped. The code view's
+  strip steps through the heads its view draws, from its own last landing
+  or the caret (`viewers/useHeadSteps.js`).
 - **The layout is a preference** (`fileDiffLayout`, "In the text" or
   "Line by line"), account-wide, which the code view, its strip and the
   chat's card follow.

@@ -222,6 +222,10 @@ export async function workFolderScenarios(env) {
         const accept = hunk.getByRole("button", { name: "Accept", exact: true });
         await accept.waitFor({ timeout: 20000 });
         await hunk.getByText("External edit", { exact: true }).waitFor();
+        // LaTeX is prose and wraps by default (documents/editorProfiles.js): Wrap off for the wide line
+        const wrap = page.locator(".docTextBar").getByRole("button", { name: "Wrap lines" });
+        assertEq(await wrap.getAttribute("aria-pressed"), "true", "a .tex file opens wrapped");
+        await wrap.click();
         // Playwright's click scrolls a button into view, so check first that
         // no sideways scroll is needed to reach it.
         assert(await accept.evaluate((el) => {
@@ -242,7 +246,7 @@ export async function workFolderScenarios(env) {
     await step("work-folders: typing in the code view saves the file, as suggestions while Reviewing and plainly while Editing", async () => {
       const texPath = path.join(paperDir, "main.tex");
       const tex = await fileNamed(link.folder_id, "main.tex");
-      const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
+      const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
       const openRows = async () => (await user.api(`/api/ai/changes?page_id=${tex.id}`)).changes.filter((c) => (c.state || "open") === "open");
       await reviewing(true);
       const ctx = await desktop();
@@ -287,7 +291,7 @@ export async function workFolderScenarios(env) {
         // the saves held meanwhile, so what the strip lands on is the typing's drawing alone
         let letGo = () => {};
         const holding = new Promise((r) => { letGo = r; });
-        const textPut = (url) => url.pathname === `/api/folder-links/page/${tex.id}/text`;
+        const textPut = (url) => url.pathname === `/api/pages/${tex.id}/text`;
         await page.route(textPut, async (route) => {
           if (route.request().method() === "PUT") await holding;
           await route.continue();
@@ -342,6 +346,114 @@ export async function workFolderScenarios(env) {
       }
     });
 
+    await step("work-folders: the notes and the file each take their own mode: the notes set to Reading leave the file editable, and the file set to Reading keeps its text, selection and undo, read-only, the notes still editable", async () => {
+      const texPath = path.join(paperDir, "main.tex");
+      const tex = await fileNamed(link.folder_id, "main.tex");
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(tex.id));
+      const fileMode = page.locator('.reviewModeBtn[data-guide="file.reviewMode"]');
+      const notesMode = page.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+      const choose = async (button, name) => {
+        await button.click();
+        await page.locator(".reviewModeMenu").getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+      };
+      try {
+        const view = page.locator(".docTextView");
+        const editable = view.locator(".cm-content[contenteditable=true]");
+        await editable.waitFor({ timeout: 20000 });
+        // a text file's Notes window may start folded beside its code view
+        const folded = page.locator(".dockWindow.collapsed", { hasText: "Notes" });
+        if (await folded.count()) await folded.click();
+        await notesMode.waitFor({ timeout: 10000 });
+        // the notes set to Reading from the page header: the code view still edits and saves the file
+        await choose(notesMode, "Reading");
+        await until(async () => (await user.api("/api/reading")).pages.includes(tex.id), { timeout: 10000, what: "the notes set to Reading" });
+        assertEq(await fileMode.getAttribute("aria-label"), "Editing mode of this file: Editing", "the file keeps its mode");
+        await editable.click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.type("% typed while the notes are read"); // no Enter: one Undo step
+        await page.keyboard.press("ControlOrMeta+s");
+        await until(() => fs.readFileSync(texPath, "utf8").includes("% typed while the notes are read"), { timeout: 15000,
+          what: "the file saved with the notes set to Reading" });
+        await choose(notesMode, "Editing");
+        await until(async () => !(await user.api("/api/reading")).pages.includes(tex.id), { timeout: 10000, what: "the notes' Reading lifted" });
+        // the file set to Reading from the code view's bar: read-only, the same view (its undo still there), the notes untouched
+        await view.evaluate((el) => { el.querySelector(".cm-editor").dataset.kept = "1"; });
+        await choose(fileMode, "Reading");
+        await view.locator(".cm-content[contenteditable=false]").waitFor({ timeout: 10000 });
+        assertEq(await view.locator('.cm-editor[data-kept="1"]').count(), 1, "the editor kept, not rebuilt");
+        assertEq((await user.api("/api/reading")).pages.includes(tex.id), false, "the notes are not set to Reading");
+        assertEq(await notesMode.getAttribute("aria-label"), "Editing mode of the notes: Editing", "the notes keep their mode");
+        // another app's save still reaches the read-only view, and so does putting it back
+        const before = fs.readFileSync(texPath, "utf8");
+        const shown = () => view.locator(".cm-content").innerText();
+        write(texPath, `% saved by another app while read\n${before}`);
+        await sync(link);
+        await until(async () => (await shown()).includes("% saved by another app while read"), { timeout: 20000,
+          what: "the disk's new version in the view of a file set to Reading" });
+        write(texPath, before);
+        await sync(link);
+        await until(async () => !(await shown()).includes("% saved by another app while read"), { timeout: 20000,
+          what: "and the version put back" });
+        assertEq(await view.locator('.cm-editor[data-kept="1"]').count(), 1, "still the same editor");
+        await choose(fileMode, "Editing");
+        await editable.waitFor({ timeout: 10000 });
+        await editable.click();
+        await page.keyboard.press("ControlOrMeta+z");
+        await until(() => !fs.readFileSync(texPath, "utf8").includes("% typed while the notes are read"), { timeout: 15000,
+          what: "Undo after the round trip through Reading takes the typing back" });
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false, surface: "file" } });
+        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+      }
+    });
+
+    await step("work-folders: a save refused because another device set the file to Reading keeps the typing, read-only, and saves it once Reading lifts", async () => {
+      const texPath = path.join(paperDir, "main.tex");
+      const tex = await fileNamed(link.folder_id, "main.tex");
+      const setReading = (on) => user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on, surface: "file" } });
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(tex.id));
+      try {
+        const view = page.locator(".docTextView");
+        const editable = view.locator(".cm-content[contenteditable=true]");
+        await editable.waitFor({ timeout: 20000 });
+        // the first save waits until the other device's Reading has landed, so the server refuses it
+        let hold = true, release = () => {};
+        const held = new Promise((resolve) => { release = resolve; });
+        await page.route(`**/api/pages/${tex.id}/text`, async (route) => {
+          if (route.request().method() === "PUT" && hold) { hold = false; await held; }
+          await route.continue();
+        });
+        await view.evaluate((el) => { el.querySelector(".cm-editor").dataset.kept = "1"; });
+        await editable.click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.type("% typed before Reading"); // no Enter: one Undo step
+        await until(() => !hold, { timeout: 15000, what: "the save sent" });
+        await setReading(true);
+        release();
+        await view.getByText("This file is set to Reading, so it is read-only here.").waitFor({ timeout: 15000 });
+        await view.locator(".cm-content[contenteditable=false]").waitFor({ timeout: 10000 });
+        assert((await view.locator(".cm-content").innerText()).includes("% typed before Reading"), "the typing kept on screen");
+        assert(!fs.readFileSync(texPath, "utf8").includes("% typed before Reading"), "and not written");
+        await setReading(false);
+        await until(() => fs.readFileSync(texPath, "utf8").includes("% typed before Reading"), { timeout: 15000,
+          what: "the typing saved once Reading lifted elsewhere" });
+        await editable.waitFor({ timeout: 10000 });
+        assertEq(await view.locator('.cm-editor[data-kept="1"]').count(), 1, "the same editor throughout, its undo kept");
+        await editable.click();
+        await page.keyboard.press("ControlOrMeta+z");
+        await until(() => !fs.readFileSync(texPath, "utf8").includes("% typed before Reading"), { timeout: 15000,
+          what: "Undo takes it back" });
+        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text -> 423/]);
+      } finally {
+        await ctx.close();
+        await setReading(false);
+      }
+    });
+
     // The review in the code view (docs/dev/ai.md "Reviewing changes"): the
     // typing drawn as it is typed, the two layouts, Accept and Reject as
     // steps of the undo, and the strip's Previous and Next. Each step leaves
@@ -349,7 +461,7 @@ export async function workFolderScenarios(env) {
     // save, so its put-back is a suggestion, kept through the API).
     const texPath = path.join(paperDir, "main.tex");
     const texPage = () => fileNamed(link.folder_id, "main.tex");
-    const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
+    const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
     const openOn = async (id) => (await user.api(`/api/ai/changes?page_id=${id}`)).changes.filter((c) => (c.state || "open") === "open");
     const keepOpen = async (id) => {
       const ids = (await openOn(id)).map((c) => c.id);
@@ -400,7 +512,7 @@ export async function workFolderScenarios(env) {
       const held = [];
       let release = () => {};
       const gate = new Promise((r) => { release = r; });
-      const saves = (url) => url.pathname === `/api/folder-links/page/${tex.id}/text`;
+      const saves = (url) => url.pathname === `/api/pages/${tex.id}/text`;
       await page.route(saves, async (route) => {
         if (route.request().method() !== "PUT") return route.continue();
         held.push(route.request());
@@ -450,8 +562,8 @@ export async function workFolderScenarios(env) {
 
         // Editing: the typing is plain text, drawn as nothing before or after its save
         await reviewing(false);
-        // (the code view reads the account's mode itself, with no notes header shown)
-        const modeRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/prefs/ai-review", { timeout: 20000 });
+        // (the code view reads the file's mode itself, with no notes header shown)
+        const modeRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/prefs/file-review", { timeout: 20000 });
         await page.reload();
         await modeRead;
         await content.waitFor({ timeout: 20000 });
@@ -478,7 +590,7 @@ export async function workFolderScenarios(env) {
       let release = () => {};
       let gate = Promise.resolve();
       const hold = () => { gate = new Promise((r) => { release = r; }); };
-      await page.route((url) => url.pathname === `/api/folder-links/page/${id}/text`, async (route) => {
+      await page.route((url) => url.pathname === `/api/pages/${id}/text`, async (route) => {
         if (route.request().method() === "PUT") await gate;
         await route.continue();
       });
@@ -569,14 +681,14 @@ export async function workFolderScenarios(env) {
       }
     });
 
-    await step("work-folders: a decision pressed while the typing is not saved decides what the save made of it: the header's Accept all keeps the typing with the suggestions listed, and the Accept of your own suggestion you typed into keeps it at the first press", async () => {
+    await step("work-folders: a decision pressed while the typing is not saved decides what the save made of it: the strip's Accept all keeps the typing with the suggestions listed, and the Accept of your own suggestion you typed into keeps it at the first press", async () => {
       const tex = await texPage();
       const original = fs.readFileSync(texPath, "utf8");
       const ctx = await desktop();
       try {
         await seed(tex.id, original, [3]);
         const page = await openPage(ctx, at(tex.id));
-        const { view, content, hunk } = codeView(page);
+        const { view, content, bar, hunk } = codeView(page);
         // each press made while its typing's save is held, so it always meets typing not saved
         const saves = await holdSaves(page, tex.id);
         await hunk.waitFor({ timeout: 20000 });
@@ -584,13 +696,11 @@ export async function workFolderScenarios(env) {
         await page.keyboard.press("Control+End");
         await page.keyboard.type("% typed before Accept all\n");
         await view.locator(".docDiffHunk.pending").waitFor({ timeout: 5000 });
-        // the notes' header, its mode menu: the Notes window unfolded beside the code view
-        const folded = page.locator(".dockWindow.collapsed", { hasText: "Notes" });
-        if (await folded.count()) await folded.click();
-        await page.locator(".reviewModeBtn").click();
-        const menu = page.locator(".reviewModeMenu");
-        await menu.getByText("1 suggestion on this page", { exact: true }).waitFor({ timeout: 10000 });
-        await menu.getByRole("menuitem", { name: "Accept all" }).click();
+        // the strip's Accept all, the file's (the header's decides the notes alone)
+        const strip = bar.locator(".docReviewStrip");
+        await until(async () => (await strip.locator(".docReviewCount").innerText()).trim() === "2 suggestions", { timeout: 10000,
+          what: "the suggestion listed and the typing counted" });
+        await strip.getByRole("button", { name: "Accept all", exact: true }).click();
         await page.waitForTimeout(300);
         saves.release();
         await until(() => fs.readFileSync(texPath, "utf8").includes("% typed before Accept all"), { timeout: 15000, what: "Accept all saved the typing" });
@@ -711,7 +821,7 @@ export async function workFolderScenarios(env) {
       }
     });
 
-    await step("work-folders: the review strip's Next and Previous visit each drawn suggestion in line order and wrap, counting \"k of N\"; Enter on Next only steps; the header's Next and the strip's go on from one place; its Accept lands on the next one", async () => {
+    await step("work-folders: the review strip's Next and Previous visit each drawn suggestion in line order and wrap, counting \"k of N\"; Enter on Next only steps; its Accept lands on the next one", async () => {
       const tex = await texPage();
       const original = fs.readFileSync(texPath, "utf8");
       const ctx = await desktop();
@@ -747,18 +857,8 @@ export async function workFolderScenarios(env) {
         await page.keyboard.press("Enter");
         await lands(1, 3, keys[0], "Enter on Next again (wrapped)");
         assertEq((await openOn(tex.id)).length, 3, "Enter on Next decided nothing");
-        // the header's Next and the strip's step from one cursor (the Notes
-        // window, which holds the header, may start folded beside the code view)
-        const folded = page.locator(".dockWindow.collapsed", { hasText: "Notes" });
-        if (await folded.count()) await folded.click();
-        await page.locator(".reviewModeBtn").click();
-        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion", exact: true }).click();
-        await lands(2, 3, keys[1], "the header's Next");
-        await page.keyboard.press("Escape"); // the menu stays open for more steps
         await stripBtn("Next suggestion").click();
-        await lands(3, 3, keys[2], "the strip's Next after the header's");
-        await stripBtn("Previous suggestion").click();
-        await lands(2, 3, keys[1], "Previous");
+        await lands(2, 3, keys[1], "Next");
         // the strip's Accept keeps the second and lands on the third
         await strip.locator(".reviewBtns").getByRole("button", { name: "Accept", exact: true }).click();
         await lands(2, 2, keys[2], "the strip's Accept");

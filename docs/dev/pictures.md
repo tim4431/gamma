@@ -322,7 +322,7 @@ paste"), and a selection's pictures ride on it with its strokes.
 - **As a suggestion** ([ai.md](ai.md#reviewing-changes)). In Reviewing, a
   picture placed, moved, resized, turned, flipped, cropped or restyled is
   a suggestion of its author, many saves of one picture one suggestion. It
-  is framed by its turned frame (`noteReview.placedBox`, over
+  is framed by its turned frame (`reviewChanges.placedBox`, over
   `normalizePicture` and `turnedBox`), with a dashed ghost where its
   first step found it. A deleted picture is a dashed red frame at its old
   turned frame. Reject writes the frame back by the merge's parts

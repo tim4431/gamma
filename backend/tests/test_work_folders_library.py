@@ -121,8 +121,8 @@ def test_a_folders_work_folder_is_the_nearest_mark_on_its_chain():
     tree = _tree()
     assert [tree.work_of(f) for f in ("W1", "D1", "D1a", "D2", "L1", "L1a", "H", "W2", "D3", "X", "Gone", "folders")] \
         == ["W1", "W1", "W1", "W1", "", "", "", "W2", "W2", "", "", ""]
-    assert tree.mark("W1") == {"pull": True, "library": False}
-    assert tree.mark("W2") == {"pull": False, "library": True}  # only true is true
+    assert tree.mark("W1") == {"pull": True, "library": False, "edit": False, "keeper": ""}
+    assert tree.mark("W2") == {"pull": False, "library": True, "edit": False, "keeper": ""}  # only true is true
     assert tree.mark("D1") is None and tree.mark("X") is None
     assert tree.roots() == ["W1", "W2"]
     assert tree.subtree("W1") == {"W1", "D1", "D1a", "D2"} and tree.subtree("Gone") == set()
@@ -148,10 +148,11 @@ def test_a_marked_folder_is_read_from_the_workspace():
     w = make_folder(owner, "WFL Paper")
     figures = make_folder(owner, "WFL Paper/figures")
     plain = make_folder(owner, "WFL Library")
-    assert mark_work_folder(owner, w, library=True) == {"pull": True, "library": True}
+    mark = mark_work_folder(owner, w, library=True)
+    assert mark == {"pull": True, "library": True, "edit": False, "keeper": ""}
     with connect_pages_db(workspace_of("wfl_owner")) as conn:
         tree = marks.Tree.read(conn)
-    assert (tree.work_of(figures), tree.work_of(plain), tree.mark(w)) == (w, "", {"pull": True, "library": True})
+    assert (tree.work_of(figures), tree.work_of(plain), tree.mark(w)) == (w, "", mark)
     assert tree.names[figures] == "figures" and w in tree.roots()
     assert work_props(w, "main.pdf", directory=figures, library=True) == {
         "work_folder": w, "file_name": "main.pdf", "folders": [figures], "library": True}

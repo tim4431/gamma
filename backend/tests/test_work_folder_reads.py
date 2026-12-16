@@ -96,7 +96,7 @@ def test_the_listing_leaves_out_the_files_the_library_does_not_list(r):
     main = listed[r.p["main"]]["properties"]
     assert (main["work_folder"], main["library"], main["file_name"]) == (r.W, True, "main.pdf")
     tree = {f["id"]: f for f in out["folders"]["children"]}
-    assert tree[r.W]["properties"]["vault"] == {"pull": True, "library": False}
+    assert tree[r.W]["properties"]["vault"] == {"pull": True, "library": False, "edit": False, "keeper": ""}
 
 
 def test_work_counts_count_each_directorys_own_files(r):

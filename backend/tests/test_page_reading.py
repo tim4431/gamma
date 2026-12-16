@@ -124,23 +124,37 @@ def test_a_page_is_set_to_reading_for_the_account_alone(page, monkeypatch):
     ann, bob = clients[ANN], clients[BOB]
     told = []
     monkeypatch.setattr(collab, "publish_account", lambda user, message: told.append((user, message)))
-    assert ann.get("/api/reading").json() == {"pages": []}
+    assert ann.get("/api/reading").json() == {"pages": [], "files": []}
     r = _reading(ann, ids["page"])
     assert r.status_code == 200 and r.json() == {"page_id": ids["page"], "on": True}, r.text
-    assert told == [(account_of(ANN), {"t": "reading", "ws": ids["ws"], "page_id": ids["page"], "on": True})]
+    nudge = {"t": "reading", "ws": ids["ws"], "page_id": ids["page"], "on": True, "surface": "notes"}
+    assert told == [(account_of(ANN), nudge)]
     assert _reading(ann, ids["page"]).status_code == 200, "set twice, it is one lock"
-    assert ann.get("/api/reading").json() == {"pages": [ids["page"]]}
-    assert bob.get("/api/reading").json() == {"pages": []}, "for her alone"
-    assert _reading(ann, ids["page"], on=False).json() == {"page_id": ids["page"], "on": False}
-    assert told[-1] == (account_of(ANN), {"t": "reading", "ws": ids["ws"], "page_id": ids["page"], "on": False})
-    assert ann.get("/api/reading").json() == {"pages": []}
+    assert ann.get("/api/reading").json() == {"pages": [ids["page"]], "files": []}
+    url = f"/api/pages/{ids['page']}/reading"
+    tree = f"/api/blocks/{ids['page']}/subtree"
+    assert ann.put(url, json={"on": True, "surface": "files"}).status_code == 422
+    assert ann.put(url, json={"on": True, "surface": "file"}).is_success
+    assert told[-1] == (account_of(ANN), {**nudge, "surface": "file"})
+    assert ann.get("/api/reading").json() == {"pages": [ids["page"]], "files": [ids["page"]]}
+    assert bob.get("/api/reading").json() == {"pages": [], "files": []}, "for her alone"
+    assert ann.put(url, json={"on": False, "surface": "notes"}).json() == {"page_id": ids["page"], "on": False}
+    assert told[-1] == (account_of(ANN), {**nudge, "on": False})
+    sub = ann.get(tree).json()
+    assert sub["reading"] is False and sub["file_reading"] is True
+    assert bob.get(tree).json()["file_reading"] is False
+    share = ann.post(f"/api/share/{ids['page']}").json()["token"]
+    assert ann.get(tree, params={"share": share}).json()["file_reading"] is False
+    assert ann.put(url, json={"on": False, "surface": "file"}).is_success
+    assert told[-1] == (account_of(ANN), {**nudge, "on": False, "surface": "file"})
+    assert ann.get("/api/reading").json() == {"pages": [], "files": []}
 
 
 def test_only_a_members_session_that_edits_sets_reading(page):
     clients, ids = page
     ann, vic = clients[ANN], clients[VIC]
     assert _reading(vic, ids["page"]).status_code == 403, "a viewer changes nothing anyway"
-    assert vic.get("/api/reading").json() == {"pages": []}
+    assert vic.get("/api/reading").json() == {"pages": [], "files": []}
     agent = fresh_client()
     agent.headers["Authorization"] = f"Bearer {token_for(ann, 'write', 'Codex')}"
     try:
@@ -153,7 +167,7 @@ def test_only_a_members_session_that_edits_sets_reading(page):
     assert ann.get("/api/reading", params={"share": share}).status_code == 403
     assert _reading(ann, ids["first"]).status_code == 404, "a note is no page"
     assert _reading(ann, "no-such-page").status_code == 404
-    assert ann.get("/api/reading").json() == {"pages": []}
+    assert ann.get("/api/reading").json() == {"pages": [], "files": []}
 
 
 # --- the account's agents -----------------------------------------------------
@@ -434,7 +448,7 @@ def test_the_suggestions_on_a_page_in_reading_are_drawn_not_decided(page):
     assert (drawn["id"], drawn["author"]) == (change, BOB)
     for decision in ("keep", "undo", "redo"):
         r = ann.post(f"/api/ai/changes/{change}", json={"decision": decision})
-        assert r.status_code == 403 and r.json() == {"detail": page_reading.DETAIL, "error": "page_reading",
+        assert r.status_code == 403 and r.json() == {"detail": page_reading.DETAIL["notes"], "error": "page_reading",
                                                     "page_id": ids["page"]}, (decision, r.text)
         assert r.headers[page_reading.HEADER] == ids["page"]
     assert ann.post("/api/ai/changes/keep", json={"ids": [change]}).json() == {"kept": []}
@@ -544,7 +558,7 @@ def test_an_import_adds_nothing_to_a_page_in_reading(page):
         "lib.zip", _zotero_zip([(key, "A Zotero paper", None, [("n1", "a note"), ("n2", "more")], [])]),
         "application/zip")})
     assert r.status_code == 200, r.text
-    assert r.json()["skipped"] == [{"title": "A Zotero paper", "reason": page_reading.DETAIL}]
+    assert r.json()["skipped"] == [{"title": "A Zotero paper", "reason": page_reading.DETAIL["notes"]}]
     assert {page_id: _unchanged({**ids, "page": page_id}) for page_id in kept} == kept
 
 
@@ -555,14 +569,16 @@ def test_reading_stays_through_recently_deleted_and_goes_with_the_membership(lab
     bob = clients[BOB]
     page = _block(bob, "root", "bob's page")
     assert _reading(bob, page).status_code == 200
+    page_reading.set_reading(ws, account_of(BOB), page, True, surface="file")
     assert bob.delete(f"/api/blocks/{page}").status_code == 200
     assert bob.post(f"/api/trash/{page}/restore").status_code == 200
-    assert bob.get("/api/reading").json() == {"pages": [page]}
+    assert bob.get("/api/reading").json() == {"pages": [page], "files": [page]}
     text, _ = run_agent_tool(ws, _scope(BOB), "create_block", {"parent_id": page, "content": "x"})
     assert text.startswith(READING_PREFIX), text
     workspaces.remove_member(ws, account_of(BOB))
     try:
         assert page_reading.pages(ws, account_of(BOB)) == []
+        assert page_reading.pages(ws, account_of(BOB), surface="file") == []
     finally:
         workspaces.set_member(ws, account_of(BOB), "editor", by=account_of(ANN))
 
@@ -584,17 +600,19 @@ def test_a_backup_carries_no_reading_and_a_restore_keeps_the_live_rows(tmp_path,
                                    {"block_id": note, "mode": "append", "content": " (suggested)"})
         change = action["change_id"]
         assert _reading(c, page).status_code == 200
+        page_reading.set_reading(ws, account_of("rd-restorer"), page, True, surface="file")
         zpath = tmp_path / "reading.zip"
         ws_backup.write_zip(ws, zpath, uploads=False)
         with zipfile.ZipFile(zpath) as z:
             (tmp_path / "pages.db").write_bytes(z.read("pages.db"))
         with sqlite3.connect(str(tmp_path / "pages.db")) as copy:
             assert copy.execute("SELECT COUNT(*) FROM page_reading").fetchone()[0] == 0
+            assert copy.execute("SELECT COUNT(*) FROM file_reading").fetchone()[0] == 0
         told = []
         monkeypatch.setattr(collab, "publish_page",
                             lambda ws_, pages, message, accounts=(): told.append((list(pages), message)))
         ws_backup.restore_zip(ws, zpath, "replace")
-        assert page_reading.pages(ws, account_of("rd-restorer")) == [page], "the live rows stay"
+        assert c.get("/api/reading").json() == {"pages": [page], "files": [page]}, "the live rows stay"
         assert agent_changes.find(ws, change)["state"] == "kept"
         assert ([page], {"t": "ai_changes", "ws": ws, "page_id": page}) in told
     finally:

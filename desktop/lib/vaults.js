@@ -5,33 +5,31 @@
 // pulls (Gamma to disk), pushes (disk to Gamma: nothing, its PDFs, or
 // everything), or both. On a LOCAL server the vault is that server's own and
 // reads the workspace in-process. A REMOTE server's folder is synced by the
-// host local server (ensureHost) with a token minted on the remote, read
-// over HTTP: no clone, only the folder's files come down. The shell asks for
-// the directory or the file (the native picker; GAMMA_SHELL_PICK_DIR and
+// host local server (startHost, in its own session) with a token minted on
+// the remote (hostVault), read over HTTP: no clone, only the folder's files
+// come down. The shell asks for the directory or the file (the native picker; GAMMA_SHELL_PICK_DIR and
 // GAMMA_SHELL_PICK_FILE in tests), shows what the server found there and
 // what the first round would do (the vault dialog, a view of the sync panel:
 // askVault), mints the token, and makes the vault through the servers'
 // public API. Only the shell names a path: the routes that take one want its
 // word (shellWord, X-Gamma-Shell). The ways in: a folder's "Sync with this
 // computer…" in Gamma's page and the panel's chooser (addFolderVault), "Add a
-// synced vault…" in the launcher and the panel (addDirectoryVault), a folder
-// opened with Gamma from the file manager (lib/systemFiles.js
-// newWorkFolder), a page's "Push from a file on this computer…"
-// (addFileVault). A directory that is the Desktop, Downloads… is asked about
-// first (broadOk). A work folder (a vault
-// of a local server's folder that pushes everything, docs/dev/work_folders.md:
-// a directory added, or an empty folder synced with one) asks nothing here:
-// the shell makes it paused and choosing, then opens the server's window on
-// its folder with its tracking dialog (`?track=`, makeWorkFolder), where the
-// person chooses what it tracks; the page answers through the server, never
-// through the shell. An empty folder of a REMOTE server becomes a work folder
-// there the same way (makeRemoteWorkFolder), kept by the host with a write
-// token; its dialog shows in the host's own window, which the page's
-// `tracked` ask takes back to that server (trackedFromPage), so the
-// directory's names stay on this computer. The rounds are the server's; the
-// sync panel (lib/syncPanel.js) shows each vault and acts on it. In the Mac App Store build the
-// server that is to read or write there first starts again when it started
-// before the pick (reachFolder).
+// synced folder…" in the launcher, the panel and Gamma's library menu
+// (addSyncedFolder), a folder opened with Gamma from the file manager
+// (lib/systemFiles.js newWorkFolder), a page's "Push from a file on this
+// computer…" (addFileVault). A directory that is the Desktop, Downloads… is
+// asked about first (broadOk). A work folder (a vault of a folder that
+// pushes everything, docs/dev/work_folders.md: a directory added, or an
+// empty folder synced with one) asks nothing here: the shell makes it paused
+// and choosing, then opens the server's window on its folder with its
+// tracking dialog (`?track=`, makeWorkFolder), where the person chooses what
+// it tracks; the page answers through the server, never through the shell.
+// A REMOTE server's work folder, a new folder made there or an empty one, is
+// lib/remoteFolders.js's: its tracking dialog is the host's, shown over the
+// window. The rounds are the server's; the sync panel (lib/syncPanel.js)
+// shows each vault and acts on it. In the Mac App Store build the server
+// that is to read or write there first starts again when it started before
+// the pick (reachFolder).
 
 const { app, session } = require('electron');
 const path = require('path');
@@ -52,9 +50,9 @@ async function listLinks(api, wsId) {
     return all.filter((l) => !l.remote_url && l.workspace_id === wsId).map((l) => ({ ...l, server: ctx.current.id }));
   }
   if (!registry.load().servers.some((s) => s.type === 'local')) return [];
-  const host = await ctx.ensureHost(api);
-  const all = (await api(host.origin, '/api/folder-links')).links || [];
-  return all.filter((l) => l.remote_url === origin && l.workspace_id === wsId).map((l) => ({ ...l, server: host.local.id }));
+  const host = await startHost();
+  const all = (await host.api(host.origin, '/api/folder-links')).links || [];
+  return all.filter((l) => l.remote_url === origin && l.workspace_id === wsId).map((l) => ({ ...l, server: host.srv.id }));
 }
 
 // The open workspace's folders, and its folders' vaults (not its files').
@@ -73,8 +71,12 @@ async function listFolders(wsId) {
 // and what the first round would do, a sentence for each setting of them
 // (keeping.firstRound; one that is not `ok` shuts Sync). `view`: `{ path,
 // server, workspace, folder, newFolder, remote, preview, pull, push }`, the
-// last two the switches as they start. One at a time: a newer one cancels
-// the one shown. Resolves to `{ pull, push }`, or null when cancelled. While
+// last two the switches as they start. *Add a synced folder…* asked in the
+// window of another server asks where instead (`places`, `[{ id, label,
+// name, remote }]`, and `place`, the one it starts on; no switches: a
+// synced folder pushes everything and pulls), a sentence each
+// (keeping.newFolderSaid), and resolves to `{ place }`. One at a time: a
+// newer one cancels the one shown. Resolves to `{ pull, push }`, or null when cancelled. While
 // it is up the bar stays expanded on it (setBarExpanded), the page's asks
 // wait (fromPage), and the window going to the launcher or to another server
 // cancels it (cancelVaultAsk): it was asked about what the window showed.
@@ -84,8 +86,12 @@ function askVault(view) {
   if (vaultAsk) vaultAsk.resolve(null);
   return new Promise((resolve) => {
     const sentences = {};
-    for (const pull of [true, false]) {
-      for (const push of keeping.PUSH) sentences[`${pull}:${push}`] = keeping.firstRound({ ...view, pull, push });
+    if (view.places) {
+      for (const place of view.places) sentences[place.id] = keeping.newFolderSaid({ ...view, place });
+    } else {
+      for (const pull of [true, false]) {
+        for (const push of keeping.PUSH) sentences[`${pull}:${push}`] = keeping.firstRound({ ...view, pull, push });
+      }
     }
     vaultAsk = { ...view, id: ++vaultAsks, sentences, resolve };
     ctx.setBarExpanded(true);
@@ -94,11 +100,15 @@ function askVault(view) {
 }
 
 // The dialog answered: true when `id` is the one shown and the answer one
-// its sentences allow (or null, a cancel).
+// its sentences allow (or null, a cancel): a place it offered, for one that
+// asks where.
 function answerVault(id, answer) {
   if (!vaultAsk || vaultAsk.id !== id) return false;
-  const choice = answer ? { pull: Boolean(answer.pull), push: keeping.pushWord(answer.push) } : null;
-  if (choice && !(vaultAsk.sentences[`${choice.pull}:${choice.push}`] || {}).ok) return false;
+  const where = Boolean(vaultAsk.places);
+  const choice = !answer ? null : where ? { place: String(answer.place || '') } : { pull: Boolean(answer.pull), push: keeping.pushWord(answer.push) };
+  const said = choice && (where ? Object.prototype.hasOwnProperty.call(vaultAsk.sentences, choice.place) && vaultAsk.sentences[choice.place]
+    : vaultAsk.sentences[`${choice.pull}:${choice.push}`]);
+  if (choice && !(said || {}).ok) return false;
   const { resolve } = vaultAsk;
   vaultAsk = null;
   ctx.setBarExpanded(false);
@@ -130,11 +140,12 @@ function previewVault(api, origin, headers, dir, folder) {
 const adopts = (preview) => Boolean(preview.marker && !preview.marker.link_id);
 
 // How a folder's vault starts: pulling, and pushing nothing while the folder
-// has pages; an empty folder and a directory with notes or PDFs push
-// everything, a work folder, of another server's folder too (whose emptiness
-// that server's own answer settles: makeRemoteWorkFolder).
+// has pages; an empty folder pushes everything, a work folder of whatever
+// directory (a LaTeX project with no PDF yet, an empty one), of another
+// server's folder too (whose emptiness that server's own answer settles:
+// lib/remoteFolders.js makeRemoteWorkFolder).
 function firstPush(preview) {
-  return !preview.pages && (preview.notes || preview.pdfs) ? 'everything' : 'off';
+  return !preview.pages ? 'everything' : 'off';
 }
 
 // The pages a folder of a remote server holds, for the dialog's sentence (the
@@ -149,25 +160,6 @@ async function remotePages(api, origin, headers, folderId) {
   }
 }
 
-// Why workspace `wsId` of the remote at `origin` (`remoteName`, as the bar
-// names it) takes no work folder from this computer, or '' when it does:
-// GET /api/sync/whoami, asked with the window's session `api`, says whether
-// that server keeps work folders (`work_folders`) and the account's role
-// there, which writes as an owner's or an editor's.
-async function remoteWorkRefusal(api, origin, wsId, remoteName) {
-  const older = `${remoteName} is older than this app and keeps no synced folders`;
-  let who;
-  try {
-    who = await api(origin, '/api/sync/whoami', { headers: { 'X-Gamma-Workspace': wsId } });
-  } catch (e) {
-    if (!(e.status >= 400 && e.status < 500)) throw e;
-    return e.status === 404 ? older : e.message;
-  }
-  if (!who.work_folders) return older;
-  if (who.role !== 'owner' && who.role !== 'editor') return 'your account may only view this workspace there';
-  return '';
-}
-
 // A work folder made from the directory `picked` on the local server `srv`
 // (at `origin`, through `api`) in its workspace `ws` (`headers`), into a new
 // folder named `name` or the folder `body.folder`: what `preview` refuses (a
@@ -176,7 +168,11 @@ async function remoteWorkRefusal(api, origin, wsId, remoteName) {
 // opened when another shows, goes to its folder with its tracking dialog,
 // which saves what it tracks and runs its first round; `tick`, a file's path
 // in the directory, is ticked there (a Markdown file opened with Gamma,
-// *Edit in Gamma*). → the link, or null.
+// *Edit in Gamma*). One the server refuses for pushing everything, which
+// a vault that pushes less is not refused (its `error_kind` "pushes": a
+// clone's or a Zotero-linked workspace, a folder another pushing vault
+// overlaps), throws marked `refused`, for addFolderVault to ask the vault
+// dialog instead; any other refusal is the error. → the link, or null.
 async function makeWorkFolder({ srv, origin, api, ws, headers, name, picked, preview, body, tick = '' }) {
   if (preview.refusal) {
     ctx.showNotice(preview.refusal);
@@ -191,6 +187,9 @@ async function makeWorkFolder({ srv, origin, api, ws, headers, name, picked, pre
       headers: { ...ctx.JSON_TYPE, ...ctx.shellWord(origin), ...headers },
       body: JSON.stringify({ path: picked, ...body, pull: true, push: 'everything', choose: true, adopt: adopts(preview) }),
     });
+  } catch (e) {
+    if (e.status >= 400 && e.status < 500 && e.body && e.body.error_kind === 'pushes') e.refused = true;
+    throw e;
   } finally {
     ctx.busy = null;
     ctx.pushState();
@@ -205,132 +204,53 @@ async function makeWorkFolder({ srv, origin, api, ws, headers, name, picked, pre
   return link;
 }
 
-// The work folders of another server whose tracking dialog the host's window
-// shows, by the host's link id: `{ host, nas, remoteOrigin, remoteName, wsId,
-// folderId, tokenId, name }`, the host's server id, that server's in the
-// registry (null when it is not there), the folder's workspace and id there,
-// and the token the vault holds there. The page's `tracked` ask
-// (trackedFromPage) is taken only for one of these.
-const tracking = new Map();
-
-// The host's own workspace for its window, where a work folder of another
-// server's tracking dialog shows: the personal one of the account `api` is
-// signed into there, else its default. Never that server's ids.
-async function hostWorkspace(api, origin) {
-  const info = await api(origin, '/api/session');
-  return (openFiles.personalOf(info) || {}).id || info.default_workspace || '';
-}
-
-// A work folder of another server (docs/dev/work_folders.md): the empty
-// folder `folderId` of workspace `wsId` of the remote at `origin` (`shown`,
-// as the registry has it), through the window's session `api`, kept by the
-// host (`host`: `{ local, origin }`) from the directory `picked`. What
-// `preview` refuses is said in the bar and nothing is made. Else a write
-// token minted there, as a pushing vault's, and the vault made on the host
-// paused and choosing (the host marks the folder there and refuses one that
-// holds pages, or that its server would not mark), this computer shown there
-// (showComputer), then the host's own window, its tracking dialog open
-// (`?track=`) over the host's own workspace: the directory's names never go
-// to that server, only the files the person ticks. The token is remembered
-// (tracking) so that a Cancel there revokes it; a vault not made revokes it
-// at once, and one that server or the host refuses (a 4xx: the token not
-// minted, a clone's or a Zotero-linked workspace, a nested folder) throws
-// marked `refused`, for the vault dialog to be asked instead. → the link, or
-// null.
-async function makeRemoteWorkFolder({ host, api, origin, shown, wsId, folderId, name, picked, preview }) {
-  if (preview.refusal) {
-    ctx.showNotice(preview.refusal);
-    return null;
-  }
-  const wsHeaders = { 'X-Gamma-Workspace': wsId };
-  ctx.busy = `Adding the synced folder ${name}…`;
-  ctx.pushState();
+// A vault of workspace `wsId` of the remote at `origin` (`remoteName`, as
+// the bar names it), kept by the host (`host`: `{ srv, origin, api }`,
+// startHost): the host asked whether a token may go there (beforeMint), a
+// token minted there with the window's session `api` (`token`: its `name`,
+// its `scope`, and `user`, the account the flow pinned, which that server
+// holds the mint to), the vault made on the host with it (`body`, with the
+// shell's word), the host remembered for launch, and this computer shown
+// there (showComputer). `shown`: the server the window must still show once
+// the host answered. A token minted for a vault that was never made is
+// revoked. → `{ link, unshown }`, `unshown` why this computer is not shown
+// there, the vault made all the same.
+async function hostVault({ host, api, origin, wsId, remoteName, token: { name, scope, user = '' }, body, shown = null }) {
   let token = null;
   let link;
-  let unshown = null; // why this computer is not shown on the remote, the vault made all the same
   try {
-    await ctx.beforeMint(api, host.origin, origin);
+    await ctx.beforeMint(host.api, host.origin, origin);
+    if (shown) ctx.stillOn(shown);
     token = await api(origin, '/api/integrations/tokens', {
       method: 'POST',
-      headers: { ...ctx.JSON_TYPE, ...wsHeaders },
-      body: JSON.stringify({ name: `Gamma desktop: ${name} synced folder`.slice(0, 80), scope: 'write', expires_in_days: 365 }),
+      headers: { ...ctx.JSON_TYPE, 'X-Gamma-Workspace': wsId, ...(user ? { 'X-Gamma-User': user } : {}) },
+      body: JSON.stringify({ name: name.slice(0, 80), scope, expires_in_days: 365 }),
     });
-    link = await api(host.origin, '/api/folder-links', {
+    link = await host.api(host.origin, '/api/folder-links', {
       method: 'POST',
       headers: { ...ctx.JSON_TYPE, ...ctx.shellWord(host.origin) },
-      body: JSON.stringify({ folder: folderId, path: picked, notes: true, pull: true, push: 'everything', choose: true,
-        remote_url: origin, workspace: wsId, token: token.token, token_id: token.id }),
+      body: JSON.stringify({ ...body, remote_url: origin, workspace: wsId, token: token.token, token_id: token.id }),
     });
-    tracking.set(link.id, { host: host.local.id, nas: shown.id, remoteOrigin: origin, remoteName: shown.name, wsId, folderId, tokenId: token.id, name });
-    token = null; // the host holds it now
-    registry.setSettings({ folderHost: host.local.id }); // runs at launch with the clones' hosts
-    unshown = await ctx.showComputer({ remote: api, remoteOrigin: origin, remoteName: shown.name, wsId, host: { origin: host.origin, api } });
   } catch (e) {
     if (token) await ctx.revokeToken(api, origin, wsId, token.id); // minted for a vault that was never made
-    if (!link && e.status >= 400 && e.status < 500) e.refused = true;
     throw e;
-  } finally {
-    ctx.busy = null;
-    ctx.pushState();
   }
-  const hostWs = await hostWorkspace(api, host.origin);
-  if (!ctx.current || ctx.current.id !== host.local.id) {
-    await ctx.openServer(host.local.id);
-    ctx.buildMenu();
-  }
-  await ctx.openGammaWorkspace(hostWs, { track: link.id });
-  if (unshown) ctx.showNotice(unshown);
-  ctx.refreshKeeping().catch(() => {});
-  ctx.offerBackground(`The synced folder “${name}”`).catch(() => {});
-  return link;
-}
-
-// The tracking dialog of a work folder of another server answered, in the
-// host's window (its page's `tracked` ask: `linkId`, the host's link, and
-// whether it was `cancelled`): the window goes back to that server, the
-// folder open. Its Cancel removed the vault a fresh dialog made (the page's
-// DELETE): the token minted for it is revoked there, and this computer is no
-// longer shown there once no other vault of that server and workspace stays
-// (releaseRemote). A Cancel the host refused (that server not reached: the
-// page says `cancelled` false) leaves the vault choosing, its token kept,
-// and is said. Only a dialog the shell opened (tracking), while the window
-// shows its host.
-async function trackedFromPage(_wsId, linkId, cancelled) {
-  const t = tracking.get(linkId);
-  if (!t || !ctx.current || ctx.current.id !== t.host) return null;
-  tracking.delete(linkId);
-  const at = await ctx.localServer(t.host);
-  const kept = ((await at.api(at.origin, '/api/folder-links')).links || []).find((l) => l.id === linkId);
-  if (!kept && cancelled) {
-    const stranded = await releaseRemote(at.origin, at.api, t.host, { remote_url: t.remoteOrigin, workspace_id: t.wsId, token_id: t.tokenId }, t.remoteName);
-    ctx.showNotice(`“${t.name}” is not synced with this computer; its folder on ${t.remoteName} stays as it was.${stranded ? ` ${stranded}` : ''}`);
-  } else if (kept && kept.choosing && !cancelled) {
-    // a fresh dialog's every way out cancels: one that leaves the vault choosing was refused
-    ctx.showNotice(`“${t.name}” could not be cancelled, ${t.remoteName} not reached: it waits for its files to be chosen. Choose files… in the sync panel, or stop syncing it once ${t.remoteName} answers.`);
-  } else if (kept && kept.choosing) {
-    ctx.showNotice(`“${t.name}” waits for its files to be chosen: Choose files… in the sync panel.`);
-  } else if (kept && !cancelled) {
-    ctx.showNotice(`“${t.name}” pushes the files you chose to ${t.remoteName}, and pulls what changes there.`);
-  }
-  ctx.refreshKeeping().catch(() => {});
-  if (t.nas && registry.get(t.nas)) {
-    await ctx.openServer(t.nas);
-    ctx.buildMenu();
-    await ctx.openGammaWorkspace(t.wsId, { folder: t.folderId });
-  }
-  return true;
+  registry.setSettings({ folderHost: host.srv.id }); // runs at launch with the clones' hosts
+  const unshown = await ctx.showComputer({ remote: api, remoteOrigin: origin, remoteName, wsId, host });
+  return { link, unshown };
 }
 
 // Folder `folderId` of the open server's workspace `wsId` synced with a
-// directory the user picks, as the dialog says; an empty folder that the
-// directory's notes and PDFs would fill (firstPush) becomes a work folder
-// instead (makeWorkFolder, or makeRemoteWorkFolder for a remote's), with no
-// dialog here. A remote's is one only when that server keeps work folders
-// and the account writes there (remoteWorkRefusal), and that server and the
-// host take it; else the dialog asks, pushing nothing to start, the reason
-// in the bar. The whole
-// library is never one (keeping.WHOLE_RULE): its dialog starts pulling
-// only. A folder that has a vault already opens its directory instead.
+// directory the user picks, as the dialog says; a folder with no pages
+// (firstPush), whatever the directory holds, becomes a work folder instead
+// (makeWorkFolder, or lib/remoteFolders.js makeRemoteWorkFolder for a
+// remote's, the account read from the window's session before the picker
+// and pinned), with no dialog here, when its server (and the host) take it:
+// else the dialog asks, pushing nothing to start, the reason in the bar.
+// The host keeps a remote's vault, called in its own session (startHost),
+// the one its tracking dialog shows in. The whole library is never one
+// (keeping.WHOLE_RULE): its dialog starts pulling only. A folder that has a
+// vault already opens its directory instead.
 async function addFolderVault(wsId, folderId) {
   const shown = ctx.current; // the server it is asked of, whatever the window opens while the picker is up
   const remote = shown && shown.type === 'remote';
@@ -341,6 +261,8 @@ async function addFolderVault(wsId, folderId) {
   const wsName = (g && (g.list.find((w) => w.id === wsId) || {}).name) || 'Library';
   const wsHeaders = { 'X-Gamma-Workspace': wsId };
   const tree = await api(origin, '/api/sync/folders', { headers: wsHeaders });
+  // the account a work folder there is made for, read now from the window's own session
+  const user = remote ? ctx.accountOf(await api(origin, '/api/session').catch(() => null)) : '';
   const folder = folderId === 'root' ? { path: [] } : (tree.folders || []).find((f) => f.id === folderId);
   if (!folder) throw new Error('Unknown folder');
   const name = folder.path.length ? folder.path[folder.path.length - 1] : wsName;
@@ -351,33 +273,33 @@ async function addFolderVault(wsId, folderId) {
     return synced;
   }
   const picked = await ctx.pickDirectory(`Sync “${name}” with this computer`,
-    `Choose the directory “${name}” is synced with: an empty one, or one whose notes and PDFs it takes.`);
+    `Choose the directory “${name}” is synced with. An empty folder takes any directory; a folder with pages, an empty directory or one holding its notes and PDFs.`);
   if (!picked || !(await broadOk(picked, false))) return null;
   ctx.stillOn(shown);
-  // The server that keeps the vault: the open one, or the host for a remote's folder.
-  let at = remote ? await ctx.ensureHost(api) : { local: registry.get(shown.id), origin };
-  if (await ctx.reachFolder(at.local, picked)) at = remote ? await ctx.ensureHost(api) : { local: at.local, origin: ctx.localOrigin(at.local) };
-  const preview = await previewVault(api, at.origin, remote ? {} : wsHeaders, picked, remote ? '' : folderId);
+  // The server that keeps the vault, as `{ srv, origin, api }`: the open one, or the host for a remote's folder.
+  let at = remote ? await startHost() : { srv: registry.get(shown.id), origin, api };
+  if (await ctx.reachFolder(at.srv, picked)) at = remote ? await startHost() : { ...at, origin: ctx.localOrigin(at.srv) };
+  const preview = await previewVault(at.api, at.origin, remote ? {} : wsHeaders, picked, remote ? '' : folderId);
   if (remote) preview.pages = await remotePages(api, origin, wsHeaders, folderId);
+  if (remote && adopts(preview)) {
+    // no vault of another server takes the marker up: every Pull and Push the dialog offers would be shut
+    ctx.showNotice(`“${name}” cannot be synced with ${picked}: ${keeping.farOrphan(picked)}`);
+    return null;
+  }
   const whole = folderId === 'root';
   let push = whole ? 'off' : firstPush(preview);
   if (push === 'everything') {
     ctx.stillOn(shown);
-    if (!remote) {
-      return makeWorkFolder({ srv: at.local, origin: at.origin, api, ws: { id: wsId, name: wsName }, headers: wsHeaders, name, picked,
-        preview, body: { folder: folderId } });
-    }
-    let refused = await remoteWorkRefusal(api, origin, wsId, serverName);
-    if (!refused) {
-      ctx.stillOn(shown);
-      try {
-        return await makeRemoteWorkFolder({ host: at, api, origin, shown, wsId, folderId, name, picked, preview });
-      } catch (e) {
-        if (!e.refused) throw e;
-        refused = e.message;
+    try {
+      if (!remote) {
+        return await makeWorkFolder({ srv: at.srv, origin: at.origin, api, ws: { id: wsId, name: wsName }, headers: wsHeaders, name, picked,
+          preview, body: { folder: folderId } });
       }
+      return await ctx.makeRemoteWorkFolder({ host: at, api, origin, shown, user, wsId, folderId, name, picked, preview });
+    } catch (e) {
+      if (!e.refused) throw e;
+      ctx.showNotice(keeping.remoteWorkRefused(serverName, name, e.message));
     }
-    ctx.showNotice(keeping.remoteWorkRefused(serverName, name, refused));
     push = 'off';
   }
   const choice = await askVault({ path: picked, server: serverName, workspace: wsName, folder: name, newFolder: false, remote, whole,
@@ -385,32 +307,17 @@ async function addFolderVault(wsId, folderId) {
   if (!choice) return null;
   ctx.busy = `Syncing ${name} with this computer…`;
   ctx.pushState();
-  let token = null;
   try {
     const body = { folder: folderId, path: picked, notes: true, pull: choice.pull, push: choice.push };
     let link;
     let unshown = null; // why this computer is not shown on the remote, the vault made all the same
     if (remote) {
-      // A token on the remote for the host to read the folder with, one that
-      // may write when the vault pushes; the vault on the host; then this
-      // computer shown there (showComputer).
-      await ctx.beforeMint(api, at.origin, origin);
-      token = await api(origin, '/api/integrations/tokens', {
-        method: 'POST',
-        headers: { ...ctx.JSON_TYPE, ...wsHeaders },
-        body: JSON.stringify({ name: `Gamma desktop: ${name} synced folder`.slice(0, 80), scope: choice.push === 'off' ? 'read' : 'write', expires_in_days: 365 }),
-      });
-      link = await api(at.origin, '/api/folder-links', {
-        method: 'POST',
-        headers: { ...ctx.JSON_TYPE, ...ctx.shellWord(at.origin) },
-        body: JSON.stringify({ ...body, remote_url: origin, workspace: wsId, token: token.token, token_id: token.id }),
-      });
-      token = null; // the host holds it now
-      registry.setSettings({ folderHost: at.local.id }); // runs at launch with the clones' hosts
-      unshown = await ctx.showComputer({ remote: api, remoteOrigin: origin, remoteName: serverName, wsId, host: { origin: at.origin, api } });
+      // a token for the host to read the folder with, one that may write when the vault pushes
+      ({ link, unshown } = await hostVault({ host: at, api, origin, wsId, remoteName: serverName, body,
+        token: { name: `Gamma desktop: ${name} synced folder`, scope: choice.push === 'off' ? 'read' : 'write' } }));
     } else {
       ctx.stillOn(shown);
-      link = await api(at.origin, '/api/folder-links', {
+      link = await at.api(at.origin, '/api/folder-links', {
         method: 'POST',
         headers: { ...ctx.JSON_TYPE, ...ctx.shellWord(at.origin), ...wsHeaders },
         body: JSON.stringify({ ...body, adopt: adopts(preview) }),
@@ -420,9 +327,6 @@ async function addFolderVault(wsId, folderId) {
     ctx.offerBackground(`The synced folder “${name}”`).catch(() => {});
     ctx.refreshKeeping().catch(() => {});
     return link;
-  } catch (e) {
-    if (token) await ctx.revokeToken(api, origin, wsId, token.id); // minted for a vault that was never made
-    throw e;
   } finally {
     ctx.busy = null;
     ctx.pushState();
@@ -443,55 +347,76 @@ async function startHost() {
 }
 
 // Where a vault made from a directory lands (openFiles.readerPlace): `{ srv,
-// origin, api, ws }`, the open local server through the window's session in
-// the workspace the window shows when the account writes there, it is no
-// clone and no one else sees it (else the account's own there), else the
-// host in the account's personal workspace. A shared workspace takes a
-// directory through its folder's "Sync with this computer…", which names it.
+// origin, api, ws, shared }`, the open local server through the window's
+// session in the workspace the window shows when the account writes there,
+// it is no clone and no one else sees it (else the account's own there),
+// else the host in the account's personal workspace. A shared workspace
+// takes a directory through its folder's "Sync with this computer…",
+// which names it: `shared`, the workspace was left for that.
 // `wsId`: the workspace asked in, in place of the one the window shows.
 async function vaultPlace(wsId) {
+  let place = null;
   if (ctx.current && ctx.current.type === 'local' && ctx.content) {
     const origin = ctx.openOrigin();
     const api = ctx.serverApi(ctx.content.webContents.session);
-    const place = openFiles.readerPlace(await api(origin, '/api/session'), wsId || ctx.currentWsId());
+    place = openFiles.readerPlace(await api(origin, '/api/session'), wsId || ctx.currentWsId());
     const ws = place && (place.audience ? place.mine : place.ws);
-    if (ws) return { srv: registry.get(ctx.current.id), origin, api, ws };
+    if (ws) return { srv: registry.get(ctx.current.id), origin, api, ws, shared: Boolean(place.audience) };
   }
   const host = await startHost();
   const ws = openFiles.personalOf(await host.api(host.origin, '/api/session'));
   if (!ws) throw new Error(`Your account on ${host.srv.name} has no workspace of its own.`);
-  return { ...host, ws };
+  return { ...host, ws, shared: Boolean(place && place.audience) };
 }
 
-// "Add a synced folder…" (the launcher, the sync panel): a directory the user
-// picks becomes a work folder, a new folder named after it whose files the
-// person chooses in its tracking dialog (makeWorkFolder). No server need be
-// open (vaultPlace). `dir`, the directory already chosen (oneByOne's "Sync
-// the folder…", the Mac App Store build's *Open with Gamma*), asks for none;
-// `wsId`, the workspace it was asked in there.
+// A directory already chosen (oneByOne's "Sync the folder…", the Mac App
+// Store build's *Open with Gamma*) becomes a work folder, a new folder
+// named after it whose files the person chooses in its tracking dialog
+// (makeWorkFolder), where vaultPlace puts it: never on another server,
+// whatever the window shows. `wsId`, the workspace it was asked in there.
 async function addDirectoryVault(dir, wsId) {
-  const picked = dir || await ctx.pickDirectory('Add a synced folder',
+  const made = await workFolderOf(dir, wsId);
+  return made && made.link;
+}
+
+// "Add a synced folder…" (the launcher, the sync panel, Gamma's library
+// menu, `wsId` the workspace it was asked in there): a directory the user
+// picks becomes a work folder, a new folder named after it. Asked in the
+// window of another server, the folder is made there unless the vault
+// dialog is told otherwise (lib/remoteFolders.js newRemoteFolder); else
+// where vaultPlace puts it, no server need be open (workFolderOf).
+async function addSyncedFolder(wsId = '') {
+  const shown = ctx.current && ctx.current.type === 'remote' && ctx.content ? ctx.current : null; // pinned before the picker
+  const asked = wsId || ctx.currentWsId(); // read before the folder is made: making it moves the window
+  const picked = await ctx.pickDirectory('Add a synced folder',
     'Choose a directory: it becomes a folder of Gamma named after it, and you choose the files it tracks.');
   if (!picked) return null;
+  if (shown) return ctx.newRemoteFolder(picked, shown, asked);
   const made = await workFolderOf(picked, wsId);
+  if (made && asked && made.ws.id !== asked) {
+    // a shared workspace takes a directory through its folder's Sync with this computer…; a clone, or one the account reads, none (vaultPlace)
+    const where = `“${made.name}” is a synced folder of your workspace ${made.ws.name} on ${made.srv.name}`;
+    ctx.showNotice(made.shared ? `${where}: the workspace you were in is shared, and takes a directory through a folder's Sync with this computer….`
+      : `${where}: the workspace you were in takes no synced folder of yours.`);
+  }
   return made && made.link;
 }
 
 // A work folder made of the directory `picked` where vaultPlace puts it, a
 // new folder named after it, after the broad-place question when it is one
 // (broadOk), its tracking dialog open with `tick` ticked when one is given.
-// → `{ link, srv, ws, name }`, or null when asked off or refused by the
-// preview (said in the bar).
+// → `{ link, srv, ws, name, shared }` (vaultPlace's `shared`), or null
+// when asked off or refused by the preview (said in the bar).
 async function workFolderOf(picked, wsId, tick = '') {
   if (!(await broadOk(picked))) return null;
   let place = await vaultPlace(wsId);
   if (await ctx.reachFolder(place.srv, picked)) place = await vaultPlace(wsId);
-  const { srv, origin, api, ws } = place;
+  const { srv, origin, api, ws, shared } = place;
   const headers = { 'X-Gamma-Workspace': ws.id };
   const name = path.basename(picked) || picked;
   const preview = await previewVault(api, origin, headers, picked, '');
   const link = await makeWorkFolder({ srv, origin, api, ws, headers, name, picked, preview, body: { new_folder: true }, tick });
-  return link && { link, srv, ws, name };
+  return link && { link, srv, ws, name, shared };
 }
 
 // The places a work folder does not take without a question (broadOk):
@@ -575,29 +500,15 @@ async function addFileVault(wsId, pageId) {
   const file = path.basename(picked);
   ctx.busy = `Pushing ${file}…`;
   ctx.pushState();
-  let token = null;
   try {
     let link;
     let unshown = null; // why this computer is not shown on the remote, the vault made all the same
     if (remote) {
-      // The host, which says whether a token may go there (beforeMint); a write token on the remote, for the
-      // host to replace the page's PDF with; the vault on the host; then this computer shown there (showComputer).
-      let host = await ctx.ensureHost(api);
-      if (await ctx.reachFolder(host.local, picked)) host = await ctx.ensureHost(api);
-      await ctx.beforeMint(api, host.origin, origin);
-      token = await api(origin, '/api/integrations/tokens', {
-        method: 'POST',
-        headers: { ...ctx.JSON_TYPE, ...wsHeaders },
-        body: JSON.stringify({ name: `Gamma desktop: ${title} from ${file}`.slice(0, 80), scope: 'write', expires_in_days: 365 }),
-      });
-      link = await api(host.origin, '/api/folder-links', {
-        method: 'POST',
-        headers: { ...ctx.JSON_TYPE, ...ctx.shellWord(host.origin) },
-        body: JSON.stringify({ kind: 'file', page: pageId, path: picked, remote_url: origin, workspace: wsId, token: token.token, token_id: token.id }),
-      });
-      token = null; // the host holds it now
-      registry.setSettings({ folderHost: host.local.id }); // runs at launch with the clones' hosts
-      unshown = await ctx.showComputer({ remote: api, remoteOrigin: origin, remoteName: shown.name, wsId, host: { origin: host.origin, api } });
+      // a write token there, for the host to replace the page's PDF with
+      let host = await startHost();
+      if (await ctx.reachFolder(host.srv, picked)) host = await startHost();
+      ({ link, unshown } = await hostVault({ host, api, origin, wsId, remoteName: shown.name,
+        token: { name: `Gamma desktop: ${title} from ${file}`, scope: 'write' }, body: { kind: 'file', page: pageId, path: picked } }));
     } else {
       ctx.stillOn(shown);
       const local = registry.get(shown.id);
@@ -615,9 +526,6 @@ async function addFileVault(wsId, pageId) {
     ctx.offerBackground(`“${title}”`).catch(() => {});
     ctx.refreshKeeping().catch(() => {});
     return link;
-  } catch (e) {
-    if (token) await ctx.revokeToken(api, origin, wsId, token.id); // minted for a vault that was never made
-    throw e;
   } finally {
     ctx.busy = null;
     ctx.pushState();
@@ -774,27 +682,22 @@ async function setLibrary(serverId, linkId, on) {
 
 // Choose files…: the server's window on the work folder, its tracking dialog
 // open (makeWorkFolder's navigation); for a work folder of another server,
-// the host's window over its own workspace, as makeRemoteWorkFolder hands
-// over, the dialog's answer taking the window back there (trackedFromPage).
-// `tick`, a file's path in the work folder, is ticked in the dialog (a file
-// of it opened with Gamma that it does not track yet).
+// the host's dialog over whatever the window shows (lib/remoteFolders.js
+// trackOver), as its making opens it. `tick`, a file's path in the work
+// folder, is ticked in the dialog (a file of it opened with Gamma that it
+// does not track yet).
 async function chooseFiles(serverId, linkId, tick = '') {
-  const { origin, api, link, item } = await vaultOn(serverId, linkId);
-  let ws = link.workspace_id;
-  let at = { folder: link.folder_id, track: link.id, tick };
+  const at = await vaultOn(serverId, linkId);
+  const { link, item } = at;
   if (link.remote_url) {
-    const remoteOrigin = registry.originOf(link.remote_url);
-    const nas = registry.load().servers.find((s) => s.type === 'remote' && registry.originOf(s.url) === remoteOrigin);
-    tracking.set(link.id, { host: serverId, nas: nas ? nas.id : null, remoteOrigin, remoteName: item.remote, wsId: link.workspace_id,
-      folderId: link.folder_id, tokenId: link.token_id || '', name: item.name });
-    ws = await hostWorkspace(api, origin);
-    at = { track: link.id, tick };
+    await ctx.trackOver(at, link, { tick, name: item.name, remoteName: item.remote });
+    return true;
   }
   if (!ctx.current || ctx.current.id !== serverId) {
     await ctx.openServer(serverId);
     ctx.buildMenu();
   }
-  await ctx.openGammaWorkspace(ws, at);
+  await ctx.openGammaWorkspace(link.workspace_id, { folder: link.folder_id, track: link.id, tick });
   return true;
 }
 
@@ -893,6 +796,7 @@ async function locateVault(serverId, linkId) {
 // the computer's token there could not be revoked (`remoteName`, that
 // server as the bar names it), else "".
 async function releaseRemote(origin, api, serverId, link, remoteName) {
+  ctx.keepFresh(link.id, null); // released here, never again by lib/remoteFolders.js settleFreshLeft
   const remote = ctx.serverApi(session.defaultSession);
   const remoteOrigin = registry.originOf(link.remote_url);
   if (link.token_id) await ctx.revokeToken(remote, remoteOrigin, link.workspace_id, link.token_id);
@@ -928,7 +832,12 @@ module.exports = {
   releaseRemote,
   releaseHost,
   hostOf,
+  hostVault,
+  previewVault,
+  makeWorkFolder,
+  askVault,
   addDirectoryVault,
+  addSyncedFolder,
   workFolderOf,
   knownPlaces,
   chooseFiles,
@@ -944,7 +853,6 @@ module.exports = {
   answerVault,
   cancelVaultAsk,
   vaultAskState,
-  trackedFromPage,
   addFolderVault,
   broadOk,
   addFileVault,

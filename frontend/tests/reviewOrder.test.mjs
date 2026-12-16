@@ -1,6 +1,7 @@
 // The order a page's suggestions are stepped through and the step from the
 // review's one cursor (chat/reviewOrder.js): notes in tree order, then
-// notes the tree no longer holds, then the file's hunks by line; a step
+// notes the tree no longer holds (the header's), the file's hunks by line
+// (the code view's strip's), after every note; a step
 // from a suggestion still there goes by index, one from a decided
 // suggestion or a caret by position, so nothing is passed over; both ends
 // wrap.
@@ -11,13 +12,13 @@ import { caretCursor, cursorIndex, fileOrder, inTreeOrder, stepFrom, wrapNote } 
 const hunk = (key, line) => ({ blockId: key, type: "file", line });
 const keys = (order) => order.map((item) => item.key);
 
-test("a page's order: its notes as the tree holds them, a loose note after, then the file's hunks by line", () => {
+test("a page's order: its notes as the tree holds them, a loose note after; the code view's caret after them all", () => {
   const blocks = [{ id: "a", children: [{ id: "a1" }] }, { id: "b" }];
-  const changes = new Map([["b", { type: "edit" }], ["a1", { type: "edit" }], ["x", { type: "edit" }],
-    ["file:2", hunk("file:2", 40)], ["file:1", hunk("file:1", 3)]]);
-  const order = inTreeOrder(blocks, "page", ["file:2", "b", "x", "file:1", "a1"], changes);
-  assert.deepEqual(keys(order), ["a1", "b", "x", "file:1", "file:2"]);
-  assert.deepEqual(order.map((item) => item.pos[0]), [0, 0, 1, 2, 2], "a file suggestion at line 3 still comes after the notes");
+  const changes = new Map([["b", { type: "edit" }], ["a1", { type: "edit" }], ["x", { type: "edit" }]]);
+  const order = inTreeOrder(blocks, "page", ["b", "x", "a1"], changes);
+  assert.deepEqual(keys(order), ["a1", "b", "x"]);
+  assert.deepEqual(stepFrom(order, caretCursor(3), 1), { key: "a1", index: 0, wrapped: true }, "a caret at line 3 still comes after the notes");
+  assert.equal(stepFrom(order, caretCursor(3), -1).key, "x");
 });
 
 test("hunks at one line order by key, so each one is reached", () => {

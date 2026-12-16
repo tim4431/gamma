@@ -5,8 +5,8 @@ files (``_push_new``).
 A new note is a page, a new PDF a page reading its file where it is, with
 the note of its stem or the note whose front matter names it, and a new note
 that pairs so with a paper whose notes went from where they were is those
-notes moved; a new file the remote refuses is sent again once it changes,
-and so are a PDF's new bytes. A changed note is merged into its page
+notes moved. Automatic rounds retry refused files when they change.
+A changed note is merged into its page
 (gamma/vault/merge.py): the page as it is with what the file changed since
 the base, **the file winning** a clash and Gamma's text kept as a
 ``file_won`` conflict in the transaction of the ops; a block Gamma moved to
@@ -45,8 +45,8 @@ from ..documents.model import document, stored_name
 from ..documents.text import is_secret
 from ..markdown_import import block_class
 from ..ops import CYCLE, MAX_CONTENT, Credit, OpError
-from . import disk, journal, kinds, links, merge, store
-from .remote import PLAN_TRIES, Changed, Edit, Gone, Page, Refused, Waiting
+from . import disk, journal, kinds, links, merge, sources, store
+from .remote import PLAN_TRIES, Changed, Edit, Gone, Page, Refused, Waiting, temporary
 from .round import (Base, Read, _base, _dir, _fields, _front_props, _g, _gamma_id, _join, _kind_of, _marker, _named,
                     _Rows, _stem, _tags, _text, _token, _unknown, _why)
 
@@ -56,11 +56,8 @@ UNKNOWN = ("changed on this computer, and Gamma does not know which of its block
 
 
 def _refused(e: BaseException) -> bool:
-    """Whether the remote refused a write for what it is (a 4xx: malformed,
-    too large for a proxy), so that the same bytes sent again would be
-    refused again; not a clash with an edit made meanwhile, a timeout or a
-    rate limit, which the next round tries again."""
-    return isinstance(e, OpError) and not e.conflict and 400 <= e.status < 500 and e.status not in (408, 409, 429)
+    """A lasting refusal of a note's plan. A clash needs a fresh plan."""
+    return isinstance(e, OpError) and not e.conflict and e.status != 409 and not temporary(e.status)
 
 
 def _gamma_tree(doc: md_lens.Doc, entries: list, ids=None, props=None, skip=()) -> list:
@@ -150,7 +147,8 @@ def _push_file(rnd, path: str, found) -> None:
         return
     read = rnd.reads.get(path) or rnd._read(path, found)
     same = read.hash == row["hash"] and (not read.listed or read.size == row["size"])
-    if same and rnd.force != "push":
+    if (same and rnd.force != "push" and row["page_id"] not in rnd.retry
+            and not (rnd.source_files and row["problem"])):
         rnd._put(path, row, **read.stat(), missing_since=0)
         if row.get("writer"):       # bytes back to the base: a writer mark names bytes no longer there
             store.clear_writer(rnd.id, path, row["writer"])
@@ -166,12 +164,13 @@ def _push_file(rnd, path: str, found) -> None:
 
 def _push_doc(rnd, path: str, read: Read, row: dict) -> None:
     """A document read in place with new bytes (a PDF, a work folder's
-    file) is its page's: the disk wins (a followed file's rule,
+    file). A keeper reconciles the document against the listing and
+    its last common version (``sources.push``). Else the disk wins (a followed file's rule,
     ``gamma_sync.Push``; a file replaced in Gamma stands until the file
     changes). A work folder's file that is listed, or was (past the keep
     limit either way), takes one set of its document instead
-    (``_set_file_doc``). Bytes the remote refuses are sent again once they
-    change, never each round."""
+    (``_set_file_doc``). A refused write waits for the file to change.
+    A keeper also checks again on Sync now or a new server version."""
     cls, page_id, leaf = kinds.by_kind(read.kind), row["page_id"], path.rsplit("/", 1)[-1]
     state = rnd.remote.state(page_id) if page_id else None
     if state is None:
@@ -179,9 +178,12 @@ def _push_doc(rnd, path: str, read: Read, row: dict) -> None:
         rnd.rows.pop(path, None)
         _making(rnd, read, cls.new, rnd, path, read)
         return
-    doc = rnd.remote.doc_of(page_id)
     if state == "trashed":
         rnd.remote.restore(page_id)
+    if rnd.source_files:
+        sources.push(rnd, path, read, row)
+        return
+    doc = rnd.remote.doc_of(page_id)
     token = _token()
     fields = {**read.stat(), "missing_since": 0, "problem": "", "ours": 0}     # bytes of this computer's now
     store.put_pending(rnd.id, path, read.kind, {"op": "push", "token": token, "hash": read.hash,
@@ -257,8 +259,6 @@ def _agent_at_work(rnd) -> bool:
     each note it changed with its writer (folder_links ``credit_notes``),
     so that the merge is the turn's, never its half-written bytes as
     someone else's."""
-    if rnd.link["remote_url"]:
-        return False
     from ..local_agents import runner  # local: the runner reaches the vaults
 
     return bool(runner.at_work([rnd.id]))
@@ -388,7 +388,7 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
         # review suggestions.
         if credit is not None:
             expected.credit = credit
-        elif (rnd.review_external and base and not force and row["hash"] != read.hash
+        elif (rnd.review_notes and base and not force and row["hash"] != read.hash
                 and rnd._tracked(path) and not is_secret(path)):
             expected.review_external = True
         try:
@@ -412,7 +412,7 @@ def _merge_into(rnd, page_id: str, path: str, read: Read, row: dict | None, extr
         except BaseException as e:
             if journal._plan_landed(rnd, page_id, pending) is False:
                 store.drop(rnd.id, path, token)
-                if row is not None and _refused(e):      # not again until the file changes
+                if row is not None and _refused(e):
                     rnd._put(path, row, **read.stat(), problem=_why(e))
             raise
     else:
@@ -630,14 +630,16 @@ def _push_new(rnd, paths: list) -> None:
 def _making(rnd, read: Read, make, *args) -> None:
     """``make(*args)``, a page made of the new file ``read``: one the
     remote refused keeps a row of no page with the file's stat and why,
-    so that it is read and sent again once it changes, never each round
-    (a 300 MB PDF behind a proxy's 1 MB limit). A page made without its
-    blocks keeps its journal instead (``journal._recover``)."""
+    so a quiet tick skips it (a 300 MB PDF behind a proxy's 1 MB limit).
+    A page made without its blocks keeps its journal instead
+    (``journal._recover``)."""
     try:
         make(*args)
     except (disk.Stopped, disk.Offline, Refused, Waiting, md_lens.Unwritable):
         raise
     except Exception as e:
+        if isinstance(e, OpError) and temporary(e.status):
+            raise
         if store.get(rnd.id, read.path) is None:
             store.put(rnd.id, read.path, kind=read.kind, hash="", problem=_why(e), **read.stat())
         raise
@@ -674,8 +676,9 @@ def _unbury(rnd, path: str, tomb: dict) -> None:
     when it holds the same bytes; one that does not (a note come back
     edited) keeps a row of no page, for the sweep to take once the trash
     has held it ``disk.TRASH_DAYS`` (``pull._sweep``)."""
-    rnd.remote.restore(tomb["page_id"])
-    store.unbury(rnd.id, tomb["path"], path)
+    page = tomb["page_id"]
+    rnd.remote.restore(page)
+    sources.unbury(rnd, tomb, path)
     kinds.by_kind(tomb["kind"]).moved(rnd, path, store.on_disk(tomb), tomb)
     if tomb["path"].startswith(f"{disk.TRASH}/") and rnd._there(tomb["path"]):
         if tomb["hash"] == rnd.reads[path].hash:
@@ -684,7 +687,7 @@ def _unbury(rnd, path: str, tomb: dict) -> None:
             store.put(rnd.id, tomb["path"], kind=tomb["kind"], hash=tomb["hash"], was=tomb["was"])
     rnd.rows = _Rows(store.files(rnd.id))
     if rnd.work:
-        _filed_back(rnd, tomb["page_id"], path)
+        _filed_back(rnd, page, path)
     _push_file(rnd, path, rnd.scan.files[path])
     rnd.counts["sent"] += 1
 
@@ -726,8 +729,8 @@ def _pdf_of(rnd, note: str, pdfs: list) -> str:
 
 
 def _paired_page(rnd, pdf: str) -> str:
-    """The page a note is already, without a PDF, that a new PDF is the
-    file of: by the note's ``source`` or its stem beside ("" for none)."""
+    """A note's page with no PDF row, matched by the note's ``source``
+    or its stem beside the PDF ("" for none)."""
     if rnd._sources is None:
         rnd._sources = {}
         for path, row in rnd.rows.items():
@@ -791,8 +794,9 @@ def _attach_note(rnd, path: str, pdf: str) -> None:
 
 def _new_pdf(rnd, path: str, read: Read, note: str | None = None) -> None:
     """A PDF that is no page yet: a page reading it where it is, with the
-    note it pairs with when there is one; or the file of a page a note is
-    already."""
+    note it pairs with when there is one. A keeper checks the note's
+    current document ("" for none). After a rebuild the page can still
+    hold the previous PDF."""
     paired = _paired_page(rnd, path)
     if paired:
         notes = rnd.rows.of(paired)[kinds.NOTES.name][1]
@@ -801,7 +805,12 @@ def _new_pdf(rnd, path: str, read: Read, note: str | None = None) -> None:
         store.put_pending(rnd.id, path, read.kind, {"op": "push", "token": token, "hash": read.hash,
                                                         "text": kinds.PDF.pending_text(read), "nodes": None,
                                                         "page_id": paired, "fields": fields})
-        rnd.remote.replace_doc(paired, str(rnd.root / path), read.seen, path.rsplit("/", 1)[-1])
+        try:
+            rnd.remote.replace_doc(paired, str(rnd.root / path), read.seen, path.rsplit("/", 1)[-1],
+                                   **({"base": rnd.remote.doc_of(paired)} if rnd.source_files else {}))
+        except BaseException:
+            store.drop(rnd.id, path, token)     # _making records a refusal against the file's stat
+            raise
         store.promote(rnd.id, path, token, **fields)
         rnd._promoted(path)
         rnd.counts["sent"] += 1
@@ -894,6 +903,8 @@ def _create(rnd, path: str, read: Read, page_id: str, title: str, props: dict, l
             "op": "create", "token": token, "hash": r.hash, "text": None if notes and problem else text,
             "nodes": (None if problem else nodes) if notes else None, "page_id": page_id,
             "fields": {**r.stat(), **stamp, "problem": problem if notes else ""}}
+        if rnd.source_files and r.kind == kinds.FILE.name:
+            pendings[at].update(store.source_pending(sources.base_bytes(rnd, r)))
         store.put_pending(rnd.id, at, r.kind, pendings[at])
     try:
         seq = rnd.remote.create(page_id, title, props, tree, labels)

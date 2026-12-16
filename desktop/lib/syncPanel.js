@@ -70,6 +70,7 @@ function refreshKeeping() {
         const agents = found && Array.isArray(found.agents) ? found.agents : null;
         const computers = shown && Array.isArray(shown.links) ? { links: shown.links, name: ctx.COMPUTER_NAME } : null;
         const kept = keeping.itemsOf(srv, { mirrors: m.mirrors, links: f.links, zotero: z ? z.links : [], roles, computers }, servers, net);
+        ctx.settleFreshLeft(srv.id, f.links || [], { origin, api }).catch(() => {}); // a Cancel that outlived its dialog
         // A clone, a vault or a computer link redirected to the same server over https moves there by itself.
         for (const row of [...(m.mirrors || []), ...(f.links || []), ...((computers && computers.links) || [])]) {
           const s = (row && row.status) || {};

@@ -114,10 +114,11 @@ redirect rejects as "<origin> answered with a redirect: Gamma does not
 send its tokens on to another address." The sidecar refuses them too.
 
 **Identity is exact.** A view is a given server only when its origin
-equals the link's stored origin. Every place that mints a token or sends
-a `remote_url` (`keepOffline`, `addFolderVault`, `makeRemoteWorkFolder`,
-`addFileVault`, `changePush`, `showComputer`) takes the origin from
-`remoteOf`, which refuses an address the links moved away from; the
+equals the link's stored origin. Every flow that mints a token or sends a
+`remote_url` reads that server's origin from `remoteOf`, which refuses an
+address the links moved away from (`keepOffline`, `addFolderVault`,
+`addFileVault`, `newRemoteFolder`, `changePush`, `showComputerOf`,
+`addLinkedServer`), and hands it on (`hostVault`, `showComputer`). The
 comparisons (`computerLinkOf`, `registry.findMirror`, `pageOnDisk`, the
 page's asks) stay exact against the window's origin. Navigation is
 rerouted instead: a load of a moved-away address (`registry.moved`) in
@@ -281,14 +282,17 @@ word that lets a path through, and the ways in:
 |---|---|---|
 | a library folder's right-click *Sync with this computer…* (`frontend/src/app/App.jsx`) | a directory | `addFolderVault(ws, folder)` |
 | the sync panel's *Sync a folder of <workspace> with this computer…* (below, "The sync panel") | a folder, then a directory | `addFolderVault(ws, folder)` |
-| *Add a synced folder…* in the launcher's buttons and at the panel's end | a directory | `addDirectoryVault()` |
+| *Add a synced folder…* in the launcher's buttons, at the panel's end, and in Gamma's library *Add* menu (the page ask `add-synced-folder`) | a directory | `addSyncedFolder(ws)` |
 | *Open with Gamma* on a folder in the file manager ("Opening files and folders") | the folder, or a Markdown file's project | `newWorkFolder(dir, tick)` |
 | a page's Document menu, *Push from a file on this computer…* | a PDF | `addFileVault(ws, page)` |
 
 **A page's asks.** Gamma's page never names a path. It posts `{source:
 "gamma-app", type, ws, folder | page}` to its own origin, the way it greets
 the Connector extension, and the page preload passes the message on as it
-is (`PAGE_ASKS` in `preload.js`) and exposes nothing:
+is (`PAGE_ASKS` in `preload.js`) and exposes nothing. It names the asks it
+passes on in the page root's `data-gamma-shell-asks` attribute, so the page
+offers an ask only to an app that takes it (`shellTakes` in
+`frontend/src/vault/useVault.js`, beside `askShell`):
 
 | Message | Channel | Runs |
 |---|---|---|
@@ -299,7 +303,7 @@ is (`PAGE_ASKS` in `preload.js`) and exposes nothing:
 | `carry-to-server {ws, page}` (*Add to library…*'s *Another server…*) | `shell:carry-from-page` | `carryToServer` ("Opening files and folders") |
 | `copy-file {ws, page}` (the library page menu's *Copy PDF*, *Copy file*) | `shell:copy-file-from-page` | `copyFileFromPage`: the page's `properties.doc` read from the open server, local or remote, its file fetched with the window's session from `/api/uploads/<hash><ext>` into a `gamma-copy-*` directory of the system's temporary one, named after the page (the copy before it removed), and put on the clipboard as a file (`lib/fileClipboard.js`: macOS `public.file-url`, Windows CF_HDROP through Windows PowerShell's `Set-Clipboard -LiteralPath`, the path in the environment, Linux `text/uri-list`); under the test harness only recorded (`copiedFile`) |
 | `continue-in-terminal {ws, page}` (the chat's computer side, *Continue in a terminal*) | `shell:terminal-from-page` | `terminalFromPage` |
-| `tracked {link, cancelled}` (the host's tracking dialog of a work folder of another server, saved or cancelled) | `shell:tracked-from-page` | `trackedFromPage` |
+| `add-synced-folder {ws}` (the library's *Add* menu, *Add a synced folder…*; no second id) | `shell:add-synced-folder-from-page` (its own handler: `fromPage` with the workspace id only) | `addSyncedFolder(ws)` |
 | `set-agent {ws, agent, enabled}` (Settings → AI: an agent of this computer turned on or off) | `shell:set-agent-from-page` | `setAgentFromPage` → `setAgent` |
 | `set-agent-runs {ws, agent, ask}` (Settings → AI: what it may run, `ask` or not) | `shell:agent-runs-from-page` | `agentRunsFromPage` → `setAgentRuns` |
 | `agent-dirs {ws, dir}` (Settings → AI: a directory offered to the agents, `dir` "new" or the one moved) | `shell:agent-dirs-from-page` | `agentDirsFromPage` → `agentDirs` |
@@ -402,11 +406,13 @@ the host runs).
    answers what it found, the marker it holds, the folder's pages and any
    refusal. For a remote folder the host cannot count the pages, so the
    shell reads them from the remote (`GET /api/sync/folders/<id>`).
-4. An empty folder of a local server synced with a directory of notes or
-   PDFs would push everything (`firstPush`): it becomes a **work folder**
-   (below), and the bar asks nothing. Any other asks the dialog (below),
-   which starts with Pull on and Push off: a folder with pages, a
-   directory with no notes or PDFs, a remote's folder, the whole library.
+4. A folder with no pages would push everything (`firstPush`), whatever
+   the directory holds: notes and PDFs, a LaTeX project with no PDF yet,
+   nothing. It becomes a **work folder** (below; a remote's: "A remote
+   server's folder"), and the bar asks nothing. Any other folder asks the
+   dialog (below), which starts with Pull on and Push off: a folder with
+   pages, a remote's folder that cannot be a work folder there, the whole
+   library.
 5. On *Sync*: on a local server `POST /api/folder-links {folder, path,
    notes, pull, push, adopt}` in the folder's workspace. `adopt` takes up
    the marker of a vault no link holds any more, which the preview reported.
@@ -416,20 +422,29 @@ the host runs).
    vault on the host with `remote_url`, `workspace`, `token` and
    `token_id`; a vault that fails to be made revokes the token.
 
-**A directory's vault** (`addDirectoryVault`, `workFolderOf`): the
-directory becomes a work folder (below) in a new folder named after it
-(`new_folder`). It comes three ways: the picker of *Add a synced folder…*,
-a directory already chosen (`oneByOne`'s *Sync the folder…*), and a folder
-opened with Gamma from the file manager, or a Markdown file's project
-(`newWorkFolder`, "Opening files and folders"), which may name a file to
-tick in its dialog. It needs no open server. It lands (`vaultPlace`,
-`openFiles.readerPlace`) on the open local server, through the window's
-session, in the workspace the window shows when the account writes there,
-it is no clone and no one else sees it, or else in the account's own
-workspace there; otherwise on the host, started and signed into in its own
-session, in the account's personal workspace. A shared workspace takes a
-directory through its folder's *Sync with this computer…*, which names it,
-and is never asked: the notice names where the work folder went.
+**A directory's vault** (`addSyncedFolder`, `addDirectoryVault`,
+`workFolderOf`): the directory becomes a work folder (below) in a new
+folder named after it (`new_folder`). It comes three ways:
+
+- the picker of *Add a synced folder…*;
+- a directory already chosen (`oneByOne`'s *Sync the folder…*);
+- a folder opened with Gamma from the file manager, or a Markdown file's
+  project (`newWorkFolder`, "Opening files and folders"), which may name a
+  file to tick in its dialog.
+
+It needs no open server. It lands (`vaultPlace`, `openFiles.readerPlace`)
+on the open local server, through the window's session, in the workspace
+the window shows when the account writes there, it is no clone and no one
+else sees it. Otherwise it lands in the account's own workspace there, or
+else on the host, started and signed into in its own session, in the
+account's personal workspace. A shared workspace takes a directory only
+through its folder's *Sync with this computer…*, which names the folder,
+and a clone or a workspace the account only reads takes none. When the
+folder lands elsewhere than the workspace it was asked in, the bar says
+where it went, on which server, and why. *Add a synced folder…* asked
+while the window shows another server makes the folder there unless the
+person picks this computer (`newRemoteFolder`, "A remote server's folder"
+below). The other two ways never go to another server.
 
 **The broad-place question** (`broadOk`). A directory that is the Desktop,
 Documents, Downloads, Music, Pictures or Videos (`app.getPath`), a
@@ -446,9 +461,9 @@ of Downloads with Gamma?* instead, with *Use it* and *Cancel* (`broadOk(dir,
 false)`). The place itself only, as
 `openFiles.broadPlace` compares it (without case on Windows and macOS, no
 trailing separator): `Documents/paper` is a project. Every way the shell
-gives a vault a directory asks it: `workFolderOf` (the three above), a
-folder's *Sync with this computer…* after its picker, and *Locate…* of a
-folder's vault. The server refuses a drive's root, the home directory and
+gives a vault a directory asks it: `workFolderOf` (the three above),
+`newRemoteFolder`, a folder's *Sync with this computer…* after its picker,
+and *Locate…* of a folder's vault. The server refuses a drive's root, the home directory and
 the directories around it, the data directory and the system's own places
 for every way a vault is made or moved, in its own words
 ([synced_vaults.md](../../docs/dev/synced_vaults.md#rules-that-keep-files-safe)
@@ -461,7 +476,13 @@ of its own: a refusal the preview tells (a marker another vault holds) is
 said in the bar and nothing is made; else it posts `POST /api/folder-links
 {path, new_folder | folder, pull: true, push: "everything", choose: true,
 adopt}` with the shell's word, which makes the vault paused and *choosing*,
-its marker written and no round run. Then it hands over: the server's window
+its marker written and no round run. The server may refuse a folder's
+*Sync with this computer…* for pushing everything where a vault that
+pushes less would be taken (its answer's `error_kind: "pushes"`: a clone's
+or a Zotero-linked workspace, a folder another pushing vault overlaps).
+Then the vault dialog asks instead, push off, the reason in a notice
+(`keeping.remoteWorkRefused`), as for another server. Any other refusal,
+`MAX_LINKS` among them, is the error. Then it hands over: the server's window
 (opened when another shows) goes to the vault's folder with its dialog,
 `openGammaWorkspace(ws, {folder, track: <link id>})`, which loads
 `?ws=…&folder=…&track=…`. A file opened with Gamma that the work folder
@@ -475,7 +496,8 @@ passes from the shell to the page. Its Save writes the `.gammaignore` and
 runs the first round; its Cancel removes the vault and what making it
 made. The panel's *Choose
 files…* (`choose`, `chooseFiles`) navigates the same way for a work folder
-there is.
+of a local server. One of another server opens the host's dialog over the
+window instead (`trackOver`, below).
 
 **A file's vault** (`addFileVault`) pushes, never pulls: each new version
 of the file becomes the page's PDF, as *Replace the PDF…* makes it, and the
@@ -498,7 +520,24 @@ a work folder's ends on its tracking dialog instead of a notice.
 
 **The vault dialog** is a view of the sync panel in `ui/bar.html`, as the
 folder chooser is, not a native dialog (`askVault`, the shell state's
-`vaultAsk`). It shows *Local* (the path), *Remote* (server · workspace ·
+`vaultAsk`).
+
+*Add a synced folder…* asked in another server's window asks where
+instead (`places`, `place`). It shows an *Into* select of that server's
+workspaces the account writes in (`openFiles.carryPlaces`, labelled
+*server · workspace*) and *This computer* (the host's personal workspace).
+It starts on the workspace the window shows when the account writes
+there, else on the account's own there. It has no switches, a sentence
+per place (`keeping.newFolderSaid`), and *Choose files…* in place of
+*Sync*. That server's places are shut, their sentence saying why, when it
+refuses (`remoteWorkRefusal`, asked once before the dialog). They are shut
+too when the directory holds the marker of a vault gone, which only this
+computer takes up again (`keeping.farOrphan`). A remote folder's *Sync
+with this computer…* onto such a directory says so in the bar instead,
+since its dialog's switches would all be shut. `answerVault` takes only a
+place it offered.
+
+Any other vault dialog shows *Local* (the path), *Remote* (server · workspace ·
 folder, or "a new folder “name”"), *Found* (the preview's notes, PDFs,
 pictures and untracked files, or an empty directory), the switch **Pull**,
 **Push** as *off / PDFs / everything* (*everything* shut for a remote's
@@ -539,35 +578,86 @@ origin from its sidecar (`localOrigin`), never from what the window shows
 by then.
 
 **A remote server's folder** needs no clone. The vault lives on the
-**host**, the first local server, which `ensureHost` makes, starts and
-signs into when needed (the clones' host too), and reads the folder over
-HTTP with the token: only that folder's files come down. From the shell it
-pulls, and pushes PDFs at most (`keeping.REMOTE_RULE`), unless it is a
-**work folder of that server**: an empty folder there (`remotePages` 0)
-with a directory of notes or PDFs (`firstPush`, as for a local one), on a
-server that says `work_folders` in `GET /api/sync/whoami` to an account
-that may write there (`remoteWorkRefusal`, else the vault dialog asks as
-before, push off, the reason in a notice, as it does when the host or that
-server refuses one: `keeping.remoteWorkRefused`), goes to
-`makeRemoteWorkFolder`, which mints a write token there with the
-window's session, posts the host `{folder, path, notes, pull: true, push:
-"everything", choose: true, remote_url, workspace, token, token_id}` with
-the shell's word, shows the computer there (`showComputer`), and opens
-**the host's own window** at its own workspace with `?track=<link id>`:
-the tracking dialog is the host's, so no directory listing goes through
-that server ([work_folders.md](../../docs/dev/work_folders.md) "Work
-folders of another server"). The minted token's id is remembered
-(`tracking`, by the link's id) until the dialog's page ask `tracked`
-answers: saved, the window goes back to that server with the folder open;
-cancelled (the dialog deleted the link), the token is revoked and the
-computer hidden there when no other vault of that server and workspace
-stays (`releaseRemote`); a cancel the host refused (that server not
-reached) leaves the link choosing and the token kept, and the bar says
-so. Removing one whose server the removal's question could not reach
-asks only whether to detach it anyway (`force=1`). *Choose files…* on such a folder opens the
-host's window the same way. Its push stays everything and its pull on
-(`REMOTE_WORK_RULE`), and removing it while that server cannot be reached
-asks first (*Stop syncing anyway* forgets it with `force=1`, the folder staying a
+**host**, the first local server, which `startHost` makes, starts and
+signs into in its own session (`localServer`, the `keeping-<host id>`
+partition; the clones' host too). The host reads the folder over HTTP with
+the token, so only that folder's files come down. From the shell such a
+vault pulls, and pushes PDFs at most (`keeping.REMOTE_RULE`), unless it is
+a **work folder of that server** (`lib/remoteFolders.js`). One is made two
+ways:
+
+- a folder of no pages there (`remotePages` 0, `firstPush` as for a local
+  one) synced with any directory (`addFolderVault`);
+- *Add a synced folder…* in that server's window (`newRemoteFolder`). It
+  reads the account signed in there (`/api/session`), previews the
+  directory on the host and asks where (the vault dialog's places) before
+  anything is minted. *This computer* makes the host's work folder as with
+  no server open.
+
+Either way the destination (that server, that account, that workspace) is
+settled first, and `makeRemoteWorkFolder` checks it again on the way:
+
+1. The window is still on that server (`stillOn`).
+2. `GET /api/sync/whoami` there says `work_folders` and `source_files`
+   (else "<server> is older than this app…") and a role of owner or
+   editor.
+3. `whoami` still names the account the flow started with. The window's
+   `/api/session` gave it before anything was minted: before the picker of
+   *Sync with this computer…*, before the vault dialog of *Add a synced
+   folder…*. Another account throws, and nothing is made.
+
+Steps 2 and 3 are `remoteWorkRefusal`'s.
+
+For a folder's *Sync with this computer…*, a refusal (step 2, or a 4xx of
+the host or of that server) falls back to the vault dialog, push off, the
+reason in a notice (`keeping.remoteWorkRefused`). Otherwise `hostVault`
+mints a write token there with the window's session and `X-Gamma-User`
+(that server refuses another account with a 409). It posts the host, in
+the host's own session and with the shell's word, `{folder | new_folder:
+true, path, notes, pull: true, push: "everything", choose: true,
+online_edit: true, remote_url, workspace, token, token_id}`. A new folder
+is made at that workspace's top, named after the directory, its name made
+free there. The shell shows the computer there (`showComputer`) and opens
+a new folder in the window (`?ws=&folder=<the link's folder_id>`; a
+failure there stops nothing). Last it shows **the host's tracking dialog
+over the window** (`trackOver`, "Window" below). The dialog is the host's,
+so no directory listing goes through that server
+([work_folders.md](../../docs/dev/work_folders.md) "Work folders of
+another server"), and the window stays on that server. A dialog that
+cannot open leaves the bar saying the folder waits for its files to be
+chosen, with *Choose files…* or *Stop syncing…* in the panel.
+
+When the dialog closes, by its own word or because the window went to the
+launcher or another server, the shell reads the link on the host and
+never takes the page's word for it (`trackedSaid`):
+
+- Gone, after a fresh dialog's Cancel (the host's `DELETE`, which drops a
+  folder made with it): the bar says only that the folder is not synced
+  with this computer, since what became of it there is that server's to
+  say. The token is revoked, and the computer hidden there when no other
+  vault of that server and workspace stays (`releaseRemote`).
+- Still choosing: the bar says the folder waits for its files (the dialog
+  left, or torn down). After a Cancel the host refused (the dialog's
+  `track-done` outcome `refused`, which only words the bar) it says the
+  folder could not be cancelled, that server not answering. It says
+  nothing more when the dialog's page did not load, which the bar said.
+- Saved: the bar says it syncs.
+
+A fresh link is kept in the settings from before its dialog opens
+(`freshLeft`, `keepFresh`: its id, server address, workspace and token id,
+never the token). Each reading of the host's links in `refreshKeeping`
+settles those whose dialog is not up (`settleFreshLeft`). A Cancel still
+on its way as the window tore the dialog down, or as the app quit, is
+released once the link is gone, after a restart too, and a saved one is
+forgotten. A file opened with Gamma to tick was told already how it
+reaches that server (`openVaultFile`), so a dialog closed without saving
+claims nothing. *Choose files…* on such a folder, and a file of it opened
+with Gamma that it does not track, open the same dialog over whatever the
+window shows.
+
+Its push stays everything and its pull on (`REMOTE_WORK_RULE`). Removing
+it while that server cannot be reached asks only whether to stop syncing
+anyway (*Stop syncing anyway* forgets it with `force=1`, the folder staying a
 synced folder there until it stops syncing there). One that server detached
 (its Stop syncing woke this computer's channel: the list's `let_go`) is forgotten
 at the shell's next reading as *Stop syncing…* forgets it (`forgetDetached`:
@@ -755,7 +845,7 @@ keep their rows, where their words warn. Each goes through
 | *Sync now* (*Push now* for a file) | but while a work folder chooses its files | `POST …/sync?direction=both`, followed to its end |
 | *Pull now*, *Push now* | a folder's vault; shut while that switch is off | `…?direction=pull`, `…?direction=push` |
 | *Pause*, *Resume* | always; no *Resume* while a work folder chooses its files | `PATCH {paused}` |
-| *Choose files…* | a work folder | its tracking dialog in the window (`chooseFiles`, as a work folder's making hands over) |
+| *Choose files…* | a work folder | its tracking dialog in the window (`chooseFiles`, as a work folder's making hands over); for one of another server the host's dialog over the window (`trackOver`) |
 | *Go on…* | a vault held by its guard | the question `keeping.goOnAsk`, then `…?confirm=1` |
 | *Locate…* (*Locate the file…*) | a stopped vault or one whose directory is not there; a file's vault always | the picker, then `POST …/relink {path}` with the shell's word; the directory's marker must be the vault's |
 | *Open the directory*, *Show in folder* | always | `openDirectory`, `revealFile` |
@@ -899,7 +989,8 @@ the window out of another.
 └────────────────────────────────────────────────────────────┘
 ```
 
-One `BaseWindow`, two `WebContentsView`s. The **shell bar** is the
+One `BaseWindow`, two `WebContentsView`s (a third for a while: the tracking
+dialog over the window, below). The **shell bar** is the
 frameless window's title bar (OS controls overlaid on Windows/Linux, traffic
 lights inset on macOS). On Windows the bar keeps its right 146 px free for
 those controls, which fits Windows' three 46 px buttons. On Linux the
@@ -922,6 +1013,28 @@ transparent outside the strip and the dropdown), which is how a 38 px view
 can show a menu. A press outside the dropdown and its button closes it
 (a `pointerdown`, not a click: iOS sends no click for a tap on the bare
 see-through page), as do Escape and the window losing focus.
+
+**The tracking dialog over the window** (`openTrackOverlay`) is a third
+`WebContentsView`, there only while the tracking dialog of a work folder
+of another server is up (*Choose files…*, or one just made: `trackOver`
+in `lib/remoteFolders.js`). It is added below the bar over the content's
+bounds (`layout`), shown once its page has loaded, focused, and hidden
+while an agent's card covers the window. It closes with the window, when
+the window goes to the launcher or to another server, and when its page
+fails to load or its renderer goes. It loads the host's own page
+`/?dialog=track&link=<id>&ws=<host workspace>&theme=<the window's>` in the
+session that made the link (`keeping-<host id>`). `main.jsx` renders it as
+the dialog alone on a transparent page, so the window shows through. Its
+page may go nowhere but the host's origin (`will-navigate`,
+`will-redirect`, `will-frame-navigate`: `shellSecurity.trackPageAllows`),
+opens no window, and its session refuses every permission and download
+(`guardPartition`). Started with `--gamma-track-overlay`, the preload
+gives it no bridge and none of the page asks. It passes on only the word
+that the dialog closed (`track-done {link, outcome}`, `shell:track-done`),
+which `trackDone` takes from that view's main frame at the host's origin
+and for its link only (`shellSecurity.fromTrackOverlay`). What became of
+the link is then read on the host (`trackedSaid`). While the dialog is up,
+the content's page asks wait.
 
 The **content view** shows the launcher or the server. The launcher lists
 servers as cards (kind, running / reachable dot, size on disk, a running
@@ -1647,6 +1760,10 @@ any remote server's, gets:
   an external protocol opened from the page (`openExternal`), the pointer
   lock, MIDI, screen capture and any permission the table does not name.
 
+The tracking dialog over the window ("Window") is a host's page in that
+host's own session (`keeping-<host id>`), whose handlers refuse every
+permission and cancel every download (`guardPartition`).
+
 The frames below a remote page load only web schemes (http, https, about,
 blob, data: a sign-in's or a challenge's frame loads) and never a running
 local sidecar's origin (`will-frame-navigate`, `permissions.frameAllowed`);
@@ -1986,7 +2103,7 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   into, the shell's word and the native pickers and questions, the tray and
   background mode, one app per profile, `--smoke` self-test, sidecar
   cleanup on quit, the `GAMMA_SHELL_TEST` hook the e2e suite drives, and
-  `ctx`, the context its sections share (the six below).
+  `ctx`, the context its sections share (the seven below).
 - The sections of the main process, each handed `ctx` by main.js and
   driven through it by `test/main.test.js`:
   - `lib/addresses.js` — a remote's address and certificate: the links
@@ -1994,8 +2111,12 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
     certificates trusted by their fingerprint and the verify proc ("A
     remote's address and certificate").
   - `lib/vaults.js` — the synced vaults and work folders over the servers'
-    API: the ways in, the vault dialog, each vault's switches and rounds
-    ("Synced vaults").
+    API: the ways in, the vault dialog, a remote's vault made on the host
+    (`hostVault`), each vault's switches and rounds ("Synced vaults").
+  - `lib/remoteFolders.js` — a synced folder of another server: made from
+    a folder of no pages there or by *Add a synced folder…* in its window,
+    its tracking dialog over the window, and a Cancel that outlived the
+    dialog ("A remote server's folder").
   - `lib/thisComputer.js` — this computer shown on the servers its vaults
     sync with, its agents and the servers whose turns they answer, a vault
     removed, a page's file on this computer and its agent's terminal, the
@@ -2013,8 +2134,10 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
 - `preload.js` — exposes the `gammaShell` IPC bridge **only in the main
   frame of the bundled launcher and bar URLs** supplied by the main process;
   other local files receive no bridge. On server pages it exposes nothing,
-  reports `data-theme` changes and passes on the page's asks about this
-  computer (`PAGE_ASKS`, "Synced vaults").
+  reports `data-theme` changes, names the asks it takes on the page root
+  (`data-gamma-shell-asks`) and passes on the page's asks about this
+  computer (`PAGE_ASKS`, "Synced vaults"). In the tracking dialog over the
+  window (`--gamma-track-overlay`, "Window") it passes on only `track-done`.
 - `ui/tokens.css` — a copy of Gamma's design tokens (see Theme);
   `ui/fonts/` — Inter, Latin subset, with its licence.
 - `ui/theme.css` — the Inter `@font-face`, Gamma's keyboard focus ring and
@@ -2069,8 +2192,10 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
 - `lib/updater.js` — the electron-updater wrapper described above.
 - `lib/shellSecurity.js` — which page in which view the `gammaShell` bridge
   and the privileged IPC handlers trust: the bundled bar and launcher in
-  their own top-level frames (`trustedShellSender`, `isShellPage`); no
-  Electron, unit tested by `test/main.test.js`.
+  their own top-level frames (`trustedShellSender`, `isShellPage`), and the
+  tracking dialog over the window, held to its host's origin
+  (`trackPageAllows`, `fromTrackOverlay`); no Electron, unit tested by
+  `test/main.test.js`.
 - `lib/keeping.js` — what this computer keeps, read as items and one
   summary for the sync button ("The sync panel"), and what the shell says
   about a vault: the dialog's sentences, the questions before a force, a
@@ -2262,7 +2387,10 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
 - Server pages never get an IPC bridge; `gammaShell` exists only on the
   bundled launcher and bar in their top-level views. Every privileged
   handler checks the exact page URL, sender web contents and main frame
-  (`lib/shellSecurity.js`); a `file:` URL alone grants nothing. Remote
+  (`lib/shellSecurity.js`); a `file:` URL alone grants nothing. The
+  tracking dialog over the window sends one word, taken only from its own
+  view's main frame at its host's origin and for its own link. The shell
+  then reads the link's state on the host rather than believing it. Remote
   workspace metadata, including roles, is rendered as text in the bar.
 - An agent's question on this computer is the bar's alone: drawn only from
   the shell state over the hidden page, in the shell's words with what came

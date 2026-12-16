@@ -59,10 +59,11 @@ function socketUrl(pageId) {
 // made, dropped, accepted, rejected, undone or redone) gamma:ai-changes, as
 // does every hello for the socket's page (one the socket missed while it
 // was away) and a poll's round, a `{t: "reading"}` one (the account set a
-// page to Reading, or lifted it) gamma:reading {ws, pageId, on}, and a
-// `{t: "review_mode"}` one (the account's Editing / Reviewing changed, or
-// the socket joined again after it dropped) gamma:review-mode, whatever
-// page it arrived on.
+// page's notes or file to Reading, or lifted it) gamma:reading {ws, pageId,
+// on, surface}, and a `{t: "review_mode", key}` one (the account's Editing /
+// Reviewing of the surface `key` names changed, or, with no key, the socket
+// joined again after it dropped) gamma:review-mode {key}, whatever page it
+// arrived on.
 // Returns the session's commit/flush/hasPending/sendCursor/sendInkLive/overlay/
 // reloadFailed/tooLong/gone/textPending, `peers`, `me`, and `reconnect` (reopen the
 // socket — after a display-name change, since the name travels in the
@@ -108,10 +109,10 @@ export function usePageCollab(opts) {
       // draws it (chat/noteReview.js watch)
       onAiChanges: (pageId) => window.dispatchEvent(new CustomEvent("gamma:ai-changes", { detail: { pageId } })),
       // a page's Reading for this account, set or lifted in another tab or on another device
-      onReading: ({ ws, page_id, on }) => window.dispatchEvent(new CustomEvent("gamma:reading",
-        { detail: { ws: ws || "", pageId: page_id || "", on: !!on } })),
-      // the account's Editing / Reviewing, switched elsewhere (chat/noteReview.js loadMode)
-      onReviewMode: () => window.dispatchEvent(new CustomEvent("gamma:review-mode")),
+      onReading: ({ ws, page_id, on, surface }) => window.dispatchEvent(new CustomEvent("gamma:reading",
+        { detail: { ws: ws || "", pageId: page_id || "", on: !!on, surface: surface === "file" ? "file" : "notes" } })),
+      // the account's Editing / Reviewing of a surface, switched elsewhere (editor/editingModes.js)
+      onReviewMode: (key) => window.dispatchEvent(new CustomEvent("gamma:review-mode", { detail: { key: key || "" } })),
     });
   }
   const session = ref.current;

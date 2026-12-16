@@ -14,8 +14,8 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from .. import collab, version
-from ..auth import (ANONYMOUS_NAME, SESSION_COOKIE, actor_of, is_link_visitor, link_name, link_ratelimit,
+from .. import agent_changes, collab, version
+from ..auth import (ANONYMOUS_NAME, DISK_CLIENT, SESSION_COOKIE, actor_of, is_link_visitor, link_name, link_ratelimit,
                     note_share_miss, person_of, require_ws_writer, requested_ws, resolve_ws, session_lookup,
                     share_lookup, share_scope, share_via, workspace_access, writer_client)
 from ..blocks_store import is_op_page
@@ -116,20 +116,23 @@ def _acked(sent: list[dict], applied: list[dict]) -> dict:
 @router.post("/pages/{page_id}/plan")
 def post_plan(page_id: str, payload: PlanRequest, request: Request):
     """A synced vault's plan for the page, from the desktop app of another
-    computer (gamma/vault/http_remote.py): ``{client, batch, seq, ops}`` → ``{seq}``,
+    computer (gamma/vault/http_remote.py): ``{client, batch, seq, ops, review?}`` → ``{seq}``,
     every op in one transaction or none, refused whole (409, ``conflict``
     ``stale``) when the page's op log moved past ``seq``, the seq the plan
     was made at (gamma/ops.py ``commit_plan``); a batch id the log holds
     already is answered from it. A refused plan: ``{detail, conflict?,
-    index?}``. A workspace editor: no share link writes a plan."""
+    index?}``. A workspace editor: no share link writes a plan. Only the
+    keeper may ask to review a Markdown merge as an external edit."""
     ws = require_ws_writer(request)
     if share_scope(request) is not None:
         raise HTTPException(status_code=403, detail="a share link cannot write a plan")
     client = writer_client(request, payload.client)
     ops = client_ops([op.model_dump(exclude_unset=True) for op in payload.ops], client)
+    review = client == DISK_CLIENT and (payload.review == "always" or (
+        payload.review == "reviewing" and agent_changes.reviewing(request.state.user_id)))
     try:
         result = commit_plan(ws, page_id, ops, actor=actor_of(request), client=client, batch_id=payload.batch[:64],
-                             seq=payload.seq)
+                             seq=payload.seq, person=person_of(request, client), review_external=review)
     except OpError as e:
         body = {"detail": e.detail, **({"conflict": e.conflict, "index": e.index} if e.conflict else {})}
         return JSONResponse(status_code=e.status, content=body)

@@ -90,17 +90,34 @@ export function fileCanSave(pageId) {
   return !!heldSession(pageId)?.getState().editable;
 }
 
+// Before the file mode changes, which is the account's for every file
+// (App's flushFile): every file of the tab's account and workspace holding
+// typing it can send now is saved, under the mode it was typed in (`only`
+// that page's, before its own Reading; `except` that page's, set to
+// Reading). A file whose Reading refused a save, before this flush or in
+// it, keeps its typing for when that lifts. → `left`, the pages whose
+// typing did not land (then the mode stays), and `resend`, which sends the
+// typing refused as too large to keep as a suggestion (400 "untrackable")
+// once Editing is in place, as that refusal asks (`toEditing`; otherwise
+// such typing is left too).
+export async function flushHeldFiles(toEditing = false, { only = "", except = "" } = {}) {
+  const { account = "", ws = "" } = env.identity() || {};
+  const left = [], later = [];
+  for (const [key, session] of [...sessions]) {
+    if (key !== sessionKey(account, ws, session.pageId) || (only && session.pageId !== only) || session.pageId === except) continue;
+    if (!session.hasPending() || !session.getState().editable) continue;
+    if ((await session.flush()) && !session.hasPending()) continue;
+    if (session.getState().status === "reading") continue; // set to Reading elsewhere: sent once that lifts
+    if (toEditing && session.refusal() === "untrackable") later.push(session);
+    else left.push(session.pageId);
+  }
+  return { left, resend: () => { for (const session of later) session.poke(); } };
+}
+
 // A deliberate Save can take the person to a comparison. An automatic
 // flush (review, Reading, navigation) must never open one or choose a side.
 export function requestFileSave(pageId) {
   heldSession(pageId)?.saveNow();
-}
-
-// Save the page's typing now: resolves true once nothing is left to save
-// (or there was nothing), false when a refusal stopped it.
-export function flushFile(pageId) {
-  const session = heldSession(pageId);
-  return session ? session.flush() : Promise.resolve(true);
 }
 
 // The views editing a file now, for the app's Undo and Redo (App's undo
@@ -184,6 +201,7 @@ function createSession({ account, ws, pageId, key }) {
   let first = 0, last = 0; // the first and the latest edit not sent
   let chain = Promise.resolve(); // the requests, one at a time
   let saveQueued = null;
+  let refusedFor = ""; // the last refusal's reason or conflict kind
   let timer = null, timerKind = "";
   let retryIn = RETRY_FIRST_MS;
   let opening = null;
@@ -256,7 +274,7 @@ function createSession({ account, ws, pageId, key }) {
     signal?.addEventListener("abort", cancel, { once: true });
     const timeout = env.setTimer(() => ctl.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const answer = await env.request(method, `/folder-links/page/${encodeURIComponent(pageId)}/text`, body, ctl.signal);
+      const answer = await env.request(method, `/pages/${encodeURIComponent(pageId)}/text`, body, ctl.signal);
       if (typeof answer?.hash !== "string" || !answer.hash.trim() ||
           (method === "GET" ? typeof answer.text !== "string" : answer.hash === body.hash || answer.noop === true)) {
         throw new Error(t("The server did not confirm the file version."));
@@ -267,7 +285,10 @@ function createSession({ account, ws, pageId, key }) {
       const text = textOf(answer.text);
       const known = answer.hash === base?.hash ? base : answer.hash === conflict?.disk.hash ? conflict.disk : null;
       if (known && !known.text.eq(text)) throw new Error(t("The server did not confirm the file version."));
-      return { hash: answer.hash, text };
+      // `editable` false: the server shows the file but takes no save of
+      // this reader's now (a folder whose computer has not allowed online
+      // edits, a clone's copy), saying why in `reason`.
+      return { hash: answer.hash, text, editable: answer.editable !== false, reason: String(answer.reason || "") };
     } finally {
       signal?.removeEventListener("abort", cancel);
       controller = null;
@@ -434,6 +455,19 @@ function createSession({ account, ws, pageId, key }) {
       return false;
     }
     if (disposed) return false;
+    if (!disk.editable) {
+      // Shown, never saved: the ordinary read-only viewer with the server's
+      // reason, unsaved typing kept as a draft.
+      clearTimer();
+      if (!pending()) {
+        base = doc = local = null;
+        emit({ phase: "readonly", editable: false, reason: disk.reason, status: "saved", note: "" });
+      } else {
+        emit({ status: "unavailable", editable: false, note: disk.reason });
+        writeDraft();
+      }
+      return false;
+    }
     if (!base) offers = await drafts.offers(disk.text.toString());
     if (disposed) return false;
     if (base && !state.editable) emit({ editable: true, status: "pending", note: "" });
@@ -484,6 +518,7 @@ function createSession({ account, ws, pageId, key }) {
       writeDraft();
       let answer;
       try {
+        refusedFor = ""; // refusal() tells this PUT's refusal alone
         answer = await request("PUT", { text: inflight.text.toString(), hash: base.hash });
       } catch (err) {
         if (disposed) return;
@@ -506,13 +541,14 @@ function createSession({ account, ws, pageId, key }) {
     for (const w of left) w(!pending());
   };
   const refused = (why) => {
+    refusedFor = why.reason || why.conflict || "";
     first = first || env.now();
     last = last || first;
     const unknown = !why.status || why.status >= 500 || why.status === 408;
     if (unknown) inflight.unknown = true;
     else inflight = null;
     if (why.status === 423) {
-      emit({ status: "reading", editable: false, note: t("This page is set to Reading, so the file is read-only here.") });
+      emit({ status: "reading", editable: false, note: t("This file is set to Reading, so it is read-only here.") });
     } else if (!pending()) {
       saved();
       return;
@@ -612,6 +648,7 @@ function createSession({ account, ws, pageId, key }) {
   };
 
   const session = {
+    pageId, // flushHeldFiles' filter
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -700,6 +737,7 @@ function createSession({ account, ws, pageId, key }) {
       }
     },
     hasPending: pending,
+    refusal: () => (state.status === "refused" ? refusedFor : ""),
     sending: () => pending() && (state.draftFailed ||
       (["pending", "saving"].includes(state.status) && timerKind !== "retry" && timerKind !== "agent")),
     poke() {

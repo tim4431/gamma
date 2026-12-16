@@ -69,9 +69,10 @@ from dataclasses import dataclass
 from .. import folder_links, gamma_sync
 from ..db import page_now
 from ..folder_links import KEPT_SHOWN
+from ..ops import OpError
 from ..work_folders import ignore_rules, selection, takeover
 from ..work_folders.selection import MAX_FILES
-from . import disk, journal, pull, push, store
+from . import disk, journal, kinds, pages, pull, push, sources, store
 from .remote import Refused, remote_for
 from .round import Round, _Rows
 
@@ -98,18 +99,39 @@ def run(rnd) -> dict:
             pull._pull(rnd)
         if rnd.scan is not None and rnd.state.get("placing"):
             rnd._find_highlights_again()
+        if (rnd.disk_wins and rnd.pushing and rnd.pulling and not rnd.only and not rnd.retry
+                and not rnd.counts["waiting"] and not _claim_unsettled(rnd)):
+            rnd.state.pop("disk_wins", None)
+    except sources.AgentWorking:
+        # Leave the feed cursor where it is until the turn's final snapshot.
+        rnd.counts["waiting"] += 1
     except disk.Stopped as e:
+        if isinstance(e, folder_links.NotKeeper) and folder_links.work_vault(rnd.link):
+            rnd.state[folder_links.LET_GO_THERE] = page_now()
+            rnd.state[folder_links.KEPT_THERE] = True
         rnd.status.update(stopped=str(e), last_error=str(e))
     except disk.Offline as e:
         rnd.status.update(offline=True, last_error=str(e))
-    except Refused as e:   # with what was in the way of another server (a redirect, its certificate)
+    except (Refused, OpError) as e:   # the account, the server or a refusal of the folder's mark
         rnd.status.update(last_error=str(e), **gamma_sync.status_fields(e))
     finally:
         rnd.remote.tell()
     return _done(rnd, started)
 
 
+def _claim_unsettled(rnd) -> bool:
+    """Only a refused source file still differing in the listing needs disk protection."""
+    return any(row["problem"] and row["kind"] == kinds.FILE.name
+               and (info := rnd.layout.pages.get(row["page_id"])) is not None and info.doc_id != row["hash"]
+               for row in rnd.rows.values())
+
+
 def _done(rnd, started: float) -> dict:
+    sources.prune(rnd)
+    if rnd.retry:
+        rnd.state[folder_links.RETRY] = sorted(rnd.retry)
+    else:
+        rnd.state.pop(folder_links.RETRY, None)
     status = {"running": False, "started_at": started, "last_sync": page_now(), "last_error": "",
               "counts": rnd.counts, "kept": [{"path": p, "why": w, "force": f} for p, w, f in rnd.kept[:KEPT_SHOWN]],
               **rnd.status}
@@ -136,16 +158,35 @@ def _open(rnd) -> None:
     rnd.marker = disk.check_marker(rnd.root, vault_id)
     _same_place(rnd)
     rnd.work = rnd.remote.mark() if rnd.link.get("push") == folder_links.PUSH_ALL else None
+    if rnd.work and rnd.link["remote_url"]:
+        if rnd.work["keeper"] and rnd.work["keeper"] == rnd.state.get(folder_links.HANDOVER):
+            rnd.work = takeover.write_mark(rnd.link, rnd.remote, claim=True)
+        if rnd.work["keeper"] == rnd.link["token_id"]:
+            rnd.state.pop(folder_links.HANDOVER, None)
+        capable = rnd.remote.source_files(rnd.work)
+        rnd.state[folder_links.SOURCE_FILES] = capable
+        rnd.source_files = capable and folder_links.work_vault(rnd.link)
+        rnd.review_notes = rnd.source_files     # the token's server resolves the policy for each merge
+    claim = rnd.source_files and not rnd.work["keeper"]
+    rnd.disk_wins = rnd.source_files and (claim or bool(rnd.state.get("disk_wins")))
     if not rnd.only and rnd.state.get(takeover.TAKEN_OVER) and folder_links.work_vault(rnd.link):
         if rnd.link["remote_url"] and rnd.work is None:   # let go there: marked again, its files would be refused
             rnd.state[folder_links.LET_GO_THERE] = page_now()   # and never again: a mark there names no vault
             raise disk.Stopped(folder_links.MARK_GONE)
-        rnd.work = takeover.write_mark(rnd.link, rnd.remote)
+        if claim:
+            # No online edit was authorized before the claim. Remember this
+            # even if the server takes the mark and we never hear back.
+            rnd.state["disk_wins"] = True
+            folder_links.keep_state(rnd.id, rnd.state)
+        rnd.work = takeover.write_mark({**rnd.link, "state": rnd.state}, rnd.remote, claim=claim)
     if rnd.work and not rnd.link["remote_url"]:
         from .. import external_edits
 
-        rnd.review_external = external_edits.reviewing(rnd.link)
+        rnd.review_notes = external_edits.reviewing(rnd.link, surface="notes")
+        rnd.review_files = external_edits.reviewing(rnd.link, surface="file")
     rnd.rules = _read_rules(rnd)
+    if rnd.source_files and pages._agent_at_work(rnd):
+        raise sources.AgentWorking
     journal._recover(rnd)
     if not rnd.only:
         rnd.scan = disk.scan(rnd.root, vault_id, rnd.rules, work=bool(rnd.work))
@@ -153,6 +194,8 @@ def _open(rnd) -> None:
         disk.clean_temps(rnd.root, rnd.scan.temps)
         journal._recover_moved(rnd)
     rnd.rows = _Rows(store.files(rnd.id))
+    if rnd.source_files and rnd.scan is not None:
+        sources.seed(rnd)
     for path, old, token in rnd.refiles:
         if path in rnd.rows:
             rnd._each(path, push._refile, rnd, path, old, token)
@@ -257,12 +300,12 @@ class Result:
     cursor: str | None
 
 
-def sync(link: dict, *, direction: str = "both", force: str = "", confirm: bool = False, remote=None,
-         progress=None) -> Result:
+def sync(link: dict, *, direction: str = "both", force: str = "", confirm: bool = False,
+         retry_refused: bool = False, remote=None, progress=None) -> Result:
     """A whole round of the vault ``link``, telling ``progress`` how far it is
     (``Round._report``)."""
     rnd = Round(link, remote or remote_for(link), direction=direction, force=force, confirm=confirm,
-                progress=progress)
+                retry_refused=retry_refused, progress=progress)
     status = run(rnd)
     return Result(status, rnd.state, None if rnd.cursor is None else str(rnd.cursor))
 

@@ -16,7 +16,8 @@ import { pendingPieces } from "../pendingEdits.js";
 import { linesOf, sameEdit } from "../fileHunks.js";
 import { FLASH_MS, useFleeting } from "./FileControls.jsx";
 import { useDiffLayout } from "../diffLayout.js";
-import { noteReview, openFileChanges, useFileChanges, useReviewing, useWatchPage } from "../../chat/noteReview.js";
+import { noteReview, openFileChanges, useFileChanges, useWatchPage } from "../../chat/noteReview.js";
+import { useReviewing } from "../../editor/editingModes.js";
 import { isYou, viewerAuthor } from "../../chat/agents.js";
 import { caretCursor, fileOrder, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
@@ -98,12 +99,10 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
   // until a row measured on its version comes (a save's answer comes before
   // the page's rows, which the first suggestion of a file has none of yet),
   // once: not again when those are decided and the version stays.
-  // The account's mode is read where it is switched (editor/ReviewMode.jsx,
-  // the notes' header); a code view shown without that header reads it
-  // itself, or its typing would never be drawn.
-  const reviewing = useReviewing();
+  // The account's file mode is read where it is switched (FileMode in the
+  // bar, drawn wherever the file is editable).
+  const reviewing = useReviewing("file");
   const canTrack = !!review && editable && !preview;
-  useEffect(() => { if (canTrack) noteReview.loadMode(); }, [canTrack]);
   const liveOn = reviewing && canTrack && live;
   const rowsOn = useRef(""); // the reader's saved version a row on it came for
   typingRef.current = () => {
@@ -130,8 +129,8 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
     cm?.dispatch({ effects: refreshPending.of(null) });
   }, [cm, liveOn, fileChanges, hash, layout]);
   const decide = review === "decide" && !preview;
-  // A jump to a hunk (`mark` {kind: "hunk", change}: the header's Previous
-  // and Next, a file's row in the chat; the strip's ‹ ›, `landOnHunk`):
+  // A jump to a hunk (`mark` {kind: "hunk", change}: a file's row in the
+  // chat, the folder dialog; the strip's ‹ ›, `landOnHunk`):
   // once it is drawn, where it is drawn now (moved by the typing or a new
   // version), shown whole with the caret at its start (textDiff.js
   // revealHead), flashed, made the review's cursor (chat/reviewOrder.js),

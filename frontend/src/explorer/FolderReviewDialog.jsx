@@ -7,7 +7,7 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
 import { noteReview } from "../chat/noteReview.js";
-import { useReadingPages } from "../editor/pageReading.js";
+import { useReadingSets } from "../editor/pageReading.js";
 import { SubDialog } from "../settings/DialogKit";
 import { FormNotice } from "../settings/SettingsKit";
 import { fmtMoment, t, tn } from "../shared/i18n/i18n.js";
@@ -20,7 +20,7 @@ import "./explorer.css";
 
 export default function FolderReviewDialog({ folderId, name, confirm, onClose }) {
   const nav = useContext(GammaNavContext);
-  const reading = useReadingPages();
+  const reading = useReadingSets();
   const [changes, setChanges] = useState(null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
@@ -126,7 +126,6 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
         : <div className="reportPageList">
           {files.map((file) => {
             const held = busy || file.reading;
-            const why = file.reading ? t("This page is set to Reading") : "";
             const accept = t("Accept this file's suggestions"), reject = t("Reject this file's suggestions");
             return (
               <div className="folderReviewRow" key={file.pageId} role="group" aria-label={file.path}>
@@ -138,9 +137,9 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
                     <span className="reportModalHint">{file.reading ? t("Reading") : tn("{n} suggestion", "{n} suggestions", file.ids.length)}</span>
                   </span>
                 </button>
-                <button type="button" className="ctlBtn reviewAccept" disabled={held} title={why || accept} aria-label={accept}
+                <button type="button" className="ctlBtn reviewAccept" disabled={held} title={file.reading || accept} aria-label={accept}
                   onClick={(e) => ask(e.currentTarget, "keep", file)}><CheckIcon size={16} /></button>
-                <button type="button" className="ctlBtn danger" disabled={held} title={why || reject} aria-label={reject}
+                <button type="button" className="ctlBtn danger" disabled={held} title={file.reading || reject} aria-label={reject}
                   onClick={(e) => ask(e.currentTarget, "reject", file)}><XIcon size={16} /></button>
               </div>
             );
@@ -152,7 +151,6 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
           {recent.map((row) => {
             const redo = row.state === "undone";
             const label = redo ? t("Redo this change") : t("Undo this change");
-            const why = row.reading ? t("This page is set to Reading") : "";
             // what it says, its name too: one file's decided hunks, and its
             // open edits above, are told apart
             const hint = [row.line ? t("Line {line}", { line: row.line }) : "", redo ? t("Undone") : t("Kept"), fmtMoment(row.at)]
@@ -166,7 +164,7 @@ export default function FolderReviewDialog({ folderId, name, confirm, onClose })
                     <span className="reportModalHint">{hint}</span>
                   </span>
                 </span>
-                <button type="button" className="ctlBtn" disabled={busy || row.reading} title={why || label} aria-label={label}
+                <button type="button" className="ctlBtn" disabled={busy || row.reading} title={row.reading || label} aria-label={label}
                   onClick={() => revisit(row)}>{redo ? <RedoIcon size={16} /> : <UndoIcon size={16} />}</button>
               </div>
             );

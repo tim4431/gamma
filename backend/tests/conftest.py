@@ -558,7 +558,7 @@ def doc_props(hash="", *, url="", name="", at=None, copy=False, format="pdf", ex
 def mark_work_folder(owner, folder_id, *, pull=True, library=False) -> dict:
     """Make the folder ``folder_id`` of the client ``owner``'s workspace (its
     ``X-Gamma-Workspace``, else the account's own) a work folder's root, as
-    its vault does: the mark ``properties.vault = {pull, library}`` set on
+    its vault does: the mark ``properties.vault`` set on
     the folder block as ``DISK_CLIENT``, the one writer a person's op may
     not stand in for (docs/dev/work_folders.md "The mark"). Returns the
     mark."""
@@ -569,9 +569,9 @@ def mark_work_folder(owner, folder_id, *, pull=True, library=False) -> dict:
     session = owner.get("/api/session").json()
     ws = owner.headers.get("X-Gamma-Workspace") or session["default_workspace"]
     mark = {"pull": pull, "library": library}
-    commit_ops(ws, FOLDERS, [{"op": "set", "id": folder_id, "props": {"vault": mark}}],
-               actor=account_of(session["user"]), client=DISK_CLIENT)
-    return mark
+    done = commit_ops(ws, FOLDERS, [{"op": "set", "id": folder_id, "props": {"vault": mark}}],
+                      actor=account_of(session["user"]), client=DISK_CLIENT)
+    return done["ops"][0]["props"]["vault"]
 
 
 def work_props(folder_id, file_name, *, library=False, doc=None, directory="") -> dict:

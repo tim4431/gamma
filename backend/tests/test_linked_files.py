@@ -2330,13 +2330,14 @@ def test_the_desktop_server_keeps_vaults_db_with_the_other_databases(data_dir, m
         assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} >= {
             "linked_files", "vault_files", "vault_dirs", "vault_history"}
         columns = {table: [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
-                   for table in ("linked_files", "vault_files", "vault_dirs", "vault_history")}
+                   for table in ("linked_files", "vault_files", "vault_dirs", "vault_history", "vault_bases")}
     assert columns == {
         "linked_files": ["ws", "name", "path", "size", "mtime_ns", "file_id", "page_id", "actor", "relocation_error"],
         "vault_files": ["link_id", "path", "page_id", "kind", "hash", "size", "mtime_ns", "file_id", "read_at", "text", "nodes",
                         "gone", "title", "folder", "seq", "ours", "was", "missing_since", "problem", "pending", "writer"],
         "vault_dirs": ["link_id", "path", "folder_id", "file_id"],
-        "vault_history": ["id", "link_id", "path", "at", "data"]}
+        "vault_bases": ["link_id", "page_id", "hash", "data"],
+        "vault_history": ["id", "link_id", "path", "at", "data", "conflict"]}
     assert vaults in integrity.db_files()
     assert "vaults.db" in {f["file"] for f in integrity.check_all()["files"]}
     assert "vaults.db" in backups.create("links")["files"]

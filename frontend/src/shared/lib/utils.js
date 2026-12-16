@@ -113,12 +113,14 @@ function noteDeletingWorkspace(status, header) {
 // A change refused because the account set its page to Reading (an answer
 // with X-Gamma-Page-Reading, gamma/page_reading.py, whatever its status: a
 // batch's 423, a suggestion decided's 403, a clip's; a tab that had not heard of
-// the lock yet): the window hears gamma:page-reading {pageId}, on which the
-// page locks here too.
+// the lock yet): the window hears gamma:page-reading {pageId, surface}, on
+// which that surface of the page locks here too (X-Gamma-Reading-Surface
+// says "file" for the page's source file, nothing for its notes).
 const READING_HEADER = "X-Gamma-Page-Reading";
 function notePageReading(header) {
   const pageId = header(READING_HEADER);
-  if (pageId) window.dispatchEvent(new CustomEvent("gamma:page-reading", { detail: { pageId } }));
+  const surface = header("X-Gamma-Reading-Surface") === "file" ? "file" : "notes";
+  if (pageId) window.dispatchEvent(new CustomEvent("gamma:page-reading", { detail: { pageId, surface } }));
 }
 
 const rawFetch = window.fetch.bind(window);

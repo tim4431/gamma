@@ -34,6 +34,9 @@ const OBJECT_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_shee
 // own, keyed by its change id (`fileKey`).
 export const FILE_TOOL = "edit_file";
 export const fileKey = (id) => `file:${id}`;
+// Whether a change is a hunk of a page's source file (the code view's
+// surface) rather than a change of its notes.
+export const isFileChange = (change) => change?.type === "file";
 // The kinds a journal row is taken back by (gamma/agent_changes.py KINDS)
 // that draw: `props` a change of an existing block's properties
 // ({before, after}: each key's value before and after).
@@ -141,10 +144,13 @@ export const byAt = (x, y) => (x.at > y.at ? 1 : x.at < y.at ? -1 : 0);
 // the step carries none), {stamp}.
 const authorOf = (row) => (row.source === "person" ? { person: String(row.author || "") }
   : { stamp: row.agent?.name ? row.agent : null });
-// An external edit has no known author. For an agent's file change, name
-// every turn whose lines it holds (its record's `turns`).
+// An external edit has no known author; a conflict is the disk's version
+// of a file edited online meanwhile (gamma/file_hunks.py Author.external).
+// For an agent's file change, name every turn whose lines it holds (its
+// record's `turns`).
 export function authorsOf(row) {
   if (row.source === "external") return [{ external: true }];
+  if (row.source === "conflict") return [{ external: true, conflict: true }];
   const turns = row.tool === FILE_TOOL && Array.isArray(row.revert?.turns) ? row.revert.turns.filter((x) => x?.agent?.name) : [];
   return turns.length ? turns.map((x) => ({ stamp: x.agent })) : [authorOf(row)];
 }

@@ -19,17 +19,13 @@ answer the page. A work folder's tracking dialog names the vault by its id
 and its files by their paths in it, the vault maker's alone (``_chooser``:
 the listing names files Gamma never reads)."""
 
-import threading
-from collections import Counter
-from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import (agent_changes, file_changes, folder_links, linked_files, page_reading, remote_servers,
-                text_editor, workspaces)
+from .. import file_changes, folder_links, linked_files, remote_servers, workspaces
 from ..auth import person_of, require_ws, ws_role
 from ..documents.model import page_document
 from ..markdown_import import MAX_MARKDOWN_BYTES
@@ -58,7 +54,8 @@ class LinkCreate(BaseModel):
     adopt: bool = False        # a directory holding a vault marker no link holds keeps it
     choose: bool = False       # a work folder whose files its tracking dialog chooses first: no round before
     library: bool = False      # a work folder's switch: the pages of its files are library documents too
-    external_review: ExternalReview | None = None  # a local work folder's only
+    online_edit: bool | None = None  # online editing of a remote work folder's files
+    external_review: ExternalReview | None = None
     # A folder or page on another Gamma server: its address, a token of it
     # (read access is enough for a folder that does not push), that token's
     # id for whoever revokes it later, and the token's workspace when the
@@ -75,6 +72,7 @@ class LinkPatch(BaseModel):
     pull: bool | None = None
     push: str | None = None
     library: bool | None = None
+    online_edit: bool | None = None
     external_review: ExternalReview | None = None
     # A new token of the other server for a link to one, kept in place of the
     # link's own once that server takes it (one that may write to push).
@@ -119,13 +117,6 @@ class NoteText(BaseModel):
     hash: str = Field(min_length=1, max_length=64)    # the file's hash when the editor read it (GET .../file)
 
 
-class FileText(BaseModel):
-    # The whole text file, from Gamma's text editor: past file_changes.FILE_MAX bytes the server answers 400
-    # too_large, so the field's own cap only bounds the request.
-    text: str = Field(max_length=4 << 20)
-    hash: str = Field(min_length=1, max_length=64)    # the file's digest when the editor read it (GET .../text)
-
-
 class SelectionChange(BaseModel):
     # One tick or untick of the tracking dialog: a file, or a directory ("build/", every file below it), by its
     # path in the vault; or every file of a format ("latex": the LaTeX and BibTeX sources).
@@ -148,6 +139,7 @@ class SelectionSave(BaseModel):
     base_hash: str = Field(default="", max_length=64)   # the hash of the .gammaignore the dialog read ("" for none)
     library: bool | None = None                         # the work folder's library switch, set with the save
     external_review: ExternalReview | None = None
+    online_edit: bool | None = None                     # a remote work folder's consent, set with the save
 
 
 def _mine(request: Request, link_id: str, write: bool = True) -> dict:
@@ -231,9 +223,10 @@ def _info(link: dict, user_id: str, can_act: bool = True, agents: dict | None = 
     info = {k: v for k, v in link.items() if k not in ("state", "token")}
     info.update(dest=str(folder_links.dest_of(link)), pull=bool(link["pull"]), push=folder_links.push_word(link["push"]),
                 choosing=folder_links.choosing(link), work=folder_links.work_vault(link),
+                online_edit=folder_links.online_edit(link),
                 let_go=bool(link["state"].get(folder_links.LET_GO_THERE)), plain=remote_servers.plain(link["remote_url"]))
     info["agent"] = agents[link["id"]] if agents is not None else agent_info.agent_info(link, can_act=can_act)
-    if link["created_by"] == user_id and folder_links.work_folder_link(link):
+    if link["created_by"] == user_id and info["work"]:
         info["external_review"] = folder_links.external_review(link)
     if link["kind"] == "file":
         info["title"] = link["state"].get("title", "")
@@ -262,7 +255,7 @@ def _refused(e: folder_links.LinkError, status: int = 400) -> HTTPException:
 @router.get("")
 def list_links(request: Request):
     """``{links: [{id, kind, workspace_id, folder_id, page_id, path, notes,
-    pull (a bool), push ("off" | "pdfs" | "everything"), library, external_review?, choosing,
+    pull (a bool), push ("off" | "pdfs" | "everything"), library, online_edit, external_review?, choosing,
     work, let_go, created_at, cursor, status, dest, remote_url, plain, token_id, title?}]}``
     — every link the account may see, whatever workspace the request names:
     those of this server's workspaces it has a role in (``remote_url``
@@ -274,7 +267,8 @@ def list_links(request: Request):
     ``page_id`` and the page's ``title``; ``dest`` is the directory or the
     file. ``work`` says the link keeps a work folder, of this server or of
     another (``folder_links.work_vault``), ``library`` is a work folder's
-    switch, ``external_review`` only for the maker of a local work folder
+    switch, ``online_edit`` a remote work folder's consent to online editing
+    (null on an older server or for other links), ``external_review`` only for the maker of a work folder
     ("off", "reviewing" or "always"), ``choosing`` whether its
     files wait for its tracking dialog, ``let_go`` whether the other server
     of a work folder there detached it (``folder_links.LET_GO_THERE``: the
@@ -318,8 +312,10 @@ def create_link(payload: LinkCreate, request: Request):
     folder link that pushes, takes a token that may write); with ``choose``
     too it is a work folder there (``folder_links.create_remote_link``: a
     folder that is not the library's top, pushing everything and pulling,
-    on a server whose whoami says ``work_folders``, into a folder that is
-    empty once marked), made paused and choosing as one of this server.
+    on a server whose whoami says ``source_files``).
+    Use ``folder`` for an existing empty folder or ``new_folder: true`` to
+    create it with its mark. ``online_edit`` defaults to true for the new
+    folder and false for the existing one. Both start paused and choosing.
     400 for a folder or page that does not exist, a path that is not a full
     one (of a PDF that is there, for a file link) or another link's, a
     directory holding another folder's files or a vault marker not to be
@@ -334,10 +330,14 @@ def create_link(payload: LinkCreate, request: Request):
     (``error_kind``, ``move_to``, ``upgrade``, ``cert``, ``blocked``)."""
     user_id = from_shell(request)
     try:
-        if payload.external_review is not None and (payload.remote_url or payload.kind == "file"):
-            raise folder_links.LinkError(folder_links.EXTERNAL_REVIEW_ONLY)
-        if payload.remote_url and (payload.new_folder or payload.adopt):
-            raise folder_links.LinkError("A vault of another server is made from its folder.")
+        if payload.external_review is not None and payload.kind == "file":
+            raise folder_links.LinkError(folder_links.REVIEW_ONLY)
+        if payload.online_edit is not None and (not payload.remote_url or payload.kind == "file"):
+            raise folder_links.LinkError(folder_links.ONLINE_ONLY)
+        if payload.remote_url and payload.adopt:
+            raise folder_links.LinkError("A vault of another server cannot adopt a marker.")
+        if payload.new_folder and payload.kind == "file":
+            raise folder_links.LinkError("A vault of one file needs a page.")
         if payload.choose and payload.kind == "file":
             raise folder_links.LinkError(folder_links.CHOOSES_ONLY)
         if payload.remote_url and payload.kind == "file":
@@ -346,7 +346,9 @@ def create_link(payload: LinkCreate, request: Request):
         elif payload.remote_url:
             link = folder_links.create_remote_link(payload.remote_url, payload.token, payload.token_id, payload.workspace,
                                                    payload.folder, payload.path, payload.notes, user_id, payload.push,
-                                                   payload.pull, choose=payload.choose, library=payload.library)
+                                                   payload.pull, new_folder=payload.new_folder, choose=payload.choose,
+                                                   library=payload.library, online_edit=payload.online_edit,
+                                                   external_review=payload.external_review)
         elif payload.kind == "file":
             link = folder_links.create_file_link(require_ws(request, write=True), payload.page, payload.path, user_id)
         else:
@@ -511,12 +513,12 @@ def locate_opened(page_id: str, payload: OpenFile, request: Request):
 def page_state(page_id: str, request: Request):
     """How a page stands with this computer: ``{vault, reader}``. ``vault``
     is ``{id, name, scope, path, pull, push, problem, conflicts, paused,
-    work_folder, choosing, library, mine, text_editor, page: {library,
+    work_folder, choosing, library, mine, page: {library,
     file_name}}`` for a page a synced vault keeps
     (``folder_links.page_vault``: ``mine`` whether the asking account made
-    the vault, ``text_editor`` that ``/page/{id}/text`` answers, ``page``
-    the page's own stamps as a work folder's file), else null; ``reader`` is ``{path,
-    missing, mine, format, ext, relocation_error?}`` for a file read where
+    the vault, ``page`` the page's own stamps as a work folder's file), else
+    null; ``reader`` is ``{path, missing, mine, format, ext, relocation_error?}``
+    for a file read where
     it is, else null, ``mine`` whether the asking account opened the file
     (what keeps it pushing or takes it elsewhere is that account's alone),
     ``format`` and ``ext`` its document's. A ``path`` is empty for a member who cannot act on it,
@@ -582,87 +584,6 @@ def write_page_file(page_id: str, payload: NoteText, request: Request):
     return written
 
 
-# A disconnected PUT keeps running in its worker. A recovery GET must
-# include its outcome, even if the save is still waiting for a vault
-# round. Track all writers for this page, without blocking other files
-# or holding the condition during disk access.
-_text_writers: Counter[tuple[str, str]] = Counter()
-_text_idle = threading.Condition()
-
-
-@contextmanager
-def _saving_text(ws: str, page_id: str):
-    key = ws, page_id
-    with _text_idle:
-        _text_writers[key] += 1
-    try:
-        yield
-    finally:
-        with _text_idle:
-            _text_writers[key] -= 1
-            if not _text_writers[key]:
-                del _text_writers[key]
-                _text_idle.notify_all()
-
-
-@router.get("/page/{page_id}/text")
-def page_text(page_id: str, request: Request):
-    """The page's text file in its local work folder, as it is on disk, for
-    Gamma's text editor: ``{text, hash, path}``, ``hash`` the digest of the
-    bytes of one bounded read (``text_editor.read_text``), the base a save
-    names. An editor's. 404 for a page with no text file of a work folder
-    here; 400 ``{detail, reason}`` for one the editor does not edit,
-    ``reason`` one of ``not_utf8``, ``too_large``, ``long_line``,
-    ``placeholder``, ``binary``. 503 if a previous save is still running
-    after the wait."""
-    _account(request)
-    ws = require_ws(request, write=True)
-    with _text_idle:
-        if not _text_idle.wait_for(lambda: (ws, page_id) not in _text_writers, timeout=folder_links.ROUND_WAIT_S):
-            raise HTTPException(status_code=503, detail="A save is still in progress. Try again in a moment.")
-    try:
-        found = text_editor.read_text(ws, page_id)
-    except text_editor.NotEditable as e:
-        return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
-    except folder_links.LinkError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    if found is None:
-        raise HTTPException(status_code=404, detail="This page has no text file of a work folder on this computer.")
-    return found
-
-
-@router.put("/page/{page_id}/text")
-def write_page_text(page_id: str, payload: FileText, request: Request):
-    """``{text, hash}``: the page's text file written whole from Gamma's text
-    editor, a save of the session's account (``text_editor.write_text``):
-    in Reviewing its own suggestions, in Editing none → ``{hash, noop}``.
-    An editor's. 409 ``{detail, conflict, hash?}``, ``conflict`` one of
-    ``file_changed`` (``hash`` what the file holds now), ``agent_working``,
-    ``vault_paused``, ``vault_offline``, ``vault_refused``,
-    ``file_unreadable``; 423 on a page the account set to Reading (as an op
-    batch answers, ``conflict: "reading"`` beside it); 400 ``{detail,
-    reason}``, ``reason`` one of ``too_large``, ``long_line``, ``binary``,
-    ``untrackable`` (a Reviewing save whose suggestion could not be kept,
-    refused before it writes); 404 for a page with no text file of a work
-    folder here, as ``GET`` answers."""
-    user_id = _account(request)
-    ws = require_ws(request, write=True)
-    try:
-        with _saving_text(ws, page_id):
-            written = text_editor.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
-                                             reviewing=agent_changes.reviewing(user_id))
-    except file_changes.Refused as e:
-        return JSONResponse(e.body(), status_code=e.status)
-    except text_editor.NotEditable as e:
-        return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
-    except page_reading.PageReading as e:
-        return JSONResponse({"detail": e.detail, "error": "page_reading", "page_id": e.page_id,
-                             "conflict": "reading"}, status_code=e.status_code, headers=e.headers)
-    if written is None:
-        raise HTTPException(status_code=404, detail="This page has no text file of a work folder on this computer.")
-    return written
-
-
 @router.get("/{link_id}")
 def get_link(link_id: str, request: Request):
     link = _kept(request, link_id, write=False)
@@ -672,17 +593,21 @@ def get_link(link_id: str, request: Request):
 
 @router.patch("/{link_id}")
 def update_link(link_id: str, payload: LinkPatch, request: Request):
-    """``{notes?, pull?, push?, library?, external_review?, token?, token_id?, paused?}`` — a
+    """``{notes?, pull?, push?, library?, online_edit?, external_review?, token?, token_id?, paused?}`` — a
     folder link's whether notes files are written (only a folder kept before
     with its PDFs alone has them off, and turns them on;
     ``folder_links.set_notes``), whether Gamma's changes are written
     (``pull``) and what goes back, as a word (``folder_links.push_value``; on
     another server, with a token of it that may write, ``token`` or the
     link's own), a work folder's library switch (``library``:
-    ``folder_links.set_library``) and when a local work folder reviews external
-    edits (``external_review``: off, reviewing or always); ``token`` alone, a new token of the other
-    server in place of the link's (``folder_links.set_token``: one revoked
-    there is replaced so); and whether the link is paused (only a sync asked
+    ``folder_links.set_library``), whether a remote work folder allows online
+    edits (``online_edit``, written to the mark even while paused) and when a
+    work folder reviews external edits (``external_review``, off, reviewing
+    or always). Replacing ``token`` with or without ``push`` hands the link's
+    keeper mark to the new token (``folder_links.set_token``). A refused
+    claim restores the old token (400). A lost reply leaves the claim
+    pending for a retry or the next round (502). The maker
+    can also pause the link (only a sync asked
     for runs it; resuming runs a round in the background). 400 for notes,
     pull, push or library on a file link, notes turned off, a change
     ``folder_links.check_vault`` refuses, a work folder's push lowered while
@@ -693,14 +618,15 @@ def update_link(link_id: str, payload: LinkPatch, request: Request):
     maker (``_made``), who may pause it whatever its role now (``_kept``).
     The agents themselves are the computer's (``PATCH
     /api/local-agents/{agent}``), not a vault's."""
+    tracking = payload.online_edit is not None or payload.external_review is not None
     changes = (payload.notes is not None or payload.push is not None or payload.pull is not None
-               or payload.library is not None or payload.external_review is not None or bool(payload.token))
+               or payload.library is not None or tracking or bool(payload.token))
     link = _made(request, link_id) if changes else _kept(request, link_id)
     try:
-        if payload.external_review is not None:
+        if tracking:
             # Refuse an incompatible pair before changing either setting.
             push = folder_links.push_value(payload.push) if payload.push is not None else link["push"]
-            folder_links.check_external_review({**link, "push": push})
+            folder_links.check_tracking({**link, "push": push}, payload.external_review, payload.online_edit)
         if payload.notes is not None:
             link = folder_links.set_notes(link_id, payload.notes) or link
         if payload.push is not None:
@@ -711,12 +637,12 @@ def update_link(link_id: str, payload: LinkPatch, request: Request):
             link = folder_links.set_pull(link_id, payload.pull) or link
         if payload.library is not None:
             link = folder_links.set_library(link_id, payload.library) or link
-        if payload.external_review is not None:
-            link = folder_links.set_external_review(link_id, payload.external_review) or link
+        if tracking:
+            link = folder_links.set_tracking(link_id, payload.external_review, payload.online_edit) or link
         if payload.paused is not None:
             link = folder_links.set_paused(link_id, payload.paused) or link
     except folder_links.LinkError as e:
-        raise _refused(e)
+        raise _refused(e, e.status)
     if payload.paused is False:
         folder_links.run_in_background(link_id)
     return _info(link, _account(request))
@@ -731,6 +657,7 @@ def sync_link(link_id: str, request: Request, wait: int = 0, force: Literal["pul
     round or another write holding the vault, the round kept for after it)
     until the round ends, which the client follows with ``GET /{link_id}``. Inline with
     ``wait=1``, for scripts (the answer then carries the round's status).
+    Sync now (``both``) retries refused files in a remote work folder.
     ``direction`` narrows it to ``pull`` or ``push``; ``force=pull`` makes
     the files Gamma's, and for a vault ``force=push`` makes the pages the
     files (both counted and confirmed by the app first), refused where
@@ -749,7 +676,8 @@ def sync_link(link_id: str, request: Request, wait: int = 0, force: Literal["pul
             folder_links.check_vault(folder_links.forced(link, force), earlier=True)
         except folder_links.LinkError as e:
             raise _refused(e)
-    kw = {"force": force or "", "direction": direction, "confirm": bool(confirm)}
+    kw = {"force": force or "", "direction": direction, "confirm": bool(confirm),
+          "retry_refused": direction == "both" and not force}
     if wait:
         folder_links.run_link(link_id, wait=True, **kw)
     else:
@@ -854,11 +782,12 @@ def preview_selection(link_id: str, payload: SelectionPreview, request: Request)
 
 @router.put("/{link_id}/selection")
 def save_selection(link_id: str, payload: SelectionSave, request: Request):
-    """``{selection, base_hash, library?, external_review?}``: what the vault tracks, saved
+    """``{selection, base_hash, library?, external_review?, online_edit?}``: what the vault tracks, saved
     (``folder_links.save_selection``): the vaults of one file inside it taken
     in, its ``.gammaignore`` written (a hand-written one kept in
     ``.gamma/trash``), a vault that was choosing no longer and none paused,
-    its library switch and external review mode set when given; then a round, confirmed past its
+    its library switch, external review mode and consent to online edits set
+    when given, in the same save; then a round, confirmed past its
     guard → the link. 409 ``{detail, hash}`` when the ``.gammaignore`` on
     disk is not the one the dialog read (``base_hash``, "" for none); 400
     for more files than the vault reads, or a library switch refused; the
@@ -866,7 +795,7 @@ def save_selection(link_id: str, payload: SelectionSave, request: Request):
     _chooser(request, link_id)
     try:
         link = folder_links.save_selection(link_id, payload.selection.model_dump(), payload.base_hash,
-                                           payload.library, payload.external_review)
+                                           payload.library, payload.external_review, payload.online_edit)
     except selection.SelectionError as e:
         return _not_chosen(e)
     except folder_links.LinkError as e:

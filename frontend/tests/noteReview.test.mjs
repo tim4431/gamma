@@ -7,14 +7,13 @@
 // a page's all), Accept taking the journal's word, each decision a step of
 // the page's undo; the refusal a Reject or an Accept meets; a change shown
 // from its row in the chat until hidden or decided, every note of a paste;
-// where a placed block deleted is drawn on its surface; the account's
-// Editing / Reviewing mode, a read never undoing a switch; and the states
-// the reply's rows read.
+// where a placed block deleted is drawn on its surface; and the states the
+// reply's rows read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setViewer } from "../src/chat/agents.js";
 import { noteReview } from "../src/chat/noteReview.js";
-import { changeKind, changeLanding, fileKey } from "../src/chat/reviewChanges.js";
+import { changeKind, changeLanding, fileKey, isFileChange } from "../src/chat/reviewChanges.js";
 import { clearHistory, createHistory, historyDepths, observeTree, undoStep } from "../src/editor/blockHistory.js";
 
 const edit = (id, before, after, extra = {}) => ({ kind: "edit", tool: "edit_block", block_id: id, page_id: "p",
@@ -352,6 +351,25 @@ test("a failed file save stops both page decisions before they reach a note", as
   await assert.rejects(noteReview.acceptPage("f"), /Save refused/);
   await assert.rejects(noteReview.rejectPage("f"), /Save refused/);
   assert.deepEqual(asked, [["/ai/changes?page_id=f", null]]);
+});
+
+test("the notes' Accept all and Reject all, the header's, leave the file's typing and hunks to the code view", async (t) => {
+  const note = (id, block) => row(id, edit(block, "1", "2", { page_id: "f" }));
+  const asked = server((path, body) => {
+    if (path.startsWith("/ai/changes?page_id=")) return { changes: [note("kept", "n"), note("undone", "m"), row("listed", hunk(1, "b\n", "B\n"))] };
+    return body?.ids ? { kept: body.ids } : { state: body.decision === "keep" ? "kept" : "undone", page_id: "f" };
+  });
+  await noteReview.load("f");
+  t.after(() => noteReview.drop("f"));
+  let saves = 0;
+  t.after(noteReview.registerFileFlush("f", async () => { saves += 1; throw new Error("Save refused."); }));
+  const isNote = (c) => !isFileChange(c);
+  assert.equal(await noteReview.acceptPage("f", { only: (c) => isNote(c) && c.blockId === "n" }), true);
+  assert.equal(await noteReview.rejectPage("f", { only: isNote }), null);
+  assert.equal(saves, 0, "the file's typing never saved, its refusal never met");
+  assert.deepEqual(asked.filter(([, body]) => body), [["/ai/changes/kept", { decision: "keep", force: false }],
+    ["/ai/changes/undone", { decision: "undo", open_only: true, force: false }]]);
+  assert.deepEqual([...snap().changes.keys()], [fileKey("listed")], "the hunk still open");
 });
 
 test("Accept follows the person's replaced hunk and records the new id for Undo", async (t) => {
@@ -1043,79 +1061,6 @@ test("a state is not read again while its read is on its way, nor straight after
   } finally {
     noteReview.setClock();
   }
-});
-
-test("the account's mode is read from its pref and switched at once; a failed switch is put back", async () => {
-  let stored = null;
-  let fail = false;
-  const asked = server((path, body, init) => {
-    assert.equal(path, "/prefs/ai-review");
-    if (init?.method === "PUT") {
-      if (fail) throw new Error("The server is away.");
-      stored = body.value;
-      return { key: "ai-review" };
-    }
-    return { key: "ai-review", value: stored };
-  });
-  await noteReview.loadMode();
-  assert.equal(snap().reviewing, false, "none stored: Editing");
-  const switching = noteReview.setReviewing(true);
-  assert.equal(snap().reviewing, true, "shown before the server answers");
-  await switching;
-  assert.deepEqual([asked.at(-1), stored], [["/prefs/ai-review", { value: true }], true]);
-  await noteReview.loadMode();
-  assert.equal(snap().reviewing, true);
-  fail = true;
-  await assert.rejects(noteReview.setReviewing(false), /The server is away/);
-  assert.equal(snap().reviewing, true, "the write failed: as it was");
-  // a read on its way when the mode is switched leaves the switch standing
-  fail = false;
-  stored = true;
-  const reading = noteReview.loadMode();
-  await noteReview.setReviewing(false);
-  await reading;
-  assert.equal(snap().reviewing, false);
-});
-
-test("a read of the mode sent while a switch is being written never undoes it, and a failed switch is still put back", async () => {
-  // The server answers each request when the test lets it, in any order.
-  const waiting = [];
-  server((path, body, init) => new Promise((resolve, reject) => waiting.push({ put: init?.method === "PUT", resolve, reject })));
-  const answer = (i, value) => waiting[i].resolve(waiting[i].put ? { key: "ai-review" } : { key: "ai-review", value });
-  assert.equal(snap().reviewing, false);
-  const switching = noteReview.setReviewing(true);
-  const reading = noteReview.loadMode(); // the menu opening while the write is on its way
-  answer(1, false); // the server read the pref before it wrote it
-  await flush();
-  assert.equal(snap().reviewing, true, "the read answered while the write was on its way is left");
-  answer(0);
-  await Promise.all([switching, reading]);
-  assert.equal(snap().reviewing, true);
-  // a read sent before the switch, answered after the write: left as well
-  const before = noteReview.loadMode();
-  const back = noteReview.setReviewing(false);
-  answer(3);
-  await back;
-  answer(2, true);
-  await before;
-  assert.equal(snap().reviewing, false, "the read sent before the switch was overtaken by it");
-  // a failed write puts the mode back, though a read was sent meanwhile
-  const failing = noteReview.setReviewing(true);
-  const meanwhile = noteReview.loadMode();
-  waiting[4].reject(new Error("The server is away."));
-  await assert.rejects(failing, /The server is away/);
-  assert.equal(snap().reviewing, false, "put back as it was");
-  answer(5, false);
-  await meanwhile;
-  assert.equal(snap().reviewing, false);
-  // once nothing is being written, a read stands
-  const later = noteReview.loadMode();
-  answer(6, true);
-  await later;
-  assert.equal(snap().reviewing, true, "a read with no write about stands");
-  const reset = noteReview.setReviewing(false);
-  answer(7);
-  await reset;
 });
 
 // A person's tracked edit (gamma/change_tracking.py): its author by

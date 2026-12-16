@@ -92,6 +92,7 @@ These describe the implementation unless explicitly marked as plans.
 | Block operations, page sockets, reconciliation, and undo | [Collaboration](collab.md) |
 | Offline workspace copies and sync conflicts | [Mirrors](mirror.md) |
 | A personal workspace kept in step with a Zotero library through Zotero's Web API: what syncs, the round, merging, PDFs, notes, annotations, conflicts, connecting the account | [Zotero link](zotero_sync.md) |
+| A short, diagram-led map of synced folders: who owns what, the two kinds of folder, adding one, a round, merging both sides' edits into conflict suggestions, editing a source file in the browser, the keeper and wakes | [Synced folders: the architecture](synced_folders.md) |
 | A folder of the workspace and a directory on this computer kept in step, notes both ways, a PDF pushed to a page, and a file read where it is: what lands on disk, the lens, links and highlights, a round and the engine's classes (notes, PDF, picture, and a work folder's file of any format), conflicts, the rules, the desktop app, the routes, the gamma-sync client | [Synced vaults](synced_vaults.md) |
 | PDF transport, manifests, caching, and load timing | [PDF loading](pdf_loading.md) |
 | Ink format, input, editing, merging, and PDF ink import/export | [Handwriting](handwriting.md) |

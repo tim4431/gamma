@@ -17,7 +17,7 @@
 // journal's live row no longer says what this card's record does, the
 // hunk says *Changed by a later turn* and shows the live row's diff, which
 // is what its buttons act on. On a
-// page the account set to Reading (editor/pageReading.js) the buttons are
+// file the account set to Reading (editor/pageReading.js) the buttons are
 // disabled and say why, as a note change's are (AgentChanges.jsx
 // ChangeRow); where the reader decides nothing (a viewer, a share link)
 // there are none.
@@ -31,7 +31,7 @@ import { useDiffLayout } from "../documents/diffLayout.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
 import { noteReview, useNoteChange } from "./noteReview.js";
 import { CHANGE_STATES, fileKey } from "./reviewChanges.js";
-import { useReading } from "../editor/pageReading.js";
+import { heldBy, useReadingSets } from "../editor/pageReading.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
 
@@ -201,7 +201,7 @@ function HunkButtons({ state, busy, why = null, onDecide, file = false }) {
 // here (none for a viewer or through a share link: no buttons at all).
 export default function FileReview({ file, link, canAct }) {
   const states = useStates(file.ids);
-  const reading = useReading(file.page_id) ? t("This page is set to Reading") : null;
+  const reading = heldBy(useReadingSets(), { kind: "file", page_id: file.page_id }) || null;
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   const [unfolded, setUnfolded] = useState(false);

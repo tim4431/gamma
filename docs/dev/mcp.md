@@ -753,7 +753,7 @@ way and not the client's own prompt or a step-up sign-in:
   (`ai_permissions.APPROVAL_TIMEOUT`), changes nothing, and the model hears
   `DECLINED` or `UNANSWERED`, worded as the chat's.
 - **In Reviewing, a drawn change asks nobody.** While the account reviews
-  changes ([ai.md](ai.md#reviewing-changes)),
+  notes ([ai.md](ai.md#reviewing-changes)),
   `call_tool` sends no question for a tracked tool (`TRACKED_TOOLS`: the note
   tools but `clip_region`, and the drawing tools).
   - The call runs at once (`_call(reviewing=True)`), and its change is a
@@ -909,9 +909,9 @@ connection's Changes in Settings list it too (below).
     rejects it. Accept is the ✓'s own decision, `POST
     /api/ai/changes/{id}`, posted with `?ws=` the change's workspace, since
     the list spans every workspace the connection reads.
-  - On a page of the open workspace the account set to Reading, Accept,
-    Undo and the forced undo are disabled, titled "This page is set to
-    Reading".
+  - The change's `kind` determines which Reading lock disables Accept,
+    Undo and forced undo in the open workspace. MCP tools change notes,
+    so setting only the source file to Reading leaves them available.
   - An applied one (*Applied*: made as written, or accepted) has **Undo**,
     an undone one says *Undone*.
   - A change in the open workspace has **Open**. It reads the change (`GET
@@ -924,7 +924,7 @@ connection's Changes in Settings list it too (below).
     anyway.
   - The routes, as the person ([api.md](api.md) "Integrations and MCP"):
     `GET /api/integrations/tokens/{token_id}/changes` lists the latest 100
-    across the workspaces it reads, newest first, each with its `state`.
+    across the workspaces it reads, newest first, each with its `kind` and `state`.
     `POST /api/integrations/tokens/{token_id}/changes/{change_id}/undo`
     takes `{workspace_id, force}`.
   - The undo answers 409 `{detail, conflict, preview}` as `/api/ai/revert`

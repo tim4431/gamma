@@ -2210,7 +2210,7 @@ export async function chatNavigationScenarios(env) {
     const diff = page.locator(`${row} .mdDiffView`);
     const rendered = async () => (await page.locator(`${row} .blockRendered`).innerText()).trim();
     try {
-      assertEq((await page.locator(".reviewModeBtn").innerText()).trim(), "Editing", "Editing by default");
+      assertEq((await page.locator('.reviewModeBtn[data-guide="page.reviewMode"]').innerText()).trim(), "Editing", "Editing by default");
       await chat.say("Tighten the note", [["edit_block", { block_id: note.id, mode: "patch", find: "has", content: "had" }]],
         "Tightened it.");
       const card = page.locator(".chatApproval");
@@ -2274,8 +2274,8 @@ export async function chatNavigationScenarios(env) {
     const accept = (where) => where.getByRole("button", { name: "Accept", exact: true });
     const reject = (where) => where.getByRole("button", { name: "Reject", exact: true });
     const buttons = page.locator(".blockList .reviewBtns");
-    const mode = page.locator(".reviewModeBtn");
-    const menu = page.getByRole("menu", { name: "Reviewing" });
+    const mode = page.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+    const menu = page.getByRole("menu", { name: "Editing mode of the notes" });
     const fromMenu = async (name) => {
       if (!(await menu.count())) await mode.click();
       await menu.getByRole("menuitem", { name, exact: true }).click();
@@ -2423,8 +2423,8 @@ export async function chatNavigationScenarios(env) {
       const v = viewer.getBoundingClientRect(), f = frame.getBoundingClientRect();
       return f.bottom > v.top && f.top < v.bottom;
     }, n);
-    const mode = page.locator(".reviewModeBtn");
-    const menu = page.getByRole("menu", { name: "Reviewing" });
+    const mode = page.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+    const menu = page.getByRole("menu", { name: "Editing mode of the notes" });
     try {
       await chat.say("Mark the passage and remark on page two", [
         ["highlight", { page_id: paper, pdf_page: 3, quote: "a passage to mark" }],
@@ -2478,7 +2478,8 @@ export async function chatNavigationScenarios(env) {
     const chat = await reviewChat(notesPage.id, row);
     const { page } = chat;
     try {
-      assertEq(await page.locator(".reviewModeBtn").getAttribute("aria-label"), "Reading", "the header says Reading");
+      assertEq(await page.locator('.reviewModeBtn[data-guide="page.reviewMode"]').getAttribute("aria-label"), "Editing mode of the notes: Reading",
+        "the header says Reading");
       // In Editing this edit would wait on its card (the step above); on a Reading page nothing asks.
       await chat.say("Fix the note", [["edit_block", { block_id: note.id, mode: "patch", find: "only read", content: "rewritten" }]],
         "That page is set to Reading.");

@@ -6,11 +6,16 @@ unchanged lines on either side (``records``).
 
 A region of a file has at most one open suggestion of an author
 (``Author``, an account and a source). A later change by that author
-folds into the same row (``folded``). The server measures a hunk and the
-client draws it. ``place`` finds the hunk's lines in a version of the
-file. ``settled`` measures the open rows on a new version and tells the
+folds into the same row (``folded``). A conflict, the keeper's merge of
+a clash with an online edit (``Author.external(conflict=True)``), folds
+into none and needs a decision per hunk: a change too large to split
+that way is Inseparable. The server measures a hunk and the client
+draws it. ``place`` finds the hunk's lines in a version of the file.
+``settled`` measures the open rows on a new version and tells the
 journal which to close, undone where the lines they replaced stand
 again, kept where someone edited them.
+
+Pure: nothing here reads a file, the database or the editor.
 """
 
 import re
@@ -120,12 +125,20 @@ class Hunk(NamedTuple):
     d: int
 
 
-def hunks(old: list[str], new: list[str]) -> list[Hunk]:
+class Inseparable(Exception):
+    """A conflict's change too large to split into a decision per hunk
+    (``hunks`` with ``separate``). The text editor refuses it as
+    ``untrackable``."""
+
+
+def hunks(old: list[str], new: list[str], *, separate=False) -> list[Hunk]:
     """The hunks from ``old`` to ``new`` (``lines_of``' lines), in order:
     the common head and tail set aside, difflib's matcher (no autojunk) over
     the rest, each run of changed lines one hunk, at least one unchanged
     line between two. Past ``MAX_HUNKS``, or a middle past ``MAX_LINES``,
-    the change is one hunk from its first changed line to its last."""
+    the change is one hunk from its first changed line to its last.
+    A conflict (``separate``) needs a decision per hunk and refuses that
+    shortcut: Inseparable instead."""
     ko, kn = [key(x) for x in old], [key(x) for x in new]
     head = 0
     while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
@@ -137,6 +150,8 @@ def hunks(old: list[str], new: list[str]) -> list[Hunk]:
     if a == b and c == d:
         return []
     if b - a > MAX_LINES or d - c > MAX_LINES:
+        if separate:
+            raise Inseparable("Too many lines to separate the conflicts.")
         return [Hunk(a, b, c, d)]
     out: list[Hunk] = []
     for tag, i1, i2, j1, j2 in SequenceMatcher(None, ko[a:b], kn[c:d], autojunk=False).get_opcodes():
@@ -148,6 +163,8 @@ def hunks(old: list[str], new: list[str]) -> list[Hunk]:
         else:
             out.append(h)
     if len(out) > MAX_HUNKS:
+        if separate:
+            raise Inseparable("Too many separate conflicts to suggest.")
         return [Hunk(out[0].a, out[-1].b, out[0].c, out[-1].d)]
     return out
 
@@ -386,9 +403,12 @@ class Author:
                    open=turn.reviewing, keeps=True, stable=True)
 
     @classmethod
-    def external(cls) -> "Author":
-        """A save on disk by another program: no account, no agent."""
-        return cls(agent_changes.EXTERNAL, "", hand=True)
+    def external(cls, reviewing: bool = True, *, conflict: bool = False) -> "Author":
+        """A conflict always proposes the disk's lines over the current
+        version, even when they put back an earlier suggestion."""
+        if conflict:
+            return cls(agent_changes.CONFLICT, "")
+        return cls(agent_changes.EXTERNAL, "", open=reviewing, hand=True)
 
     @classmethod
     def person(cls, account: str, reviewing: bool) -> "Author":
@@ -401,7 +421,8 @@ class Author:
 
     def owns(self, row: dict) -> bool:
         """Whether ``row`` is one of its own, which its change folds into."""
-        return self.makes() and (row["account"], row["source"]) == (self.account, self.source)
+        return (self.makes() and self.source != agent_changes.CONFLICT
+                and (row["account"], row["source"]) == (self.account, self.source))
 
     def record(self, rec: dict, was: dict | None = None) -> dict:
         """``rec`` as its row keeps it: a turn's ``turns`` those of ``was``
@@ -528,7 +549,7 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
     others = sorted((p for p in standing if not by.owns(p[2])), key=lambda p: (p[0], p[1]))
     back = own
     base, at, where = _put_back(old.lines, back)
-    found = hunks(base, new)
+    found = hunks(base, new, separate=by.source == agent_changes.CONFLICT)
     undone: set[str] = set()
     if by.hand:
         for i, j, row in others:

@@ -2013,9 +2013,10 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 .diffIns { background: var(--diff-ins-word); text-decoration: none; }
 @media (forced-colors: active) { .diffIns { text-decoration: underline; } }
 .aiDeletedWrap .rowToolStandIn { visibility: hidden; pointer-events: none; }
-/* The page header's Editing / Reviewing switch (editor/ReviewMode.jsx): a
-   page action with its mode's name, in the accent while Reviewing; in its
-   menu a line under each mode's name says what it does. */
+/* The Editing / Reviewing / Reading switches (editor/ReviewMode.jsx), the
+   notes' in the page header and the file's in the code view's bar: a page
+   action with its mode's name, in the accent off Editing; in its menu a
+   line under each mode's name says what it does. */
 .pageActionBtn.reviewModeBtn { width: auto; padding: 0 var(--space-2); gap: var(--space-1); font-size: var(--fs-xs); }
 .pageActionBtn.reviewModeBtn.on { color: var(--accent); }
 /* The mode's name gives the title its room where the notes are narrow (a
@@ -2027,6 +2028,10 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
    the window's title alone, so it keeps its name down to a narrower window. */
 @container dockHeader (max-width: 26rem) {
   .reviewModeLabel { display: none; }
+}
+/* In the code view's bar it gives way to the file's name. */
+@container ec (max-width: 40em) {
+  .ec-header .reviewModeLabel { display: none; }
 }
 .reviewModeMenu { max-width: min(20rem, calc(100vw - 2 * var(--space-4))); }
 .reviewModeMenu .ctxMenuText:has(> .reviewModeHint) { display: flex; flex-direction: column; white-space: normal; }

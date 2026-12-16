@@ -36,7 +36,7 @@ from test_local_agents_runner import _until, disk  # noqa: F401: the disk fixtur
 from test_vault_routes import _page_of, _put, _sync, _vault
 
 OWNER, EDITOR, VIEWER = "fcd_owner", "fcd_editor", "fcd_viewer"
-TRACK = "*\n!*/\n!*.tex\n!*.sh\n"
+TRACK = "*\n!*/\n!*.tex\n!*.sh\n!*.md\n"
 MAIN = "".join(f"\\section{{Part {n}}}\nText of part {n}.\n" for n in range(1, 7))
 STAMP = {"id": "computer:x:codex", "name": "Codex", "for": OWNER}
 
@@ -57,7 +57,7 @@ def lab(client):
 
 
 def _work(lab, disk, main=MAIN, **files):
-    """A work folder of fcd_owner's tracking its .tex and .sh files, after
+    """A work folder of fcd_owner's tracking its .tex, .sh and .md files, after
     its first round."""
     root = disk.root / "paper"
     link = _vault(lab.owner, root, {".gammaignore": TRACK, "main.tex": main, **files})
@@ -346,15 +346,43 @@ def test_a_decision_is_refused_while_it_cannot_write(lab, disk, monkeypatch):
     script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
                            "X-Gamma-Workspace": lab.ws})
     assert script.post(f"/api/ai/changes/{one['id']}", json={"decision": "undo"}).status_code == 403
-    page_reading.set_reading(lab.ws, lab.user, w.page, True)
+    page_reading.set_reading(lab.ws, lab.user, w.page, True, surface="file")
     assert _decide(lab.owner, one["id"], "undo", status=403)
     assert _decide(lab.owner, six["id"], "reopen", stamp=kept["stamp"], status=403)["error"] == "page_reading"
-    page_reading.set_reading(lab.ws, lab.user, w.page, False)
+    page_reading.set_reading(lab.ws, lab.user, w.page, False, surface="file")
     # its lines changed on disk since, the round not come yet: refused, and nothing written
     mine = edited.replace("Text of part one.", "Part one, mine.")
     _put(w.root / "main.tex", mine, age=1)
     assert _decide(lab.owner, one["id"], "undo", status=409)["conflict"] == "file_changed"
     assert _text(w) == mine
+
+
+@pytest.mark.parametrize("surface, locked, free", [("file", "file", "create"), ("notes", "create", "file")])
+def test_decisions_follow_each_changes_kind_on_one_page(lab, disk, surface, locked, free):
+    w = _work(lab, disk)
+    _agent(lab, w, MAIN.replace("part 1.", "part one."))
+    _sync(lab.owner, w.id)
+    c = lab.owner
+    assert c.put("/api/prefs/ai-review", json={"value": True}).is_success
+    try:
+        assert c.post("/api/blocks", json={"parent_id": w.page, "content": "an annotation", "properties": {}}).is_success
+    finally:
+        c.put("/api/prefs/ai-review", json={"value": False})
+    ids = {r["kind"]: r["id"] for r in _open(c, w.page)}
+    page_reading.set_reading(lab.ws, lab.user, w.page, True, surface=surface)
+    for decision in ("keep", "undo"):
+        r = c.post(f"/api/ai/changes/{ids[locked]}", json={"decision": decision})
+        assert r.status_code == 403 and r.headers[page_reading.HEADER] == w.page
+        assert r.headers.get("X-Gamma-Reading-Surface") == ("file" if surface == "file" else None)
+    kept = c.post("/api/ai/changes/keep", json={"ids": list(ids.values())})
+    assert kept.json()["kept"] == [ids[free]]
+    assert _decide(c, ids[free], "undo")["state"] == "undone"
+    assert _decide(c, ids[free], "redo")["state"] == "kept"
+    assert [r["id"] for r in _open(c, w.page)] == [ids[locked]]
+    page_reading.set_reading(lab.ws, lab.user, w.page, False, surface=surface)
+    assert _decide(c, ids[locked], "undo")["state"] == "undone"
+    page_reading.set_reading(lab.ws, lab.user, w.page, True, surface=surface)
+    assert _decide(c, ids[locked], "redo", 403)["error"] == "page_reading"
 
 
 def test_a_save_met_between_the_read_and_the_write_stands(lab, disk, monkeypatch):
@@ -540,7 +568,7 @@ def _told(disk) -> str:
 def test_a_turn_of_the_agent_journals_its_changes_and_its_next_turn_hears_of_one_undone(lab, disk, monkeypatch):
     w = _work(lab, disk)
     store.set_agent("codex", True, by=lab.user)
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
+    assert lab.owner.put("/api/prefs/file-review", json={"value": True}).status_code == 200
     try:
         script_agent(monkeypatch, disk.log, edits=[{"path": "main.tex", "old": "Text of part 2.", "new": "Part two."}])
         r = lab.owner.post("/api/local-agents/chat/turns", json={"bucket": w.page, "text": "Tighten part two."})
@@ -559,25 +587,32 @@ def test_a_turn_of_the_agent_journals_its_changes_and_its_next_turn_hears_of_one
         assert runner.wait_idle(60)
         assert "main.tex:4" in _told(disk), "the next turn hears where its change was put back"
     finally:
-        lab.owner.put("/api/prefs/ai-review", json={"value": False})
+        lab.owner.put("/api/prefs/file-review", json={"value": False})
 
 
-def test_gamma_closing_journals_what_a_stopped_turn_changed(lab, disk, monkeypatch):
-    w = _work(lab, disk)
+def test_gamma_closing_journals_a_stopped_turn_in_both_modes_it_started_in(lab, disk, monkeypatch):
+    w = _work(lab, disk, **{"notes.md": "Draft.\n"})
     store.set_agent("codex", True, by=lab.user)
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
+    assert lab.owner.put("/api/prefs/file-review", json={"value": True}).status_code == 200
     try:
-        script_agent(monkeypatch, disk.log, delay=30, edits=[{"path": "main.tex", "old": "Text of part 5.", "new": "Part five."}])
+        script_agent(monkeypatch, disk.log, delay=30, edits=[
+            {"path": "notes.md", "old": "Draft.", "new": "New draft."},
+            {"path": "main.tex", "old": "Text of part 5.", "new": "Part five."}])
         r = lab.owner.post("/api/local-agents/chat/turns", json={"bucket": w.page, "text": "Tighten part five."})
         assert r.status_code == 202, r.text
         _until(lambda: "Part five." in _text(w))
+        assert "Editing for Markdown notes and Reviewing for source files" in _told(disk)
+        assert lab.owner.put("/api/prefs/file-review", json={"value": False}).is_success
+        assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
         runner.shutdown(timeout=5)   # its ends waited for: the turn is stopped, then journaled, then ended
+        assert vault_store.get(w.id, "notes.md")["writer"]["tracked"] is False
         (row,) = _open(lab.owner, w.page)
         assert (row["revert"]["after"], row["state"]) == ("Part five.\n", "open")
         chat = lab.owner.get("/api/local-agents/chat", params={"bucket": w.page}).json()
         reply = [m for m in chat["conversation"]["messages"] if m["role"] == "agent"][-1]
         assert reply["state"] == "failed" and reply["files"][0]["ids"] == [row["id"]]
     finally:
+        lab.owner.put("/api/prefs/file-review", json={"value": False})
         lab.owner.put("/api/prefs/ai-review", json={"value": False})
 
 

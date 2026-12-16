@@ -949,7 +949,7 @@ instead of fixing; the fix removes its entry.
   machine's runs; seen on the merge of December 9 (flags, the agent's work
   view), which changes neither `db.py` nor the standby page.
 - **viewers: compare two conflicts in a short narrow window, including an
-  emoji after column 900** (`frontend/tests/e2e/scenarios/viewers.mjs:952`,
+  emoji after column 900** (`frontend/tests/e2e/scenarios/viewers.mjs:949`,
   this machine, 2026-12-15): the Compare button never came, and the
   screenshot showed "Saved". The step's route writes the disk version
   before letting the first PUT through, yet the server log has that PUT

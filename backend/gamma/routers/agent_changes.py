@@ -8,7 +8,7 @@ change taken back by the revert record its action keeps (``/ai/revert``,
 gamma/ai_revert.py). A page's suggestions are its editors', whoever made
 them: a member who may edit the workspace (``EDITING_ROLES``) reads and
 decides every one from a signed-in session, but none whose decision would
-write a page they set to Reading (gamma/page_reading.py); a viewer and a
+write notes or a file they set to Reading (gamma/page_reading.py). A viewer and a
 share link's view read none. Reading one change, accepting and reopening are a
 session's; an integration token undoes and redoes only the changes made
 for its own account, as its undo_change does."""
@@ -109,6 +109,8 @@ def _person_reviews(request: Request) -> None:
     a signed-in session. An integration token gets 403."""
     if is_token(request):
         raise HTTPException(403, TOKEN_REFUSAL)
+    if request.query_params.get("share"):
+        raise HTTPException(403, "Only workspace members can review changes.")
 
 
 def _readable(change: dict, user_id: str, ws: str) -> bool:
@@ -151,7 +153,7 @@ def ai_changes_keep(payload: AIChangesMany, request: Request):
     """Accept the suggestions among ``ids``, whoever made them (a page's or
     a reply's Accept all), as a member who edits: ``{kept, stamp?}``, the ids
     kept now and their stamp if any. One undone or kept already is not
-    among them, nor one on a page
+    among them, nor one on a surface
     the caller set to Reading, which stays a suggestion."""
     ws = require_ws(request, write=True)
     _person_reviews(request)
@@ -187,12 +189,12 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     do answers the current state with ``noop`` alone. Undo and redo are
     ``/ai/revert``'s, with its 409s (what ``force`` would do) and 404; 404
     too for a change that is gone. 403 ``page_reading``
-    (page_reading.PageReading) on a page the caller set to Reading, and for
+    (page_reading.PageReading) on a surface the caller set to Reading, and for
     an undo or a redo that would write one (a move's other page). Accept
     and reopen are the person's: 403 to an integration token, which undoes and
     redoes only the changes made for its account (404 for another's), and
     none of a file's (``agent_changes.FILE``), whose undo and redo write the
-    computer's disk (gamma/file_changes.py ``revert``: its 409s carry a
+    file (gamma/file_changes.py ``revert``: its 409s carry a
     conflict that cannot be forced)."""
     ws = require_ws(request, write=True)
     if payload.decision in ("keep", "reopen"):
@@ -211,9 +213,10 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
                                       redo=payload.decision == "redo", reader=user_id, open_only=payload.open_only)
         except ai_revert.RevertError as e:
             return JSONResponse(status_code=e.status, content=e.body())
+    surface = page_reading.surface_of(change["kind"])
     with connect_pages_db(ws) as conn:
-        if page_reading.reading(conn, user_id, change["page_id"]):
-            raise page_reading.PageReading(change["page_id"], status=403)
+        if page_reading.reading(conn, user_id, change["page_id"], surface=surface):
+            raise page_reading.PageReading(change["page_id"], status=403, surface=surface)
     kept, stamp = agent_changes.keep(ws, [change_id], by=user_id)
     if kept:
         return {"state": agent_changes.KEPT, "page_id": change["page_id"], "stamp": stamp}

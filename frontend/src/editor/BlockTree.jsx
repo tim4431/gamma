@@ -49,8 +49,9 @@ import { blockSpans, mathTex, parseTable, protectedSpans, scanMathSpans, scanTab
 import { PICTURE_DIFF, diffMarkdown, rehypeDiffMarks, rehypePictureDiffs } from "./mdDiff.js";
 import { PictureDiff } from "./PictureDiff";
 import { ReviewButtons } from "./ReviewButtons";
-import { shownMark, useDeletedByParent, useNoteChange, useReviewing } from "../chat/noteReview.js";
+import { shownMark, useDeletedByParent, useNoteChange } from "../chat/noteReview.js";
 import { CHANGE_STATES, deletedAt, drawsText } from "../chat/reviewChanges.js";
+import { useReviewing } from "./editingModes.js";
 import { ImageIcon, LinkIcon, LocateIcon, MicIcon, PenIcon, PlayIcon, TypeIcon, XIcon } from "../shared/ui/Icons";
 import { FileChip, parseUploadUrl, postFile, uploadFilesAsLines } from "../transfers/FileChip";
 import { isRelativeHref } from "../explorer/workPaths.js";

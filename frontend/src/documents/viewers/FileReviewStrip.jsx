@@ -35,6 +35,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { t, tn } from "../../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "../../shared/ui/Icons";
 import { noteReview, useFileChanges } from "../../chat/noteReview.js";
+import { isFileChange } from "../../chat/reviewChanges.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { HunkRows } from "../../chat/FileReview.jsx";
 import { hunkPlace } from "../fileHunks.js";
@@ -42,7 +43,6 @@ import { wrapNote } from "../../chat/reviewOrder.js";
 import { DIFF_LAYOUTS, useDiffLayout } from "../diffLayout.js";
 import { Segmented } from "../../settings/SettingsKit";
 
-const isFile = (c) => c.type === "file";
 const STALE = () => t("Some suggestions changed or were already decided. Review the remaining changes.");
 
 // `pageId`: the page whose file the view shows; `decide`: the reader may
@@ -127,14 +127,14 @@ export default function FileReviewStrip({ pageId, decide, shownHash, nav, onDeci
       refocus();
     }
   };
-  // The page's own Accept all and Reject all (the header's), the file's
-  // suggestions alone: the typing saved first, then those shown now and
-  // what the save made of the typing decided as one press.
+  // The file's own Accept all and Reject all (the header's are the
+  // notes'), its suggestions alone: the typing saved first, then those
+  // shown now and what the save made of the typing decided as one press.
   const acceptAll = () => run(async () => {
-    if (!(await noteReview.acceptPage(pageId, { only: isFile }))) setNote(STALE());
+    if (!(await noteReview.acceptPage(pageId, { only: isFileChange }))) setNote(STALE());
   });
   const rejectAll = () => run(async () => {
-    const stop = await noteReview.rejectPage(pageId, { only: isFile, refused: refusedOnBar });
+    const stop = await noteReview.rejectPage(pageId, { only: isFileChange, refused: refusedOnBar });
     if (!stop) return;
     const { change, why } = stop;
     if (shownHash && change.unplaced === shownHash) {

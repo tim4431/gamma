@@ -357,7 +357,8 @@ def test_a_merge_brings_no_work_folder_and_matches_library_documents_only():
                                            (block_id,)).fetchone()[0])
         assert not any(set(STAMPS) & props_of(p).keys() for p in (figure, paper))
         assert props_of(figure)["folders"] == [d] and props_of(paper)["folders"] == [w, lib]
-        assert "vault" not in props_of(w) and props_of(own_w)["vault"] == {"pull": True, "library": False}
+        assert "vault" not in props_of(w)
+        assert props_of(own_w)["vault"] == {"pull": True, "library": False, "edit": False, "keeper": ""}
         assert props_of(own_file)["work_folder"] == own_w and props_of(held)["doc"]["hash"] == shared
     listed = {p["id"] for p in dst.get("/api/blocks/root/children").json()["children"]}
     assert {figure, paper, page, held} <= listed and own_file not in listed

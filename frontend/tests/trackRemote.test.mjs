@@ -1,9 +1,9 @@
 // What the tracking dialog says of a work folder of another server
 // (explorer/trackRemote.js): what the choice uploads there, the secrets
-// files ticked, and whether the dialog hands the window back to the shell.
+// files ticked, and where they go.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handsBack, secretsWarning, serverOf, uploadsText } from "../src/explorer/trackRemote.js";
+import { destinationText, secretsWarning, serverOf, uploadsText, workspaceNameOf } from "../src/explorer/trackRemote.js";
 
 const here = { id: "l1", kind: "folder", remote_url: "" };
 const nas = { id: "l2", kind: "folder", remote_url: "https://nas.example:8443/" };
@@ -38,8 +38,17 @@ test("each secrets file ticked is named, for the other server's vault only", () 
   assert.equal(secretsWarning(here, { secrets: [".env"] }), null);
 });
 
-test("the dialog hands the window back to the shell for another server's vault in the desktop app", () => {
-  assert.equal(handsBack(nas, true), true);
-  assert.equal(handsBack(nas, false), false, "a browser has no shell");
-  assert.equal(handsBack(here, true), false, "this server's vault refreshes the page itself");
+test("where the files go: that server and workspace, the workspace named by this computer's link to it", () => {
+  const far = { ...nas, workspace_id: "team" };
+  const links = [
+    { remote_url: "https://nas.example:8443", workspace_id: "lab", workspace_name: "Lab" },
+    { remote_url: "https://other.example", workspace_id: "team", workspace_name: "Other team" },
+    { remote_url: "https://nas.example:8443", workspace_id: "team", workspace_name: "Team" },
+  ];
+  assert.equal(workspaceNameOf(far, links), "Team");
+  assert.equal(workspaceNameOf(far, []), "");
+  assert.equal(workspaceNameOf(far, undefined), "");
+  assert.equal(destinationText(far, "Team"), "Uploads to nas.example:8443 · Team");
+  assert.equal(destinationText(far, ""), "Uploads to nas.example:8443", "a workspace no link names");
+  assert.equal(destinationText(here, "Team"), "", "a vault of this server uploads nothing");
 });

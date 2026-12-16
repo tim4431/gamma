@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pages: shellPages, trustedShellSender } = require('../lib/shellSecurity');
+const { pages: shellPages, trustedShellSender, trackPageAllows, fromTrackOverlay } = require('../lib/shellSecurity');
 const { zipOf } = require('./zipOf');
 const keeping = require('../lib/keeping');
 
@@ -36,6 +36,25 @@ test('shell IPC accepts only its bundled page in the correct top-level view', ()
   const other = { webContents: { mainFrame: { url: shellPages.bar } } };
   assert.equal(trustedShellSender(eventFor(other), bar, content), false, 'another window');
   assert.equal(trustedShellSender({}, bar, content), false, 'missing frame');
+});
+
+test('the tracking dialog over the window goes nowhere but its host, and its word is taken only from its own view\'s main frame there', () => {
+  const host = 'http://127.0.0.1:50999';
+  assert.equal(trackPageAllows(`${host}/?dialog=track&link=w1`, host), true);
+  for (const url of ['http://127.0.0.1:50998/', 'https://nas.lan/', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url']) {
+    assert.equal(trackPageAllows(url, host), false, url);
+  }
+  const view = { webContents: { mainFrame: { url: `${host}/?dialog=track` } } };
+  const overlay = { view, origin: host };
+  const from = (sender, frame) => ({ sender, senderFrame: frame });
+  assert.equal(fromTrackOverlay(from(view.webContents, view.webContents.mainFrame), overlay), true);
+  assert.equal(fromTrackOverlay(from(view.webContents, view.webContents.mainFrame), null), false, 'no dialog up');
+  assert.equal(fromTrackOverlay(from(view.webContents, { url: `${host}/` }), overlay), false, 'a subframe');
+  const content = { mainFrame: { url: `${host}/` } };
+  assert.equal(fromTrackOverlay(from(content, content.mainFrame), overlay), false, 'the window\'s own page');
+  view.webContents.mainFrame.url = 'https://nas.lan/';
+  assert.equal(fromTrackOverlay(from(view.webContents, view.webContents.mainFrame), overlay), false, 'navigated away');
+  assert.equal(fromTrackOverlay({}, overlay), false, 'no frame');
 });
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gamma-shell-'));
@@ -63,6 +82,7 @@ const keepingTimer = () => timers.filter((t) => !t.cleared && (t.ms === 15_000 |
 // Electron: what main.js touches when it loads, and the sessions it reads
 // the local servers through (`keeping-<server id>`).
 const fakes = new Map(); // server id -> fake server
+const partitions = new Map(); // partition name -> its session, with the handlers main.js set on it
 const noop = () => {};
 const stub = (props = {}) => new Proxy(props, { get: (t, k) => (k in t ? t[k] : noop) });
 const electron = {
@@ -72,9 +92,16 @@ const electron = {
   }),
   session: {
     defaultSession: stub(),
-    fromPartition: (name) => ({
-      fetch: async (url, init = {}) => fakes.get(name.replace(/^keeping-/, '')).answer(new URL(url).pathname, init, new URL(url)),
-    }),
+    fromPartition: (name) => {
+      if (!partitions.has(name)) {
+        partitions.set(name, Object.assign(new Emitter(), {
+          fetch: async (url, init = {}) => fakes.get(name.replace(/^keeping-/, '')).answer(new URL(url).pathname, init, new URL(url)),
+          setPermissionRequestHandler(fn) { this.request = fn; },
+          setPermissionCheckHandler(fn) { this.check = fn; },
+        }));
+      }
+      return partitions.get(name);
+    },
   },
 };
 for (const name of ['BaseWindow', 'WebContentsView', 'Menu', 'Tray', 'clipboard', 'nativeImage', 'nativeTheme',
@@ -109,12 +136,12 @@ class FakeContents extends Emitter {
   async loadFile(file) { this.url = require('url').pathToFileURL(file).href; }
   async loadURL(url) { this.url = url; }
   send(channel, state) { this.sent.push([channel, state]); }
-  setWindowOpenHandler() {}
+  setWindowOpenHandler(fn) { this.openHandler = fn; }
   focus() {}
-  close() {}
+  close() { this.closed = true; }
 }
 class FakeView {
-  constructor() { Object.assign(this, { bounds: null, visible: true, webContents: new FakeContents() }); }
+  constructor(opts = {}) { Object.assign(this, { opts, bounds: null, visible: true, webContents: new FakeContents() }); }
   setBounds(b) { this.bounds = b; }
   getBounds() { return this.bounds; }
   setVisible(on) { this.visible = on; }
@@ -123,11 +150,15 @@ class FakeView {
 class FakeWindow extends Emitter {
   constructor(opts) {
     super();
+    const views = { views: [], addChildView: (v) => views.views.push(v),
+      removeChildView: (v) => { views.views = views.views.filter((x) => x !== v); } };
     Object.assign(this, { opts, focused: false, visible: Boolean(opts.show), minimized: false, title: opts.title, flashed: [], inactive: 0,
-      contentView: { views: [], addChildView: (v) => this.contentView.views.push(v) } });
+      destroyed: false });
+    // as Electron's: a closed window's views are no longer there to ask for
+    Object.defineProperty(this, 'contentView', { get: () => { if (this.destroyed) throw new Error('Object has been destroyed'); return views; } });
     windows.push(this);
   }
-  isDestroyed() { return false; }
+  isDestroyed() { return this.destroyed; }
   isMinimized() { return this.minimized; }
   isMaximized() { return false; }
   isVisible() { return this.visible; }
@@ -140,7 +171,7 @@ class FakeWindow extends Emitter {
   show() { this.visible = true; }
   focus() { this.focused = true; this.emit('focus'); }
   blur() { this.focused = false; this.emit('blur'); }
-  close() { this.emit('close'); this.emit('closed'); }
+  close() { this.emit('close'); this.destroyed = true; this.emit('closed'); }
   restore() {}
   minimize() { this.minimized = true; }
   maximize() {}
@@ -239,6 +270,8 @@ function windowOn(local, remotes = [], ws = 'mine') {
   const loaded = [];
   return {
     loaded,
+    setBounds: noop,
+    setVisible: noop,
     webContents: {
       isDestroyed: () => false,
       isLoading: () => false,
@@ -617,8 +650,7 @@ test('a vault of another server keeps pulling and pushes PDFs at most: its switc
   s.fake.routes = (p, init) => (p === '/api/folder-links/v1' && init.method === 'PATCH' ? vaultLink() : null);
   const patches = () => s.fake.calls.filter((c) => c.path === '/api/folder-links/v1' && c.method === 'PATCH').map((c) => c.body);
   await shell.refreshKeeping();
-  await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'pull', false),
-    /^Error: A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from an empty folder\.$/);
+  await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'pull', false), { message: keeping.REMOTE_RULE });
   await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'push', 'everything'), /pushes PDFs at most/);
   assert.deepEqual(patches(), [], 'nothing was changed');
   await shell.keepingAction('vault', s.srv.id, 'v1', 'pull', true);
@@ -853,10 +885,12 @@ test('a directory added becomes a work folder made to choose its files: nothing 
   const host = server('Host');
   const picked = fs.mkdtempSync(path.join(dir, 'Reading-'));
   let found = previewOf(picked);
+  let refuse = null;
   host.fake.routes = (p, init) => {
     if (p === '/api/folder-links/preview') return found;
     if (p === '/api/sync/folders') return FOLDERS;
     if (p === '/api/folder-links' && init.method === 'POST') {
+      if (refuse) return refuse;
       const body = JSON.parse(init.body);
       return vaultLink({ id: 'w1', folder_id: body.folder || 'made', path: picked, dest: picked, push: 'everything', choosing: true });
     }
@@ -866,8 +900,9 @@ test('a directory added becomes a work folder made to choose its files: nothing 
   const view = windowOn(host.fake);
   shell.pretendShown(host.srv, view, appWindow);
   process.env.GAMMA_SHELL_PICK_DIR = picked;
+  const realStart = sidecar.start;
   try {
-    const link = await shell.addDirectoryVault();
+    const link = await shell.addSyncedFolder(); // the launcher's and the panel's, a local server open
     assert.equal(link.id, 'w1');
     assert.equal(shell.vaultAsk(), null, 'its tracking dialog says what it tracks, not the bar');
     const [create] = made();
@@ -884,13 +919,48 @@ test('a directory added becomes a work folder made to choose its files: nothing 
     assert.equal(shell.vaultAsk(), null);
     assert.deepEqual(made().at(-1).body, { path: picked, folder: 'f2', pull: true, push: 'everything', choose: true, adopt: false });
     assert.equal(new URL(view.loaded.at(-1)).searchParams.get('folder'), 'f2');
+    // so is one synced with any directory, an empty one or a project with no PDF yet
+    found = { ...previewOf(picked, { notes: 0 }), pdfs: 0, empty: true };
+    await shell.addFolderVault('mine', 'f2');
+    assert.equal(shell.vaultAsk(), null);
+    assert.equal(made().length, 3);
+    assert.equal(made().at(-1).body.push, 'everything');
+    found = previewOf(picked);
+    // one the server refuses (a clone's or a Zotero-linked workspace): the dialog asks instead, pushing nothing, the reason in the bar
+    refuse = { failWith: 400, body: { detail: 'A vault in a Zotero-linked workspace pulls, or pushes PDFs, but cannot push everything.', error_kind: 'pushes' } };
+    shell.pretendShown(host.srv, view); // the bar's dialog, no window to lay out
+    const flow = shell.addFolderVault('mine', 'f2');
+    await until(() => shell.vaultAsk(), 'the dialog is up');
+    assert.deepEqual([shell.vaultAsk().push, shell.vaultAsk().pull], ['off', true]);
+    assert.equal(shell.notice(), '“Empty lab” cannot be a synced folder of Host: A vault in a Zotero-linked workspace pulls, or pushes PDFs, but cannot push everything. It can be synced as a vault that pulls instead.');
+    shell.answerVault(shell.vaultAsk().id, null);
+    assert.equal(await flow, null);
+    // one a vault that pushes less is refused too (the workspace's synced folders counted): the error, no dialog
+    refuse = { failWith: 400, body: { detail: 'A workspace has at most 10 synced folders.' } };
+    await assert.rejects(shell.addFolderVault('mine', 'f2'), /at most 10 synced folders/);
+    assert.equal(shell.vaultAsk(), null);
+    refuse = null;
 
     // a refusal the preview tells is said in the bar, and nothing is made
     found = previewOf(picked, { refusal: `${picked} holds the marker of the synced folder C:\\Other: was it copied?` });
-    assert.equal(await shell.addDirectoryVault(), null);
-    assert.equal(made().length, 2, 'nothing posted');
+    assert.equal(await shell.addSyncedFolder(), null);
+    assert.equal(made().length, 5, 'nothing posted');
     assert.equal(shell.notice(), found.refusal);
+    found = previewOf(picked);
+
+    // asked in a workspace that takes no directory this way: made in the account's own, the bar saying where and why
+    host.fake.workspaces = [...host.fake.workspaces, { id: 'team', name: 'Team', role: 'editor', members: 3, access: 'members', mirror_of: '' },
+      { id: 'lab', name: 'Lab', role: 'owner', members: 1, access: 'private', mirror_of: 'Lab on NAS' }];
+    assert.equal((await shell.addSyncedFolder('team')).id, 'w1');
+    assert.equal(made().at(-1).headers['X-Gamma-Workspace'], 'mine');
+    assert.equal(shell.notice(), `“${path.basename(picked)}” is a synced folder of your workspace Mine on Host: the workspace you were in is shared, `
+      + 'and takes a directory through a folder\'s Sync with this computer….');
+    sidecar.start = async () => ({ url: 'http://127.0.0.1:50999', port: 50999 }); // a clone's goes to the host, started for it
+    assert.equal((await shell.addSyncedFolder('lab')).id, 'w1');
+    assert.equal(shell.notice(), `“${path.basename(picked)}” is a synced folder of your workspace Mine on Host: the workspace you were in takes no synced folder of yours.`,
+      'a clone is shared with no one, and takes no synced folder');
   } finally {
+    sidecar.start = realStart;
     delete process.env.GAMMA_SHELL_PICK_DIR;
     shell.pretendShown(null, null);
   }
@@ -914,7 +984,7 @@ test('a work folder made with no server open: on the host, started with a word o
   };
   process.env.GAMMA_SHELL_PICK_DIR = picked;
   try {
-    await assert.rejects(shell.addDirectoryVault(), /at most 10 synced folders/, 'the server\'s refusal, and no window opened for it');
+    await assert.rejects(shell.addSyncedFolder(), /at most 10 synced folders/, 'the server\'s refusal, and no window opened for it');
     assert.equal(infos.length, 1, 'the host was started');
     assert.ok(infos[0].shellSecret && infos[0].shellSecret.length >= 32, 'with a word of its own');
     assert.equal(infos[0].shellSecret, shell.shellSecret);
@@ -995,7 +1065,7 @@ test('a folder with pages still asks in the bar: the vault dialog stays shown un
 // (POST, its answer `replaced` as `replace` says, or `fail`), forgets one on
 // DELETE and answers its token. The NAS's whoami is `state.whoami`.
 function computerRoutes(host, nas, { replace = null, fail = null } = {}) {
-  const state = { links: [], minted: [], fail, whoami: { user: 'admin', role: 'owner', scope: 'session', work_folders: 1 } };
+  const state = { links: [], minted: [], fail, whoami: { user: 'admin', role: 'owner', scope: 'session', work_folders: 1, source_files: 1 } };
   const routes = host.fake.routes;
   host.fake.routes = (p, init) => {
     if (p === '/api/computer-links' && init.method === 'POST') {
@@ -1355,19 +1425,39 @@ test('Settings → AI\'s servers this computer answers: Add a server… asks whi
   }
 });
 
-test('an empty folder of another server synced with a directory of notes becomes a work folder there: a write token, the host\'s vault made choosing, this computer shown, the host\'s own window on its tracking dialog, and its answer takes the window back', async () => {
+// The window on NAS in its workspace `ws`, inside the app's window (a bar
+// over the content), where the tracking dialog of a work folder there comes
+// over the content: the window's session reaches the host and NAS.
+function nasWindow(host, nas, ws = 'team') {
+  const view = windowOn(host.fake, [{ origin: 'http://nas.lan:9001', fake: nas.fake }], ws);
+  view.webContents.getURL = () => `http://nas.lan:9001/?ws=${ws}`;
+  const w = new FakeWindow({ show: true });
+  const bar = new FakeView();
+  shell.pretendShown(nas.srv, view, w, bar);
+  return { view, w, bar };
+}
+
+// The tracking dialog's word that it closed, from its own page (`refused`:
+// its Cancel the host refused).
+const trackDoneFrom = (wc, linkId, refused = false) => {
+  wc.mainFrame = { url: wc.url };
+  return shell.trackDone({ sender: wc, senderFrame: wc.mainFrame }, linkId, refused);
+};
+
+test('an empty folder of another server synced with a directory becomes a work folder there: a write token for the window\'s account, the host\'s vault made choosing and editable online, this computer shown, and the host\'s tracking dialog over the window, which stays on that server', async () => {
   fresh();
   const host = server('Host');
   const nas = server('NAS', [], { remote: 'http://nas.lan:9001' });
   const picked = fs.mkdtempSync(path.join(dir, 'FarWork-'));
   let refuse = null;
+  let marker = null;
   host.fake.routes = (p, init) => {
-    if (p === '/api/folder-links/preview') return previewOf(picked);
+    if (p === '/api/folder-links/preview') return previewOf(picked, { marker });
     if (p === '/api/folder-links' && init.method === 'POST') {
       if (refuse) return refuse;
       const body = JSON.parse(init.body);
       const made = vaultLink({ id: 'w1', folder_id: body.folder, path: picked, dest: picked, workspace_id: 'team', remote_url: 'http://nas.lan:9001',
-        token_id: body.token_id, push: 'everything', work: true, choosing: true, mine: true });
+        token_id: body.token_id, push: 'everything', work: true, choosing: true, mine: true, online_edit: true });
       host.fake.vaults = [made];
       return made;
     }
@@ -1378,18 +1468,19 @@ test('an empty folder of another server synced with a directory of notes becomes
   sidecar.start = async () => ({ url: 'http://127.0.0.1:50999', port: 50999 });
   // a Cancel revokes with the window's session, signed into the remote
   electron.session.defaultSession.fetch = async (url, init = {}) => nas.fake.answer(new URL(url).pathname, init, new URL(url));
-  const view = windowOn(host.fake, [{ origin: 'http://nas.lan:9001', fake: nas.fake }], 'team');
   const made = () => host.fake.calls.filter((c) => c.path === '/api/folder-links' && c.method === 'POST');
   process.env.GAMMA_SHELL_PICK_DIR = picked;
   try {
-    shell.pretendShown(nas.srv, view, appWindow);
+    const { view, w, bar } = nasWindow(host, nas);
     const link = await shell.addFolderVault('team', 'f2');
     assert.equal(link.id, 'w1');
     assert.equal(shell.vaultAsk(), null, 'nothing asked in the bar: its tracking dialog says what it tracks');
     const [vaultToken, computer] = shown.minted;
     assert.deepEqual([vaultToken.scope, vaultToken.expires_in_days, computer.scope], ['write', 365, 'computer'], 'a token that may write, then this computer\'s own');
+    const mint = nas.fake.calls.find((c) => c.path === '/api/integrations/tokens' && c.method === 'POST');
+    assert.deepEqual([mint.headers['X-Gamma-Workspace'], mint.headers['X-Gamma-User']], ['team', 'admin'], 'for the account the flow started with');
     const [create] = made();
-    assert.deepEqual(create.body, { folder: 'f2', path: picked, notes: true, pull: true, push: 'everything', choose: true,
+    assert.deepEqual(create.body, { folder: 'f2', path: picked, notes: true, pull: true, push: 'everything', choose: true, online_edit: true,
       remote_url: 'http://nas.lan:9001', workspace: 'team', token: vaultToken.token, token_id: vaultToken.id });
     assert.equal(create.headers['X-Gamma-Shell'], shell.shellSecret, 'the shell\'s word, to the host');
     assert.equal(create.headers['X-Gamma-Workspace'], undefined, 'no workspace of the host');
@@ -1398,44 +1489,117 @@ test('an empty folder of another server synced with a directory of notes becomes
       assert.equal(c.headers['X-Gamma-Shell'], undefined, 'the word never goes to the remote');
       assert.ok(!(c.body && JSON.stringify(c.body).includes(picked)), 'nor a path');
     }
-    // the host's own window, over its own workspace, never the remote's ids
-    assert.equal(shell.current().id, host.srv.id);
-    const at = new URL(view.loaded.at(-1));
-    assert.equal(at.origin, 'http://127.0.0.1:50999');
-    assert.deepEqual([at.searchParams.get('ws'), at.searchParams.get('folder'), at.searchParams.get('track')], ['mine', null, 'w1']);
     assert.equal(shell.registry.getSettings().folderHost, host.srv.id, 'the host is remembered for launch');
 
-    // only the dialog the shell opened is taken, and only while the window shows its host
-    assert.equal(await shell.trackedFromPage('mine', 'other', false), null);
-    // Saved (the host chose its files): the window goes back to that server, the folder open
-    host.fake.vaults = host.fake.vaults.map((v) => ({ ...v, choosing: false }));
-    assert.equal(await shell.trackedFromPage('mine', 'w1', false), true);
+    // the dialog: the host's page in the host's own session, over the content and under the bar; the window stays on NAS
     assert.equal(shell.current().id, nas.srv.id);
-    assert.equal(view.loaded.at(-1), 'http://nas.lan:9001/?ws=team&folder=f2');
-    assert.match(shell.notice(), /pushes the files you chose to NAS/);
-    assert.deepEqual(revoked(nas), [], 'nothing revoked');
-    assert.equal(await shell.trackedFromPage('mine', 'w1', true), null, 'answered once');
+    assert.deepEqual(view.loaded, [], 'the window goes nowhere');
+    const overlay = shell.trackOverlay();
+    const wc = overlay.view.webContents;
+    const prefs = overlay.view.opts.webPreferences;
+    assert.deepEqual([prefs.partition, prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration, prefs.additionalArguments],
+      [`keeping-${host.srv.id}`, true, true, false, ['--gamma-track-overlay']]);
+    const at = new URL(wc.url);
+    assert.equal(at.origin, 'http://127.0.0.1:50999');
+    assert.deepEqual([at.searchParams.get('dialog'), at.searchParams.get('link'), at.searchParams.get('ws')], ['track', 'w1', 'mine'], 'over the host\'s own workspace');
+    assert.deepEqual(w.contentView.views, [overlay.view, bar], 'the bar stays on top');
+    assert.equal(overlay.view.visible, false, 'shown once its page is there');
+    wc.emit('did-finish-load');
+    assert.equal(overlay.view.visible, true);
+    assert.deepEqual(overlay.view.bounds, { x: 0, y: 38, width: 1360, height: 862 }, 'the content\'s bounds');
+    // held to the host: no other address, no window, no permission, no download
+    const event = () => ({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+    for (const [name, url, held] of [['will-navigate', 'http://nas.lan:9001/?ws=team', true], ['will-redirect', 'https://elsewhere.example/', true],
+      ['will-navigate', 'http://127.0.0.1:50999/?ws=mine', false]]) {
+      const e = event();
+      wc.emit(name, e, url);
+      assert.equal(e.defaultPrevented, held, `${name} ${url}`);
+    }
+    const frame = { url: 'https://elsewhere.example/', preventDefault() { this.held = true; } };
+    wc.emit('will-frame-navigate', frame);
+    assert.equal(frame.held, true);
+    assert.deepEqual(wc.openHandler({ url: 'https://elsewhere.example/' }), { action: 'deny' });
+    const ses = partitions.get(`keeping-${host.srv.id}`);
+    let granted = null;
+    ses.request(wc, 'media', (ok) => { granted = ok; });
+    assert.deepEqual([granted, ses.check(wc, 'clipboard-read')], [false, false]);
+    const item = { cancel() { this.cancelled = true; } };
+    ses.emit('will-download', {}, item);
+    assert.equal(item.cancelled, true);
 
-    // Choose files… from the panel opens the host's window the same way; its Cancel of a fresh dialog removed the vault (the page's DELETE)
+    // its word is taken from its own page only (shellSecurity.fromTrackOverlay, tested above), for its link; Saved, what the host says follows in the bar
+    assert.equal(shell.trackDone({ sender: view.webContents, senderFrame: { url: wc.url } }, 'w1'), false, 'the window\'s page');
+    assert.equal(trackDoneFrom(wc, 'other'), false, 'another link');
+    assert.ok(shell.trackOverlay(), 'still up');
+    host.fake.vaults = host.fake.vaults.map((v) => ({ ...v, choosing: false }));
+    assert.equal(trackDoneFrom(wc, 'w1'), true);
+    assert.equal(shell.trackOverlay(), null);
+    assert.deepEqual(w.contentView.views, [bar]);
+    assert.equal(wc.closed, true);
+    await until(() => /pushes the files you chose to NAS/.test(shell.notice() || ''), 'said once the host says it saved');
+    assert.deepEqual(revoked(nas), [], 'nothing revoked');
+    assert.equal(trackDoneFrom(wc, 'w1'), false, 'answered once');
+
+    // Choose files… from the panel opens the same dialog, the window staying where it is; a fresh dialog's Cancel removed the vault (the page's DELETE)
+    host.fake.vaults = host.fake.vaults.map((v) => ({ ...v, choosing: true }));
     await shell.refreshKeeping();
     await shell.keepingAction('vault', host.srv.id, 'w1', 'choose');
-    assert.equal(shell.current().id, host.srv.id);
-    assert.deepEqual([...new URL(view.loaded.at(-1)).searchParams], [['ws', 'mine'], ['track', 'w1']]);
+    assert.equal(shell.current().id, nas.srv.id);
+    assert.deepEqual(view.loaded, []);
+    const again = shell.trackOverlay().view.webContents;
+    assert.equal(new URL(again.url).searchParams.get('link'), 'w1');
     host.fake.vaults = [];
-    assert.equal(await shell.trackedFromPage('mine', 'w1', true), true);
+    assert.equal(trackDoneFrom(again, 'w1'), true);
+    await until(() => shell.registry.getSettings().folderHost === '', 'the host keeps nothing of remotes now');
     assert.deepEqual(revoked(nas), [`${vaultToken.id}@team`, `${computer.id}@team`], 'its token revoked there, and this computer no longer shown');
     assert.equal(host.fake.calls.filter((c) => c.path === '/api/computer-links/c1' && c.method === 'DELETE').length, 1);
-    assert.equal(shell.current().id, nas.srv.id, 'and the window back there');
-    assert.equal(shell.registry.getSettings().folderHost, '', 'the host keeps nothing of remotes now');
+    assert.match(shell.notice(), /^“.+” is not synced with this computer\.$/, 'the folder there is the host\'s to tell');
 
-    // a Cancel the host refused (NAS not reached): the vault stays choosing, its token kept, and the bar says so
+    // a Cancel the host refused (NAS not reached) leaves it choosing, its token kept, the bar saying so; the window leaving closes the dialog
     assert.equal((await shell.addFolderVault('team', 'f2')).id, 'w1');
+    const [tokenId, computerId] = shown.minted.slice(-2).map((m) => m.id); // this flow's write token and computer token
+    assert.deepEqual(shell.registry.getSettings().freshLeft, { w1: { hostId: host.srv.id, name: 'Empty lab', remoteName: 'NAS',
+      link: { id: 'w1', remote_url: 'http://nas.lan:9001', workspace_id: 'team', token_id: tokenId } } }, 'kept as fresh before its dialog opens, never its token');
     const kept = revoked(nas).length;
-    assert.equal(await shell.trackedFromPage('mine', 'w1', false), true);
+    assert.equal(trackDoneFrom(shell.trackOverlay().view.webContents, 'w1', true), true);
+    await until(() => /could not be cancelled/.test(shell.notice() || ''), 'said');
+    assert.equal(shell.notice(), '“Empty lab” could not be cancelled, NAS did not answer: it waits for its files to be chosen. '
+      + 'Choose files… in the sync panel, or stop syncing it once NAS answers.');
     assert.equal(revoked(nas).length, kept, 'nothing revoked');
-    assert.equal(shell.notice(), '“Empty lab” could not be cancelled, NAS not reached: it waits for its files to be chosen. Choose files… in the sync panel, or stop syncing it once NAS answers.');
-    assert.equal(shell.current().id, nas.srv.id);
+    // its page does not load: the bar keeps why, and nothing is revoked
+    await shell.chooseFiles(host.srv.id, 'w1');
+    const failing = shell.trackOverlay().view.webContents;
+    const panelReads = () => host.fake.calls.filter((c) => c.path === '/api/mirrors').length;
+    const panelRead = panelReads();
+    failing.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', failing.url, true);
+    assert.equal(shell.trackOverlay(), null);
+    await until(() => panelReads() > panelRead, 'what became of it read on the host, then the panel read again');
+    assert.equal(shell.notice(), 'Could not open Choose files…: ERR_CONNECTION_REFUSED');
+    assert.equal(revoked(nas).length, kept, 'nothing revoked');
+    await shell.chooseFiles(host.srv.id, 'w1');
+    assert.ok(shell.trackOverlay());
+    const reads = () => host.fake.calls.filter((c) => c.path === '/api/folder-links' && c.method === 'GET').length;
+    const read = reads();
+    shell.loadLauncher();
+    assert.equal(shell.trackOverlay(), null, 'it was over what the window showed');
+    await until(() => reads() > read, 'what became of it read on the host');
+    await until(() => /^“[^”]+” waits for its files to be chosen: Choose files…/.test(shell.notice() || ''), 'a dialog torn down: it waits');
+    await new Promise((r) => setImmediate(r));
+    // its Cancel finished after all, after the dialog went: the next reading of the host's links releases it, once
     host.fake.vaults = [];
+    await shell.refreshKeeping();
+    await until(() => /is not synced with this computer/.test(shell.notice() || ''), 'released at the next reading');
+    assert.deepEqual(revoked(nas).slice(kept), [`${tokenId}@team`, `${computerId}@team`], 'its token revoked there, and this computer no longer shown');
+    assert.deepEqual(shell.registry.getSettings().freshLeft, {}, 'and forgotten');
+    await shell.refreshKeeping();
+    assert.equal(revoked(nas).length, kept + 2, 'released once');
+    // one the app quit on, kept in the settings alone, is released at the next launch's first reading
+    shell.registry.setSettings({ freshLeft: { w9: { hostId: host.srv.id, name: 'Gone lab', remoteName: 'NAS',
+      link: { id: 'w9', remote_url: 'http://nas.lan:9001', workspace_id: 'team', token_id: 'tok9' } } } });
+    await shell.refreshKeeping();
+    await until(() => /^“Gone lab” is not synced with this computer\./.test(shell.notice() || ''), 'released from the settings');
+    assert.equal(revoked(nas)[kept + 2], 'tok9@team');
+    assert.deepEqual(shell.registry.getSettings().freshLeft, {});
 
     // what cannot be a work folder there is asked in the vault dialog, pushing nothing to start, the reason in the bar
     shell.pretendShown(nas.srv, view); // (no app window: the dialog lays nothing out)
@@ -1460,11 +1624,138 @@ test('an empty folder of another server synced with a directory of notes becomes
     const minted = shown.minted.length;
     shown.whoami = { user: 'admin', role: 'owner', scope: 'session' };
     await refused('NAS is older than this app and keeps no synced folders.');
-    shown.whoami = { user: 'admin', role: 'viewer', scope: 'session', work_folders: 1 };
+    shown.whoami = { user: 'admin', role: 'owner', scope: 'session', work_folders: 1 }; // a release before files of every format
+    await refused('NAS is older than this app: update it first.');
+    shown.whoami = { user: 'admin', role: 'viewer', scope: 'session', work_folders: 1, source_files: 1 };
     await refused('Your account may only view this workspace there.');
     assert.deepEqual([shown.minted.length, made().length], [minted, before + 1]);
     const whoami = nas.fake.calls.filter((c) => c.path === '/api/sync/whoami');
     assert.equal(whoami.at(-1).headers['X-Gamma-Workspace'], 'team', 'asked of that workspace, with the window\'s session');
+    // a directory that was a synced folder before (a marker no link holds): only this computer's vault takes it up, so nothing is made or asked
+    marker = { id: 'm1', link_id: '' };
+    assert.equal(await shell.addFolderVault('team', 'f2'), null);
+    assert.equal(shell.notice(), `“Empty lab” cannot be synced with ${picked}: ${picked} was a synced folder before: only this computer takes it up again. Pick another directory.`);
+    assert.equal(shell.vaultAsk(), null, 'no dialog whose every place would be shut');
+    assert.deepEqual([shown.minted.length, made().length], [minted, before + 1]);
+    marker = null;
+    // another account signed in there since the flow started (its session read before the picker): nothing is made, nor asked, for it
+    shown.whoami = { user: 'bob', role: 'owner', scope: 'session', work_folders: 1, source_files: 1 };
+    await assert.rejects(shell.addFolderVault('team', 'f2'), /Another account than admin is signed in on NAS now: ask again there\./);
+    assert.equal(shell.vaultAsk(), null);
+    assert.deepEqual([shown.minted.length, made().length], [minted, before + 1]);
+  } finally {
+    sidecar.start = realStart;
+    delete process.env.GAMMA_SHELL_PICK_DIR;
+    delete electron.session.defaultSession.fetch;
+    shell.pretendShown(null, null);
+  }
+});
+
+test('the tracking dialog over the window goes with it: a window closed closes the dialog\'s page, which would otherwise live on detached', async () => {
+  fresh();
+  const host = server('Host');
+  server('NAS', [], { remote: 'http://nas.lan:9001' });
+  host.fake.vaults = [vaultLink({ id: 'w1', remote_url: 'http://nas.lan:9001', workspace_id: 'team', push: 'everything', work: true, mine: true, choosing: true })];
+  try {
+    await shell.showWindow();
+    const w = windows.at(-1);
+    await shell.chooseFiles(host.srv.id, 'w1');
+    const overlay = shell.trackOverlay();
+    assert.equal(w.contentView.views.at(-2), overlay.view, 'over the content, under the bar');
+    w.close();
+    assert.equal(shell.trackOverlay(), null);
+    assert.equal(overlay.view.webContents.closed, true);
+    await until(() => /waits for its files/.test(shell.notice() || ''), 'what became of it read on the host');
+  } finally {
+    shell.pretendShown(null, null);
+  }
+});
+
+test('Add a synced folder… in the window of another server makes a new folder there: the vault dialog asks where, that server\'s workspaces the account writes in and this computer, starting on the one the window shows; its dialog over the window, whose Cancel removes the folder there', async () => {
+  fresh();
+  const host = server('Host');
+  const nas = server('NAS', [], { remote: 'http://nas.lan:9001' });
+  nas.fake.workspaces = [
+    { id: 'alice', name: 'Alice', personal: true, role: 'owner', members: 1, access: 'private', mirror_of: '' },
+    { id: 'team', name: 'Team', personal: false, role: 'editor', members: 3, access: 'members', mirror_of: '' },
+    { id: 'board', name: 'Board', personal: false, role: 'viewer', members: 5, access: 'members', mirror_of: '' },
+  ];
+  const picked = fs.mkdtempSync(path.join(dir, 'Paper-'));
+  const name = path.basename(picked);
+  let refuse = null;
+  host.fake.routes = (p, init) => {
+    if (p === '/api/folder-links/preview') return previewOf(picked);
+    if (p === '/api/folder-links' && init.method === 'POST') {
+      if (refuse) return refuse;
+      const body = JSON.parse(init.body);
+      const made = vaultLink({ id: 'w2', folder_id: 'nf1', path: picked, dest: picked, workspace_id: body.workspace, remote_url: body.remote_url,
+        token_id: body.token_id, push: 'everything', work: true, choosing: true, mine: true, online_edit: true });
+      host.fake.vaults = [made];
+      return made;
+    }
+    return null;
+  };
+  const shown = computerRoutes(host, nas);
+  const realStart = sidecar.start;
+  sidecar.start = async () => ({ url: 'http://127.0.0.1:50999', port: 50999 });
+  electron.session.defaultSession.fetch = async (url, init = {}) => nas.fake.answer(new URL(url).pathname, init, new URL(url));
+  const made = () => host.fake.calls.filter((c) => c.path === '/api/folder-links' && c.method === 'POST');
+  process.env.GAMMA_SHELL_PICK_DIR = picked;
+  try {
+    const { view } = nasWindow(host, nas, 'team');
+    const flow = shell.addSyncedFolder('team');
+    await until(() => shell.vaultAsk(), 'the vault dialog is up');
+    const ask = shell.vaultAsk();
+    assert.deepEqual(ask.places.map((p) => [p.id, p.label]), [['alice', 'NAS · Alice'], ['team', 'NAS · Team'], ['this-computer', 'This computer']],
+      'not a workspace the account only views');
+    assert.equal(ask.place, 'team', 'the one the window shows');
+    assert.equal(ask.sentences.team.text, `A new folder “${name}” is made in Team on NAS: the files you choose next are uploaded there, and what its editors change there is written to ${picked}. Gamma adds .gamma/ there, to know the directory again, and nothing else of its own.`);
+    assert.match(ask.sentences['this-computer'].text, /is made in Mine on this computer, kept in step with/);
+    assert.equal(shell.answerVault(ask.id, { place: 'board' }), false, 'a place it did not offer');
+    assert.equal(shell.answerVault(ask.id, { place: 'team' }), true);
+    assert.equal((await flow).id, 'w2');
+    const [token] = shown.minted;
+    assert.deepEqual(made()[0].body, { new_folder: true, path: picked, notes: true, pull: true, push: 'everything', choose: true, online_edit: true,
+      remote_url: 'http://nas.lan:9001', workspace: 'team', token: token.token, token_id: token.id });
+    const mint = nas.fake.calls.find((c) => c.path === '/api/integrations/tokens' && c.method === 'POST');
+    assert.deepEqual([mint.headers['X-Gamma-Workspace'], mint.headers['X-Gamma-User']], ['team', 'admin'], 'for the account read before the dialog');
+    assert.deepEqual(view.loaded, ['http://nas.lan:9001/?ws=team&folder=nf1'], 'the window opens the new folder there');
+    const wc = shell.trackOverlay().view.webContents;
+    assert.equal(new URL(wc.url).searchParams.get('link'), 'w2');
+    // its Cancel removed the vault, and the folder made with it there (the host's DELETE)
+    host.fake.vaults = [];
+    assert.equal(trackDoneFrom(wc, 'w2'), true);
+    await until(() => /is not synced with this computer/.test(shell.notice() || ''), 'said');
+    assert.equal(shell.notice(), `“${name}” is not synced with this computer.`);
+    assert.equal(revoked(nas)[0], `${token.id}@team`);
+
+    // in a workspace the account only views, it starts on the account's own there
+    nasWindow(host, nas, 'board');
+    const own = shell.addSyncedFolder('board');
+    await until(() => shell.vaultAsk(), 'asked');
+    assert.equal(shell.vaultAsk().place, 'alice');
+    // this computer: the host's own workspace, as with no server open, nothing minted on NAS
+    const minted = shown.minted.length;
+    refuse = { failWith: 400, body: { detail: 'A workspace has at most 10 synced folders.' } };
+    assert.equal(shell.answerVault(shell.vaultAsk().id, { place: 'this-computer' }), true);
+    await assert.rejects(own, /at most 10 synced folders/);
+    assert.equal(made().at(-1).headers['X-Gamma-Workspace'], 'mine');
+    assert.deepEqual(made().at(-1).body, { path: picked, new_folder: true, pull: true, push: 'everything', choose: true, adopt: false });
+    assert.equal(shown.minted.length, minted);
+    refuse = null;
+
+    // a server of a release before files of every format: its places shut with why, nothing minted, the dialog on this computer
+    shown.whoami = { user: 'admin', role: 'owner', scope: 'session', work_folders: 1 };
+    nasWindow(host, nas, 'team');
+    const older = shell.addSyncedFolder('team');
+    await until(() => shell.vaultAsk(), 'asked');
+    const shut = shell.vaultAsk();
+    assert.equal(shut.place, 'this-computer');
+    assert.deepEqual(shut.sentences.team, { ok: false, text: 'NAS is older than this app: update it first.' });
+    assert.equal(shell.answerVault(shut.id, { place: 'team' }), false, 'not to be chosen');
+    shell.answerVault(shut.id, null);
+    assert.equal(await older, null);
+    assert.equal(shown.minted.length, minted);
   } finally {
     sidecar.start = realStart;
     delete process.env.GAMMA_SHELL_PICK_DIR;
@@ -1591,6 +1882,48 @@ test('a third vault of one file in one directory asks first: sync the folder (it
     assert.deepEqual(made().at(-1), { kind: 'file', page: 'p3', path: third });
   } finally {
     delete process.env.GAMMA_SHELL_PICK_FILE;
+    shell.pretendShown(null, null);
+  }
+});
+
+test('a page of another server pushed from a file: a write token minted there with the window\'s session, the vault of one file made on the host with the shell\'s word, the host started at launch; one the host refuses revokes its token', async () => {
+  fresh();
+  const host = server('Host');
+  const nas = server('NAS', [], { remote: 'http://nas.lan:9001' });
+  const file = path.join(fs.mkdtempSync(path.join(dir, 'FarPdf-')), 'paper.pdf');
+  fs.writeFileSync(file, '%PDF-1.4\n');
+  let refuse = null;
+  host.fake.routes = (p, init) => (p === '/api/folder-links' && init.method === 'POST'
+    ? refuse || fileLink('f1', file, { workspace_id: 'team', remote_url: 'http://nas.lan:9001' }) : null);
+  const shown = computerRoutes(host, nas);
+  const routes = nas.fake.routes;
+  nas.fake.routes = (p, init) => (p === '/api/blocks/p3' ? { id: 'p3', content: 'Paper C', properties: {} } : routes(p, init));
+  const realStart = sidecar.start;
+  sidecar.start = async () => ({ url: 'http://127.0.0.1:50999', port: 50999 });
+  electron.session.defaultSession.fetch = async (url, init = {}) => nas.fake.answer(new URL(url).pathname, init, new URL(url));
+  shell.pretendShown(nas.srv, windowOn(host.fake, [{ origin: 'http://nas.lan:9001', fake: nas.fake }], 'team'));
+  process.env.GAMMA_SHELL_PICK_FILE = file;
+  const made = () => host.fake.calls.filter((c) => c.path === '/api/folder-links' && c.method === 'POST');
+  try {
+    assert.equal((await shell.addFileVault('team', 'p3')).id, 'f1');
+    const [token] = shown.minted;
+    assert.deepEqual([token.scope, token.name], ['write', 'Gamma desktop: Paper C from paper.pdf']);
+    const mint = nas.fake.calls.find((c) => c.path === '/api/integrations/tokens' && c.method === 'POST');
+    assert.equal(mint.headers['X-Gamma-Workspace'], 'team');
+    assert.deepEqual(made()[0].body, { kind: 'file', page: 'p3', path: file, remote_url: 'http://nas.lan:9001', workspace: 'team',
+      token: token.token, token_id: token.id });
+    assert.equal(made()[0].headers['X-Gamma-Shell'], shell.shellSecret, 'the shell\'s word, to the host');
+    assert.equal(shell.registry.getSettings().folderHost, host.srv.id, 'the host is remembered for launch');
+    assert.match(shell.notice(), /^“Paper C” is pushed from paper\.pdf: each new version becomes its PDF\./);
+    for (const c of nas.fake.calls) assert.ok(!(c.body && JSON.stringify(c.body).includes(file)), 'no path goes to the remote');
+
+    refuse = { failWith: 400, body: { detail: 'Only one vault pushes into a page.' } };
+    await assert.rejects(shell.addFileVault('team', 'p3'), /Only one vault pushes into a page/);
+    assert.equal(revoked(nas).at(-1), `${shown.minted.at(-1).id}@team`, 'the token minted for it revoked');
+  } finally {
+    sidecar.start = realStart;
+    delete process.env.GAMMA_SHELL_PICK_FILE;
+    delete electron.session.defaultSession.fetch;
     shell.pretendShown(null, null);
   }
 });
@@ -2348,10 +2681,22 @@ test('a file opened with Gamma opens its vault\'s page, ticks a file its work fo
     answers[tex] = file(remote, { rel: 'main.tex', page: 'rp', tracked: true });
     assert.deepEqual(await open(tex), { path: tex, workspace: 'team', page: 'rp' });
     assert.equal(view.loaded.at(-1), 'http://nas.lan:9001/?ws=team&page=rp');
-    shell.pretendShown(host.srv, view, appWindow);
+    shell.pretendShown(host.srv, view, new FakeWindow({ show: true }), new FakeView());
     answers[tex] = file(remote, { rel: 'main.tex' });
+    const shownBefore = view.loaded.length;
     assert.equal((await open(tex)).tick, 'main.tex');
-    assert.deepEqual(lastAt(view), { ws: 'mine', track: 'v2', tick: 'main.tex' }, 'the host\'s own workspace');
+    const over = new URL(shell.trackOverlay().view.webContents.url).searchParams;
+    assert.deepEqual([over.get('ws'), over.get('link'), over.get('tick')], ['mine', 'v2', 'main.tex'], 'the host\'s dialog over the window, in its own workspace');
+    assert.equal(view.loaded.length, shownBefore, 'the window goes nowhere');
+    assert.match(shell.notice(), /: tick it and save; it opens on nas\.lan:9001 after the synced folder's next round\.$/);
+    const told = shell.notice();
+    const panelReads = () => host.fake.calls.filter((c) => c.path === '/api/mirrors').length;
+    const panelRead = panelReads();
+    assert.equal(trackDoneFrom(shell.trackOverlay().view.webContents, 'v2'), true); // closed: saved, or left without saving
+    assert.equal(shell.trackOverlay(), null);
+    await until(() => panelReads() > panelRead, 'what became of it read on the host, then the panel read again');
+    assert.equal(shell.notice(), told, 'nothing claims it was saved: the notice that opened the dialog said how it reaches the NAS');
+    shell.pretendShown(host.srv, view, appWindow);
     answers[tex] = file(remote, { rel: 'main.tex', tracked: true });
     assert.equal((await open(tex)).error, 'main.tex has not reached nas.lan:9001 yet: it opens there after the synced folder\'s next round.');
     const reads = opens(host).length;
@@ -2480,12 +2825,12 @@ test('the broad-place question: a directory that is the Desktop is asked about b
   // (app.getPath answers `dir` for every place under the test: it is the Desktop, Documents and Downloads at once)
   process.env.GAMMA_SHELL_PICK_DIR = dir;
   try {
-    assert.equal(await shell.addDirectoryVault(), null);
+    assert.equal(await shell.addSyncedFolder(), null);
     assert.deepEqual(shell.asked, [`Make all of Desktop a synced folder? ${dir} is your Desktop folder. Gamma would write a hidden .gamma folder there, read the folder while it runs, and ask which of its files to track. For one project, open that project's folder instead.`]);
     assert.equal(host.fake.calls.filter((c) => c.path === '/api/folder-links/preview').length, 0, 'not even looked at');
     assert.equal(made(host).length, 0);
     shell.answers.push(0);
-    assert.equal((await shell.addDirectoryVault()).id, 'w1', 'made once the person says so');
+    assert.equal((await shell.addSyncedFolder()).id, 'w1', 'made once the person says so');
     const project = fs.mkdtempSync(path.join(dir, 'paper-'));
     shell.asked.length = 0;
     assert.equal((await shell.addDirectoryVault(project)).id, 'w2');
@@ -2572,16 +2917,16 @@ test('a start that names a file or a folder never goes hidden into the tray, a l
 
 test('every token minted on another server is asked of the host first, every address sent comes from remoteOf, and the shell follows no redirect', () => {
   // main.js and its sections in lib/
-  const src = ['main.js', ...['addresses', 'vaults', 'thisComputer', 'syncPanel', 'agentAskBar', 'systemFiles'].map((s) => `lib/${s}.js`)]
+  const src = ['main.js', ...['addresses', 'vaults', 'remoteFolders', 'thisComputer', 'syncPanel', 'agentAskBar', 'systemFiles'].map((s) => `lib/${s}.js`)]
     .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
   const fns = new Map(src.split(/\n(?=(?:async )?function \w+\()/).map((f) => [(/function (\w+)/.exec(f) || [])[1], f]));
   const minting = [...fns].filter(([, f]) => /'\/api\/integrations\/tokens', \{\s*method: 'POST'/.test(f)).map(([name]) => name);
-  assert.deepEqual(minting.sort(), ['addFileVault', 'addFolderVault', 'changePush', 'keepOffline', 'makeRemoteWorkFolder', 'showComputer']);
+  assert.deepEqual(minting.sort(), ['changePush', 'hostVault', 'keepOffline', 'showComputer']);
   for (const name of minting) {
     const f = fns.get(name);
     assert.ok(f.includes('beforeMint(') && f.indexOf('beforeMint(') < f.indexOf('\'/api/integrations/tokens\', {'), `${name} asks the host before it mints`);
   }
-  // the other two are handed the origin by these
+  // the others are handed the origin by these
   for (const name of ['keepOffline', 'addFolderVault', 'addFileVault', 'changePush', 'showComputerOf']) assert.match(fns.get(name), /remoteOf\(/, name);
   assert.match(fns.get('serverApi'), /redirect: 'error'/);
 });

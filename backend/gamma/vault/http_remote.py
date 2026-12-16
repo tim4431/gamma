@@ -30,7 +30,7 @@ What a vault over HTTP does otherwise than one of this server:
   there, whose log is not served, tells it once the push of its note brings
   it back. The seq a write gives is the page's only when nobody wrote in
   between, else the next pull reads the page again.
-- **Conflicts.** The file wins, as here. The text Gamma loses cannot go into
+- **Markdown conflicts.** The file wins, as here. The text Gamma loses cannot go into
   the other server's conflict table, so it is kept in this computer's vault
   history (``store.keep``) under the page's notes before the plan goes
   (a plan whose answer is lost has taken it), and the round counts it
@@ -41,7 +41,10 @@ What a vault over HTTP does otherwise than one of this server:
   /api/upload-file``, in parts past ``upload_parts.PART_BYTES``), a new
   version's before the attachment is replaced, and pictures a note links are
   uploads there too. A file listed without its bytes (past the keep limit)
-  is a page there with no file.
+  is a page there with no file. A keeper sends eligible text by conditional
+  PUT /text. Its final save names a log batch. While the server still
+  serves the log since the round's read, a later round can tell that
+  the disk edits landed even after someone rejected them.
 - **Not seen from here**: the carets in that server's rooms (a shape op may
   land on a block someone is typing in, which that editor merges), and the
   relocation run, which a token cannot start: the highlights a callout
@@ -53,7 +56,7 @@ What a vault over HTTP does otherwise than one of this server:
   other refusal is the file's, a proxy's page in place of JSON among them (a
   413 on a body past its limit), the work-folder rule's 403 ``locked`` too
   (never planned again as a page that moved), and a new file the server
-  refused is sent again once it changes.
+  refused is sent again once it changes or the keeper runs Sync now.
 - **A work folder there** (gamma/folder_links.py ``work_vault``) is marked,
   let go and its files unstamped through the same routes (``stamp``: one
   quiet ``set`` a page against one listing; ``work_pages``, ``strangers``
@@ -62,12 +65,13 @@ What a vault over HTTP does otherwise than one of this server:
   alone with nothing to push reads no listing there.
 """
 
+import base64
 import json
 import urllib.parse
 from dataclasses import replace
 from pathlib import Path
 
-from .. import gamma_sync, migrations, upload_parts, workspaces
+from .. import folder_links, gamma_sync, migrations, upload_parts, workspaces
 from ..auth import CLIENT_HEADER
 from ..blocks_store import FOLDERS, LABELS, PARENT_PAGE, TREES, filing, folder_inserts, label_inserts, top_of
 from ..blocks_store import with_sub_pages
@@ -75,6 +79,7 @@ from ..documents import formats
 from ..documents.model import document_at, own_hash, page_document, stored_name
 from ..folder_sync import ROOT
 from ..ops import LOCKED, MAX_OPS, OpError
+from ..storage import content_digest
 from ..sync_engine import FormatMismatch
 from ..sync_tree import snapshot_from_tree
 from ..work_folders import marks
@@ -82,7 +87,7 @@ from ..work_folders.library import work_folder_of
 from . import store
 from .disk import Stopped
 from .remote import (CLIENT, PLAN_TRIES, Changed, Edit, Gone, Info, Layout, Page, Refused, Waiting, doc_info,
-                     info_stamps, left_out, set_doc, set_page)
+                     info_stamps, left_out, set_doc, set_page, temporary)
 
 FEED_LIMIT = 2000      # the change feed's entries a request reads (routers/sync.py MAX_LIMIT)
 MAX_SUMMARIES = 500    # the pages one POST /api/pages/summaries names (routers/pages.py MAX_SUMMARIES)
@@ -123,6 +128,8 @@ def _refusal(status: int, answer: dict, path: str, method: str = "GET") -> Excep
     them, as on this server). A 413 with no word of its own is a body too
     large for the other server (a proxy's limit)."""
     detail = str(answer.get("detail") or ("too large for the other server (413)" if status == 413 else f"{path}: {status}"))
+    if status == 409 and answer.get("error") == "not_keeper":
+        return folder_links.NotKeeper()
     if status in (401, 403) and not (status == 403 and answer.get("conflict") == LOCKED):
         return Refused(f"the other server refused the link's token: {detail}")
     if status >= 500 and method == "GET":
@@ -187,11 +194,12 @@ class HttpRemote:
     library is listed once, and the page of each block a note links read
     once, until this remote writes (``_wrote``)."""
 
-    def __init__(self, link: dict, server: gamma_sync.Server):
+    def __init__(self, link: dict, server: gamma_sync.Server, who: dict | None = None):
         self.link, self.link_id, self.server, self.root = link, link["id"], server, Path(link["path"])
         self.ws, self.folder = link["workspace_id"], link["folder_id"]
         self.touched = set()
-        self._writer = None     # whether the token may write there: asked once (``may_write``)
+        self.server.workspace = self.ws
+        self._who = who  # creating the link or replacing its token already asked whoami
         self._format_ok = False  # the server's pages have this one's shape: asked once (``_check_format``)
         self._listed = None     # the listing, until this remote writes
         self._tree = None       # the folder tree alone, read for the mark while no listing is, until a write
@@ -204,10 +212,10 @@ class HttpRemote:
         """``(status, the JSON answer)``, its ``detail`` without the link's
         token, whatever its shape (a server that echoes it:
         ``gamma_sync.scrubbed``). ``Unreachable`` when the server does not
-        answer, or answers no JSON with a success (a sign-in portal's page), a
-        5xx, a 404, a 408 or a 429 (a proxy with no server behind it); no JSON
-        with another refusal (a proxy's 413 on a body past its limit) is that
-        request's own, ``{}`` with its status. The first request asks the
+        answer, or answers no JSON with a success (a sign-in portal's page),
+        a 5xx other than 507, a 404, a 408 or a 429 (a proxy with no server
+        behind it). Other refusals without JSON, such as a proxy's 413,
+        return ``{}`` with their status. The first request asks the
         server's format first (``_check_format``)."""
         self._check_format()
         return self._asked(method, path, obj)
@@ -248,7 +256,7 @@ class HttpRemote:
             raise Unreachable(str(blocked)) from blocked
         answer = _decoded(data)
         if answer is None:
-            if not 400 <= status < 500 or status in (404, 408, 429):
+            if status < 400 or status == 404 or temporary(status):
                 raise Unreachable(f"{path}: the other server did not answer JSON")
             answer = {}
         return status, self._scrubbed(answer)
@@ -288,11 +296,19 @@ class HttpRemote:
     def may_write(self) -> None:
         """``Refused`` unless the token may write there, as an editor: asked
         once (``/api/sync/whoami``)."""
-        if self._writer is None:
-            who = self._call("GET", "/api/sync/whoami")
-            self._writer = who.get("scope") == "write" and workspaces.at_least(who.get("role"), "editor")
-        if not self._writer:
+        if self._who is None:
+            self._who = self._call("GET", "/api/sync/whoami")
+        if self._who.get("scope") != "write" or not workspaces.at_least(self._who.get("role"), "editor"):
             raise Refused("the link's token may not write in that workspace: pushing takes a token that may write")
+
+    def source_files(self, mark: dict) -> bool:
+        """Check the authenticated token and report support for text edits.
+        The round first finishes any claim left by ``folder_links.set_token``
+        while the mark still names the replaced keeper."""
+        self.may_write()
+        if mark["keeper"] and mark["keeper"] != self._who.get("token_id"):
+            raise folder_links.NotKeeper()
+        return self._who.get("source_files") == 1 and bool(self._who.get("token_id"))
 
     def _listing(self) -> dict:
         """The feed's seqs and cursor (read first), then the library listing
@@ -452,16 +468,13 @@ class HttpRemote:
         return own_hash(page_document(block.get("properties") or {}))
 
     def landed(self, page_id: str, token: str, at: int | None = None, since: float = 0.0) -> bool | None:
-        """Whether the page's log holds a batch of the vault's named ``token``
-        (the log's ``batch``): the first batch after ``at``, the seq the plan
-        was made at, which is the plan's if it landed (``ops.commit_plan``
-        writes it right after that seq or not at all), so that a log pruned
-        before it or long before it still says; without ``at``, any batch of
-        the log. None where the log cannot say: the page in Recently deleted
-        (its log is not served), or a 410 (the batch pruned, or more after it
-        than a catch-up carries), and the round asks the page itself
-        (``journal._plan_landed``). ``since`` is for this server's own log
-        (``LocalRemote.landed``)."""
+        """Whether the vault wrote a batch named ``token`` after the seq
+        ``at`` (zero for older journal entries). A plan lands in the first
+        batch after that read. A text save can follow another batch, such
+        as the first PUT of an overlap. Return None for a page in Recently
+        deleted or a 410, when the log no longer reaches back to that seq
+        or more follows it than a catch-up carries. The journal then asks
+        the page itself. ``since`` is for ``LocalRemote.landed``."""
         path = f"/api/pages/{_q(page_id)}/ops?since={at or 0}"
         status, answer = self._ask("GET", path)
         if status == 404:
@@ -470,7 +483,7 @@ class HttpRemote:
             return None
         if not 200 <= status < 300:
             raise _refusal(status, answer, path)
-        batches = (answer.get("batches") or [])[:1 if at is not None else None]
+        batches = answer.get("batches") or []
         return any(b.get("client") == CLIENT and b.get("batch") == token for b in batches)
 
     def held(self, page_id: str, ids) -> dict:
@@ -508,10 +521,10 @@ class HttpRemote:
     def carets(self, page_id: str) -> set:
         return set()     # that server's rooms are not seen from here
 
-    def read_upload(self, name: str) -> bytes | None:
+    def read_upload(self, name: str, *, limit=None) -> bytes | None:
         self._check_format()
         try:
-            status, data = self.server.ask("GET", f"/api/uploads/{_q(name)}")
+            status, data = self.server.ask("GET", f"/api/uploads/{_q(name)}", limit=limit)
         except gamma_sync.Unreachable as e:
             raise Unreachable(str(e)) from e
         if status == 404:
@@ -521,6 +534,32 @@ class HttpRemote:
         return data
 
     # --- writing ---------------------------------------------------------------------------
+
+    def put_text(self, page_id: str, base: str, data: bytes, *, conflict: bool = False, token: str = "") -> str:
+        """A conditional, byte-exact save. A clash is always a separate
+        decision. ``token`` names the save for ``landed`` after a lost reply."""
+        path = f"/api/pages/{_q(page_id)}/text"
+        status, answer = self._ask("PUT", path, {
+            "hash": base, "data_b64": base64.b64encode(data).decode(), "token": token,
+            "review": "always" if conflict else folder_links.external_review(self.link), "conflict": conflict})
+        if status == 400 and answer.get("reason") in ("untrackable", "not_utf8", "too_large", "long_line", "binary"):
+            from ..text_editor import NotEditable
+
+            raise NotEditable(answer["reason"], answer.get("detail", ""))
+        if not 200 <= status < 300:
+            raise _refusal(status, answer, path, "PUT")
+        self._wrote(page_id)
+        if answer.get("hash") != content_digest(data):
+            raise Waiting("the server did not confirm the bytes sent")
+        return answer["hash"]
+
+    def refresh(self, page_id: str) -> Info:
+        """Read the current document and seq after a lost comparison or a write."""
+        self._listed = None
+        info = self.layout(page_id).pages.get(page_id)
+        if info is None:
+            raise Gone(page_id)
+        return info
 
     def apply(self, page_id: str, build=None, *, token: str = "", built=None) -> tuple[int, int, Edit]:
         """``LocalRemote.apply`` over HTTP (the module doc): the page read
@@ -541,7 +580,7 @@ class HttpRemote:
             edit = built[1] if built is not None else build(now, lambda ids: self.held(page_id, ids))
             self._lost(page_id, edit.conflicts, kept)    # first: a plan that lands with no answer back took them
             try:
-                seq = self._send_plan(page_id, edit.ops, token, now.seq)
+                seq = self._send_plan(page_id, edit, token, now.seq)
                 break
             except OpError as e:
                 if not e.conflict or e.conflict == LOCKED:     # the work-folder rule's: the file's, never stale
@@ -552,7 +591,7 @@ class HttpRemote:
             edit = replace(edit, level=False)     # another writer came in between: the next pull reads the page
         return now.seq, seq, edit
 
-    def _send_plan(self, page_id: str, ops: list, token: str, seq: int) -> int:
+    def _send_plan(self, page_id: str, edit: Edit, token: str, seq: int) -> int:
         """The ops in one request, ``POST /api/pages/{id}/plan``
         (``ops.commit_plan``): all of them in one transaction there or none,
         refused whole (``OpError`` with its conflict) when the page moved past
@@ -560,10 +599,12 @@ class HttpRemote:
         meanwhile is written over or deleted unseen; its first batch named
         ``token``. → the page's seq after. A server older than this app has
         no such route: ``Refused``, the vault waits for it."""
-        if not ops:
+        if not edit.ops:
             return seq
-        status, answer = self._ask("POST", f"/api/pages/{_q(page_id)}/plan",
-                                   {"client": CLIENT, "batch": token, "seq": seq, "ops": ops})
+        body = {"client": CLIENT, "batch": token, "seq": seq, "ops": edit.ops}
+        if edit.review_external:
+            body["review"] = folder_links.external_review(self.link)
+        status, answer = self._ask("POST", f"/api/pages/{_q(page_id)}/plan", body)
         if status in (404, 405) and answer.get("detail") in ("Not Found", "Method Not Allowed"):
             raise Refused("the other server is older than this app and cannot take a vault's changes: update it")
         if not 200 <= status < 300:
@@ -655,11 +696,12 @@ class HttpRemote:
             self._wrote()
         return list(dict.fromkeys(ids[n] for n in names if n in ids))
 
-    def trash(self, page_id: str) -> None:
+    def trash(self, page_id: str, *, base: str | None = None) -> None:
         self.may_write()
         if self.state(page_id) != "live":
             return
-        status, answer = self._ask("DELETE", f"/api/blocks/{_q(page_id)}")
+        query = "" if base is None else f"?base={_q(base)}"
+        status, answer = self._ask("DELETE", f"/api/blocks/{_q(page_id)}{query}")
         if status != 404 and not 200 <= status < 300:
             raise _refusal(status, answer, f"/api/blocks/{page_id}", "DELETE")
         self._wrote(page_id)
@@ -685,14 +727,16 @@ class HttpRemote:
             self._wrote()
         return ids
 
-    def folder_op(self, op: dict) -> None:
-        """``LocalRemote.folder_op``; a move into a folder below itself is the
-        OpError a loop is (``CYCLE``)."""
+    def folder_op(self, op: dict) -> dict:
+        """Apply one folder op and return its echo, including the free
+        name the server chose for a new work folder."""
         self.may_write()
         if op["op"] == "move" and not op.get("parent"):
             op = {**op, "parent": FOLDERS if self.folder == ROOT else self.folder}
-        self._call("POST", f"/api/pages/{FOLDERS}/ops", {"client": CLIENT, "ops": [op]})
+        answer = self._call("POST", f"/api/pages/{FOLDERS}/ops", {"client": CLIENT, "ops": [op]})
         self._wrote()
+        applied = answer.get("ops") or []
+        return applied[0] if applied else {}
 
     def drop_folder(self, folder_id: str) -> bool:
         """The folder deleted when no page is filed in it or below (as the
@@ -741,12 +785,15 @@ class HttpRemote:
             raise Refused(str(e)) from e
         except gamma_sync.Changed as e:
             raise Waiting(str(e)) from e
+        except gamma_sync.SyncError as e:
+            raise OpError(e.status, str(e)) from e
 
     def _upload_parts(self, path: Path, name: str) -> str:
         """A file past ``upload_parts.PART_BYTES`` (a proxy caps a request's
         body) sent in parts, as the browser sends one (``/api/uploads/parts``,
         ``kind`` ``file``: an older server that takes every upload for a PDF
-        echoes none, and is refused). → the stored name."""
+        echoes none, and is refused). A lost session waits for a fresh
+        upload next round. → the stored name."""
         size = path.stat().st_size
         opened = self._call("POST", "/api/uploads/parts", {"size": size, "name": name, "kind": "file"})
         if opened.get("kind") != "file":
@@ -757,7 +804,9 @@ class HttpRemote:
                 self._upload(path, f"/api/uploads/parts/{_q(token)}", "application/octet-stream", name, field="part",
                              offset=offset, length=min(part, size - offset), fields={"offset": offset})
             answer = self._call("POST", f"/api/uploads/parts/{_q(token)}/finish")
-        except BaseException:
+        except BaseException as e:
+            if isinstance(e, OpError) and e.status == 404:
+                raise Waiting("the upload session expired") from e
             self._asked("DELETE", f"/api/uploads/parts/{_q(token)}")
             raise
         return str(answer.get("url") or "").rsplit("/", 1)[-1]
@@ -807,8 +856,8 @@ class HttpRemote:
     def spare(self, path: str, name: str, page_id: str) -> None:
         pass             # no page there reads a file of this disk
 
-    def replace_doc(self, page_id: str, path: str, seen: tuple, filename: str, *, format: str = "pdf",
-                    ext: str = ".pdf") -> dict:
+    def replace_doc(self, page_id: str, path: str, seen: tuple | None, filename: str, *, format: str = "pdf",
+                    ext: str = ".pdf", base: str | None = None, listed: int | None = None, clash: bool = False) -> dict:
         """The page takes the bytes ``seen`` as its document (of ``format``,
         under ``ext``), stored there first: that server's own replacement
         (``PUT /api/pages/{id}/attachment``: a PDF by its ``doc_id``, any
@@ -816,11 +865,19 @@ class HttpRemote:
         file class never reads, its format check refusing the vault first),
         its relocation run included. Bytes another page there carries are
         the file's problem (409)."""
-        self.link_doc(path, seen, page_id, ext)
-        body = {"doc_id": seen[0]} if format == "pdf" else {"file": stored_name(seen[0], ext)}
-        answer = self._call("PUT", f"/api/pages/{_q(page_id)}/attachment",
-                            {**body, "original_filename": filename, "keep_old_days": gamma_sync.KEEP_OLD_DAYS})
+        if listed is None:
+            self.link_doc(path, seen, page_id, ext)
+            body = {"doc_id": seen[0]} if format == "pdf" else {"file": stored_name(seen[0], ext)}
+        else:
+            body = {"listed": {"size": listed, "format": format}}
+        if base is not None:
+            body["base"] = base
+        if not clash:   # a losing version keeps the store's full thirty days
+            body["keep_old_days"] = gamma_sync.KEEP_OLD_DAYS
+        answer = self._call("PUT", f"/api/pages/{_q(page_id)}/attachment", {**body, "original_filename": filename})
         self._wrote(page_id)
+        if base is not None and own_hash(page_document(answer.get("properties"))) != (seen[0] if seen else ""):
+            raise Waiting("the server did not confirm the attachment")
         return answer
 
     def store_doc(self, path: Path, page_id: str) -> str:

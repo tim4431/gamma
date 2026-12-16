@@ -53,7 +53,7 @@ computer is to Gamma (in a vault, around vaults, nothing) is
 
 A **work folder** (``work_folder_link``; docs/dev/work_folders.md) is a vault
 of a folder of this server that pushes everything: its folder carries the
-vault's mark (``properties.vault = {pull, library}``, ``_set_mark``), each
+vault's mark (``properties.vault``, ``_set_mark``), each
 file it tracks is a page stamped as that folder's, and what it tracks is its
 directory's ``.gammaignore``, chosen in the web app's tracking dialog
 (gamma/work_folders/selection.py). One made with ``choose`` waits paused and
@@ -62,10 +62,12 @@ then, and removing it cancels it, taking back what making it made
 (``_cancel``). A vault from before work folders is taken over at its first
 round, and one whose push came down is let go at its next
 (gamma/work_folders/takeover.py). A vault of another server is a work
-folder there only when it was made one, with ``choose``, of an empty folder
+folder there only when it was made one, with ``choose``, of a new or empty folder
 of that server (``work_vault``, ``create_remote_link``): it is marked,
 chosen, let go and removed through that server, keeps pushing everything
-and pulling, and stops when that server let go of it (``MARK_GONE``).
+and pulling, and stops when that server let go of it (``MARK_GONE``) or
+another computer keeps it (``NOT_KEEPER``). Replacing its token hands
+the mark to the new token (``set_token``).
 
 Rounds run from ``tick`` (the app's periodic loop, every ``TICK_S``): a
 vault of this server scans each time; a vault of another server has a whole
@@ -174,19 +176,35 @@ _ticking = threading.Lock()      # one tick at a time: the loop's, or one a hint
 _tick_asked = threading.Event()  # a tick asked for since the running one began: it runs once more
 PAUSED = "paused_at"   # the status key of a pause: the user's, which no round writes
 CHOOSING = "choosing"  # the state key of a work folder made with ``choose`` whose files are not chosen yet
-EXTERNAL_REVIEW = "external_review"  # in local work folders' state only, absent on older links
-EXTERNAL_REVIEW_ONLY = "Only a synced folder of this server that pushes everything can review external edits."
+EXTERNAL_REVIEW = "external_review"  # in a work folder's state, absent on older links
+ONLINE_EDIT = "online_edit"  # the maker's consent to online edits of a remote work folder's files
+HANDOVER = "handover_from"  # the replaced token id until the mark names its replacement
+REVIEW_ONLY = "Only a synced folder that pushes everything can review external edits."
+ONLINE_ONLY = "Online editing needs a synced folder on another server that supports text edits."
 CHOOSE_FIRST = "choose its files first"   # what every way into a round answers a choosing vault
 CHOOSES_ONLY = "Only a vault that pushes everything chooses its files."
 # The words of a work folder of another server (``work_vault``): what makes one, and what stays as it was made
-REMOTE_WORK = "A synced folder of another server is made of one of its folders, pushing everything and pulling."
-REMOTE_RAISED = ("A vault of another server comes to push everything only as a synced folder made of an empty folder "
-                 "there: remove this one, then make that.")
+REMOTE_WORK = "A synced folder of another server starts in a new or empty folder, pushing everything and pulling."
+REMOTE_RAISED = "To push everything, stop syncing this folder and start with a new or empty folder on the other server."
 REMOTE_LOWERED = "A synced folder of another server pushes everything and pulls: stop syncing it to end that."
 MARK_GONE = "the other server let go of this synced folder (its mark is gone there): remove this vault"
-# The state key of a work folder of another server whose round found its mark gone there (``MARK_GONE``), and
-# when: the mark names no vault, so the link never acts on that folder again (``work_vault``, ``_works``)
-LET_GO_THERE = "let_go_there"
+NOT_KEEPER = "Another computer now keeps this folder"
+# When a remote work folder lost its mark or changed keepers, the link
+# stops acting on that folder for good (``work_vault``, ``_works``);
+# ``KEPT_THERE`` beside it says another computer keeps it (``NOT_KEEPER``).
+LET_GO_THERE, KEPT_THERE = "let_go_there", "not_keeper"
+# The state keys a remote work folder's round writes (gamma/vault/sync.py):
+# the pages it left to try again, which make the next tick's round a whole
+# one (``due``), and whether that server took a keeper's text saves at the
+# last look (False: an older server, which allows no online editing).
+RETRY, SOURCE_FILES = "retry", "source_files"
+
+
+class NotKeeper(vault_disk.Stopped):
+    """The work folder now belongs to another computer."""
+
+    def __init__(self):
+        super().__init__(NOT_KEEPER)
 
 
 class LinkError(ValueError):
@@ -201,6 +219,14 @@ class LinkError(ValueError):
         super().__init__(message)
         self.status = status
         self.fields = fields or {}
+
+
+# A refusal of pushing everything, which a vault that pushes less is not
+# refused (a clone's or a Zotero-linked workspace, a folder another pushing
+# vault overlaps, a folder kept before, a folder and a directory that both
+# hold files): the desktop app offers such a vault instead (lib/vaults.js
+# makeWorkFolder).
+PUSHES_ONLY = {"error_kind": "pushes"}
 
 
 class NoteMoved(LinkError):
@@ -251,17 +277,10 @@ def work_folder_link(link: dict) -> bool:
             and link["push"] == PUSH_ALL)
 
 
-def external_review(link: dict) -> str:
-    """When this computer reviews outside edits. Older links stay off until
-    their maker opts in, and only local work folders have the setting."""
-    mode = link["state"].get(EXTERNAL_REVIEW) if work_folder_link(link) else None
-    return mode if mode in ("reviewing", "always") else "off"
-
-
 def work_vault(link: dict) -> bool:
     """Whether the vault keeps a work folder, wherever its folder is: one of
     this server (``work_folder_link``), or one of another server made so
-    (``create_remote_link`` with ``choose``, into an empty folder there),
+    (``create_remote_link`` with ``choose``, into a new or empty folder there),
     which its state says from then on (``TAKEN_OVER``), until its round
     finds that server let go of it (``LET_GO_THERE``). A vault of another
     server that pushes everything into a folder made otherwise stays a kept
@@ -277,6 +296,20 @@ def work_vault(link: dict) -> bool:
     return bool(link["kind"] == "folder" and link["remote_url"] and link["folder_id"] != folder_sync.ROOT
                 and link["push"] == PUSH_ALL and link["state"].get(takeover.TAKEN_OVER)
                 and not link["state"].get(LET_GO_THERE))
+
+
+def online_edit(link: dict) -> bool | None:
+    """The computer's consent where the server supports online editing.
+    Creation requires support. A round can discover an older server."""
+    if link.get("remote_url") and work_vault(link) and link["state"].get(SOURCE_FILES) is not False:
+        return link["state"].get(ONLINE_EDIT) is True
+    return None
+
+
+def external_review(link: dict) -> str:
+    """When the work folder reviews outside edits. Older links start off."""
+    mode = link["state"].get(EXTERNAL_REVIEW) if work_vault(link) else None
+    return mode if mode in ("reviewing", "always") else "off"
 
 
 def annotated(link: dict) -> bool:
@@ -725,7 +758,7 @@ def _check_vault(link: dict, earlier: bool) -> None:
         if link["push"] == PUSH_ALL:
             refusal = _kept_elsewhere(link["workspace_id"])
             if refusal:
-                raise LinkError(refusal)
+                raise LinkError(refusal, fields=PUSHES_ONLY)
     pushing = [o for o in others if o["kind"] == "folder" and o["push"] and o["remote_url"] == link["remote_url"]
                and o["workspace_id"] == link["workspace_id"]]
     if not link["push"] or not pushing:
@@ -737,7 +770,7 @@ def _check_vault(link: dict, earlier: bool) -> None:
             overlaps = [o for o in pushing if _overlap(conn, link["folder_id"], o["folder_id"])]
     if overlaps:
         raise LinkError(f"Its folder holds pages the synced folder {overlaps[0]['path']} pushes into too: "
-                        "only one vault pushes into a page.")
+                        "only one vault pushes into a page.", fields=PUSHES_ONLY)
 
 
 def pushing_vault(ws: str) -> str:
@@ -866,16 +899,30 @@ def _merges(ws: str, folder_id: str, root: Path) -> bool:
         return False
 
 
-def _new_folder(ws: str, name: str, user_id: str, mark: dict | None = None) -> str:
-    """A new folder at the library's top named ``name``, even when one of the
-    name is there: a vault made from a directory never fills a folder that
-    held pages. A work folder's carries its ``mark`` from the start."""
-    folder_id = new_block_id()
-    insert = {"op": "insert", "id": folder_id, "parent": FOLDERS, "content": name}
+def _new_folder_id(root: Path) -> str:
+    """Allocate the id before the remote binds itself to the folder."""
+    if not root.is_dir():
+        raise LinkError(f"There is no directory {root}.")
+    return new_block_id()
+
+
+def _new_folder(link: dict, mark: dict | None, remote) -> str:
+    """Insert the top-level folder with its mark. Another server chooses
+    a free name in the insert and answers the name it used."""
+    name = dest_of(link).name or "Vault"
+    insert = {"op": "insert", "id": link["folder_id"], "parent": FOLDERS, "content": name}
     if mark is not None:
         insert["props"] = {"vault": mark}
-    commit_ops(ws, FOLDERS, [insert], actor=user_id, client=DISK_CLIENT)
-    return folder_id
+    if remote is None:
+        commit_ops(link["workspace_id"], FOLDERS, [insert], actor=link["created_by"], client=DISK_CLIENT)
+        return name
+    applied = remote.folder_op(insert)
+    if applied.get("id") != link["folder_id"] or not applied.get("content"):
+        raise LinkError("The other server did not confirm the new folder.", 502)
+    # A repeated block id echoes the folder already there, unchanged.
+    if applied.get("parent") != FOLDERS or marks.mark_of(applied.get("props")) != {**mark, "keeper": link["token_id"]}:
+        raise LinkError("The other server did not create the synced folder.", 409)
+    return applied["content"]
 
 
 def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str = "", choose: bool = False,
@@ -890,22 +937,24 @@ def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str
     With ``choose`` it is paused and choosing, what was made for it noted for
     a cancel (``_cancel``), and its file vaults wait for its files to be
     chosen (``save_selection``). ``remote``, the ``HttpRemote`` of a work
-    folder of another server (``create_remote_link``): its folder, marked
+    folder of another server (``create_remote_link``): an existing folder, marked
     there by no vault nor inside or around a work folder, takes the mark
     through it, and must then hold no page that is not the work folder's
     file (``_empty_there``): no takeover runs over HTTP."""
     from .work_folders import takeover
 
     root = dest_of(link)
-    work = work_folder_link(link) or remote is not None
+    work = work_vault(link)
     mark = takeover.mark_of(link) if work else None
     made_folder = made_marker = marked = False
     made_dir = not (root / vault_disk.MARKER_DIR).exists()
     with _holding(link["id"]):    # a tick rests it (``_resting``), and nobody else knows the link yet
         try:
             if new_folder:
-                link["folder_id"] = _new_folder(link["workspace_id"], root.name or "Vault", link["created_by"], mark)
+                link["status"]["folder_path"] = [_new_folder(link, mark, remote)]
                 made_folder = True
+                if remote is not None:
+                    check_vault(link)  # overlaps use the name the server gave us
             elif work:
                 if remote is not None:
                     _unmarked_there(remote, link)
@@ -921,7 +970,7 @@ def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str
                     raise LinkError(f"Cannot write {root}: {e}") from e
                 made_marker = True
             state = {**link["state"], "vault": marker["id"]}
-            if work and (made_folder or remote is not None or not _holds_pages(link)):
+            if work_folder_link(link) and (made_folder or not _holds_pages(link)):
                 state[takeover.TAKEN_OVER] = page_now()
             if choose:
                 state |= {CHOOSING: True, "made": {"folder": made_folder, "marker": made_marker,
@@ -934,7 +983,10 @@ def _make_vault(link: dict, marker: dict | None, *, new_folder: bool, token: str
                 (root / vault_disk.MARKER).unlink(missing_ok=True)
                 if made_dir:
                     _drop_empty(root / vault_disk.MARKER_DIR)
-            if made_folder:
+            if new_folder and remote is not None:
+                # The insert may have landed even if its answer was lost.
+                _cancel_folder(link, remote, made=True)
+            elif made_folder:
                 commit_ops(link["workspace_id"], FOLDERS, [{"op": "delete", "id": link["folder_id"]}],
                            actor=link["created_by"], client=DISK_CLIENT)
             elif marked:
@@ -1065,6 +1117,15 @@ def _take_in_one(link: dict, remote, other: dict) -> None:
         annotation_files.remove(other)
 
 
+def _start_tracking(link: dict, review: str | None, online: bool | None = None) -> None:
+    """Defaults for new work folders only. Existing links opt in."""
+    check_tracking(link, review, online)
+    if work_vault(link):
+        link["state"][EXTERNAL_REVIEW] = review or "reviewing"
+        if online is not None:
+            link["state"][ONLINE_EDIT] = online
+
+
 def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, push: str = "off", pull: bool = True, *,
                 new_folder: bool = False, adopt: bool = False, choose: bool = False, library: bool = False,
                 external_review: str | None = None) -> dict:
@@ -1090,9 +1151,7 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
         raise LinkError("A vault pulls, pushes, or both.")
     root = Path(path)
     if new_folder:
-        if not root.is_dir():
-            raise LinkError(f"There is no directory {root}.")
-        folder_id = ""
+        folder_id = _new_folder_id(root)
     else:
         with connect_pages_db(ws) as conn:
             if folder_id != folder_sync.ROOT and folder_id not in folder_paths(conn):
@@ -1100,23 +1159,21 @@ def create_link(ws: str, folder_id: str, path: str, notes: bool, user_id: str, p
     link = _new(ws, path, user_id, folder_id=folder_id, notes=bool(notes) or new_folder or push == PUSH_ALL, push=push,
                 pull=int(pull), library=bool(library))
     _whole_library(link)
-    if work_folder_link(link):
-        link["state"][EXTERNAL_REVIEW] = external_review or "reviewing"
-    elif external_review is not None:
-        raise LinkError(EXTERNAL_REVIEW_ONLY)
+    _start_tracking(link, external_review)
     if choose and not work_folder_link(link):
         raise LinkError(CHOOSES_ONLY)
+    with connect_users_db() as conn:
+        _room_for(conn, link)
     check_vault(link)
     if _kept_before(link, root):
         if choose:
-            raise LinkError(f"{root} holds a folder kept on disk before synced folders: sync it as it is.")
+            raise LinkError(f"{root} holds a folder kept on disk before synced folders: sync it as it is.",
+                            fields=PUSHES_ONLY)
         return _insert(link)
     marker = _found_marker(root, adopt)
     if not new_folder and push == PUSH_ALL and _merges(ws, folder_id, root):
         raise LinkError("Both the folder and the directory hold files: sync an empty folder with this directory, "
-                        "or this folder with an empty or new one.")
-    with connect_users_db() as conn:
-        _room_for(conn, link)
+                        "or this folder with an empty or new one.", fields=PUSHES_ONLY)
     return _make_vault(link, marker, new_folder=new_folder, choose=choose)
 
 
@@ -1172,61 +1229,70 @@ def _remote(url: str, token: str, workspace: str, *, existing: bool = False) -> 
 
 
 def create_remote_link(url: str, token: str, token_id: str, workspace: str, folder_id: str, path: str, notes: bool,
-                       user_id: str, push: str = "off", pull: bool = True, *, choose: bool = False,
-                       library: bool = False) -> dict:
+                       user_id: str, push: str = "off", pull: bool = True, *, new_folder: bool = False,
+                       choose: bool = False, library: bool = False, online_edit: bool | None = None,
+                       external_review: str | None = None) -> dict:
     """A new vault of a folder on *another* Gamma server (gamma/vault/http_remote.py),
     read with a token of that server (read access is enough unless ``push``,
     which takes a token that may write; the token is kept Fernet-encrypted,
     ``token_id`` for whoever revokes it there later). The token is checked
-    on that server (``_remote``), and the folder must exist there. The
-    directory gets its marker, as ``create_link``'s does; one an earlier link
+    on that server (``_remote``). The directory gets its marker, as
+    ``create_link``'s does; one an earlier link
     kept that folder in is that folder's again. With ``choose`` it is a work
-    folder there (``work_vault``; ``library`` its switch), made only of a
-    folder that is not the library's top, pushing everything and pulling
-    (``REMOTE_WORK``), on a server that keeps work folders (its whoami's
-    ``work_folders``: an older one would take the mark as a plain property),
-    into a folder that is empty once marked (``_make_vault`` with its
-    ``HttpRemote``); paused and choosing as ``create_link``'s, until its
-    tracking dialog saves. That server's refusals are LinkError, with the
-    status ``LinkError`` says."""
+    folder there, pushing everything and pulling. The vault marks an
+    existing empty folder or inserts a new one with its mark, then waits
+    for the tracking dialog to save. Only the latter defaults to online
+    editing. Older servers can still keep ordinary vaults."""
     from .vault.http_remote import HttpRemote, Unreachable  # local: they import this module
     from .vault.remote import Refused
+    from .work_folders import takeover
 
     path, push, pull = clean_path(path), push_value(push), bool(pull)
     if not pull and not push:
         raise LinkError("A vault pulls, pushes, or both.")
+    if new_folder and not choose:
+        raise LinkError("A new synced folder on another server needs its files chosen first.")
     if choose and (push != PUSH_ALL or not pull or folder_id == folder_sync.ROOT):
         raise LinkError(REMOTE_WORK)
     server, who = _remote(url, token, workspace)
     if push and who.get("scope") != "write":
         raise LinkError("Pushing needs a token that may write.")
-    if choose and not who.get("work_folders"):
-        raise LinkError("The other server is older than this app and keeps no synced folders: update it first.")
-    try:
-        tree = server.get_json("/api/sync/folders")
-    except gamma_sync.SyncError as e:
-        raise _refused_there(e) from e
-    folders = {f["id"]: f["path"] for f in tree.get("folders", []) if f.get("id")}
-    if folder_id != folder_sync.ROOT and folder_id not in folders:
-        raise LinkError("That folder does not exist on the other server.")
+    if choose and not who.get("source_files"):
+        raise LinkError("The other server is older than this app: update it first.")
+    root = Path(path)
+    names = []
+    if new_folder:
+        folder_id = _new_folder_id(root)
+    elif folder_id != folder_sync.ROOT:
+        try:
+            tree = server.get_json("/api/sync/folders")
+        except gamma_sync.SyncError as e:
+            raise _refused_there(e) from e
+        names = next((f["path"] for f in tree.get("folders", []) if f.get("id") == folder_id), None)
+        if names is None:
+            raise LinkError("That folder does not exist on the other server.")
+    if choose:
+        token_id = who.get("token_id") or token_id
+        if online_edit is None:
+            online_edit = new_folder
     link = _new(who["workspace"]["id"], path, user_id, folder_id=folder_id, notes=bool(notes) or push == PUSH_ALL,
                 push=push, pull=int(pull), remote_url=server.url, token_id=str(token_id or ""),
-                library=bool(library) and choose,
-                status={"folder_path": folders.get(folder_id) or []})    # its names there, which ``check_vault`` reads
-    root = Path(path)
+                library=bool(library) and choose, status={"folder_path": names},
+                state={takeover.TAKEN_OVER: page_now()} if choose else {})
+    _start_tracking(link, external_review, online_edit)
+    with connect_users_db() as conn:
+        _room_for(conn, link)
     check_vault(link)
     if _kept_before(link, root):
         if choose:
             raise LinkError(f"{root} holds a folder kept on disk before synced folders: sync it as it is.")
         return _insert(link, token)
     marker = _found_marker(root, adopt=False)
-    with connect_users_db() as conn:
-        _room_for(conn, link)
     if not choose:
         return _make_vault(link, marker, new_folder=False, token=token)
     try:
-        return _make_vault(link, marker, new_folder=False, token=token, choose=True,
-                           remote=HttpRemote({**link, "token": token}, server))
+        return _make_vault(link, marker, new_folder=new_folder, token=token, choose=True,
+                           remote=HttpRemote({**link, "token": token}, server, who))
     except OpError as e:     # that server refused the mark: a clone, a Zotero link, a work folder around it
         raise LinkError(f"The other server refused the synced folder: {e.detail}", 409) from e
     except Unreachable as e:
@@ -1373,10 +1439,10 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
     """What a folder link pushes, by its word (``push_value``); None for no
     such link. A link to another server turning it on needs a token of it
     that may write: ``token`` (with its ``token_id``), checked there and
-    stored in place of the one the link had (``_check_token``; with push off
+    stored in place of the one the link had (``set_token``; with push off
     too), or else the stored one. The change passes ``check_vault``; pushing
     everything turns its notes files on. A file link always sends:
-    LinkError. Only the row changes; the next round reads it (a folder kept
+    LinkError. The next round reads the row (a folder kept
     before, not taken onto the engine yet, is at that round, its notes
     changed on disk kept until a force decides). A kept folder that comes
     to push everything becomes a work folder, its pages in the library,
@@ -1410,8 +1476,10 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
         raise LinkError("This synced folder's files are not in the library: detach it, or add them to the "
                         "library first.")
     check_vault(after)
-    if link["remote_url"] and (push or token):
-        _check_token(link, token or link["token"], bool(push))
+    if link["remote_url"] and token:
+        return set_token(link_id, token, token_id, push=push)
+    if link["remote_url"] and push:
+        _check_token(link, link["token"], True)
     raised = work_folder_link(after) and not work_folder_link(link)
     with (_holding(link_id) if raised or lowered else nullcontext(),
           _review_lock(link_id) if lowered else nullcontext()):
@@ -1419,8 +1487,6 @@ def set_push(link_id: str, word: str, token: str = "", token_id: str = "") -> di
             vault_store.clear_review(link_id)
         with connect_users_db() as conn:
             conn.execute("UPDATE folder_links SET push = ? WHERE id = ?", (push, link_id))
-            if link["remote_url"] and token:
-                _keep_token(conn, link_id, token, token_id)
             if raised:
                 state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k != takeover.TAKEN_OVER}
                 conn.execute("UPDATE folder_links SET library = 1, state = ? WHERE id = ?", (json.dumps(state), link_id))
@@ -1442,34 +1508,65 @@ def _outside_library(link: dict) -> bool:
                             f"{SQL_OUTSIDE_LIBRARY} LIMIT 1", (link["folder_id"],)).fetchone() is not None
 
 
-def set_token(link_id: str, token: str, token_id: str = "") -> dict | None:
-    """A new token of the other server for a link to one (with its
-    ``token_id``, for whoever revokes it there), in place of the link's: the
-    way back for a link whose token was revoked there. Checked there first
-    (``_check_token``: the link's workspace, and a token that may write when
-    the link pushes); None for no such link; LinkError for a link of this
-    server or a token that does not do, the link's own kept."""
-    link = get_link(link_id)
-    if link is None:
-        return None
-    if not link["remote_url"]:
-        raise LinkError("A vault of this computer's server takes no token.")
-    _check_token(link, token, bool(link["push"]))
-    with connect_users_db() as conn:
-        _keep_token(conn, link_id, token, token_id)
+def set_token(link_id: str, token: str, token_id: str = "", *, push: int | None = None) -> dict | None:
+    """Replace a remote link's token, optionally with a push change already
+    checked by ``set_push``. Store the previous keeper's id with the new
+    token until its claim succeeds. A refusal restores the old token.
+    If the reply is lost, a retry or the next round finishes the claim."""
+    from .vault.http_remote import HttpRemote, Unreachable
+    from .vault.remote import Refused, temporary
+    from .work_folders import takeover
+
+    with _holding(link_id):
+        link = get_link(link_id, with_token=True)
+        if link is None:
+            return None
+        if not link["remote_url"]:
+            raise LinkError("A vault of this computer's server takes no token.")
+        if push is None:
+            push = link["push"]
+        server, who = _check_token(link, token, bool(push))
+        work = work_vault(link)
+        if work:
+            token_id = who.get("token_id") or token_id
+        current = {**link, "token": token, "token_id": str(token_id or ""), "push": push}
+        handover = link["state"].get(HANDOVER)
+        pending = None
+        try:
+            if work and (handover or link["token_id"] != current["token_id"]):
+                remote = HttpRemote(current, server, who)
+                mark = remote.mark()
+                keeper = mark and mark["keeper"]
+                if keeper and keeper != current["token_id"] and keeper in (link["token_id"], handover):
+                    pending = keeper
+            _keep_token(current, pending)
+            if pending:
+                takeover.write_mark(current, remote, claim=True)
+                _keep_token(current)
+        except (NotKeeper, OpError, Refused) as e:
+            if isinstance(e, Unreachable) or isinstance(e, OpError) and temporary(e.status):
+                if pending:
+                    raise LinkError(f"The new token was kept. Its claim is pending: {e}", 502) from e
+                raise LinkError(f"The other server cannot be reached: {e}", 502) from e
+            if pending:
+                _keep_token(link, handover)
+            raise LinkError(f"The other server refused the new keeper: {e}") from e
     return get_link(link_id)
 
 
-def _check_token(link: dict, token: str, pushes: bool) -> None:
+def _check_token(link: dict, token: str, pushes: bool) -> tuple[gamma_sync.Server, dict]:
     """LinkError unless the link's other server takes ``token`` for the link's
     workspace (``_remote``) and, where the link ``pushes``, lets it write."""
-    _server, who = _remote(link["remote_url"], token, link["workspace_id"], existing=True)
+    server, who = _remote(link["remote_url"], token, link["workspace_id"], existing=True)
     if pushes and who.get("scope") != "write":
         raise LinkError("Pushing needs a token that may write.")
+    return server, who
 
 
-def _keep_token(conn, link_id: str, token: str, token_id: str) -> None:
-    conn.execute("UPDATE folder_links SET token = ?, token_id = ? WHERE id = ?", (seal(token), str(token_id or ""), link_id))
+def _keep_token(link: dict, handover: str | None = None) -> None:
+    with connect_users_db() as conn:
+        conn.execute("UPDATE folder_links SET token = ?, token_id = ?, push = ?, state = json_patch(state, ?) WHERE id = ?",
+                     (seal(link["token"]), link["token_id"], link["push"], json.dumps({HANDOVER: handover}), link["id"]))
 
 
 def set_pull(link_id: str, pull: bool) -> dict | None:
@@ -1509,39 +1606,46 @@ def set_library(link_id: str, on: bool) -> dict | None:
     return get_link(link_id)
 
 
-def check_external_review(link: dict) -> None:
-    if not work_folder_link(link):
-        raise LinkError(EXTERNAL_REVIEW_ONLY)
+def check_tracking(link: dict, review: str | None, online: bool | None = None) -> None:
+    if review is not None and not work_vault(link):
+        raise LinkError(REVIEW_ONLY)
+    if online is not None and online_edit(link) is None:
+        raise LinkError(ONLINE_ONLY)
 
 
 def _keep_tracking(link: dict, state: dict, mode: str | None) -> None:
-    """Persist the selection and its optional review setting under the vault
-    lock. Drop old copies across an off interval. Turning it on starts from
-    the files already tracked, before the next round can read a save."""
-    was_enabled = external_review(link) != "off"
+    """Save the settings under the vault lock. Only local work folders keep
+    review copies here. Start fresh when tracking resumes after a gap."""
     if mode is not None:
         state[EXTERNAL_REVIEW] = mode
-    updated = {**link, "state": state}
-    enabled = external_review(updated) != "off"
-    with _review_lock(link["id"]) if mode is not None else nullcontext():
+    if mode is None or not work_folder_link(link):
+        keep_state(link["id"], state)
+        return
+    was_enabled, enabled = external_review(link) != "off", mode != "off"
+    with _review_lock(link["id"]):
         if was_enabled != enabled:
             vault_store.clear_review(link["id"])
         keep_state(link["id"], state)
     if enabled and not was_enabled and not choosing(link):
         from . import external_edits
 
-        external_edits.seed(updated)
+        external_edits.seed({**link, "state": state})
 
 
-def set_external_review(link_id: str, mode: str) -> dict | None:
-    """Change just external edit tracking, leaving .gammaignore and pause alone."""
+def set_tracking(link_id: str, review: str | None, online: bool | None) -> dict | None:
+    """Change the work folder's settings without rewriting .gammaignore
+    or resuming a pause. A change of online editing updates a claimed mark at once."""
     with _holding(link_id):
         link = get_link(link_id)
         if link is None:
             return None
-        check_external_review(link)
-        if mode != external_review(link):
-            _keep_tracking(link, dict(link["state"]), mode)
+        check_tracking(link, review, online)
+        state = dict(link["state"])
+        if online is not None:
+            state[ONLINE_EDIT] = online
+        _keep_tracking(link, state, review)
+        if online is not None and online != online_edit(link):
+            _mark_again(get_link(link_id, with_token=True))
         return get_link(link_id)
 
 
@@ -1591,24 +1695,23 @@ def _stop_agent(link_id: str, why: str = "") -> None:
 
 
 def _mark_again(link: dict) -> None:
-    """A work folder's mark written again from its row's switches, through
-    its remote for a folder of another server (``link`` read with its
-    token), asked there first: a mark gone there (that server let go of
-    it) is never written again, its next round stops (``MARK_GONE``). A
-    folder gone, or a mark that cannot be written now (that server not
-    answering), is the next round's to put right (it writes the mark
-    whenever it differs)."""
+    """Write a work folder's switches to its mark, restoring a missing
+    local mark. Only the round can claim an unkept remote folder, since
+    it must reconcile any versions from before the claim. Leave a missing
+    mark or another keeper's mark for the round to check too."""
     from .vault.remote import Refused, remote_for  # local: it imports this module
     from .work_folders import takeover
 
     if not work_vault(link):
         return
     try:
-        remote = remote_for(link, ask=True) if link["remote_url"] else None
-        if remote is not None and remote.mark() is None:
-            return
-        _set_mark(link, takeover.mark_of(link), remote)
-    except (OpError, Refused) as e:
+        remote = remote_for(link, ask=True)
+        if link["remote_url"]:
+            mark = remote.mark()
+            if not mark or not mark["keeper"] or mark["keeper"] != link["token_id"]:
+                return
+        takeover.write_mark(link, remote)
+    except (OpError, Refused, NotKeeper) as e:
         log.warning(f"[folders] {link['path']}: its mark waits for the next round: {getattr(e, 'detail', '') or e}")
 
 
@@ -1636,15 +1739,16 @@ def set_paused(link_id: str, paused: bool) -> dict | None:
 
 
 def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | None = None,
-                   external_review: str | None = None) -> dict | None:
+                   external_review: str | None = None, online: bool | None = None) -> dict | None:
     """What the vault tracks, saved from its tracking dialog
     (gamma/work_folders/selection.py): ``chosen`` evaluated, refused when the
     ``.gammaignore`` is not the one the dialog read (``base_hash``) or it
     tracks too many files; then, under the link's lock, the vaults of one
     file inside it taken in, the new ``.gammaignore`` written, its hash kept
     as the one the rounds read (``vault.sync.SELECTION``), a vault that was
-    choosing no longer, and none paused; the library switch and external
-    review mode set when given. Then a round, confirmed: the dialog has
+    choosing no longer, and none paused; the library switch, external review
+    mode and a remote work folder's consent to online edits (``online``) set
+    when given, so a refused save changes none of them. Then a round, confirmed: the dialog has
     said what leaves. → the link; None for no such link.
     ``selection.SelectionError`` for a refusal, LinkError for a setting refused."""
     from .vault import sync as vault_sync  # local: it imports this module
@@ -1656,13 +1760,14 @@ def save_selection(link_id: str, chosen: dict, base_hash: str, library: bool | N
         link = get_link(link_id)
         if link is None:
             return None
-        if external_review is not None:
-            check_external_review(link)
+        check_tracking(link, external_review, online)
         found = selection.evaluate(link, chosen)
         selection.check(link, found, base_hash)
         _take_in(link)
         written = selection.write(link, found)
         state = {k: v for k, v in (get_link(link_id) or link)["state"].items() if k not in (CHOOSING, "made")}
+        if online is not None:
+            state[ONLINE_EDIT] = online
         _keep_tracking(link, {**state, vault_sync.SELECTION: written}, external_review)
         set_paused(link_id, False)
         if library is not None:
@@ -2022,6 +2127,13 @@ def _letting_go(link: dict, force: bool):
         return remote
     try:
         remote.work_pages()
+        mark = remote.mark()
+        if not mark:
+            return None
+        if mark["keeper"]:
+            remote.source_files(mark)  # even a removal before the next round must check the keeper
+    except NotKeeper:
+        return None
     except (Unreachable, Refused, OpError) as e:
         log.warning(f"[folders] removing {link['path']}: its work folder there: {getattr(e, 'detail', '') or e}")
         if force:
@@ -2043,9 +2155,6 @@ def _cancel(link: dict, remote) -> bool:
     another server's for a folder of it, None when that server did not
     answer and the cancel was forced). It never wrote a ``.gammaignore``.
     → whether its folder was let go."""
-    from .vault import sync as vault_sync  # local: it imports this module
-    from .work_folders import takeover
-
     root, made = dest_of(link), link["state"].get("made") or {}
     if made.get("marker"):
         try:
@@ -2056,14 +2165,26 @@ def _cancel(link: dict, remote) -> bool:
         else:
             if made.get("marker_dir"):
                 _drop_empty(root / vault_disk.MARKER_DIR)
+    return _cancel_folder(link, remote, made=made.get("folder", False))
+
+
+def _cancel_folder(link: dict, remote, *, made: bool) -> bool:
+    """Undo creation on failure or cancel. Keep anything filed meanwhile."""
+    from .vault.remote import Refused
+    from .work_folders import takeover
+
     if remote is None:
         return False
     try:
+        if made and link["remote_url"]:
+            mark = remote.mark()
+            if not mark or mark["keeper"] != link["token_id"]:
+                return False
         takeover.release(link, remote, trash_files=False)
-        if made.get("folder"):
+        if made:
             remote.drop_folder(link["folder_id"])
-    except (OpError, vault_sync.Refused) as e:
-        log.warning(f"[folders] {root}: its folder stays as it is: {getattr(e, 'detail', '') or e}")
+    except (OpError, Refused, NotKeeper) as e:
+        log.warning(f"[folders] {link['path']}: its folder stays as it is: {getattr(e, 'detail', '') or e}")
         return False
     return True
 
@@ -2085,7 +2206,7 @@ def _release_work(link: dict, remote, *, trash_files: bool) -> dict | None:
         tree = remote.work_tree()
         done = takeover.release(link, remote, trash_files=trash_files)
         takeover.drop_directories(remote, tree, link["folder_id"])
-    except (OpError, vault_sync.Refused) as e:
+    except (OpError, vault_sync.Refused, NotKeeper) as e:
         log.warning(f"[folders] {link['path']}: its work folder stays as it was: {getattr(e, 'detail', '') or e}")
         return None
     return done
@@ -2384,13 +2505,10 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
     first (``_halted``), ``conflicts`` the clashes the file won that are
     open; ``work_folder`` whether the vault is one, ``choosing`` whether its
     files wait to be chosen, ``library`` its library switch, ``mine``
-    whether ``user_id`` made the vault, ``text_editor`` that this server
-    reads and writes a work folder's text file for Gamma's text editor
-    (``GET``/``PUT /api/folder-links/page/{id}/text``, gamma/text_editor.py
-    ``read_text``, ``write_text``), and ``page``
-    the page's own stamps: whether it is in the library, and its file's
-    name. On a server that runs agents, ``agent`` too: the work folder's
-    agent on this computer (``local_agents.info``: its run's detail for
+    whether ``user_id`` made the vault, and ``page`` the page's own stamps:
+    whether it is in the library, and its file's name. On a server that runs
+    agents, ``agent`` too: the work folder's agent on this computer
+    (``local_agents.info``: its run's detail for
     those shown the path alone), null for none. None for a page of no
     vault."""
     from . import local_agents
@@ -2416,7 +2534,6 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
            "pull": bool(link["pull"]), "push": push_word(link["push"]), "problem": _halted(link) or problem,
            "conflicts": clashes, "paused": bool(link["status"].get(PAUSED)), "work_folder": work_folder_link(link),
            "choosing": choosing(link), "library": bool(link["library"]), "mine": link["created_by"] == user_id,
-           "text_editor": True,
            "page": {"library": props.get("library") is True, "file_name": str(props.get("file_name") or "")}}
     if local_agents.enabled():
         out["agent"] = agent_info.agent_info(link, can_act=shown)
@@ -2448,8 +2565,9 @@ def _halted(link: dict) -> str:
 def page_file(ws: str, page_id: str, kind: str = "notes") -> tuple[dict, str] | None:
     """The engine vault of the page and its file's path in it, of the class
     ``kind`` (gamma/vault/kinds.py: a note's for the file editor, a work
-    folder's ``file`` for a decision on an agent's change to it,
-    gamma/file_changes.py); None for a page with no such file in one.
+    folder's ``file`` for a decision on a change to it, gamma/file_changes.py,
+    and for the text editor, gamma/text_editor.py); None for a page with no
+    such file in one.
     LinkError when the directory is not the vault's now (its marker gone or
     another's, its disk not there), as each round would find it: nothing
     there is read or written."""
@@ -2735,10 +2853,17 @@ def _write_status(link_id: str, status: dict, cursor: str | None = None, state: 
 
 
 def keep_state(link_id: str, state: dict) -> None:
-    """A link's ``state`` stored, nothing else of its row: the step that takes
-    a folder kept before onto the engine (gamma/vault/upgrade.py)."""
+    """Store just the link's state, including across an upgrade or keeper claim."""
     with _status_guard, connect_users_db() as conn:
         conn.execute("UPDATE folder_links SET state = ? WHERE id = ?", (json.dumps(state), link_id))
+
+
+def keep_state_key(link_id: str, key: str, value) -> None:
+    """Store one key of the link's state ahead of the round's end, which
+    stores the rest (``vault.sources.unbury``)."""
+    with _status_guard, connect_users_db() as conn:
+        conn.execute("UPDATE folder_links SET state = json_set(state, ?, json(?)) WHERE id = ?",
+                     (f"$.{key}", json.dumps(value), link_id))
 
 
 def _failed(link: dict, error: str, fields: dict | None = None) -> dict:
@@ -2759,7 +2884,8 @@ def _take(link_id: str, asked: dict, wait: bool = False) -> tuple[dict | None, f
     else, or when it outlasts the wait, the round ``asked`` is kept and runs
     once the lock is let go (``_again``, where requests made meanwhile add
     up: none loses a force or a confirmation another asked for), and
-    ``(link, None)``. ``(None, None)`` for no such link. The last try for the
+    ``(link, None)``. ``(None, None)`` for no such link or a wake that no
+    longer applies. The last try for the
     lock and the request kept are one step under ``_guard`` (``_let_go``)."""
     link = get_link(link_id)
     if link is None:
@@ -2773,6 +2899,8 @@ def _take(link_id: str, asked: dict, wait: bool = False) -> tuple[dict | None, f
     started = time.time()
     try:
         link = get_link(link_id)     # read again: what held the lock (a round, a removal) may have changed it
+        if link and asked.get("wake") and (link["status"].get(PAUSED) or choosing(link) or not work_vault(link)):
+            link = None
         if link is not None:
             _write_status(link_id, {**link["status"], "running": True, "started_at": started})
     except BaseException:
@@ -2803,7 +2931,7 @@ def _held(link_id: str, link: dict, started: float, asked: dict) -> dict:
 
 
 def run_link(link_id: str, *, force: str = "", direction: str = "both", confirm: bool = False,
-             wait: bool = False) -> dict | None:
+             retry_refused: bool = False, wait: bool = False) -> dict | None:
     """One round of the link now, in this thread: its status afterwards
     (``_vault_round``, ``_file_round``), None for no such link. When a round
     runs already: with ``wait`` this one waits for it (up to
@@ -2812,8 +2940,9 @@ def run_link(link_id: str, *, force: str = "", direction: str = "both", confirm:
     current status, which reads ``running`` from then until the kept round
     ends (``_row``). ``force``
     is ``pull`` or ``push``, ``direction`` narrows a round to ``pull`` or
-    ``push``, ``confirm`` lets a vault's round past its guard."""
-    asked = {"force": force, "direction": direction, "confirm": confirm}
+    ``push``, ``confirm`` lets a vault's round past its guard. Only a person's
+    Sync now asks to retry refused files."""
+    asked = {"force": force, "direction": direction, "confirm": confirm, "retry_refused": retry_refused}
     link, started = _take(link_id, asked, wait)
     if started is None:
         return (get_link(link_id) or link)["status"] if link else None   # read again: kept, it reads running
@@ -2880,12 +3009,16 @@ def _holding(link_id: str):
 def _together(kept: dict | None, asked: dict) -> dict:
     """Two requests for a round as the one that runs: a force or a
     confirmation either asked for stays (the later force when both name one),
-    and two directions are both."""
+    and two directions are both. An automatic wake must never broaden a
+    manual request, which can run even after a pause."""
     if kept is None:
         return asked
-    return {"force": asked["force"] or kept["force"],
+    if kept.get("wake") != asked.get("wake"):
+        return kept if asked.get("wake") else asked
+    return {**asked, "force": asked["force"] or kept["force"],
             "direction": kept["direction"] if kept["direction"] == asked["direction"] else "both",
-            "confirm": kept["confirm"] or asked["confirm"]}
+            "confirm": kept["confirm"] or asked["confirm"],
+            "retry_refused": kept["retry_refused"] or asked["retry_refused"]}
 
 
 def _stopped(link: dict, started: float, why: str) -> dict:
@@ -2927,7 +3060,7 @@ def forced(link: dict, force: str) -> dict:
     return {**link, "push": PUSH_ALL} if force == "push" else link
 
 
-def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool) -> dict:
+def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool, retry_refused: bool) -> dict:
     """A vault's round (``vault.sync.sync``), its progress in the status while
     it runs (``_progress_writer``), refused first by ``check_vault`` as it
     stands now; a folder kept before is taken onto the engine first
@@ -2963,7 +3096,7 @@ def _vault_round(link: dict, started: float, *, force: str, direction: str, conf
     if choosing(link):
         return _stopped(link, started, CHOOSE_FIRST)
     if link["state"].get(LET_GO_THERE):
-        return _stopped(link, started, MARK_GONE)
+        return _stopped(link, started, NOT_KEEPER if link["state"].get(KEPT_THERE) else MARK_GONE)
     if not link["remote_url"] and not workspaces.role_of(link["workspace_id"], link["created_by"]):
         return _failed(link, local_remote.NO_ACCESS)
     lowered = link["status"].get("push_off")
@@ -2993,8 +3126,10 @@ def _vault_round(link: dict, started: float, *, force: str, direction: str, conf
                        str(getattr(e, "detail", "") or e), gamma_sync.status_fields(e))
     # kept in the state at the upgrade's commit point: a round that died after it, or failed, loses none of it
     upgraded = link["state"].get(vault_upgrade.UPGRADED) or link["status"].get("upgraded_at")
-    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm, progress=_progress_writer(link))
-    status = {**result.status, "started_at": started, "folder_path": _folder_names(link, ask=direction != "push")}
+    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm,
+                             retry_refused=retry_refused, progress=_progress_writer(link))
+    ask = direction != "push" and not result.state.get(LET_GO_THERE)
+    status = {**result.status, "started_at": started, "folder_path": _folder_names(link, ask=ask)}
     if upgraded:
         status["upgraded_at"] = upgraded
     if result.state.get(takeover.TAKEN_OVER):
@@ -3084,16 +3219,18 @@ def _file_round(link: dict, started: float) -> dict:
     return status
 
 
-def run_in_background(link_id: str, *, force: str = "", direction: str = "both", confirm: bool = False) -> None:
+def run_in_background(link_id: str, *, force: str = "", direction: str = "both", confirm: bool = False,
+                      retry_refused: bool = False, wake: bool = False) -> None:
     """A round of the link in a thread of its own, marked ``running`` before
     this returns (the lock taken here and let go by the round), so Sync
     now's answer already says so and the client follows ``running`` down
     to the round's end, and the tick's next look passes over it. One asked
     for while the lock is held is kept for after (``_take``), the link
     reading ``running`` until that round ends (``_row``); no such link,
-    nothing. ``run_link``'s words."""
-    asked = {"force": force, "direction": direction, "confirm": confirm}
-    link, started = _take(link_id, asked)
+    nothing. A remote work folder's automatic rounds (from the channel,
+    the tick or the agent) pass ``wake`` so a pause while waiting cancels them."""
+    asked = {"force": force, "direction": direction, "confirm": confirm, "retry_refused": retry_refused}
+    link, started = _take(link_id, {**asked, "wake": True} if wake else asked)
     if started is None:
         return
     try:
@@ -3151,8 +3288,10 @@ def due(link: dict) -> str:
     server a whole one (its scan is the truth, a stat per file); a vault of
     another server a whole one when that server's feed moved past its cursor
     (``_remote_moved``), else, when it pushes, one of push alone, which asks
-    that server nothing while the disk is quiet but a work folder's
-    annotations, at most every ``REMOTE_POLL_S`` (``_vault_round``); none when that server could
+    for no listing while the disk is quiet. A work folder still checks
+    the mark and keeper and reads annotations at most every ``REMOTE_POLL_S``
+    (``_vault_round``). A pending install needs a whole round regardless
+    of the cursor. No round when that server could
     not be asked, which rests the link as a failed round does; a file link
     when its file moved (``gamma_sync.moved``), and one of another server
     every ``REMOTE_POLL_S`` too (``_poll``), whose round sends nothing while
@@ -3165,7 +3304,7 @@ def due(link: dict) -> str:
     if link["kind"] == "file":
         moved = gamma_sync.moved(dest_of(link), link["state"]) or bool(link["remote_url"]) and _poll(link)
         return "both" if moved else ""
-    if not link["remote_url"]:
+    if not link["remote_url"] or link["state"].get(RETRY):
         return "both"
     moved = _remote_moved(link)
     if moved is None:
@@ -3208,7 +3347,9 @@ def _tick_once() -> None:
                 _forget(link)
             continue
         direction = due(link)
-        if direction and link["remote_url"]:
+        if direction and link["remote_url"] and work_vault(link):
+            run_in_background(link["id"], direction=direction, wake=True)
+        elif direction and link["remote_url"]:
             run_in_background(link["id"], direction=direction)
         elif direction:
             run_link(link["id"], direction=direction)

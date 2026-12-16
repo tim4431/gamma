@@ -1,10 +1,13 @@
-// The order a page's suggestions are stepped through, and the one cursor the
-// steps start from (docs/dev/ai.md "Reviewing changes"): the page header's
-// Previous and Next (editor/ReviewMode.jsx) and the code view's strip
-// (documents/viewers/FileReviewStrip.jsx) step from the same place, which is
-// the last suggestion either landed on (or a jump from a chat card or the
-// folder dialog did, app/App.jsx landOnChange), or, once the reader moves
-// the caret in the code view, the caret. Client-only, per tab, per page.
+// The order the page header's Previous and Next (editor/ReviewMode.jsx) step
+// through the notes' suggestions, and the one cursor they step from
+// (docs/dev/ai.md "Reviewing changes"): the suggestion last landed on, by
+// the header, by the code view's strip on a saved hunk (fileOrder) or by a
+// jump from a chat card or the folder dialog (app/App.jsx landOnChange),
+// or, once the reader moves the caret in the code view, the caret. A cursor
+// in the code view comes after every note. The strip
+// (documents/viewers/FileReviewStrip.jsx) steps through the heads its view
+// draws from its own landing or the caret (documents/viewers/useHeadSteps.js,
+// with stepFrom), not from this cursor. Client-only, per tab, per page.
 //
 // Each suggestion has a position `[section, index]`:
 // section 0 for the notes the page's tree holds (index: their tree order),
@@ -19,11 +22,11 @@ import { deletedAt } from "./reviewChanges.js";
 
 const NOTES = 0, LOOSE = 1, FILE = 2;
 
-// The page's suggestions (their keys, `ids`, the blocks they draw on) in
-// the order its tree holds them, depth first, a deleted note's among its
+// The page's note suggestions (their keys, `ids`, the blocks they draw on)
+// in the order its tree holds them, depth first, a deleted note's among its
 // parent's notes at its place; one the tree does not hold (its parent went
-// too) after them, then the hunks of the page's file (type "file") by line.
-// `changes`: the store's changes by key. Each item is `{key, pos}`.
+// too) after them. `changes`: the store's changes by key. Each item is
+// `{key, pos}`.
 export function inTreeOrder(blocks, rootId, ids, changes) {
   if (!ids.length) return [];
   const wanted = new Set(ids);
@@ -48,12 +51,9 @@ export function inTreeOrder(blocks, rootId, ids, changes) {
   };
   walk(blocks || [], rootId);
   const placed = new Set(out);
-  const rest = ids.filter((id) => !placed.has(id));
-  const loose = rest.filter((id) => changes.get(id)?.type !== "file");
   return [
     ...out.map((key, i) => ({ key, pos: [NOTES, i] })),
-    ...loose.map((key, i) => ({ key, pos: [LOOSE, i] })),
-    ...fileOrder(rest.map((id) => changes.get(id)).filter((c) => c?.type === "file")),
+    ...ids.filter((id) => !placed.has(id)).map((key, i) => ({ key, pos: [LOOSE, i] })),
   ];
 }
 

@@ -132,6 +132,9 @@
   .vaultBox .k { color: var(--text-muted); width: 56px; flex-shrink: 0; }
   .vaultBox .v { min-width: 0; overflow-wrap: anywhere; color: var(--text-primary); }
   .vaultBox .v.path { font-family: var(--font-mono); font-size: var(--fs-2xs); }
+  /* Where a new synced folder goes (the dialog's Into row): its select fills the value column. */
+  .vaultBox .row.into { align-items: center; }
+  .vaultBox .row.into .uiInput { padding: 4px 8px; }
   /* A vault's switches (switchRow), one row each as Gamma's settings Toggle:
      the name at the left, its switch or choice at the right edge; the 56 px
      key column is the facts' (Local, Remote, State). */
@@ -784,7 +787,7 @@
 
   // Push: off / PDFs / everything, as three buttons; `everything` shut where it cannot be, `noEverything` saying why;
   // with `locked`, every one but the setting shut, `locked` saying why (a work folder of another server).
-  const FAR_PUSH = 'A vault of another server pushes PDFs at most: a synced folder there is made from an empty folder';
+  const FAR_PUSH = 'A vault of another server pushes PDFs at most: a synced folder there is made from a new or an empty folder';
   const FAR_WORK = 'A synced folder of another server pushes everything and pulls: use Stop syncing… to end it';
   const WHOLE_PUSH = 'A vault of the whole library cannot push everything: make one of a folder';
   function pushSeg(value, onPick, noEverything, locked) {
@@ -858,19 +861,35 @@
   // The vault dialog (lib/vaults.js askVault): the directory, what was found
   // there, the switches Pull and Push, the sentence that says what the
   // first round does for them as they stand, Sync and Cancel. Closing the
-  // panel cancels it too.
+  // panel cancels it too. *Add a synced folder…* asked in another server's
+  // window asks where instead (`places`): a select of that server's
+  // workspaces and this computer, a sentence each, no switches.
   function renderVaultAsk(panel, a) {
     panel.appendChild(label(a.newFolder ? 'Add a synced folder' : `Sync “${a.folder}” with this computer`));
     const box = document.createElement('div');
     box.className = 'vaultBox';
     box.id = 'vaultAsk';
     boxRow(box, 'Local', a.path, 'path');
-    boxRow(box, 'Remote', `${a.server} · ${a.workspace} · ${a.newFolder ? `a new folder “${a.folder}”` : a.folder}`);
+    if (a.places) {
+      const r = boxRow(box, 'Into', '');
+      r.classList.add('into');
+      const pick = document.createElement('select');
+      pick.className = 'uiInput';
+      pick.id = 'vaultPlace';
+      for (const p of a.places) pick.appendChild(new Option(p.label, p.id, false, p.id === askPick.place));
+      pick.onchange = () => { askPick = { ...askPick, place: pick.value }; renderSync(); };
+      r.querySelector('.v').replaceChildren(pick);
+      boxRow(box, 'Folder', `a new folder “${a.folder}”`);
+    } else {
+      boxRow(box, 'Remote', `${a.server} · ${a.workspace} · ${a.newFolder ? `a new folder “${a.folder}”` : a.folder}`);
+    }
     boxRow(box, 'Found', foundText(a.preview || {}));
-    box.appendChild(switchRow([['Pull', pullSwitch('askPull', askPick.pull, (on) => { askPick = { ...askPick, pull: on }; renderSync(); })],
-      ['Push', pushSeg(askPick.push, (word) => { askPick = { ...askPick, push: word }; renderSync(); },
-        a.remote ? FAR_PUSH : a.whole ? WHOLE_PUSH : '')]]));
-    const said = (a.sentences || {})[`${askPick.pull}:${askPick.push}`] || { ok: false, text: '' };
+    if (!a.places) {
+      box.appendChild(switchRow([['Pull', pullSwitch('askPull', askPick.pull, (on) => { askPick = { ...askPick, pull: on }; renderSync(); })],
+        ['Push', pushSeg(askPick.push, (word) => { askPick = { ...askPick, push: word }; renderSync(); },
+          a.remote ? FAR_PUSH : a.whole ? WHOLE_PUSH : '')]]));
+    }
+    const said = (a.sentences || {})[a.places ? askPick.place : `${askPick.pull}:${askPick.push}`] || { ok: false, text: '' };
     const say = document.createElement('div');
     say.className = `say${said.ok ? '' : ' no'}`;
     say.id = 'vaultSay';
@@ -886,12 +905,12 @@
     const go = document.createElement('button');
     go.className = 'uiBtn sm primary';
     go.id = 'vaultSync';
-    go.textContent = 'Sync';
+    go.textContent = a.places ? 'Choose files…' : 'Sync';
     go.disabled = !said.ok;
     go.onclick = () => {
       const id = a.id;
       answeredAsk = id;
-      gammaShell.answerVault(id, askPick).then((ok) => { if (!ok) gammaShell.answerVault(id, null); }).catch(() => {});
+      gammaShell.answerVault(id, a.places ? { place: askPick.place } : askPick).then((ok) => { if (!ok) gammaShell.answerVault(id, null); }).catch(() => {});
       closeMenu();
     };
     btns.append(cancel, go);
@@ -1209,7 +1228,7 @@
     state = withKeeping(s);
     const ask = s.vaultAsk;
     if (ask && ask.id !== answeredAsk && (ask.id !== shownAsk || openDrop !== 'sync')) {
-      if (ask.id !== shownAsk) askPick = { pull: Boolean(ask.pull), push: ask.push || 'off' };
+      if (ask.id !== shownAsk) askPick = { pull: Boolean(ask.pull), push: ask.push || 'off', place: ask.place || '' };
       shownAsk = ask.id;
       render();
       if (openDrop !== 'sync') openDropdown('sync');

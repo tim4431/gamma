@@ -34,8 +34,8 @@ what a window shows. A poll is answered ``{announce: true}`` when the
 computer is unknown here (a restart) or announced another version; held
 polls are woken by ``wake``: to announce again, ``chat`` when a turn of its
 account's agent there (a chat's, a comment's sent to it) is begun or asked
-to stop (step 4d), ``let_go`` when a work folder
-it keeps is detached here (gamma/work_folders/detach.py, ``keepers``), or
+to stop (step 4d), ``files:<folder_id>`` when a person edits a file here,
+``let_go`` when the folder is detached (gamma/work_folders/detach.py), or
 ``sessions`` when this server asks of its agents' sessions
 (gamma/computers/sessions.py, which only a computer that says it answers
 is asked: ``answers``, in memory), a wake while no poll is held answering
@@ -416,10 +416,9 @@ def answer(reasons: list) -> dict:
 def wake(token_id: str, reason: str) -> None:
     """Answer the computer's held polls now, with ``reason``: ``announce``
     to have it announce again, ``chat`` for its turns, ``sessions`` for
-    what this server asks of its agents' sessions, or ``let_go`` for a
-    work folder it keeps
-    that was detached; while none is held, its next poll is answered at
-    once. Safe from any thread."""
+    what this server asks of its agents' sessions, ``files:<folder_id>`` for
+    an online edit or ``let_go`` for a detach. While none is held, its next
+    poll is answered at once. Safe from any thread."""
     with _lock:
         live = _live.get(token_id)
         waiters = list(live.waiters) if live else []
@@ -825,8 +824,7 @@ def keepers(ws: str, folder_id: str) -> list[dict]:
     """The computers that announced a folder vault of ``folder_id`` of the
     workspace ``ws``, whosever they are, as a valid token's: ``[{token_id,
     user_id, name, online}]``, online ones first, then the most recently
-    seen. Who may detach a work folder and whom its detach wakes
-    (gamma/work_folders/detach.py)."""
+    seen. Who may detach a work folder and whom a detach or edit wakes."""
     with connect_users_db() as conn:
         rows = _valid_rows(conn, "c.workspace_id = ? AND c.vaults LIKE ?", (ws, f'%"{folder_id}"%'))
     found = []
@@ -840,6 +838,15 @@ def keepers(ws: str, folder_id: str) -> list[dict]:
     found.sort(key=lambda pair: pair[1], reverse=True)
     found.sort(key=lambda pair: (bool(pair[0].get("lent_by")), not pair[0]["online"]))
     return [computer for computer, _seen in found]
+
+
+def files_changed(ws: str, folder_id: str) -> None:
+    """Hurry the next round after an online edit. The change feed covers a missed wake."""
+    try:
+        for computer in keepers(ws, folder_id):
+            wake(computer["token_id"], f"files:{folder_id}")
+    except Exception:  # noqa: BLE001 — the edit is committed
+        log.exception(f"[computers] could not wake the computers keeping {folder_id}")
 
 
 def of_folders(user_id: str, ws: str) -> dict[str, dict]:

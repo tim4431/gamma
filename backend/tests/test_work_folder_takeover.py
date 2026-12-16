@@ -122,7 +122,7 @@ def test_a_vault_from_before_is_stamped_filed_by_its_directories_and_flattened(o
     before = _updated(v.ws, pages.values())
     state = v.take_over()
     assert state[takeover.TAKEN_OVER] and state["cap"] == MAX_FILES and state["vault"] == v.link["state"]["vault"]
-    assert v.remote.mark() == {"pull": True, "library": True}
+    assert v.remote.mark() == {"pull": True, "library": True, "edit": False, "keeper": ""}
     for rel, page in pages.items():
         props = v.props(page)
         assert props["work_folder"] == v.folder and props["library"] is True, rel

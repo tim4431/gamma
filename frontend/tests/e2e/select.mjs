@@ -251,7 +251,7 @@ export const RULES = [
   ["frontend/src/chat/ApprovalCard.jsx", [...CHAT, "local-agents", "remote-asks"]],
   ["frontend/src/chat/AgentChanges.jsx", [...CHAT, "local-agents", "remote-chat"]],
   ["frontend/src/chat/ChatHistoryPop.jsx", [...CHAT, "local-agents", "remote-chat"]],
-  // the page's suggestions, anyone's, as the notes and the page's layers draw them, and the account's mode
+  // the page's suggestions, anyone's, as the notes and the page's layers draw them
   // (mcp: a connection's drawn where they land; review: a person's and a collaborator's)
   ["frontend/src/chat/noteReview.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
   // what a row draws and where it lands, which the same surfaces read

@@ -304,7 +304,7 @@ class _File(Kind):
     extension ``formats.vault_extension``), titled by its leaf, never in the
     library by the switch; one past ``server_options.vault_keep_bytes`` is *listed*,
     its page a document with no bytes (docs/dev/documents.md "The listed
-    state"). Pull writes nothing for it, and nothing ever moves it. It is
+    state"). Pull writes stored online edits back in place. It is
     read once it settled, but at once when it holds what Gamma itself just
     wrote (``_gammas_own``)."""
 
@@ -367,9 +367,14 @@ class _File(Kind):
         return stored_name(row["hash"], formats.vault_extension(path.rsplit("/", 1)[-1])) if row["hash"] else None
 
     def pull(self, rnd, info, rows, folder):
-        """Nothing is written: the file is the disk's, its notes Gamma's own.
-        The row takes the page's seq, title and filing, level with it."""
+        """Only a keeper follows stored versions. The page's notes stay in Gamma."""
         path, row = rows[self.name]
+        if rnd.source_files:
+            from . import sources
+
+            if not sources.pull(rnd, path, row, info):
+                return
+            row = rnd.rows[path]
         rnd._put(path, row, seq=info.seq, title=info.title, folder=folder)
 
     def place(self, rnd, info, rows, folder):
