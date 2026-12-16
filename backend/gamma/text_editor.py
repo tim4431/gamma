@@ -68,12 +68,16 @@ class NotEditable(Exception):
         self.reason, self.detail = reason, detail
 
 
+def _too_large() -> NotEditable:
+    return NotEditable(file_changes.TOO_LARGE, "The file is larger than Gamma edits (1 MiB).")
+
+
 def _editable(data: bytes) -> tuple[str, bytes]:
     """``(text, mark)`` of bytes the editor edits (``file_changes.strict``),
     at most ``file_changes.FILE_MAX``, no NUL, no line past
     ``file_hunks.LINE_MAX`` code points. Raise NotEditable otherwise."""
     if len(data) > file_changes.FILE_MAX:
-        raise NotEditable(file_changes.TOO_LARGE, "The file is larger than Gamma edits (1 MiB).")
+        raise _too_large()
     if doctext.decode(data).binary:
         raise NotEditable(BINARY, "The file holds bytes that are not text.")
     found = file_changes.strict(data)
@@ -167,12 +171,12 @@ def _stored_bytes(ws: str, doc: dict) -> bytes:
     from .documents.text_anchors import version_bytes
 
     if doc["at"] == "listed" or (doc["size"] or 0) > file_changes.FILE_MAX:
-        raise NotEditable(file_changes.TOO_LARGE, "The file is larger than Gamma edits (1 MiB).")
+        raise _too_large()
     try:
         return version_bytes(ws, doc, doc["hash"], file_changes.FILE_MAX)
     except (ValueError, OSError) as e:
         if (storage.size(ws, doc["file"]) or 0) > file_changes.FILE_MAX:
-            raise NotEditable(file_changes.TOO_LARGE, "The file is larger than Gamma edits (1 MiB).") from e
+            raise _too_large() from e
         raise Refused(file_changes.FILE_UNREADABLE, "The stored file cannot be read now.") from e
 
 
@@ -203,7 +207,8 @@ def read_text(ws: str, page_id: str, *, disk: bool = False) -> dict | None:
     else:
         data = _stored_bytes(ws, source.doc)
     text, _ = _editable(data)
-    return {"text": text, "hash": content_digest(data), "editable": not reason, **({"reason": reason} if reason else {})}
+    return {"text": text, "hash": content_digest(data), "editable": not reason,
+            **({"reason": reason} if reason else {})}
 
 
 def _read_local(root: Path, rel: str) -> bytes | None:
@@ -291,7 +296,8 @@ def write_text(ws: str, page_id: str, text: str | bytes, base: str, *, account: 
             reason = source.readonly(ws, disk)
             if reason:
                 raise Refused("", reason, 403)
-            if not disk and source.doc["at"] == "store" and page_reading.reading(conn, account, page_id, surface="file"):
+            if (not disk and source.doc["at"] == "store"
+                    and page_reading.reading(conn, account, page_id, surface="file")):
                 raise page_reading.PageReading(page_id, surface="file")
         if source.doc["at"] == "path":
             return _write_local(ws, page_id, text, base, account, by)
