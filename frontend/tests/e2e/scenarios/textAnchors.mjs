@@ -20,6 +20,7 @@ import { movePast } from "./pdf.mjs";
 // feedback files; a lost one takes its closest match by hand and is
 // accepted. A selection reaches the chat by its line and file; on a phone
 // the popup comments on a selection in the popover and the badge opens it.
+// A row's dot brings a range drawn just past the screen into view.
 // The vaults recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user
 // agent).
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
@@ -555,6 +556,33 @@ export async function textAnchorScenarios(env) {
         await badge.tap();
         await popover.locator(".commentBody", { hasText: "Seen on a phone" }).waitFor();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    const SCROLLER = ".docTextView .docTextHost > .cm-editor > .cm-scroller";
+    await step("text anchors: a row's dot brings a range drawn just past the screen into view and flashes it", async () => {
+      // line 33's range, some thirty lines below the top of a short view:
+      // CodeMirror draws lines past the screen, so it is drawn and not seen
+      const id = ten[30].block;
+      const ctx = await desktop({ viewport: { width: 1280, height: 600 } });
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await codeShown(page);
+        await showNotes(page);
+        const where = () => page.evaluate(([scroller, code, id]) => {
+          const box = document.querySelector(scroller).getBoundingClientRect();
+          const mark = document.querySelector(`${code} [data-hl-id="${id}"]`)?.getBoundingClientRect();
+          return { top: document.querySelector(scroller).scrollTop, drawn: !!mark, below: !!mark && mark.top >= box.bottom,
+            seen: !!mark && mark.top >= box.top && mark.bottom <= box.bottom };
+        }, [SCROLLER, CODE, id]);
+        await page.evaluate((scroller) => { document.querySelector(scroller).scrollTop = 0; }, SCROLLER);
+        const before = await until(async () => { const w = await where(); return w.top === 0 && w.drawn && w; },
+          { what: "the view at the file's top, line 33 drawn" });
+        assert(before.below, `line 33's range is drawn below the screen: ${JSON.stringify(before)}`);
+        await page.locator(`.blockRowWrap[data-block-id="${id}"] .highlightDotBtn`).first().click();
+        await page.locator(`${CODE} [data-hl-id="${id}"].docHlFlash`).first().waitFor({ timeout: 3000 });
+        await until(async () => (await where()).seen, { timeout: 3000, what: "the range brought on screen" });
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

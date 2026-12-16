@@ -23,7 +23,7 @@ import { pendingDiff } from "./pendingDiff.js";
 import { changesBetween, fileHistory, receiveText, sessionEdit } from "./textEdit.js";
 import TextFileBar, { FilePosition } from "./TextFileBar.jsx";
 import { useFileComparison } from "./FileComparison.jsx";
-import { FLASH_MS, useFileFocus, useFleeting } from "./FileControls.jsx";
+import { FLASH_MS, inSight, useFileFocus, useFleeting } from "./FileControls.jsx";
 import { useCodeReview } from "./useCodeReview.jsx";
 import { registerFileEditor, runFileUndo } from "../textSessions.js";
 import TextTip from "./TextTip.jsx";
@@ -111,8 +111,6 @@ const sameSpan = (a, b) => {
   const x = textSpan(a), y = textSpan(b);
   return !!x && !!y && x.line === y.line && x.col === y.col && x.end === y.end && x.end_col === y.end_col;
 };
-// Whether the offset `pos` stands in the part of the text in view.
-const inSight = (view, pos) => view.visibleRanges.some((r) => pos >= r.from && pos <= r.to);
 
 // What the notice says of a mark (placeMark's answer for `mark`, `count`
 // lines loaded, `whole` whether that is the file): {text, shown}, `shown`
@@ -344,10 +342,11 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
 
 
   // App's jump to a range (`scrollRef`: a thread opened, a row's dot): its
-  // first line brought into view, centred, unless it is in view already,
-  // and flashed. Asked before this version's text is in, while the pane is
-  // closed, or past the head read so far (the whole file read first), it
-  // waits and runs once the text is there; never on a timer.
+  // first line brought into view, centred, unless it is on screen already
+  // (`inSight`, not merely drawn), and flashed. Asked before this
+  // version's text is in, while the pane is closed, or past the head read
+  // so far (the whole file read first), it waits and runs once the text is
+  // there; never on a timer.
   const loadRef = useRef(load);
   loadRef.current = load;
   const pendingJump = useRef(null);
@@ -383,7 +382,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     jump(position);
   }, [cm, ready, hidden, live, load.text, load.url, fileUrl, jump]);
   // A flash from App (a row's dot, a deep link): its range brought into
-  // view when it is not.
+  // view when it is not on screen.
   useEffect(() => {
     const h = flashId && regionsRef.current.find((x) => x.id === flashId);
     const at = h && cm ? highlightPlaces(cm.state).get(h.id) || rangeOf(cm.state.doc, h.position) : null;
