@@ -187,21 +187,9 @@ export function changesBetween(a, b) {
   return ChangeSet.of(editsBetween(x, y), x.length);
 }
 
-// Apply only independent edits to the other text. Count the offset of
-// every preceding change, including changes kept on both sides.
-function onto(changes, other, length) {
-  let j = 0, shift = 0;
-  const specs = [];
-  for (const edit of changes) {
-    if (edit.skip) continue;
-    while (j < other.length && other[j].to <= edit.from) {
-      const { from, to, insert } = other[j++];
-      shift += insert.length - (to - from);
-    }
-    specs.push({ from: edit.from + shift, to: edit.to + shift, insert: edit.insert });
-  }
-  return ChangeSet.of(specs, length);
-}
+// Map one side's independent edits over all of the other side's edits,
+// shared ones included, so the result applies to the other side's text.
+const onto = (edits, other, n) => ChangeSet.of(edits.filter((e) => !e.skip), n).map(ChangeSet.of(other, n));
 
 // Require a whole unchanged line between edits. The editor also supports
 // two separate words on one line when neither replacement moves a word
@@ -237,7 +225,7 @@ export function rebase(base, remote, local) {
       if (!independent(x, y, original)) x.skip = y.skip = conflict = true;
     }
   }
-  return { conflict, remote: onto(a, b, local.length), local: onto(b, a, remote.length) };
+  return { conflict, remote: onto(a, b, original.length), local: onto(b, a, original.length) };
 }
 
 // The text an input's places are measured on: its `base` while it carries

@@ -1006,7 +1006,7 @@ the section is not drawn.
 The code view of a local work folder's text file is an editor in the
 desktop app ([documents.md](documents.md#viewers)): Gamma reads the file
 and writes it whole on this computer, as the person's own change
-(`gamma/file_changes.py` `read_text`, `write_text`). The server says it
+(`gamma/text_editor.py` `read_text`, `write_text`). The server says it
 can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
 `vault`).
 
@@ -1055,10 +1055,10 @@ can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
   reveal another atomic replacement in this last interval.
 - An external save still to be reviewed is journaled first, so it keeps
   its own credit. Then the save is journaled as the person's
-  (`Author.person`): in Reviewing their suggestions (`source` `person`),
-  folded per region, a changed one under a new id; in Editing no row, the
-  rows it changed closed (kept, or undone where it typed their lines
-  back). The comparison copy and the round's shortcut are updated, so the
+  (`file_hunks.Author.person`). In Reviewing it makes their suggestions
+  (`source` `person`), folded per region, a changed one under a new id.
+  In Editing it makes no row, and the rows it changed close (kept, or
+  undone where it typed their lines back). The comparison copy and the round's shortcut are updated, so the
   round takes the bytes at once and suggests nothing again.
 
 ## The folder view

@@ -37,7 +37,8 @@ import { changeCount, changePlace, isChange } from "./agentActions.js";
 import { noteChangeText } from "./agentSteps";
 import { canRedo, canRevert, refusalCopy, revertKind, revertRefusal } from "./aiRevert.js";
 import { WordDiff } from "./ApprovalShell";
-import { CHANGE_STATES, changeLanding, isUndone, noteReview, useChangeState } from "./noteReview.js";
+import { noteReview, useChangeState } from "./noteReview.js";
+import { CHANGE_STATES, changeLanding, isUndone } from "./reviewChanges.js";
 import { useReading, useReadingPages } from "../editor/pageReading.js";
 
 // The icon of each action kind, in this list and on the tool chips under the
@@ -139,7 +140,7 @@ export function changeText(a, { page, block }) {
 // accent rule): its head, `tail` at the head's end, then a `.chatChange`
 // row each. A computer agent's turn lists its changed files in it too
 // (FileChanges).
-export function ChangesCard({ head, tail = null, guide, className = "", children }) {
+function ChangesCard({ head, tail = null, guide, className = "", children }) {
   return (
     <div className={`chatChanges${className ? ` ${className}` : ""}`} data-guide={guide}>
       <div className="chatChangesHead"><span>{head}</span>{tail}</div>

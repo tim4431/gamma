@@ -28,7 +28,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import agent_changes, file_changes, folder_links, linked_files, page_reading, remote_servers, workspaces
+from .. import (agent_changes, file_changes, folder_links, linked_files, page_reading, remote_servers,
+                text_editor, workspaces)
 from ..auth import person_of, require_ws, ws_role
 from ..documents.model import page_document
 from ..markdown_import import MAX_MARKDOWN_BYTES
@@ -608,7 +609,7 @@ def _saving_text(ws: str, page_id: str):
 def page_text(page_id: str, request: Request):
     """The page's text file in its local work folder, as it is on disk, for
     Gamma's text editor: ``{text, hash, path}``, ``hash`` the digest of the
-    bytes of one bounded read (``file_changes.read_text``), the base a save
+    bytes of one bounded read (``text_editor.read_text``), the base a save
     names. An editor's. 404 for a page with no text file of a work folder
     here; 400 ``{detail, reason}`` for one the editor does not edit,
     ``reason`` one of ``not_utf8``, ``too_large``, ``long_line``,
@@ -620,8 +621,8 @@ def page_text(page_id: str, request: Request):
         if not _text_idle.wait_for(lambda: (ws, page_id) not in _text_writers, timeout=folder_links.ROUND_WAIT_S):
             raise HTTPException(status_code=503, detail="A save is still in progress. Try again in a moment.")
     try:
-        found = file_changes.read_text(ws, page_id)
-    except file_changes.NotEditable as e:
+        found = text_editor.read_text(ws, page_id)
+    except text_editor.NotEditable as e:
         return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
     except folder_links.LinkError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -633,7 +634,7 @@ def page_text(page_id: str, request: Request):
 @router.put("/page/{page_id}/text")
 def write_page_text(page_id: str, payload: FileText, request: Request):
     """``{text, hash}``: the page's text file written whole from Gamma's text
-    editor, a save of the session's account (``file_changes.write_text``):
+    editor, a save of the session's account (``text_editor.write_text``):
     in Reviewing its own suggestions, in Editing none → ``{hash, noop}``.
     An editor's. 409 ``{detail, conflict, hash?}``, ``conflict`` one of
     ``file_changed`` (``hash`` what the file holds now), ``agent_working``,
@@ -648,11 +649,11 @@ def write_page_text(page_id: str, payload: FileText, request: Request):
     ws = require_ws(request, write=True)
     try:
         with _saving_text(ws, page_id):
-            written = file_changes.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
-                                              reviewing=agent_changes.reviewing(user_id))
+            written = text_editor.write_text(ws, page_id, payload.text, payload.hash, account=user_id,
+                                             reviewing=agent_changes.reviewing(user_id))
     except file_changes.Refused as e:
         return JSONResponse(e.body(), status_code=e.status)
-    except file_changes.NotEditable as e:
+    except text_editor.NotEditable as e:
         return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
     except page_reading.PageReading as e:
         return JSONResponse({"detail": e.detail, "error": "page_reading", "page_id": e.page_id,

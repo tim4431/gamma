@@ -2386,7 +2386,7 @@ def page_vault(ws: str, page_id: str, *, can_act: bool, user_id: str) -> dict | 
     files wait to be chosen, ``library`` its library switch, ``mine``
     whether ``user_id`` made the vault, ``text_editor`` that this server
     reads and writes a work folder's text file for Gamma's text editor
-    (``GET``/``PUT /api/folder-links/page/{id}/text``, gamma/file_changes.py
+    (``GET``/``PUT /api/folder-links/page/{id}/text``, gamma/text_editor.py
     ``read_text``, ``write_text``), and ``page``
     the page's own stamps: whether it is in the library, and its file's
     name. On a server that runs agents, ``agent`` too: the work folder's

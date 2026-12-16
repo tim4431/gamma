@@ -6,7 +6,7 @@
 // suggestion. The decided ones are listed apart, each to Undo (a kept
 // one) or Redo (an undone one), none on a page set to Reading; a file's
 // hunk names its line, so a file's several read apart.
-import { fileKey } from "../chat/noteReview.js";
+import { fileKey } from "../chat/reviewChanges.js";
 
 const DECIDED = new Set(["kept", "undone"]);
 

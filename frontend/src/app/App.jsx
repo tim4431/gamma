@@ -60,7 +60,7 @@ import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
-import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, flushFile, pendingTextSession, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
@@ -5623,7 +5623,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // A jump to an agent's change from a reply's row or Settings' Open
   // (GammaNavContext's openChange, chat/AgentChanges.jsx; `where` is
-  // chat/noteReview.js changeLanding's): on the open page, landOnChange;
+  // chat/reviewChanges.js changeLanding's): on the open page, landOnChange;
   // else a link jump to its page, which Back returns from, landing on the
   // note (a highlight's or a drawing's passage with it, as openBlock's
   // `block` lands), at the PDF page of a text box or a picture on one (as a
@@ -8600,7 +8600,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       await collabRef.current.flush();
       await flushInk();
       const fileSaved = await flushFile(pageId);
-      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
+      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || pendingTextSession(pageId)) {
         throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
       }
     }

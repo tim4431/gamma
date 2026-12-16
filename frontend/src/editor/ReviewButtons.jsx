@@ -23,7 +23,8 @@
 import React, { useState } from "react";
 import { T, fmtMoment, t } from "../shared/i18n/i18n.js";
 import { CheckIcon, EyeOffIcon, XIcon } from "../shared/ui/Icons";
-import { changeKind, noteReview, useRefusal } from "../chat/noteReview.js";
+import { noteReview, useRefusal } from "../chat/noteReview.js";
+import { changeKind } from "../chat/reviewChanges.js";
 import { namedAuthors } from "../chat/agents.js";
 import { WordDiff } from "../chat/ApprovalShell";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
@@ -55,9 +56,9 @@ function worded([others, yours, both], change) {
   return t(!you ? others : agent ? both : yours, { agent });
 }
 
-// Who made a change, by its kind (chat/noteReview.js noteChanges' type; a
+// Who made a change, by its kind (chat/reviewChanges.js noteChanges' type; a
 // placed block's is "added" when one of its steps made it, else "changed").
-export function changedBy(change) {
+function changedBy(change) {
   if (change.authors?.length === 1 && change.authors[0].external) return t("External edit");
   switch (change.type) {
     case "edit": case "file": return worded(DID.edit, change);
@@ -75,7 +76,7 @@ const stop = (e) => e.stopPropagation();
 // `change`: chat/noteReview.js useNoteChange's; `blockId` the block it is
 // drawn on (its own by default); `decide` whether the viewer may accept or
 // reject it here.
-export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true, bare = false, onDecided = null }) {
+export function ReviewButtons({ change, blockId = change.blockId, changedSince = false, decide = true, bare = false, onDecided = null, actions = null }) {
   const [busy, setBusy] = useState(false);
   const held = useRefusal(blockId);
   const refusal = bare ? null : held;
@@ -92,7 +93,10 @@ export function ReviewButtons({ change, blockId = change.blockId, changedSince =
       setBusy(false);
     }
   };
-  const reject = (force = false) => run(() => noteReview.rejectBlock(blockId, { force, refused: refusedOnBar }));
+  // `actions` {accept(), reject()}: the code view's for typing not saved
+  // yet, in place of the store's, resolving as the store's do.
+  const accept = () => run(() => (actions ? actions.accept() : noteReview.acceptBlock(blockId)));
+  const reject = (force = false) => run(() => (actions ? actions.reject() : noteReview.rejectBlock(blockId, { force, refused: refusedOnBar })));
   const what = changedSince ? worded(DID.since, change) : changedBy(change);
   const who = [what, change.at ? fmtMoment(change.at) : ""].filter(Boolean).join(" · ");
   if (!decide && !change.shown) {
@@ -114,7 +118,7 @@ export function ReviewButtons({ change, blockId = change.blockId, changedSince =
       ) : <>
         {change.type === "file" && !bare ? <span className="reviewBy" title={who}>{what}</span> : null}
         <button type="button" className="ctlBtn reviewAccept" disabled={busy} title={t("Accept: {change}", { change: who })}
-          aria-label={t("Accept")} onClick={() => run(() => noteReview.acceptBlock(blockId))}>
+          aria-label={t("Accept")} onClick={accept}>
           <CheckIcon size={14} />
         </button>
         <button type="button" className="ctlBtn danger" disabled={busy} title={t("Reject: {change}", { change: who })}

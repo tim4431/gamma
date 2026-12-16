@@ -72,14 +72,14 @@ const unescapeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#x27);/g, (m) => ({ "&am
 //
 // `.katex-html` is one line box per top-level line (a top-level \\ is a
 // `newline` span; one inside a group draws nothing, and a line with nothing
-// in it takes no room). A line is as tall as the most any of its pieces reaches
-// above the baseline plus the most any reaches below, and at least its own
-// strut: each top-level piece starts with KaTeX's strut, its height the
-// piece's height + depth and its vertical-align -depth; the line's own is
-// KaTeX_Main at line-height 1.2 (0.9155 above), reaching KaTeX_Math's
+// in it takes no room). A line is as tall as the most any of its pieces
+// reaches above the baseline plus the most any reaches below, and at least
+// its own strut: each top-level piece starts with KaTeX's strut, its height
+// the piece's height + depth and its vertical-align -depth; the line's own
+// is KaTeX_Main at line-height 1.2 (0.9155 above), reaching KaTeX_Math's
 // 0.3505 below (the italic letters nearly every formula has), scaled by a
-// \Large…\Huge outside a fraction, radical, box or array. All of it times .katex's 1.21 em; a \tag is
-// positioned out of the line. Against the laid-out heights of the #194
+// \Large…\Huge outside a fraction, radical, box or array. All of it times
+// .katex's 1.21 em; a \tag is positioned out of the line. Against the laid-out heights of the #194
 // page's 236 display formulas, in Chromium, WebKit and Firefox, it is within
 // 1.2 px (2.4 px at twice the text size); \smash, whose strut leaves out
 // what its boxes still take, and a horizontal scrollbar under a formula

@@ -1,21 +1,20 @@
-// The page's suggestions as one store (chat/noteReview.js): what each
-// change draws in its notes and how a block's edits in a row chain, naming
-// their authors; a page's suggestions read from the server while something
-// on screen draws the page, one read at a time, a batch's rows merged as
-// its answer brings them; a reply's change drawn as it lands when the
-// journal took it as a suggestion; Accept and Reject (one change, a block's
-// steps newest first, a page's all), Accept taking the journal's word; the
-// refusal a Reject or an Accept meets; a change shown from its row in the
-// chat until hidden or decided, every note of a paste; where a placed
-// block, a change of its properties and one deleted are drawn on their
-// surface; where a jump to a change lands; the account's Editing /
-// Reviewing mode, a read never undoing a switch; and the states the reply's
-// rows read.
+// The page's suggestions as one store (chat/noteReview.js; what a row
+// draws and where it lands is tests/reviewChanges.test.mjs): a page's
+// suggestions read from the server while something on screen draws the
+// page, one read at a time, a batch's rows merged as its answer brings
+// them; a reply's change drawn as it lands when the journal took it as a
+// suggestion; Accept and Reject (one change, a block's steps newest first,
+// a page's all), Accept taking the journal's word, each decision a step of
+// the page's undo; the refusal a Reject or an Accept meets; a change shown
+// from its row in the chat until hidden or decided, every note of a paste;
+// where a placed block deleted is drawn on its surface; the account's
+// Editing / Reviewing mode, a read never undoing a switch; and the states
+// the reply's rows read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  changeKind, changeLanding, deletedAt, drawsText, fileKey, noteChanges, noteReview, objectFrame, surfaceKey, withChange,
-} from "../src/chat/noteReview.js";
+import { setViewer } from "../src/chat/agents.js";
+import { noteReview } from "../src/chat/noteReview.js";
+import { changeKind, changeLanding, fileKey } from "../src/chat/reviewChanges.js";
 import { clearHistory, createHistory, historyDepths, observeTree, undoStep } from "../src/editor/blockHistory.js";
 
 const edit = (id, before, after, extra = {}) => ({ kind: "edit", tool: "edit_block", block_id: id, page_id: "p",
@@ -47,76 +46,6 @@ const onPage = (rows) => server((path) => (path.startsWith("/ai/changes?page_id=
 const pageReads = (asked) => asked.filter(([path]) => path.startsWith("/ai/changes?page_id=")).map(([path]) => path);
 // Every promise on its way settled (a timer comes after them).
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-test("each change draws in its notes by its kind", () => {
-  assert.deepEqual(noteChanges(edit("b", "old", "new")), [{ pageId: "p", blockId: "b", type: "edit", before: "old", after: "new" }]);
-  assert.deepEqual(noteChanges(create("n", "fresh")), [{ pageId: "p", blockId: "n", type: "add", before: "", after: "fresh" }]);
-  // a paste: each block it made, as new
-  const paste = { tool: "create_block", block_id: "h", page_id: "p", revert: { blocks: [["h", "p", "a0", "## Head", "{}"],
-    ["c", "h", "a0", "under it", "{}"]] } };
-  assert.deepEqual(noteChanges(paste).map((c) => [c.blockId, c.type, c.after]), [["h", "add", "## Head"], ["c", "add", "under it"]]);
-  // a move, a drawing and a highlight are their blocks, drawn as they are
-  assert.equal(noteChanges({ tool: "move_block", block_id: "m", revert: { parent: "x" } })[0].type, "move");
-  for (const tool of ["draw", "add_text_box", "place_picture", "highlight"]) {
-    assert.equal(noteChanges({ tool, kind: "create", block_id: "o", revert: { after: "", parent: "p" } })[0].type, "object", tool);
-  }
-  // a deletion: the note that went, where it was, and how many went with it
-  const gone = noteChanges(remove("d", [["d", "p", "a5", "Old note", "{}"], ["d1", "d", "a0", "under", "{}"], ["d2", "d1", "a0", "", "{}"]]));
-  assert.deepEqual(gone, [{ pageId: "p", blockId: "d", type: "delete", before: "Old note", after: "", parentId: "p", position: "a5",
-    count: 2, under: ["d1", "d2"] }]);
-  for (const a of [
-    edit("b", "same", "same"), edit("b", "a", "b", { error: true }), edit("b", "a", "b", { noop: true }),
-    edit("b", "a", "b", { reverted: true }), edit("b", "a", "b", { revert: undefined }),
-    remove("b", []), { kind: "read", tool: "read_block", block_id: "b" },
-  ]) assert.deepEqual(noteChanges(a), [], JSON.stringify(a));
-});
-
-test("edits of one block in a row are one change; it waits while one step does", () => {
-  let changes = withChange(new Map(), row("c1", edit("b", "one", "two"), { state: "kept" }));
-  changes = withChange(changes, row("c2", edit("b", "two", "three"), { at: "2026-11-25T10:00:05.000000Z" }));
-  const c = changes.get("b");
-  assert.deepEqual([c.before, c.after, c.ids, c.state, c.type, c.at],
-    ["one", "three", ["c1", "c2"], "open", "edit", "2026-11-25T10:00:05.000000Z"]);
-  assert.deepEqual(c.authors, [{ stamp: { id: "tok", name: "Codex", for: "tim" } }], "the agent's stamp, once, for its name in full");
-  // Back where it started: nothing to draw once every step is kept; while
-  // one waits it is drawn, so Accept and Reject reach it.
-  const back = withChange(withChange(new Map(), row("k1", edit("b", "one", "two"), { state: "kept" })),
-    row("k2", edit("b", "two", "one"), { state: "kept" }));
-  assert.equal(back.has("b"), false);
-  const waits = withChange(changes, row("c3", edit("b", "three", "one"))).get("b");
-  assert.deepEqual([waits.before, waits.after, waits.ids, waits.state], ["one", "one", ["c1", "c2", "c3"], "open"]);
-  // The block was changed in between (someone typed): the new edit is drawn
-  // alone, the earlier step that waits kept in it.
-  const fresh = withChange(changes, row("c4", edit("b", "typed", "four"), { state: "kept" })).get("b");
-  assert.deepEqual([fresh.before, fresh.after, fresh.ids, fresh.state], ["typed", "four", ["c2", "c4"], "open"]);
-  // An edit on top of a new note keeps the note new; a move joins the change.
-  let made = withChange(withChange(new Map(), row("c5", create("n", "draft"))), row("c6", edit("n", "draft", "final")));
-  made = withChange(made, row("c7", move("n")));
-  assert.deepEqual([made.get("n").type, made.get("n").before, made.get("n").after, made.get("n").ids], ["add", "", "final", ["c5", "c6", "c7"]]);
-  // An edit after a move is drawn as the edit, the move's id kept in it.
-  const moved = withChange(withChange(new Map(), row("m1", move("b"))), row("e1", edit("b", "one", "two"))).get("b");
-  assert.deepEqual([moved.type, moved.before, moved.after, moved.ids, moved.state], ["edit", "one", "two", ["m1", "e1"], "open"]);
-  // A text box the agent placed and then edited stays the placed block.
-  const box = { tool: "add_text_box", kind: "create", block_id: "t", page_id: "p", revert: { after: "", parent: "p", position: "a0" } };
-  const boxed = withChange(withChange(new Map(), row("o1", box)), row("o2", edit("t", "Note", "Note!"))).get("t");
-  assert.deepEqual([boxed.type, boxed.ids], ["object", ["o1", "o2"]]);
-  assert.equal(withChange(changes, { kind: "read", tool: "read_block" }), changes, "nothing to add: the same map");
-});
-
-test("a deletion takes the note's own change and those of the notes that went with it", () => {
-  let changes = withChange(new Map(), row("x1", edit("d", "a", "b"), { at: "2026-11-25T10:00:01Z" }));
-  changes = withChange(changes, row("x2", create("c", "child"), { at: "2026-11-25T10:00:02Z" }));
-  changes = withChange(changes, row("x3", remove("d", [["d", "p", "a1", "b", "{}"], ["c", "d", "a0", "child", "{}"]]),
-    { at: "2026-11-25T10:00:03Z" }));
-  assert.deepEqual([...changes.keys()], ["d"], "the child's row is gone with it: its change is the deletion's");
-  const d = changes.get("d");
-  assert.deepEqual([d.type, d.before, d.parentId, d.position, d.count, d.ids], ["delete", "b", "p", "a1", 1, ["x1", "x2", "x3"]]);
-  // the place it had among its parent's notes now, by its sibling key
-  const kids = [{ id: "k0", position: "a0" }, { id: "local" }, { id: "k2", position: "a2" }];
-  assert.equal(deletedAt(kids, d), 2);
-  assert.equal(deletedAt([], d), 0);
-  assert.equal(deletedAt([{ id: "k0", position: "a0" }], d), 1);
-});
 
 test("a page's suggestions come from the server, and one decided elsewhere goes", async () => {
   let rows = [row("c1", edit("x", "a", "b")), row("c2", edit("y", "c", "d"))];
@@ -240,20 +169,6 @@ const hunk = (line, before, after, turns = [{ turn: "t1", agent: { id: "computer
   kind: "file", tool: "edit_file", block_id: "f", page_id: "f", summary: "Edited a line of main.tex",
   revert: { path: "main.tex", hash: "v2", line, before, after, above: "", below: "", turns } });
 
-test("an external file suggestion carries its origin without crediting Gamma AI or the folder's owner", () => {
-  const saved = { ...row("disk", hunk(2, "old\n", "new\n", [])), source: "external", author: "", agent: {} };
-  const change = withChange(new Map(), saved).get(fileKey("disk"));
-  assert.deepEqual(change.authors, [{ external: true }]);
-  assert.deepEqual([change.type, change.line, change.before, change.after], ["file", 2, "old\n", "new\n"]);
-});
-
-test("a hunk the server could not measure on the file's version names that version, for the code view's strip to list", () => {
-  const stranded = hunk(4, "a\n", "A\n");
-  stranded.revert = { ...stranded.revert, unplaced: "v3" };
-  assert.equal(withChange(new Map(), row("u", stranded)).get(fileKey("u")).unplaced, "v3");
-  assert.equal(withChange(new Map(), row("p", hunk(4, "a\n", "A\n"))).get(fileKey("p")).unplaced, "", "a placed one names none");
-});
-
 test("a hunk of a file is a change of its own: counted with the page's, landed on, accepted and rejected", async () => {
   const asked = server((path) => {
     if (path.startsWith("/ai/changes?page_id=")) {
@@ -353,6 +268,129 @@ function recordedSteps(t, pageId) {
   t.after(() => { off(); noteReview.drop(pageId); });
   return steps;
 }
+
+const typedHunk = (id, line, after, author = "tim") => person(id, hunk(line, "a\n", after, []), author);
+// The first flush saves Tim's typing. The journal drops a hunk it
+// replaced if it was Tim's and keeps it if it was someone else's.
+async function fileSave(t, before, after) {
+  setViewer("tim");
+  t.after(() => setViewer(""));
+  const steps = recordedSteps(t, "f");
+  let rows = before;
+  const asked = server((path, body) => {
+    if (path.includes("?page_id=")) return { changes: rows, reopen: true };
+    const id = path.split("/").at(-1);
+    const found = rows.find((r) => r.id === id);
+    if (!body) return { change: found };
+    if (body.ids) return { kept: body.ids.filter((key) => rows.some((r) => r.id === key)), stamp: "batch" };
+    if (!found) {
+      if (before.some((r) => r.id === id && r.author !== "tim")) return { state: "kept", noop: true };
+      throw Object.assign(new Error("That change is gone."), { status: 404 });
+    }
+    if (body.decision === "reopen") return { state: "open", page_id: "f" };
+    return { state: body.decision === "keep" ? "kept" : "undone", page_id: "f", stamp: id };
+  });
+  await noteReview.load("f");
+  t.after(noteReview.registerFileFlush("f", async () => {
+    if (rows === after) return false;
+    rows = after;
+    return true;
+  }));
+  return { steps, posts: () => asked.filter(([, body]) => body) };
+}
+
+function replacedHunk() {
+  const note = row("note", edit("n", "1", "2", { page_id: "f" }));
+  const listed = row("listed", hunk(1, "b\n", "B\n"), { at: "2026-11-25T10:00:01Z" });
+  const old = typedHunk("old", 3, "A\n");
+  const fresh = { ...typedHunk("fresh", 3, "AB\n"), at: "2026-11-25T10:00:02Z" };
+  const other = typedHunk("other", 5, "C\n", "alice");
+  return { before: [note, old, listed], after: [note, listed, fresh, other] };
+}
+
+test("Accept all keeps the listed file changes still open and the person's new typing", async (t) => {
+  const { before, after } = replacedHunk();
+  after.push(typedHunk("outside", 9, "D\n"));
+  const { posts } = await fileSave(t, before, after);
+  assert.equal(await noteReview.acceptPage("f", { only: (c) => c.type === "file" && c.line < 9 }), true);
+  assert.deepEqual(posts(), [["/ai/changes/keep", { ids: ["listed", "fresh"] }]]);
+  assert.deepEqual([...snap().changes.keys()], ["n", fileKey("other"), fileKey("outside")]);
+});
+
+test("Reject all takes back the person's new typing before the other listed changes", async (t) => {
+  const { before, after } = replacedHunk();
+  after.push(person("later", edit("n", "2", "3", { page_id: "f" }), "alice"));
+  const { posts, steps } = await fileSave(t, before, after);
+  assert.equal(await noteReview.rejectPage("f"), null);
+  const reject = { decision: "undo", open_only: true, force: false };
+  assert.deepEqual(posts(), [["/ai/changes/fresh", reject], ["/ai/changes/listed", reject], ["/ai/changes/note", reject]]);
+  assert.deepEqual(steps.map((s) => s.decided.map((d) => d.changeId)), [["fresh", "listed", "note"]]);
+  assert.deepEqual(snap().pages.get("f").map((r) => r.id), ["other", "later"], "both of Alice's new edits stay open");
+});
+
+test("Accept all on typing alone makes one Undo step with the depths before the save", async (t) => {
+  const { posts, steps } = await fileSave(t, [], [typedHunk("first", 1, "A\n")]);
+  const file = { undo: 4, redo: 0 }, notes = { undo: 2, redo: 0 };
+  noteReview.configureHistory({ depths: () => ({ file, notes }) });
+  t.after(() => noteReview.configureHistory());
+  const press = noteReview.acceptPage("f");
+  assert.equal(noteReview.stepping("f"), true);
+  file.undo++;
+  assert.equal(await press, true);
+  assert.deepEqual(posts(), [["/ai/changes/first", { decision: "keep", force: false }]]);
+  assert.deepEqual(steps.map((s) => [s.kind, s.depths.file.undo, s.depths.notes.undo]), [["accept", 4, 2]]);
+  assert.deepEqual(await noteReview.undoStep(steps[0]), { ok: true });
+  assert.deepEqual(posts().at(-1), ["/ai/changes/first", { decision: "reopen", stamp: "first" }]);
+  assert.equal(snap().changes.get(fileKey("first")).state, "open");
+});
+
+test("a failed file save stops both page decisions before they reach a note", async (t) => {
+  const asked = onPage([row("note", edit("n", "1", "2", { page_id: "f" }))]);
+  await noteReview.load("f");
+  t.after(() => noteReview.drop("f"));
+  t.after(noteReview.registerFileFlush("f", async () => { throw new Error("Save refused."); }));
+  await assert.rejects(noteReview.acceptPage("f"), /Save refused/);
+  await assert.rejects(noteReview.rejectPage("f"), /Save refused/);
+  assert.deepEqual(asked, [["/ai/changes?page_id=f", null]]);
+});
+
+test("Accept follows the person's replaced hunk and records the new id for Undo", async (t) => {
+  const { before, after } = replacedHunk();
+  const { posts, steps } = await fileSave(t, before, after);
+  assert.equal(await noteReview.acceptBlock(fileKey("old")), null);
+  assert.deepEqual(posts(), [["/ai/changes/fresh", { decision: "keep", force: false }]]);
+  assert.deepEqual(steps.map((s) => s.decided.map((d) => [d.changeId, d.record.after])), [[["fresh", "AB\n"]]]);
+  assert.equal(snap().states.get("fresh"), "kept");
+  assert.equal(snap().states.get("other"), "open");
+});
+
+test("Reject follows the person's replaced hunk", async (t) => {
+  const { before, after } = replacedHunk();
+  const unchanged = typedHunk("unchanged", 8, "D\n");
+  const { posts } = await fileSave(t, [...before, unchanged], [...after, unchanged]);
+  assert.equal(await noteReview.rejectBlock(fileKey("old")), null);
+  assert.deepEqual(posts(), [["/ai/changes/fresh", { decision: "undo", open_only: true, force: false }]]);
+  assert.equal(snap().states.get("fresh"), "undone");
+  assert.equal(snap().states.get("unchanged"), "open");
+});
+
+test("two new hunks of the person's own leave the replaced suggestion to decide again", async (t) => {
+  const { posts, steps } = await fileSave(t, [typedHunk("old", 3, "A\n")],
+    [typedHunk("one", 3, "AB\n"), typedHunk("two", 8, "C\n")]);
+  const why = await noteReview.acceptBlock(fileKey("old"));
+  assert.equal(why.text, "This suggestion changed with your typing: decide it again.");
+  assert.deepEqual(posts(), [["/ai/changes/old", { decision: "keep", force: false }]]);
+  assert.deepEqual([...snap().changes.keys()], [fileKey("one"), fileKey("two")]);
+  assert.deepEqual(steps, []);
+});
+
+test("Reject leaves another person's hunk kept when typing closed it", async (t) => {
+  const { posts, steps } = await fileSave(t, [typedHunk("theirs", 3, "A\n", "alice")], [typedHunk("mine", 3, "AB\n")]);
+  assert.equal(await noteReview.rejectBlock(fileKey("theirs")), null);
+  assert.deepEqual(posts(), [["/ai/changes/theirs", { decision: "undo", open_only: true, force: false }]]);
+  assert.equal(snap().states.get("theirs"), "kept");
+  assert.deepEqual(steps, []);
+});
 
 test("a server without reopen, a forced Reject and a skipped Accept leave no decision to undo", async (t) => {
   const page = "no-step";
@@ -747,6 +785,26 @@ test("typing at the notes cap goes first and typing after a reset drops the deci
   assert.equal(noteReview.topStep(page, "file", true), null);
 });
 
+test("a press on typing not saved yet is one step, its depths taken before the save, and Undo waits for that", async (t) => {
+  const page = "typing";
+  const { steps, asked } = await journal(t, page, ["mine", "other"]);
+  const file = { undo: 4, redo: 0 }, notes = { undo: 0, redo: 0 };
+  noteReview.configureHistory({ depths: () => ({ file, notes }) });
+  t.after(() => noteReview.configureHistory());
+  let saved;
+  const saving = new Promise((resolve) => { saved = resolve; });
+  const press = noteReview.decideTyping(page, "keep", async () => { await saving; return [snap().changes.get("mine")]; });
+  assert.equal(noteReview.stepping(page), true, "no Undo while the typing saves");
+  file.undo++;
+  saved();
+  assert.equal(await press, true);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/mine", { decision: "keep", force: false }], "just what the save made");
+  assert.deepEqual(steps.map((s) => [s.kind, s.depths.file.undo]), [["accept", 4]], "the depths of the press");
+  assert.equal(await noteReview.decideTyping(page, "reject", async () => [snap().changes.get("other")]), null);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/other", { decision: "undo", open_only: true, force: false }]);
+  assert.deepEqual(steps.map((s) => s.kind), ["accept", "reject"]);
+});
+
 test("while a page steps neither Undo nor Redo can start another request there", async (t) => {
   const page = "busy";
   let wait;
@@ -780,45 +838,6 @@ test("the states a reply's rows ask for are read together", async () => {
   noteReview.want("s1");
   await flush();
   assert.equal(asked.length, 1, "a known state is not read again");
-});
-
-test("a placed block an agent made is framed where it sits on its surface", () => {
-  const made = (tool, props, extra = {}) => ({ tool, kind: "create", block_id: "o", page_id: "pg", change_id: "x",
-    revert: { after: "", parent: "pg", position: "a0", props }, ...extra });
-  const pos = { pageNumber: 2, width: 600, height: 800, boundingRect: { x1: 10, y1: 20, x2: 110, y2: 40 }, rects: [] };
-  assert.deepEqual(objectFrame(made("highlight", { pdf_position: pos })), { surface: "pg:2", frame: [600, 800], box: [10, 20, 110, 40] });
-  assert.deepEqual(objectFrame(made("draw", { ink_url: "/api/uploads/i.ink", pdf_position: pos })).surface, "pg:2");
-  assert.deepEqual(objectFrame(made("add_text_box", { text_box: { x: 60, y: 720, w: 180, h: 20 }, pdf_page: 2 })),
-    { surface: "pg:2", frame: null, box: [60, 720, 240, 740] });
-  // on a page of paper: the sheet it was made under
-  const picture = { url: "/api/uploads/p.png", x: 1, y: 2, w: 30, h: 40 };
-  const onSheet = objectFrame(made("place_picture", { picture }, { revert: {
-    after: "", parent: "sheet-1", position: "a0", props: { picture } } }));
-  assert.equal(onSheet.surface, "sheet-1");
-  // and a sheet's layer reads it by the key the store files it under (markup/ReviewLayer.jsx)
-  assert.equal(surfaceKey("pg", "sheet-1"), onSheet.surface);
-  assert.equal(surfaceKey("pg", 2), objectFrame(made("highlight", { pdf_position: pos })).surface);
-  // a drawing on a page of paper keeps its strokes in its file: its row draws it alone
-  assert.equal(objectFrame(made("draw", { ink_url: "/api/uploads/i.ink" })), null);
-  assert.equal(objectFrame(edit("b", "a", "b")), null);
-});
-
-test("a jump to a change lands on its note, a deleted note's struck row under its parent, a placed box's PDF page", () => {
-  const at = (where) => [where.pageId, where.blockId, where.struck, where.pdfPage];
-  assert.deepEqual(at(changeLanding(edit("a", "1", "2"))), ["p", "a", "", 0]);
-  // a deleted note: its struck row, under its parent, the page's root for one at the top
-  const gone = remove("c", [["c", "b", "a1", "Gone"], ["d", "c", "a0", "Under"]]);
-  assert.deepEqual(at(changeLanding(gone)), ["p", "b", "c", 0]);
-  assert.deepEqual(at(changeLanding(remove("c", [["c", "", "a1", "Gone"]]))), ["p", "p", "c", 0]);
-  // from what the notes draw as from the record: the same place
-  assert.deepEqual(at(changeLanding(withChange(new Map(), gone).get("c"))), ["p", "b", "c", 0]);
-  // a text box on a PDF page lands at that page; a highlight and a drawing through their note
-  const placed = (tool, props) => ({ tool, kind: "create", block_id: "o", page_id: "p", revert: { after: "", parent: "p", props } });
-  assert.deepEqual(at(changeLanding(placed("add_text_box", { text_box: { x: 1, y: 2, w: 3, h: 4 }, pdf_page: 3 }))), ["p", "o", "", 3]);
-  const pos = { pageNumber: 2, width: 600, height: 800, boundingRect: { x1: 1, y1: 2, x2: 3, y2: 4 } };
-  assert.deepEqual(at(changeLanding(placed("draw", { ink_url: "/i.ink", pdf_position: pos }))), ["p", "o", "", 0]);
-  // a record no note draws still names its note
-  assert.deepEqual(at(changeLanding({ tool: "edit_block", block_id: "z", page_id: "q" })), ["q", "z", "", 0]);
 });
 
 test("a move and the edit after it are one suggestion, and Accept all keeps both", async () => {
@@ -1105,22 +1124,6 @@ const person = (changeId, action, author, extra = {}) => ({ ...row(changeId, act
 // A row as a batch's `changes` carries it (agent_changes.wire_rows): by `id` alone.
 const wired = ({ change_id, ...r }) => r;
 
-test("a change names every author of its steps once, in the order they acted, a person by username", () => {
-  let changes = withChange(new Map(), person("p1", edit("b", "one", "two"), "alice"));
-  changes = withChange(changes, row("p2", edit("b", "two", "three"), { at: "2026-11-25T10:00:05.000000Z" }));
-  changes = withChange(changes, person("p3", edit("b", "three", "four"), "alice", { at: "2026-11-25T10:00:06.000000Z" }));
-  const c = changes.get("b");
-  assert.deepEqual([c.before, c.after, c.ids], ["one", "four", ["p1", "p2", "p3"]]);
-  assert.deepEqual(c.authors, [{ person: "alice" }, { stamp: { id: "tok", name: "Codex", for: "tim" } }]);
-  // two people on one block: one change, both named
-  const both = withChange(changes, person("p4", edit("b", "four", "five"), "bob", { at: "2026-11-25T10:00:07.000000Z" })).get("b");
-  assert.deepEqual(both.authors.map((a) => a.person ?? a.stamp.name), ["alice", "Codex", "bob"]);
-  // an account deleted since: a person still, unnamed
-  assert.deepEqual(withChange(new Map(), person("p5", edit("x", "a", "b"), "")).get("x").authors, [{ person: "" }]);
-  // a reply's change that carries no stamp: an agent's
-  assert.deepEqual(withChange(new Map(), { ...edit("y", "a", "b"), change_id: "p6", state: "open", at: "" }).get("y").authors, [{ stamp: null }]);
-});
-
 test("a batch's rows come with its answer: made or grown in their place, and those it dropped or closed go", async () => {
   server();
   const unwatch = noteReview.watch("p");
@@ -1160,40 +1163,6 @@ test("the rows a batch brought while the page's read was out are laid over its a
   await flush();
 });
 
-test("a change of a block's properties draws as the block, where it went, and lands on it", () => {
-  const pos = (x1) => ({ pageNumber: 2, width: 600, height: 800, boundingRect: { x1, y1: 20, x2: x1 + 100, y2: 40 }, rects: [] });
-  const moved = { tool: "highlight", kind: "props", block_id: "h", page_id: "pg",
-    revert: { before: { pdf_position: pos(10), quote: "old" }, after: { pdf_position: pos(50), quote: "new" } } };
-  assert.equal(changeKind(moved), "props");
-  assert.deepEqual(noteChanges(moved).map((c) => [c.blockId, c.type]), [["h", "object"]]);
-  assert.deepEqual(objectFrame(moved), { surface: "pg:2", frame: [600, 800], box: [50, 20, 150, 40] }, "where it went");
-  // a recolour names no place: the block is framed where it is drawn (markup/ReviewLayer.jsx), or in its row
-  assert.equal(objectFrame({ ...moved, revert: { before: { color: "#fde68a" }, after: { color: "#bae6fd" } } }), null);
-  // a text box moved: its record names no surface, its block on the page does; the jump lands on its note
-  const box = { tool: "add_text_box", kind: "props", block_id: "t", page_id: "pg",
-    revert: { before: { text_box: { x: 1, y: 2, w: 3, h: 4 } }, after: { text_box: { x: 5, y: 6, w: 3, h: 4 } } } };
-  assert.equal(objectFrame(box), null);
-  const at = changeLanding(box);
-  assert.deepEqual([at.pageId, at.blockId, at.struck, at.pdfPage], ["pg", "t", "", 0]);
-  // a person's edit of a placed block names its block's tool: its text an edit, its row moved a move
-  assert.equal(noteChanges({ ...box, kind: "edit", revert: { before: "a", after: "b" } })[0].type, "edit");
-  assert.equal(noteChanges({ ...box, kind: "move", revert: { parent: "q" } })[0].type, "move");
-  // made, then moved by its author: one change of the block
-  const made = withChange(new Map(), row("o1", { ...box, kind: "create",
-    revert: { after: "", parent: "pg", props: { text_box: { x: 1, y: 2, w: 3, h: 4 }, pdf_page: 2 } } }));
-  const both = withChange(made, row("o2", box, { at: "2026-11-25T10:00:05.000000Z" })).get("t");
-  assert.deepEqual([both.type, both.ids, both.steps.map(changeKind)], ["object", ["o1", "o2"], ["create", "props"]]);
-  // a reply's highlight names its own kind: its tool's
-  assert.equal(changeKind({ tool: "highlight", kind: "highlight" }), "create");
-  assert.equal(changeKind({ tool: "rename_page", kind: "edit" }), "", "a change no note draws");
-  // a page of paper made with its drawing and a note under it: one change, each block as itself
-  const sheet = { tool: "add_sheet", kind: "create", block_id: "s", page_id: "pg", revert: { blocks: [
-    ["s", "pg", "a0", "", JSON.stringify({ sheet: { paper: "lined" }, collapsed: true })],
-    ["g", "s", "a0", "", JSON.stringify({ ink_url: "/api/uploads/g.ink", ink_strokes: 3 })],
-    ["n", "s", "a1", "A note", "{}"]] } };
-  assert.deepEqual(noteChanges(sheet).map((c) => [c.blockId, c.type]), [["s", "object"], ["g", "object"], ["n", "add"]]);
-});
-
 test("a placed block deleted is drawn on its surface where it sat, and struck in the notes", async () => {
   const props = (p) => JSON.stringify(p);
   onPage([
@@ -1221,21 +1190,6 @@ test("a turned picture deleted is ghosted where it was drawn, its frame turned",
   assert.deepEqual(noteReview.onSurface("pg:1").map(({ box }) => box.map(Math.round)), [[85, 25, 135, 225]],
     "a quarter turn about its centre: tall and narrow");
   noteReview.drop("pg");
-});
-
-test("a text written after a change of the block's properties draws its diff: a note's as its edit, a highlight's on the highlight", () => {
-  const props = (id, tool) => ({ kind: "props", tool, block_id: id, page_id: "p",
-    revert: { before: { link_url: "" }, after: { link_url: "https://example.org" } } });
-  const later = { at: "2026-11-25T10:00:05.000000Z" };
-  const note = withChange(withChange(new Map(), row("p1", props("b", "edit_block"))), row("e1", edit("b", "old", "new"), later)).get("b");
-  assert.deepEqual([note.type, note.before, note.after, note.ids, drawsText(note)], ["edit", "old", "new", ["p1", "e1"], true]);
-  // a highlight (a note linked to a passage names its tool) stays the highlight, framed on its PDF page
-  const typed = edit("h", "old", "new", { tool: "highlight" });
-  for (const steps of [[row("p2", props("h", "highlight")), row("e2", typed, later)], [row("e2", typed), row("p2", props("h", "highlight"), later)]]) {
-    const hl = steps.reduce(withChange, new Map()).get("h");
-    assert.deepEqual([hl.type, hl.before, hl.after, drawsText(hl)], ["object", "old", "new", true], steps.map((s) => s.kind).join(" then "));
-  }
-  assert.equal(drawsText(withChange(new Map(), row("p3", props("c", "edit_block"))).get("c")), false, "a note's properties alone: no text");
 });
 
 test("a block made under another in one suggestion draws without buttons of its own; the block above carries them", async () => {

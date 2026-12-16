@@ -14,7 +14,9 @@
 // (`onChatSelection(text, additive, {line, end, file})`), and a plain click
 // in the text clears it, except one on a range (whose quote the click adds).
 // A selection touching a line the view cut short (textLoad.js cutLinesOf)
-// gets neither. While a range waits to be moved (`moveMode`, App's move
+// gets neither. One made while the text holds typing not saved (no
+// `onAnchor`, no `onChatSelection` then) gets both once the typing is
+// saved, read where it stands then. While a range waits to be moved (`moveMode`, App's move
 // mode) the popup offers Move here alone, as the PDF's does, and the armed
 // highlighter makes nothing. No Link or Translate: those are the PDF's.
 import React, { useEffect, useRef, useState } from "react";
@@ -67,8 +69,12 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
   latest.current = { hash, cutLines, file, onAnchor, onHighlightAction, onChatSelection, armed: !!mark.armedId && !moveMode };
   useEffect(() => { setTip(null); }, [hash, view]);
   // A popup opened before the text took typing not saved (the viewer then
-  // gives no `onAnchor`) goes, and does not come back as it is saved.
+  // gives no `onAnchor`) goes.
   useEffect(() => { if (!onAnchor) setTip(null); }, [onAnchor]);
+  // A selection read while there was no `onAnchor` (`missed`), read again
+  // once there is one: the typing saved, the popup and the chat get it.
+  const missed = useRef(false);
+  const resync = useRef(null);
 
   useEffect(() => {
     if (!view) return undefined;
@@ -96,6 +102,7 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
     function sync({ point = null, released = false, additive = false, clears = false } = {}) {
       waiter.drop();
       mouseSelection = null;
+      missed.current = false;
       const L = latest.current;
       const sel = window.getSelection();
       if (sel?.anchorNode && inTip(sel.anchorNode)) return;
@@ -110,7 +117,7 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
       if (!span) { setTip(keepMade); return; }
       const lines = lineSpotOf(view.state.doc, from, to);
       L.onChatSelection?.(view.state.sliceDoc(Math.min(from, to), Math.max(from, to)), released && additive, { ...lines, file: L.file });
-      if (!L.onAnchor) { setTip(null); return; }
+      if (!L.onAnchor) { missed.current = true; setTip(null); return; }
       const r = range.getBoundingClientRect();
       const rect = { top: r.top, left: r.left, width: r.width, bottom: r.bottom };
       const snap = { kind: "sel", position: span.position, quote: span.quote, rect, point: nearRelease(point, rect), scroll: at() };
@@ -176,7 +183,9 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("selectionchange", onSelectionChange);
     scroller.addEventListener("scroll", onScroll, { passive: true });
+    resync.current = sync;
     return () => {
+      resync.current = null;
       clearTimeout(timer);
       document.removeEventListener("mousedown", onMouseDown, true);
       document.removeEventListener("mousemove", onMouseMove);
@@ -186,6 +195,9 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
       if (menuOff) postToHost({ type: "editMenu", shown: true }).catch(() => {});
     };
   }, [view]);
+  useEffect(() => {
+    if (onAnchor && missed.current) resync.current?.();
+  }, [onAnchor, hash]);
 
   if (!tip || !onAnchor) return null;
   return (

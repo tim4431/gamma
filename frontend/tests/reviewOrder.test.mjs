@@ -73,6 +73,21 @@ test("a step from a decided suggestion goes on from its place: Next is not sent 
   assert.equal(stepFrom(order, { key: "gone", pos: null }, 1).key, "file:a");
 });
 
+test("the code view's drawn heads step by offset: two at one place in the order drawn, a caret between two to its neighbours", () => {
+  const heads = [{ key: "a", pos: [0, 10] }, { key: "b", pos: [0, 20] }, { key: "c", pos: [0, 20] }, { key: "d", pos: [0, 30] }];
+  const step = (at, key, delta, list = heads) => {
+    const got = stepFrom(list, { key, pos: [0, at] }, delta);
+    return [got.key, got.wrapped];
+  };
+  assert.deepEqual(step(20, "b", 1), ["c", false], "the head at the same place comes next");
+  assert.deepEqual(step(20, "c", -1), ["b", false]);
+  assert.deepEqual(step(15, "", 1), ["b", false], "from between two, the next");
+  assert.deepEqual(step(15, "", -1), ["a", false], "and the one before");
+  assert.deepEqual(step(35, "", 1), ["a", true], "past the last it wraps to the first");
+  assert.deepEqual(step(5, "", -1), ["d", true], "before the first, to the last");
+  assert.deepEqual(step(20, "b", 1, heads.filter((h) => h.key !== "b")), ["c", false], "a decided head whose drawing went: on from its place, the one there not passed");
+});
+
 test("a caret between hunks steps from its line; one inside a hunk steps past it", () => {
   const order = fileOrder([hunk("file:a", 1), hunk("file:b", 5), hunk("file:c", 9)]);
   assert.equal(stepFrom(order, caretCursor(6), 1).key, "file:c");

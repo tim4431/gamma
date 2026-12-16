@@ -48,19 +48,12 @@
 // heard of ("open", "kept", "undone"), for the reply's rows; one not known
 // yet is read in a batch (`useChangeState`).
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { normalizePicture, turnedBox } from "../markup/picture.js";
-import { normalizeTextBox } from "../markup/textBox.js";
 import { t } from "../shared/i18n/i18n.js";
 import { makeId, sameJson } from "../shared/model/blockModel.js";
+import { isYou } from "./agents.js";
+import { authorsOf, byAt, CHANGE_STATES, chains, FILE_TOOL, goneFrame, isObject, isUndone, noteChanges, recordFrame } from "./reviewChanges.js";
 
-const OPEN = "open";
-const KEPT = "kept";
-const UNDONE = "undone";
-export const CHANGE_STATES = { OPEN, KEPT, UNDONE };
-// Whether an action's change was taken back: the journal's word (`state`,
-// "" while unknown or no longer held), else the mark its conversation
-// saved.
-export const isUndone = (action, state) => (state ? state === UNDONE : !!action?.reverted);
+const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
 const EMPTY = [];
 
 // pages: page id → its suggestions' journal rows, oldest first (each with
@@ -124,223 +117,6 @@ function hearHides(on) {
 // The attribute what draws the shown change carries, so a press on it keeps
 // it shown: spread on its element (none for a suggestion).
 export const shownMark = (change) => (change?.shown ? { [SHOWN_ATTR]: "" } : null);
-
-// The tools whose changes the notes draw, each with the kind its action
-// is (a note written, added, moved or deleted), and those that put
-// something on a page as a block of its own (a drawing, a text box, a
-// picture, a page of paper, a highlight), whose change is the block itself,
-// drawn as it is, not a text. A person's tracked edit names its block's
-// tool alike (gamma/change_tracking.py): a text box's text edited is
-// add_text_box's `edit`, a picture moved place_picture's `props`.
-const NOTE_TOOLS = { edit_block: "edit", create_block: "create", move_block: "move", delete_block: "delete" };
-const OBJECT_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet", "highlight"]);
-// A change to a work folder's text file, from a local agent or another app
-// (gamma/file_changes.py): one hunk of its lines, which the code view draws
-// (documents/viewers/textDiff.js). No block holds it: it is a change of its
-// own, keyed by its change id (`fileKey`).
-const FILE_TOOL = "edit_file";
-export const fileKey = (id) => `file:${id}`;
-// The kinds a journal row is taken back by (gamma/agent_changes.py KINDS)
-// that draw: `props` a change of an existing block's properties
-// ({before, after}: each key's value before and after).
-const DRAWN_KINDS = new Set(["edit", "create", "move", "delete", "props"]);
-// A change's kind: its journal row's, else (a reply's action, which names
-// its tool's own: a highlight's "highlight") its tool's; "" for a tool no
-// note draws.
-export function changeKind(a) {
-  if (a?.tool === FILE_TOOL) return a.kind === "file" ? "file" : "";
-  if (!a || (!NOTE_TOOLS[a.tool] && !OBJECT_TOOLS.has(a.tool))) return "";
-  return DRAWN_KINDS.has(a.kind) ? a.kind : NOTE_TOOLS[a.tool] || "create";
-}
-// A block row of a revert record (create_block's paste, delete_block's
-// subtree: gamma/ai_tools/notes.py; a person's new block with what was
-// made under it, gamma/change_tracking.py): [id, parent_id, position,
-// content, properties], a parent before its children.
-const blockRows = (rows) => (Array.isArray(rows) ? rows.filter((b) => Array.isArray(b) && typeof b[0] === "string") : EMPTY);
-const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-// A block row's properties (JSON as the record keeps them), {} for none.
-function recordProps(row) {
-  const raw = row?.[4];
-  if (isObject(raw)) return raw;
-  if (typeof raw !== "string" || !raw) return {};
-  try {
-    const props = JSON.parse(raw);
-    return isObject(props) ? props : {};
-  } catch {
-    return {};
-  }
-}
-// Whether properties are a placed block's: a drawing (its file), a text
-// box, a picture, a page of paper, a highlight (its place on a PDF page).
-const isPlaced = (p) => typeof p?.ink_url === "string" || isObject(p?.text_box) || isObject(p?.picture)
-  || isObject(p?.sheet) || isObject(p?.pdf_position);
-
-// What a change made to the notes, block by block, as a note draws it:
-// [{blockId, pageId, type, before, after}], `type` "edit" (a text before and
-// after), "add" (a new note's text), "move", "object" (a placed block made,
-// or a block's properties changed: `placed` unless it is a note's), "file"
-// (a hunk of a file's lines, keyed `fileKey`, with the `line` it starts at
-// in the version `hash` the server measured it on, and `unplaced` the
-// version it could not be measured on, when the file went past 1 MiB or
-// stopped being UTF-8 since: gamma/file_changes.py settle; "" for none)
-// or "delete" (the note that went, its text `before`, with its `parentId`, its sibling key `position`, how many
-// notes went with it, `count`, and their ids, `under`); none for a read, a
-// failure, a change that changed nothing, a deletion too large to record or
-// a change of the library. Each row's is worked out once.
-const partsOf = new WeakMap();
-export function noteChanges(a) {
-  if (!a || typeof a !== "object") return EMPTY;
-  if (!partsOf.has(a)) partsOf.set(a, changesOf(a));
-  return partsOf.get(a);
-}
-function changesOf(a) {
-  const kind = changeKind(a);
-  if (!kind || a.error || a.noop || a.reverted || !a.block_id || !isObject(a.revert)) return EMPTY;
-  const at = { pageId: a.page_id || "" };
-  const r = a.revert;
-  const placed = OBJECT_TOOLS.has(a.tool);
-  switch (kind) {
-    case "edit":
-      if (typeof r.before !== "string" || typeof r.after !== "string" || r.before === r.after) return EMPTY;
-      return [{ ...at, blockId: a.block_id, type: "edit", before: r.before, after: r.after }];
-    case "create":
-      if (Array.isArray(r.blocks)) {
-        // a paste, or a new block with what was made under it (a page of
-        // paper and its drawings): each block it made, a placed one as itself
-        return blockRows(r.blocks).map((row, i) => ({ ...at, blockId: row[0], before: "", after: row[3] || "",
-          ...((i === 0 && placed) || isPlaced(recordProps(row)) ? { type: "object", placed: true } : { type: "add" }) }));
-      }
-      if (placed) return [{ ...at, blockId: a.block_id, type: "object", placed: true, before: "", after: "" }];
-      return typeof r.after === "string" ? [{ ...at, blockId: a.block_id, type: "add", before: "", after: r.after }] : EMPTY;
-    case "delete": {
-      const [top, ...under] = blockRows(r.blocks);
-      if (!top) return EMPTY;
-      return [{ ...at, blockId: top[0], type: "delete", before: top[3] || "", after: "", parentId: top[1] || "",
-        position: typeof top[2] === "string" ? top[2] : "", count: under.length, under: under.map((b) => b[0]) }];
-    }
-    case "move":
-      return [{ ...at, blockId: a.block_id, type: "move", before: "", after: "" }];
-    case "file": {
-      const id = a.change_id || a.id;
-      return id && typeof r.before === "string" && typeof r.after === "string"
-        ? [{ ...at, blockId: fileKey(id), type: "file", line: Number(r.line) || 1, hash: String(r.hash || ""),
-          unplaced: String(r.unplaced || ""), path: String(r.path || ""), before: r.before, after: r.after }] : EMPTY;
-    }
-    default: // props
-      return isObject(r.after) || isObject(r.before)
-        ? [{ ...at, blockId: a.block_id, type: "object", placed, before: "", after: "" }] : EMPTY;
-  }
-}
-
-// Whether a change of a note is a text, drawn as one (`noteChanges`'s
-// type: an edit, a new note's text).
-const isTextChange = (type) => type === "edit" || type === "add";
-// Whether a change draws a text in its note (a diff, or a new note's text
-// all new): an edit, a new note, or a placed block's change a text step
-// joined (`text`: a highlight's note typed in), from `before` to `after`.
-export const drawsText = (change) => !!change && (isTextChange(change.type) || !!change.text);
-
-const byAt = (x, y) => (x.at > y.at ? 1 : x.at < y.at ? -1 : 0);
-// Who made a step: a person by username (`source` "person", `author`: ""
-// for an account deleted since), {person}, else an agent by its stamp
-// (gamma/agents.py stamp, which chat/agents.js stampLabel words; null when
-// the step carries none), {stamp}.
-const authorOf = (row) => (row.source === "person" ? { person: String(row.author || "") }
-  : { stamp: row.agent?.name ? row.agent : null });
-// An external edit has no known author. For an agent's file change, name
-// every turn whose lines it holds (its record's `turns`).
-function authorsOf(row) {
-  if (row.source === "external") return [{ external: true }];
-  const turns = row.tool === FILE_TOOL && Array.isArray(row.revert?.turns) ? row.revert.turns.filter((x) => x?.agent?.name) : [];
-  return turns.length ? turns.map((x) => ({ stamp: x.agent })) : [authorOf(row)];
-}
-// A change with its `steps` (the rows, oldest first) summed up: `ids`
-// (their change ids), its `state` (open while one step waits for review,
-// else kept), `at` (when its latest step was made) and its `authors`
-// (`authorOf` each step's, each once, in the order they first acted:
-// chat/agents.js authorLabel words one).
-function summed(change) {
-  const authors = [], seen = new Set();
-  for (const s of change.steps) {
-    for (const author of authorsOf(s)) {
-      const key = JSON.stringify(author);
-      if (!seen.has(key)) { seen.add(key); authors.push(author); }
-    }
-  }
-  return { ...change, ids: [...new Set(change.steps.map((s) => s.change_id))], authors,
-    state: change.steps.some((s) => s.state === OPEN) ? OPEN : KEPT, at: change.steps[change.steps.length - 1]?.at || "" };
-}
-
-// `changes` with the row's changes added. A text change chains onto the
-// block's change when it starts from the text that change left; a move or
-// a placed block joins the block's change (its ids, so Reject takes it back
-// too), as an edit of a placed block does: it stays that block, its text
-// drawn with it (`text`), whichever came first. An edit after a move, or
-// after a change of a note's properties, is drawn as the edit, the earlier
-// ids kept. An edit that chains onto nothing (the block was typed in
-// since) is drawn alone, the earlier steps that still wait for review kept
-// in it, so Accept and Reject reach them. A deletion takes the block's
-// change into it, and the changes of the notes that went with it, which no
-// row draws now.
-export function withChange(changes, row) {
-  const parts = noteChanges(row);
-  if (!parts.length) return changes;
-  const next = new Map(changes);
-  for (const c of parts) {
-    const prev = next.get(c.blockId);
-    next.delete(c.blockId);
-    const step = (base, extra = {}) => summed({ ...base, ...extra, steps: [...base.steps, row] });
-    if (c.type === "delete") {
-      const inner = (c.under || EMPTY).flatMap((id) => {
-        const gone = next.get(id);
-        next.delete(id);
-        return gone ? gone.steps : EMPTY;
-      });
-      next.set(c.blockId, summed({ ...prev, ...c, steps: [...(prev?.steps || EMPTY), ...inner, row].sort(byAt) }));
-    } else if (prev && isTextChange(c.type) && isTextChange(prev.type) && prev.after === c.before) {
-      // back where it started: nothing to draw, unless a step still waits
-      const joined = step(prev, { after: c.after });
-      if (prev.before !== c.after || joined.state === OPEN) next.set(c.blockId, joined);
-    } else if (prev?.placed && isTextChange(c.type)) {
-      const before = prev.text && prev.after === c.before ? prev.before : c.before;
-      next.set(c.blockId, step(prev, { text: true, before, after: c.after }));
-    } else if (prev && c.placed && isTextChange(prev.type)) {
-      next.set(c.blockId, step(prev, { type: "object", placed: true, text: true }));
-    } else if (prev && !isTextChange(c.type)) {
-      next.set(c.blockId, step(prev, c.placed && prev.type === "object" ? { placed: true } : {}));
-    } else if (prev && (prev.type === "move" || prev.type === "object")) {
-      next.set(c.blockId, step(prev, { type: c.type, before: c.before, after: c.after }));
-    } else {
-      next.set(c.blockId, step({ ...c, steps: prev ? prev.steps.filter((s) => s.state === OPEN) : [] }));
-    }
-  }
-  return next;
-}
-
-// Every page's suggestions as the blocks draw them, then the change shown
-// from a reply's row (`shown: true`) on each block it changed (every note
-// of a paste) that draws no suggestion. A block made under another in the
-// same step (a paste's notes, an outline typed under a new note, a page of
-// paper's drawings) whose change is all the other's names it (`topId`):
-// that block carries their buttons, whose Reject takes them all back, and
-// this one is drawn without.
-function chains(pages, shown) {
-  let changes = new Map();
-  for (const rows of pages.values()) for (const row of rows) changes = withChange(changes, row);
-  if (shown) {
-    let own = new Map();
-    for (const row of shown.rows) own = withChange(own, row);
-    for (const [blockId, change] of own) if (!changes.has(blockId)) changes.set(blockId, { ...change, shown: true });
-  }
-  for (const [blockId, change] of changes) {
-    if (change.type === "file") continue; // a hunk is its own, never a block's
-    const tops = new Set(change.steps.map((s) => s.block_id));
-    const [top] = tops;
-    const head = tops.size === 1 && top !== blockId ? changes.get(top) : null;
-    if (head && change.ids.every((id) => head.ids.includes(id))) changes.set(blockId, { ...change, topId: top });
-  }
-  return changes;
-}
 
 // The map as it was while the filter left nothing of it out, so a row that
 // reads it renders nothing again.
@@ -461,97 +237,6 @@ let modeWrite = 0;
 let modeWriting = 0;
 const MODE_PATH = "/prefs/ai-review";
 
-// Where a surface is: a PDF page by its page and number, a page of paper
-// by its id.
-export const surfaceKey = (pageId, surface) => (typeof surface === "number" ? `${pageId}:${surface}` : String(surface || ""));
-// The box a text box's or a picture's properties put it in on its surface,
-// in the surface's points ([x0, y0, x1, y1]): a text box by its frame as
-// stored, a picture by its frame turned (markup/picture.js turnedBox), each
-// as its layer reads it (normalized); null for neither.
-export function placedBox(props) {
-  const box = normalizeTextBox(props?.text_box);
-  if (box) return [box.x, box.y, box.x + box.w, box.y + box.h];
-  const pic = normalizePicture(props?.picture);
-  return pic ? turnedBox(pic) : null;
-}
-// Where a placed block sits on its surface, by its properties (`props`) on
-// the page `pageId`, under `parent` (the page of paper one made on it is
-// under, "" when not known): {surface (a `surfaceKey`), frame ([width,
-// height] the box is measured in; null: the surface's own points), box
-// ([x0, y0, x1, y1])}, and for a drawing `ink`, its file's URL. A
-// highlight and a drawing on a PDF page by their position, a text box and
-// a picture by `placedBox`, on a PDF page or on the page of paper they are
-// under; a drawing on a page of paper by its file alone, `box` null (its
-// strokes are in it); null for one that cannot be told so.
-export function placedFrame(pageId, props, parent = "") {
-  if (!isObject(props)) return null;
-  const ink = typeof props.ink_url === "string" && props.ink_url ? { ink: props.ink_url } : null;
-  const pos = props.pdf_position;
-  const r = pos?.boundingRect;
-  if (r && pos.pageNumber && pos.width && pos.height) {
-    return { surface: surfaceKey(pageId, pos.pageNumber), frame: [pos.width, pos.height], box: [r.x1, r.y1, r.x2, r.y2], ...ink };
-  }
-  const surface = props.pdf_page ? surfaceKey(pageId, props.pdf_page) : String(parent || "");
-  if (!surface) return null;
-  if (typeof props.ink_url === "string") return ink ? { surface, frame: null, box: null, ...ink } : null;
-  const box = placedBox(props);
-  return box ? { surface, frame: null, box } : null;
-}
-// The properties a step left a placed block with, as its record keeps
-// them: a new block's, a change of its properties' `after`.
-const leftProps = (row) => (row?.kind === "props" ? row.revert?.after : row?.revert?.props);
-// Where a placed block made or changed (a change of type "object") sits on
-// its surface, from its revert record (`placedFrame`): a new block's
-// properties and parent, a change of its properties' after, where that
-// names its place (a highlight moved, a drawing redrawn on a PDF page).
-// One whose record does not say (a text box moved: its frame names no
-// surface; a recolour), and a drawing on a page of paper, are drawn from
-// their blocks (markup/ReviewLayer.jsx): null.
-export function objectFrame(row) {
-  const r = row?.revert;
-  if (!isObject(r)) return null;
-  const at = row.kind === "props" ? placedFrame(row.page_id || "", r.after) : placedFrame(row.page_id || "", r.props, r.parent);
-  return at?.box ? at : null;
-}
-// Where a placed block deleted sat (a change of type "delete" whose block
-// was a drawing, a text box, a picture or a highlight), from the record of
-// its subtree: `placedFrame` of its own row, under its parent; null for a
-// note, or a page of paper (whose surface went with it).
-function goneFrame(change) {
-  const step = [...change.steps].reverse().find((s) => changeKind(s) === "delete" && s.block_id === change.blockId);
-  const top = blockRows(step?.revert?.blocks)[0];
-  const props = top ? recordProps(top) : null;
-  return props && isPlaced(props) && !isObject(props.sheet) ? placedFrame(change.pageId, props, top[1]) : null;
-}
-
-// Where a deleted note's row goes among its parent's notes now (`list`, in
-// order): before the first whose sibling key comes after its own, else
-// last. A note with no key yet (made in this tab since) is passed over.
-export function deletedAt(list, change) {
-  const i = list.findIndex((b) => typeof b.position === "string" && b.position > change.position);
-  return i < 0 ? list.length : i;
-}
-
-// Where a jump to a change lands (app/App.jsx landOnChange): its page
-// (`pageId`) and the note to land on (`blockId`); for a deleted note, its
-// struck row (`struck`, its id) under its parent (`blockId`, the page's
-// root for a note at the top); for a text box or a picture on a PDF page,
-// that page (`pdfPage`: such a block keeps no position on it; a
-// highlight's and a drawing's are reached through their note). `change`:
-// one the notes draw (`changes`'s), or a change's record (a reply's action,
-// a journal row), whose first note it lands on. `key`: the change's own key
-// (`changes`'s, a deleted note's too), which the review's cursor takes
-// (chat/reviewOrder.js), never the block the landing reveals.
-export function changeLanding(change) {
-  const c = change?.steps ? change : { ...(noteChanges({ ...change, reverted: false })[0]
-    || { pageId: change?.page_id || "", blockId: change?.block_id || "" }), steps: [change] };
-  const key = c.blockId;
-  if (c.type === "file") return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: 0, file: c.blockId, key };
-  if (c.type === "delete") return { pageId: c.pageId, blockId: c.parentId || c.pageId, struck: c.blockId, pdfPage: 0, key };
-  const props = c.type === "object" ? leftProps(c.steps[0]) : null;
-  const placed = props && !props.pdf_position && (props.text_box || props.picture);
-  return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: placed ? Number(props.pdf_page) || 0 : 0, key };
-}
 
 // The pages whose file a person edits in the code view, each with what
 // saves the typing not saved yet (documents/textSessions.js): page id →
@@ -573,18 +258,15 @@ function heldRow(id) {
   }
   return null;
 }
-// Before a decision on `ids`: the pages of the file hunks among them
-// saved, and every other page with a flush when an id is not held here (a
-// card's change on a page off screen). A flush of a hunk's page that could
-// not save throws, and the decision stops with its words; the others are
-// tried, and one that could not save (an agent at work there, a save
-// refused) does not stop a decision that is not its file's. Resolves to
-// the pages whose typing was saved, each with the ids of its file rows
-// held before (`changedWithTyping`).
-async function flushFiles(ids) {
+// Save the named pages and those of the file hunks in `ids`. A page
+// decision names its page even before the first hunk exists. A failed
+// save there stops the decision. For an unknown id (a card off screen)
+// try the other pages too, ignoring their failures. Return each page
+// saved with the ids it held before the save.
+async function flushFiles(ids, pageIds = []) {
   const saved = new Map();
   if (!fileFlushes.size) return saved;
-  const pages = new Set();
+  const pages = new Set(pageIds);
   let unknown = false;
   for (const id of ids) {
     const row = heldRow(id);
@@ -603,20 +285,22 @@ async function flushFiles(ids) {
   }
   return saved;
 }
-// A decision on `id` refused after the flush saved typing on its page
-// (`saved`, flushFiles'): in Reviewing a save that changes the person's own
-// suggestion makes it a new one, so the id decided is gone. The pages are
-// read again; when the id went, an error saying so, named for the new
-// hunk's block where one hunk came in its place (`blockId`, where its
-// buttons then show it); else null.
+// Read the saved pages again. Each open hunk has one row. Others may
+// have made suggestions too while the save was on its way.
+async function freshFileChanges(saved) {
+  await Promise.all([...saved.keys()].map((page) => noteReview.load(page)));
+  return [...saved].flatMap(([page, before]) => openFileChanges(page).filter((c) => !before.has(c.ids[0])));
+}
+const yourChange = (change) => change.authors.every(isYou);
+
+// If a refused id went with the save, ask the person to decide again.
+// Show the refusal by the new hunk when just one came in its place.
 async function changedWithTyping(id, saved) {
   if (!saved.size) return null;
-  await Promise.all([...saved.keys()].map((page) => noteReview.load(page)));
+  const fresh = await freshFileChanges(saved);
   if (heldRow(id)) return null;
   const err = new Error(t("This suggestion changed with your typing: decide it again."));
-  const fresh = [...saved].flatMap(([page, before]) => (snapshot.pages.get(page) || EMPTY)
-    .filter((r) => r.tool === FILE_TOOL && !before.has(r.change_id)));
-  if (fresh.length === 1) err.blockId = fileKey(fresh[0].change_id);
+  if (fresh.length === 1) err.blockId = fresh[0].blockId;
   return err;
 }
 
@@ -662,9 +346,11 @@ function historyDropped(pageId, surface, count) {
 // One press, one step, even when only the first part of a batch went
 // through. Take the depths at the press, before any file save. For a
 // folder the server's first decided row names the page that owns the step.
-async function withStep(ids, decision, force, run) {
-  if (!canReopen || force || !ids.length || (decision !== "keep" && decision !== "reject")) return run(null);
+// Pass `pageId` when the save may still make ids for this press.
+async function withStep(ids, decision, force, run, pageId = "") {
+  if (!canReopen || force || (!ids.length && !pageId) || (decision !== "keep" && decision !== "reject")) return run(null);
   const depths = new Map();
+  if (pageId) depths.set(pageId, historyDepths(pageId));
   const unknown = new Set(ids);
   for (const [page, rows] of snapshot.pages) {
     for (const row of rows) {
@@ -725,8 +411,17 @@ function decidedRow(changeId, answer, row) {
 // suggestion. Only the stamp says this request took it out of open.
 const decisionBody = (decision, force = false) => (decision === "reject"
   ? { decision: "undo", open_only: true, force } : { decision, force });
-async function decideOne(id, decision, force, decided) {
-  const saved = await flushFiles([id]);
+async function decideOne(requested, decision, force, decided) {
+  // Typing into your own hunk replaces its row. Follow it only when
+  // just one new hunk is yours. Typing over someone else's keeps theirs.
+  const before = fileFlushes.size ? heldRow(requested) : null;
+  const own = before?.tool === FILE_TOOL && authorsOf(before).every(isYou);
+  const saved = await flushFiles([requested]);
+  let id = requested;
+  if (saved.size && own) {
+    const fresh = (await freshFileChanges(saved)).filter(yourChange);
+    if (!heldRow(requested) && fresh.length === 1) id = fresh[0].ids[0];
+  }
   const row = decided && (heldRow(id) || await readRow(id));
   const body = decisionBody(decision, force);
   let answer;
@@ -785,13 +480,44 @@ async function decideNewestFirst(ids, decision, force, onStep, decided) {
   return true;
 }
 
-async function rejectBlock(blockId, { force = false, refused = failure }, decided) {
+// The press lists the changes and takes the typing depths. The save
+// may replace a listed hunk or make the first one on the page.
+function decidePage(pageId, decision, only, refused) {
+  const matches = (c) => !only || only(c);
+  const listed = pageChanges(pageId).filter(matches);
+  const listedIds = [...new Set(listed.flatMap(waitingIds))];
+  return withStep(listedIds, decision, false, async (decided) => {
+    const saved = await flushFiles([], [pageId]);
+    if (!saved.size) return decision === "keep" ? accept(listedIds, decided) : rejectNewestFirst(listed, refused, decided);
+
+    const fresh = (await freshFileChanges(saved)).filter((c) => yourChange(c) && matches(c));
+    const open = new Set((snapshot.pages.get(pageId) || EMPTY).map((r) => r.change_id));
+    const ids = new Set([...listedIds.filter((id) => open.has(id)), ...fresh.flatMap(waitingIds)]);
+    if (decision === "keep") return accept([...ids], decided);
+    const remaining = listed.filter((c) => c.ids.some((id) => ids.has(id)));
+    return rejectNewestFirst([...fresh, ...remaining], refused, decided, ids);
+  }, pageId);
+}
+
+// Reject newest first, stopping at the first refusal.
+async function rejectNewestFirst(changes, refused, decided, selected = null) {
+  for (const change of [...changes].sort((a, b) => (b.at > a.at) - (b.at < a.at))) {
+    const why = await rejectBlock(change.blockId, { refused }, decided, selected);
+    if (why) return { change, why };
+  }
+  return null;
+}
+
+async function rejectBlock(blockId, { force = false, refused = failure }, decided, selected = null) {
   const change = snapshot.changes.get(blockId);
-  if (!change) return null;
+  if (!change || (selected && change.state !== OPEN)) return null;
+  // Another person's edit may have joined a listed note during the save.
+  const ids = selected ? change.ids.filter((id) => selected.has(id)) : change.ids;
+  if (!ids.length) return null;
   noteReview.clearRefusal(blockId);
   try {
-    if (change.state === OPEN) await decideNewestFirst(change.ids, "reject", force, null, decided);
-    else await decideNewestFirst(change.ids, "undo", force, null, null);
+    if (change.state === OPEN) await decideNewestFirst(ids, "reject", force, null, decided);
+    else await decideNewestFirst(ids, "undo", force, null, null);
     return null;
   } catch (err) {
     return refuse(err?.blockId || blockId, refused(err));
@@ -1122,6 +848,15 @@ export const noteReview = {
     }
     return withStep(ids, decision, force, (decided) => decideNewestFirst(ids, decision, force, onStep, decided));
   },
+  // A press on one edit still being typed in the code view. Take the
+  // depths now, before `save` returns the hunks for that edit.
+  decideTyping(pageId, decision, save, { refused } = {}) {
+    return withStep([], decision, false, async (decided) => {
+      const changes = await save();
+      return decision === "keep" ? accept([...new Set(changes.flatMap(waitingIds))], decided)
+        : rejectNewestFirst(changes, refused, decided);
+    }, pageId);
+  },
   // Accept a block's suggestion. Resolves to null, or to why it could not
   // (`failure`), which every surface drawing the block then shows by its
   // buttons, as a Reject's refusal.
@@ -1152,23 +887,15 @@ export const noteReview = {
     refusals.delete(blockId);
     set({ ...snapshot, refusals });
   },
-  // The page's suggestions: Accept all keeps them, Reject all undoes them
-  // newest first and stops at the first that stops (its block's buttons say
-  // why), those `only(change)` holds alone where it is given (the code
-  // view's strip: the file's). Reject all resolves to {change, why}, the
-  // change it stopped at and why (rejectBlock's), or null.
-  acceptPage(pageId) {
-    return noteReview.accept(pageChanges(pageId).flatMap(waitingIds));
+  // Decide the page's suggestions and what the save made of your typing.
+  // The code view's strip uses `only` to choose file changes. Accept
+  // returns true if all were kept. Reject returns {change, why} at the
+  // first refusal, or null.
+  acceptPage(pageId, { only = null } = {}) {
+    return decidePage(pageId, "keep", only);
   },
   rejectPage(pageId, { refused, only = null } = {}) {
-    const all = pageChanges(pageId).filter((c) => !only || only(c)).sort((a, b) => (b.at > a.at) - (b.at < a.at));
-    return withStep(all.flatMap(waitingIds), "reject", false, async (decided) => {
-      for (const change of all) {
-        const why = await rejectBlock(change.blockId, { refused }, decided);
-        if (why) return { change, why };
-      }
-      return null;
-    });
+    return decidePage(pageId, "reject", only, refused);
   },
   // A row asked for a change's state: read with the others asked for now
   // (not again while it is being read, nor straight after a failed read).
@@ -1257,17 +984,6 @@ export function useChangesOf(ids) {
 }
 // The account's mode (true: Reviewing).
 export const useReviewing = () => useSelect(() => snapshot.reviewing);
-// Where a placed block made or changed sits by its record (`objectFrame`):
-// its latest step that tells, a block made in a paste (a page of paper's
-// drawing) by its own row of it.
-function recordFrame(change) {
-  for (const step of [...change.steps].reverse()) {
-    const pasted = blockRows(step.revert?.blocks).find((b) => b[0] === change.blockId);
-    const at = pasted ? placedFrame(change.pageId, recordProps(pasted), pasted[1]) : objectFrame(step);
-    if (at?.box) return at;
-  }
-  return null;
-}
 // The changes by where they draw, built once per change of `changes`: the
 // deleted notes by their parent, in their sibling keys' order; on each
 // surface the placed blocks made or changed, and those deleted, with where
@@ -1316,13 +1032,15 @@ export const usePageChanges = (pageId) => useSelect(() => {
   pageCache = new Map(pageCache).set(pageId, value);
   return value;
 });
-// The open changes of a page's file (type "file"), in line order, for the
-// code view to draw those measured on the version it shows: the same array
-// while each entry is the same.
+// The open changes of a page's file (type "file") as the store holds them
+// now, unsorted.
+export const openFileChanges = (pageId) => [...snapshot.changes.values()]
+  .filter((c) => c.type === "file" && c.pageId === pageId && c.state === OPEN);
+// The same in line order, for the code view to draw those measured on the
+// version it shows: the same array while each entry is the same.
 let fileCache = new Map();
 export const useFileChanges = (pageId) => useSelect(() => {
-  const list = [...snapshot.changes.values()].filter((c) => c.type === "file" && c.pageId === pageId && c.state === OPEN)
-    .sort((a, b) => a.line - b.line);
+  const list = openFileChanges(pageId).sort((a, b) => a.line - b.line);
   const cached = fileCache.get(pageId);
   if (cached && cached.length === list.length && cached.every((c, i) => c === list[i])) return cached;
   fileCache = new Map(fileCache).set(pageId, list);

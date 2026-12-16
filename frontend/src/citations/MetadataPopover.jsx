@@ -300,7 +300,7 @@ export function MetadataPopover({
                   title={t("I checked these fields against the paper — mark the record as correct")}
                   onClick={verifyMeta}
                 >
-                  <CheckIcon size={12} />{t("Verify")}
+                  <CheckIcon size={14} />{t("Verify")}
                 </button>
               ) : null}
             </span>
@@ -361,7 +361,7 @@ export function MetadataPopover({
           <DialogOverlay {...backdropPress(() => setPdfTextPreview(null))}>
             <div className="reportModal" style={{ width: "min(640px, calc(100vw - 32px))" }} onClick={(e) => e.stopPropagation()}>
               <div className="reportModalTitle">{t("Extracted PDF text")}</div>
-              <div className="reportPageList" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap", fontSize: "calc(12px * var(--ui-font-scale, 1))", color: "var(--text-secondary)", padding: 10 }}>
+              <div className="reportPageList metaTextPreview" style={{ maxHeight: "60vh", whiteSpace: "pre-wrap", padding: 10 }}>
                 {pdfTextPreview.loading ? t("Extracting…") : pdfTextPreview.text}
               </div>
               {!pdfTextPreview.loading ? <div className="reportModalHint">{t("First 12,000 characters — the AI context is drawn from this.")}</div> : null}

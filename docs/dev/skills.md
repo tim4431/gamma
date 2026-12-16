@@ -185,9 +185,9 @@ typed into it runs as in the composer. Retry and an unchanged resend carry
 the message's stored skills. The live header and the History row read
 `skillTitle`, the rule the server's titles follow ("Titles and exports").
 
-**Before several.** A message stored from v0.4.12 until this change keeps
-one `skill: {id, name, args}` with its mention cut off the text. One
-reader on each side reads it as now (`skills.of_message`,
+**Before several.** A message stored by v0.4.12 to v0.4.14 keeps one
+`skill: {id, name, args}` with its mention cut off the text. One reader
+on each side reads it as a message with `skills` (`skills.of_message`,
 `chat/skills.js skillsOf`): that one skill, `/name` put back ahead of the
 text's first line that is no quote, after its quotes when it has nothing
 else, or alone. The bubble, Copy, Edit, Retry, titles, exports and a
@@ -195,8 +195,8 @@ computer's earlier messages all read through it; nothing stored is
 rewritten. `skills` wins when a message has both, even an empty list. A
 request from a tab loaded before the update posts `skill` and its text
 without the mention: the routes read it through the same reader, text and
-invocation together, so it runs with its instructions and is stored as a
-message of now. A tab of now on an older server is not handled: the server
+invocation together, so it runs with its instructions and is stored with
+`skills`. A current tab on an older server is not handled: the server
 serves its own web app, and a reload fixes it.
 
 ## What the model reads
@@ -554,8 +554,8 @@ message of `computer_chats`. One stored before several keeps `skill:
 {id, name, args}`, its text without the mention, read through
 `of_message` ("Before several"). A stale tab, the only way the web app and
 its server differ (the server serves its web app; the desktop, iPad and
-Android apps load the server's), replays a message of now without its
-skills until it reloads.
+Android apps load the server's), replays a message stored with `skills`
+without them until it reloads.
 
 ## Freshness
 

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gamma import agent_changes, external_edits, file_changes, folder_links, page_reading
+from gamma import agent_changes, external_edits, file_changes, file_hunks, folder_links, page_reading
 from gamma.db import page_now
 from gamma.local_agents import runner
 from gamma.vault import store
@@ -332,7 +332,7 @@ def test_a_deletion_survives_a_change_two_lines_below_from_another_author(lab, d
 
 def test_a_save_that_cannot_be_a_suggestion_is_logged_with_its_file(lab, disk, caplog):
     w = _folder(lab, disk)
-    wide = "% " + "x" * (file_changes.LINE_MAX + 10) + "\n"
+    wide = "% " + "x" * (file_hunks.LINE_MAX + 10) + "\n"
     with caplog.at_level(logging.WARNING, logger="gamma"):
         assert _save(lab, w, MAIN.replace("Text of part 3.\n", wide)) == []
     assert any("main.tex" in r.getMessage() and file_changes.TOO_LARGE in r.getMessage() for r in caplog.records)
