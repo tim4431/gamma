@@ -77,7 +77,7 @@ def test_exact_disk_bytes_then_online_edit_and_quiet_round(owner, project):
 def test_upgraded_project_seeds_without_any_change_and_merges(owner, project):
     key, page, path = project
     state = folder_links.get_link(key)["state"]
-    state.pop("source_bases")
+    state.pop(folder_links.SOURCE_BASES)
     folder_links.keep_state(key, state)
     with connect_vaults_db() as conn:
         conn.execute("DELETE FROM vault_bases WHERE link_id = ?", (key,))

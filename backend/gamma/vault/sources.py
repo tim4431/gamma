@@ -64,7 +64,7 @@ def base_bytes(rnd, read: Read) -> bytes | None:
 
 def seed(rnd) -> None:
     """Upgraded projects may go many rounds without a changed stat or seq."""
-    if rnd.state.get("source_bases"):
+    if rnd.state.get(folder_links.SOURCE_BASES):
         return
 
     def files():
@@ -83,7 +83,7 @@ def seed(rnd) -> None:
                 yield path, row["hash"], data
 
     store.seed_sources(rnd.id, files())
-    rnd.state["source_bases"] = True
+    rnd.state[folder_links.SOURCE_BASES] = True
 
 
 def _fetch(rnd, info: Info, *, history=False) -> bytes:
