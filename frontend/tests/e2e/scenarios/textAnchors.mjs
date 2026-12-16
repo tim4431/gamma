@@ -21,7 +21,8 @@ import { movePast } from "./pdf.mjs";
 // accepted. A selection reaches the chat by its line and file; on a phone
 // the popup comments on a selection in the popover and the badge opens it.
 // A row's dot brings a range drawn just past the screen into view; a click
-// at a soft wrap is the range's under it, never the blank beside it.
+// at a soft wrap is the range's under it, never the blank beside it; a
+// badge stands at its mark's end beside the text a suggestion struck.
 // The vaults recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user
 // agent).
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
@@ -699,6 +700,51 @@ export async function textAnchorScenarios(env) {
         await none("blank", `a click right of the first row, though "${next.quote}" starts the second`);
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    await step("text anchors: a range's badge stands at its mark's end, not past the text a suggestion struck right after it", async () => {
+      // "equation" in "equation~\eqref{eq:loss}", the reference after it to go
+      const n = 35, text = linesNow[n - 1], word = "equation", cut = "~\\eqref{eq:loss}";
+      assert(text.includes(word + cut), `line ${n}: ${text}`);
+      const col = text.indexOf(word);
+      const { id } = await rangeOn(linesNow, await docHash(main.id), { line: n, col, end: n, end_col: col + word.length }, "Which equation?");
+      const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
+      await reviewing(true);
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await codeShown(page);
+        await page.locator(`${CODE}[contenteditable="true"]`).waitFor();
+        await toEnd(page);
+        await page.locator(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`).waitFor({ timeout: 10000 });
+        // the reference deleted from the keyboard (a press beside the mark
+        // would meet its badge): the caret at the line's start, then past
+        // the word
+        const start = await held(page, codeNeedle, [CODE, text.slice(0, col), false], `line ${n} to hold still`);
+        await page.mouse.click(start.x1, start.y1);
+        for (let i = 0; i < col + word.length; i++) await page.keyboard.press("ArrowRight");
+        for (let i = 0; i < cut.length; i++) await page.keyboard.press("Delete");
+        // in px: the mark's right edge, the struck text's span, the badge's left edge
+        const look = () => page.evaluate(([code, id]) => {
+          const mark = [...document.querySelectorAll(`${code} [data-hl-id="${id}"]`)].pop();
+          const del = mark?.closest(".cm-line").querySelector(".diffDel");
+          const anchor = document.querySelector(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`)?.closest(".pdfNoteAnchor");
+          if (!mark || !del || !anchor) return null;
+          const m = [...mark.getClientRects()].pop(), d = del.getBoundingClientRect();
+          return { mark: Math.round(m.right), del: [Math.round(d.left), Math.round(d.right)], badge: Math.round(anchor.getBoundingClientRect().left) };
+        }, [CODE, id]);
+        await until(async () => { const l = await look(); return !!l && Math.abs(l.del[0] - l.mark) <= 2 && l.del[1] - l.mark > 40; },
+          { what: "the reference struck right after the mark" });
+        // the badges measured again with the struck text drawn
+        await page.setViewportSize({ width: 1280, height: 820 });
+        let seen = null;
+        await until(async () => {
+          const before = seen;
+          seen = await look();
+          return !!seen && JSON.stringify(seen) === JSON.stringify(before) && Math.abs(seen.badge - seen.mark - 2) <= 2;
+        }, { timeout: 5000, what: "the badge at the mark's end" }).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(seen)}`); });
+        assertNoProblems(page);
+      } finally { await ctx.close(); await reviewing(false); }
     });
   } finally {
     await server.stop();

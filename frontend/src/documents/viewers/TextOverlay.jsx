@@ -4,8 +4,8 @@
 // text rides with it, the column does not.
 //
 // The badges (`.docTextOverlay`) lie inside CodeMirror's scroller over the
-// content's box, so they scroll with the text both ways: a NoteBadge at the
-// end of a range's last line (a lost range's beside its tag) for a range
+// content's box, so they scroll with the text both ways: a NoteBadge past
+// a range's last character (a lost range's beside its tag) for a range
 // with a note, or with threads no card shows (a phone, no room).
 //
 // The comment column (`.docTextMarginHost`) stands outside the scroller, in
@@ -75,7 +75,7 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
       }
       const badges = new Map();
       for (const h of wanted.current.badged) {
-        const end = badgeEnd(v, h, box);
+        const end = badgeEnd(v, places.get(h.id), box);
         if (end) badges.set(h.id, end);
       }
       return {
@@ -171,20 +171,16 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
   );
 }
 
-// Where a range's badge stands, {x, y} in the content's px: past the end of
-// its last line's text, or a lost range's past its tag; null while that
-// line is not drawn (CodeMirror draws the lines near the view alone).
-function badgeEnd(view, h, box) {
-  if (h.position?.lost) {
-    const tag = view.contentDOM.querySelector(`.docHlLost[data-hl-id="${CSS.escape(h.id)}"]`);
-    if (!tag) return null;
-    const r = tag.getBoundingClientRect();
-    return { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
-  }
-  const mark = view.contentDOM.querySelectorAll(`[data-hl-id="${CSS.escape(h.id)}"]`);
-  const last = mark[mark.length - 1];
-  if (!last) return null;
-  const rects = last.getClientRects();
-  const r = rects[rects.length - 1] || last.getBoundingClientRect();
-  return { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
+// Where a range's badge stands, {x, y} in the content's px, from `place`
+// (highlightPlaces' {from, to}, a lost range's tag at from = to): past its
+// mark's last character (CodeMirror's coordsForChar, so the struck text or
+// the insertion bar an agent's change draws at the range's end does not
+// push it on; a mark whose last line's text went ends at that line's
+// start), or a lost range's past its tag; null while that line is not
+// drawn (CodeMirror draws the lines near the view alone).
+function badgeEnd(view, place, box) {
+  if (!place) return null;
+  const r = place.from === place.to ? view.coordsAtPos(place.from, -1)
+    : view.coordsForChar(place.to - 1) || view.coordsAtPos(place.to, -1);
+  return r && { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
 }
