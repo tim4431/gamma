@@ -1094,7 +1094,13 @@ derive a theme's colours from its scheme, so the shell pages set
 `app/prefDefs.js`. The bar is Gamma's chrome colour (`--bg-page`, the same
 as Gamma's topbar under it), and `main.js`'s title-bar palette repeats that
 colour per theme. The same test checks both copies. The icons are the same
-stroke glyphs as `frontend/src/shared/ui/Icons.jsx`.
+stroke glyphs as `frontend/src/shared/ui/Icons.jsx`. The chrome's
+stylesheets (`theme.css` and the `<style>` blocks of the two pages) are
+under Gamma's design-token ratchet: `frontend/tests/designTokens.test.mjs`
+fails when one of them gains a raw value that a token should give (a
+colour, a font size, a space…) over what
+`frontend/tests/design-baseline-desktop.json` records
+([docs/dev/ui-design.md "Ratchets"](../../docs/dev/ui-design.md#ratchets)).
 
 **The iPad and Android apps show these pages too.** Each copies `ui/`
 into the app and shows `bar.html` above its web view and `launcher.html`
@@ -2145,7 +2151,8 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   primary / ghost / danger / `sm` / `iconSq` variants, `ctlBtn`, `uiInput`,
   `switch`, the `dot` states) for the shell pages. The pages take every
   size, radius and shadow from the tokens (`--fs-*`, `--radius-*`,
-  `--shadow-*`, `--font-mono`), icons at Gamma's 14 / 16 / 20 px with its
+  `--shadow-*`, `--font-mono`), each padding, margin and gap that is a
+  step of the scale from `--space-*`, icons at Gamma's 14 / 16 / 20 px with its
   1.6 px stroke, and section labels in Gamma's sentence case; and the
   iPad and Android apps' rules (touch sizes under
   `body[data-touch]`; "Window").

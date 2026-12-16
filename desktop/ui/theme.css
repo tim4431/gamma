@@ -10,7 +10,7 @@
    SIL Open Font License in fonts/OFL.txt). Other scripts fall through
    --font-sans to the system face. */
 @font-face {
-  font-family: "Inter Variable";
+  font-family: "Inter Variable"; /* ds-allow: the face itself, which --font-sans names */
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;

@@ -439,7 +439,9 @@ only get better.
   deliberate improvement, `node tools/themes.mjs --baseline` records the
   new floor.
 - **Raw values.** `tests/designTokens.test.mjs` scans every stylesheet
-  under `src/` (tokens.css aside) for values that should be tokens: a
+  under `src/` (tokens.css aside) and the desktop shell's chrome
+  (`desktop/ui/theme.css` and the `<style>` blocks of its pages) for
+  values that should be tokens: a
   colour literal, a pixel font size, a corner radius over 2 px, an
   elevation shadow, a z-index above 9, a transition's time under half a
   second or its easing written out (a bezier or keyword: a fade leaves it
@@ -456,7 +458,8 @@ only get better.
   `ch`, `cq*`, a `calc()` of tokens and a 1–2 px hairline or nudge are
   fine; grid tracks, widths and heights are measures, not spaces, and
   `@keyframes` travel is motion. It fails when a file holds more of one
-  kind than `tests/design-baseline.json` records, and lists the new
+  kind than its baseline records (`tests/design-baseline.json`, and
+  `tests/design-baseline-desktop.json` for `desktop/ui/`), and lists the new
   offenders, twenty a file and then the command that lists the rest
   (`node tools/designTokens.mjs --list space settings/` lists one kind
   under one path). The stylesheets under `settings/` hold no raw space at
@@ -530,7 +533,9 @@ and `tests/themes.test.mjs` fails while a copy differs from its source.
 `desktop/ui/theme.css` and `extension/popup.css` repeat this page's control
 recipes (buttons, icon buttons, fields, the switch, the focus ring), and
 their pages follow the same type, radius, icon and label rules. The
-extension can't know the app's pinned theme, so `extension/theme.js` sets
+desktop's chrome is under the raw-values ratchet ([Ratchets](#ratchets))
+with a baseline of its own, and its spaces take a `--space-*` step
+wherever one fits. The extension can't know the app's pinned theme, so `extension/theme.js` sets
 Light or Dark from the OS before the stylesheets paint.
 
 ## One control set, everywhere

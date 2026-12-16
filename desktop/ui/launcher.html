@@ -12,54 +12,54 @@
   /* Until the first list arrives: the page's colour only, no empty list. */
   html[data-loading] .wrap { visibility: hidden; }
   .wrap { max-width: 680px; margin: 0 auto; padding: 40px 28px 64px; }
-  .head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  .head { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-3); }
   .head svg { width: 40px; height: 40px; flex-shrink: 0; }
   h1 { font-size: var(--fs-xl); font-weight: 600; line-height: var(--lh-tight); margin: 0; }
   .sub { color: var(--text-muted); margin: 0 0 26px; }
   /* A section label: Gamma's (sentence case, the text keeps its own case). */
-  .sectionTitle { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; margin: 22px 0 8px; }
-  .cards { display: flex; flex-direction: column; gap: 8px; }
+  .sectionTitle { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); font-size: var(--fs-xs); font-weight: 600; margin: 22px 0 var(--space-4); }
+  .cards { display: flex; flex-direction: column; gap: var(--space-4); }
   .card {
     background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
-    padding: 12px 14px; display: flex; align-items: center; gap: 12px;
+    padding: var(--space-5) 14px; display: flex; align-items: center; gap: var(--space-5);
   }
   .card:hover { border-color: var(--border-light); }
   .card .kind { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--bg-elevated); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; }
   .card .kind svg { width: 20px; height: 20px; stroke-width: 1.92; }
   .card .info { flex: 1; min-width: 0; }
-  .card .name { font-weight: 600; font-size: var(--fs-md); display: flex; align-items: center; gap: 8px; }
+  .card .name { font-weight: 600; font-size: var(--fs-md); display: flex; align-items: center; gap: var(--space-4); }
   .card .name .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { font-size: var(--fs-2xs); font-weight: 500; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 1px 7px; flex-shrink: 0; }
   .badge.last { color: var(--accent); border-color: var(--accent-bg); background: var(--accent-bg-light); }
-  .card .detail { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-  .card .detail .sep { margin: 0 6px; color: var(--text-dim); }
+  .card .detail { color: var(--text-muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: var(--space-1); }
+  .card .detail .sep { margin: 0 var(--space-3); color: var(--text-dim); }
   .card .detail .addr { font-family: var(--font-mono); color: var(--text-secondary); -webkit-user-select: text; user-select: text; }
-  .card .actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-  .card .actions .uiBtn { margin-right: 6px; }
-  .adders { display: flex; gap: 8px; margin-top: 12px; }
-  .status { margin-top: 16px; color: var(--text-muted); min-height: 20px; font-size: var(--fs-xs); }
+  .card .actions { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+  .card .actions .uiBtn { margin-right: var(--space-3); }
+  .adders { display: flex; gap: var(--space-4); margin-top: var(--space-5); }
+  .status { margin-top: var(--space-6); color: var(--text-muted); min-height: 20px; font-size: var(--fs-xs); }
   .status.err { color: var(--danger); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 
   /* A server that would not open: what happened, in its own words underneath,
      and the one thing that would fix it. Raw output stays folded away. */
-  .fail { margin-top: 16px; border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-lg); background: var(--bg-card); padding: 12px 14px; }
-  .fail .fHead { display: flex; align-items: flex-start; gap: 8px; }
+  .fail { margin-top: var(--space-6); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: var(--radius-lg); background: var(--bg-card); padding: var(--space-5) 14px; }
+  .fail .fHead { display: flex; align-items: flex-start; gap: var(--space-4); }
   .fail .fHead > svg { width: 16px; height: 16px; stroke-width: 2.4; color: var(--danger); flex-shrink: 0; margin-top: 1px; }
   .fail .fTitle { font-size: var(--fs-sm); font-weight: 600; flex: 1; }
-  .fail .fHint { color: var(--text-muted); font-size: var(--fs-xs); margin-top: 6px; }
+  .fail .fHint { color: var(--text-muted); font-size: var(--fs-xs); margin-top: var(--space-3); }
   .fail .fDetail, .fail details pre { font-family: var(--font-mono); line-height: 1.5; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); -webkit-user-select: text; user-select: text; }
-  .fail .fDetail { font-size: var(--fs-xs); color: var(--text-secondary); padding: 6px 8px; margin-top: 8px; white-space: pre-wrap; }
-  .fail .fActs { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .fail .fDetail { font-size: var(--fs-xs); color: var(--text-secondary); padding: var(--space-3) var(--space-4); margin-top: var(--space-4); white-space: pre-wrap; }
+  .fail .fActs { display: flex; gap: var(--space-3); margin-top: 10px; flex-wrap: wrap; }
   /* A certificate the card offers to trust: what it says of itself, the fingerprint to compare. */
-  .fail .fCert { margin-top: 8px; font-size: var(--fs-xs); color: var(--text-secondary); display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+  .fail .fCert { margin-top: var(--space-4); font-size: var(--fs-xs); color: var(--text-secondary); display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
   .fail .fCert .k { color: var(--text-muted); }
   .fail .fCert .v { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
   .fail .fCert .v.mono { font-family: var(--font-mono); }
-  .fail .fNote { color: var(--danger); font-size: var(--fs-xs); margin-top: 6px; }
-  dialog .formActs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .fail .fNote { color: var(--danger); font-size: var(--fs-xs); margin-top: var(--space-3); }
+  dialog .formActs { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: 10px; }
   .fail details { margin: 10px 0 0; }
-  .fail details pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-2xs); color: var(--text-muted); padding: 8px 10px; }
-  .empty { color: var(--text-muted); text-align: center; padding: 30px 16px; border: 1px dashed var(--border-light); border-radius: var(--radius-lg); }
+  .fail details pre { margin: var(--space-3) 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-2xs); color: var(--text-muted); padding: var(--space-4) 10px; }
+  .empty { color: var(--text-muted); text-align: center; padding: 30px var(--space-6); border: 1px dashed var(--border-light); border-radius: var(--radius-lg); }
   .empty b { color: var(--text-secondary); }
 
   dialog {
@@ -67,27 +67,27 @@
     border-radius: var(--radius-lg); box-shadow: var(--shadow-3); padding: 20px; width: 440px; max-width: 90vw;
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
-  dialog h3 { margin: 0 0 12px; font-size: var(--fs-md); font-weight: 600; }
-  dialog p { margin: 0 0 8px; color: var(--text-muted); font-size: var(--fs-xs); }
-  dialog label { display: block; color: var(--text-muted); font-size: var(--fs-xs); margin: 10px 0 4px; }
-  dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-  .creds { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.7; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+  dialog h3 { margin: 0 0 var(--space-5); font-size: var(--fs-md); font-weight: 600; }
+  dialog p { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--fs-xs); }
+  dialog label { display: block; color: var(--text-muted); font-size: var(--fs-xs); margin: 10px 0 var(--space-2); }
+  dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); margin-top: 18px; }
+  .creds { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.7; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4) 10px; -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .settings { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
-  .setRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+  .settings { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5) 14px; }
+  .setRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3) 0; }
   .setRow .l { font-size: var(--fs-sm); }
   .setRow .d { color: var(--text-muted); font-size: var(--fs-xs); margin-top: 1px; }
   .setRow .d.path { font-family: var(--font-mono); word-break: break-all; -webkit-user-select: text; user-select: text; }
-  .setRow .btns { display: flex; gap: 6px; flex-shrink: 0; }
-  .moveProgress { margin-top: 6px; }
+  .setRow .btns { display: flex; gap: var(--space-3); flex-shrink: 0; }
+  .moveProgress { margin-top: var(--space-3); }
   .moveProgress progress { display: block; width: 100%; max-width: 360px; height: 4px; appearance: none; border: none; border-radius: 2px; overflow: hidden; background: var(--border); }
   .moveProgress progress::-webkit-progress-bar { background: var(--border); }
   .moveProgress progress::-webkit-progress-value { background: var(--accent); transition: width 0.15s; }
   details { margin-top: 14px; color: var(--text-muted); }
   details summary { cursor: pointer; font-size: var(--fs-xs); }
-  details .settings { margin-top: 8px; }
-  details label { display: block; font-size: var(--fs-xs); margin: 8px 0 3px; }
-  details .row { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  details .settings { margin-top: var(--space-4); }
+  details label { display: block; font-size: var(--fs-xs); margin: var(--space-4) 0 3px; }
+  details .row { margin-top: var(--space-5); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .detected { font-size: var(--fs-2xs); }
   .foot { margin-top: 26px; color: var(--text-dim); font-size: var(--fs-2xs); display: flex; justify-content: space-between; }
 </style>
