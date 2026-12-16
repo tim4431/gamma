@@ -115,9 +115,10 @@ send its tokens on to another address." The sidecar refuses them too.
 
 **Identity is exact.** A view is a given server only when its origin
 equals the link's stored origin. Every place that mints a token or sends
-a `remote_url` (`keepOffline`, `addFolderVault`, `makeRemoteWorkFolder`,
-`addFileVault`, `changePush`, `showComputer`) takes the origin from
-`remoteOf`, which refuses an address the links moved away from; the
+a `remote_url` (`keepOffline`, `hostVault`, `changePush`, `showComputer`)
+gets an origin read from `remoteOf` (`keepOffline`, `addFolderVault`,
+`addFileVault`, `newRemoteFolder`, `changePush`, `showComputerOf`),
+which refuses an address the links moved away from; the
 comparisons (`computerLinkOf`, `registry.findMirror`, `pageOnDisk`, the
 page's asks) stay exact against the window's origin. Navigation is
 rerouted instead: a load of a moved-away address (`registry.moved`) in
@@ -2080,7 +2081,7 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   into, the shell's word and the native pickers and questions, the tray and
   background mode, one app per profile, `--smoke` self-test, sidecar
   cleanup on quit, the `GAMMA_SHELL_TEST` hook the e2e suite drives, and
-  `ctx`, the context its sections share (the six below).
+  `ctx`, the context its sections share (the seven below).
 - The sections of the main process, each handed `ctx` by main.js and
   driven through it by `test/main.test.js`:
   - `lib/addresses.js` — a remote's address and certificate: the links
@@ -2088,8 +2089,12 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
     certificates trusted by their fingerprint and the verify proc ("A
     remote's address and certificate").
   - `lib/vaults.js` — the synced vaults and work folders over the servers'
-    API: the ways in, the vault dialog, each vault's switches and rounds
-    ("Synced vaults").
+    API: the ways in, the vault dialog, a remote's vault made on the host
+    (`hostVault`), each vault's switches and rounds ("Synced vaults").
+  - `lib/remoteFolders.js` — a synced folder of another server: made from
+    a folder of no pages there or by *Add a synced folder…* in its window,
+    its tracking dialog over the window, and a Cancel that outlived the
+    dialog ("A remote server's folder").
   - `lib/thisComputer.js` — this computer shown on the servers its vaults
     sync with, its agents and the servers whose turns they answer, a vault
     removed, a page's file on this computer and its agent's terminal, the

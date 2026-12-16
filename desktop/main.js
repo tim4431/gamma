@@ -71,6 +71,7 @@ const certs = require('./lib/certs');
 const hostScope = require('./lib/hostScope');
 const addresses = require('./lib/addresses');
 const vaults = require('./lib/vaults');
+const remoteFolders = require('./lib/remoteFolders');
 const thisComputer = require('./lib/thisComputer');
 const syncPanel = require('./lib/syncPanel');
 const agentAskBar = require('./lib/agentAskBar');
@@ -519,7 +520,7 @@ function createWindow({ inactive = false } = {}) {
 }
 
 // The tracking dialog of a work folder of another server, over the content
-// (lib/vaults.js trackOver): a view of its own, below the bar, sized,
+// (lib/remoteFolders.js trackOver): a view of its own, below the bar, sized,
 // focused, hidden and closed with the window, that shows the host's page in
 // the host's own session, the one that made the link (`keeping-<hostId>`,
 // main.js localServer), so the window never leaves the server it shows and
@@ -586,7 +587,7 @@ function guardPartition(partition) {
 
 // The tracking dialog's view gone (its word, the window closing or showing
 // something else, its page failing), then what became of the link read and
-// said (`done`, lib/vaults.js trackedSaid), told how it went: `refused`, a
+// said (`done`, lib/remoteFolders.js trackedSaid), told how it went: `refused`, a
 // Cancel the server refused (its page's word); `failed`, its page did not
 // load, which the bar said already.
 function closeTrackOverlay({ refused = false, failed = false } = {}) {
@@ -1005,10 +1006,12 @@ async function reachFolder(srv, dir) {
   return true;
 }
 
-// The local server that hosts what this computer keeps of remote servers —
-// the clones and the synced vaults: the first local server, made when
-// there is none (hostOf), started, and signed into with its seeded
-// credentials in the session of `api`.
+// The local server that hosts what this computer keeps of remote servers
+// (hostOf: the first local server, made when there is none), started and
+// signed into with its seeded credentials in the session of `api`: the
+// window's, for a clone, which the window opens there next (keepOffline).
+// The synced vaults reach the host in its own session (lib/vaults.js
+// startHost).
 async function ensureHost(api) {
   const local = vaults.hostOf();
   const entry = await startLocal(local);
@@ -2024,10 +2027,11 @@ async function runSmoke() {
 }
 
 // ---------------------------------------------------------- the sections -----
-// The shell's sections in lib/ (addresses.js, vaults.js, thisComputer.js,
-// syncPanel.js, agentAskBar.js, systemFiles.js) share one context, `ctx`:
-// main.js's window and server state as accessors, the functions of main.js
-// they call, and every section's exported names, its state through getters.
+// The shell's sections in lib/ (addresses.js, vaults.js, remoteFolders.js,
+// thisComputer.js, syncPanel.js, agentAskBar.js, systemFiles.js) share one
+// context, `ctx`: main.js's window and server state as accessors, the
+// functions of main.js they call, and every section's exported names, its
+// state through getters.
 // A section reaches the rest of the shell only through it (`ctx.openServer`,
 // `ctx.busy = …`), so no section requires another; main.js names a
 // section's function by its module (`vaults.addFolderVault`). Each section
@@ -2056,7 +2060,6 @@ const ctx = {
   revokedToken,
   startLocal,
   reachFolder,
-  ensureHost,
   localServer,
   JSON_TYPE,
   shellWord,
@@ -2080,7 +2083,7 @@ const ctx = {
   openServer,
   buildMenu,
 };
-for (const section of [addresses, vaults, thisComputer, syncPanel, agentAskBar, systemFiles]) {
+for (const section of [addresses, vaults, remoteFolders, thisComputer, syncPanel, agentAskBar, systemFiles]) {
   const { init, ...names } = Object.getOwnPropertyDescriptors(section);
   Object.defineProperties(ctx, names);
   section.init(ctx);

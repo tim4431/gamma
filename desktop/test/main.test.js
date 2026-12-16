@@ -650,8 +650,7 @@ test('a vault of another server keeps pulling and pushes PDFs at most: its switc
   s.fake.routes = (p, init) => (p === '/api/folder-links/v1' && init.method === 'PATCH' ? vaultLink() : null);
   const patches = () => s.fake.calls.filter((c) => c.path === '/api/folder-links/v1' && c.method === 'PATCH').map((c) => c.body);
   await shell.refreshKeeping();
-  await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'pull', false),
-    /^Error: A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from a new or an empty folder\.$/);
+  await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'pull', false), { message: keeping.REMOTE_RULE });
   await assert.rejects(shell.keepingAction('vault', s.srv.id, 'v1', 'push', 'everything'), /pushes PDFs at most/);
   assert.deepEqual(patches(), [], 'nothing was changed');
   await shell.keepingAction('vault', s.srv.id, 'v1', 'pull', true);
@@ -1528,9 +1527,8 @@ test('an empty folder of another server synced with a directory becomes a work f
     ses.emit('will-download', {}, item);
     assert.equal(item.cancelled, true);
 
-    // its word is taken from its own page only, for its link; Saved, what the host says follows in the bar
+    // its word is taken from its own page only (shellSecurity.fromTrackOverlay, tested above), for its link; Saved, what the host says follows in the bar
     assert.equal(shell.trackDone({ sender: view.webContents, senderFrame: { url: wc.url } }, 'w1'), false, 'the window\'s page');
-    assert.equal(shell.trackDone({ sender: wc, senderFrame: { url: wc.url } }, 'w1'), false, 'a subframe');
     assert.equal(trackDoneFrom(wc, 'other'), false, 'another link');
     assert.ok(shell.trackOverlay(), 'still up');
     host.fake.vaults = host.fake.vaults.map((v) => ({ ...v, choosing: false }));
@@ -1884,6 +1882,48 @@ test('a third vault of one file in one directory asks first: sync the folder (it
     assert.deepEqual(made().at(-1), { kind: 'file', page: 'p3', path: third });
   } finally {
     delete process.env.GAMMA_SHELL_PICK_FILE;
+    shell.pretendShown(null, null);
+  }
+});
+
+test('a page of another server pushed from a file: a write token minted there with the window\'s session, the vault of one file made on the host with the shell\'s word, the host started at launch; one the host refuses revokes its token', async () => {
+  fresh();
+  const host = server('Host');
+  const nas = server('NAS', [], { remote: 'http://nas.lan:9001' });
+  const file = path.join(fs.mkdtempSync(path.join(dir, 'FarPdf-')), 'paper.pdf');
+  fs.writeFileSync(file, '%PDF-1.4\n');
+  let refuse = null;
+  host.fake.routes = (p, init) => (p === '/api/folder-links' && init.method === 'POST'
+    ? refuse || fileLink('f1', file, { workspace_id: 'team', remote_url: 'http://nas.lan:9001' }) : null);
+  const shown = computerRoutes(host, nas);
+  const routes = nas.fake.routes;
+  nas.fake.routes = (p, init) => (p === '/api/blocks/p3' ? { id: 'p3', content: 'Paper C', properties: {} } : routes(p, init));
+  const realStart = sidecar.start;
+  sidecar.start = async () => ({ url: 'http://127.0.0.1:50999', port: 50999 });
+  electron.session.defaultSession.fetch = async (url, init = {}) => nas.fake.answer(new URL(url).pathname, init, new URL(url));
+  shell.pretendShown(nas.srv, windowOn(host.fake, [{ origin: 'http://nas.lan:9001', fake: nas.fake }], 'team'));
+  process.env.GAMMA_SHELL_PICK_FILE = file;
+  const made = () => host.fake.calls.filter((c) => c.path === '/api/folder-links' && c.method === 'POST');
+  try {
+    assert.equal((await shell.addFileVault('team', 'p3')).id, 'f1');
+    const [token] = shown.minted;
+    assert.deepEqual([token.scope, token.name], ['write', 'Gamma desktop: Paper C from paper.pdf']);
+    const mint = nas.fake.calls.find((c) => c.path === '/api/integrations/tokens' && c.method === 'POST');
+    assert.equal(mint.headers['X-Gamma-Workspace'], 'team');
+    assert.deepEqual(made()[0].body, { kind: 'file', page: 'p3', path: file, remote_url: 'http://nas.lan:9001', workspace: 'team',
+      token: token.token, token_id: token.id });
+    assert.equal(made()[0].headers['X-Gamma-Shell'], shell.shellSecret, 'the shell\'s word, to the host');
+    assert.equal(shell.registry.getSettings().folderHost, host.srv.id, 'the host is remembered for launch');
+    assert.match(shell.notice(), /^“Paper C” is pushed from paper\.pdf: each new version becomes its PDF\./);
+    for (const c of nas.fake.calls) assert.ok(!(c.body && JSON.stringify(c.body).includes(file)), 'no path goes to the remote');
+
+    refuse = { failWith: 400, body: { detail: 'Only one vault pushes into a page.' } };
+    await assert.rejects(shell.addFileVault('team', 'p3'), /Only one vault pushes into a page/);
+    assert.equal(revoked(nas).at(-1), `${shown.minted.at(-1).id}@team`, 'the token minted for it revoked');
+  } finally {
+    sidecar.start = realStart;
+    delete process.env.GAMMA_SHELL_PICK_FILE;
+    delete electron.session.defaultSession.fetch;
     shell.pretendShown(null, null);
   }
 });
@@ -2650,9 +2690,11 @@ test('a file opened with Gamma opens its vault\'s page, ticks a file its work fo
     assert.equal(view.loaded.length, shownBefore, 'the window goes nowhere');
     assert.match(shell.notice(), /: tick it and save; it opens on nas\.lan:9001 after the synced folder's next round\.$/);
     const told = shell.notice();
+    const panelReads = () => host.fake.calls.filter((c) => c.path === '/api/mirrors').length;
+    const panelRead = panelReads();
     assert.equal(trackDoneFrom(shell.trackOverlay().view.webContents, 'v2'), true); // closed: saved, or left without saving
-    await until(() => !shell.trackOverlay(), 'closed');
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(shell.trackOverlay(), null);
+    await until(() => panelReads() > panelRead, 'what became of it read on the host, then the panel read again');
     assert.equal(shell.notice(), told, 'nothing claims it was saved: the notice that opened the dialog said how it reaches the NAS');
     shell.pretendShown(host.srv, view, appWindow);
     answers[tex] = file(remote, { rel: 'main.tex', tracked: true });
@@ -2875,16 +2917,16 @@ test('a start that names a file or a folder never goes hidden into the tray, a l
 
 test('every token minted on another server is asked of the host first, every address sent comes from remoteOf, and the shell follows no redirect', () => {
   // main.js and its sections in lib/
-  const src = ['main.js', ...['addresses', 'vaults', 'thisComputer', 'syncPanel', 'agentAskBar', 'systemFiles'].map((s) => `lib/${s}.js`)]
+  const src = ['main.js', ...['addresses', 'vaults', 'remoteFolders', 'thisComputer', 'syncPanel', 'agentAskBar', 'systemFiles'].map((s) => `lib/${s}.js`)]
     .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
   const fns = new Map(src.split(/\n(?=(?:async )?function \w+\()/).map((f) => [(/function (\w+)/.exec(f) || [])[1], f]));
   const minting = [...fns].filter(([, f]) => /'\/api\/integrations\/tokens', \{\s*method: 'POST'/.test(f)).map(([name]) => name);
-  assert.deepEqual(minting.sort(), ['addFileVault', 'addFolderVault', 'changePush', 'keepOffline', 'makeRemoteWorkFolder', 'showComputer']);
+  assert.deepEqual(minting.sort(), ['changePush', 'hostVault', 'keepOffline', 'showComputer']);
   for (const name of minting) {
     const f = fns.get(name);
     assert.ok(f.includes('beforeMint(') && f.indexOf('beforeMint(') < f.indexOf('\'/api/integrations/tokens\', {'), `${name} asks the host before it mints`);
   }
-  // the other two are handed the origin by these
+  // the others are handed the origin by these
   for (const name of ['keepOffline', 'addFolderVault', 'addFileVault', 'changePush', 'showComputerOf']) assert.match(fns.get(name), /remoteOf\(/, name);
   assert.match(fns.get('serverApi'), /redirect: 'error'/);
 });

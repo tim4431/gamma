@@ -81,7 +81,7 @@ const DEFAULTS = {
     // The origins a token may go to over plain http:// without asking again.
     plainAccepted: [],
     // The synced folders of remote servers whose Cancel may outlive their
-    // dialog, by link id (lib/vaults.js keepFresh): settled at the next
+    // dialog, by link id (lib/remoteFolders.js keepFresh): settled at the next
     // reading of the host's links, after a restart too.
     freshLeft: {},
   },

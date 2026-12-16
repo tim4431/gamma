@@ -388,7 +388,7 @@ function itemsOf(server, { mirrors = [], links = [], zotero: zoteroLinks = [], r
 // folder is that server's, and the host has its pages only to write them
 // to the directory. Push goes as far as PDFs: everything would make that
 // server's pages the directory's, which takes the takeover no round runs
-// over HTTP. A synced folder there is made anew (lib/vaults.js
+// over HTTP. A synced folder there is made anew (lib/remoteFolders.js
 // makeRemoteWorkFolder), of a new folder or an empty one.
 const REMOTE_RULE = 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from a new or an empty folder.';
 
@@ -432,7 +432,7 @@ const WHOLE_RULE = 'A vault of the whole library cannot push everything: make on
 function newFolderSaid({ path: dir, folder, place, preview = {} }) {
   const p = preview || {};
   if (p.refusal) return { ok: false, text: p.refusal };
-  if (place.refusal) return { ok: false, text: said(place.refusal) }; // that server takes no synced folder (lib/vaults.js remoteWorkRefusal)
+  if (place.refusal) return { ok: false, text: said(place.refusal) }; // that server takes no synced folder (lib/remoteFolders.js remoteWorkRefusal)
   if (place.remote && p.marker && !p.marker.link_id) return { ok: false, text: farOrphan(dir, true) };
   const main = place.remote
     ? `A new folder “${folder}” is made in ${place.name}: the files you choose next are uploaded there, and what its editors change there is written to ${dir}.`
