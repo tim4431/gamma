@@ -145,7 +145,7 @@ while the computer is off. There the maker allows it with *Edits made
 online* in the file dialog.
 
 ```mermaid
-flowchart LR
+flowchart TD
   accTitle: Who does what with a source file on another server
   accDescr: Browsers save the text on the server, each save naming the version it started from. The computer that keeps the folder merges the server's version with the disk's at its next round, and a clash becomes a suggestion.
   tabs["Browser tabs"] -->|"save, naming the<br/>version they read"| server["The server<br/>keeps what is saved"]
