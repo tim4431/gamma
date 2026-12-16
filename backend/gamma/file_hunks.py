@@ -119,6 +119,26 @@ def restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
     return out
 
 
+def _kept(ko: list[str], kn: list[str], most: int | None = None):
+    """The lines ``ko`` and ``kn`` (``key``s) have in common, as runs
+    ``(i, j, n)``, ``ko[i:i + n]`` standing as ``kn[j:j + n]``, in order:
+    the common head, difflib's matcher (no autojunk) over what lies between
+    it and the common tail unless a side of that is past ``most`` lines,
+    and the tail last, which ends both. A run may be empty."""
+    head = 0
+    while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
+        head += 1
+    tail = 0
+    while tail < len(ko) - head and tail < len(kn) - head and ko[-1 - tail] == kn[-1 - tail]:
+        tail += 1
+    b, d = len(ko) - tail, len(kn) - tail
+    yield 0, 0, head
+    if most is None or (b - head <= most and d - head <= most):
+        for i, j, n in SequenceMatcher(None, ko[head:b], kn[head:d], autojunk=False).get_matching_blocks():
+            yield head + i, head + j, n
+    yield b, d, tail
+
+
 def with_ends(old: list[str], text: str) -> str:
     """``text`` (the editor's, its lines ended as it likes) with the line ends
     of the file it replaces (``old``, ``lines_of``): of a file whose lines
@@ -132,20 +152,8 @@ def with_ends(old: list[str], text: str) -> str:
     out = [_bare(line) + common if _end(line) else line for line in new]
     if len({_end(line) for line in old} - {""}) <= 1:
         return "".join(out)
-    ko, kn = [key(x) for x in old], [key(x) for x in new]
-    head = 0
-    while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
-        out[head] = old[head]
-        head += 1
-    tail = 0
-    while tail < len(ko) - head and tail < len(kn) - head and ko[-1 - tail] == kn[-1 - tail]:
-        out[len(kn) - 1 - tail] = old[len(ko) - 1 - tail]
-        tail += 1
-    for tag, i1, i2, j1, _j2 in SequenceMatcher(None, ko[head:len(ko) - tail], kn[head:len(kn) - tail],
-                                                autojunk=False).get_opcodes():
-        if tag == "equal":
-            for k in range(i2 - i1):
-                out[head + j1 + k] = old[head + i1 + k]
+    for i, j, n in _kept([key(line) for line in old], [key(line) for line in new]):
+        out[j:j + n] = old[i:i + n]
     return "".join(out)
 
 
@@ -172,29 +180,16 @@ def hunks(old: list[str], new: list[str], *, separate=False) -> list[Hunk]:
     the change is one hunk from its first changed line to its last.
     A conflict (``separate``) needs a decision per hunk and refuses that
     shortcut: Inseparable instead."""
-    ko, kn = [key(x) for x in old], [key(x) for x in new]
-    head = 0
-    while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
-        head += 1
-    tail = 0
-    while tail < len(ko) - head and tail < len(kn) - head and ko[-1 - tail] == kn[-1 - tail]:
-        tail += 1
-    a, b, c, d = head, len(ko) - tail, head, len(kn) - tail
-    if a == b and c == d:
-        return []
-    if b - a > MAX_LINES or d - c > MAX_LINES:
-        if separate:
-            raise Inseparable("Too many lines to separate the conflicts.")
-        return [Hunk(a, b, c, d)]
     out: list[Hunk] = []
-    for tag, i1, i2, j1, j2 in SequenceMatcher(None, ko[a:b], kn[c:d], autojunk=False).get_opcodes():
-        if tag == "equal":
-            continue
-        h = Hunk(a + i1, a + i2, c + j1, c + j2)
-        if out and out[-1].b == h.a and out[-1].d == h.c:
-            out[-1] = Hunk(out[-1].a, h.b, out[-1].c, h.d)
-        else:
-            out.append(h)
+    i = j = 0
+    for x, y, n in _kept([key(line) for line in old], [key(line) for line in new], MAX_LINES):
+        if x > i or y > j:
+            out.append(Hunk(i, x, j, y))
+        i, j = x + n, y + n
+    # Only the middle past MAX_LINES, which the matcher skipped, is one hunk
+    # that long.
+    if separate and any(h.b - h.a > MAX_LINES or h.d - h.c > MAX_LINES for h in out):
+        raise Inseparable("Too many lines to separate the conflicts.")
     if len(out) > MAX_HUNKS:
         if separate:
             raise Inseparable("Too many separate conflicts to suggest.")
