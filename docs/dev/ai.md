@@ -1724,8 +1724,8 @@ pages.
   carries what `assetUrl` makes of an upload's address, its workspace and
   share link. A reply streaming in has a new text with every delta, so only
   the text a row was first drawn with is kept.
-- **Following the end.** The dock's scroll handler no longer counts a move
-  up that leaves the view at the end as the reader leaving it. The browser
+- **Following the end.** The dock's scroll handler does not count a move up
+  that leaves the view at the end as the reader leaving it. The browser
   makes such a move when a row above is drawn shorter than it stood, a
   picture there loads, or the window grows.
 - **Without scroll anchoring** (Safari 26 and older; `ANCHORS` in
