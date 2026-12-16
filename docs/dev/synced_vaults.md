@@ -1555,9 +1555,9 @@ for that page instead, stored before the row loses its hash, so quitting
 the app cannot part the two. It lasts while that row, or its tombstone
 when the file is deselected again in the meantime, has no hash: a save
 or journal recovery settling the row ends it, and so does the page
-leaving for good. Only a server that moved
-from it clashes, so an online return to it leaves a disk edit to go out
-as a disk-alone change. A disk that still differs from it meets the
+leaving for good. Only a server that moved from it clashes, so an online
+return to it leaves a disk edit to go out as a disk-alone change. A
+disk that still differs from it meets the
 moved server as conflict suggestions: with both sides edited and the
 claim settled, reselecting an editable file offers the differences for
 review, even in a later round after an outage cut the first push short.
@@ -1584,10 +1584,11 @@ write so the new file's row can record the refusal. A rename files the page
 with its current document intact. The round reconciles the bytes before
 changing the document's name or extension. It compares the document name
 with `storage.display_filename` of the disk name, so leading spaces in
-`file_name` never trigger another rename. The server also checks the hash on a confirmed disk deletion.
-An intervening online edit wins. The keeper writes the file back and
-reports the restoration in the link's status. Unticking a source file
-uses the same conditional removal. Before the page leaves, the keeper
+`file_name` never trigger another rename. The server also checks the
+hash on a confirmed disk deletion. An intervening online edit wins. The
+keeper writes the file back and reports the restoration in the link's
+status. Unticking a source file uses the same conditional removal.
+Before the page leaves, the keeper
 writes an unseen edit to the unchanged file or saves it in vault history
 if the file changed too or the edit cannot fit the editor. It checks the
 saved hash again on removal. A failure leaves the page and row live.
@@ -1969,8 +1970,9 @@ As built:
   made from a directory (`new_folder`) gets a new folder at the library's
   top named after it. Another server adds a number when the name is taken.
   A directory holding a marker no link holds was a vault before. Only a
-  local vault can keep that marker with `adopt`. A directory vault takes in the file vaults of its workspace
-  inside it that its own maker made (`_take_in`, `_takes_in`: taking one in
+  local vault can keep that marker with `adopt`. A directory vault takes
+  in the file vaults of its workspace inside it that its own maker made
+  (`_take_in`, `_takes_in`: taking one in
   removes its link, which only its maker may; around another account's it
   is refused): each page keeps its id and all it holds, is filed
   first in the folder of its file's directory, its other filings kept, its
@@ -2141,13 +2143,14 @@ The server stamps the token id when the vault writes a mark with `edit`.
 An older host's `{pull, library}` write leaves the keeper unchanged.
 Changing `online_edit` by PATCH updates a kept folder's `edit` immediately,
 even while paused. An unclaimed mark waits for the round that claims it.
-Each whole round checks it again against the link's
-`state.online_edit`. Pull stays on. The round records the server's
-support in `state.source_files`. Without support the mark grants no
-online edits and the link answers `online_edit: null`. With
-`source_files: 1` the keeper follows the [stored file rules](#stored-files-edited-on-another-server).
-Only the [text API](work_folders.md#editing-a-text-file) with `hash` and
-the attachment route with `base` can replace those bytes in a folder
+Each whole round checks it again against the link's `state.online_edit`.
+Pull stays on. The round records the server's support in
+`state.source_files`. Without support the mark grants no online edits
+and the link answers `online_edit: null`. With `source_files: 1` the
+keeper follows the
+[stored file rules](#stored-files-edited-on-another-server). Only the
+[text API](work_folders.md#editing-a-text-file) with `hash` and the
+attachment route with `base` can replace those bytes in a folder
 open to online edits. A plan cannot. A `sync` token cannot change a
 kept document's version even with online editing off.
 

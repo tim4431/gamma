@@ -196,8 +196,8 @@ diff3 behaviour was run locally (git 2.53.0, diffutils 3.12).
 - Renames that keep a file's open suggestions and comments with it
   across the rename on disk (the page follows; a suggestion's lines are
   measured on the old version).
-- Real-TCP and real-Electron runs of the remote flow: the backend tests
-  run the HTTP remote in process, and the overlay was checked with the
+- A real-Electron run of the remote flow: the e2e runs it between two
+  real servers (`remoteWork.mjs`), and the overlay was checked with the
   shell's fake windows and the e2e's dialog page.
 - A clash on a file the journal cannot hold (past its size) falls back to
   the disk winning, with the server's version kept; a merge view for it
