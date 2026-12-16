@@ -1439,8 +1439,9 @@ renders each head's buttons.
   inside glued markup, "\begin{document}Hi", takes only its own letters),
   a change sharing only chance letters going and coming whole; a change
   alone between kept text slides along the letters it shares with them to
-  where it starts a line and ends with a break (diff-match-patch's lossless
-  shift, scored by lines), so a line added above `\begin` takes its own
+  where it starts a line and ends with a break (`fileHunks.js`'s own
+  lossless shift, as diff-match-patch's cleanup does it, scored by lines),
+  so a line added above `\begin` takes its own
   "\", not the next line's; it moves only where that scores higher than
   where the comparison put it, and never inside a character, so "the cat
   sat" to "the cat" strikes " sat". A hunk whose words would not fit the
