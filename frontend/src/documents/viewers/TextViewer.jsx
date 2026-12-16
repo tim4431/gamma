@@ -327,8 +327,6 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   // (`unsaved`): its lines would be the typing's, stamped as the saved
   // version's. The lines the display cut short do not apply to the
   // session's text, which has none.
-  const hashRef = useRef(hash);
-  hashRef.current = hash;
   // What the decorations are measured on while the typing is not saved:
   // the base's text and the typing since, read when an input is given
   // (the session and the view hold the same text then).

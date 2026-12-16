@@ -562,7 +562,7 @@ export async function workFolderScenarios(env) {
 
         // Editing: the typing is plain text, drawn as nothing before or after its save
         await reviewing(false);
-        // (the code view reads the file's mode itself, with no notes header shown)
+        // (the file's switcher in the code view's bar reads its mode as it mounts)
         const modeRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/prefs/file-review", { timeout: 20000 });
         await page.reload();
         await modeRead;

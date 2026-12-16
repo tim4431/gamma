@@ -481,7 +481,8 @@ function createSession({ account, ws, pageId, key }) {
 
   // --- publishing -------------------------------------------------------
   // `saved`: this base is the reader's own save, so its suggestion's rows
-  // are still to come (TextViewer holds the typing's drawing for them).
+  // are still to come (viewers/useCodeReview.jsx holds the typing's drawing
+  // for them).
   const acknowledged = (hash) => {
     base = { text: inflight.text, hash, saved: true };
     local = inflight.unsent;

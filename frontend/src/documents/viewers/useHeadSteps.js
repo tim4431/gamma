@@ -1,7 +1,7 @@
 // The steps through the heads a code view draws (textDiff.js drawnHeads:
 // the saved hunks' and those of the typing not saved yet), in the order
 // they stand, for the review strip (FileReviewStrip.jsx) and a jump to a
-// hunk (TextViewer.jsx). A step is the header's (chat/reviewOrder.js
+// hunk (useCodeReview.jsx). A step is the header's (chat/reviewOrder.js
 // stepFrom), each head placed by its offset.
 //
 // The current head is the one landed on last, until the reader moves the

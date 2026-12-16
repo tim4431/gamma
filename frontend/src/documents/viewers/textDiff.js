@@ -9,7 +9,7 @@
 // stay with their lines), what went inside a line inline in it, a line
 // break in it a "↵" (`diffDel`). No line is tinted. Above the hunk a
 // block widget holds its head, where the viewer portals its buttons
-// (TextViewer.jsx, editor/ReviewButtons.jsx), and the rows that went at
+// (useCodeReview.jsx, editor/ReviewButtons.jsx), and the rows that went at
 // its seam, so a hunk's buttons stand over its own rows where two hunks
 // meet. A side lacking the final break the other has (git's rule) says so
 // at the end of its last line (fileHunks.js endTag, the `.diffEol` tag,

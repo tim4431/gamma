@@ -1565,18 +1565,17 @@ renders each head's buttons.
 - *The review's cursor* (`chat/reviewOrder.js`): one per page,
   `{key, pos}`, that the header's Previous and Next step from through the
   notes' suggestions (`stepFrom`): the suggestion last landed on, by the
-  header, the strip, or a jump from a chat card or the folder dialog (App's
-  `landOnChange`), else, once the reader moves the caret in the code
-  view, the caret (the hunk holding it, `textDiff.js` `hunkHolding`, else
-  its line of the saved version, `caretCursor`). Positions order the
-  tree's notes, the notes it does not hold, then the file's hunks by
-  line, those on one line by key, which stays in a decided hunk's
-  position (`inTreeOrder`, `fileOrder`). So a cursor in the code view
-  comes after every note. A cursor whose suggestion was decided steps by
-  its position, so Next goes to the one now in its place, not past it;
-  both ends wrap, a polite live region saying "Back at the first
-  suggestion" or "At the last suggestion". The strip steps from its own
-  landing or the caret (above), not from this cursor.
+  header or a jump from a chat card or the folder dialog (App's
+  `landOnChange`). A landing on a saved hunk, and a move of the caret in
+  the code view while the file has saved suggestions, put it in the code
+  view (`inFile`, keyed by the hunk holding the caret, `textDiff.js`
+  `hunkHolding`). Positions order the tree's notes, then the notes it
+  does not hold (`inTreeOrder`), and a cursor in the code view comes
+  after every note. A cursor whose suggestion was decided steps by its
+  position, so Next goes to the one now in its place, not past it. Both
+  ends wrap, a polite live region saying "Back at the first suggestion"
+  or "At the last suggestion". The strip steps from its own landing or
+  the caret (above), not from this cursor.
 - *A jump to a hunk* (a hunk's place on the turn's card, the folder
   dialog's file) is App's `pageTarget` of kind `hunk`, the document pane
   opened for it (`setPdfHidden(false)`, a phone's panel put away; after
