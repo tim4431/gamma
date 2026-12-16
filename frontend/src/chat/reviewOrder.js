@@ -19,11 +19,11 @@ import { deletedAt } from "./noteReview.js";
 
 const NOTES = 0, LOOSE = 1, FILE = 2;
 
-// The page's suggestions (their keys, `ids`, the blocks they draw on) in
-// the order its tree holds them, depth first, a deleted note's among its
+// The page's note suggestions (their keys, `ids`, the blocks they draw on)
+// in the order its tree holds them, depth first, a deleted note's among its
 // parent's notes at its place; one the tree does not hold (its parent went
-// too) after them, then the hunks of the page's file (type "file") by line.
-// `changes`: the store's changes by key. Each item is `{key, pos}`.
+// too) after them. `changes`: the store's changes by key. Each item is
+// `{key, pos}`.
 export function inTreeOrder(blocks, rootId, ids, changes) {
   if (!ids.length) return [];
   const wanted = new Set(ids);
@@ -48,12 +48,9 @@ export function inTreeOrder(blocks, rootId, ids, changes) {
   };
   walk(blocks || [], rootId);
   const placed = new Set(out);
-  const rest = ids.filter((id) => !placed.has(id));
-  const loose = rest.filter((id) => changes.get(id)?.type !== "file");
   return [
     ...out.map((key, i) => ({ key, pos: [NOTES, i] })),
-    ...loose.map((key, i) => ({ key, pos: [LOOSE, i] })),
-    ...fileOrder(rest.map((id) => changes.get(id)).filter((c) => c?.type === "file")),
+    ...ids.filter((id) => !placed.has(id)).map((key, i) => ({ key, pos: [LOOSE, i] })),
   ];
 }
 
