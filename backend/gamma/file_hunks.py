@@ -375,9 +375,9 @@ def measured(text: Text, rec: dict, i: int, j: int, lo: int, hi: int) -> dict:
 def settled(text: Text, rows: list[dict], *, closing: bool = True,
             at: dict[str, tuple[int, int]] | None = None) -> tuple[dict, dict]:
     """What a page's open file rows (``rows``: ``{id, revert}``) are on the
-    version ``text``: ``(measured, closed)``. ``measured`` is ``{id:
-    record}`` of each row whose ``after`` stands there, measured anew, only
-    where that changes its record (its version, its line, its context);
+    version ``text``: ``(anew, closed)``. ``anew`` is ``{id: record}`` of
+    each row whose ``after`` stands there, measured anew (``measured``),
+    only where that changes its record (its version, its line, its context);
     ``closed`` is ``{id: state}`` of the others: ``undone`` where its
     ``before`` stands where its ``after`` was (put back by hand, or by a
     Reject that wrote and was not recorded), else ``kept`` (its lines were
@@ -512,10 +512,10 @@ def _apart(spans: list) -> list:
     earlier one holds left out: two suggestions of one author over one
     line cannot be."""
     out, end = [], 0
-    for span in sorted(spans, key=lambda p: (p[0], p[1])):
-        if span[0] >= end:
-            out.append(span)
-            end = span[1]
+    for p in sorted(spans, key=lambda p: (p[0], p[1])):
+        if p[0] >= end:
+            out.append(p)
+            end = p[1]
     return out
 
 
