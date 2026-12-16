@@ -254,6 +254,8 @@ export const RULES = [
   // the page's suggestions, anyone's, as the notes and the page's layers draw them, and the account's mode
   // (mcp: a connection's drawn where they land; review: a person's and a collaborator's)
   ["frontend/src/chat/noteReview.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
+  // what a row draws and where it lands, which the same surfaces read
+  ["frontend/src/chat/reviewChanges.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
   // ink-zoom: a selection's Transcribe reaches the chat's request; text-search: a reply's line link;
   // text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/**", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat"]],
