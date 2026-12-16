@@ -241,30 +241,30 @@ W's folder block: properties.vault = {"pull": bool, "library": bool, "edit": boo
   `folder_links.state.online_edit` at creation and checks it at each
   whole round. Changing the switch by PATCH updates a kept folder's mark
   at once, even while paused. If the server cannot be reached or the
-  mark has no keeper, the change waits for the next whole round.
-  On a server without `source_files` the mark
-  grants no online edits. The host keeps the maker's setting for an
-  upgrade. An older link without the setting stays off until its maker opts in, whatever
-  the mark says. Files read in place need neither `edit` nor `keeper`.
+  mark has no keeper, the change waits for the next whole round. On a
+  server without `source_files` the mark grants no online edits. The
+  host keeps the maker's setting for an upgrade. An older link without
+  the setting stays off until its maker opts in, whatever the mark says.
+  Files read in place need neither `edit` nor `keeper`.
 - `keeper` identifies the integration token that keeps this folder. When a
   `disk` client sends a mark with `edit`, even `false`, the server stamps
   the authenticated token id and ignores any id in the request. An older
   host sends only `{pull, library}`. Its writes preserve the existing
   keeper and leave a new folder unclaimed, so replacing its token still
-  lets it sync. When the maker
-  replaces a link's token, the host stores the old keeper id alongside
-  the new token and claims the mark if it still names the old keeper.
-  A refusal restores the previous token. After an interruption or lost
-  reply, a repeated PATCH or the next round finishes the handover.
-  The round then compares the keeper with `token_id` in
-  `GET /api/sync/whoami`. A different keeper, or a 409 `not_keeper`
-  during the round, stops the link with “Another computer now keeps this
-  folder”. If an older mark has no keeper and the server answers
-  `source_files: 1`, the first whole round rewrites the mark so the
-  server can stamp it. Before claiming, the host records that the disk
-  wins until a whole round reconciles the source files. Only a problem
-  on a source file whose server hash still differs can hold the claim
-  open once waits and retries clear. A differing server version goes to
+  lets it sync. When the maker replaces a link's token, the host stores
+  the old keeper id alongside the new token and claims the mark if it
+  still names the old keeper. A refusal restores the previous
+  token. After an interruption or lost reply, a repeated PATCH or
+  the next round finishes the handover. The round then compares the
+  keeper with `token_id` in `GET /api/sync/whoami`. A different
+  keeper, or a 409 `not_keeper` during the round, stops the link
+  with “Another computer now keeps this folder”. If an older mark
+  has no keeper and the server answers `source_files: 1`, the first
+  whole round rewrites the mark so the server can stamp it. Before
+  claiming, the host records that the disk wins until a whole
+  round reconciles the source files. Only a problem on a source
+  file whose server hash still differs can hold the claim open
+  once waits and retries clear. A differing server version goes to
   [vault history](synced_vaults.md#stored-files-edited-on-another-server)
   because no online save, Reject or Undo was authorized without a keeper.
 - Only W carries it, never a folder below W. The key is `vault`, so the
@@ -272,10 +272,11 @@ W's folder block: properties.vault = {"pull": bool, "library": bool, "edit": boo
 - Only the vault writes it (op client `disk`, on the `folders`
   pseudo-page): in the insert of a folder made for the vault, as a `set` on
   a folder a vault is made of, at the takeover, and from `set_pull`,
-  `set_library` or `set_tracking` at once (one that cannot be written then waits for the
-  round). `release` removes it (`vault: null`), when the vault is removed
-  or its push is lowered, and a whole round writes it again where it
-  differs from the row (after a restore or a mirror merge).
+  `set_library` or `set_tracking` at once (one that cannot be written
+  then waits for the round). `release` removes it (`vault: null`), when
+  the vault is removed or its push is lowered, and a whole round writes
+  it again where it differs from the row (after a restore or a mirror
+  merge).
 - The listing's folder tree carries folder properties, so the client sees
   the mark with the tree.
 

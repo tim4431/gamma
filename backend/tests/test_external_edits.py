@@ -352,16 +352,16 @@ def test_a_save_that_cannot_be_a_suggestion_is_logged_with_its_file(lab, disk, c
     assert any("main.tex" in r.getMessage() and file_changes.TOO_LARGE in r.getMessage() for r in caplog.records)
 
 
-def test_a_round_settles_no_suggestion_on_a_version_the_disk_no_longer_holds(lab, disk, monkeypatch):
-    w = _folder(lab, disk, mode="off")
+@pytest.mark.parametrize("mode", ["off", "always"])
+def test_a_round_neither_observes_nor_settles_a_version_the_disk_no_longer_holds(lab, disk, mode):
+    w = _folder(lab, disk, mode=mode)
     _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
     _sync(lab.owner, w.id)
+    (agents,) = _open(lab.owner, w.page)
     row = store.files(w.id)["main.tex"]
-    _put(w.root / "main.tex", MAIN.replace("Text of part 4.", "A save since the round read it."), age=1)
-    settled = []
-    monkeypatch.setattr(file_changes, "settle", lambda ws, page: settled.append(page))
-    assert external_edits.synced(folder_links.get_link(w.id), "main.tex", row, is_text=True, track=False) is False
-    assert settled == [], "measured on no version but the disk's"
+    _put(w.root / "main.tex", MAIN, age=1)   # the agent's line put back since the round read the file
+    assert external_edits.synced(folder_links.get_link(w.id), "main.tex", row, is_text=True, track=True) is False
+    assert _open(lab.owner, w.page) == [agents], "the save waits for a round that reads it"
 
 
 def test_the_folder_lists_its_recently_decided_external_edits_to_undo_or_redo(lab, disk):

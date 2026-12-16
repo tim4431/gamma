@@ -3849,9 +3849,9 @@ quiet label and null for a viewer or share link draws nothing.
   - They step from the page's one review cursor (`reviewCursor`, per tab):
     the suggestion last landed on (in the header, in the strip, or from a
     chat card or the folder dialog, App's `landOnChange`), or the code
-    view's caret once the reader moves it (inside a hunk, that hunk; else
-    its line, `caretCursor`). A cursor in the code view comes after every
-    note, so Next wraps to the first note and Previous goes to the last.
+    view's caret once the reader moves it (`inFile`). A cursor in the code
+    view comes after every note, so Next wraps to the first note and
+    Previous goes to the last.
     A cursor whose suggestion was decided steps by its place (`stepFrom`):
     Next to the first at or after it, so the one that took its index is
     not passed. Past either end a step wraps, and a polite live region
@@ -3871,7 +3871,7 @@ quiet label and null for a viewer or share link draws nothing.
     they stand (`viewers/useHeadSteps.js`, with `stepFrom`). It steps from
     its own last landing (a step, or a jump from a chat card or the folder
     dialog), else from the caret once the reader moves it. A landing on a
-    saved hunk makes it the page's review cursor (`fileOrder`).
+    saved hunk puts the page's review cursor in the code view (`inFile`).
 - **The reply's rows** (`chat/AgentChanges.jsx`). A change the journal holds
   goes by its state.
   - A suggestion is tagged **Suggestion** and has a check (Accept this

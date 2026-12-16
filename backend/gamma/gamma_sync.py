@@ -446,14 +446,14 @@ class Server:
         ``headers`` beside the client's own: ``(status, the answer's bytes)``
         whatever the status, for a caller that reads a refusal's own body
         (the desktop app's synced vault of another server,
-        gamma/vault/http_remote.py). ``Unreachable`` as for ``get_json``."""
+        gamma/vault/http_remote.py). With ``limit``, at most that many bytes
+        and one more are read, so a longer answer shows by its length.
+        ``Unreachable`` as for ``get_json``."""
         headers, body = {**self._headers(), **(headers or {})}, None
         if obj is not None:
             body = json.dumps(obj).encode("utf-8")
             headers = {**headers, "Content-Type": "application/json", "Content-Length": str(len(body))}
-        if limit is not None:
-            return self._send(method, path, headers, body, limit=limit)
-        return self._send(method, path, headers, body)
+        return self._send(method, path, headers, body, limit=limit)
 
     def upload_pdf(self, path: Path) -> dict:
         """The PDF at ``path`` stored on the server (``POST /api/uploads``,

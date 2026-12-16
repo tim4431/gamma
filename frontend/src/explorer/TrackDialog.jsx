@@ -12,8 +12,9 @@
 // file ticked is a page, whatever its format (gamma/vault/kinds.py).
 // `link`: the vault as GET /api/folder-links/{id} answers it; `fresh`: the
 // vault is still choosing its first files (made from the shell, which
-// opened this page with ?track=), so Cancel removes it (`onCancelled`,
-// told false when the server refused the removal).
+// opened this page with ?track=, or over its window with ?dialog=track),
+// so Cancel removes it (`onCancelled`, told false when the server refused
+// the removal).
 // `tick`: the path of a file of the directory opened with Gamma, which the
 // shell handed over with ?tick= (the folder does not track it yet): the
 // folders down to it are read and opened, its row is shown and marked
@@ -120,8 +121,10 @@ export default function TrackDialog({ link, fresh, tick = "", onSaved, onCancell
   const [reading, setReading] = React.useState(() => new Set());
   const [preview, setPreview] = React.useState(null);
   const [library, setLibrary] = React.useState(fresh ? false : !!link.library);
-  // The maker of a work folder, of this server or of another, gets this
-  // field; older servers omit it.
+  // The folder's settings, each switch shown where the link has it: the
+  // review mode, which only the maker of a work folder is sent, and online
+  // editing, null but for a work folder of another server that can edit
+  // text online (gamma/folder_links.py online_edit).
   const [externalReview, setExternalReview] = React.useState(link.external_review);
   const [onlineEdit, setOnlineEdit] = React.useState(!!link.online_edit);
   const [saving, setSaving] = React.useState(false);

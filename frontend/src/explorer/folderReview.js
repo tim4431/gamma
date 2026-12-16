@@ -2,10 +2,11 @@
 // edits, oldest first, and those decided lately (`state` "kept" or
 // "undone"), newest first. Show each file with open edits once in path
 // order, but preserve the server's order for decisions across the folder
-// as well as within a file. A page set to Reading still opens at its
-// suggestion. The decided ones are listed apart, each to Undo (a kept
-// one) or Redo (an undone one), none on a page set to Reading; a file's
-// hunk names its line, so a file's several read apart.
+// as well as within a file. A change held by Reading (a file hunk by its
+// file's, a note's by its page's notes') still opens at its suggestion.
+// The decided ones are listed apart, each to Undo (a kept one) or Redo (an
+// undone one), none that Reading holds; a file's hunk names its line, so a
+// file's several read apart.
 import { fileKey } from "../chat/reviewChanges.js";
 import { heldBy } from "../editor/pageReading.js";
 

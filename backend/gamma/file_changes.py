@@ -596,7 +596,7 @@ def _write_settled(ws: str, page_id: str, hash: str, rows: list[dict], measured:
     return True
 
 
-# --- a decision on the file -------------------------------------------------------------
+# --- the file, as the editor and the decisions write it -----------------------------------
 
 class Refused(RevertError):
     """A decision on a file row that did not happen: the ``conflict`` kind
@@ -714,6 +714,38 @@ def _replace_checked(ws: str, page_id: str, link: dict, rel: str, before: bytes,
         before, after = after, replaced
     raise Refused(FILE_CHANGED, "The file kept changing as it was written. Check the vault's history.")
 
+
+def _bounded(root: Path, rel: str) -> bytes | None:
+    """The file's bytes, read once and at most ``FILE_MAX`` + 1
+    of them (a longer file answers the first part), None where it is gone."""
+    from .vault import disk as vault_disk
+
+    try:
+        with vault_disk.path(root, rel).open("rb") as f:
+            return f.read(FILE_MAX + 1)
+    except FileNotFoundError:
+        return None
+
+
+def _read_to_write(root: Path, rel: str, read: Callable[[Path, str], bytes | None]) -> bytes:
+    """The file in place, read by ``read`` (``_bounded`` or the vault's
+    whole read) before a decision or a save writes it; Refused
+    (``file_unreadable``) where it cannot be read or is not there."""
+    from . import folder_links
+
+    try:
+        folder_links.not_in_the_cloud(root, rel)
+        data = read(root, rel)
+    except folder_links.LinkError as e:
+        raise Refused(FILE_UNREADABLE, str(e)) from e
+    except OSError as e:  # vault_disk.Outside among them
+        raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
+    if data is None:
+        raise Refused(FILE_UNREADABLE, "The file is not there now.")
+    return data
+
+
+# --- a decision on the file -------------------------------------------------------------
 
 def _decision_row(conn, change_id: str):
     return conn.execute("SELECT revert, kept_at, undone_at, at FROM agent_changes WHERE id = ?",
@@ -836,36 +868,6 @@ def _splice(data: bytes, rec: dict, *, redo: bool, reopen: bool) -> tuple[int, i
     i, j = span
     offset = len(mark) + len("".join(lines[:i]).encode("utf-8"))
     return i, offset, "".join(lines[i:j]), file_hunks._restored(lines, i, j, rec[side], rec[other])
-
-
-def _bounded(root: Path, rel: str) -> bytes | None:
-    """The file's bytes, read once and at most ``FILE_MAX`` + 1
-    of them (a longer file answers the first part), None where it is gone."""
-    from .vault import disk as vault_disk
-
-    try:
-        with vault_disk.path(root, rel).open("rb") as f:
-            return f.read(FILE_MAX + 1)
-    except FileNotFoundError:
-        return None
-
-
-def _read_to_write(root: Path, rel: str, read: Callable[[Path, str], bytes | None]) -> bytes:
-    """The file in place, read by ``read`` (``_bounded`` or the vault's
-    whole read) before a decision or a save writes it; Refused
-    (``file_unreadable``) where it cannot be read or is not there."""
-    from . import folder_links
-
-    try:
-        folder_links.not_in_the_cloud(root, rel)
-        data = read(root, rel)
-    except folder_links.LinkError as e:
-        raise Refused(FILE_UNREADABLE, str(e)) from e
-    except OSError as e:  # vault_disk.Outside among them
-        raise Refused(FILE_UNREADABLE, f"The file cannot be read now: {e}.") from e
-    if data is None:
-        raise Refused(FILE_UNREADABLE, "The file is not there now.")
-    return data
 
 
 def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_only: bool = False,

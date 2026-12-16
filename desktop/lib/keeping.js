@@ -422,7 +422,7 @@ const farOrphan = (dir, here = false) => `${dir} was a synced folder before: onl
 const WHOLE_RULE = 'A vault of the whole library cannot push everything: make one of a folder.';
 
 // The vault dialog of *Add a synced folder…* asked in the window of another
-// server (lib/vaults.js addSyncedFolder): what making the directory `dir`
+// server (lib/remoteFolders.js newRemoteFolder): what making the directory `dir`
 // a synced folder does in the destination `place` (`{ name, remote,
 // refusal }`, the workspace as the dialog names it, there or on this
 // computer's host, and why that server takes none), a new folder named

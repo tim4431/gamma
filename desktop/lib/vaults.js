@@ -369,16 +369,6 @@ async function vaultPlace(wsId) {
   return { ...host, ws, shared: Boolean(place && place.audience) };
 }
 
-// A directory already chosen (oneByOne's "Sync the folder…", the Mac App
-// Store build's *Open with Gamma*) becomes a work folder, a new folder
-// named after it whose files the person chooses in its tracking dialog
-// (makeWorkFolder), where vaultPlace puts it: never on another server,
-// whatever the window shows. `wsId`, the workspace it was asked in there.
-async function addDirectoryVault(dir, wsId) {
-  const made = await workFolderOf(dir, wsId);
-  return made && made.link;
-}
-
 // "Add a synced folder…" (the launcher, the sync panel, Gamma's library
 // menu, `wsId` the workspace it was asked in there): a directory the user
 // picks becomes a work folder, a new folder named after it. Asked in the
@@ -402,11 +392,15 @@ async function addSyncedFolder(wsId = '') {
   return made && made.link;
 }
 
-// A work folder made of the directory `picked` where vaultPlace puts it, a
-// new folder named after it, after the broad-place question when it is one
-// (broadOk), its tracking dialog open with `tick` ticked when one is given.
-// → `{ link, srv, ws, name, shared }` (vaultPlace's `shared`), or null
-// when asked off or refused by the preview (said in the bar).
+// A work folder made of the directory `picked` where vaultPlace puts it,
+// never on another server whatever the window shows, a new folder named
+// after it, after the broad-place question when it is one (broadOk), its
+// tracking dialog open with `tick` ticked when one is given. *Add a synced
+// folder…* makes one so, and a directory already chosen: oneByOne's *Sync
+// the folder…*, a folder opened with Gamma (lib/systemFiles.js). `wsId`,
+// the workspace it was asked in. → `{ link, srv, ws, name, shared }`
+// (vaultPlace's `shared`), or null when asked off or refused by the preview
+// (said in the bar).
 async function workFolderOf(picked, wsId, tick = '') {
   if (!(await broadOk(picked))) return null;
   let place = await vaultPlace(wsId);
@@ -495,7 +489,7 @@ async function addFileVault(wsId, pageId) {
     const way = await oneByOne(api, ctx.localOrigin(registry.get(shown.id)), wsId, picked);
     if (!way) return null;
     ctx.stillOn(shown);
-    if (way === 'folder') return addDirectoryVault(path.dirname(picked), wsId);
+    if (way === 'folder') return (await workFolderOf(path.dirname(picked), wsId))?.link ?? null;
   }
   const file = path.basename(picked);
   ctx.busy = `Pushing ${file}…`;
@@ -836,7 +830,6 @@ module.exports = {
   previewVault,
   makeWorkFolder,
   askVault,
-  addDirectoryVault,
   addSyncedFolder,
   workFolderOf,
   knownPlaces,

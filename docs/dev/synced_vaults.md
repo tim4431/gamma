@@ -1555,16 +1555,15 @@ for that page instead, stored before the row loses its hash, so quitting
 the app cannot part the two. It lasts while that row, or its tombstone
 when the file is deselected again in the meantime, has no hash: a save
 or journal recovery settling the row ends it, and so does the page
-leaving for good. Only a server that moved
-from it clashes, so an online return to it leaves a disk edit to go out
-as a disk-alone change. A disk that still differs from it meets the
-moved server as conflict suggestions: with both sides edited and the
-claim settled, reselecting an editable file offers the differences for
-review, even in a later round after an outage cut the first push short.
-The tombstone has no base text for a three-way merge. A disk returned
-to the old bytes, even during that push's retry, gets the disk-wins
-rule above. So does a deletion: the server copy goes to vault history
-and the page leaves.
+leaving for good. Only a server that moved from it clashes, so an online
+return to it leaves a disk edit to go out as a disk-alone change. A
+disk that still differs from it meets the moved server as conflict
+suggestions: with both sides edited and the claim settled, reselecting
+an editable file offers the differences for review, even in a later
+round after an outage cut the first push short. The tombstone has no
+base text for a three-way merge. A disk returned to the old bytes, even
+during that push's retry, gets the disk-wins rule above. So does a
+deletion: the server copy goes to vault history and the page leaves.
 
 Once the keeper has reconciled the folder, the usual rules apply.
 
@@ -1584,21 +1583,22 @@ write so the new file's row can record the refusal. A rename files the page
 with its current document intact. The round reconciles the bytes before
 changing the document's name or extension. It compares the document name
 with `storage.display_filename` of the disk name, so leading spaces in
-`file_name` never trigger another rename. The server also checks the hash on a confirmed disk deletion.
-An intervening online edit wins. The keeper writes the file back and
-reports the restoration in the link's status. Unticking a source file
-uses the same conditional removal. Before the page leaves, the keeper
-writes an unseen edit to the unchanged file or saves it in vault history
-if the file changed too or the edit cannot fit the editor. It checks the
-saved hash again on removal. A failure leaves the page and row live.
-For a temporary failure, `state.retry` schedules the next whole round
-to finish the deselection. A push-only round waits before downloading
-the unseen version. A lasting refusal clears the retry. Push-only
-rounds skip a row with a problem only if its page is out of `state.retry`
-and was in `state.counted` before this plan. An earlier upload problem
-alone cannot block the first deselection attempt. A feed change,
-a selection save or *Sync now* can start the next whole round, which
-checks the deselection again.
+`file_name` never trigger another rename. The server also checks the
+hash on a confirmed disk deletion. An intervening online edit wins. The
+keeper writes the file back and reports the restoration in the link's
+status. Unticking a source file uses the same conditional removal.
+Before the page leaves, the keeper writes an unseen edit to the
+unchanged file or saves it in vault history if the file changed too or
+the edit cannot fit the editor. It checks the saved hash again on
+removal. A failure leaves the page and row live. For a temporary
+failure, `state.retry` schedules the next whole round to finish the
+deselection. A push-only round waits before downloading the unseen
+version. A lasting refusal clears the retry. Push-only rounds skip a row
+with a problem only if its page is out of `state.retry` and was in
+`state.counted` before this plan. An earlier upload problem alone cannot
+block the first deselection attempt. A feed change, a selection save or
+*Sync now* can start the next whole round, which checks the deselection
+again.
 
 `_File.pull` checks the disk for itself, even after a push. It reads
 the upload only up to the editor's limit and checks its stored digest
@@ -1969,13 +1969,14 @@ As built:
   made from a directory (`new_folder`) gets a new folder at the library's
   top named after it. Another server adds a number when the name is taken.
   A directory holding a marker no link holds was a vault before. Only a
-  local vault can keep that marker with `adopt`. A directory vault takes in the file vaults of its workspace
-  inside it that its own maker made (`_take_in`, `_takes_in`: taking one in
-  removes its link, which only its maker may; around another account's it
-  is refused): each page keeps its id and all it holds, is filed
-  first in the folder of its file's directory, its other filings kept, its
-  file the vault's PDF row, and its own link goes. The folder and the marker
-  a vault makes are taken back when its row cannot be stored.
+  local vault can keep that marker with `adopt`. A directory vault takes
+  in the file vaults of its workspace inside it that its own maker made
+  (`_take_in`, `_takes_in`: taking one in removes its link, which only
+  its maker may; around another account's it is refused): each page
+  keeps its id and all it holds, is filed first in the folder of its
+  file's directory, its other filings kept, its file the vault's PDF
+  row, and its own link goes. The folder and the marker a vault makes
+  are taken back when its row cannot be stored.
 - **Refused places** are one function, `folder_links.place_refusal`, whose
   words every way a vault is made or moved says (create, preview, relink,
   through `clean_path`) and `where_is` answers in `none`'s `refusal`; it is
@@ -2132,24 +2133,25 @@ refuses a mark in a clone, a Zotero-linked workspace or around another
 work folder); one that pushes everything into a folder there that carries
 a mark runs a work folder's round, as the op rule there asks.
 
-The host names the workspace in `X-Gamma-Workspace`. The round first
-finishes any pending token handover described below. It then compares
-the folder's [keeper](work_folders.md#the-mark) with
+The host names the workspace in `X-Gamma-Workspace`. The round
+first finishes any pending token handover described below. It then
+compares the folder's [keeper](work_folders.md#the-mark) with
 `GET /api/sync/whoami`'s `token_id`. A different keeper or a 409
-`not_keeper` stops the link with “Another computer now keeps this folder”.
-The server stamps the token id when the vault writes a mark with `edit`.
-An older host's `{pull, library}` write leaves the keeper unchanged.
-Changing `online_edit` by PATCH updates a kept folder's `edit` immediately,
-even while paused. An unclaimed mark waits for the round that claims it.
-Each whole round checks it again against the link's
-`state.online_edit`. Pull stays on. The round records the server's
-support in `state.source_files`. Without support the mark grants no
-online edits and the link answers `online_edit: null`. With
-`source_files: 1` the keeper follows the [stored file rules](#stored-files-edited-on-another-server).
-Only the [text API](work_folders.md#editing-a-text-file) with `hash` and
-the attachment route with `base` can replace those bytes in a folder
-open to online edits. A plan cannot. A `sync` token cannot change a
-kept document's version even with online editing off.
+`not_keeper` stops the link with “Another computer now keeps this
+folder”. The server stamps the token id when the vault writes a
+mark with `edit`. An older host's `{pull, library}` write leaves
+the keeper unchanged. Changing `online_edit` by PATCH updates a
+kept folder's `edit` immediately, even while paused. An unclaimed
+mark waits for the round that claims it. Each whole round checks
+it again against the link's `state.online_edit`. Pull stays on.
+The round records the server's support in `state.source_files`.
+Without support the mark grants no online edits and the link answers
+`online_edit: null`. With `source_files: 1` the keeper follows the
+[stored file rules](#stored-files-edited-on-another-server). Only the
+[text API](work_folders.md#editing-a-text-file) with `hash` and the
+attachment route with `base` can replace those bytes in a folder open
+to online edits. A plan cannot. A `sync` token cannot change a kept
+document's version even with online editing off.
 
 The computer also announces itself to that server over a channel of its
 own (a token of the `computer` scope, which opens nothing else): the

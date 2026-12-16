@@ -77,11 +77,13 @@ from ..blocks_store import FOLDERS, LABELS, PARENT_PAGE, TREES, filing, folder_i
 from ..blocks_store import with_sub_pages
 from ..documents import formats
 from ..documents.model import document_at, own_hash, page_document, stored_name
+from ..file_changes import TOO_LARGE
 from ..folder_sync import ROOT
 from ..ops import LOCKED, MAX_OPS, OpError
 from ..storage import content_digest
 from ..sync_engine import FormatMismatch
 from ..sync_tree import snapshot_from_tree
+from ..text_editor import BINARY, LONG_LINE, NOT_UTF8, UNTRACKABLE, NotEditable
 from ..work_folders import marks
 from ..work_folders.library import work_folder_of
 from . import store
@@ -92,6 +94,10 @@ from .remote import (CLIENT, PLAN_TRIES, Changed, Edit, Gone, Info, Layout, Page
 FEED_LIMIT = 2000      # the change feed's entries a request reads (routers/sync.py MAX_LIMIT)
 MAX_SUMMARIES = 500    # the pages one POST /api/pages/summaries names (routers/pages.py MAX_SUMMARIES)
 _aliases: dict = {}    # (server, workspace, page) -> (its seq, its aliases): a page's own block read once a seq
+# The text editor's 400s to a stored file's save (``reason``): a text the
+# round cannot merge, its disk version sent whole instead (vault/sources.py).
+# A cloud placeholder is a file in place, never a stored one.
+NOT_EDITABLE = (UNTRACKABLE, NOT_UTF8, TOO_LARGE, LONG_LINE, BINARY)
 
 
 class Unreachable(Refused):
@@ -542,9 +548,7 @@ class HttpRemote:
         status, answer = self._ask("PUT", path, {
             "hash": base, "data_b64": base64.b64encode(data).decode(), "token": token,
             "review": "always" if conflict else folder_links.external_review(self.link), "conflict": conflict})
-        if status == 400 and answer.get("reason") in ("untrackable", "not_utf8", "too_large", "long_line", "binary"):
-            from ..text_editor import NotEditable
-
+        if status == 400 and answer.get("reason") in NOT_EDITABLE:
             raise NotEditable(answer["reason"], answer.get("detail", ""))
         if not 200 <= status < 300:
             raise _refusal(status, answer, path, "PUT")

@@ -1,19 +1,17 @@
 // The order the page header's Previous and Next (editor/ReviewMode.jsx) step
 // through the notes' suggestions, and the one cursor they step from
 // (docs/dev/ai.md "Reviewing changes"): the suggestion last landed on, by
-// the header, by the code view's strip on a saved hunk (fileOrder) or by a
-// jump from a chat card or the folder dialog (app/App.jsx landOnChange),
-// or, once the reader moves the caret in the code view, the caret. A cursor
-// in the code view comes after every note. The strip
+// the header or by a jump from a chat card or the folder dialog
+// (app/App.jsx landOnChange), or a place in the code view (`inFile`: the
+// saved hunk its strip or a jump landed on, else the caret once the reader
+// moves it), which comes after every note. The strip
 // (documents/viewers/FileReviewStrip.jsx) steps through the heads its view
 // draws from its own landing or the caret (documents/viewers/useHeadSteps.js,
 // with stepFrom), not from this cursor. Client-only, per tab, per page.
 //
 // Each suggestion has a position `[section, index]`:
 // section 0 for the notes the page's tree holds (index: their tree order),
-// 1 for notes the tree does not hold, 2 for the hunks of the page's file
-// (index: their line). A hunk has a third entry, its key, to keep its
-// place among hunks on the same line even after it is decided. Pure but
+// 1 for notes the tree does not hold; the code view is section 2. Pure but
 // for the cursor's small store and its hook. tests/reviewOrder.test.mjs
 // runs it in node.
 import { useSyncExternalStore } from "react";
@@ -57,20 +55,11 @@ export function inTreeOrder(blocks, rootId, ids, changes) {
   ];
 }
 
-function comparePos(a, b) {
-  const x = a[2] ?? "", y = b[2] ?? "";
-  return a[0] - b[0] || a[1] - b[1] || (x < y ? -1 : x > y ? 1 : 0);
-}
+const comparePos = (a, b) => a[0] - b[0] || a[1] - b[1];
 
-// The hunks of a page's file (the store's changes of type "file") in line
-// order, hunks at one line by key, each `{key, pos}`.
-export function fileOrder(hunks) {
-  return hunks.map((c) => ({ key: c.blockId, pos: [FILE, Number(c.line) || 0, c.blockId] }))
-    .sort((a, b) => comparePos(a.pos, b.pos));
-}
-
-// A caret outside any hunk comes before the hunks on its line.
-export const caretCursor = (line) => ({ key: "", pos: [FILE, line, ""] });
+// The cursor in the code view, after every note: on the saved hunk `key`
+// (a landing, the caret inside it), else ("") at the caret.
+export const inFile = (key = "") => ({ key, pos: [FILE, 0] });
 
 export function cursorIndex(order, cursor) {
   return cursor?.key ? order.findIndex((item) => item.key === cursor.key) : -1;

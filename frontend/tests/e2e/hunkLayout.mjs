@@ -1,6 +1,6 @@
 // Standalone browser regression: the code view's file hunks as the reader
 // meets them, no backend or saved data. Real CodeMirror and textDiff.js,
-// the real ReviewButtons portaled into each hunk's head as TextViewer does,
+// the real ReviewButtons portaled into each hunk's head as useCodeReview.jsx does,
 // the review strip in the bar, the store (chat/noteReview.js) fed by a fake
 // server, laid out by Chromium with the real tokens.css, viewers.css and
 // app.css. Run from frontend: npm run e2e:hunks
@@ -53,7 +53,6 @@ const bundle = await build({
     import { diffField, setDiff } from "./src/documents/viewers/textDiff.js";
     import { useHeadSteps } from "./src/documents/viewers/useHeadSteps.js";
     import { DiffLayoutContext } from "./src/documents/diffLayout.js";
-    import { fileOrder, setReviewCursor } from "./src/chat/reviewOrder.js";
     import FileReviewStrip from "./src/documents/viewers/FileReviewStrip.jsx";
     import { ReviewButtons } from "./src/editor/ReviewButtons.jsx";
     import { noteReview, useFileChanges } from "./src/chat/noteReview.js";
@@ -84,15 +83,9 @@ const bundle = await build({
       }), []);
       useEffect(() => { view?.dispatch({ effects: setDiff.of({ changes, fileHash: hash, flash: null, onHead, layout }) }); }, [view, changes, hash, onHead, layout]);
       const byKey = useMemo(() => new Map(changes.map((c) => [c.blockId, c])), [changes]);
-      // The viewer's steps and jumps (TextViewer.jsx, useHeadSteps.js): each
-      // landing noted, and made the review's cursor.
-      const byKeyRef = useRef(byKey);
-      byKeyRef.current = byKey;
-      const landed = useCallback((key) => {
-        window.jumps.push(key);
-        const c = byKeyRef.current.get(key);
-        if (c) setReviewCursor("p", fileOrder([c])[0]);
-      }, []);
+      // The viewer's steps and jumps (useCodeReview.jsx, useHeadSteps.js):
+      // each landing noted.
+      const landed = useCallback((key) => { window.jumps.push(key); }, []);
       const { drawn, step, landOn, moves } = useHeadSteps(view, updates, landed, "p");
       window.landOn = landOn;
       const nav = useMemo(() => ({ ...drawn, step, moves, jump: (c) => landOn(c.blockId) }), [drawn, step, moves, landOn]);

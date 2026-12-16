@@ -11,10 +11,11 @@ kept executable, and the refusals (an agent at work, a paused vault, a
 maker who cannot write, the lines changed since, a token, a page set to
 Reading); a hunk beside a long line, a deletion a later turn passes by,
 line ends an editor rewrote, a version nothing measures on, the round
-taking a Reject's bytes at once, a file the copy left out. Then real turns of the stand-in Codex: one in Reviewing, its
-card's files and what its next turn is told; one Gamma's closing stops,
-whose change is journaled. Last, a backup restored over the workspace. The
-pure parts are test_file_hunks.py's."""
+taking a Reject's bytes at once, a file the copy left out. Then real turns
+of the stand-in Codex: one in Reviewing, its card's files and what its
+next turn is told; one Gamma's closing stops, whose change is journaled.
+Last, a backup restored over the workspace. The pure parts are
+test_file_hunks.py's."""
 
 import json
 import os
@@ -64,10 +65,15 @@ def _work(lab, disk, main=MAIN, **files):
     return SimpleNamespace(root=root, id=link["id"], page=_page_of(link, "main.tex"))
 
 
-def _turn(lab, w, writes, *, reviewing=True, turn="t1"):
-    """A turn's copy of the folder, ``writes`` ({path: text or bytes})
-    written as its agent would, and the turn's journal: what its card keeps."""
-    copy = file_changes.checkpoint(lab.ws, folder_links.get_link(w.id), w.root, first=w.page)
+def _copy(lab, w) -> file_changes.Copy:
+    return file_changes.checkpoint(lab.ws, folder_links.get_link(w.id), w.root, first=w.page)
+
+
+def _turn(lab, w, writes, *, reviewing=True, turn="t1", copy=None):
+    """A turn's copy of the folder (``copy``, else taken now), ``writes``
+    ({path: text or bytes}) written as its agent would, and the turn's
+    journal: what its card keeps."""
+    copy = copy or _copy(lab, w)
     for path, text in writes.items():
         _put(w.root / path, text, age=1)
     named = file_changes.Turn(account=lab.user, agent=STAMP, turn=turn, conversation="c1", reviewing=reviewing)
@@ -551,8 +557,10 @@ def test_a_file_left_out_of_the_copy_that_the_agent_changed_is_the_turns(lab, di
     w = _work(lab, disk)
     lab.owner.patch(f"/api/folder-links/{w.id}", json={"external_review": "always"})
     monkeypatch.setattr(file_changes, "COPY_MAX", 0)
+    copy = _copy(lab, w)
+    assert (list(copy.skipped), copy.files) == (["main.tex"], {}), "left out: past the copy's bytes"
     edited = MAIN.replace("Text of part 4.", "Text of part four.")
-    (card,) = _agent(lab, w, edited, reviewing=False)
+    (card,) = _turn(lab, w, {"main.tex": edited}, reviewing=False, copy=copy)
     (row_id,) = card["ids"]
     assert agent_changes.states(lab.ws, [row_id]) == {row_id: "kept"}, "the turn's, kept in Editing"
     _sync(lab.owner, w.id)

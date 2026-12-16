@@ -422,9 +422,9 @@ the host runs).
    vault on the host with `remote_url`, `workspace`, `token` and
    `token_id`; a vault that fails to be made revokes the token.
 
-**A directory's vault** (`addSyncedFolder`, `addDirectoryVault`,
-`workFolderOf`): the directory becomes a work folder (below) in a new
-folder named after it (`new_folder`). It comes three ways:
+**A directory's vault** (`addSyncedFolder`, `workFolderOf`): the
+directory becomes a work folder (below) in a new folder named after it
+(`new_folder`). It comes three ways:
 
 - the picker of *Add a synced folder…*;
 - a directory already chosen (`oneByOne`'s *Sync the folder…*);
@@ -510,7 +510,7 @@ comes first (`oneByOne`): when two or more vaults of one file of the
 workspace already sit in the picked file's directory, and a directory's
 vault there would land in that very workspace, it asks "3 files in
 D:\Papers are synced one by one. Sync the folder instead?" *Sync the
-folder…* runs `addDirectoryVault` on that directory with no picker, and
+folder…* runs `workFolderOf` on that directory with no picker, and
 the new work folder takes the files' pages in when its dialog saves;
 *Push this file only* goes on.
 
@@ -1094,7 +1094,13 @@ derive a theme's colours from its scheme, so the shell pages set
 `app/prefDefs.js`. The bar is Gamma's chrome colour (`--bg-page`, the same
 as Gamma's topbar under it), and `main.js`'s title-bar palette repeats that
 colour per theme. The same test checks both copies. The icons are the same
-stroke glyphs as `frontend/src/shared/ui/Icons.jsx`.
+stroke glyphs as `frontend/src/shared/ui/Icons.jsx`. The chrome's
+stylesheets (`theme.css` and the `<style>` blocks of the two pages) are
+under Gamma's design-token ratchet: `frontend/tests/designTokens.test.mjs`
+fails when one of them gains a raw value that a token should give (a
+colour, a font size, a space…) over what
+`frontend/tests/design-baseline-desktop.json` records
+([docs/dev/ui-design.md "Ratchets"](../../docs/dev/ui-design.md#ratchets)).
 
 **The iPad and Android apps show these pages too.** Each copies `ui/`
 into the app and shows `bar.html` above its web view and `launcher.html`
@@ -1620,7 +1626,7 @@ hash, step 2). A paper opened on a train does not go to the NAS.
 granted it, and a file from Finder only for one run: a folder handed over
 opens the picker at it (`pickDirectory(…, dir)`, *Choose this folder to
 let Gamma read it…*), whose choice becomes a work folder
-(`addDirectoryVault`, its `reachFolder` restarting the server with the new
+(`workFolderOf`, its `reachFolder` restarting the server with the new
 bookmark); a PDF is added to the library (`addPdf`, below); any other file
 is refused (`This build of Gamma opens PDFs only.`).
 
@@ -2145,7 +2151,8 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   primary / ghost / danger / `sm` / `iconSq` variants, `ctlBtn`, `uiInput`,
   `switch`, the `dot` states) for the shell pages. The pages take every
   size, radius and shadow from the tokens (`--fs-*`, `--radius-*`,
-  `--shadow-*`, `--font-mono`), icons at Gamma's 14 / 16 / 20 px with its
+  `--shadow-*`, `--font-mono`), each padding, margin and gap that is a
+  step of the scale from `--space-*`, icons at Gamma's 14 / 16 / 20 px with its
   1.6 px stroke, and section labels in Gamma's sentence case; and the
   iPad and Android apps' rules (touch sizes under
   `body[data-touch]`; "Window").

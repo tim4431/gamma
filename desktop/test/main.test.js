@@ -2833,7 +2833,7 @@ test('the broad-place question: a directory that is the Desktop is asked about b
     assert.equal((await shell.addSyncedFolder()).id, 'w1', 'made once the person says so');
     const project = fs.mkdtempSync(path.join(dir, 'paper-'));
     shell.asked.length = 0;
-    assert.equal((await shell.addDirectoryVault(project)).id, 'w2');
+    assert.equal((await shell.workFolderOf(project)).link.id, 'w2');
     assert.deepEqual(questions('Make all of '), []);
     assert.equal(await shell.broadOk(project), true);
     // Sync with this computer… and Locate… need not make a work folder: their words say a synced vault

@@ -101,7 +101,7 @@ def run(rnd) -> dict:
             rnd._find_highlights_again()
         if (rnd.disk_wins and rnd.pushing and rnd.pulling and not rnd.only and not rnd.retry
                 and not rnd.counts["waiting"] and not _claim_unsettled(rnd)):
-            rnd.state.pop("disk_wins", None)
+            rnd.state.pop(folder_links.DISK_WINS, None)
     except sources.AgentWorking:
         # Leave the feed cursor where it is until the turn's final snapshot.
         rnd.counts["waiting"] += 1
@@ -168,7 +168,7 @@ def _open(rnd) -> None:
         rnd.source_files = capable and folder_links.work_vault(rnd.link)
         rnd.review_notes = rnd.source_files     # the token's server resolves the policy for each merge
     claim = rnd.source_files and not rnd.work["keeper"]
-    rnd.disk_wins = rnd.source_files and (claim or bool(rnd.state.get("disk_wins")))
+    rnd.disk_wins = rnd.source_files and (claim or bool(rnd.state.get(folder_links.DISK_WINS)))
     if not rnd.only and rnd.state.get(takeover.TAKEN_OVER) and folder_links.work_vault(rnd.link):
         if rnd.link["remote_url"] and rnd.work is None:   # let go there: marked again, its files would be refused
             rnd.state[folder_links.LET_GO_THERE] = page_now()   # and never again: a mark there names no vault
@@ -176,7 +176,7 @@ def _open(rnd) -> None:
         if claim:
             # No online edit was authorized before the claim. Remember this
             # even if the server takes the mark and we never hear back.
-            rnd.state["disk_wins"] = True
+            rnd.state[folder_links.DISK_WINS] = True
             folder_links.keep_state(rnd.id, rnd.state)
         rnd.work = takeover.write_mark({**rnd.link, "state": rnd.state}, rnd.remote, claim=claim)
     if rnd.work and not rnd.link["remote_url"]:

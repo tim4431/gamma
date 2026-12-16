@@ -19,7 +19,7 @@ import { useDiffLayout } from "../diffLayout.js";
 import { noteReview, openFileChanges, useFileChanges, useWatchPage } from "../../chat/noteReview.js";
 import { useReviewing } from "../../editor/editingModes.js";
 import { isYou, viewerAuthor } from "../../chat/agents.js";
-import { caretCursor, fileOrder, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
+import { inFile, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { t } from "../../shared/i18n/i18n.js";
 
@@ -160,11 +160,10 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
   const landed = useCallback((key) => {
     setHunkNote("");
     dropWaiting(key);
-    const change = byKeyRef.current.get(key);
-    if (!change) return;
+    if (!byKeyRef.current.has(key)) return;
     flashes.current += 1;
     setHunkFlash({ key, nonce: flashes.current });
-    setReviewCursor(pageId, fileOrder([change])[0]);
+    setReviewCursor(pageId, inFile(key));
   }, [pageId, dropWaiting]);
   const { drawn, step: stepHunk, landOn, landedOn, moves } = useHeadSteps(cm, updates, landed, pageId);
   // A jump to a saved hunk: where it is drawn; one on the version shown not
@@ -255,29 +254,23 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
     pendingChange: (key) => ({ blockId: key, type: "file", authors: [viewerAuthor()] }),
     actionsFor: (key) => ({ accept: () => acceptTyping(key), reject: () => rejectTyping(key) }),
   }), [drawn, stepHunk, landOnHunk, moves, acceptTyping, rejectTyping]);
-  // The reader's caret, once moved, is where the steps start: inside a
-  // hunk, from that hunk; else from its line of the version shown (the
-  // typing mapped back to it).
+  // The reader's caret, once moved while the file has saved suggestions,
+  // is the review's cursor (in the code view, after every note): on the
+  // hunk holding it, else at the caret.
   useEffect(() => {
     if (!cm) return undefined;
     const moved = (u) => {
       if (!byReader(u)) return;
       dropWaiting();
       if (!byKeyRef.current.size) return;
-      const head = u.state.selection.main.head;
-      const key = hunkHolding(drawnHeads(u.state), head);
-      const change = key && byKeyRef.current.get(key);
-      const base = liveRef.current ? session?.base() : null;
-      const local = base && session.local();
-      const line = local && local.newLength === u.state.doc.length
-        ? base.text.lineAt(local.invertedDesc.mapPos(head, -1)).number : u.state.doc.lineAt(head).number;
-      const next = change ? fileOrder([change])[0] : caretCursor(line);
+      const key = hunkHolding(drawnHeads(u.state), u.state.selection.main.head);
+      const next = inFile(key && byKeyRef.current.has(key) ? key : "");
       const was = reviewCursor(pageId);
-      if (was?.key !== next.key || was?.pos?.[1] !== next.pos[1]) setReviewCursor(pageId, next);
+      if (was?.key !== next.key || was?.pos?.[0] !== next.pos[0]) setReviewCursor(pageId, next);
     };
     updates.add(moved);
     return () => updates.delete(moved);
-  }, [cm, updates, pageId, session, dropWaiting]);
+  }, [cm, updates, pageId, dropWaiting]);
   useEffect(() => {
     if (mark?.kind !== "hunk" || !cm || !ready || hidden) return;
     const change = byKey.get(mark.change);

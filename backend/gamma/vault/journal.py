@@ -3,10 +3,10 @@
 
 **Crash safety** is a journal (gamma/vault/store.py). A file's row holds
 ``pending``, what its base is about to be, under a token. A keeper's final
-text PUT records that token in the page log. When it landed, promote
-the bytes the computer read, even if the server has since changed
-them. The disk install has its own pull entry. A plan records its first batch's log row with
-the token (``page_ops.batch_id``), and a round that finds the pending
+text PUT records that token in the page log. When it landed, the bytes the
+computer read are promoted, even if the server has changed them since.
+The disk install has its own pull entry. A plan records its first batch's
+log row with the token (``page_ops.batch_id``), and a round that finds the pending
 promotes it when that row is there or, where the log no longer says, the page
 holds what the plan wrote (a block it made, or each block it wrote as it
 wrote it), and drops it otherwise, so that the file is read again; one whose

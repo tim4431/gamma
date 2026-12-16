@@ -663,9 +663,10 @@ Messages:
   draw the page and to its author's (`collab.publish_page`, below), and the
   tab reads the page's suggestions again if it shows the page. `reading
   {ws, page_id, on, surface}` tells the account's sockets when the notes
-  or file of a page enter or leave Reading. `review_mode {key}` tells
-  those tabs to reload either `ai-review` or `file-review`
-  ([ai.md](ai.md#reading-a-page)). `vault` (no fields): a synced vault's round touched the page, so
+  or file of a page enter or leave Reading
+  ([ai.md](ai.md#reading-a-page)). `review_mode {key}` tells those tabs
+  to reload either `ai-review` or `file-review`
+  ([ai.md](ai.md#reviewing-changes)). `vault` (no fields): a synced vault's round touched the page, so
   the desktop app's page refetches its standing with this computer, as it
   does on every `hello` after a reconnect (`onVault`)
   (`GET /api/folder-links/page/{id}`,
