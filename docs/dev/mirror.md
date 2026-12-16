@@ -920,15 +920,15 @@ view, Settings.
   **Remote** (origin) side by side, and for an auto-merge the **Merged**
   text under them.
 - With the row's `base` each panel is a git-style word diff (`wordDiff`,
-  over word and space tokens: the common head and tail, then an LCS table,
-  Myers' diff where the table would be too large). Local shows what local
-  changed against the base, its added words in the local colour and the
-  words it removed struck through; remote likewise in the remote colour.
-  The merged text shows what the merge did, each added word coloured by
-  the side that wrote it (dotted when both did).
+  over word and space tokens: the common head, then an LCS table read from
+  the start, Myers' diff where the table would be too large). Local shows
+  what local changed against the base, its added words in the local colour
+  and the words it removed struck through; remote likewise in the remote
+  colour. The merged text shows what the merge did, each added word
+  coloured by the side that wrote it (dotted when both did).
 - Without a base (a *diverged* block, or a row from before it was kept) the
   two texts are shown against each other and the merged text by
-  attribution.
+  attribution (`matched`, the same diff).
 - Every version carries a radio (clicking the panel picks it too). The one
   in the block now is tagged *in the block* and preselected, and one
   **Apply** confirms: on the preselected version it marks the conflict

@@ -5,10 +5,10 @@
 // (documents/fileHunks.js), compare words with `diffRuns`, then look at
 // each change letter by letter (`refineChange`), as Overleaf marks an edit.
 // All of them, and the conflict card's attribution (`matched`), go through
-// `diffRuns`: the common head and tail, then an LCS table, or Myers' diff
-// (`matches`) where the table would be too large. The code view's line
-// diff (`lineRuns`) is that Myers' diff over lines. Pure and free of
-// CodeMirror, so node tests it.
+// `diffRuns`: the common head and tail (the head alone for the word diff),
+// then an LCS table, or Myers' diff (`matches`) where the table would be
+// too large. The code view's line diff (`lineRuns`) is that Myers' diff
+// over lines. Pure and free of CodeMirror, so node tests it.
 
 // Word-level tokens: runs of non-space and runs of space, so a diff never
 // splits a word and the coloured spans keep their spacing.
@@ -107,13 +107,15 @@ function backtrack(trace, A, B, d, k) {
 // is B[j]), ["del", i, -1] (only in A), ["add", -1, j] (only in B), in
 // order. The common head and tail are matched first, so an edit to one
 // place of a long text costs that place; the middle goes through the LCS
-// table, or Myers' diff where it is too large for the table.
-function diffIndices(A, B) {
+// table, or Myers' diff where it is too large for the table. With `tail`
+// false only the head is matched first and the rest is read from the
+// start, the word diff's way (`wordDiff`, `matched`).
+function diffIndices(A, B, { tail: trimTail = true } = {}) {
   const n = A.length, m = B.length;
   let head = 0;
   while (head < n && head < m && A[head] === B[head]) head++;
   let tail = 0;
-  while (tail < n - head && tail < m - head && A[n - 1 - tail] === B[m - 1 - tail]) tail++;
+  while (trimTail && tail < n - head && tail < m - head && A[n - 1 - tail] === B[m - 1 - tail]) tail++;
   const ops = [];
   for (let k = 0; k < head; k++) ops.push(["same", k, k]);
   const a = A.slice(head, n - tail), b = B.slice(head, m - tail);
@@ -140,11 +142,12 @@ function diffIndices(A, B) {
 
 // diffIndices' ops as runs, in order: {same, a: [from, to], b: [from, to]},
 // a stretch both kept (A's range is B's) or a change, what went from A and
-// what came from B (one side may be empty).
-export function diffRuns(A, B) {
+// what came from B (one side may be empty). `options` as diffIndices
+// takes them.
+export function diffRuns(A, B, options) {
   const runs = [];
   let i = 0, j = 0;
-  for (const [tag] of diffIndices(A, B)) {
+  for (const [tag] of diffIndices(A, B, options)) {
     const same = tag === "same";
     let run = runs[runs.length - 1];
     if (!run || run.same !== same) runs.push(run = { same, a: [i, i], b: [j, j] });
@@ -156,23 +159,27 @@ export function diffRuns(A, B) {
 
 // A git-style word diff from `a` to `b`: runs tagged "same", "del" (only
 // in a) and "add" (only in b), whitespace kept, a change's "del" before
-// its "add".
+// its "add". The common tail is not matched first (diffIndices' `tail`),
+// so a text that is the start of the other, changed, ends in what the
+// other has past it, added, even where the other ends in its last word:
+// a quote cut short (pdf/highlightReview.js quoteDiff's `clipped`).
 export function wordDiff(a, b) {
   const A = tokens(a), B = tokens(b);
   const out = [];
   const push = (text, tag) => { if (text) out.push({ text, tag }); };
-  for (const run of diffRuns(A, B)) {
+  for (const run of diffRuns(A, B, { tail: false })) {
     push(A.slice(...run.a).join(""), run.same ? "same" : "del");
     if (!run.same) push(B.slice(...run.b).join(""), "add");
   }
   return out;
 }
 
-// For every token of `a`, whether the diff with `b` keeps it: which side
-// wrote each word of a conflict card's merged text (MergeResolver.jsx).
+// For every token of `a`, whether the word diff with `b` keeps it (read
+// from the start, as `wordDiff`): which side wrote each word of a conflict
+// card's merged text (MergeResolver.jsx).
 export function matched(a, b) {
   const out = new Array(a.length).fill(false);
-  for (const run of diffRuns(a, b)) if (run.same) out.fill(true, ...run.a);
+  for (const run of diffRuns(a, b, { tail: false })) if (run.same) out.fill(true, ...run.a);
   return out;
 }
 

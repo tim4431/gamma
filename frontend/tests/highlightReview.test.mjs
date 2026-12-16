@@ -555,6 +555,9 @@ test("an old quote clipped to a prev's length is compared only as far as it goes
   const changed = words.map((w) => (w === "word50" ? "WORD50" : w));
   assert.deepEqual(plain(quoteDiff(old.quote, paragraph("[27].", changed), { clipped: true })),
     [["del", "word50"], ["add", "WORD50"]]);
+  // the same, the current quote ending in the old head's last whole word: still nothing past the cut marked
+  assert.deepEqual(plain(quoteDiff(old.quote, paragraph("word137", changed), { clipped: true })),
+    [["del", "word50"], ["add", "WORD50"]]);
   // a word inserted inside the head: only the insertion, nothing struck at the cut
   const inserted = [...words.slice(0, 80), "NEW", ...words.slice(80)];
   assert.deepEqual(plain(quoteDiff(old.quote, paragraph("[27].", inserted), { clipped: true })), [["add", "NEW"]]);
