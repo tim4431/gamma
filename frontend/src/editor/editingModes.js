@@ -4,7 +4,7 @@
 // ModeMenu) and never by the other's. In Reviewing the account's edits on
 // that surface, and its AI's, are made at once as suggestions; the server
 // reads the pref of the surface an edit changes (gamma/agent_changes.py
-// `reviewing`, `file_reviewing`), so the client only shows and sets it.
+// `reviewing`, by surface), so the client only shows and sets it.
 // Reading is a page's, per surface too (editor/pageReading.js); `useMode`
 // joins the two into the switcher's word.
 //

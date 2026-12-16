@@ -879,10 +879,10 @@ def test_the_accounts_tabs_hear_which_review_mode_changed(shared, monkeypatch):
     assert c.put("/api/prefs/file-review", json={"value": True}).status_code == 200
     assert c.get("/api/prefs/file-review").json()["value"] is True
     assert clients[BOB].get("/api/prefs/file-review").json()["value"] is None
-    assert agent_changes.file_reviewing(ids["user_id"]) and not agent_changes.reviewing(ids["user_id"])
+    assert agent_changes.reviewing(ids["user_id"], surface="file") and not agent_changes.reviewing(ids["user_id"])
     assert c.put("/api/prefs/ai-review", json={"value": True}).status_code == 200
     assert c.put("/api/prefs/file-review", json={"value": False}).status_code == 200
-    assert agent_changes.reviewing(ids["user_id"]) and not agent_changes.file_reviewing(ids["user_id"])
+    assert agent_changes.reviewing(ids["user_id"]) and not agent_changes.reviewing(ids["user_id"], surface="file")
     assert c.put("/api/prefs/ai-review", json={"value": False}).status_code == 200
     assert c.put("/api/prefs/open-tabs", json={"value": []}).status_code == 200
     assert told == [(ids["user_id"], {"t": "review_mode", "key": key}) for key in ("file-review", "ai-review")] * 2

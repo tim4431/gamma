@@ -106,7 +106,7 @@ def test_in_editing_a_save_journals_nothing_and_closes_what_it_changed(lab, disk
     _agent(lab, w, edited)
     _sync(lab.owner, w.id)
     two, five = _open(lab.owner, w.page)
-    assert agent_changes.file_reviewing(lab.user) is False
+    assert agent_changes.reviewing(lab.user, surface="file") is False
     mine = edited.replace("Text of part two.", "Part two, mine.").replace("Text of part five.", "Text of part 5.")
     _write(lab.owner, w.page, mine.replace("\\section{Part 1}", "% a note\n\\section{Part 1}"))
     assert _open(lab.owner, w.page) == []

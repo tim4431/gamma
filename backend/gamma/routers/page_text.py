@@ -71,7 +71,7 @@ def write_page_text(page_id: str, payload: FileText, request: Request):
         if payload.conflict and payload.review != "always":
             raise HTTPException(400, "A conflict must be sent for review.")
         reviewing = payload.review == "always" or (
-            payload.review == "reviewing" and agent_changes.file_reviewing(account))
+            payload.review == "reviewing" and agent_changes.reviewing(account, surface="file"))
         by = file_hunks.Author.external(reviewing, conflict=payload.conflict)
         if payload.data_b64 is not None:
             try:
@@ -79,7 +79,7 @@ def write_page_text(page_id: str, payload: FileText, request: Request):
             except ValueError as e:
                 raise HTTPException(400, "Invalid base64 file data.") from e
     else:
-        by = file_hunks.Author.person(account, agent_changes.file_reviewing(account))
+        by = file_hunks.Author.person(account, agent_changes.reviewing(account, surface="file"))
     if text is None:
         raise HTTPException(400, "The file's text is required.")
     return _answer(lambda: text_editor.write_text(ws, page_id, text, payload.hash, account=account, by=by,
