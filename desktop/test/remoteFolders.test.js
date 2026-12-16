@@ -155,7 +155,7 @@ test('an empty folder of another server synced with a directory becomes a work f
     ses.emit('will-download', {}, item);
     assert.equal(item.cancelled, true);
 
-    // its word is taken from its own page only (shellSecurity.fromTrackOverlay, tested above), for its link; Saved, what the host says follows in the bar
+    // its word is taken from its own page only (shellSecurity.fromTrackOverlay, tested in shellSecurity.test.js), for its link; Saved, what the host says follows in the bar
     assert.equal(shell.trackDone({ sender: view.webContents, senderFrame: { url: wc.url } }, 'w1'), false, 'the window\'s page');
     assert.equal(trackDoneFrom(wc, 'other'), false, 'another link');
     assert.ok(shell.trackOverlay(), 'still up');
