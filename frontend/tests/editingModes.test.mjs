@@ -4,7 +4,7 @@
 // file's apart, and a choice in a switcher landing on its surface alone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { editingModes, surfaceOfKey } from "../src/editor/editingModes.js";
+import { editingModes } from "../src/editor/editingModes.js";
 import { pageReading } from "../src/editor/pageReading.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -100,16 +100,16 @@ test("a choice lands what is written on its surface first, then sets Reading or 
     if (init?.method === "PUT") { stored[key] = JSON.parse(init.body).value; steps.push(["mode", key, stored[key]]); return { key }; }
     return { key, value: stored[key] ?? null };
   });
-  const flush = async (pageId, surface, value) => { steps.push(["flush", surface, value]); };
+  const flush = async (pageId, value) => { steps.push(["flush", pageId, value]); };
   await editingModes.choose("p", "file", "reading", flush);
-  assert.deepEqual(steps, [["flush", "file", "reading"], ["reading", "file", true]]);
+  assert.deepEqual(steps, [["flush", "p", "reading"], ["reading", "file", true]]);
   assert.deepEqual([pageReading.reading("p", "file"), pageReading.reading("p", "notes")], [true, false]);
   steps.length = 0;
   await editingModes.choose("p", "notes", "reviewing", flush);
-  assert.deepEqual(steps, [["flush", "notes", "reviewing"], ["mode", "ai-review", true]], "the file's Reading stays");
+  assert.deepEqual(steps, [["flush", "p", "reviewing"], ["mode", "ai-review", true]], "the file's Reading stays");
   steps.length = 0;
   await editingModes.choose("p", "file", "reviewing", flush);
-  assert.deepEqual(steps, [["flush", "file", "reviewing"], ["mode", "file-review", true], ["reading", "file", false]],
+  assert.deepEqual(steps, [["flush", "p", "reviewing"], ["mode", "file-review", true], ["reading", "file", false]],
     "the mode is set before the Reading is lifted");
   // a flush that could not land changes nothing
   await assert.rejects(editingModes.choose("p", "file", "editing", async () => { throw new Error("not saved"); }), /not saved/);
@@ -140,6 +140,5 @@ test("the server's word on a pref reads the surface it names, both for none", as
   target.dispatchEvent(new CustomEvent("gamma:review-mode", { detail: { key: "" } }));
   await flush();
   assert.deepEqual(asked.slice(1).map(([path]) => path).sort(), ["/prefs/ai-review", "/prefs/file-review"]);
-  assert.deepEqual([surfaceOfKey("ai-review"), surfaceOfKey("file-review"), surfaceOfKey("theme")], ["notes", "file", null]);
   stop();
 });

@@ -18,12 +18,12 @@
 // server may have answered it before the write), so no read undoes a
 // switch; a failed write puts the mode back unless a newer one was sent.
 import { useSyncExternalStore } from "react";
-import { pageReading, useReading } from "./pageReading.js";
+import { SURFACES, pageReading, useReading } from "./pageReading.js";
 
-export const SURFACES = ["notes", "file"];
+// Each surface's pref.
 const KEY = { notes: "ai-review", file: "file-review" };
 // The surface a pref key names (the server's nudge), null for another key.
-export const surfaceOfKey = (key) => SURFACES.find((surface) => KEY[surface] === key) || null;
+const surfaceOfKey = (key) => SURFACES.find((surface) => KEY[surface] === key) || null;
 
 let reviewing = { notes: false, file: false };
 const listeners = new Set();
@@ -86,18 +86,18 @@ export const editingModes = {
   },
   // Choose `value` ("editing", "reviewing" or "reading") for `surface` of
   // the page `pageId`. What is being written there lands first, under the
-  // mode it was typed in (`flush(pageId, surface, value)`, the app's, which
-  // throws when it could not, and then nothing changes; or hands back what
-  // to send once the new mode is in place, for typing only it takes, of
-  // other pages than one set to Reading); then Reading is set, or the
-  // account's mode is, what the flush handed back sent, and only then is a
-  // Reading of that surface lifted, so the writes it lets through go under
-  // the new mode.
+  // mode it was typed in (`flush(pageId, value)`, the app's for that
+  // surface, which throws when it could not, and then nothing changes; or
+  // hands back what to send once the new mode is in place, for typing only
+  // it takes, of other pages than one set to Reading); then Reading is set,
+  // or the account's mode is, what the flush handed back sent, and only
+  // then is a Reading of that surface lifted, so the writes it lets through
+  // go under the new mode.
   async choose(pageId, surface, value, flush) {
     const reading = pageReading.reading(pageId, surface);
     const now = reading ? "reading" : reviewing[surface] ? "reviewing" : "editing";
     if (value === now) return;
-    const then = await flush(pageId, surface, value);
+    const then = await flush(pageId, value);
     if (value === "reading") { await pageReading.setReading(pageId, true, surface); return; }
     if ((value === "reviewing") !== reviewing[surface]) await editingModes.setReviewing(surface, value === "reviewing");
     if (typeof then === "function") then();

@@ -352,9 +352,9 @@ function resealed(s, kept) {
 //                               log carries no rows), and when our ack's rows come after
 //                               the log's copy of its batch; the hook dispatches the window event
 //                               gamma:ai-changes
-//   onReading(msg)            — the account set a page to Reading or lifted it ({t:
-//                               "reading", ws, page_id, on}, on any page); the hook
-//                               dispatches the window event gamma:reading
+//   onReading(msg)            — the account set a page's notes or file to Reading or
+//                               lifted it ({t: "reading", ws, page_id, on, surface}, on
+//                               any page); the hook dispatches the window event gamma:reading
 //   onReviewMode(key)         — the account's Editing / Reviewing of a surface changed
 //                               ({t: "review_mode", key}, on any page; `key` the pref),
 //                               or (no key) the socket joined again after it dropped;

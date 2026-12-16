@@ -30,13 +30,13 @@ export const PROFILES = {
   dockerfile: code("Dockerfile"), cmake: code("CMake"),
 };
 
-const PLAIN = Object.freeze({ language: null, grammar: null, prose: false, indent: "  " });
+const PLAIN = Object.freeze({ grammar: null, prose: false, indent: "  " });
 
 // The profile of a document: its language's (the view's, from its stored
 // extension and whole name), else the one its own name's extension says (a
 // run-local.bat stored as .bin), else plain text's defaults.
 export function editorProfile(doc) {
-  const language = doc?.language || languageOf(doc?.name, extensionOf(doc?.name)) || null;
+  const language = doc?.language || languageOf(doc?.name, extensionOf(doc?.name));
   const row = language && Object.hasOwn(PROFILES, language) ? PROFILES[language] : null;
-  return row ? { ...PLAIN, language, ...row } : PLAIN;
+  return row ? { ...PLAIN, ...row } : PLAIN;
 }

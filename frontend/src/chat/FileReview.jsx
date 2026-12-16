@@ -30,7 +30,7 @@ import { hunkPlace, hunkRows, sameEdit, shown as visible } from "../documents/fi
 import { useDiffLayout } from "../documents/diffLayout.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
 import { CHANGE_STATES, fileKey, noteReview, useNoteChange } from "./noteReview.js";
-import { useReading } from "../editor/pageReading.js";
+import { heldBy, useReadingSets } from "../editor/pageReading.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
 
@@ -200,7 +200,7 @@ function HunkButtons({ state, busy, why = null, onDecide, file = false }) {
 // here (none for a viewer or through a share link: no buttons at all).
 export default function FileReview({ file, link, canAct }) {
   const states = useStates(file.ids);
-  const reading = useReading(file.page_id, "file") ? t("This file is set to Reading") : null;
+  const reading = heldBy(useReadingSets(), { kind: "file", page_id: file.page_id }) || null;
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
   const [unfolded, setUnfolded] = useState(false);

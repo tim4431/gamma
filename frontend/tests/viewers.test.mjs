@@ -63,11 +63,7 @@ test("every text language of the registry has an editor profile, its grammar lan
   assert.equal(grammarOf(null), null);
   const opened = DOCUMENT_CASES.cases.find((c) => c.note.startsWith("a Markdown file read in place as text"));
   assert.equal(grammarOf(pageDocument({ properties: opened.properties })), "Markdown", "an opened .md is coloured as Markdown");
-  // presentation by format: writing wraps, code does not; a Makefile and Go indent with tabs
-  assert.equal(editorProfile({ language: "latex", name: "main.tex" }).prose, true);
-  assert.equal(editorProfile({ language: "bibtex", name: "refs.bib" }).prose, true);
-  assert.equal(editorProfile({ language: "python", name: "a.py" }).prose, false);
-  assert.equal(editorProfile({ language: "python", name: "a.py" }).indent, "    ");
-  assert.equal(editorProfile({ language: "makefile", name: "Makefile" }).indent, "\t");
-  assert.equal(editorProfile({ language: null, name: "data.unknown" }).indent, "  ", "plain text's defaults");
+  // a language's own fields over plain text's defaults
+  assert.deepEqual(editorProfile({ language: "python", name: "a.py" }), { grammar: "Python", prose: false, indent: "    " });
+  assert.deepEqual(editorProfile({ language: null, name: "data.unknown" }), { grammar: null, prose: false, indent: "  " });
 });

@@ -3,44 +3,50 @@
 // the account's Editing and Reviewing (editor/editingModes.js): the notes
 // (the page header's menu) and the page's source file (the code view's).
 // Each is set and lifted alone. Nothing this account does changes the notes
-// of a page it set to Reading: App's `readOnly` locks the page's tools while it is open
-// (`useReading` of the open page), a tab group's view of it shows it as a
-// viewer's (workspace/PagePane.jsx), a chat row's Accept, Undo and Redo of a
-// change on it are disabled (chat/AgentChanges.jsx, Settings' connection
-// changes), an agent's live preview is not drawn on it, the library does
-// not rename it and the Move to page picker leaves it out; the server
-// refuses the account's agents there and, as a backstop, the account's own
-// writes to it (423 page_reading, gamma/page_reading.py). Its suggestions
-// are drawn, not decided. A file set to Reading is read-only in the code
+// of a page it set to Reading: App's `readOnly` locks the page's tools
+// while it is open (`useReading` of the open page), a tab group's view of
+// it shows it as a viewer's (workspace/PagePane.jsx), a chat row's Accept,
+// Undo and Redo of a change on it are disabled (chat/AgentChanges.jsx,
+// Settings' connection changes), an agent's live preview is not drawn on
+// it, the library does not rename it and the Move to page picker leaves it
+// out; the server refuses the account's agents there and, as a backstop,
+// the account's own writes to it (423 page_reading, gamma/page_reading.py).
+// Its suggestions are drawn, not decided. A file set to Reading is read-only in the code
 // view, its hunks drawn, not decided, and the server refuses the account's
 // saves and decisions on it. Collaborators are not affected.
 //
 // The store holds the pages of the open workspace the account set to
 // Reading, per surface. It is read whole (GET /api/reading → {pages,
-// files}) as a workspace is applied,
-// on each hello of the page's socket and as the window regains focus. A
-// page is known on its own from its tree's answer (GET
-// /api/blocks/<id>/subtree `reading` and `file_reading`), in the batch that
-// loads the page, so the page is never editable for a render; from the
-// server's nudge to the account's tabs (the window event gamma:reading {ws,
-// pageId, on, surface}, collaboration/usePageCollab.js); and from a refusal
-// (gamma:page-reading {pageId, surface}, shared/lib/utils.js), which catches
-// a tab that had not heard yet. A switch (`setReading`) is written through
-// PUT /api/pages/<id>/reading {on, surface}: Reading shows at once and is
-// put back when the write fails, a lift shows once the server took it.
-// The account's mode guards its reads so (editor/editingModes.js), here
-// per page: a page switched or heard of since a read was sent (the whole
-// set's, or its tree's) keeps what this tab knows over the read's answer,
-// and while a write of it is on its way nothing heard of it counts (the
-// write's answer decides), so no read that crossed a switch undoes it. Every function takes the surface last, the notes by
-// default.
+// files}) as a workspace is applied, on each hello of the page's socket
+// and as the window regains focus. A page is known on its own from its
+// tree's answer (GET /api/blocks/<id>/subtree `reading` and `file_reading`,
+// `knowTree`), in the batch that loads the page, so the page is never
+// editable for a render; from the server's nudge to the account's tabs (the
+// window event gamma:reading {ws, pageId, on, surface},
+// collaboration/usePageCollab.js); and from a refusal (gamma:page-reading
+// {pageId, surface}, shared/lib/utils.js), which catches a tab that had not
+// heard yet. A switch (`setReading`) is written through PUT
+// /api/pages/<id>/reading {on, surface}: Reading shows at once and is put
+// back when the write fails, a lift shows once the server took it. The
+// account's mode guards its reads so (editor/editingModes.js), here per
+// page: a page switched or heard of since a read was sent (the whole set's,
+// or its tree's) keeps what this tab knows over the read's answer, and
+// while a write of it is on its way nothing heard of it counts (the write's
+// answer decides), so no read that crossed a switch undoes it. Every
+// function takes the surface last, the notes by default.
 import { useEffect, useSyncExternalStore } from "react";
-import { t } from "../shared/i18n/i18n.js";
+import { T, t } from "../shared/i18n/i18n.js";
 
 const NOTES = "notes";
-// The surfaces' sets in the answer of GET /api/reading.
-const ANSWER = { notes: "pages", file: "files" };
-let pages = { notes: new Set(), file: new Set() }; // the ids of the pages set to Reading, per surface
+// Each editing surface, the one table of them: its set in the answer of GET
+// /api/reading, its flag in a page's tree (GET /api/blocks/<id>/subtree),
+// and what a change it holds says on its disabled buttons (`heldBy`).
+const SURFACE = {
+  notes: { set: "pages", tree: "reading", held: T("This page is set to Reading") },
+  file: { set: "files", tree: "file_reading", held: T("This file is set to Reading") },
+};
+export const SURFACES = Object.keys(SURFACE);
+let pages = Object.fromEntries(SURFACES.map((surface) => [surface, new Set()])); // the ids of the pages set to Reading, per surface
 const listeners = new Set();
 // The requests: `(path, init)` → the answer, throwing the API's error. The
 // app hands its own (app/App.jsx, apiJson), as a test does.
@@ -59,7 +65,7 @@ const writing = new Map();
 const wrote = new Map();
 let readSeq = 0;
 const slot = (pageId, surface) => `${surface}\u0000${pageId}`;
-const known = (surface) => Object.hasOwn(ANSWER, surface);
+const known = (surface) => Object.hasOwn(SURFACE, surface);
 
 function put(surface, next) {
   if (next === pages[surface]) return;
@@ -101,10 +107,10 @@ export const pageReading = {
       return;
     }
     if (seq !== readSeq || ws !== workspace) return;
-    for (const [surface, field] of Object.entries(ANSWER)) {
+    for (const [surface, { set }] of Object.entries(SURFACE)) {
       const held = (id) => writing.has(slot(id, surface)) || (touched.get(slot(id, surface)) || 0) > sent;
       const current = pages[surface];
-      const next = new Set((Array.isArray(answer?.[field]) ? answer[field] : []).filter((id) => typeof id === "string" && id && !held(id)));
+      const next = new Set((Array.isArray(answer?.[set]) ? answer[set] : []).filter((id) => typeof id === "string" && id && !held(id)));
       for (const id of current) if (held(id)) next.add(id);
       put(surface, next.size === current.size && [...next].every((id) => current.has(id)) ? current : next);
     }
@@ -121,6 +127,11 @@ export const pageReading = {
     if (since !== null && (touched.get(slot(pageId, surface)) || 0) > since) return;
     touched.set(slot(pageId, surface), ++stamp);
     put(surface, withPage(surface, pageId, on));
+  },
+  // A page's tree's answer (GET /api/blocks/<id>/subtree), read since
+  // `since` (mark()): what it says of each surface of the page.
+  knowTree(pageId, tree, since) {
+    for (const [surface, { tree: flag }] of Object.entries(SURFACE)) pageReading.knowReading(pageId, tree?.[flag], since, surface);
   },
   // Set the page's `surface` to Reading (`on`) or lift it, written to the
   // account (PUT /api/pages/<id>/reading {on, surface}). Reading is shown at
@@ -191,12 +202,10 @@ export const useReading = (pageId, surface = NOTES) => {
   const now = () => pageReading.reading(pageId, surface);
   return useSyncExternalStore(pageReading.subscribe, now, now);
 };
-// Every page whose `surface` is set to Reading (a set stable until one is
-// set or lifted).
-export const useReadingPages = (surface = NOTES) => {
-  const now = () => pages[surface];
-  return useSyncExternalStore(pageReading.subscribe, now, now);
-};
+// Every page whose notes are set to Reading (a set stable until one is set
+// or lifted).
+const notesPages = () => pages.notes;
+export const useReadingPages = () => useSyncExternalStore(pageReading.subscribe, notesPages, notesPages);
 
 // The surface a change edits (a journal row, a reply's action, a
 // suggestion): a file's hunk the file, anything else the notes.
@@ -206,8 +215,7 @@ export const surfaceOf = (change) => (change?.kind === "file" || change?.type ==
 // line its disabled buttons say, "" when it does not wait.
 export function heldBy(sets, change) {
   const surface = surfaceOf(change);
-  if (!sets?.[surface]?.has(change?.page_id ?? change?.pageId)) return "";
-  return surface === NOTES ? t("This page is set to Reading") : t("This file is set to Reading");
+  return sets?.[surface]?.has(change?.page_id ?? change?.pageId) ? t(SURFACE[surface].held) : "";
 }
 // Both surfaces' sets ({notes, file}), for heldBy.
 export const useReadingSets = () => useSyncExternalStore(pageReading.subscribe, pageReading.getSnapshot, pageReading.getSnapshot);

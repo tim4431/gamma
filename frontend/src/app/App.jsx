@@ -5950,8 +5950,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     try {
       const data = await apiJson(`${API}/blocks/${blockId}/subtree`);
       if (!current()) return;
-      pageReading.knowReading(blockId, data.reading, since);
-      pageReading.knowReading(blockId, data.file_reading, since, "file");
+      pageReading.knowTree(blockId, data, since);
       const children = collabRef.current.overlay(blockId, data.block?.children || []);
       loadedSeqRef.current = data.seq ?? null;
       setBlocks(loaded(children));
@@ -7170,8 +7169,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // Its Reading is known before the page shows, so the render that
       // shows it locks it (`readingHere`), and this open's choices go by it;
       // a switch of it since the read was sent stands.
-      pageReading.knowReading(blockId, subtreeData.reading, since);
-      pageReading.knowReading(blockId, subtreeData.file_reading, since, "file");
+      pageReading.knowTree(blockId, subtreeData, since);
       const locked = viewOnly || pageReading.reading(blockId);
 
       setMissingPage(null);
@@ -8596,67 +8594,68 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // What is being written on a surface of a page lands before the surface
   // takes another mode (editor/ReviewMode.jsx, editingModes.choose), so it
   // is saved under the mode it was typed in, and before Reading, since the
-  // server refuses this account's writes to it from then on. The file's,
-  // the notes untouched (documents/textSessions.js): before Reading, which
-  // is this file's alone, its own typing sent; before Editing or Reviewing,
-  // the account's for every file, every file's typing sent, but this one's
-  // while it is set to Reading (refused there, it is sent once the lift
-  // comes), and none when only this file's Reading lifts, the mode staying.
-  // The notes': the page's queued edits and the handwriting sent,
-  // the file's typing going on; before Reading, first the row editor closed
-  // (its close may tidy a table), the text box and the picture let go, the
-  // lasso cleared and the ink tools put down, at once (flushSync: what they
-  // leave is queued before the flush), a note's or a highlight's wait for a
-  // press ended. Between Editing and Reviewing the tools and the selection
-  // stay. Leaving Reading has nothing to send: the server refused this
-  // account's writes there, and a code view holding a refused save saves it
-  // once Reading lifts (useTextSource). A save that does not get through
-  // leaves the surface as it was, and says so (ReviewMode's status), as a
-  // recording running on the page does for Reading: its writes go on until
-  // it is stopped.
-  async function flushSurface(pageId, surface, mode) {
-    const reading = pageReading.reading(pageId, surface);
-    if (surface === "file") {
-      if (reading && (mode === "reviewing") === editingModes.reviewing("file")) return;
-      // Typing refused as too large to keep as a suggestion goes under
-      // Editing, as its refusal asks: sent once that mode is in place.
-      const held = await flushHeldFiles(mode === "editing", mode === "reading" ? { only: pageId } : { except: reading ? pageId : "" });
-      if (held.left.includes(pageId)) throw new Error(t("Your latest edits to this file are not saved yet, so its mode was not changed."));
-      if (held.left.length) {
-        // named as the library knows them, else as the server does; one count for the rest
-        const unknown = held.left.filter((id) => !pagesById.get(id)?.content);
-        const read = unknown.length ? await apiJson(`${API}/pages/summaries`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: unknown }),
-        }).catch(() => null) : null;
-        const titles = new Map((read?.pages || []).map((p) => [p.id, p.content]));
-        const names = held.left.map((id) => pagesById.get(id)?.content || titles.get(id)).filter(Boolean);
-        const rest = held.left.length - names.length;
-        const files = [...names, ...(rest ? [tn("{n} other file", "{n} other files", rest)] : [])].join(", ");
-        throw new Error(t("Your latest edits to {files} are not saved yet, so the mode of source files was not changed.", { files }));
-      }
-      return held.resend;
-    }
-    if (reading) return;
+  // server refuses this account's writes to it from then on. A save that
+  // does not get through leaves the surface as it was, and says so
+  // (ReviewMode's status). Leaving Reading has nothing to send: the server
+  // refused this account's writes there.
+  //
+  // The notes' (the header's switcher): the page's queued edits and the
+  // handwriting sent, the file's typing going on. Before Reading, first the
+  // row editor closed (its close may tidy a table), the text box and the
+  // picture let go, the lasso cleared and the ink tools put down, at once
+  // (flushSync: what they leave is queued before the flush), a note's or a
+  // highlight's wait for a press ended; a recording running on the page
+  // holds Reading back, as its writes go on until it is stopped. Between
+  // Editing and Reviewing the tools and the selection stay.
+  async function flushNotes(pageId, mode) {
+    if (pageReading.reading(pageId)) return;
     if (mode === "reading" && recorderStore.coarseNow()?.pageId === pageId) {
       throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
     }
-    if (pageId === focusedBlockId) {
-      if (mode === "reading") {
-        flushSync(() => {
-          setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
-          textBoxes.actions.onBoxDeselect();
-          pictures.deselect();
-          clearInkSelection();
-          closeInkStrip();
-          hlWait.end();
-        });
-      }
-      await collabRef.current.flush();
-      await flushInk();
-      if (collabRef.current.hasPending(pageId) || inkPending()) {
-        throw new Error(t("Your latest edits are not saved yet, so this page's mode was not changed."));
-      }
+    if (pageId !== focusedBlockId) return;
+    if (mode === "reading") {
+      flushSync(() => {
+        setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
+        textBoxes.actions.onBoxDeselect();
+        pictures.deselect();
+        clearInkSelection();
+        closeInkStrip();
+        hlWait.end();
+      });
     }
+    await collabRef.current.flush();
+    await flushInk();
+    if (collabRef.current.hasPending(pageId) || inkPending()) {
+      throw new Error(t("Your latest edits are not saved yet, so this page's mode was not changed."));
+    }
+  }
+  // The file's (the code view's switcher), the notes untouched
+  // (documents/textSessions.js): before Reading, which is this file's
+  // alone, its own typing sent; before Editing or Reviewing, the account's
+  // for every file, every file's typing sent, but this one's while it is set
+  // to Reading (refused there, it is sent once the lift comes: a code view
+  // holding a refused save saves it once Reading lifts, useTextSource), and
+  // none when only this file's Reading lifts, the mode staying.
+  async function flushFile(pageId, mode) {
+    const reading = pageReading.reading(pageId, "file");
+    if (reading && (mode === "reviewing") === editingModes.reviewing("file")) return undefined;
+    // Typing refused as too large to keep as a suggestion goes under
+    // Editing, as its refusal asks: sent once that mode is in place.
+    const held = await flushHeldFiles(mode === "editing", mode === "reading" ? { only: pageId } : { except: reading ? pageId : "" });
+    if (held.left.includes(pageId)) throw new Error(t("Your latest edits to this file are not saved yet, so its mode was not changed."));
+    if (held.left.length) {
+      // named as the library knows them, else as the server does; one count for the rest
+      const unknown = held.left.filter((id) => !pagesById.get(id)?.content);
+      const read = unknown.length ? await apiJson(`${API}/pages/summaries`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: unknown }),
+      }).catch(() => null) : null;
+      const titles = new Map((read?.pages || []).map((p) => [p.id, p.content]));
+      const names = held.left.map((id) => pagesById.get(id)?.content || titles.get(id)).filter(Boolean);
+      const rest = held.left.length - names.length;
+      const files = [...names, ...(rest ? [tn("{n} other file", "{n} other files", rest)] : [])].join(", ");
+      throw new Error(t("Your latest edits to {files} are not saved yet, so the mode of source files was not changed.", { files }));
+    }
+    return held.resend;
   }
   // The strip's keys while it is open (ink/useStripKeys.js; the table is
   // ink/stripKeys.js): in the capture phase, so the page's block undo
@@ -10885,7 +10884,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onReveal: IS_DESKTOP && focusedFile ? () => askShell("reveal-on-disk", { page: focusedBlockId }) : null,
     // the file's own Editing / Reviewing / Reading switcher, for an editor
     // of a work folder's text file (where the file's mode takes effect)
-    onFileFlush: fileWritable ? flushSurface : null,
+    onFileFlush: fileWritable ? flushFile : null,
     onStatus: setStatus,
   });
   // Kept by identity while the colours are the same (highlights are rebuilt
@@ -11801,7 +11800,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     the way out of it; a step to one lands where it shows
                     (landOnChange) */}
                 {!viewOnly ? (
-                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onFlush={flushSurface} onStatus={setStatus} />
+                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onFlush={flushNotes} onStatus={setStatus} />
                 ) : null}
                 {hasSheets && !notebook ? (
                   // the way to the notebook view that stays in sight, opening at the sheet in view

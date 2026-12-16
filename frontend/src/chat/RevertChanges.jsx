@@ -8,8 +8,9 @@
 // it. The list is the one the dialog opened with, so a row undone here
 // stays, marked, and nothing moves under the pointer. A change whose
 // surface (a file's text, else a page's notes) the account set to Reading
-// (editor/pageReading.js) is neither ticked nor taken back: its box is disabled and says why, as its row's Undo under the
-// reply is. AgentChanges' "Undo…" opens it; ChatDock holds it.
+// (editor/pageReading.js) is neither ticked nor taken back: its box is
+// disabled and says why, as its row's Undo under the reply is.
+// AgentChanges' "Undo…" opens it; ChatDock holds it.
 import React, { useMemo, useState } from "react";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";

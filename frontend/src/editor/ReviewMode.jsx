@@ -14,8 +14,8 @@
 // surface, and collaborators are not affected. Choosing Editing or
 // Reviewing on a Reading surface sets the account's mode, then lifts its
 // Reading. Every choice lands what is being written on that
-// surface first (`onFlush`, App's flushSurface), so typing done in one mode
-// is never saved under the next. The mode is read as a switcher mounts and
+// surface first (`onFlush`, App's flushNotes and flushFile), so typing done
+// in one mode is never saved under the next. The mode is read as a switcher mounts and
 // as its menu opens, so a switch in another tab or on another device shows.
 //
 // The notes' menu holds the three, then, while the page's notes have
@@ -24,8 +24,8 @@
 // through them in the page's order (its tree's, notes under a folded one
 // included, a deleted note at the place it had, chat/reviewOrder.js) from
 // where the reader is (the suggestion last landed on, here, in the code
-// view's strip or from a chat card, else the code view's caret: the page's
-// order ends with its file's hunks), saying so as they wrap around, and
+// view's strip or from a chat card, else the code view's caret, which
+// comes after every note), saying so as they wrap around, and
 // keep the menu open, each landed on where it shows, as a jump to a change
 // is (`onLand`, App's landOnChange: its note's row flashed, a highlight's
 // passage, a placed block's place on its page, a deleted note's struck
@@ -36,8 +36,8 @@
 // it, and its buttons say why. The file's hunks are the code view's review
 // strip's (documents/viewers/FileReviewStrip.jsx). The notes' switcher
 // watches the page while it shows (noteReview.watch), as the page's PDF and
-// pages of paper do, so a suggestion made in another tab, on another device or by an
-// assistant over MCP is drawn in the notes too.
+// pages of paper do, so a suggestion made in another tab, on another
+// device or by an assistant over MCP is drawn in the notes too.
 import React, { useEffect, useMemo, useState } from "react";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, EyeIcon, PencilIcon, TextSearchIcon, XIcon } from "../shared/ui/Icons";
@@ -95,9 +95,10 @@ export function ReviewModeStandIn({ pageId, onPress }) {
 
 // One surface's switcher: the button and its menu of the three, then
 // `children({close, busy, run, reading})` (the notes' suggestions).
-// `onFlush(pageId, surface, mode)`, required: land what is being written
-// on the surface before it takes `mode` (App's flushSurface; it throws when
-// it could not, and nothing changes); `onStatus(text)`: what went wrong.
+// `onFlush(pageId, mode)`, required: land what is being written on the
+// surface before it takes `mode` (App's flushNotes or flushFile; it throws
+// when it could not, and nothing changes); `onStatus(text)`: what went
+// wrong.
 function ModeMenu({ surface, pageId, onFlush, onStatus, children = null }) {
   const mode = useMode(pageId, surface);
   const { kind, trigger, menu, close } = useMenuTrigger();

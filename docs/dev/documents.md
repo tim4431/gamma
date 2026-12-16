@@ -1205,7 +1205,7 @@ place, onPlace, reportRef, regions, scale}`):
 | `doc`, `fileUrl`, `pageId` | the page's document, `documentFileUrl(doc, {asset: assetUrl})`, the page |
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
 | `review` | App passes `fileReview` for the code view. It is `decide` for an editor, `draw` on a file set to Reading and null for viewers and share links. The page's notes and annotations use their own `readOnly` and review state. |
-| `onFileFlush`, `onStatus` | `flushSurface` (null where the file is not writable) and `setStatus`: the code view's own Editing / Reviewing / Reading switcher (`editor/ReviewMode.jsx` `FileMode`) lands the file's typing before a switch and says why one did not happen |
+| `onFileFlush`, `onStatus` | `flushFile` (null where the file is not writable) and `setStatus`: the code view's own Editing / Reviewing / Reading switcher (`editor/ReviewMode.jsx` `FileMode`) lands the file's typing before a switch and says why one did not happen |
 | `writable` | An editor can open a text session on a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
@@ -1555,21 +1555,21 @@ text; the strip lists it (below).
 `GET /api/pages/{id}/text` for the complete text, its hash and whether the
 folder allows edits. The same API serves a file read in place and a file
 stored on another server. A local vault that is paused or choosing files
-returns `editable: false` with a reason. The session opens read-only and
-keeps any unsaved typing as a draft; the read-only notice offers Retry,
-which reads the file again once its cause lifts (the bytes unchanged,
-nothing else re-reads it). The document's `format` must be `text`.
-The file must fit 1 MiB of strict UTF-8 text, with at most 10,000 Unicode
-code points per line. Listed files, cloud placeholders, previews, shares
-and files set to Reading stay read-only. Switching the file to
-Reading keeps its editing session, selection, scroll and undo history,
-and the view still follows the versions the session takes (a read-only
-view attaches to the session to receive them). The file's mode is set in
-the code view's bar, for a work folder's text file, where it takes
-effect (`onFileFlush`). Highlights on its lines follow
-the notes mode in the page header. See
-[Editing a text file](work_folders.md#editing-a-text-file) for the
-server's permission and revision checks.
+returns `editable: false` with a reason. The session then opens read-only
+and keeps any unsaved typing as a draft. The read-only notice offers
+Retry, which reads the file again once its cause lifts: the bytes are
+unchanged, so nothing else reads it again.
+
+The document's `format` must be `text`. The file must fit 1 MiB of strict
+UTF-8 text, with at most 10,000 Unicode code points per line. Listed
+files, cloud placeholders, previews, shares and files set to Reading stay
+read-only. Switching the file to Reading keeps its editing session,
+selection, scroll and undo history. The view still follows the versions
+the session takes, as a read-only view attaches to the session to
+receive them. The file's mode is set in the code view's bar
+(`onFileFlush`). Highlights on its lines follow the notes mode in the
+page header. See [Editing a text file](work_folders.md#editing-a-text-file)
+for the server's permission and revision checks.
 
 - **Which text is on screen.** `viewers/useTextSource.js` keeps the
   range reader independent of the editing session. The asset URL can
@@ -1692,9 +1692,9 @@ server's permission and revision checks.
   recovery copy does not block Electron reload.
 - *Decisions and Reading wait for the save*: `chat/noteReview.js`
   `registerFileFlush` holds each page's flush, and `accept` and `decide`
-  (under every surface's Accept and Reject: the hunk's pill,
-  the strip's bulk actions, a turn's card, the folder's dialog) await the flushes of the pages of the file hunks they name
-  first, and one that could not save stops the decision with why; for an
+  (under every surface's Accept and Reject: the hunk's pill, the strip's
+  bulk actions, a turn's card, the folder's dialog) await the flushes of
+  the pages of the file hunks they name first, and one that could not save stops the decision with why; for an
   id the store does not hold every other page edited is flushed too, but
   one that could not save there does not stop it. A decision refused after
   its page's flush saved typing reads the page's rows again: in Reviewing
@@ -1702,8 +1702,8 @@ server's permission and revision checks.
   id went it says "This suggestion changed with your typing: decide it
   again." (by the new hunk's buttons when one came in its place). A
   Reject, Undo or Redo reads the file again (`reread`), since the page may
-  name no new version. App's `flushSurface` saves file edits before a change to
-  the file mode. Switching the notes mode leaves file edits alone.
+  name no new version. App's `flushFile` saves file edits before a change
+  to the file mode. Switching the notes mode leaves file edits alone.
 
 **Back's place.** `navEntry` asks the pane's `reportRef` and keeps the
 page's place (`place`, the code view's `{line}`) beside the PDF's scroll.

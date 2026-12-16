@@ -90,15 +90,16 @@ export function fileCanSave(pageId) {
   return !!heldSession(pageId)?.getState().editable;
 }
 
-// Before the file mode changes, which is the account's for every file:
-// every file of the tab's account and workspace holding typing it can send
-// now is saved, under the mode it was typed in (`only` that page's, before
-// its own Reading; `except` that page's, set to Reading). A file whose
-// Reading refused a save, before this flush or in it, keeps its typing for
-// when that lifts. → `left`, the pages whose typing did not land (then the mode
-// stays), and `resend`, which sends the typing refused as too large to
-// keep as a suggestion (400 "untrackable") once Editing is in place, as
-// that refusal asks (`toEditing`; otherwise such typing is left too).
+// Before the file mode changes, which is the account's for every file
+// (App's flushFile): every file of the tab's account and workspace holding
+// typing it can send now is saved, under the mode it was typed in (`only`
+// that page's, before its own Reading; `except` that page's, set to
+// Reading). A file whose Reading refused a save, before this flush or in
+// it, keeps its typing for when that lifts. → `left`, the pages whose
+// typing did not land (then the mode stays), and `resend`, which sends the
+// typing refused as too large to keep as a suggestion (400 "untrackable")
+// once Editing is in place, as that refusal asks (`toEditing`; otherwise
+// such typing is left too).
 export async function flushHeldFiles(toEditing = false, { only = "", except = "" } = {}) {
   const { account = "", ws = "" } = env.identity() || {};
   const left = [], later = [];

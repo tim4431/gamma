@@ -33,7 +33,7 @@ import { FilePane } from "./FileViews.jsx";
 import { editorProfile } from "../editorProfiles.js";
 import { useMarkTools } from "../../pdf/MarkTools.jsx";
 import { noteReview, useFileChanges, useWatchPage } from "../../chat/noteReview.js";
-import { editingModes, useReviewing } from "../../editor/editingModes.js";
+import { useReviewing } from "../../editor/editingModes.js";
 import { isYou } from "../../chat/agents.js";
 import { caretCursor, fileOrder, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
 import { ReviewButtons } from "../../editor/ReviewButtons.jsx";
@@ -192,8 +192,8 @@ function markWords(got, mark, count, whole) {
 // read says it can be edited (documents/textSessions.js) and while `review`
 // is "decide" (the file not set to Reading: a Reading file keeps its
 // session and view read-only, so its history and selection survive the
-// switch), not in a preview. `onFileFlush(pageId,
-// surface, mode)` and `onStatus(text)`: the file's own mode switcher in the bar
+// switch), not in a preview. `onFileFlush(pageId, mode)` and
+// `onStatus(text)`: the file's own mode switcher in the bar
 // (editor/ReviewMode.jsx FileMode), drawn with them, not in a preview.
 export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,
   reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null, writable = false,
@@ -409,11 +409,9 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   // until a row measured on its version comes (a save's answer comes before
   // the page's rows, which the first suggestion of a file has none of yet).
   // The account's file mode is read where it is switched (FileMode in the
-  // bar); a code view shown without that bar reads it itself, or its typing
-  // would never be drawn.
+  // bar, drawn wherever the file is editable).
   const reviewing = useReviewing("file");
   const canTrack = !!review && editable && !preview;
-  useEffect(() => { if (canTrack) editingModes.load("file"); }, [canTrack]);
   const liveOn = reviewing && canTrack && live;
   const typingRef = useRef(null);
   typingRef.current = () => {

@@ -4011,12 +4011,14 @@ The machines are never refused: the vault, a mirror and the background
 jobs.
 
 **The client** (`editor/pageReading.js`) keeps both sets in the open
-workspace. `useReading(pageId, surface)` and `useReadingPages(surface)`
-default to notes.
+workspace. One table (`SURFACE`) names each surface's set in `GET
+/api/reading`, its flag in a page's tree and the line its held buttons
+say (`heldBy`). `useReading(pageId, surface)` defaults to the notes;
+`useReadingPages()` is the notes' set.
 
 - `loadReading()` reads both sets on workspace change, socket hello and
   window focus. Only the latest read counts. The page load calls
-  `knowReading(pageId, on, since, surface)` for both flags in the tree.
+  `knowTree(pageId, tree, since)`, which reads both flags in the tree.
 - A nudge arrives as `gamma:reading {ws, pageId, on, surface}`. The fetch
   wrapper turns refusal headers into `gamma:page-reading {pageId, surface}`.
 - `setReading(pageId, on, surface)` updates the display immediately and
@@ -4046,31 +4048,34 @@ tools, ink, text boxes, pictures and pages of paper.
   says "This page is set to Reading, so that edit was not saved." Nothing
   waits for the lift.
 
-**Changing modes.** App's `flushSurface` saves pending work on the
-chosen surface before any switch, so it lands under the mode it was made
-in. Reading is one file's, so before Reading only that file's typing is
-saved. Editing and Reviewing are the account's for every file, so a switch
-between them saves the typing of every file this tab holds for the account
-and workspace (`textSessions.flushHeldFiles`), even from a file set to
-Reading, whose own refused typing waits for the lift; leaving a file's
-Reading for the mode the account has already saves nothing. A file whose
-Reading refused a save keeps its typing for later. The notes switch flushes the
-collaboration queue and ink; before Reading it first closes the row
-editor, deselects text boxes and pictures, clears the lasso, closes the
-ink strip and ends a highlight's wait for a note. Between Editing and
-Reviewing the tools and the selection stay. If work remains unsaved, the
-mode stays as it was, and the error says so of the file on screen or
-names the other files, with one exception: typing the server refused as too large to keep
-as a suggestion (400 `untrackable`, read after the flush, so a key typed
-since does not hide it) does not block the switch to Editing its refusal
-asks for; `editingModes.choose` sends it once Editing is in place (the
-flush's `resend`). Leaving Reading sends nothing of that page or file:
-the server refused the surface's writes there. Setting Reading shows at
-once; a lift shows once the server took it (`pageReading.setReading`), so
-no save goes out that the server still refuses. A code view that holds a
-save refused by the file's Reading (423) keeps the typing and saves it
-once Reading lifts, from any tab (`useTextSource` reopens the session). A
-running recording also prevents switching the notes to Reading.
+**Changing modes.** Each switcher lands what is being written on its
+surface before it switches (`editingModes.choose` with App's
+`flushNotes` or `flushFile`), so work is saved under the mode it was made
+in. If work stays unsaved, the mode stays as it was and the error says
+which file or page holds it.
+
+- **The file's switch.** Reading is one file's, so before Reading only
+  that file's typing is saved. Editing and Reviewing are the account's
+  for every file, so a switch between them saves the typing of every file
+  this tab holds for the account and workspace
+  (`textSessions.flushHeldFiles`). A file set to Reading is left out: its
+  refused typing waits for the lift. Leaving a file's Reading for the mode
+  the account already has saves nothing.
+- **Typing too large for a suggestion.** A save the server refused as
+  too large to keep as a suggestion (400 `untrackable`) does not block a
+  switch to Editing, which its refusal asks for. `editingModes.choose`
+  sends it once Editing is in place (the flush's `resend`).
+- **The notes' switch.** It flushes the collaboration queue and ink.
+  Before Reading it first closes the row editor, deselects text boxes and
+  pictures, clears the lasso, closes the ink strip and ends a highlight's
+  wait for a note. A running recording prevents Reading. Between Editing
+  and Reviewing the tools and the selection stay.
+- **Leaving Reading.** Nothing is sent, as the server refused the
+  surface's writes there. Reading shows at once; a lift shows once the
+  server took it (`pageReading.setReading`), so no save goes out that the
+  server still refuses. A code view holding a save refused by the file's
+  Reading (423) saves it once Reading lifts, from any tab (`useTextSource`
+  reopens the session).
 
 **When the notes are set to Reading**
 

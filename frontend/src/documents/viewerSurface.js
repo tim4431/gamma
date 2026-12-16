@@ -16,7 +16,7 @@ import { EXTENSIONS } from "./formats.js";
 // onHighlightAction(id, action, value) is the bar over one just made, and
 // onChatSelection(text, additive, {line, end, file}) hands the chat a
 // selection of lines ("" for a plain click, which clears the chat's set).
-// onFileFlush(pageId, surface, mode) and onStatus(text) serve the code view's
+// onFileFlush(pageId, mode) and onStatus(text) serve the code view's
 // own Editing / Reviewing / Reading switcher (editor/ReviewMode.jsx
 // FileMode), left out without them (a viewer, a share link).
 const HANDLERS = ["onZoomTo", "onEffectiveScale", "onPlace", "onMarkDone", "onRegion", "onRegionJump", "onRegionContext",

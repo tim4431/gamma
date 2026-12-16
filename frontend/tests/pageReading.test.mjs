@@ -218,4 +218,8 @@ test("a page's notes and its file are set to Reading apart, each read from its o
   target.dispatchEvent(new CustomEvent("gamma:page-reading", { detail: { pageId: "f3", surface: "file" } }));
   assert.deepEqual([reading("f3"), pageReading.reading("f3", "file")], [false, true]);
   stop();
+  // a page's tree says each surface in its own flag
+  pageReading.knowTree("f4", { reading: false, file_reading: true }, pageReading.mark());
+  pageReading.knowTree("n1", { reading: false, file_reading: false }, pageReading.mark());
+  assert.deepEqual([reading("f4"), pageReading.reading("f4", "file"), reading("n1")], [false, true, false]);
 });

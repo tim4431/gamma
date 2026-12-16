@@ -22,8 +22,7 @@
 // once, this reply's or any of the conversation's (chat/RevertChanges.jsx).
 // A change whose surface (a file's text, else a page's notes) the account
 // set to Reading (editor/pageReading.js) is neither accepted, undone nor
-// redone from here: its buttons are disabled,
-// and Accept all leaves it.
+// redone from here: its buttons are disabled, and Accept all leaves it.
 import React, { useContext, useState, useSyncExternalStore } from "react";
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
 import { GammaNavContext } from "../shared/ui/Widgets";
