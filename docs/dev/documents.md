@@ -1565,14 +1565,11 @@ renders each head's buttons.
   reaches the file.
 - *The review's cursor* (`chat/reviewOrder.js`): one per page,
   `{key, pos}`, that the header's Previous and Next step from through the
-  notes' suggestions (`stepFrom`): the suggestion last landed on, by the
-  header or a jump from a chat card or the folder dialog (App's
-  `landOnChange`). A landing on a saved hunk, and a move of the caret in
-  the code view while the file has saved suggestions, put it in the code
-  view (`inFile`, keyed by the hunk holding the caret, `textDiff.js`
-  `hunkHolding`). Positions order the tree's notes, then the notes it
-  does not hold (`inTreeOrder`), and a cursor in the code view comes
-  after every note. A cursor whose suggestion was decided steps by its
+  notes' suggestions (`stepFrom`): the note suggestion last landed on, by
+  the header or a jump from a reply's row (App's `landOnChange`). A
+  landing in the code view, and a move of its caret, leave it where it
+  was. Positions order the tree's notes, then the notes it does not hold
+  (`inTreeOrder`). A cursor whose suggestion was decided steps by its
   position, so Next goes to the one now in its place, not past it. Both
   ends wrap, a polite live region saying "Back at the first suggestion"
   or "At the last suggestion". The strip steps from its own landing or
@@ -1590,12 +1587,11 @@ renders each head's buttons.
   most (less to centre a tall one, at least two lines), a head taller
   than the pane (a long deletion) under the line before it; unwrapped,
   the range ends at the first change's column, so a change far along its
-  line is scrolled to sideways. It flashes, becomes the
-  review's cursor, and the target ends; the focus stays where it was, so
-  Enter on Next steps again. Until then it waits, through the page
-  opening and the viewer mounting; a later jump or a move of the caret
-  ends one still waiting, and one whose hunk was decided ends once the
-  page's rows are read. A jump to one drawn nowhere
+  line is scrolled to sideways. It flashes and the target ends; the
+  focus stays where it was, so Enter on Next steps again. Until then it
+  waits, through the page opening and the viewer mounting; a later jump
+  or a move of the caret ends one still waiting, and one whose hunk was
+  decided ends once the page's rows are read. A jump to one drawn nowhere
   on the version shown (`unplaced`) ends at once, `.docMarkNotice` saying
   it is listed under the bar. The strip's Previous and Next land on a
   head the same way, with no target (`viewers/useHeadSteps.js`).

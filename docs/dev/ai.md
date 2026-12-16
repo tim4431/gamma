@@ -3847,11 +3847,10 @@ quiet label and null for a viewer or share link draws nothing.
     one included, a deleted note at its old place, then notes the tree does
     not hold. They keep the menu open.
   - They step from the page's one review cursor (`reviewCursor`, per tab):
-    the suggestion last landed on (in the header, in the strip, or from a
-    chat card or the folder dialog, App's `landOnChange`), or the code
-    view's caret once the reader moves it (`inFile`). A cursor in the code
-    view comes after every note, so Next wraps to the first note and
-    Previous goes to the last.
+    the note suggestion last landed on, in the header or from a reply's
+    row or Settings' Open (App's `landOnChange`). A landing in the code
+    view and a move of its caret leave it where it was. With no cursor,
+    Next goes to the first and Previous to the last.
     A cursor whose suggestion was decided steps by its place (`stepFrom`):
     Next to the first at or after it, so the one that took its index is
     not passed. Past either end a step wraps, and a polite live region
@@ -3870,8 +3869,7 @@ quiet label and null for a viewer or share link draws nothing.
     heads its view draws, saved hunks and the typing's alike, in the order
     they stand (`viewers/useHeadSteps.js`, with `stepFrom`). It steps from
     its own last landing (a step, or a jump from a chat card or the folder
-    dialog), else from the caret once the reader moves it. A landing on a
-    saved hunk puts the page's review cursor in the code view (`inFile`).
+    dialog), else from the caret once the reader moves it.
 - **The reply's rows** (`chat/AgentChanges.jsx`). A change the journal holds
   goes by its state.
   - A suggestion is tagged **Suggestion** and has a check (Accept this

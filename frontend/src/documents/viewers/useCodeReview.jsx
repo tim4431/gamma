@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import { EditorView } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
-import { drawnHeads, drawsOn, hunkHolding, LIVE, setDiff } from "./textDiff.js";
+import { drawsOn, LIVE, setDiff } from "./textDiff.js";
 import { byReader, useHeadSteps } from "./useHeadSteps.js";
 import { headsIn, refreshPending } from "./pendingDiff.js";
 import { pendingPieces } from "../pendingEdits.js";
@@ -19,7 +19,6 @@ import { useDiffLayout } from "../diffLayout.js";
 import { noteReview, openFileChanges, useFileChanges, useWatchPage } from "../../chat/noteReview.js";
 import { useReviewing } from "../../editor/editingModes.js";
 import { isYou, viewerAuthor } from "../../chat/agents.js";
-import { inFile, reviewCursor, setReviewCursor } from "../../chat/reviewOrder.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { t } from "../../shared/i18n/i18n.js";
 
@@ -133,15 +132,14 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
   // chat, the folder dialog; the strip's ‹ ›, `landOnHunk`):
   // once it is drawn, where it is drawn now (moved by the typing or a new
   // version), shown whole with the caret at its start (textDiff.js
-  // revealHead), flashed, made the review's cursor (chat/reviewOrder.js),
-  // and the jump ends; the focus stays where it was, so Enter on Next steps
-  // again. Until it is drawn it waits (the page's changes read, the version
-  // the server measured it on shown); a later jump or a move of the caret
-  // ends a jump still waiting, and one whose hunk was decided ends once
-  // the page's changes are read. One the server could not measure on the
-  // version shown (`unplaced`: the file went past 1 MiB or stopped being
-  // UTF-8) is drawn nowhere: the jump ends at once and says so; the strip
-  // lists it.
+  // revealHead), flashed, and the jump ends; the focus stays where it was,
+  // so Enter on Next steps again. Until it is drawn it waits (the page's
+  // changes read, the version the server measured it on shown); a later
+  // jump or a move of the caret ends a jump still waiting, and one whose
+  // hunk was decided ends once the page's changes are read. One the server
+  // could not measure on the version shown (`unplaced`: the file went past
+  // 1 MiB or stopped being UTF-8) is drawn nowhere: the jump ends at once
+  // and says so; the strip lists it.
   const [hunkNote, setHunkNote] = useFleeting(NOTE_MS, "");
   // A decision takes its pill away with the hunk: the keys go back to the
   // text, so Ctrl+Z reaches the file's undo and the steps go on from there.
@@ -156,15 +154,14 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
     if (waiting?.kind === "hunk" && waiting.change !== key) onMarkDoneRef.current?.(waiting);
   }, []);
   // A landing (useHeadSteps.js, the strip's steps and a jump): a saved
-  // hunk is also flashed and made the review's cursor.
+  // hunk is also flashed.
   const landed = useCallback((key) => {
     setHunkNote("");
     dropWaiting(key);
     if (!byKeyRef.current.has(key)) return;
     flashes.current += 1;
     setHunkFlash({ key, nonce: flashes.current });
-    setReviewCursor(pageId, inFile(key));
-  }, [pageId, dropWaiting]);
+  }, [dropWaiting]);
   const { drawn, step: stepHunk, landOn, landedOn, moves } = useHeadSteps(cm, updates, landed, pageId);
   // A jump to a saved hunk: where it is drawn; one on the version shown not
   // drawn yet, its line centred.
@@ -254,23 +251,13 @@ export function useCodeReview({ cm, viewRef, updates, typingRef, source, pageId,
     pendingChange: (key) => ({ blockId: key, type: "file", authors: [viewerAuthor()] }),
     actionsFor: (key) => ({ accept: () => acceptTyping(key), reject: () => rejectTyping(key) }),
   }), [drawn, stepHunk, landOnHunk, moves, acceptTyping, rejectTyping]);
-  // The reader's caret, once moved while the file has saved suggestions,
-  // is the review's cursor (in the code view, after every note): on the
-  // hunk holding it, else at the caret.
+  // A move of the reader's caret ends a jump still waiting.
   useEffect(() => {
     if (!cm) return undefined;
-    const moved = (u) => {
-      if (!byReader(u)) return;
-      dropWaiting();
-      if (!byKeyRef.current.size) return;
-      const key = hunkHolding(drawnHeads(u.state), u.state.selection.main.head);
-      const next = inFile(key && byKeyRef.current.has(key) ? key : "");
-      const was = reviewCursor(pageId);
-      if (was?.key !== next.key || was?.pos?.[0] !== next.pos[0]) setReviewCursor(pageId, next);
-    };
+    const moved = (u) => { if (byReader(u)) dropWaiting(); };
     updates.add(moved);
     return () => updates.delete(moved);
-  }, [cm, updates, pageId, dropWaiting]);
+  }, [cm, updates, dropWaiting]);
   useEffect(() => {
     if (mark?.kind !== "hunk" || !cm || !ready || hidden) return;
     const change = byKey.get(mark.change);

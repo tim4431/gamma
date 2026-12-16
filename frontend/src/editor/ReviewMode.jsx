@@ -23,9 +23,8 @@
 // Editing until they are decided), how many, Previous and Next, which step
 // through them in the page's order (its tree's, notes under a folded one
 // included, a deleted note at the place it had, chat/reviewOrder.js) from
-// where the reader is (the suggestion last landed on, here, in the code
-// view's strip or from a chat card, else the code view's caret, which
-// comes after every note), saying so as they wrap around, and
+// the note suggestion last landed on (here or from a reply's row), else
+// from the first or the last, saying so as they wrap around, and
 // keep the menu open, each landed on where it shows, as a jump to a change
 // is (`onLand`, App's landOnChange: its note's row flashed, a highlight's
 // passage, a placed block's place on its page, a deleted note's struck

@@ -332,14 +332,15 @@ export function deletedAt(list, change) {
 // that page (`pdfPage`: such a block keeps no position on it; a
 // highlight's and a drawing's are reached through their note). `change`:
 // one the notes draw (`changes`'s), or a change's record (a reply's action,
-// a journal row), whose first note it lands on. `key`: the change's own key
-// (`changes`'s, a deleted note's too), which the review's cursor takes
-// (chat/reviewOrder.js), never the block the landing reveals.
+// a journal row), whose first note it lands on. `key`: a note's change's
+// own key (`changes`'s, a deleted note's too), which the review's cursor
+// takes (chat/reviewOrder.js), never the block the landing reveals. A
+// hunk's landing (`file`, its key) has none: the code view lands on it.
 export function changeLanding(change) {
   const c = change?.steps ? change : { ...(noteChanges({ ...change, reverted: false })[0]
     || { pageId: change?.page_id || "", blockId: change?.block_id || "" }), steps: [change] };
   const key = c.blockId;
-  if (c.type === "file") return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: 0, file: c.blockId, key };
+  if (c.type === "file") return { pageId: c.pageId, blockId: c.blockId, struck: "", pdfPage: 0, file: c.blockId };
   if (c.type === "delete") return { pageId: c.pageId, blockId: c.parentId || c.pageId, struck: c.blockId, pdfPage: 0, key };
   const props = c.type === "object" ? leftProps(c.steps[0]) : null;
   const placed = props && !props.pdf_position && (props.text_box || props.picture);
