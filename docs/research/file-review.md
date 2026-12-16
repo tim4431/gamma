@@ -29,7 +29,12 @@ are read-only in Gamma). The mechanics it extends are
 **Update, 2026-12-15 (migration step 75).** The one mode chosen below was
 split: [notes and files have independent modes](../dev/ai.md#reviewing-changes).
 The page header controls notes (`ai-review`) and the code view controls
-source files (`file-review`). Both use the same journal.
+source files (`file-review`). Both use the same journal. The header's menu
+counts, steps through and decides note suggestions only. A file's hunks,
+and the typing drawn as suggestions, belong to the code view's review
+strip, which steps through the heads its view draws
+(`viewers/useHeadSteps.js`). Where this page says the header steps to a
+hunk, read the strip.
 
 ## The answer in short
 
@@ -512,7 +517,7 @@ while that maker still edits the workspace.
 
 Backend:
 
-- `tests/test_file_changes.py`, the pure parts: the lossless split and
+- `tests/test_file_hunks.py`, the pure parts: the lossless split and
   the hunks of a CRLF file, of mixed line ends, of a last line gaining an
   end, of a byte-order mark, an insertion at the end and a deletion at the
   start, a change of line ends alone; the context cut where the next hunk
@@ -524,7 +529,7 @@ Backend:
   agent dropped, a change joining two suggestions, a change splitting one,
   a co-author's turn on a suggestion closing it kept, an Editing turn on
   an open suggestion leaving it open).
-- the same file, with a work folder on disk: `settle` moving a row and
+- `tests/test_file_changes_disk.py`, on disk: `settle` moving a row and
   re-measuring one that did not move, closing one whose lines were edited
   kept and one whose lines were put back undone, doing nothing while the
   disk is ahead of the page's document, moving and not closing while an
@@ -571,8 +576,9 @@ Frontend:
 
 ## In steps
 
-1. **The backend:** `gamma/file_changes.py` (the copy, the hunks, the
-   fold, `place`, `settle`, `revert`), the journal's kind and source,
+1. **The backend:** `gamma/file_hunks.py` (the hunks, the fold, `place`),
+   `gamma/file_changes.py` (the copy, `journal`, `settle`, `revert`),
+   the journal's kind and source,
    `keep_open`'s file rows, the runner's copy, journal and end on
    shutdown, the message's `files`, the prompt, the routes' token rule,
    `replace_note` keeping a file's mode; its tests.
@@ -742,7 +748,7 @@ Where the build differs from the design above:
   panel, so a bar alone would hide what went. The mechanics are
   [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
-Tests: `backend/tests/test_file_changes.py` (the pure parts) and
+Tests: `backend/tests/test_file_hunks.py` (the pure parts) and
 `test_file_changes_disk.py` (a work folder on disk: the journal and what
 it leaves out, settle through the vault's round and not before it, every
 decision through the API, a byte-order mark and CRLF kept, two Rejects at
@@ -768,10 +774,18 @@ skipped or stalled. Built as decided; the mechanics are
 [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
 - **The live drawing is the client's alone.** The reader's unsaved
-  typing is drawn as their suggestion, with no buttons, from the session's
-  base and the rows measured on it (`documents/pendingEdits.js`,
-  `viewers/pendingDiff.js`). How it joins other suggestions waits for the
-  save, as before: predicting the server's fold on the client was dropped.
+  typing is drawn as their suggestion, each edit with its head and
+  buttons, from the session's base and the rows measured on it
+  (`documents/pendingEdits.js`, `viewers/pendingDiff.js`). How it joins
+  other suggestions waits for the save, as before: predicting the
+  server's fold on the client was dropped. So a press on it saves first
+  and decides what the save made of the edit, matched by its lines'
+  contents (`sameEdit`), the reader's own, on the saved version; a match
+  by line overlap was dropped (a merge with a neighbour, a deletion's
+  seam, another author's identical save would each decide the wrong row),
+  and so was a server receipt of the rows a save made (a protocol change
+  for a race the match already refuses). ✗ before anything is sent is the
+  editor's own revert, no request.
 - **Undo reopens by stamp.** Each Accept and Reject answers the time it
   wrote, and `{decision: "reopen", stamp}` is a compare-and-set on it, so
   only the decider's own decision, untouched since, is undone. A Reject
@@ -780,9 +794,10 @@ skipped or stalled. Built as decided; the mechanics are
   notice share, ordered against the file's and the notes' typing by their
   history depths rather than markers in either history.
 - **One review cursor per page** (`chat/reviewOrder.js`), which the
-  header and the code view's strip both step from, set by every landing
-  and by the caret; a decided suggestion steps by its place, so none is
-  skipped.
+  header steps from, set by every landing and by the caret; a decided
+  suggestion steps by its place, so none is skipped. The code view's
+  strip steps through the heads its view draws, from its own last landing
+  or the caret (`viewers/useHeadSteps.js`).
 - **The layout is a preference** (`fileDiffLayout`, "In the text" or
   "Line by line"), account-wide, which the code view, its strip and the
   chat's card follow.
@@ -795,7 +810,7 @@ prune measured from the decision. Declined: a client fold, the
 large-file fix and predictions that the cut fold made moot.
 
 Deferred: the large-file "island" bug. In a file near 1 MiB,
-`file_changes.hunks` collapses the middle into one hunk past
+`file_hunks.hunks` collapses the middle into one hunk past
 `MAX_LINES` / `MAX_HUNKS`, so every Reviewing save there is refused `untrackable`. Its
 fix needs a bounded partition and a per-turn budget, a change of its own.
 

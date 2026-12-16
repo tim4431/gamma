@@ -543,7 +543,7 @@ class HttpRemote:
             "hash": base, "data_b64": base64.b64encode(data).decode(), "token": token,
             "review": "always" if conflict else folder_links.external_review(self.link), "conflict": conflict})
         if status == 400 and answer.get("reason") in ("untrackable", "not_utf8", "too_large", "long_line", "binary"):
-            from ..file_changes import NotEditable
+            from ..text_editor import NotEditable
 
             raise NotEditable(answer["reason"], answer.get("detail", ""))
         if not 200 <= status < 300:

@@ -29,7 +29,8 @@ import { API, apiJson } from "../shared/lib/utils";
 import { hunkPlace, hunkRows, sameEdit, shown as visible } from "../documents/fileHunks.js";
 import { useDiffLayout } from "../documents/diffLayout.js";
 import { refusalCopy, revertRefusal } from "./aiRevert.js";
-import { CHANGE_STATES, fileKey, noteReview, useNoteChange } from "./noteReview.js";
+import { noteReview, useNoteChange } from "./noteReview.js";
+import { CHANGE_STATES, fileKey } from "./reviewChanges.js";
 import { heldBy, useReadingSets } from "../editor/pageReading.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;

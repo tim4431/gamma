@@ -1,10 +1,13 @@
-// The order a page's suggestions are stepped through, and the one cursor the
-// steps start from (docs/dev/ai.md "Reviewing changes"): the page header's
-// Previous and Next (editor/ReviewMode.jsx) and the code view's strip
-// (documents/viewers/FileReviewStrip.jsx) step from the same place, which is
-// the last suggestion either landed on (or a jump from a chat card or the
-// folder dialog did, app/App.jsx landOnChange), or, once the reader moves
-// the caret in the code view, the caret. Client-only, per tab, per page.
+// The order the page header's Previous and Next (editor/ReviewMode.jsx) step
+// through the notes' suggestions, and the one cursor they step from
+// (docs/dev/ai.md "Reviewing changes"): the suggestion last landed on, by
+// the header, by the code view's strip on a saved hunk (fileOrder) or by a
+// jump from a chat card or the folder dialog (app/App.jsx landOnChange),
+// or, once the reader moves the caret in the code view, the caret. A cursor
+// in the code view comes after every note. The strip
+// (documents/viewers/FileReviewStrip.jsx) steps through the heads its view
+// draws from its own landing or the caret (documents/viewers/useHeadSteps.js,
+// with stepFrom), not from this cursor. Client-only, per tab, per page.
 //
 // Each suggestion has a position `[section, index]`:
 // section 0 for the notes the page's tree holds (index: their tree order),
@@ -15,7 +18,7 @@
 // runs it in node.
 import { useSyncExternalStore } from "react";
 import { t } from "../shared/i18n/i18n.js";
-import { deletedAt } from "./noteReview.js";
+import { deletedAt } from "./reviewChanges.js";
 
 const NOTES = 0, LOOSE = 1, FILE = 2;
 
@@ -85,7 +88,9 @@ export function wrapNote(delta, was) {
 // is gone (decided here or elsewhere) or names a caret steps by position:
 // Next to the first suggestion at or after it, so a decided note's
 // successor, which now has its index, is not passed; Previous to the last
-// one before it. Past either end it wraps around (`wrapped`).
+// one before it. Past either end it wraps around (`wrapped`). The code
+// view's strip steps its drawn heads so, each at `[0, offset]`
+// (documents/viewers/useHeadSteps.js).
 export function stepFrom(order, cursor, delta) {
   const n = order.length;
   if (!n) return null;
@@ -100,8 +105,7 @@ export function stepFrom(order, cursor, delta) {
     const j = order.findIndex((item) => comparePos(item.pos, cursor.pos) >= 0);
     return j < 0 ? at(0, true) : at(j);
   }
-  let j = -1;
-  order.forEach((item, k) => { if (comparePos(item.pos, cursor.pos) < 0) j = k; });
+  const j = order.findLastIndex((item) => comparePos(item.pos, cursor.pos) < 0);
   return j < 0 ? at(n - 1, true) : at(j);
 }
 

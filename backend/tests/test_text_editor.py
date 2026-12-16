@@ -1,4 +1,4 @@
-"""Gamma's text editor on a work folder's text file (gamma/file_changes.py
+"""Gamma's text editor on a work folder's text file (gamma/text_editor.py
 ``read_text``, ``write_text``; ``GET``/``PUT
 /api/pages/{id}/text``; docs/dev/work_folders.md "Editing a
 text file"): the snapshot a save names, and saves as the person's own. In
@@ -20,8 +20,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import doc_props, make_page
-from gamma import agent_changes, file_changes, folder_links, storage
+from gamma import agent_changes, file_changes, file_hunks, folder_links, storage, text_editor
 from gamma.documents.model import stored_name
+from gamma.file_hunks import lines_of
 from gamma.local_agents import runner
 from gamma.storage import content_digest
 from gamma.vault import disk as vault_disk, store as vault_store
@@ -146,14 +147,14 @@ def test_a_save_is_refused_where_it_cannot_write_and_the_file_keeps_its_bytes(la
         m.setattr(runner, "at_work", lambda link_ids: {w.id: {}})
         assert _write(lab.owner, w.page, "x\n", base=base, status=409)["conflict"] == "agent_working"
     for text, reason in (("a\x00b\n", "binary"), ("y" * (file_changes.FILE_MAX + 1) + "\n", "too_large"),
-                         ("z" * (file_changes.LINE_MAX + 1) + "\n", "long_line")):
+                         ("z" * (file_hunks.LINE_MAX + 1) + "\n", "long_line")):
         assert _write(lab.owner, w.page, text, base=base, status=400)["reason"] == reason
     assert "Saved elsewhere." in _text(w), "nothing written"
 
 
 def test_a_file_the_editor_does_not_edit_says_why(lab, disk):
     w = _folder(lab, disk, mode="off", **{"latin.tex": b"caf\xe9, " + b"and plain text after it. " * 8,
-                                          "wide.tex": "w" * (file_changes.LINE_MAX + 1),
+                                          "wide.tex": "w" * (file_hunks.LINE_MAX + 1),
                                           "notes.md": "A note.\n"})
     link = w.link
     assert _read(lab.owner, _page_of(link, "latin.tex"), status=400)["reason"] == "not_utf8"
@@ -174,7 +175,7 @@ def test_a_text_page_no_work_folder_keeps_is_not_found_to_read_or_save(lab, disk
 def test_a_reviewing_save_too_large_to_keep_as_a_suggestion_is_refused_before_it_writes(lab, disk, monkeypatch):
     w = _folder(lab, disk, mode="off")
     big = MAIN.replace("Text of part 3.", "A long paragraph. " * 40)
-    monkeypatch.setattr(file_changes, "RECORD_MAX", 300)
+    monkeypatch.setattr(file_hunks, "RECORD_MAX", 300)
     assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         assert _write(lab.owner, w.page, big, status=400)["reason"] == "untrackable"
@@ -183,6 +184,13 @@ def test_a_reviewing_save_too_large_to_keep_as_a_suggestion_is_refused_before_it
         lab.owner.put("/api/prefs/file-review", json={"value": False})
     _write(lab.owner, w.page, big)
     assert _text(w) == big, "in Editing the same save is written"
+
+
+def test_the_text_editor_keeps_the_files_line_ends():
+    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
+    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
+    mixed = lines_of("a\r\nb\nc\r\nd\r\n")
+    assert text_editor._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"
 
 
 def test_a_save_keeps_the_files_byte_order_mark_and_line_ends(lab, disk):
@@ -209,9 +217,9 @@ def test_no_echo_after_the_round_and_an_unsynced_external_save_keeps_its_credit(
     assert len(_open(lab.owner, w.page)) == 2, "the round takes the save as Gamma's own: no external edit"
 
 
-def test_line_limit_counts_unicode_code_points_like_highlights_and_file_changes(lab, disk):
+def test_line_limit_counts_unicode_code_points_like_highlights_and_file_hunks(lab, disk):
     w = _folder(lab, disk, mode="off")
-    text = "x" * (file_changes.LINE_MAX - 1) + "𝛼"
+    text = "x" * (file_hunks.LINE_MAX - 1) + "𝛼"
     _write(lab.owner, w.page, text)
     saved = _read(lab.owner, w.page)
     assert saved["text"] == text

@@ -56,7 +56,9 @@ helpBus.subscribe(() => {
 // opens Settings at a settingsNavigation.js name or pane, Help then moving
 // into its column, `openSeeded(kind)` the seeded "welcome" page or
 // "sketchbook" (false: the user deleted it), `reportProblem()` the Report
-// a problem dialog. Optional: `showTips` / `setShowTips` (the
+// a problem dialog, `localAgents` and `pageComputers` App's reads of this
+// computer's agents and the page's computers (whether Help offers Local
+// agents: chat/agents.js). Optional: `showTips` / `setShowTips` (the
 // suggestTours preference: the foot's switch), `version` (the running
 // Gamma's, for New).
 export default function HelpPanel({ localAgents, pageComputers, guide, isPhone = false, keybindings, openSettings, openSeeded, reportProblem,

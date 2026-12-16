@@ -1101,10 +1101,11 @@ the section is not drawn.
 
 The [code view](documents.md#viewers) reads and saves the whole file at
 `/api/pages/{id}/text` on every server (`routers/page_text.py`).
-`gamma/file_changes.py` chooses where to read and write. The page must
-carry `work_folder` and a document with `format: "text"` in the
-[formats registry](documents.md#formats). A Markdown note goes through
-the [notes file editor](synced_vaults.md#the-routes).
+`gamma/text_editor.py` (`read_text`, `write_text`) chooses where to read
+and write. The page must carry `work_folder` and a document with
+`format: "text"` in the [formats registry](documents.md#formats). A
+Markdown note goes through the
+[notes file editor](synced_vaults.md#the-routes).
 
 - **Read.** GET answers `{text, hash, editable, reason?}`. The text leaves
   out the byte-order mark. The hash names the exact bytes read, including
@@ -1143,9 +1144,10 @@ the [notes file editor](synced_vaults.md#the-routes).
   ending keeps it throughout. With mixed endings, unchanged lines keep
   their bytes and changed lines get the most common ending. The editor
   determines the final newline. In Reviewing (`file-review`) the person's
-  saves are suggestions (`source: "person"`). Successive edits to the
-  same region fold into one suggestion with a fresh id. In Editing
-  a save closes the suggestions it changes without opening new ones.
+  saves are suggestions (`source: "person"`, `file_hunks.Author.person`).
+  Successive edits to the same region fold into one suggestion with a
+  fresh id. In Editing a save closes the suggestions it changes without
+  opening new ones.
 - **The vault** sends `X-Gamma-Client: disk` with the keeper's write
   token. It writes stored files byte for byte, using `text` exactly as
   sent or `data_b64` for the bytes in base64. Only the vault chooses

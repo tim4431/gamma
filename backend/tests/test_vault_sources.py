@@ -9,7 +9,7 @@ import stat
 import pytest
 
 from conftest import fresh_client
-from gamma import file_changes, folder_links, gamma_sync, storage, trash, upload_parts
+from gamma import file_changes, folder_links, gamma_sync, storage, text_editor, trash, upload_parts
 from gamma.db import connect_pages_db, connect_vaults_db
 from gamma.local_agents import runner
 from gamma.storage import content_digest
@@ -330,7 +330,7 @@ def test_reject_external_suggestion_with_online_editing_off(owner, project):
     _sync(owner, key)
     change, = _open(owner, page)
     assert change["source"] == "external"
-    assert _write(owner, page, "new save", status=403)["detail"] == file_changes.ONLINE_OFF
+    assert _write(owner, page, "new save", status=403)["detail"] == text_editor.ONLINE_OFF
     _decide(owner, change["id"], "undo")
     _sync(owner, key)
     _agreed(owner, *project, BASE)

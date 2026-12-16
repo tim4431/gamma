@@ -26,7 +26,7 @@ import { ChevronRightIcon, EyeIcon, FolderIcon, FoldersIcon, HistoryIcon, KeyIco
 import { ProviderLogo } from "../ai/ProviderLogo.jsx";
 import { openChange } from "../chat/AgentChanges.jsx";
 import { refusalCopy, revertRefusal } from "../chat/aiRevert.js";
-import { CHANGE_STATES } from "../chat/noteReview.js";
+import { CHANGE_STATES } from "../chat/reviewChanges.js";
 import { heldBy, useReadingSets } from "../editor/pageReading.js";
 import { codexSetupCommand, claudeConnectCommand, claudePluginInstallCommands, dshSetupCommand,
   claudeRemoveCommands, codexRemoveCommands, dshRemoveCommand } from "./assistantSetup";

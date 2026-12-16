@@ -56,7 +56,8 @@ import { INK_COLORS, colorName, pickerColors, swatchCss, swatchMarker } from "..
 import { usePalette } from "../shared/ui/paletteContext.js";
 import * as inkStore from "./inkStore";
 import { strokeDiff } from "./inkReview.js";
-import { CHANGE_STATES, useChangesOf } from "../chat/noteReview.js";
+import { useChangesOf } from "../chat/noteReview.js";
+import { CHANGE_STATES } from "../chat/reviewChanges.js";
 import * as playback from "../replay/playback.js";
 import { compressedClock } from "../replay/clock.js";
 import { frameOf, groupInScope, useGroupFrame } from "../replay/useFrame.js";

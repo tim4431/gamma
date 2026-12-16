@@ -2565,8 +2565,9 @@ def _halted(link: dict) -> str:
 def page_file(ws: str, page_id: str, kind: str = "notes") -> tuple[dict, str] | None:
     """The engine vault of the page and its file's path in it, of the class
     ``kind`` (gamma/vault/kinds.py: a note's for the file editor, a work
-    folder's ``file`` for a decision on an agent's change to it,
-    gamma/file_changes.py); None for a page with no such file in one.
+    folder's ``file`` for a decision on a change to it, gamma/file_changes.py,
+    and for the text editor, gamma/text_editor.py); None for a page with no
+    such file in one.
     LinkError when the directory is not the vault's now (its marker gone or
     another's, its disk not there), as each round would find it: nothing
     there is read or written."""

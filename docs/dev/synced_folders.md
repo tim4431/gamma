@@ -367,6 +367,12 @@ A co-author may want to track changes to `main.tex` while editing the notes
 freely, so each surface has its own mode (`ai-review` and `file-review`)
 and its own Reading lock. Comments stay open in every mode.
 
+The page header's menu counts, steps through and decides note suggestions
+only. The code view's review strip does the same for the file: its saved
+suggestions and, in Reviewing, the typing not saved yet, each edit drawn
+as a suggestion with its own buttons. The strip's Accept all and Reject
+all save the typing first.
+
 A save does not say which mode it was typed in, so a switch first saves
 under the old mode:
 
@@ -487,10 +493,12 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |
-| `backend/gamma/routers/page_text.py`, `backend/gamma/file_changes.py` | The text API, suggestions, the edit checks |
+| `backend/gamma/routers/page_text.py`, `backend/gamma/text_editor.py` | The text API and the edit checks |
+| `backend/gamma/file_changes.py`, `file_hunks.py` | Suggestions and decisions on them; the line logic they share |
 | `backend/gamma/computers/` | The channel and wakes |
 | `frontend/src/documents/textSessions.js` | Edit sessions and saving |
 | `frontend/src/editor/editingModes.js`, `pageReading.js` | The two modes and Reading |
+| `frontend/src/editor/ReviewMode.jsx`, `frontend/src/documents/viewers/FileReviewStrip.jsx` | The two switchers, with the header's note suggestions; the code view's strip of file suggestions |
 | `frontend/src/documents/editorProfiles.js` | How each text format is shown |
 | `frontend/src/explorer/TrackDialog.jsx` | The file dialog |
 | `desktop/lib/vaults.js`, `remoteFolders.js` | Adding folders from the desktop app, `remoteFolders.js` on another server |

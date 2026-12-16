@@ -297,7 +297,6 @@ function copyFlavours(plain, flavours = {}, dataTransfer = null) {
   return ok;
 }
 
-
 // Copy plain text; resolves true when the text made it to the clipboard.
 async function copyText(text) {
   const plain = text || "";

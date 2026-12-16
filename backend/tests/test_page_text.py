@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 
 from conftest import fresh_client, login, make_user, token_for, work_props
-from gamma import agent_changes, file_changes, page_reading, storage, sync_engine, workspaces
+from gamma import agent_changes, file_changes, file_hunks, page_reading, storage, sync_engine, text_editor, workspaces
 from gamma.blocks_store import new_block_id
 from gamma.db import connect_pages_db, page_now
 from gamma.documents.model import document, stored_name
@@ -229,7 +229,7 @@ def test_a_disk_change_can_be_rejected_and_redone_with_online_editing_off(lab, k
     (change,) = _open(lab.owner, page)
     folder = lab.owner.get(f"/api/blocks/{page}").json()["properties"]["work_folder"]
     _turn_editing_off(keeper, folder)
-    assert _write(lab.owner, page, "online\n", status=403)["detail"] == file_changes.ONLINE_OFF
+    assert _write(lab.owner, page, "online\n", status=403)["detail"] == text_editor.ONLINE_OFF
     _decide(lab.owner, change["id"], "undo")
     assert _read(lab.owner, page)["text"] == "old\n"
     _decide(lab.owner, change["id"], "redo")
@@ -249,7 +249,7 @@ def test_an_editor_cannot_redo_a_rejected_online_edit_after_editing_is_turned_of
     folder = lab.owner.get(f"/api/blocks/{page}").json()["properties"]["work_folder"]
     _turn_editing_off(keeper, folder)
     refused = _decide(lab.editor, change["id"], "redo", status=403)
-    assert refused["detail"] == file_changes.ONLINE_OFF
+    assert refused["detail"] == text_editor.ONLINE_OFF
     assert _read(lab.editor, page)["text"] == "old\n"
 
 
@@ -304,7 +304,7 @@ def test_a_legacy_folder_or_a_clone_is_read_only(lab, keeper, monkeypatch, clone
 def test_the_stored_document_must_be_editable_text(lab, keeper):
     _read(lab.owner, _file(lab, keeper, format="binary"), status=404)
     for data, reason in ((b"x" * (file_changes.FILE_MAX + 1), "too_large"), (b"x\x00", "binary"),
-                         (b"x" * (file_changes.LINE_MAX + 1), "long_line")):
+                         (b"x" * (file_hunks.LINE_MAX + 1), "long_line")):
         page = _file(lab, keeper, data)
         assert _read(lab.owner, page, status=400)["reason"] == reason
         assert _write(lab.owner, page, "short", content_digest(data), status=400)["reason"] == reason

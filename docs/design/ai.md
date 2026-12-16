@@ -203,8 +203,12 @@ and Gamma compares each file with the copy it took at turn start.
   view's review strip steps through the file's changes. Reject puts only
   the old lines back in the file on disk; its Undo puts the suggested
   lines back.
-- Typing in a file's view while Reviewing is drawn as your suggestion as
-  you type; its buttons come once it is saved.
+- Typing in a file's view while Reviewing files is drawn as your
+  suggestion as you type, each edit with ✓ and ✗ at once. ✗ before the
+  typing is saved puts your text back. Any other press saves the typing
+  first. The strip steps through your typing with the saved changes, and
+  its Accept all and Reject all save the typing first. The page header's
+  menu leaves the file's changes to the strip.
 - In **Editing** the changes are kept and nothing is drawn. The turn's
   card in the chat lists each file it changed with its diff, and Undo puts
   a file's lines back.

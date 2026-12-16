@@ -1724,8 +1724,8 @@ pages.
   carries what `assetUrl` makes of an upload's address, its workspace and
   share link. A reply streaming in has a new text with every delta, so only
   the text a row was first drawn with is kept.
-- **Following the end.** The dock's scroll handler no longer counts a move
-  up that leaves the view at the end as the reader leaving it. The browser
+- **Following the end.** The dock's scroll handler does not count a move up
+  that leaves the view at the end as the reader leaving it. The browser
   makes such a move when a row above is drawn shorter than it stood, a
   picture there loads, or the window grows.
 - **Without scroll anchoring** (Safari 26 and older; `ANCHORS` in
@@ -3047,7 +3047,7 @@ every suggestion, whoever made it. See the
 - **When Gamma reads the modes.** Gamma AI and MCP tools edit notes only.
   Chat reads the notes mode once per request (`_chat_scope`), MCP once
   per tracked call. A person's note edit uses `auth.person_of` and a code
-  view save uses `file_changes.write_text`. A local agent captures both
+  view save uses `text_editor.write_text`. A local agent captures both
   modes at the start of its turn. For external edits set to *While
   Reviewing*, the round reads the link maker's modes when it opens.
   A suggestion stays open across a switch to Editing.
@@ -3357,8 +3357,9 @@ are its editors'.
 - An ink merge that kept others' strokes says so (`detail`, "n strokes
   someone changed since were kept").
 
-**An agent's change to a work folder's file** (`gamma/file_changes.py`;
-the design is [research/file-review.md](../research/file-review.md)). A
+**An agent's change to a work folder's file** (`gamma/file_changes.py`
+for the journal, `gamma/file_hunks.py` for the lines). The design is in
+[research/file-review.md](../research/file-review.md). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
@@ -3394,7 +3395,7 @@ person's save from Gamma's text editor (below) share the journal.
   (`[{turn, conversation, agent}]`; `[]` for an external save, no key for
   a person's). `unplaced: <hash>` marks a row the version `hash` of its
   file could not be measured on (below).
-- **A later change folds in** (`folded`, its author an `Author`:
+- **A later change folds in** (`file_hunks.folded`, its author an `Author`:
   `(account, source)`, so a person's typing never joins their agent's
   row). A region of a file has one open suggestion of an author: a turn's
   change of it extends that row (from the lines before the first turn to
@@ -3413,11 +3414,11 @@ person's save from Gamma's text editor (below) share the journal.
   own for it, and the agent's next turn hears of it; a turn putting back
   another author's suggestion keeps the rule above (its revert is the
   turn's suggestion).
-- **The server measures, the client draws** (`place`, `settle`). On every
-  new version of the file that a round verified is on disk
-  (`external_edits.synced`, whatever the folder's review mode;
-  `routers/pages.replace_attachment` for the rest) the page's open rows
-  are measured again, one place or none (an empty side of a record's
+- **The server measures, the client draws** (`file_hunks.place`,
+  `file_changes.settle`). On every new version of the file that a round
+  verified is on disk (`external_edits.synced`, whatever the folder's
+  review mode; `routers/pages.replace_attachment` for the rest) the page's open
+  rows are measured again, one place or none (an empty side of a record's
   context is no constraint: the file's edge, or a neighbouring
   suggestion's lines; of several places the context allows, the one it
   matches most lines of, then the strictly nearest its old line); a row
@@ -3448,11 +3449,11 @@ person's save from Gamma's text editor (below) share the journal.
   the computer's disk.
 - **Undo Accept** (a reopen, above) writes nothing: it reopens the hunk
   where its lines and all their context stand at exactly one place
-  (`place(whole_context=True)`, `_accepted`). The old lines must not be
-  back there, and a Reject there must not take or touch another open
-  hunk (409 `file_changed`). On a file nothing measures (past 1 MiB, not
-  UTF-8) it reopens with the place it had. It is refused while an agent
-  works in the vault, as every decision is.
+  (`file_hunks.place(whole_context=True)`, `file_changes._accepted`).
+  The old lines must not be back there, and a Reject there must not take
+  or touch another open hunk (409 `file_changed`). On a file nothing measures
+  (past 1 MiB, not UTF-8) it reopens with the place it had. It is refused
+  while an agent works in the vault, as every decision is.
 - **Undo Reject** puts back the exact bytes Reject took while the file
   still holds what Reject wrote (`_splice`): a Reject journals the digest
   of the file it wrote, the line index, the byte offset and both texts
@@ -3461,7 +3462,7 @@ person's save from Gamma's text editor (below) share the journal.
   refuses. Either way the row reopens measured on the written file and
   drops `rejected`. A row rejected before this existed has no `rejected`
   and takes the Redo path.
-- **A person's save from the text editor** (`file_changes.write_text`,
+- **A person's save from the text editor** (`text_editor.write_text`,
   [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
   own change. When Reviewing files, each hunk is their suggestion
   (`source` `person`, `account` the person, `agent` `{}`), drawn and
@@ -3533,11 +3534,12 @@ the mode named by `key`, or both on reconnect or when the key is missing.
 The store's rules:
 
 - **What a change draws** comes from its revert record (`noteChanges`,
-  dispatching on `changeKind`). It is an edit's text before and after, a
-  new note's text (each block of a paste), a move, a property change of a
-  placed block (type `object`, with its `before` and `after` props), or a
-  placed block drawn as it is (a drawing, a text box, a picture, a page of
-  paper, a highlight).
+  dispatching on `changeKind`, in `chat/reviewChanges.js`, which holds
+  the store's pure rules: a row as changes, chains, frames, landings).
+  It is an edit's text before and after, a new note's text (each block of
+  a paste), a move, a property change of a placed block (type `object`,
+  with its `before` and `after` props), or a placed block drawn as it is
+  (a drawing, a text box, a picture, a page of paper, a highlight).
   - A deletion draws the note that went: its text, its parent, its sibling
     key and the notes that went with it. A deleted placed block is put on
     its surface instead.
@@ -3577,6 +3579,14 @@ The store's rules:
   (`rejectBlock`, `rejectPage`) undoes its steps newest first, and stops at
   the first that stops. The `only` filter limits both bulk actions to
   note changes in the header and file hunks in the code view.
+  - Where the file's hunks are among those decided (the strip's Accept
+    all and Reject all), the file's typing is saved first. The press also
+    decides what that save made of it (the reader's own new suggestions;
+    one the typing changed is decided under its new id), as one press.
+    Another's that came meanwhile stays open. The header's press saves no
+    typing.
+  - A press on one edit still being typed (`decideTyping`) saves the
+    typing and decides what the save made of that edit.
 - **A decision settles by the server's word.** One change goes by the
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
@@ -3782,12 +3792,12 @@ quiet label and null for a viewer or share link draws nothing.
   - A block the surface holds is framed as it is drawn now
     (`useChangesOf`). A text box is measured from its drawn element
     (`.textBox[data-box-id]`, again on each resize), a picture by its turned
-    frame (`noteReview.placedBox`), a highlight by the union of its drawn
-    rectangles (`[data-hl-id]`), so a recolour is framed too. A drawing is
-    framed by the box of its stroke diff, else its loaded file's bounds,
-    else its `pdf_position`.
+    frame (`placedBox` in `chat/reviewChanges.js`), a highlight by the
+    union of its drawn rectangles (`[data-hl-id]`), so a recolour is
+    framed too. A drawing is framed by the box of its stroke diff, else its
+    loaded file's bounds, else its `pdf_position`.
   - A block the surface does not hold is framed from its revert record
-    (`objectFrame`, `placedFrame` in `chat/noteReview.js`): a highlight's or
+    (`objectFrame`, `placedFrame` in `chat/reviewChanges.js`): a highlight's or
     a drawing's `pdf_position`, or a text box's or a picture's frame, on its
     PDF page or on the page of paper it was made under.
   - A property change that moved or resized its block also draws a dashed
@@ -3814,37 +3824,40 @@ quiet label and null for a viewer or share link draws nothing.
   by line" puts the removed lines in rows above the new ones, tinted, as
   git does. The strip's switch and Settings → Reading & editing set it,
   and the chat's card follows it. In the file's Reviewing, the reader's
-  typing not yet saved is drawn at once as their suggestion, with no
-  buttons (`viewers/pendingDiff.js`, `documents/pendingEdits.js`). Its
-  buttons and its place among the other suggestions come with the save;
-  nothing of it reaches the server earlier.
+  typing not yet saved is drawn at once as their suggestion, each edit
+  with its head and buttons, counted and stepped through by the strip
+  (`viewers/pendingDiff.js`, `documents/pendingEdits.js`,
+  `viewers/useCodeReview.jsx`). Its ✗ before anything is sent puts the
+  text back in the editor. Otherwise a press saves the typing first and
+  decides what the save made of the edit, as one step of the decision
+  log. Nothing of it reaches the server before a save.
 - **The mode switches** share `ModeMenu` in `editor/ReviewMode.jsx`.
   The page header controls notes and the code view's bar controls the
   source file, even with the notes pane hidden. Each reloads its mode
   when it mounts and when its menu opens. Choosing Editing or Reviewing
   lifts Reading on that surface alone.
   - The header counts and steps through note suggestions. Its **Accept
-    all** and **Reject all** apply to notes only. In Reading it keeps
-    **Previous suggestion** and **Next suggestion**. File hunks have their
-    own controls in the code view's review strip.
+    all** and **Reject all** apply to notes only and do not save the
+    file's typing first. In Reading it keeps **Previous suggestion** and
+    **Next suggestion**. The file's hunks and typing have their own
+    controls in the code view's review strip
+    ([documents.md](documents.md#viewers)).
   - Previous and Next step through them in the page's order
     (`chat/reviewOrder.js` `inTreeOrder`): the tree's, notes under a folded
     one included, a deleted note at its old place, then notes the tree does
-    not hold. The strip steps through the file's hunks by line
-    (`fileOrder`), which come after the notes in that order. They keep the
-    menu open.
-  - Both step from the page's one review cursor (`reviewCursor`, per tab):
+    not hold. They keep the menu open.
+  - They step from the page's one review cursor (`reviewCursor`, per tab):
     the suggestion last landed on (in the header, in the strip, or from a
     chat card or the folder dialog, App's `landOnChange`), or the code
     view's caret once the reader moves it (inside a hunk, that hunk; else
-    its line, `caretCursor`, before the hunks that start there). A cursor
-    whose suggestion was decided steps by its place (`stepFrom`): Next to
-    the first at or after it, so the one that took its index is not
-    passed. A cursor in the other surface's part of the order steps as
-    one past its end or before its start. Past either end a step wraps,
-    and a polite live region says "Back at the first suggestion" or "At
-    the last suggestion". While the cursor stands on one, the group reads
-    "Suggestion 2 of 5 on this page".
+    its line, `caretCursor`). A cursor in the code view comes after every
+    note, so Next wraps to the first note and Previous goes to the last.
+    A cursor whose suggestion was decided steps by its place (`stepFrom`):
+    Next to the first at or after it, so the one that took its index is
+    not passed. Past either end a step wraps, and a polite live region
+    says "Back at the first suggestion" or "At the last suggestion". While
+    the cursor stands on one, the group reads "Suggestion 2 of 5 on this
+    page".
   - Each step lands where the change shows, as a jump to a change does
     (`onLand`, App's `landOnChange`, below). Its row flashes as a landing
     does (`flashingId`, `.blockRow.landed`).
@@ -3853,6 +3866,12 @@ quiet label and null for a viewer or share link draws nothing.
   - It watches the page while it shows. So a suggestion made in another
     tab, on another device, by a collaborator or by an assistant over MCP
     is drawn while the page is open.
+  - The code view's strip, beside the file's switch, steps through the
+    heads its view draws, saved hunks and the typing's alike, in the order
+    they stand (`viewers/useHeadSteps.js`, with `stepFrom`). It steps from
+    its own last landing (a step, or a jump from a chat card or the folder
+    dialog), else from the caret once the reader moves it. A landing on a
+    saved hunk makes it the page's review cursor (`fileOrder`).
 - **The reply's rows** (`chat/AgentChanges.jsx`). A change the journal holds
   goes by its state.
   - A suggestion is tagged **Suggestion** and has a check (Accept this
@@ -3881,10 +3900,10 @@ change's link in a reply opens where it landed and shows its diff there
 
 - `noteReview.reveal` draws it from the reply's own record, every note of
   a paste. A suggestion is drawn already, so the press lands on it.
-- An undone one shows nothing (`isUndone` in `chat/noteReview.js`: the
+- An undone one shows nothing (`isUndone` in `chat/reviewChanges.js`: the
   journal's word, else the conversation's, the rule the row's Undone tag
   reads too).
-- Where it lands is `changeLanding` (`chat/noteReview.js`), and the jump
+- Where it lands is `changeLanding` (`chat/reviewChanges.js`), and the jump
   is App's, through `GammaNavContext`'s `openChange` (`openChangeAt`). On
   the open page it is `landOnChange`, which the header's Previous and Next
   use too:
@@ -3967,7 +3986,7 @@ once per request, so a lock set while a reply runs stops its next write.
     (`routers/integrations.undo_token_change`), when the undo would write a
     Reading page.
 - **The account's own session.**
-  - `file_changes.write_text` checks only the file lock. A save of
+  - `text_editor.write_text` checks only the file lock. A save of
     a tracked Markdown note (`folder_links.write_note`) checks only the
     notes lock, even though the editor writes a file on disk.
   - `ops._apply` checks the notes lock before the batch's op

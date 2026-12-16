@@ -21,7 +21,7 @@ import stat
 import threading
 from pathlib import Path
 
-from . import agent_changes, file_changes, folder_links
+from . import agent_changes, file_changes, file_hunks, folder_links
 from .documents import text
 from .logbuf import log
 from .page_reading import Surface
@@ -160,9 +160,9 @@ def observe(link: dict, page: str, path: str, data: bytes, *, track: bool) -> No
         old = file_changes.strict(base)
         if old is not None:
             written = file_changes.journal_file(link["workspace_id"], page, path,
-                                                file_changes.Text.of(old[0], content_digest(base)),
-                                                file_changes.Text.of(new[0], content_digest(data)),
-                                                file_changes.Author.external(), file_changes.TURN_MAX)
+                                                file_hunks.Text.of(old[0], content_digest(base)),
+                                                file_hunks.Text.of(new[0], content_digest(data)),
+                                                file_hunks.Author.external(), file_changes.TURN_MAX)
             if written.why and written.why != file_changes.NO_CHANGE:
                 log.warning(f"[external-edits] {path}: a save in folder {link['id']} could not be kept as a "
                             f"suggestion ({written.why}); it stands as saved")

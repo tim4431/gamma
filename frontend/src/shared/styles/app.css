@@ -7386,6 +7386,8 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
 
 /* --- paper metadata popover --- */
 .metaPopover { min-width: min(340px, calc(100vw - 16px)); max-width: min(420px, calc(100vw - 16px)); }
+/* the Extracted PDF text dialog's text */
+.metaTextPreview { font-size: var(--fs-xs); color: var(--text-secondary); }
 .metaTable { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px; }
 .metaRow { display: flex; gap: 8px; font-size: var(--fs-xs); line-height: 1.45; }
 /* Wide enough for the longest keys, a conference paper's "Proceedings" and

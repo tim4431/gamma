@@ -143,7 +143,7 @@ function placesIn(set, doc) {
 // its hash; without one, drawn on another: the session's own save, a new
 // version read) keeps where it was drawn too, moved with the text, rather
 // than going back to that number.
-export function redrawHighlights(doc, input, was = Decoration.none, wasHash = "") {
+function redrawHighlights(doc, input, was = Decoration.none, wasHash = "") {
   const all = input.highlights || [];
   const drawn = placesIn(was, doc);
   const kept = new Map();

@@ -1,6 +1,6 @@
 // The code view's buttons and key labels. Use the same icons, language
 // and keybinding conventions as the rest of the app.
-import React, { forwardRef, useEffect, useLayoutEffect, useRef } from "react";
+import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import { ariaShortcut, chordFromEvent, chordLabel, normalizeChord } from "../../shared/lib/hotkeys.js";
 import { localeTag } from "../../shared/i18n/i18n.js";
@@ -65,6 +65,21 @@ export function usePrevious(value) {
   const ref = useRef(undefined);
   useEffect(() => { ref.current = value; });
   return ref.current;
+}
+
+// How long what a jump lands on flashes in a file's view (ms; the PDF's).
+export const FLASH_MS = 1200;
+
+// A state that goes back to `empty` `ms` after each new value: a jump's
+// flash, a passing notice.
+export function useFleeting(ms, empty = null) {
+  const [value, set] = useState(empty);
+  useEffect(() => {
+    if (!value) return undefined;
+    const timer = setTimeout(() => set(empty), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms, empty]);
+  return [value, set];
 }
 
 // Compare and Find resize the scroller. Reveal the caret once CodeMirror

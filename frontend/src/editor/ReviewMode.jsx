@@ -42,7 +42,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, EyeIcon, PencilIcon, TextSearchIcon, XIcon } from "../shared/ui/Icons";
 import { ContextMenu, MenuDivider, MenuGroup, MenuItem, useMenuTrigger } from "../shared/ui/Menus";
-import { changeLanding, isFileChange, noteReview, usePageChanges, useWatchPage } from "../chat/noteReview.js";
+import { noteReview, usePageChanges, useWatchPage } from "../chat/noteReview.js";
+import { changeLanding, isFileChange } from "../chat/reviewChanges.js";
 import { cursorIndex, inTreeOrder, placeReviewCursor, setReviewCursor, stepFrom, useReviewCursor, wrapNote } from "../chat/reviewOrder.js";
 import { editingModes, useMode } from "./editingModes.js";
 import { refusedOnBar } from "./ReviewButtons";
@@ -142,7 +143,7 @@ export function FileMode({ pageId, onFlush, onStatus }) {
 
 // The notes' switcher in the page header. `blocks`: the page's tree;
 // `onLand(landing)`: the app's jump to a change of the page (app/App.jsx
-// landOnChange, chat/noteReview.js changeLanding's).
+// landOnChange, chat/reviewChanges.js changeLanding's).
 export function ReviewMode({ pageId, blocks, onLand, onFlush, onStatus }) {
   useWatchPage(pageId);
   const { ids } = usePageChanges(pageId);

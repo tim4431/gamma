@@ -1,5 +1,5 @@
 """An agent's changes to a work folder's text files, reviewed as the
-notes' are (gamma/file_changes.py; docs/dev/ai.md "Reviewing changes"): the
+notes' are (gamma/file_hunks.py, docs/dev/ai.md "Reviewing changes"): the
 pure parts. The lines and the hunks between two versions; where a hunk
 stands in a later version, one place or none; a later turn folded into an
 account's suggestion, joining, splitting and putting back, another
@@ -7,13 +7,15 @@ author's taken as it stood, one beside it left where it moved, one a hand
 write put back closed undone, a person's typing apart from their agent's;
 a page's suggestions measured on a new version and closed when their
 lines no longer stand, a version nothing measures on stamped; a context
-cut before a long line; line ends kept by a decision and by the text
-editor. The journal, the settle and the decisions on a work folder on
-disk are test_file_changes_disk.py's."""
+cut before a long line and line ends kept by a decision. The journal,
+the settle and the decisions on disk are test_file_changes_disk.py's.
+The editor's line ends are test_text_editor.py's."""
 
-from gamma import file_changes as fc
+from gamma import file_changes, file_hunks
+from gamma.agent_changes import KEPT, UNDONE
 from gamma.documents.text import split_lines
-from gamma.file_changes import KEPT, UNDONE, Text, folded, hunks, lines_of, place, records, settled
+from gamma.file_hunks import (Author, Fold, Hunk, Text, _restored, fits, folded, hunks, lines_of, place, records,
+                              settled)
 
 
 def _text(*lines: str, hash: str = "v") -> Text:
@@ -44,13 +46,13 @@ def test_lines_keep_every_byte_and_count_as_the_viewer_numbers_them():
 
 def test_line_ends_alone_are_no_change_but_a_last_line_gaining_one_is():
     assert hunks(lines_of("a\r\nb\r\n"), lines_of("a\nb\n")) == []
-    assert hunks(lines_of("a\nb"), lines_of("a\nb\n")) == [fc.Hunk(1, 2, 1, 2)]
+    assert hunks(lines_of("a\nb"), lines_of("a\nb\n")) == [Hunk(1, 2, 1, 2)]
 
 
 def test_each_changed_run_is_a_hunk_with_its_context_cut_at_its_neighbours():
     new = TEN.replace("line 2\n", "line two\n").replace("line 5\n", "line five\n")
     found = hunks(lines_of(TEN), lines_of(new))
-    assert found == [fc.Hunk(1, 2, 1, 2), fc.Hunk(4, 5, 4, 5)]
+    assert found == [Hunk(1, 2, 1, 2), Hunk(4, 5, 4, 5)]
     first, second = _recs(TEN, new)
     assert (first["line"], first["before"], first["after"]) == (2, "line 2\n", "line two\n")
     assert first["above"] == "line 1\n", "the file's start: one line above"
@@ -66,10 +68,10 @@ def test_an_insertion_at_the_end_and_a_deletion_at_the_start():
 
 
 def test_past_the_hunk_cap_a_file_is_one_hunk(monkeypatch):
-    monkeypatch.setattr(fc, "MAX_HUNKS", 3)
+    monkeypatch.setattr(file_hunks, "MAX_HUNKS", 3)
     old = "".join(f"{n}\n" for n in range(20))
     new = "".join(f"{n}{'!' if n % 3 == 0 else ''}\n" for n in range(20))
-    assert hunks(lines_of(old), lines_of(new)) == [fc.Hunk(0, 19, 0, 19)]
+    assert hunks(lines_of(old), lines_of(new)) == [Hunk(0, 19, 0, 19)]
 
 
 # --- where a hunk stands -------------------------------------------------------------------
@@ -137,7 +139,7 @@ def test_an_empty_side_of_the_context_is_no_constraint():
 # --- a turn folded in ----------------------------------------------------------------------
 
 TURN2 = {"turn": "t2", "conversation": "c1", "agent": {"id": "computer:x:codex", "name": "Codex"}}
-BY = fc.Author.turn(fc.Turn("alice", TURN2["agent"], "t2", "c1", True))
+BY = Author.turn(file_changes.Turn("alice", TURN2["agent"], "t2", "c1", True))
 
 
 def _first(old: str, new: str) -> dict:
@@ -218,19 +220,19 @@ def test_a_suggestion_whose_lines_were_edited_closes_kept_and_one_put_back_undon
 def test_a_suggestion_stamped_unplaced_on_a_version_nothing_measures_on_and_cleared_on_one_it_does():
     v1 = TEN.replace("line 2\n", "line two\n")
     row = _row("r1", _first(TEN, v1))
-    stamped = fc.unplaced([row], "big")
+    stamped = file_changes.unplaced([row], "big")
     assert stamped["r1"]["unplaced"] == "big" and stamped["r1"]["hash"] == "v1", "its place kept"
-    assert fc.unplaced([{**row, "revert": stamped["r1"]}], "big") == {}, "stamped once"
+    assert file_changes.unplaced([{**row, "revert": stamped["r1"]}], "big") == {}, "stamped once"
     measured, _ = settled(Text.of("top\n" + v1, "v3"), [{**row, "revert": stamped["r1"]}])
     assert "unplaced" not in measured["r1"] and measured["r1"]["line"] == 3
 
 
 # --- other authors' rows -------------------------------------------------------------------
 
-EXTERNAL = fc.Author.external()
+EXTERNAL = Author.external()
 
 
-def _external(old: str, new: str, rows: list[dict], hash: str = "v2") -> fc.Fold:
+def _external(old: str, new: str, rows: list[dict], hash: str = "v2") -> Fold:
     return folded(Text.of(old, "v1"), lines_of(new), rows, by=EXTERNAL, path="main.tex", hash=hash)
 
 
@@ -287,7 +289,7 @@ def test_a_persons_typing_never_joins_their_agents_row_and_in_editing_makes_none
     v1 = TEN.replace("line 5\n", "line five (Codex)\n")
     codex = _row("codex", _first(TEN, v1))
     typed = v1.replace("line five (Codex)\n", "line five, typed\n")
-    person = fc.Author.person("alice", True)
+    person = Author.person("alice", True)
     fold = folded(Text.of(v1, "v1"), lines_of(typed), [codex], by=person, path="main.tex", hash="v2")
     ((row_id, rec),) = fold.rows
     assert fold.kept == ["codex"] and row_id is None and rec["before"] == "line five (Codex)\n"
@@ -298,7 +300,7 @@ def test_a_persons_typing_never_joins_their_agents_row_and_in_editing_makes_none
     ((new_id, rec2),) = again.rows
     assert new_id is None and again.dropped == ["mine"] and rec2["before"] == "line five (Codex)\n", \
         "a changed suggestion of a person's gets a new id"
-    editing = fc.Author.person("alice", False)
+    editing = Author.person("alice", False)
     over = folded(Text.of(v1, "v1"), lines_of(typed), [codex], by=editing, path="main.tex", hash="v2")
     assert (over.rows, over.kept) == ([], ["codex"])
     back = folded(Text.of(v1, "v1"), lines_of(TEN), [codex], by=editing, path="main.tex", hash="v2")
@@ -308,23 +310,23 @@ def test_a_persons_typing_never_joins_their_agents_row_and_in_editing_makes_none
 # --- limits and line ends ------------------------------------------------------------------
 
 def test_a_long_line_beside_a_hunk_cuts_its_context_and_keeps_it_in_the_journal(monkeypatch):
-    monkeypatch.setattr(fc, "LINE_MAX", 20)
+    monkeypatch.setattr(file_hunks, "LINE_MAX", 20)
     long = "x" * 30 + "\n"
     old = f"a\n{long}b\nc\nd\ne\n"
     (rec,) = _recs(old, old.replace("c\n", "C\n"))
     assert (rec["above"], rec["below"]) == ("b\n", "d\ne\n"), "stops before the long line"
-    assert fc.fits(rec)
+    assert fits(rec)
     (wide,) = _recs(old, old.replace("c\n", long))
-    assert not fc.fits(wide), "a long line of its own lines does not fit"
+    assert not fits(wide), "a long line of its own lines does not fit"
 
 
 def test_a_reject_writes_the_line_ends_the_file_uses_now():
     lines = lines_of("a\r\nB\r\nc\r\n")
-    assert fc._restored(lines, 1, 2, "B\n", "b\nb2\n") == "b\r\nb2\r\n"
-    assert fc._restored(lines, 1, 1, "", "new\n") == "new\r\n", "an empty span: the line above's end"
-    assert fc._restored(lines_of("a\nB"), 1, 2, "B", "b") == "b", "a last line without an end gains none"
+    assert _restored(lines, 1, 2, "B\n", "b\nb2\n") == "b\r\nb2\r\n"
+    assert _restored(lines, 1, 1, "", "new\n") == "new\r\n", "an empty span: the line above's end"
+    assert _restored(lines_of("a\nB"), 1, 2, "B", "b") == "b", "a last line without an end gains none"
     same = lines_of("a\nB\r\nc\n")
-    assert fc._restored(same, 1, 2, "B\r\n", "b\n") == "b\n", "lines still as recorded: as recorded"
+    assert _restored(same, 1, 2, "B\r\n", "b\n") == "b\n", "lines still as recorded: as recorded"
 
 
 def test_a_side_recorded_at_a_files_end_without_a_newline_gains_one_where_lines_follow_it_now():
@@ -332,14 +334,7 @@ def test_a_side_recorded_at_a_files_end_without_a_newline_gains_one_where_lines_
     (rec,) = records(old, new, hunks(old, new), path="f", hash="h")
     assert (rec["before"], rec["after"]) == ("b", "b\nc\n")
     now = lines_of("a\nb\nc\nd\n")   # a line added below the hunk since
-    put = fc._restored(now, 1, 3, rec["after"], rec["before"])
+    put = _restored(now, 1, 3, rec["after"], rec["before"])
     assert "".join([*now[:1], put, *now[3:]]) == "a\nb\nd\n", "b is not joined to d"
     crlf = lines_of("a\r\nB\r\nc\r\nd\r\n")
-    assert fc._restored(crlf, 1, 3, "b\nc\n", "b") == "b\r\n", "the end the lines there use"
-
-
-def test_the_text_editor_keeps_the_files_line_ends():
-    assert fc._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
-    assert fc._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
-    mixed = lines_of("a\r\nb\nc\r\nd\r\n")
-    assert fc._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"
+    assert _restored(crlf, 1, 3, "b\nc\n", "b") == "b\r\n", "the end the lines there use"

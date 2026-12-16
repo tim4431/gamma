@@ -4770,7 +4770,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     pendingJumpRef.current = id;
     setPdfJumpReq((n) => n + 1);
   };
-  // A jump to an agent's change on the open page (chat/noteReview.js
+  // A jump to an agent's change on the open page (chat/reviewChanges.js
   // changeLanding's `where`), from the page header's Previous and Next
   // (editor/ReviewMode.jsx) and, through openChangeAt, a reply's row and
   // Settings' Open. Its note's row is scrolled to and flashes. A highlight's
@@ -4781,7 +4781,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its parent and the parent's folded ones unfolded for it, and flashes
   // (the scroll effect below). A hunk of the page's file (an agent's change,
   // `where.file`) is the code view's to land on once it draws it: a
-  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx), the
+  // `pageTarget` of kind "hunk" (documents/viewers/useCodeReview.jsx), the
   // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
@@ -5631,7 +5631,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // A jump to an agent's change from a reply's row or Settings' Open
   // (GammaNavContext's openChange, chat/AgentChanges.jsx; `where` is
-  // chat/noteReview.js changeLanding's): on the open page, landOnChange;
+  // chat/reviewChanges.js changeLanding's): on the open page, landOnChange;
   // else a link jump to its page, which Back returns from, landing on the
   // note (a highlight's or a drawing's passage with it, as openBlock's
   // `block` lands), at the PDF page of a text box or a picture on one (as a

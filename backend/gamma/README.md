@@ -150,7 +150,9 @@ ai_steer.py        the messages a user steers into their chat reply while it run
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
 agent_changes.py   the journal of changes by agents and people, and the account's separate Editing or Reviewing choices for notes and source files
 change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
-file_changes.py    work folder text files in place and in uploads, version checks and saves, the copy before an agent runs, folding suggestions, measuring them on new versions and writing Reject, Undo or Redo
+file_hunks.py      work folder text changes by line, folding suggestions and measuring them on new versions of the file
+file_changes.py    the copy before an agent runs, the journal of changes to a work folder's text files, settling suggestions and writing Reject, Undo or Redo in place or as a stored version
+text_editor.py     Gamma's text editor: a work folder's text file in place or stored, read and saved whole against its version, a person's save or the keeper's
 external_edits.py  local work folder review settings at sync, baselines for text read in place and external changes in the file journal
 page_reading.py    Reading for one account on a page's notes or source file and the refusals of writes to either
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache

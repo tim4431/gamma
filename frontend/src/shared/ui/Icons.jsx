@@ -366,9 +366,6 @@ export const UngroupIcon = (p) => (
 export const MonitorIcon = (p) => (
   <Icon {...p}><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></Icon>
 );
-export const MoonIcon = (p) => (
-  <Icon {...p}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></Icon>
-);
 export const ContrastIcon = (p) => (
   <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" fill="currentColor" stroke="none" /></Icon>
 );

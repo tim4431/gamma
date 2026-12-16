@@ -11,7 +11,7 @@ clean edit that someone has since rejected.
 
 from contextlib import contextmanager
 
-from .. import external_edits, file_changes, folder_links, server_options
+from .. import external_edits, file_changes, folder_links, server_options, text_editor
 from ..documents import formats
 from ..documents.model import stored_name
 from ..ops import OpError
@@ -38,9 +38,9 @@ class Unavailable(Waiting):
 
 def _editable(data: bytes) -> bool:
     try:
-        file_changes._editable(data)
+        text_editor._editable(data)
         return True
-    except file_changes.NotEditable:
+    except text_editor.NotEditable:
         return False
 
 
@@ -144,8 +144,8 @@ def _promote(rnd, read: Read, page: str, data: bytes | None, seq: int, *,
     if sent is not None:
         try:
             rnd.remote.put_text(page, base, sent, conflict=conflict, token=token)
-        except (OpError, file_changes.NotEditable) as e:
-            if isinstance(e, file_changes.NotEditable) or not temporary(e.status):
+        except (OpError, text_editor.NotEditable) as e:
+            if isinstance(e, text_editor.NotEditable) or not temporary(e.status):
                 store.drop(rnd.id, read.path, token)
             raise
     store.promote(rnd.id, read.path, token, **fields)
@@ -166,13 +166,13 @@ def _text(rnd, read: Read, row: dict, info: Info, data: bytes, server: bytes | N
     if server is not None:
         base = store.source_base(row)
         if base is not None:
-            file_changes._editable(base)
-        file_changes._editable(server)
+            text_editor._editable(base)
+        text_editor._editable(server)
         first, final = merge3(base, data, server)
-        file_changes._editable(first)
-        file_changes._editable(final)
-        if first != final and not file_changes.can_suggest(first, final):
-            raise file_changes.NotEditable(file_changes.UNTRACKABLE, "the conflict does not fit the journal")
+        text_editor._editable(first)
+        text_editor._editable(final)
+        if first != final and not text_editor.can_suggest(first, final):
+            raise text_editor.NotEditable(text_editor.UNTRACKABLE, "the conflict does not fit the journal")
         if final != data and not rnd.pulling:
             raise Waiting("the merge needs a pull to install it")
     digest = info.doc_id
@@ -225,7 +225,7 @@ def _reconcile(rnd, read: Read, row: dict, info: Info) -> None:
                 merged = _text(rnd, read, row, info, data, server)
                 if merged != data:
                     install = merged
-            except file_changes.NotEditable:
+            except text_editor.NotEditable:
                 text = False
         if not text:
             if clash:

@@ -26,6 +26,7 @@ import { noteReview } from "../src/chat/noteReview.js";
 const PAGE = "page1";
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => { setImmediate(resolve); }); };
 const refusal = (status, data) => Object.assign(new Error(data.detail || `HTTP ${status}`), { status, data });
+const every = (c, v) => c.lines.runs.map(() => v);
 
 // A fake server and clock: `disk` the file ({text, hash}), `asked` the
 // requests ([method, body]), `answer(method, body)` a request's own answer
@@ -116,6 +117,46 @@ test("typing that goes on is saved at most every 10 s", async () => {
   assert.equal(h.puts().length, 1, "one save while the typing went on, 10 s after its first edit");
 });
 
+async function typingDuringSave() {
+  const h = harness("a");
+  const { session, view } = await opened(h);
+  let finish;
+  h.answer = (method, body) => new Promise((resolve) => {
+    finish = () => {
+      h.external(body.text);
+      resolve({ hash: h.disk.hash });
+    };
+  });
+  view.type(1, "b");
+  await h.tick(1500);
+  assert.deepEqual(h.puts(), [{ text: "ab", hash: "h1" }]);
+  view.type(2, "c");
+  return { h, session, answer: () => finish() };
+}
+
+test("a flush waiting on a save sends later typing as soon as the save answers", async () => {
+  const { h, session, answer } = await typingDuringSave();
+  const done = session.flush();
+  answer();
+  await settle();
+  assert.deepEqual(h.puts()[1], { text: "abc", hash: "h2" });
+  assert.equal(await Promise.race([done, Promise.resolve("waiting")]), "waiting");
+  answer();
+  assert.equal(await done, true);
+});
+
+test("without a flush, typing during a save still waits for 1.5 s of idle time", async () => {
+  const { h, session, answer } = await typingDuringSave();
+  answer();
+  await h.tick(1499);
+  assert.equal(h.puts().length, 1);
+  await h.tick(1);
+  assert.deepEqual(h.puts()[1], { text: "abc", hash: "h2" });
+  answer();
+  await settle();
+  assert.equal(session.hasPending(), false);
+});
+
 test("a new version is laid under typing not saved yet: the view is given the change, the typing saved on top of it", async () => {
   const h = harness();
   const { session, view } = await opened(h);
@@ -188,7 +229,7 @@ test("restoring a draft beside a reverted range compares against the remaining e
   assert.equal(choice.mine.toString(), "1x\ns");
   assert.equal(choice.theirs.toString(), "3\ns");
   assert.equal(view.doc.toString(), "1x\ns");
-  assert.equal(await session.choose(choice, false), true);
+  assert.equal(await session.choose(choice, every(choice, false)), true);
   assert.equal(await session.flush(), true);
   assert.equal(h.disk.text, "1x\ns");
 });
@@ -893,16 +934,17 @@ test("overlap pauses publishing, blocks flush and ties the decision to both comp
   assert.equal(first.mine.toString(), "version 2");
   assert.equal(first.theirs.toString(), "version 3");
   view.type(9, "!");
-  assert.equal(await session.choose(first, false), false, "the editor changed");
+  assert.equal(await session.choose(first, every(first, false)), false, "the editor changed");
   const second = session.compare();
   h.external("version 4");
-  assert.equal(await session.choose(second, true), false, "the disk changed");
+  assert.equal(await session.choose(second, every(second, true)), false, "the disk changed");
   await h.tick(60000);
   assert.equal(h.disk.text, "version 4");
   assert.equal(view.doc.toString(), "version 2!");
   assert.equal(h.puts().length, 1, "no automatic overwrite");
   assert.equal(await session.flush(), false);
-  assert.equal(await session.choose(session.compare(), false), true);
+  const choice = session.compare();
+  assert.equal(await session.choose(choice, every(choice, false)), true);
   assert.deepEqual(h.puts().at(-1), { text: "version 2!", hash: "h3" });
   assert.equal(h.disk.text, view.doc.toString());
   assert.equal(session.getState().status, "saved");
@@ -917,7 +959,8 @@ test("choosing the disk version keeps independent typing and never stores confli
   h.external("a2c\nunchanged\nxyz");
   await session.refresh();
   assert.equal(session.getState().status, "conflict");
-  assert.equal(await session.choose(session.compare(), true), true);
+  const choice = session.compare();
+  assert.equal(await session.choose(choice, every(choice, true)), true);
   assert.equal(h.disk.text, "a2c\nunchanged\nxyz!");
   assert.equal(view.doc.toString(), h.disk.text);
 });
@@ -938,7 +981,8 @@ test("a save with a lost answer followed by another edit is never silently repla
     assert.equal(session.getState().status, "conflict");
     assert.equal(h.puts().length, 1);
     assert.equal(h.disk.text, "xone\ntwo\nanother edit\n");
-    assert.equal(await session.choose(session.compare(), true), true);
+    const choice = session.compare();
+    assert.equal(await session.choose(choice, every(choice, true)), true);
     assert.equal(view.doc.toString(), h.disk.text);
     assert.equal(h.puts().length, 1);
   }
@@ -1035,7 +1079,7 @@ test("restoring a legacy draft on an overlapping edit requires an explicit compa
   assert.equal(choice.overlap, true);
   assert.equal(view.doc.toString(), "a2b");
   assert.equal(h.store.has(key), true);
-  assert.equal(await session.choose(choice, true), true);
+  assert.equal(await session.choose(choice, every(choice, true)), true);
   assert.equal(view.doc.toString(), "a3b");
   assert.equal(await session.flush(), true);
   assert.equal(h.disk.text, "a3b");
@@ -1216,7 +1260,8 @@ test("a choice being checked must not replace typing made during the final read"
   await session.refresh();
   let finish;
   h.answer = () => new Promise((resolve) => { finish = () => resolve(h.disk); });
-  const action = session.choose(session.compare(), true);
+  const choice = session.compare();
+  const action = session.choose(choice, every(choice, true));
   await settle();
   view.type(4, "!");
   finish();
@@ -1310,7 +1355,7 @@ test("a changed recovery entry cannot be consumed by an older comparison", async
   const choice = session.restoreDraft();
   const newer = JSON.stringify({ hash: "h2", text: "newer" });
   h.store.set(key, newer);
-  assert.equal(await session.choose(choice, true), false);
+  assert.equal(await session.choose(choice, every(choice, true)), false);
   assert.equal(view.doc.toString(), "disk");
   assert.equal(h.store.get(key), newer);
   assert.equal(h.puts().length, 0);
@@ -1392,7 +1437,7 @@ test("manual Save opens a paused comparison but background flush cannot pick a s
   view.type(0, "old", 4);
   assert.equal(session.getState().dirty, false);
   assert.equal(session.getState().pending, true);
-  assert.equal(await session.choose(shown[0], false), false);
+  assert.equal(await session.choose(shown[0], every(shown[0], false)), false);
   await h.tick(10000);
   assert.equal(h.puts().length, 0);
   requestFileSave(PAGE);
