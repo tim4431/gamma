@@ -20,9 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import doc_props, make_page
-from gamma import agent_changes, file_changes, file_hunks, folder_links, storage, text_editor
+from gamma import agent_changes, file_changes, file_hunks, folder_links, storage
 from gamma.documents.model import stored_name
-from gamma.file_hunks import lines_of
 from gamma.local_agents import runner
 from gamma.storage import content_digest
 from gamma.vault import disk as vault_disk, store as vault_store
@@ -184,13 +183,6 @@ def test_a_reviewing_save_too_large_to_keep_as_a_suggestion_is_refused_before_it
         lab.owner.put("/api/prefs/file-review", json={"value": False})
     _write(lab.owner, w.page, big)
     assert _text(w) == big, "in Editing the same save is written"
-
-
-def test_the_text_editor_keeps_the_files_line_ends():
-    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
-    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
-    mixed = lines_of("a\r\nb\nc\r\nd\r\n")
-    assert text_editor._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"
 
 
 def test_a_save_keeps_the_files_byte_order_mark_and_line_ends(lab, disk):

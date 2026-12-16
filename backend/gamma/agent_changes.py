@@ -51,7 +51,7 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
 # A hunk of a work folder's text file changed by an agent or another
-# program. file_changes.revert puts it back in the file.
+# program. file_decisions.revert puts it back in the file.
 FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a
@@ -464,7 +464,7 @@ def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dic
     wrote no content. A Reject goes back by Redo, never forced, with the
     suggestion opened in the same transaction."""
     if change["kind"] == FILE:
-        from . import file_changes
+        from . import file_decisions
 
         # Reading and a stale decision need no access to the vault, which
         # may be offline. A live decision is checked again under its lock.
@@ -473,7 +473,7 @@ def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dic
                 raise page_reading.PageReading(change["page_id"], status=403, surface="file")
         if not decided_by(stamp, change["at"], change["kept_at"], change["undone_at"]):
             return {"state": change["state"], "page_id": change["page_id"], "noop": True}
-        return file_changes.revert(ws, change, reader=reader, reopen=stamp)
+        return file_decisions.revert(ws, change, reader=reader, reopen=stamp)
     with decision_lock(ws):
         if change["state"] == UNDONE:
             return _revert_note(ws, change, actor=actor, reader=reader, redo=True, reopen=stamp)
@@ -511,12 +511,12 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     the revert would write a page it set to Reading (``record_lock``).
     Raises ``ai_revert.RevertError`` when it cannot (409 with what forcing
     would do, 404 when what it changed, or the change, is gone). A file's
-    change (``FILE``) is put back in the file (gamma/file_changes.py
+    change (``FILE``) is put back in the file (gamma/file_decisions.py
     ``revert``), never forced."""
     if change["kind"] == FILE:
-        from . import file_changes  # local: it builds on this module
+        from . import file_decisions  # local: it builds on this module
 
-        return file_changes.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
+        return file_decisions.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
     return _revert_note(ws, change, actor=actor, reader=reader, force=force, redo=redo, open_only=open_only)
 
 

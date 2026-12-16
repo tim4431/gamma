@@ -38,7 +38,7 @@ class Unavailable(Waiting):
 
 def _editable(data: bytes) -> bool:
     try:
-        text_editor._editable(data)
+        text_editor.editable(data)
         return True
     except text_editor.NotEditable:
         return False
@@ -114,7 +114,7 @@ def _install(rnd, path: str, info: Info, data: bytes, expected: str | None, seq:
         current = external_edits._read(rnd.root, path)
         if current is None or content_digest(current) != expected:
             raise Waiting("the file changed before the online edit could be installed")
-        file_changes._check_writable(disk.path(rnd.root, path))
+        file_changes.check_writable(disk.path(rnd.root, path))
 
     if rnd.remote.doc_of(info.id) != content_digest(data):
         raise Waiting("the server version changed during the download")
@@ -123,7 +123,7 @@ def _install(rnd, path: str, info: Info, data: bytes, expected: str | None, seq:
     if expected is not None:
         verify()
     else:
-        file_changes._check_writable(disk.path(rnd.root, path), new=True)
+        file_changes.check_writable(disk.path(rnd.root, path), new=True)
     pull._write(rnd, path, data, None, None, info.id, new=expected is None, ours=0, expected=expected,
                 kind=kinds.FILE.name, verify=verify, seq=seq, problem="", missing_since=0,
                 source=data if _eligible(path, data) else None)
@@ -167,11 +167,11 @@ def _text(rnd, read: Read, row: dict, info: Info, data: bytes, server: bytes | N
     if server is not None:
         base = store.source_base(row)
         if base is not None:
-            text_editor._editable(base)
-        text_editor._editable(server)
+            text_editor.editable(base)
+        text_editor.editable(server)
         first, final = merge3(base, data, server)
         if first == final:
-            text_editor._editable(final)
+            text_editor.editable(final)
         elif not text_editor.can_suggest(first, final):  # which reads both as the editor does
             raise text_editor.NotEditable(text_editor.UNTRACKABLE, "the conflict does not fit the journal")
         if final != data and not rnd.pulling:

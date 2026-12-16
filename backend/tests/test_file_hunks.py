@@ -7,15 +7,15 @@ author's taken as it stood, one beside it left where it moved, one a hand
 write put back closed undone, a person's typing apart from their agent's;
 a page's suggestions measured on a new version and closed when their
 lines no longer stand, a version nothing measures on stamped; a context
-cut before a long line and line ends kept by a decision. The journal,
-the settle and the decisions on disk are test_file_changes_disk.py's.
-The editor's line ends are test_text_editor.py's."""
+cut before a long line, and line ends kept by a decision and by the
+editor. The journal and the settle on disk are test_file_changes_disk.py's,
+the decisions on disk test_file_decisions.py's."""
 
 from gamma import file_changes, file_hunks
 from gamma.agent_changes import KEPT, UNDONE
 from gamma.documents.text import split_lines
-from gamma.file_hunks import (Author, Fold, Hunk, Text, _restored, fits, folded, hunks, lines_of, place, records,
-                              settled)
+from gamma.file_hunks import (Author, Fold, Hunk, Text, fits, folded, hunks, lines_of, place, records, restored,
+                              settled, with_ends)
 
 
 def _text(*lines: str, hash: str = "v") -> Text:
@@ -322,11 +322,11 @@ def test_a_long_line_beside_a_hunk_cuts_its_context_and_keeps_it_in_the_journal(
 
 def test_a_reject_writes_the_line_ends_the_file_uses_now():
     lines = lines_of("a\r\nB\r\nc\r\n")
-    assert _restored(lines, 1, 2, "B\n", "b\nb2\n") == "b\r\nb2\r\n"
-    assert _restored(lines, 1, 1, "", "new\n") == "new\r\n", "an empty span: the line above's end"
-    assert _restored(lines_of("a\nB"), 1, 2, "B", "b") == "b", "a last line without an end gains none"
+    assert restored(lines, 1, 2, "B\n", "b\nb2\n") == "b\r\nb2\r\n"
+    assert restored(lines, 1, 1, "", "new\n") == "new\r\n", "an empty span: the line above's end"
+    assert restored(lines_of("a\nB"), 1, 2, "B", "b") == "b", "a last line without an end gains none"
     same = lines_of("a\nB\r\nc\n")
-    assert _restored(same, 1, 2, "B\r\n", "b\n") == "b\n", "lines still as recorded: as recorded"
+    assert restored(same, 1, 2, "B\r\n", "b\n") == "b\n", "lines still as recorded: as recorded"
 
 
 def test_a_side_recorded_at_a_files_end_without_a_newline_gains_one_where_lines_follow_it_now():
@@ -334,7 +334,14 @@ def test_a_side_recorded_at_a_files_end_without_a_newline_gains_one_where_lines_
     (rec,) = records(old, new, hunks(old, new), path="f", hash="h")
     assert (rec["before"], rec["after"]) == ("b", "b\nc\n")
     now = lines_of("a\nb\nc\nd\n")   # a line added below the hunk since
-    put = _restored(now, 1, 3, rec["after"], rec["before"])
+    put = restored(now, 1, 3, rec["after"], rec["before"])
     assert "".join([*now[:1], put, *now[3:]]) == "a\nb\nd\n", "b is not joined to d"
     crlf = lines_of("a\r\nB\r\nc\r\nd\r\n")
-    assert _restored(crlf, 1, 3, "b\nc\n", "b") == "b\r\n", "the end the lines there use"
+    assert restored(crlf, 1, 3, "b\nc\n", "b") == "b\r\n", "the end the lines there use"
+
+
+def test_the_text_editor_keeps_the_files_line_ends():
+    assert with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
+    assert with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
+    mixed = lines_of("a\r\nb\nc\r\nd\r\n")
+    assert with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"

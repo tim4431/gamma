@@ -1,8 +1,11 @@
 """Changes to a work folder's text files, by line. The journal
-(gamma/file_changes.py) and Gamma's text editor (gamma/text_editor.py)
-compare two versions of a file as runs of changed lines (``hunks``).
-Each record holds the lines before and after with up to ``CONTEXT``
-unchanged lines on either side (``records``).
+(gamma/file_changes.py), Gamma's text editor (gamma/text_editor.py) and
+the decisions (gamma/file_decisions.py) compare two versions of a file as
+runs of changed lines (``hunks``). Each record holds the lines before and
+after with up to ``CONTEXT`` unchanged lines on either side (``records``).
+A person's save keeps the line ends of the file it replaces
+(``with_ends``), and a decision the ends the file has where it writes
+(``restored``).
 
 A region of a file has at most one open suggestion of an author
 (``Author``, an account and a source). A later change by that author
@@ -66,7 +69,7 @@ def key(line: str) -> str:
     return line
 
 
-def _keys(text: str) -> list[str]:
+def keys(text: str) -> list[str]:
     return [key(x) for x in lines_of(text)]
 
 
@@ -98,7 +101,7 @@ def _ended(text: str, end: str) -> str:
     return "".join(_bare(line) + end if _end(line) else line for line in lines_of(text))
 
 
-def _restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
+def restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
     """The lines ``put`` as they go in place of ``lines[i:j]`` (which hold
     ``was``, a record's side, by ``key``): as recorded where those lines
     are still its bytes, else each line end ``put`` has given the end those
@@ -114,6 +117,36 @@ def _restored(lines: list[str], i: int, j: int, was: str, put: str) -> str:
     if out and j < len(lines) and not _end(out):
         out += end or "\n"
     return out
+
+
+def with_ends(old: list[str], text: str) -> str:
+    """``text`` (the editor's, its lines ended as it likes) with the line ends
+    of the file it replaces (``old``, ``lines_of``): of a file whose lines
+    end one way, every line ended so; of a mixed one, each line that
+    stands unchanged (an exact line correspondence: the common head and
+    tail, then difflib's matcher, no cap) as it was, any other line ended
+    the most common way. A last line keeps the editor's choice of an end
+    or none."""
+    new = lines_of(text)
+    common = _common_end(old) or "\n"
+    out = [_bare(line) + common if _end(line) else line for line in new]
+    if len({_end(line) for line in old} - {""}) <= 1:
+        return "".join(out)
+    ko, kn = [key(x) for x in old], [key(x) for x in new]
+    head = 0
+    while head < len(ko) and head < len(kn) and ko[head] == kn[head]:
+        out[head] = old[head]
+        head += 1
+    tail = 0
+    while tail < len(ko) - head and tail < len(kn) - head and ko[-1 - tail] == kn[-1 - tail]:
+        out[len(kn) - 1 - tail] = old[len(ko) - 1 - tail]
+        tail += 1
+    for tag, i1, i2, j1, _j2 in SequenceMatcher(None, ko[head:len(ko) - tail], kn[head:len(kn) - tail],
+                                                autojunk=False).get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                out[head + j1 + k] = old[head + i1 + k]
+    return "".join(out)
 
 
 class Hunk(NamedTuple):
@@ -189,7 +222,7 @@ def records(old: list[str], new: list[str], found: list[Hunk], *, path: str, has
     return out
 
 
-def _long(line: str) -> bool:
+def long(line: str) -> bool:
     return len(_bare(line)) > LINE_MAX
 
 
@@ -202,11 +235,11 @@ def _context(lines: list[str], i: int, j: int, lo: int, hi: int) -> tuple[str, s
     (an empty side is no constraint for ``place``)."""
     above, below = lines[max(lo, i - CONTEXT):i], lines[j:min(hi, j + CONTEXT)]
     for k in range(len(above) - 1, -1, -1):
-        if _long(above[k]):
+        if long(above[k]):
             above = above[k + 1:]
             break
     for k, line in enumerate(below):
-        if _long(line):
+        if long(line):
             below = below[:k]
             break
     return "".join(above), "".join(below)
@@ -218,7 +251,7 @@ def fits(rec: dict) -> bool:
     view shows (``LINE_MAX``; its context stops before one, ``_context``)."""
     texts = (rec["before"], rec["after"], rec["above"], rec["below"])
     return sum(map(len, texts)) <= RECORD_MAX and not any(
-        _long(line) for text in (rec["before"], rec["after"]) for line in lines_of(text))
+        long(line) for text in (rec["before"], rec["after"]) for line in lines_of(text))
 
 
 # --- where a hunk stands ----------------------------------------------------------------
@@ -263,26 +296,26 @@ def place(text: Text, rec: dict, side: str = "after", *, whole_context: bool = F
     empty file alone. With ``whole_context`` (Undo Accept), all recorded
     context must stand at exactly one place, with no tie broken by line.
     """
-    want, above, below = _keys(rec.get(side) or ""), _keys(rec.get("above") or ""), _keys(rec.get("below") or "")
-    keys, n = text.keys, len(want)
+    want, above, below = keys(rec.get(side) or ""), keys(rec.get("above") or ""), keys(rec.get("below") or "")
+    n = len(want)
     hint = int(rec.get("line") or 1) - 1
 
     def lines_at(i: int) -> bool:
-        return keys[i:i + n] == want
+        return text.keys[i:i + n] == want
 
     def above_at(i: int) -> bool:
-        return bool(above) and i >= len(above) and keys[i - len(above):i] == above
+        return bool(above) and i >= len(above) and text.keys[i - len(above):i] == above
 
     def below_at(i: int) -> bool:
-        return bool(below) and keys[i + n:i + n + len(below)] == below
+        return bool(below) and text.keys[i + n:i + n + len(below)] == below
 
     if not whole_context and side == "after" and rec.get("hash") == text.hash \
-            and 0 <= hint <= len(keys) - n and lines_at(hint):
+            and 0 <= hint <= len(text.keys) - n and lines_at(hint):
         return hint
     if want:
-        candidates = [i for i in text.at.get(want[0], ()) if i + n <= len(keys) and lines_at(i)]
+        candidates = [i for i in text.at.get(want[0], ()) if i + n <= len(text.keys) and lines_at(i)]
     elif not (above or below):
-        return None if keys else 0
+        return None if text.keys else 0
     else:
         seams = set()
         if above:
@@ -297,10 +330,10 @@ def place(text: Text, rec: dict, side: str = "after", *, whole_context: bool = F
     def matched(i: int) -> int:
         """How many lines of the context stand beside the place ``i``."""
         up = 0
-        while up < len(above) and i - 1 - up >= 0 and keys[i - 1 - up] == above[-1 - up]:
+        while up < len(above) and i - 1 - up >= 0 and text.keys[i - 1 - up] == above[-1 - up]:
             up += 1
         down = 0
-        while down < len(below) and i + n + down < len(keys) and keys[i + n + down] == below[down]:
+        while down < len(below) and i + n + down < len(text.keys) and text.keys[i + n + down] == below[down]:
             down += 1
         return up + down
 
@@ -324,13 +357,13 @@ def place(text: Text, rec: dict, side: str = "after", *, whole_context: bool = F
     return near[0] if len(near) == 1 else None
 
 
-def _span(text: Text, rec: dict, side: str = "after") -> tuple[int, int] | None:
+def span(text: Text, rec: dict, side: str = "after") -> tuple[int, int] | None:
     """``place``'s answer as the lines ``[i, j)`` the side holds."""
     i = place(text, rec, side)
     return None if i is None else (i, i + len(lines_of(rec.get(side) or "")))
 
 
-def _measured(text: Text, rec: dict, i: int, j: int, lo: int, hi: int) -> dict:
+def measured(text: Text, rec: dict, i: int, j: int, lo: int, hi: int) -> dict:
     """``rec`` measured anew on ``text``: its lines at ``[i, j)``, its
     context cut at ``lo`` and ``hi`` (``_context``), no longer ``unplaced``."""
     above, below = _context(text.lines, i, j, lo, hi)
@@ -353,23 +386,23 @@ def settled(text: Text, rows: list[dict], *, closing: bool = True,
     each taken where its lines are there, the others placed (``place``)."""
     placed, lost = [], []
     for row in rows:
-        span = (at or {}).get(row["id"])
-        if span is None or text.keys[span[0]:span[1]] != _keys(row["revert"]["after"]):
-            span = _span(text, row["revert"])
-        (placed.append((*span, row)) if span else lost.append(row))
+        where = (at or {}).get(row["id"])
+        if where is None or text.keys[where[0]:where[1]] != keys(row["revert"]["after"]):
+            where = span(text, row["revert"])
+        (placed.append((*where, row)) if where else lost.append(row))
     placed.sort(key=lambda p: (p[0], p[1]))
-    measured = {}
+    anew = {}
     for k, (i, j, row) in enumerate(placed):
         lo = placed[k - 1][1] if k else 0
         hi = placed[k + 1][0] if k + 1 < len(placed) else len(text.lines)
-        rec = _measured(text, row["revert"], i, j, min(lo, i), max(hi, j))
+        rec = measured(text, row["revert"], i, j, min(lo, i), max(hi, j))
         if rec != row["revert"]:
-            measured[row["id"]] = rec
+            anew[row["id"]] = rec
     closed = {}
     if closing:
         for row in lost:
             closed[row["id"]] = UNDONE if place(text, row["revert"], "before") is not None else KEPT
-    return measured, closed
+    return anew, closed
 
 
 # --- a change folded in ------------------------------------------------------------------
@@ -460,7 +493,7 @@ def _meet(a: int, b: int, x: int, y: int) -> bool:
     return x <= a <= y if a == b else a <= x <= b
 
 
-def _takes(h: Hunk, x: int, y: int) -> bool:
+def takes(h: Hunk, x: int, y: int) -> bool:
     """Whether the hunk ``h`` takes another author's row standing at ``[x,
     y)`` of its base: two runs of lines that overlap; an insertion strictly
     inside the row; a row that is a seam strictly inside the hunk, or where
@@ -522,14 +555,14 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
     The review base is ``old`` with each of ``by``'s rows that stands there
     put back to its ``before``, and the hunks are the base's against
     ``new``, each one's ``before`` in the line ends ``new`` has there
-    (``_restored``). Each hunk, in the file's order, takes the oldest of ``by``'s
+    (``restored``). Each hunk, in the file's order, takes the oldest of ``by``'s
     rows it meets (``_meet``) that no earlier hunk took, else is a new row:
     a turn's row keeps its id (``turns`` gaining the turn), so a suggestion
     split in two keeps it on its first part; a hand write's keeps it only
     where its lines are the row's but for their line ends (the record
     stored anew, with the ends the file has now), and is otherwise a new
     row. A row of ``by``'s no hunk takes was joined into another or put
-    back, and is dropped. Another author's row a hunk takes (``_takes``)
+    back, and is dropped. Another author's row a hunk takes (``takes``)
     is kept: the change took it as it stood, and the hunk, whose
     ``before`` holds its lines, is a suggestion of its own, so a Reject
     never takes another author's work. But a hand write that put such a
@@ -544,7 +577,7 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
     written, its new place in ``moved``; a row that does not stand in
     ``old`` is left alone: ``settled`` measures the one and closes the
     other."""
-    standing = [(*span, row) for row in rows if (span := _span(old, row["revert"]))]
+    standing = [(*stands, row) for row in rows if (stands := span(old, row["revert"]))]
     own = _apart([p for p in standing if by.owns(p[2])])
     others = sorted((p for p in standing if not by.owns(p[2])), key=lambda p: (p[0], p[1]))
     back = own
@@ -553,22 +586,22 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
     undone: set[str] = set()
     if by.hand:
         for i, j, row in others:
-            if not any(_takes(h, where(i), where(i) + j - i) for h in found):
+            if not any(takes(h, where(i), where(i) + j - i) for h in found):
                 continue
             trial = sorted([*back, (i, j, row)], key=lambda p: (p[0], p[1]))
             if any(later[0] < earlier[1] for earlier, later in zip(trial, trial[1:])):
                 continue
             t_base, t_at, t_where = _put_back(old.lines, trial)
             t_found = hunks(t_base, new)
-            if not any(_takes(h, *t_at[row["id"]]) for h in t_found):
+            if not any(takes(h, *t_at[row["id"]]) for h in t_found):
                 back, base, at, where, found = trial, t_base, t_at, t_where, t_found
                 undone.add(row["id"])
     mine = [(*at[r["id"]], r) for _, _, r in own]
     theirs = [(where(i), where(i) + (j - i), r) for i, j, r in others if r["id"] not in undone]
     fold, taken, met = Fold(undone=sorted(undone)), set(), set()
     for h, rec in zip(found, records(base, new, found, path=path, hash=hash)):
-        rec["before"] = _restored(new, h.c, h.d, "", rec["before"])   # in the line ends the file has now
-        met.update(r["id"] for x, y, r in theirs if _takes(h, x, y))
+        rec["before"] = restored(new, h.c, h.d, "", rec["before"])   # in the line ends the file has now
+        met.update(r["id"] for x, y, r in theirs if takes(h, x, y))
         if not by.makes():
             continue
         free = next((r for r in sorted((r for x, y, r in mine if _meet(h.a, h.b, x, y)),
@@ -577,8 +610,8 @@ def folded(old: Text, new: list[str], rows: list[dict], *, by: Author, path: str
         if was and (rec["before"], rec["after"]) == (was["before"], was["after"]):
             taken.add(free["id"])
             fold.moved[free["id"]] = (h.c, h.d)
-        elif was and (by.stable or (by.hand and (_keys(rec["before"]), _keys(rec["after"]))
-                                    == (_keys(was["before"]), _keys(was["after"])))):
+        elif was and (by.stable or (by.hand and (keys(rec["before"]), keys(rec["after"]))
+                                    == (keys(was["before"]), keys(was["after"])))):
             taken.add(free["id"])
             fold.rows.append((free["id"], by.record(rec, was)))
         else:

@@ -1178,7 +1178,7 @@ lock and the decision lock. It checks the vault again inside. A different
 hash marks the page for a round. A change needs a writable file and,
 on POSIX, a writable parent directory.
 The vault keeps a backup and flushes a temporary file beside the
-target. The editor and review decisions use `_replace_checked` to
+target. The editor and review decisions use `file_changes.replace_checked` to
 recheck the target's bytes and write permission before **each**
 rename attempt, including retries when another program held the
 file. A changed target stops the write. A deleted target stays deleted.
