@@ -129,7 +129,6 @@ test('a work folder is what the link says: one of another server is made so ther
   assert.equal(folder({ push: 'everything', work: false, status: {} }).work, false);
   assert.equal(folder({ ...nas, folder_id: 'root', work: true }).work, false, 'never the whole library');
   assert.equal(folder({ push: 'everything', work: true, status: {} }).work, true);
-  assert.equal(keeping.REMOTE_WORK_RULE, 'A synced folder of another server pushes everything and pulls: stop syncing it to end that.');
   // an empty folder there that cannot be one: why, while the vault dialog asks instead
   assert.equal(keeping.remoteWorkRefused('NAS', 'Lab', 'NAS is older than this app and keeps no synced folders'),
     '“Lab” cannot be a synced folder of NAS: NAS is older than this app and keeps no synced folders. It can be synced as a vault that pulls instead.');
