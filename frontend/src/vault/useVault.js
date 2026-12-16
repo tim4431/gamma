@@ -148,6 +148,12 @@ export function askShell(type, fields) {
   window.postMessage({ source: "gamma-app", type, ws: getCurrentWorkspace(), ...fields }, window.location.origin);
 }
 
+// Whether the shell takes the ask `type`: its page preload names those it
+// passes on on the page's root (desktop/preload.js, `data-gamma-shell-asks`),
+// so a menu offers an ask only to an app that takes it, not to one released
+// before it.
+export const shellTakes = (type) => IS_DESKTOP && (document.documentElement.dataset.gammaShellAsks || "").split(" ").includes(type);
+
 // How long the page reads again what an ask of the shell changes, and how
 // often: the shell's question waits for the person.
 const WATCH_MS = 60_000;

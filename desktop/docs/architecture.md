@@ -292,7 +292,7 @@ the Connector extension, and the page preload passes the message on as it
 is (`PAGE_ASKS` in `preload.js`) and exposes nothing. It names the asks it
 passes on in the page root's `data-gamma-shell-asks` attribute, so the page
 offers an ask only to an app that takes it (`shellTakes` in
-`frontend/src/shared/lib/connector.js`):
+`frontend/src/vault/useVault.js`, beside `askShell`):
 
 | Message | Channel | Runs |
 |---|---|---|

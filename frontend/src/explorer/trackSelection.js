@@ -165,19 +165,20 @@ export function boxOf(state, node, entriesByPath) {
 // The request's selection (the preview's and the Save's `selection`).
 export const body = (state) => ({ base: state.base, changes: state.changes.map((change) => ({ ...change })) });
 
-// A change of review mode, or of a work folder of another server's online
-// editing (`onlineEdit`, the link's `online_edit`: null where the link has no
-// such setting, a server that cannot edit text online too), alone must not rewrite
-// .gammaignore, confirm a sync or resume a paused folder: `reviewOnly`, a
-// PATCH of the link with `settings`. With a selection Save, `settings` go in
-// the same request, each only if changed (another window may have set it
-// since), so a refused Save changes none of them and the round it starts
-// already runs as the owner chose.
+// The folder's settings, its review mode and, for a work folder of another
+// server, its online editing (`onlineEdit`, the link's `online_edit`: null
+// where the link has no such setting, a server that cannot edit text online
+// too). A change of them alone must not rewrite .gammaignore, confirm a sync
+// or resume a paused folder: `settingsOnly`, a PATCH of the link with
+// `settings`. With a selection Save, `settings` go in the same request, each
+// only if changed (another window may have set it since), so a refused Save
+// changes none of them and the round it starts already runs as the owner
+// chose.
 export function savePlan(link, { selection, library, externalReview, onlineEdit, tick }) {
   const files = selection.changes.length > 0 || library !== !!link.library;
   const review = externalReview !== link.external_review;
   const online = link.online_edit != null && !!onlineEdit !== link.online_edit;
-  const reviewOnly = (review || online) && !files && selection.base === "file" && !tick;
+  const settingsOnly = (review || online) && !files && selection.base === "file" && !tick;
   const settings = { ...(review ? { external_review: externalReview } : {}), ...(online ? { online_edit: !!onlineEdit } : {}) };
-  return { changed: files || review || online, reviewOnly, settings };
+  return { changed: files || review || online, settingsOnly, settings };
 }

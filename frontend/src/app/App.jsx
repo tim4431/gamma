@@ -266,7 +266,7 @@ import { useGuide } from "../guide/useGuide";
 import { guideEvents } from "../guide/events";
 import { useHelp } from "../help/useHelp.js";
 import { useWhatsNew } from "../help/useWhatsNew.js";
-import { askConnectorHere, IS_DESKTOP, shellTakes, useConnectorOpen } from "../shared/lib/connector.js";
+import { askConnectorHere, IS_DESKTOP, useConnectorOpen } from "../shared/lib/connector.js";
 import { Empty, StorageRing } from "../settings/SettingsKit";
 import { LazyBoundary, lazySurface, useLatch, whenIdle } from "../shared/ui/lazy";
 import { libraryAccess } from "../library/libraryAccess";
@@ -279,7 +279,7 @@ import {
 import { ZoteroPdfCard, ZoteroReadonlyBadge } from "../collaboration/ZoteroPage.jsx";
 import { isVaultConflict } from "../collaboration/conflictKinds.js";
 import { VaultBanner, VaultChip } from "../vault/VaultChip.jsx";
-import { askShell, useVault } from "../vault/useVault.js";
+import { askShell, shellTakes, useVault } from "../vault/useVault.js";
 import { usePageComputer } from "../vault/usePageComputer.js";
 import { addsToLibrary, baseName, carriesToServer, isOpenedFile, libraryWorkspaces, notesLocked as vaultNotesLocked, openedHere, openedNote, opensAsPdf, revealLabel, showsOnDisk, vaultConflictsPath } from "../vault/vaultState.js";
 import { StateTag } from "../shared/ui/StateTag";
@@ -14917,10 +14917,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <LazyBoundary>
           <TrackDialog link={vault.tracking.link} fresh={vault.tracking.fresh} tick={vault.tracking.tick} setStatus={setStatus}
             onClose={vault.closeTracking}
-            onSaved={(ticked, reviewOnly) => {
+            onSaved={(ticked, settingsOnly) => {
               const { link, tick } = vault.tracking;
               vault.closeTracking();
-              if (reviewOnly) {
+              if (settingsOnly) {
                 vault.refreshLinks();
                 setStatus(t("Saved"));
                 return;

@@ -71,9 +71,11 @@ Promise.all([loadLocale(resolveLocale(stored)).catch(() => ({})), languageSeen(s
     }
     setLocale(locale, catalog);
     if (trackLink) {
-      // a module that could not load still closes the overlay
-      return import("./explorer/trackOverlay.jsx").then((m) => m.renderTrackDialog(trackLink, params, boot.session))
-        .catch(() => window.postMessage({ source: "gamma-app", type: "track-done", link: trackLink }, window.location.origin));
+      // The word that the dialog closed (desktop/preload.js `track-done`),
+      // which a module that could not load sends too.
+      const done = (outcome = "") => window.postMessage({ source: "gamma-app", type: "track-done", link: trackLink, outcome }, window.location.origin);
+      return import("./explorer/trackOverlay.jsx").then((m) => m.renderTrackDialog(trackLink, params, boot.session, done))
+        .catch(() => done());
     }
     return import("./app/App.jsx").then(({ default: App }) => {
       ReactDOM.createRoot(document.getElementById("root")).render(
