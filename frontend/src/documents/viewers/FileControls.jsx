@@ -67,6 +67,16 @@ export function usePrevious(value) {
   return ref.current;
 }
 
+// Whether the offset `pos` of `view` is on screen: its character inside
+// the scroller's box. CodeMirror draws lines past the screen too, which
+// view.visibleRanges counts; a line it has not drawn is not on screen. A
+// jump scrolls to what is not (TextViewer.jsx), and Find's typing starts
+// from the selection only while it is (FindPanel.jsx).
+export function inSight(view, pos) {
+  const at = view.coordsAtPos(pos), box = view.scrollDOM.getBoundingClientRect();
+  return !!at && at.top >= box.top && at.bottom <= box.bottom;
+}
+
 // How long what a jump lands on flashes in a file's view (ms; the PDF's).
 export const FLASH_MS = 1200;
 

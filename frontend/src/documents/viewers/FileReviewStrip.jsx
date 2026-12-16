@@ -35,7 +35,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { t, tn } from "../../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "../../shared/ui/Icons";
 import { noteReview, useFileChanges } from "../../chat/noteReview.js";
-import { isFileChange } from "../../chat/reviewChanges.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { HunkRows } from "../../chat/FileReview.jsx";
 import { hunkPlace } from "../fileHunks.js";
@@ -131,10 +130,10 @@ export default function FileReviewStrip({ pageId, decide, shownHash, nav, onDeci
   // notes'), its suggestions alone: the typing saved first, then those
   // shown now and what the save made of the typing decided as one press.
   const acceptAll = () => run(async () => {
-    if (!(await noteReview.acceptPage(pageId, { only: isFileChange }))) setNote(STALE());
+    if (!(await noteReview.acceptPage(pageId, "file"))) setNote(STALE());
   });
   const rejectAll = () => run(async () => {
-    const stop = await noteReview.rejectPage(pageId, { only: isFileChange, refused: refusedOnBar });
+    const stop = await noteReview.rejectPage(pageId, "file", { refused: refusedOnBar });
     if (!stop) return;
     const { change, why } = stop;
     if (shownHash && change.unplaced === shownHash) {

@@ -121,9 +121,10 @@ Tests:
 - `frontend/tests/vaultState.test.mjs`, `notesLock.test.mjs`,
   `openedFiles.test.mjs`, `conflictKinds.test.mjs`; the browser group
   `vaults` (`frontend/tests/e2e/scenarios/vaults.mjs`).
-- `desktop/test/main.test.js` (a vault synced from the panel followed to
-  its round's end, among the rest), `keeping.test.js`, `openFiles.test.js`,
-  and the desktop suite's vault and opened-PDF steps (`desktop/test/e2e.js`).
+- `desktop/test/vaults.test.js` (a vault synced from the panel followed to
+  its round's end, among the rest), `remoteFolders.test.js`,
+  `systemFiles.test.js`, `keeping.test.js`, `openFiles.test.js`, and the
+  desktop suite's vault and opened-PDF steps (`desktop/test/e2e.js`).
 
 ## The words
 
@@ -1076,7 +1077,7 @@ The [text editor](work_folders.md#editing-a-text-file)
 writes a local work folder's text file in place. When the vault is paused
 or choosing files, the text read says why the file is read-only.
 Reject, Undo and Redo of
-a suggestion put the affected lines back (`file_changes.revert`). Both
+a suggestion put the affected lines back (`file_decisions.revert`). Both
 use the same atomic replace as a note's, keeping the file's mode and the
 replaced bytes in the vault's history. The round reads the new bytes as
 any change on disk. A note's link to a file names its

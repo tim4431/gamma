@@ -23,8 +23,10 @@ from ..db import connect_users_db
 request_token = ContextVar("request_token", default="")
 
 
-class NotKeeper(Exception):
-    """A request from a different vault than the folder's."""
+class WriterNotKeeper(Exception):
+    """A write from another computer than the folder's keeper, which this
+    server refuses (409 ``not_keeper``). The computer's link stops on it
+    (folder_links.NotKeeper)."""
 
 
 def check_keeper(mark: dict | None, *, claim_by: str = "") -> None:
@@ -39,7 +41,7 @@ def check_keeper(mark: dict | None, *, claim_by: str = "") -> None:
                                   (mark["keeper"], int(time.time()))).fetchone()
         if not keeper or keeper[0] == claim_by:
             return
-    raise NotKeeper()
+    raise WriterNotKeeper()
 
 
 def check_page_keeper(conn, page_id: str) -> bool:

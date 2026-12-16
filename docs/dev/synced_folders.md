@@ -494,7 +494,7 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |
 | `backend/gamma/routers/page_text.py`, `backend/gamma/text_editor.py` | The text API and the edit checks |
-| `backend/gamma/file_changes.py`, `file_hunks.py` | Suggestions and decisions on them; the line logic they share |
+| `backend/gamma/file_changes.py`, `file_decisions.py`, `file_hunks.py` | The journal of suggestions; Reject, Undo and Redo of them; the line logic they share |
 | `backend/gamma/computers/` | The channel and wakes |
 | `frontend/src/documents/textSessions.js` | Edit sessions and saving |
 | `frontend/src/editor/editingModes.js`, `pageReading.js` | The two modes and Reading |

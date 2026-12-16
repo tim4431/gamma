@@ -203,7 +203,7 @@ def test_the_file_lock_is_checked_again_at_commit_and_notes_reading_allows_savin
     with monkeypatch.context() as m:
         m.setattr(storage, "store_file", switch_to_reading)
         r = lab.owner.put(url + "/text", json={"text": "blocked\n", "hash": content_digest(b"old\n")})
-    assert r.status_code == 423 and r.json()["conflict"] == "reading" and r.json()["error"] == "page_reading"
+    assert r.status_code == 423 and r.json()["error"] == "page_reading" and r.json()["page_id"] == page
     assert r.headers["X-Gamma-Page-Reading"] == page and r.headers["X-Gamma-Reading-Surface"] == "file"
     assert _read(c, page)["text"] == "old\n"
     _write(keeper, page, "on disk\n", content_digest(b"old\n"), review="always")

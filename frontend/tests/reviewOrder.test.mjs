@@ -1,31 +1,27 @@
 // The order the header steps through a page's note suggestions and the
 // step from the review's one cursor (chat/reviewOrder.js): notes in tree
-// order, then notes the tree no longer holds, a cursor in the code view
-// after every note; a step from a suggestion still there goes by index,
-// one from a decided suggestion or a caret by position, so nothing is
-// passed over; both ends wrap. The code view's strip steps its drawn heads
-// the same way.
+// order, then notes the tree no longer holds; a step from a suggestion
+// still there goes by index, one from a decided suggestion or a caret by
+// position, so nothing is passed over; both ends wrap. The code view's
+// strip steps its drawn heads the same way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cursorIndex, inFile, inTreeOrder, stepFrom, wrapNote } from "../src/chat/reviewOrder.js";
+import { cursorIndex, inTreeOrder, stepFrom, wrapNote } from "../src/chat/reviewOrder.js";
 
 const keys = (order) => order.map((item) => item.key);
 const notes = (...ids) => ids.map((key, i) => ({ key, pos: [0, i] }));
 
-test("a page's order: its notes as the tree holds them, a loose note after; the code view's cursor after them all", () => {
+test("a page's order: its notes as the tree holds them, a loose note after", () => {
   const blocks = [{ id: "a", children: [{ id: "a1" }] }, { id: "b" }];
   const changes = new Map([["b", { type: "edit" }], ["a1", { type: "edit" }], ["x", { type: "edit" }]]);
   const order = inTreeOrder(blocks, "page", ["b", "x", "a1"], changes);
   assert.deepEqual(keys(order), ["a1", "b", "x"]);
-  assert.deepEqual(stepFrom(order, inFile(), 1), { key: "a1", index: 0, wrapped: true }, "the caret in the code view comes after the notes");
-  assert.equal(stepFrom(order, inFile("file:h"), -1).key, "x", "and so does a hunk landed on");
 });
 
 test("the cursor counts only while its key is in the order", () => {
   const order = notes("a", "b");
   assert.equal(cursorIndex(order, { key: "b" }), 1);
   assert.equal(cursorIndex(order.slice(0, 1), order[1]), -1);
-  assert.equal(cursorIndex(order, inFile()), -1);
   assert.equal(cursorIndex(order, null), -1);
 });
 

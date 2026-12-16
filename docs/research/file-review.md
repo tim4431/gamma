@@ -368,7 +368,7 @@ bytes that run reads), and at the turn's end after `journal`, with
 - **Accept** is the journal's keep (`agent_changes.keep`), as for any row.
 - **Reject** of an open row, and **Undo** of a kept one, put its `before`
   back; **Redo** of an undone one puts its `after` back.
-  `agent_changes.undo` hands a `file` row to `file_changes.revert`, never
+  `agent_changes.undo` hands a `file` row to `file_decisions.revert`, never
   to `ai_revert`, whose plans are pages.db ops under its write lock. A
   file is written under the vault's file lock, the journal after it:
   1. **Refused** (409, with a conflict kind of the file's own, none of
@@ -534,13 +534,14 @@ Backend:
   kept and one whose lines were put back undone, doing nothing while the
   disk is ahead of the page's document, moving and not closing while an
   agent works, its compare-and-update against a replacement landing
-  meanwhile; `revert` writing the old lines with the history keeping the
-  version before a Reject all of three neighbouring hunks, an executable
-  file staying executable (POSIX), a save between the read and the write
-  written back and refused, a file changed there since, a paused vault, a
-  maker who is a viewer now, an agent at work (each 409), Undo of a kept
-  row and Redo of an undone one, two Rejects of one row at once making one
-  write.
+  meanwhile.
+- `tests/test_file_decisions.py`, on disk: `revert` writing the old lines
+  with the history keeping the version before a Reject all of three
+  neighbouring hunks, an executable file staying executable (POSIX), a
+  save between the read and the write written back and refused, a file
+  changed there since, a paused vault, a maker who is a viewer now, an
+  agent at work (each 409), Undo of a kept row and Redo of an undone one,
+  two Rejects of one row at once making one write.
 - `tests/test_local_agents_runner.py`: a fake Codex turn
   (`tests/fake_agents/fake_codex.py` `edits`) editing a tracked `.tex` in
   Reviewing journals open rows with the turn's stamp and the message's
@@ -577,7 +578,8 @@ Frontend:
 ## In steps
 
 1. **The backend:** `gamma/file_hunks.py` (the hunks, the fold, `place`),
-   `gamma/file_changes.py` (the copy, `journal`, `settle`, `revert`),
+   `gamma/file_changes.py` (the copy, `journal`, `settle`),
+   `gamma/file_decisions.py` (`revert`),
    the journal's kind and source,
    `keep_open`'s file rows, the runner's copy, journal and end on
    shutdown, the message's `files`, the prompt, the routes' token rule,
@@ -748,12 +750,13 @@ Where the build differs from the design above:
   panel, so a bar alone would hide what went. The mechanics are
   [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
-Tests: `backend/tests/test_file_hunks.py` (the pure parts) and
+Tests: `backend/tests/test_file_hunks.py` (the pure parts),
 `test_file_changes_disk.py` (a work folder on disk: the journal and what
-it leaves out, settle through the vault's round and not before it, every
-decision through the API, a byte-order mark and CRLF kept, two Rejects at
-once, a turn of the stand-in Codex and what its next turn is told, one
-Gamma's closing stops, a backup restored over the workspace);
+it leaves out, settle through the vault's round and not before it, a turn
+of the stand-in Codex and what its next turn is told, one Gamma's closing
+stops, a backup restored over the workspace) and `test_file_decisions.py`
+(every decision through the API, a byte-order mark and CRLF kept, two
+Rejects at once);
 `frontend/tests/textDiff.test.mjs`, `textMarks.test.mjs` (a selection's
 end in a hunk's removed lines), `noteReview.test.mjs` (a hunk a change of
 its own, Accept of 600 ids in two requests, one whose second part fails)

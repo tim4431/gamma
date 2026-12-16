@@ -541,7 +541,8 @@ Any other vault dialog shows *Local* (the path), *Remote* (server · workspace �
 folder, or "a new folder “name”"), *Found* (the preview's notes, PDFs,
 pictures and untracked files, or an empty directory), the switch **Pull**,
 **Push** as *off / PDFs / everything* (*everything* shut for a remote's
-folder and for the whole library, which starts pulling only), one sentence
+folder and for the whole library, which starts pulling only, with the rule
+as its tooltip), one sentence
 saying what the first round does, and *Cancel* and *Sync*. The sentences
 are `keeping.firstRound`'s, made in `lib/vaults.js` for each setting of the two
 switches before the dialog shows. One that is not `ok` says why and shuts
@@ -826,7 +827,9 @@ other asks for a directory (`shell:add-folder-vault` → `addFolderVault`).
 and *State* (the state's tooltip on it), and for a folder's vault the two
 switches as the dialog has them: a remote's folder keeps *Pull* on and
 *everything* shut (`keeping.REMOTE_RULE`, which `setPull` and `setPush`
-refuse too). A work folder adds the switch *Add its PDFs and notes to the
+refuse too). *Push*'s shut buttons, and the shut *Pull* of a work folder
+of another server, say their rule as their tooltip (the state's
+`keeping.rules`). A work folder adds the switch *Add its PDFs and notes to the
 library* (`setLibrary`, `PATCH {library}`): whether the files it finds from
 now on are library documents too; the files it holds keep theirs. On a
 server that runs agents, the vault's maker (`item.mine`) reads under the
@@ -940,7 +943,8 @@ server's seeded admin, gets, so a link another account on that server made
 does not count. A server the user opens while its launch start is still
 under way waits for that start (`startLocal` runs one start per server at
 a time), so two processes never race for its port and data directory
-(`test/main.test.js` and `test/registry.test.js`, `npm test`).
+(`test/syncPanel.test.js`, `test/main.test.js` and `test/registry.test.js`,
+`npm test`).
 
 `refreshKeeping` reads every running local server's `GET /api/mirrors`,
 `GET /api/zotero/links` (none from a server that has no such list),
@@ -966,8 +970,10 @@ Gamma's sync pill reads them (`mirrorState` in
 `frontend/src/collaboration/syncLinks.js` reads them,
 [docs/dev/zotero_sync.md](../../docs/dev/zotero_sync.md#frontend)):
 the same states in the same order, so the two never disagree. Change both
-together. The result is the shell state's `keeping` (`{items, summary}`).
-The panel's rows act through `shell:keeping-action` (kind, server, id,
+together. The result is the shell state's `keeping` (`{items, summary,
+rules}`). `rules` are the sentences a vault's switches keep to
+(`keeping.REMOTE_RULE`, `REMOTE_WORK_RULE` and `WHOLE_RULE`), which the
+bar says on the switches they shut. The panel's rows act through `shell:keeping-action` (kind, server, id,
 action, value), so they need no open server.
 
 Each local server is read in a cookie jar of its own
@@ -2111,7 +2117,8 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   cleanup on quit, the `GAMMA_SHELL_TEST` hook the e2e suite drives, and
   `ctx`, the context its sections share (the seven below).
 - The sections of the main process, each handed `ctx` by main.js and
-  driven through it by `test/main.test.js`:
+  driven through it by a test file of its name (`test/vaults.test.js` for
+  `lib/vaults.js`) on the shell harness:
   - `lib/addresses.js` — a remote's address and certificate: the links
     moved to a new address, the plain http yes before a token, the
     certificates trusted by their fingerprint and the verify proc ("A
@@ -2202,7 +2209,7 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   their own top-level frames (`trustedShellSender`, `isShellPage`), and the
   tracking dialog over the window, held to its host's origin
   (`trackPageAllows`, `fromTrackOverlay`); no Electron, unit tested by
-  `test/main.test.js`.
+  `test/shellSecurity.test.js`.
 - `lib/keeping.js` — what this computer keeps, read as items and one
   summary for the sync button ("The sync panel"), and what the shell says
   about a vault: the dialog's sentences, the questions before a force, a
@@ -2344,22 +2351,38 @@ dialog, `GAMMA_SHELL_PICK_DIR=<dir>` answers the folder picker and
   `npm run store-art` regenerates them (`tools/branding/build.mjs`). The
   packager's build-resources directory is `assets/`; `build/` holds
   generated PyInstaller intermediates.
-- `test/main.test.js` — `main.js` under plain Node, Electron replaced by a
-  stand-in and the local servers by fakes (the `GAMMA_SHELL_TEST` hook):
-  the launch record a keeping reading writes, a resume made during a
-  reading, one start per server, the requests each vault action sends, a
-  round followed to its end with no request held open, the shell's word on
-  the routes that take a path and on no other, a directory's vault made
-  with no server open, the dialog's answers, the focus hint's pace, the
-  hint about a third file, the carry to another server and its refusals,
-  and a file or a folder opened with Gamma: `whereIs` and the account each
-  server is asked as, each answer's navigation, notice or error, the
-  question about a lone Markdown file, one new work folder at a time, the
-  broad places, a file read where it is, and an agent's ask on this
-  computer: *Ask on this computer* set and refused, the card over the
-  whole window, its arming against a fake window that emits focus, blur,
-  resize and the bar's presses, each answer's words, the follower, a
-  window made for a card (`npm test`).
+- `test/shellHarness.js` — `main.js` under plain Node, Electron replaced
+  by a stand-in and the local servers by fakes (the `GAMMA_SHELL_TEST`
+  hook). The tests below require it, each file running it in a process of
+  its own (`npm test`):
+  - `test/main.test.js` — the main process's own parts: one start per
+    server, a clone kept offline and what a failed create leaves, a start
+    that names a path never hidden in the tray, and the window's guard on
+    a redirect to this computer's server.
+  - `test/syncPanel.test.js` — the launch record a keeping reading writes,
+    a resume made during a reading.
+  - `test/vaults.test.js` — the requests each vault action sends, a round
+    followed to its end with no request held open, the shell's word on the
+    routes that take a path and on no other, a directory's vault made with
+    no server open, the dialog's answers, the hint about a third file.
+  - `test/remoteFolders.test.js` — a synced folder of another server made
+    either way, its tracking dialog over the window, its locked switches,
+    and its end.
+  - `test/thisComputer.test.js` — a work folder's *Stop syncing…*, the
+    agents set from a page (*Ask on this computer* set and refused), this
+    computer shown on another server, the servers it answers, the focus
+    hint's pace, a page's terminal.
+  - `test/systemFiles.test.js` — the carry to another server and its
+    refusals, and a file or a folder opened with Gamma: `whereIs` and the
+    account each server is asked as, each answer's navigation, notice or
+    error, the question about a lone Markdown file, one new work folder at
+    a time, the broad places, a file read where it is.
+  - `test/addresses.test.js` — a remote's address moved with its links,
+    the plain http:// yes, the certificates trusted by their fingerprint.
+  - `test/agentAskBar.test.js` — an agent's ask on this computer: the card
+    over the whole window, its arming against a fake window that emits
+    focus, blur, resize and the bar's presses, each answer's words, the
+    follower, a window made for a card.
 - `test/e2e.js` — the Playwright-driven end-to-end suite (see
   [checklist.md](checklist.md)). `test/security.e2e.js` — the Electron
   boundary against a fake remote server and a fake local one, no backend

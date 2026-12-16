@@ -306,7 +306,7 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("viewers: Ctrl+F in the code view opens CodeMirror's Find and not Gamma's search; Enter selects the match; the bar's Find does the same", async () => {
+    await step("viewers: Ctrl+F in the code view opens CodeMirror's Find and not Gamma's search; Enter selects the match, F3 and Shift+F3 step through the matches; the bar's Find does the same", async () => {
       const ctx = await desktop();
       const page = await openPage(ctx, at(ids["main.tex"]));
       try {
@@ -336,6 +336,13 @@ export async function viewerScenarios(env) {
         const match = page.locator(".docTextView .cm-searchMatch-selected");
         await match.first().waitFor();
         assertEq((await match.allInnerTexts()).join(""), "section{Energy}", "Enter selects the match");
+        // five matches, so a step either way says which way it went (with two, both wrap to the other)
+        await field.fill("level 19");
+        await until(async () => (await count.innerText()) === "1 of 5", { what: "the first of levels 19 and 190 to 193" });
+        await page.keyboard.press("F3");
+        await until(async () => (await count.innerText()) === "2 of 5", { what: "F3 steps to the next match" });
+        await page.keyboard.press("Shift+F3");
+        await until(async () => (await count.innerText()) === "1 of 5", { what: "Shift+F3 steps back" });
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
         await page.locator(".docTextBar").getByRole("button", { name: "Find", exact: true }).click();

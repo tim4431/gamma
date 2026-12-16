@@ -1368,7 +1368,7 @@ class _ChatTurn:
         if link is None or self.home.remote or not folder_links.work_folder_link(link):
             return None
         self.review_notes = agent_changes.reviewing(self.person)
-        self.review_files = agent_changes.file_reviewing(self.person)
+        self.review_files = agent_changes.reviewing(self.person, surface="file")
         undone = file_changes.undone_since(self.ws, self.person, self.conversation_id, context.get("since") or "")
         return {"notes": self.review_notes, "files": self.review_files, "undone": undone}
 

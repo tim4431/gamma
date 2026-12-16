@@ -1132,10 +1132,10 @@ Markdown note goes through the
   choosing its files. Resume it to edit the file here.” PUT returns
   409 `vault_paused`.
 - **Reading.** The GET's `editable` says what the folder allows. If a
-  person sets the file to Reading, their saves return 423 `page_reading`
-  with `conflict: "reading"`. Their review decisions are also blocked.
-  The vault keeps pushing disk edits, as it does for
-  [notes](ai.md#reading-a-page). The page's notes have their own lock.
+  person sets the file to Reading, their saves return 423 `page_reading`.
+  Their review decisions are also blocked. The vault keeps pushing disk
+  edits, as it does for [notes](ai.md#reading-a-page). The page's notes
+  have their own lock.
 - **Limits.** The file must be strict UTF-8 text of at most 1 MiB, with no
   NUL and at most 10,000 Unicode code points per line. A listed file or
   cloud placeholder stays read-only. A file outside the limits or a
@@ -1178,7 +1178,7 @@ lock and the decision lock. It checks the vault again inside. A different
 hash marks the page for a round. A change needs a writable file and,
 on POSIX, a writable parent directory.
 The vault keeps a backup and flushes a temporary file beside the
-target. The editor and review decisions use `_replace_checked` to
+target. The editor and review decisions use `file_changes.replace_checked` to
 recheck the target's bytes and write permission before **each**
 rename attempt, including retries when another program held the
 file. A changed target stops the write. A deleted target stays deleted.

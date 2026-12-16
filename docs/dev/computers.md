@@ -679,13 +679,13 @@ off. `backend/tests/test_remote_servers.py`: the address move
 address a new id, the probe with no credential, the channel checked first
 and the first failure stopping the rest, a channel already at the new
 address merged) and plain http refused before any request. `desktop/test/keeping.test.js` (the panel line per
-state, its button, Settings' questions) and `main.test.js` (mint and
+state, its button, Settings' questions), `thisComputer.test.js` (mint and
 hand-over when a vault of another server is made, a failure revoking,
-*Show this computer there*, *Stop showing*, the last vault removed, a work
-folder detached there forgotten with its token revoked; Settings' *Add a
-server…* with no vault, its server and workspace asked, signed out
-offering to sign in, *Reconnect…*, the switch asked first with the shell's
-word, *Remove*). `backend/tests/test_migrations.py` `test_v67_*`, `test_v68_*`, `test_v69_*`. `backend/tests/test_remote_work_folders.py`:
+*Show this computer there*, *Stop showing*, the last vault removed;
+Settings' *Add a server…* with no vault, its server and workspace asked,
+signed out offering to sign in, *Reconnect…*, the switch asked first with
+the shell's word, *Remove*) and `remoteFolders.test.js` (a work folder
+detached there forgotten with its token revoked). `backend/tests/test_migrations.py` `test_v67_*`, `test_v68_*`, `test_v69_*`. `backend/tests/test_remote_work_folders.py`:
 an online save reaches disk through a wake for its folder alone, a queued wake
 cancelled by a pause, a work folder a computer keeps detached here, by the workspace's owner or
 the computer's account alone, the computer named to its own account, online

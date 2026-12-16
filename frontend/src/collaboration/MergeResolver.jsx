@@ -35,27 +35,11 @@ import {
 import { conflictPlace, inkMergeLines, isTextual, isVaultConflict, isZotero, kindOf as conflictKind, zoteroReason } from "./conflictKinds.js";
 import { Popover } from "../shared/ui/Surfaces";
 import { growFrom, placeFloating, surfaceSize, useFloatingPosition } from "../shared/ui/placement.js";
-import { lcs, tokens, wordDiff } from "../shared/lib/wordDiff.js";
+import { matched, tokens, wordDiff } from "../shared/lib/wordDiff.js";
 
 // The word diff itself is shared (shared/lib/wordDiff.js); MirrorPopover
 // takes it from here.
 export { wordDiff };
-
-// For every token of `a`, whether it is part of the longest common
-// subsequence with `b`.
-function matched(a, b) {
-  const n = a.length, m = b.length;
-  if (!n || !m) return new Array(n).fill(false);
-  const dp = lcs(a, b);
-  const out = new Array(n).fill(false);
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) { out[i] = true; i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
-    else j++;
-  }
-  return out;
-}
 
 // The result's tokens, each tagged by where it came from: "same" (in both
 // versions), "mine" (local only), "theirs" (remote only), "both" (neither

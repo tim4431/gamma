@@ -20,9 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import doc_props, make_page
-from gamma import agent_changes, file_changes, file_hunks, folder_links, storage, text_editor
+from gamma import agent_changes, file_changes, file_hunks, folder_links, storage
 from gamma.documents.model import stored_name
-from gamma.file_hunks import lines_of
 from gamma.local_agents import runner
 from gamma.storage import content_digest
 from gamma.vault import disk as vault_disk, store as vault_store
@@ -107,7 +106,7 @@ def test_in_editing_a_save_journals_nothing_and_closes_what_it_changed(lab, disk
     _agent(lab, w, edited)
     _sync(lab.owner, w.id)
     two, five = _open(lab.owner, w.page)
-    assert agent_changes.file_reviewing(lab.user) is False
+    assert agent_changes.reviewing(lab.user, surface="file") is False
     mine = edited.replace("Text of part two.", "Part two, mine.").replace("Text of part five.", "Text of part 5.")
     _write(lab.owner, w.page, mine.replace("\\section{Part 1}", "% a note\n\\section{Part 1}"))
     assert _open(lab.owner, w.page) == []
@@ -121,7 +120,7 @@ def test_reading_locks_only_the_file_or_only_the_notes_on_the_same_page(lab, dis
     assert c.put(url, json={"on": True, "surface": "file"}).is_success
     base = _read(c, w.page)["hash"]
     r = c.put(f"/api/pages/{w.page}/text", json={"text": "x\n", "hash": base})
-    assert r.status_code == 423 and r.json()["conflict"] == "reading" and r.json()["error"] == "page_reading"
+    assert r.status_code == 423 and r.json()["error"] == "page_reading" and r.json()["page_id"] == w.page
     assert r.headers["X-Gamma-Page-Reading"] == w.page and r.headers["X-Gamma-Reading-Surface"] == "file"
     assert _text(w) == MAIN
     note = c.post("/api/blocks", json={"parent_id": w.page, "content": "a note", "properties": {}})
@@ -184,13 +183,6 @@ def test_a_reviewing_save_too_large_to_keep_as_a_suggestion_is_refused_before_it
         lab.owner.put("/api/prefs/file-review", json={"value": False})
     _write(lab.owner, w.page, big)
     assert _text(w) == big, "in Editing the same save is written"
-
-
-def test_the_text_editor_keeps_the_files_line_ends():
-    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nB\nnew\n") == "a\r\nB\r\nnew\r\n"
-    assert text_editor._with_ends(lines_of("a\r\nb\r\n"), "a\nb") == "a\r\nb", "no final newline: as the editor has it"
-    mixed = lines_of("a\r\nb\nc\r\nd\r\n")
-    assert text_editor._with_ends(mixed, "a\nb\nC\nd\n") == "a\r\nb\nC\r\nd\r\n", "unchanged lines verbatim"
 
 
 def test_a_save_keeps_the_files_byte_order_mark_and_line_ends(lab, disk):

@@ -23,9 +23,8 @@
 // Editing until they are decided), how many, Previous and Next, which step
 // through them in the page's order (its tree's, notes under a folded one
 // included, a deleted note at the place it had, chat/reviewOrder.js) from
-// where the reader is (the suggestion last landed on, here, in the code
-// view's strip or from a chat card, else the code view's caret, which
-// comes after every note), saying so as they wrap around, and
+// the note suggestion last landed on (here or from a reply's row), else
+// from the first or the last, saying so as they wrap around, and
 // keep the menu open, each landed on where it shows, as a jump to a change
 // is (`onLand`, App's landOnChange: its note's row flashed, a highlight's
 // passage, a placed block's place on its page, a deleted note's struck
@@ -43,7 +42,7 @@ import { T, t, tn } from "../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, EyeIcon, PencilIcon, TextSearchIcon, XIcon } from "../shared/ui/Icons";
 import { ContextMenu, MenuDivider, MenuGroup, MenuItem, useMenuTrigger } from "../shared/ui/Menus";
 import { noteReview, usePageChanges, useWatchPage } from "../chat/noteReview.js";
-import { changeLanding, isFileChange } from "../chat/reviewChanges.js";
+import { changeLanding } from "../chat/reviewChanges.js";
 import { cursorIndex, inTreeOrder, placeReviewCursor, setReviewCursor, stepFrom, useReviewCursor, wrapNote } from "../chat/reviewOrder.js";
 import { editingModes, useMode } from "./editingModes.js";
 import { refusedOnBar } from "./ReviewButtons";
@@ -154,7 +153,6 @@ export function ReviewMode({ pageId, blocks, onLand, onFlush, onStatus }) {
   // A jump from elsewhere (a chat card) names the cursor's key alone: its
   // place in this order is kept for the step after it is decided.
   useEffect(() => { if (index >= 0) placeReviewCursor(pageId, order[index].key, order[index].pos); }, [pageId, order, index]);
-  const isNote = (change) => !isFileChange(change);
 
   const land = (blockId) => {
     const change = noteReview.getSnapshot().changes.get(blockId);
@@ -169,7 +167,7 @@ export function ReviewMode({ pageId, blocks, onLand, onFlush, onStatus }) {
   };
   // A suggestion whose Reject stopped is landed on, its buttons saying why.
   const rejectAll = async () => {
-    const stopped = await noteReview.rejectPage(pageId, { refused: refusedOnBar, only: isNote });
+    const stopped = await noteReview.rejectPage(pageId, "notes", { refused: refusedOnBar });
     if (stopped) land(stopped.change.blockId);
   };
   return (
@@ -183,7 +181,7 @@ export function ReviewMode({ pageId, blocks, onLand, onFlush, onStatus }) {
           <MenuItem icon={ChevronDownIcon} onClick={() => step(1)}>{t("Next suggestion")}</MenuItem>
           {reading ? null : <>
             <MenuItem icon={CheckIcon} disabled={busy} title={t("Accept everyone's suggestions in this page's notes")}
-              onClick={() => { close(); run(() => noteReview.acceptPage(pageId, { only: isNote })); }}>{t("Accept all")}</MenuItem>
+              onClick={() => { close(); run(() => noteReview.acceptPage(pageId, "notes")); }}>{t("Accept all")}</MenuItem>
             <MenuItem icon={XIcon} danger disabled={busy} title={t("Reject everyone's suggestions in this page's notes, newest first")}
               onClick={() => { close(); run(rejectAll); }}>{t("Reject all")}</MenuItem>
           </>}

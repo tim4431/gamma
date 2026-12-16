@@ -2250,7 +2250,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     terminals: thisComputer.terminals,
     asked,
     answers,
-    // addresses and certificates: e2e.js's self-signed step and main.test.js
+    // addresses and certificates: e2e.js's self-signed step and addresses.test.js
     moveServer: addresses.moveServer,
     trustCert: addresses.trustCert,
     forgetCert: addresses.forgetCert,
@@ -2268,16 +2268,16 @@ if (process.env.GAMMA_SHELL_TEST) {
     upgrades: addresses.upgrades,
     accepted: addresses.accepted,
     launcherUrl: () => (content ? content.webContents.getURL() : ''),
-    // main.test.js: the window shows server `srv`, `view` standing in for its
-    // content view, `window` (none by default) for the window itself and
-    // `barView` (none) for the bar's.
+    // the tests on test/shellHarness.js: the window shows server `srv`,
+    // `view` standing in for its content view, `window` (none by default)
+    // for the window itself and `barView` (none) for the bar's.
     pretendShown: (srv, view, window = null, barView = null) => {
       current = srv && { id: srv.id, name: srv.name, type: srv.type, url: srv.type === 'local' ? sidecar.status(srv.id).url : srv.url };
       content = view;
       win = window;
       bar = barView;
     },
-    // an agent's ask on this computer: main.test.js and e2e.js
+    // an agent's ask on this computer: agentAskBar.test.js and e2e.js
     agentAsk: agentAskBar.agentAskState,
     answerAgentAsk: agentAskBar.answerAgentAsk,
     agentAskDrawn: agentAskBar.agentAskDrawn,
@@ -2291,7 +2291,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     askAnswers: agentAskBar.askAnswers,
     isLocalPage,
     trayMenu,
-    // main.test.js: the app up (`on`) or not yet, as the boot sets it; → what was handed over meanwhile.
+    // the tests on test/shellHarness.js: the app up (`on`) or not yet, as the boot sets it; → what was handed over meanwhile.
     pretendBooted: systemFiles.boot,
     hintServers: thisComputer.hintServers,
     shellSecret: SHELL_SECRET,

@@ -72,7 +72,7 @@ function openWithGamma(paths, cwd) {
   return run;
 }
 
-// The app is up (`on`; main.test.js may say not yet): → what was handed
+// The app is up (`on`; systemFiles.test.js may say not yet): → what was handed
 // over before, to open now.
 function boot(on = true) {
   booted = on;

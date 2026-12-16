@@ -13,8 +13,9 @@ That one row is what every surface reads: the reply's rows in the chat,
 the page that draws a suggestion, the connection's Changes in Settings and
 MCP's own ``list_changes`` and ``undo_change``.
 
-The account's notes mode (``reviewing``) decides that state. A source file's
-hunks follow the file mode (``file_reviewing``, gamma/file_changes.py).
+The account's mode of the surface a change is on (``reviewing``) decides
+that state: its notes mode, or its file mode for a source file's hunks
+(gamma/file_changes.py).
 In Editing, the default, a change is made once the
 person allowed it as their permissions say (a card, a client's question,
 Allow) and is kept as it is written. In Reviewing, a change Gamma draws
@@ -51,7 +52,7 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
 # A hunk of a work folder's text file changed by an agent or another
-# program. file_changes.revert puts it back in the file.
+# program. file_decisions.revert puts it back in the file.
 FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a
@@ -73,10 +74,12 @@ SUGGESTED = ("It is made, as a suggestion: the user or a collaborator reviews it
 UNTRACKED = "It is made, but could not be kept as a suggestion: it stands as written. Tell the user."
 # The most ids one read of their states or one Accept all names.
 MAX_IDS = 500
-# The account's modes (db.USER_PREF_KEYS): true for Reviewing, false or
-# unset for Editing. The web app reads and writes them through /api/prefs.
+# The account's modes (db.USER_PREF_KEYS), one per surface
+# (page_reading.Surface): true for Reviewing, false or unset for Editing.
+# The web app reads and writes them through /api/prefs.
 REVIEW_PREF_KEY = "ai-review"
 FILE_REVIEW_PREF_KEY = "file-review"
+_PREF_KEYS = {"notes": REVIEW_PREF_KEY, "file": FILE_REVIEW_PREF_KEY}
 
 LIST_SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -107,17 +110,13 @@ UNDO_DESCRIPTION = (
     "change first when several touch the same note.")
 
 
-def reviewing(account: str) -> bool:
+def reviewing(account: str, surface: page_reading.Surface = "notes") -> bool:
     """Whether ``account`` (users.id, as the journal's ``account``) is in
-    Reviewing for notes, where its own edits and its agents' become suggestions: its
-    ``REVIEW_PREF_KEY`` pref is true. An account that never chose is
-    Editing, and so is no account (a share link's visitor)."""
-    return bool(account) and get_pref(account, REVIEW_PREF_KEY)[0] is True
-
-
-def file_reviewing(account: str) -> bool:
-    """Whether the account reviews changes to source files."""
-    return bool(account) and get_pref(account, FILE_REVIEW_PREF_KEY)[0] is True
+    Reviewing on ``surface``, where its own edits and its agents' become
+    suggestions: its pref of that surface (``_PREF_KEYS``) is true. An
+    account that never chose is Editing, and so is no account (a share
+    link's visitor)."""
+    return bool(account) and get_pref(account, _PREF_KEYS[surface])[0] is True
 
 
 def revert_kind(tool: str, action: dict) -> str:
@@ -464,7 +463,7 @@ def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dic
     wrote no content. A Reject goes back by Redo, never forced, with the
     suggestion opened in the same transaction."""
     if change["kind"] == FILE:
-        from . import file_changes
+        from . import file_decisions
 
         # Reading and a stale decision need no access to the vault, which
         # may be offline. A live decision is checked again under its lock.
@@ -473,7 +472,7 @@ def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dic
                 raise page_reading.PageReading(change["page_id"], status=403, surface="file")
         if not decided_by(stamp, change["at"], change["kept_at"], change["undone_at"]):
             return {"state": change["state"], "page_id": change["page_id"], "noop": True}
-        return file_changes.revert(ws, change, reader=reader, reopen=stamp)
+        return file_decisions.revert(ws, change, reader=reader, reopen=stamp)
     with decision_lock(ws):
         if change["state"] == UNDONE:
             return _revert_note(ws, change, actor=actor, reader=reader, redo=True, reopen=stamp)
@@ -511,12 +510,12 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     the revert would write a page it set to Reading (``record_lock``).
     Raises ``ai_revert.RevertError`` when it cannot (409 with what forcing
     would do, 404 when what it changed, or the change, is gone). A file's
-    change (``FILE``) is put back in the file (gamma/file_changes.py
+    change (``FILE``) is put back in the file (gamma/file_decisions.py
     ``revert``), never forced."""
     if change["kind"] == FILE:
-        from . import file_changes  # local: it builds on this module
+        from . import file_decisions  # local: it builds on this module
 
-        return file_changes.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
+        return file_decisions.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
     return _revert_note(ws, change, actor=actor, reader=reader, force=force, redo=redo, open_only=open_only)
 
 

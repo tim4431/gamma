@@ -59,6 +59,7 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { decisionLog } from "../chat/decisionLog.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
 import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
@@ -4785,20 +4786,21 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
-  // The review's cursor (chat/reviewOrder.js) on a change landed on, its
-  // page's or another's: Previous and Next go on from there.
+  // The review's cursor (chat/reviewOrder.js) on a note's change landed on,
+  // its page's or another's: the header's Previous and Next go on from
+  // there. A hunk's landing leaves it where it was.
   const cursorOnChange = (pageId, where) => {
     if (where.key && reviewCursor(pageId)?.key !== where.key) setReviewCursor(pageId, { key: where.key, pos: null });
   };
   const landOnChange = (where) => {
     if (!where?.blockId) return;
-    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
       setPdfHidden(false);
       setPhonePanel(null);
       return;
     }
+    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.struck) {
       scrollToBlock({ struck: where.struck, parent: where.blockId });
       return;
@@ -4899,7 +4901,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     caretRef,
     caretBeforeRef,
     // the review decisions' place among this history's entries
-    onHistoryDrop: (count) => noteReview.historyDropped(null, "notes", count),
+    onHistoryDrop: (count) => decisionLog.historyDropped(null, "notes", count),
     onCaret: (caret) => { pendingCaretRef.current = caret; },
     // a run of typing in a box's editor merges like one in a row's, and
     // an undo there keeps that editor, not the box's row, open
@@ -5642,7 +5644,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
-    cursorOnChange(pageId, where);
     if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
@@ -5650,6 +5651,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       setPhonePanel(null);
       return;
     }
+    cursorOnChange(pageId, where);
     if (where.struck) {
       // once opened (its answer is the PDF's address, "" for none; nothing
       // for an open that failed or was taken over), the struck row's jump

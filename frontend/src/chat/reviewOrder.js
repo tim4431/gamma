@@ -1,24 +1,22 @@
 // The order the page header's Previous and Next (editor/ReviewMode.jsx) step
 // through the notes' suggestions, and the one cursor they step from
-// (docs/dev/ai.md "Reviewing changes"): the suggestion last landed on, by
-// the header or by a jump from a chat card or the folder dialog
-// (app/App.jsx landOnChange), or a place in the code view (`inFile`: the
-// saved hunk its strip or a jump landed on, else the caret once the reader
-// moves it), which comes after every note. The strip
-// (documents/viewers/FileReviewStrip.jsx) steps through the heads its view
-// draws from its own landing or the caret (documents/viewers/useHeadSteps.js,
-// with stepFrom), not from this cursor. Client-only, per tab, per page.
+// (docs/dev/ai.md "Reviewing changes"): the note suggestion last landed on,
+// by the header or by a jump from a reply's row or Settings' Open
+// (app/App.jsx landOnChange). A landing in the code view leaves it where it
+// was. The strip (documents/viewers/FileReviewStrip.jsx) steps through the
+// heads its view draws from its own landing or the caret
+// (documents/viewers/useHeadSteps.js, with stepFrom), not from this cursor.
+// Client-only, per tab, per page.
 //
-// Each suggestion has a position `[section, index]`:
-// section 0 for the notes the page's tree holds (index: their tree order),
-// 1 for notes the tree does not hold; the code view is section 2. Pure but
-// for the cursor's small store and its hook. tests/reviewOrder.test.mjs
-// runs it in node.
+// Each suggestion has a position `[section, index]`: section 0 for the
+// notes the page's tree holds (index: their tree order), 1 for notes the
+// tree does not hold. Pure but for the cursor's small store and its hook.
+// tests/reviewOrder.test.mjs runs it in node.
 import { useSyncExternalStore } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { deletedAt } from "./reviewChanges.js";
 
-const NOTES = 0, LOOSE = 1, FILE = 2;
+const NOTES = 0, LOOSE = 1;
 
 // The page's note suggestions (their keys, `ids`, the blocks they draw on)
 // in the order its tree holds them, depth first, a deleted note's among its
@@ -56,10 +54,6 @@ export function inTreeOrder(blocks, rootId, ids, changes) {
 }
 
 const comparePos = (a, b) => a[0] - b[0] || a[1] - b[1];
-
-// The cursor in the code view, after every note: on the saved hunk `key`
-// (a landing, the caret inside it), else ("") at the caret.
-export const inFile = (key = "") => ({ key, pos: [FILE, 0] });
 
 export function cursorIndex(order, cursor) {
   return cursor?.key ? order.findIndex((item) => item.key === cursor.key) : -1;

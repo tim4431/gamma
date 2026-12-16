@@ -22,6 +22,7 @@ import {
   requestFileSave, resetTextSessions, stepFileHistory, textSession,
 } from "../src/documents/textSessions.js";
 import { noteReview } from "../src/chat/noteReview.js";
+import { decisionLog } from "../src/chat/decisionLog.js";
 
 const PAGE = "page1";
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => { setImmediate(resolve); }); };
@@ -348,7 +349,7 @@ test("an agent at work in the folder: said, and the save tried again every 3 s",
 test("a page set to Reading makes the file read-only, its typing kept, and saved once Reading is lifted", async () => {
   const h = harness();
   const { session, view } = await opened(h);
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(session.getState().status, "reading");
@@ -439,7 +440,7 @@ test("a held file set to Reading elsewhere, whose save meets that Reading in the
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(session.getState().editable, true, "waiting on the agent, still editable");
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   assert.deepEqual((await flushHeldFiles(false)).left, [], "sent once its Reading lifts, as one refused before");
   assert.equal(session.getState().status, "reading");
   assert.equal(session.hasPending(), true);
@@ -608,7 +609,7 @@ test("a flush of a page set to Reading resolves false at once, so a decision on 
   const { view } = await opened(h);
   noteReview.setRequest(async (path) => (path.startsWith("/ai/changes?page_id=") ? { changes: [hunkRow("c1")] } : { state: "kept" }));
   await noteReview.load(PAGE);
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(textSession(PAGE).getState().status, "reading");
@@ -635,7 +636,7 @@ test("a clean session lets Undo Reject through and reads the lines put back on d
   await noteReview.decide("h", "reject");
   await settle();
   assert.equal(view.doc.toString(), "one\ntwo\n");
-  assert.deepEqual(await noteReview.undoStep(noteReview.topStep(PAGE, "file")), { ok: true });
+  assert.deepEqual(await decisionLog.undoStep(decisionLog.topStep(PAGE, "file")), { ok: true });
   assert.equal(view.doc.toString(), "xone\ntwo\n");
   assert.equal(h.puts().length, 0);
 });
@@ -843,8 +844,8 @@ function fileView(t) {
 
 async function reviewingFile(t) {
   harness();
-  noteReview.configureHistory({ depths: (id) => ({ file: fileHistoryDepths(id), notes: { undo: 0, redo: 0 } }) });
-  t.after(() => { noteReview.configureHistory(); noteReview.drop(PAGE); });
+  decisionLog.configureHistory({ depths: (id) => ({ file: fileHistoryDepths(id), notes: { undo: 0, redo: 0 } }) });
+  t.after(() => { decisionLog.configureHistory(); noteReview.drop(PAGE); });
   noteReview.setRequest(async (path, init) => {
     if (!init) return { changes: [hunkRow("file")], reopen: true };
     const decision = JSON.parse(init.body).decision;
@@ -861,28 +862,28 @@ test("typing after Reject's reread goes before the decision even when the histor
   t.after(noteReview.registerFileFlush(PAGE, () => true, () => receiveText(view, changesBetween(view.state.doc, "one\n"))));
   await noteReview.decide("file", "reject");
   assert.equal(fileHistoryDepths(PAGE).undo, 0);
-  const step = noteReview.topStep(PAGE, "file");
+  const step = decisionLog.topStep(PAGE, "file");
   assert.equal(step.kind, "reject");
   view.type();
-  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(decisionLog.topStep(PAGE, "file"), null);
   assert.equal(view.undo(), true);
-  assert.equal(noteReview.topStep(PAGE, "file"), step);
+  assert.equal(decisionLog.topStep(PAGE, "file"), step);
 });
 
 test("a fresh file editor puts the decision below new typing without resetting a second view's history", async (t) => {
   const first = await reviewingFile(t);
   first.type();
   await noteReview.accept(["file"]);
-  const step = noteReview.topStep(PAGE, "file");
+  const step = decisionLog.topStep(PAGE, "file");
   const second = fileView(t);
-  assert.equal(noteReview.topStep(PAGE, "file"), step, "the first editor is still open");
+  assert.equal(decisionLog.topStep(PAGE, "file"), step, "the first editor is still open");
   first.close();
   second.close();
   const fresh = fileView(t);
   fresh.type();
-  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(decisionLog.topStep(PAGE, "file"), null);
   assert.equal(fresh.undo(), true);
-  assert.equal(noteReview.topStep(PAGE, "file"), step);
+  assert.equal(decisionLog.topStep(PAGE, "file"), step);
 });
 
 test("the last file view with history keeps the decision in place until that view closes", async (t) => {
@@ -891,25 +892,25 @@ test("the last file view with history keeps the decision in place until that vie
   first.type();
   second.type();
   await noteReview.accept(["file"]);
-  const step = noteReview.topStep(PAGE, "file");
+  const step = decisionLog.topStep(PAGE, "file");
   receiveText(second, changesBetween(second.state.doc, "one\n"));
-  assert.equal(noteReview.topStep(PAGE, "file"), step, "the first view still holds its older typing");
+  assert.equal(decisionLog.topStep(PAGE, "file"), step, "the first view still holds its older typing");
   first.close();
   second.type();
-  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(decisionLog.topStep(PAGE, "file"), null);
 });
 
 test("when CodeMirror trims old edits, only the newer typing goes before the decision", async (t) => {
   const view = await reviewingFile(t);
   for (let i = 0; i < 120; i++) view.type();
   await noteReview.accept(["file"]);
-  const step = noteReview.topStep(PAGE, "file");
+  const step = decisionLog.topStep(PAGE, "file");
   assert.equal(step.depths.file.undo, 120);
   view.type();
   assert.equal(fileHistoryDepths(PAGE).undo, 102);
-  assert.equal(noteReview.topStep(PAGE, "file"), null);
+  assert.equal(decisionLog.topStep(PAGE, "file"), null);
   assert.equal(view.undo(), true);
-  assert.equal(noteReview.topStep(PAGE, "file"), step);
+  assert.equal(decisionLog.topStep(PAGE, "file"), step);
 });
 
 test("a file that cannot be edited is read-only, with the server's reason", async () => {

@@ -2,14 +2,16 @@
 // textEdit.js): a new version of the file as the change from the text shown
 // (whole lines diffed, each changed run narrowed to the characters that
 // differ, line ends as CodeMirror reads them, the final break a difference
-// of its own, far-apart edits of a long file kept apart); a version laid
+// of its own, far-apart edits of a long file kept apart, the line diff a
+// synced folder's merge runs, tests/shared/lineruns.json); a version laid
 // under typing not saved yet, neither side lost; when the typing is saved.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { EditorState, Transaction } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import {
-  SAVE_IDLE_MS, SAVE_MOST_MS, changesBetween, compareLines, fileHistory, lineRuns, onBase, rebase, receiveText, resolveLines, saveDue, textOf,
+  SAVE_IDLE_MS, SAVE_MOST_MS, changedSpan, changesBetween, compareLines, fileHistory, lineRuns, onBase, rebase, receiveText, resolveLines, saveDue, textOf,
 } from "../src/documents/viewers/textEdit.js";
 
 const apply = (a, b) => changesBetween(a, b).apply(textOf(a)).toString();
@@ -43,6 +45,12 @@ test("two edits far apart in a long file stay two small changes", () => {
   assert.equal(got.length, 2);
   assert.ok(got.every(([from, to, ins]) => to - from <= "line 29000".length && ins.length <= 20));
   assert.deepEqual(lineRuns(["a", "b", "c", "d"], ["a", "x", "c", "d", "e"]), [[1, 2, 1, 2], [4, 4, 4, 5]]);
+});
+
+test("the line diff is a synced folder's merge's, run for run, where repeated lines could place an edit two ways", () => {
+  // backend/gamma/vault/text_merge.py _runs wrote these runs.
+  const { cases } = JSON.parse(readFileSync(new URL("../../tests/shared/lineruns.json", import.meta.url), "utf8"));
+  for (const { a, b, runs } of cases) assert.deepEqual(lineRuns(a, b), runs, JSON.stringify([a, b]).slice(0, 300));
 });
 
 test("a version laid under typing keeps both: a word changed on each side of one line", () => {
@@ -178,6 +186,20 @@ test("a comparison can mix deletions, additions and a final newline without gene
   assert.equal(resolveLines(lines, [true, false]), null);
   assert.equal(resolveLines(lines, [true, true, false]).toString(), "one\nmiddle\nb\nz\ntail\n");
   assert.equal(resolveLines(lines, [false, true, true]).toString(), "one\na\nmiddle\nb\nz\ntail");
+});
+
+test("a comparison marks the characters of a line that differ, never a character both sides keep or half of one", () => {
+  const marked = (text, peer) => {
+    const span = changedSpan(text, peer);
+    return span && text.slice(...span);
+  };
+  const long = "% " + "x".repeat(900);
+  assert.equal(marked(`${long}😀`, `${long}😁`), "😀", "an emoji sharing its high surrogate with the other side's is marked whole");
+  assert.equal(marked("👨‍👩‍👧😀b", "😀b"), "👨‍👩‍👧", "a family that came before a kept emoji sharing its first half: the emoji stays unmarked");
+  assert.equal(marked("👨‍👩‍👧", "👨‍👩‍👦"), "👨‍👩‍👧", "a family that differs in one member is marked whole");
+  assert.equal(marked("café", "cafe"), "é", "an accent added marks its letter");
+  assert.equal(marked("same", "same"), null);
+  assert.equal(marked("added", null), null, "a line the other side lacks is marked by its row");
 });
 
 test("generated edits on repeated text are symmetric, converge when clean and round-trip both choices", () => {

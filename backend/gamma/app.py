@@ -372,8 +372,8 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": exc.detail, "error": "workspace_deleting", "workspace": exc.ws},
                             status_code=exc.status_code, headers=exc.headers)
 
-    @app.exception_handler(marks.NotKeeper)
-    async def not_keeper(request: Request, exc: marks.NotKeeper):
+    @app.exception_handler(marks.WriterNotKeeper)
+    async def not_keeper(request: Request, exc: marks.WriterNotKeeper):
         return JSONResponse({"error": "not_keeper"}, status_code=409)
 
     @app.exception_handler(page_reading.PageReading)

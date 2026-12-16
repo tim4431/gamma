@@ -787,9 +787,7 @@
 
   // Push: off / PDFs / everything, as three buttons; `everything` shut where it cannot be, `noEverything` saying why;
   // with `locked`, every one but the setting shut, `locked` saying why (a work folder of another server).
-  const FAR_PUSH = 'A vault of another server pushes PDFs at most: a synced folder there is made from a new or an empty folder';
-  const FAR_WORK = 'A synced folder of another server pushes everything and pulls: use Stop syncing… to end it';
-  const WHOLE_PUSH = 'A vault of the whole library cannot push everything: make one of a folder';
+  // Each why is a rule of lib/keeping.js, which the state carries (`keeping.rules`).
   function pushSeg(value, onPick, noEverything, locked) {
     const seg = document.createElement('span');
     seg.className = 'seg';
@@ -885,9 +883,10 @@
     }
     boxRow(box, 'Found', foundText(a.preview || {}));
     if (!a.places) {
+      const { rules } = state.keeping;
       box.appendChild(switchRow([['Pull', pullSwitch('askPull', askPick.pull, (on) => { askPick = { ...askPick, pull: on }; renderSync(); })],
         ['Push', pushSeg(askPick.push, (word) => { askPick = { ...askPick, push: word }; renderSync(); },
-          a.remote ? FAR_PUSH : a.whole ? WHOLE_PUSH : '')]]));
+          a.remote ? rules.remote : a.whole ? rules.whole : '')]]));
     }
     const said = (a.sentences || {})[a.places ? askPick.place : `${askPick.pull}:${askPick.push}`] || { ok: false, text: '' };
     const say = document.createElement('div');
@@ -959,10 +958,11 @@
     if (i.scope === 'folder') {
       // a vault of another server keeps pulling; a work folder there pushes everything too, both locked
       const farWork = Boolean(i.remoteUrl && i.work);
+      const { rules } = state.keeping;
       const rows = [switchRow([['Pull', pullSwitch('vaultPull', i.pull, (on) => runKept(i, 'pull', on),
-        farWork ? FAR_WORK : i.remoteUrl && 'A vault of another server pulls')],
+        farWork ? rules.remoteWork : i.remoteUrl && 'A vault of another server pulls')],
         ['Push', pushSeg(i.push, (word) => runKept(i, 'push', word),
-          farWork ? '' : i.remoteUrl ? FAR_PUSH : i.whole && i.push !== 'everything' ? WHOLE_PUSH : '', farWork ? FAR_WORK : '')]])];
+          farWork ? '' : i.remoteUrl ? rules.remote : i.whole && i.push !== 'everything' ? rules.whole : '', farWork ? rules.remoteWork : '')]])];
       // a work folder's switch: whether the PDFs and notes it finds are added to the library too
       if (i.work) rows.push(switchRow([['Add its PDFs and notes to the library', switchOf('vaultLibrary', 'Add its PDFs and notes to the library', i.library, (on) => runKept(i, 'library', on))]]));
       for (const sw of rows) {

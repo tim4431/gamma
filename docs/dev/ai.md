@@ -3001,7 +3001,7 @@ a block to the notes. Typing on those lines changes the file.
 | Content | Account preference | Server reader |
 |---|---|---|
 | Notes, including annotations, drawings and tracked Markdown notes | `ai-review` | `agent_changes.reviewing(account)` |
-| A text document's source bytes | `file-review` | `agent_changes.file_reviewing(account)` |
+| A text document's source bytes | `file-review` | `agent_changes.reviewing(account, surface="file")` |
 
 Both preferences live in `users.db` (`db.USER_PREF_KEYS`). Each applies
 to one account across workspaces on this server. `true` means Reviewing.
@@ -3358,7 +3358,8 @@ are its editors'.
   someone changed since were kept").
 
 **An agent's change to a work folder's file** (`gamma/file_changes.py`
-for the journal, `gamma/file_hunks.py` for the lines). The design is in
+for the journal, `gamma/file_decisions.py` for the decisions,
+`gamma/file_hunks.py` for the lines). The design is in
 [research/file-review.md](../research/file-review.md). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
@@ -3432,7 +3433,7 @@ person's save from Gamma's text editor (below) share the journal.
   ([documents.md](documents.md#viewers)).
 - **Accept** is the journal's keep. **Reject** of an open row and **Undo**
   of a kept one put its `before` back in the file, **Redo** its `after`
-  (`file_changes.revert`, never `ai_revert`): at the one place the other
+  (`file_decisions.revert`, never `ai_revert`): at the one place the other
   side stands now, by the vault's atomic replace with the file's mode, the
   lines given the ends the file uses there now (an editor that rewrote
   them since gets no line of the old kind back), the bytes of the first
@@ -3449,7 +3450,7 @@ person's save from Gamma's text editor (below) share the journal.
   the computer's disk.
 - **Undo Accept** (a reopen, above) writes nothing: it reopens the hunk
   where its lines and all their context stand at exactly one place
-  (`file_hunks.place(whole_context=True)`, `file_changes._accepted`).
+  (`file_hunks.place(whole_context=True)`, `file_decisions._accepted`).
   The old lines must not be back there, and a Reject there must not take
   or touch another open hunk (409 `file_changed`). On a file nothing measures
   (past 1 MiB, not UTF-8) it reopens with the place it had. It is refused
@@ -3577,12 +3578,12 @@ The store's rules:
 - **Accept** (`accept`, `acceptBlock`, `acceptPage`) keeps a change's open
   steps, in requests of at most `MAX_IDS` (500) ids. **Reject**
   (`rejectBlock`, `rejectPage`) undoes its steps newest first, and stops at
-  the first that stops. The `only` filter limits both bulk actions to
-  note changes in the header and file hunks in the code view.
-  - Where the file's hunks are among those decided (the strip's Accept
-    all and Reject all), the file's typing is saved first. The press also
-    decides what that save made of it (the reader's own new suggestions;
-    one the typing changed is decided under its new id), as one press.
+  the first that stops. The two bulk actions take a surface: `"notes"`
+  in the header, `"file"` in the code view.
+  - On the file's surface (the strip's Accept all and Reject all), the
+    file's typing is saved first. The press also decides what that save
+    made of it (the reader's own new suggestions; one the typing changed
+    is decided under its new id), as one press.
     Another's that came meanwhile stays open. The header's press saves no
     typing.
   - A press on one edit still being typed (`decideTyping`) saves the
@@ -3591,13 +3592,14 @@ The store's rules:
   answer's `state`, several by the ids the answer kept. The others' states
   and pages are read again, so a change undone elsewhere meanwhile never
   shows as kept.
-- **Undo and redo of decisions** (`withStep`, `stepDecision`, `topStep`).
-  The tab keeps a decision log per page (`done` and `redo`), which
-  outlives the page's views and their typing histories. Each press of
-  Accept or Reject, on any surface (a note's buttons, the header's Accept
-  all or Reject all, the code view's strip, a reply's row or card, the
-  folder dialog), is one step: `{kind, decided: [{changeId, stamp, record,
-  pageId, file}], depths}`, owned by the page of its first decided row.
+- **Undo and redo of decisions** (`chat/decisionLog.js`: `withStep`,
+  `stepDecision`, `topStep`). The tab keeps a decision log per page
+  (`done` and `redo`), which outlives the page's views and their typing
+  histories. Each press of Accept or Reject, on any surface (a note's
+  buttons, the header's Accept all or Reject all, the code view's strip,
+  a reply's row or card, the folder dialog), is one step: `{kind,
+  decided: [{changeId, stamp, record, pageId, file}], depths}`, owned by
+  the page of its first decided row.
   It holds only the rows whose answer carried a `stamp`, so a batch that
   stopped partway is a step of what went through, and a content-free
   Reject is still one. A forced Reject, an Undo of a kept change and a
@@ -3847,11 +3849,10 @@ quiet label and null for a viewer or share link draws nothing.
     one included, a deleted note at its old place, then notes the tree does
     not hold. They keep the menu open.
   - They step from the page's one review cursor (`reviewCursor`, per tab):
-    the suggestion last landed on (in the header, in the strip, or from a
-    chat card or the folder dialog, App's `landOnChange`), or the code
-    view's caret once the reader moves it (`inFile`). A cursor in the code
-    view comes after every note, so Next wraps to the first note and
-    Previous goes to the last.
+    the note suggestion last landed on, in the header or from a reply's
+    row or Settings' Open (App's `landOnChange`). A landing in the code
+    view and a move of its caret leave it where it was. With no cursor,
+    Next goes to the first and Previous to the last.
     A cursor whose suggestion was decided steps by its place (`stepFrom`):
     Next to the first at or after it, so the one that took its index is
     not passed. Past either end a step wraps, and a polite live region
@@ -3870,8 +3871,7 @@ quiet label and null for a viewer or share link draws nothing.
     heads its view draws, saved hunks and the typing's alike, in the order
     they stand (`viewers/useHeadSteps.js`, with `stepFrom`). It steps from
     its own last landing (a step, or a jump from a chat card or the folder
-    dialog), else from the caret once the reader moves it. A landing on a
-    saved hunk puts the page's review cursor in the code view (`inFile`).
+    dialog), else from the caret once the reader moves it.
 - **The reply's rows** (`chat/AgentChanges.jsx`). A change the journal holds
   goes by its state.
   - A suggestion is tagged **Suggestion** and has a check (Accept this
@@ -4002,7 +4002,7 @@ once per request, so a lock set while a reply runs stops its next write.
   other kinds the notes lock. `agent_changes.keep` checks each row in
   Accept all and leaves locked suggestions open. A single decision,
   undo or redo on a locked surface returns 403.
-  - `file_changes.revert` checks before writing the file. For notes,
+  - `file_decisions.revert` checks before writing the file. For notes,
     `page_reading.record_lock` finds the first locked page a revert
     would write under the write lock. It checks the recorded page, the
     block's current page, both ends of a move, a creation or deletion's
@@ -4021,7 +4021,7 @@ once per request, so a lock set while a reply runs stops its next write.
   and the body `{detail: "You set this page to Reading.", error:
   "page_reading", page_id}`. Only a file refusal adds
   `X-Gamma-Reading-Surface: file`. Both 423 writes and 403 decisions
-  use these headers. The local text save also includes `conflict: "reading"`.
+  use these headers.
 
 **What stays allowed.** Comments on the page and its notes, replies and
 resolving; `clip_region`; `create_page` under it; `move_page`,

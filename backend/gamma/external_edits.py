@@ -35,8 +35,7 @@ def reviewing(link: dict, *, surface: Surface) -> bool:
     mode = folder_links.external_review(link)
     if mode != "reviewing":
         return mode == "always"
-    maker = link["created_by"]
-    return agent_changes.file_reviewing(maker) if surface == "file" else agent_changes.reviewing(maker)
+    return agent_changes.reviewing(link["created_by"], surface=surface)
 
 
 def eligible(path: str) -> bool:
