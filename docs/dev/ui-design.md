@@ -1965,8 +1965,8 @@ control uses that choice.
   for a draft (`OTHER`: its tag, its choice and its download). Each side
   shows the line numbers and marks the differing text. A long line opens
   around its first change, with a control to expand it. Each range needs
-  a choice before **Apply choices**. A newer disk revision resets the choices. Typing
-  closes the comparison. The comparison has a single scrolling area
+  a choice before **Apply choices**. A newer revision of the other side
+  resets the choices. Typing closes the comparison. The comparison has a single scrolling area
   for the text. Short panes use a compact row of controls and omit the
   duplicate conflict notice while comparing.
 - **Find.** Ctrl+F opens `viewers/FindPanel.jsx` above the text.
