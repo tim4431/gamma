@@ -601,9 +601,10 @@ settled first, and `makeRemoteWorkFolder` checks it again on the way:
 2. `GET /api/sync/whoami` there says `work_folders` and `source_files`
    (else "<server> is older than this app…") and a role of owner or
    editor.
-3. `whoami` still names the account the flow started with, read from the
-   window's `/api/session` before anything was asked. Another account
-   throws, and nothing is made.
+3. `whoami` still names the account the flow started with. The window's
+   `/api/session` gave it before anything was minted: before the picker of
+   *Sync with this computer…*, before the vault dialog of *Add a synced
+   folder…*. Another account throws, and nothing is made.
 
 Steps 2 and 3 are `remoteWorkRefusal`'s.
 
