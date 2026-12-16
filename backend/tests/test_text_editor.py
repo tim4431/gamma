@@ -120,7 +120,7 @@ def test_reading_locks_only_the_file_or_only_the_notes_on_the_same_page(lab, dis
     assert c.put(url, json={"on": True, "surface": "file"}).is_success
     base = _read(c, w.page)["hash"]
     r = c.put(f"/api/pages/{w.page}/text", json={"text": "x\n", "hash": base})
-    assert r.status_code == 423 and r.json()["conflict"] == "reading" and r.json()["error"] == "page_reading"
+    assert r.status_code == 423 and r.json()["error"] == "page_reading" and r.json()["page_id"] == w.page
     assert r.headers["X-Gamma-Page-Reading"] == w.page and r.headers["X-Gamma-Reading-Surface"] == "file"
     assert _text(w) == MAIN
     note = c.post("/api/blocks", json={"parent_id": w.page, "content": "a note", "properties": {}})

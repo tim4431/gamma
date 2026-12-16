@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import agent_changes, file_changes, file_hunks, folder_links, page_reading, text_editor
+from .. import agent_changes, file_changes, file_hunks, folder_links, text_editor
 from ..auth import DISK_CLIENT, TOKEN_REFUSAL, is_token, require_ws, writer_client
 
 router = APIRouter(prefix="/api/pages", tags=["pages"])
@@ -44,9 +44,6 @@ def _answer(action):
         return JSONResponse(e.body(), status_code=e.status)
     except text_editor.NotEditable as e:
         return JSONResponse({"detail": e.detail, "reason": e.reason}, status_code=400)
-    except page_reading.PageReading as e:
-        return JSONResponse({"detail": e.detail, "error": "page_reading", "page_id": e.page_id,
-                             "conflict": "reading"}, status_code=e.status_code, headers=e.headers)
     except folder_links.LinkError as e:
         raise HTTPException(404, str(e)) from e
     if result is None:

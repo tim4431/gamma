@@ -349,7 +349,7 @@ test("an agent at work in the folder: said, and the save tried again every 3 s",
 test("a page set to Reading makes the file read-only, its typing kept, and saved once Reading is lifted", async () => {
   const h = harness();
   const { session, view } = await opened(h);
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(session.getState().status, "reading");
@@ -440,7 +440,7 @@ test("a held file set to Reading elsewhere, whose save meets that Reading in the
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(session.getState().editable, true, "waiting on the agent, still editable");
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   assert.deepEqual((await flushHeldFiles(false)).left, [], "sent once its Reading lifts, as one refused before");
   assert.equal(session.getState().status, "reading");
   assert.equal(session.hasPending(), true);
@@ -609,7 +609,7 @@ test("a flush of a page set to Reading resolves false at once, so a decision on 
   const { view } = await opened(h);
   noteReview.setRequest(async (path) => (path.startsWith("/ai/changes?page_id=") ? { changes: [hunkRow("c1")] } : { state: "kept" }));
   await noteReview.load(PAGE);
-  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", conflict: "reading" })) : undefined);
+  h.answer = (method) => (method === "PUT" ? Promise.reject(refusal(423, { detail: "Reading", error: "page_reading" })) : undefined);
   view.type(0, "x");
   await h.tick(1500);
   assert.equal(textSession(PAGE).getState().status, "reading");
