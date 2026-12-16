@@ -216,19 +216,20 @@ export function highlightAt(state, pos, side = 1) {
 
 // The range at a DOM event in `view`: {id, el} of the mark or the tag the
 // event's target lies in, else of the mark over the character at the
-// event's point (the one before the nearest boundary when the point is left
-// of it); null off every range, and in the blank past a line's end or
-// before its start, which is no character.
+// event's point, as CodeMirror's posAndSideAtCoords names it (soft wraps
+// and right-to-left text included); null off every range, and off that
+// character's own box (coordsForChar): the blank past a line's end, right
+// of a wrapped row or before a line's start is no character, though
+// CodeMirror names the nearest one there.
 export function highlightOfEvent(view, e) {
   const own = e.target?.closest?.("[data-hl-id]");
   if (own && view.contentDOM.contains(own)) return { id: own.getAttribute("data-hl-id"), el: own };
-  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-  if (pos == null) return null;
-  const line = view.state.doc.lineAt(pos);
-  const edge = view.coordsAtPos(pos, 1);
-  const side = edge && e.clientX < edge.left ? -1 : 1;
-  if ((side > 0 && pos >= line.to) || (side < 0 && pos <= line.from)) return null;
-  const id = highlightAt(view.state, pos, side);
+  const hit = view.posAndSideAtCoords({ x: e.clientX, y: e.clientY });
+  if (!hit) return null;
+  const at = hit.assoc < 0 ? hit.pos - 1 : hit.pos;
+  const box = at >= 0 ? view.coordsForChar(at) : null;
+  if (!box || e.clientX < box.left - 1 || e.clientX > box.right + 1) return null;
+  const id = highlightAt(view.state, hit.pos, hit.assoc);
   if (!id) return null;
   return { id, el: view.contentDOM.querySelector(`[data-hl-id="${CSS.escape(id)}"]`) };
 }
