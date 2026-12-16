@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setViewer } from "../src/chat/agents.js";
 import { noteReview } from "../src/chat/noteReview.js";
-import { changeKind, changeLanding, fileKey, isFileChange } from "../src/chat/reviewChanges.js";
+import { changeKind, changeLanding, fileKey } from "../src/chat/reviewChanges.js";
 import { clearHistory, createHistory, historyDepths, observeTree, undoStep } from "../src/editor/blockHistory.js";
 
 const edit = (id, before, after, extra = {}) => ({ kind: "edit", tool: "edit_block", block_id: id, page_id: "p",
@@ -95,7 +95,7 @@ test("Accept keeps a suggestion and it goes; one not open is not accepted again"
   const before = asked.length;
   await noteReview.acceptBlock("a");
   assert.equal(asked.length, before, "gone: nothing to accept");
-  await noteReview.acceptPage("p");
+  await noteReview.acceptPage("p", "notes");
   assert.deepEqual(asked.at(-1), ["/ai/changes/k2", { decision: "keep", force: false }], "Accept all keeps what is left");
   assert.equal(snap().changes.size, 0);
   noteReview.drop("p");
@@ -144,20 +144,10 @@ test("Reject all goes newest first and stops at the first that stops", async () 
     return { state: "undone" };
   });
   await noteReview.load("p");
-  const stopped = await noteReview.rejectPage("p");
+  const stopped = await noteReview.rejectPage("p", "notes");
   assert.deepEqual([stopped.change.blockId, stopped.why.text], ["old", "Moved since."], "the change it stopped at, and why");
   assert.deepEqual([...snap().changes.keys()], ["old"], "the newer ones went, the deletion first");
   assert.equal(snap().refusals.get("old").text, "Moved since.");
-  noteReview.drop("p");
-});
-
-test("Reject all of the changes a filter holds leaves the others", async () => {
-  const asked = server((path) => (path.startsWith("/ai/changes?page_id=")
-    ? { changes: [row("n1", edit("note", "x", "y")), row("n2", edit("other", "p", "q"))] } : { state: "undone" }));
-  await noteReview.load("p");
-  assert.equal(await noteReview.rejectPage("p", { only: (c) => c.blockId === "other" }), null);
-  assert.deepEqual(asked.filter(([path]) => !path.includes("?")).map(([path]) => path), ["/ai/changes/n2"]);
-  assert.deepEqual([...snap().changes.keys()], ["note"]);
   noteReview.drop("p");
 });
 
@@ -189,6 +179,16 @@ test("a hunk of a file is a change of its own: counted with the page's, landed o
   assert.equal(await noteReview.acceptBlock(fileKey("h1")), null);
   assert.deepEqual(asked.at(-1), ["/ai/changes/h1", { decision: "keep", force: false }]);
   assert.equal(snap().changes.size, 0);
+  noteReview.drop("f");
+});
+
+test("Reject all of one surface leaves the other's changes", async () => {
+  const asked = server((path) => (path.startsWith("/ai/changes?page_id=")
+    ? { changes: [row("n1", edit("note", "x", "y", { page_id: "f" })), row("h1", hunk(3, "a\n", "A\n"))] } : { state: "undone" }));
+  await noteReview.load("f");
+  assert.equal(await noteReview.rejectPage("f", "file"), null);
+  assert.deepEqual(asked.filter(([path]) => !path.includes("?")).map(([path]) => path), ["/ai/changes/h1"]);
+  assert.deepEqual([...snap().changes.keys()], ["note"]);
   noteReview.drop("f");
 });
 
@@ -309,22 +309,20 @@ function replacedHunk() {
 
 test("Accept all keeps the listed file changes still open and the person's new typing", async (t) => {
   const { before, after } = replacedHunk();
-  after.push(typedHunk("outside", 9, "D\n"));
   const { posts } = await fileSave(t, before, after);
-  assert.equal(await noteReview.acceptPage("f", { only: (c) => c.type === "file" && c.line < 9 }), true);
+  assert.equal(await noteReview.acceptPage("f", "file"), true);
   assert.deepEqual(posts(), [["/ai/changes/keep", { ids: ["listed", "fresh"] }]]);
-  assert.deepEqual([...snap().changes.keys()], ["n", fileKey("other"), fileKey("outside")]);
+  assert.deepEqual([...snap().changes.keys()], ["n", fileKey("other")], "the note and Alice's hunk left open");
 });
 
 test("Reject all takes back the person's new typing before the other listed changes", async (t) => {
   const { before, after } = replacedHunk();
-  after.push(person("later", edit("n", "2", "3", { page_id: "f" }), "alice"));
   const { posts, steps } = await fileSave(t, before, after);
-  assert.equal(await noteReview.rejectPage("f"), null);
+  assert.equal(await noteReview.rejectPage("f", "file"), null);
   const reject = { decision: "undo", open_only: true, force: false };
-  assert.deepEqual(posts(), [["/ai/changes/fresh", reject], ["/ai/changes/listed", reject], ["/ai/changes/note", reject]]);
-  assert.deepEqual(steps.map((s) => s.decided.map((d) => d.changeId)), [["fresh", "listed", "note"]]);
-  assert.deepEqual(snap().pages.get("f").map((r) => r.id), ["other", "later"], "both of Alice's new edits stay open");
+  assert.deepEqual(posts(), [["/ai/changes/fresh", reject], ["/ai/changes/listed", reject]]);
+  assert.deepEqual(steps.map((s) => s.decided.map((d) => d.changeId)), [["fresh", "listed"]]);
+  assert.deepEqual(snap().pages.get("f").map((r) => r.id), ["note", "other"], "the note and Alice's new hunk stay open");
 });
 
 test("Accept all on typing alone makes one Undo step with the depths before the save", async (t) => {
@@ -332,7 +330,7 @@ test("Accept all on typing alone makes one Undo step with the depths before the 
   const file = { undo: 4, redo: 0 }, notes = { undo: 2, redo: 0 };
   noteReview.configureHistory({ depths: () => ({ file, notes }) });
   t.after(() => noteReview.configureHistory());
-  const press = noteReview.acceptPage("f");
+  const press = noteReview.acceptPage("f", "file");
   assert.equal(noteReview.stepping("f"), true);
   file.undo++;
   assert.equal(await press, true);
@@ -343,29 +341,31 @@ test("Accept all on typing alone makes one Undo step with the depths before the 
   assert.equal(snap().changes.get(fileKey("first")).state, "open");
 });
 
-test("a failed file save stops both page decisions before they reach a note", async (t) => {
-  const asked = onPage([row("note", edit("n", "1", "2", { page_id: "f" }))]);
+test("a failed file save stops the file's Accept all and Reject all before they decide anything", async (t) => {
+  const asked = onPage([row("listed", hunk(1, "b\n", "B\n"))]);
   await noteReview.load("f");
   t.after(() => noteReview.drop("f"));
   t.after(noteReview.registerFileFlush("f", async () => { throw new Error("Save refused."); }));
-  await assert.rejects(noteReview.acceptPage("f"), /Save refused/);
-  await assert.rejects(noteReview.rejectPage("f"), /Save refused/);
+  await assert.rejects(noteReview.acceptPage("f", "file"), /Save refused/);
+  await assert.rejects(noteReview.rejectPage("f", "file"), /Save refused/);
   assert.deepEqual(asked, [["/ai/changes?page_id=f", null]]);
 });
 
 test("the notes' Accept all and Reject all, the header's, leave the file's typing and hunks to the code view", async (t) => {
   const note = (id, block) => row(id, edit(block, "1", "2", { page_id: "f" }));
+  let notes = [note("kept", "n")];
   const asked = server((path, body) => {
-    if (path.startsWith("/ai/changes?page_id=")) return { changes: [note("kept", "n"), note("undone", "m"), row("listed", hunk(1, "b\n", "B\n"))] };
+    if (path.startsWith("/ai/changes?page_id=")) return { changes: [...notes, row("listed", hunk(1, "b\n", "B\n"))] };
     return body?.ids ? { kept: body.ids } : { state: body.decision === "keep" ? "kept" : "undone", page_id: "f" };
   });
   await noteReview.load("f");
   t.after(() => noteReview.drop("f"));
   let saves = 0;
   t.after(noteReview.registerFileFlush("f", async () => { saves += 1; throw new Error("Save refused."); }));
-  const isNote = (c) => !isFileChange(c);
-  assert.equal(await noteReview.acceptPage("f", { only: (c) => isNote(c) && c.blockId === "n" }), true);
-  assert.equal(await noteReview.rejectPage("f", { only: isNote }), null);
+  assert.equal(await noteReview.acceptPage("f", "notes"), true);
+  notes = [note("undone", "m")];
+  await noteReview.load("f");
+  assert.equal(await noteReview.rejectPage("f", "notes"), null);
   assert.equal(saves, 0, "the file's typing never saved, its refusal never met");
   assert.deepEqual(asked.filter(([, body]) => body), [["/ai/changes/kept", { decision: "keep", force: false }],
     ["/ai/changes/undone", { decision: "undo", open_only: true, force: false }]]);
@@ -436,7 +436,7 @@ test("Accept all records just the rows the server kept, in its order, with their
   const changes = ["one", "two", "three"].map((id) => row(id, edit(id, "", id, { page_id: page })));
   server((path) => (path === "/ai/changes/keep" ? { kept: ["three", "one"], stamp: "batch" } : { changes, reopen: true }));
   await noteReview.load(page);
-  assert.equal(await noteReview.acceptPage(page), false, "one was skipped");
+  assert.equal(await noteReview.acceptPage(page, "notes"), false, "one was skipped");
   assert.equal(steps.length, 1);
   const [step] = steps;
   assert.deepEqual([step.pageId, step.kind], [page, "accept"]);
@@ -444,14 +444,14 @@ test("Accept all records just the rows the server kept, in its order, with their
     [["three", "batch", changes[2].revert], ["one", "batch", changes[0].revert]]);
 });
 
-test("Reject all is one step across a block's chain and another block, separate from an Accept while it waits", async (t) => {
+test("Reject all is one step across a block's chain and another block, separate from the file's Accept while it waits", async (t) => {
   const page = "reject-all";
   const steps = recordedSteps(t, page);
   const changes = [
     row("first", edit("chain", "a", "b", { page_id: page })),
     row("second", edit("chain", "b", "c", { page_id: page })),
     row("third", edit("newest", "d", "e", { page_id: page }), { at: "2026-11-25T10:00:01Z" }),
-    row("beside", edit("other", "x", "y", { page_id: page })),
+    row("beside", { ...hunk(1, "x\n", "y\n"), page_id: page, block_id: page }),
   ];
   let release;
   const waiting = new Promise((resolve) => { release = resolve; });
@@ -463,7 +463,7 @@ test("Reject all is one step across a block's chain and another block, separate 
     return { state: "undone", page_id: page, stamp: `rejected-${id}`, noop: id === "second" };
   });
   await noteReview.load(page);
-  const rejecting = noteReview.rejectPage(page, { only: (c) => c.blockId !== "other" });
+  const rejecting = noteReview.rejectPage(page, "notes");
   await flush();
   await noteReview.decide("beside", "keep");
   assert.equal(noteReview.stepping(page), true, "the Reject is still on its way");
@@ -543,7 +543,7 @@ async function journal(t, page, ids, answer) {
 test("Undo reopens a batch backwards, Redo decides it forwards and the next Undo uses the new stamps", async (t) => {
   const page = "again";
   const { asked, steps } = await journal(t, page, ["a", "b"]);
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   const [step] = steps;
   noteReview.drop(page);
   assert.equal(noteReview.topStep(page, "notes"), step, "leaving the page keeps its decisions");
@@ -642,7 +642,7 @@ test("Redo Accept all follows remeasured hunks but stops when their lines change
     return body.decision === "reopen" ? { state: "open", page_id: "f" } : { state: "kept", page_id: "f", stamp: path };
   });
   await noteReview.load("f");
-  await noteReview.acceptPage("f");
+  await noteReview.acceptPage("f", "file");
   const [step] = steps;
   // The second hunk reopens before the first, so its context extends farther up.
   hunks[1] = { ...hunks[1], revert: { ...hunks[1].revert, above: "A\nmore\ncontext\n" } };
@@ -662,7 +662,7 @@ test("Redo Accept all follows remeasured hunks but stops when their lines change
 test("Redo checks each record again before deciding, even when the id stayed the same", async (t) => {
   const page = "fold";
   const { steps, asked, changes } = await journal(t, page, ["same", "grown"]);
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   await noteReview.undoStep(steps[0]);
   changes[1] = row("grown", edit("grown", "", "more typing", { page_id: page }));
   noteReview.merge(page, { rows: [changes[1]] });
@@ -685,7 +685,7 @@ test("a noop or refusal stops Undo, keeping the rows already reopened and using 
       if (page === "refused") throw refusal;
       return { state: "undone", page_id: page, noop: true };
     });
-    await noteReview.acceptPage(page);
+    await noteReview.acceptPage(page, "notes");
     const result = await noteReview.undoStep(steps[0]);
     assert.equal(result.ok, false);
     if (page === "refused") assert.equal(result.error, refusal, "the API error still carries its refusal");
@@ -776,7 +776,7 @@ test("after a page switch Undo takes new notes typing before the decision", asyn
   const { steps } = await journal(t, page, ["switch"]);
   const notes = notesHistory(t);
   for (let i = 0; i < 6; i++) notes.edit(String(i));
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   notes.leave();
   assert.equal(noteReview.topStep(page, "notes"), steps[0]);
   notes.edit("word");
@@ -790,7 +790,7 @@ test("typing at the notes cap goes first and typing after a reset drops the deci
   const { steps } = await journal(t, page, ["capped"]);
   const notes = notesHistory(t);
   for (let i = 0; i < 200; i++) notes.edit(String(i));
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   notes.edit("one more");
   assert.equal(noteReview.topStep(page, "notes"), null);
   notes.undo();
@@ -827,7 +827,7 @@ test("while a page steps neither Undo nor Redo can start another request there",
   const page = "busy";
   let wait;
   const { steps, asked } = await journal(t, page, ["busy-row"], () => wait);
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   for (const redo of [false, true]) {
     let release;
     wait = new Promise((resolve) => { release = resolve; });
@@ -864,7 +864,7 @@ test("a move and the edit after it are one suggestion, and Accept all keeps both
     : path === "/ai/changes/keep" ? { kept: body.ids } : {}));
   await noteReview.load("p");
   assert.deepEqual(snap().changes.get("b").ids, ["m1", "e1"]);
-  await noteReview.acceptPage("p");
+  await noteReview.acceptPage("p", "notes");
   assert.deepEqual(asked.at(-1), ["/ai/changes/keep", { ids: ["m1", "e1"] }]);
   assert.deepEqual([snap().changes.has("b"), snap().states.get("e1")], [false, "kept"]);
   noteReview.drop("p");
@@ -1162,7 +1162,7 @@ test("signing out during Undo stops the batch and leaves the next account's page
   let release;
   const wait = new Promise((resolve) => { release = resolve; });
   const { asked, steps } = await journal(t, page, ["old", "recent"], (id, body) => body.decision === "reopen" && wait);
-  await noteReview.acceptPage(page);
+  await noteReview.acceptPage(page, "notes");
   const undoing = noteReview.undoStep(steps[0]);
   await flush();
   assert.equal(asked.at(-1)[0], "/ai/changes/recent");

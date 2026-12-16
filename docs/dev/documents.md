@@ -1551,8 +1551,8 @@ renders each head's buttons.
   (`ReviewButtons` `bare`), each moving on to the next after it as Word's
   "Accept and Move to Next" does, unless the reader moved the caret while
   it was on its way, then Accept all and Reject all for this file's alone
-  (`noteReview.acceptPage`, `rejectPage` with `only` the file's hunks,
-  `isFileChange`; the header passes the notes): the typing saved first,
+  (`noteReview.acceptPage`, `rejectPage` on the surface `"file"`; the
+  header passes `"notes"`): the typing saved first,
   then the ones listed at the press and what the save made of the typing
   decided as one press (Reject all newest first, stopping at a refusal),
   one that came meanwhile left open; the layout
