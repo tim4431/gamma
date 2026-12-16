@@ -253,18 +253,18 @@ W's folder block: properties.vault = {"pull": bool, "library": bool, "edit": boo
   keeper and leave a new folder unclaimed, so replacing its token still
   lets it sync. When the maker replaces a link's token, the host stores
   the old keeper id alongside the new token and claims the mark if it
-  still names the old keeper.
-  A refusal restores the previous token. After an interruption or lost
-  reply, a repeated PATCH or the next round finishes the handover.
-  The round then compares the keeper with `token_id` in
-  `GET /api/sync/whoami`. A different keeper, or a 409 `not_keeper`
-  during the round, stops the link with “Another computer now keeps this
-  folder”. If an older mark has no keeper and the server answers
-  `source_files: 1`, the first whole round rewrites the mark so the
-  server can stamp it. Before claiming, the host records that the disk
-  wins until a whole round reconciles the source files. Only a problem
-  on a source file whose server hash still differs can hold the claim
-  open once waits and retries clear. A differing server version goes to
+  still names the old keeper. A refusal restores the previous
+  token. After an interruption or lost reply, a repeated PATCH or
+  the next round finishes the handover. The round then compares the
+  keeper with `token_id` in `GET /api/sync/whoami`. A different
+  keeper, or a 409 `not_keeper` during the round, stops the link
+  with “Another computer now keeps this folder”. If an older mark
+  has no keeper and the server answers `source_files: 1`, the first
+  whole round rewrites the mark so the server can stamp it. Before
+  claiming, the host records that the disk wins until a whole
+  round reconciles the source files. Only a problem on a source
+  file whose server hash still differs can hold the claim open
+  once waits and retries clear. A differing server version goes to
   [vault history](synced_vaults.md#stored-files-edited-on-another-server)
   because no online save, Reject or Undo was authorized without a keeper.
 - Only W carries it, never a folder below W. The key is `vault`, so the
