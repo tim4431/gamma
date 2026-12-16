@@ -1,6 +1,6 @@
 // The code view's drawing of changes to a work folder's file
 // (docs/dev/documents.md "Viewers", docs/dev/ai.md "Reviewing changes";
-// gamma/file_changes.py): each of the page's open file changes the server
+// gamma/file_hunks.py): each of the page's open file changes the server
 // measured on the version shown, drawn in the text as Overleaf draws a
 // tracked change (fileHunks.js inlineEdit). What came is marked where it
 // is (`diffIns`), a bar where it shows nothing but a line. What went

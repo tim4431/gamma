@@ -953,7 +953,7 @@ instead of fixing; the fix removes its entry.
   this machine, 2026-12-15): the Compare button never came, and the
   screenshot showed "Saved". The step's route writes the disk version
   before letting the first PUT through, yet the server log has that PUT
-  answered 200, with no 409 and no other text PUT. `file_changes.write_text`
+  answered 200, with no 409 and no other text PUT. `text_editor.write_text`
   reads the file and compares digests on every PUT, with no cache, so the
   server seems to have read the bytes from before the write. Seen in one
   six-worker full run on a branch (review-instant) that changes neither

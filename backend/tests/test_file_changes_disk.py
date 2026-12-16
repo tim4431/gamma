@@ -14,7 +14,7 @@ line ends an editor rewrote, a version nothing measures on, the round
 taking a Reject's bytes at once, a file the copy left out. Then real turns of the stand-in Codex: one in Reviewing, its
 card's files and what its next turn is told; one Gamma's closing stops,
 whose change is journaled. Last, a backup restored over the workspace. The
-pure parts are test_file_changes.py's."""
+pure parts are test_file_hunks.py's."""
 
 import json
 import os
@@ -27,7 +27,7 @@ import pytest
 
 from conftest import account_of, fresh_client, login, make_user, token_for
 from fake_agents import requests_in, script_agent
-from gamma import agent_changes, file_changes, folder_links, gamma_sync, page_reading, workspaces
+from gamma import agent_changes, file_changes, file_hunks, folder_links, gamma_sync, page_reading, workspaces
 from gamma.db import connect_pages_db
 from gamma.local_agents import runner, store
 from gamma.storage import content_digest
@@ -235,7 +235,7 @@ def test_reopening_a_reject_puts_back_the_exact_bytes_and_forgets_the_splice(lab
 
 
 def test_reopening_a_rejected_insertion_with_no_context_uses_its_exact_place(lab, disk):
-    long = "x" * (file_changes.LINE_MAX + 1) + "\n"
+    long = "x" * (file_hunks.LINE_MAX + 1) + "\n"
     w = _work(lab, disk, main=long)
     edited = long + "An addition.\r\n"
     _agent(lab, w, edited)
@@ -403,7 +403,7 @@ def test_two_rejects_of_one_suggestion_at_once_write_once(lab, disk):
 def test_what_a_turn_changed_that_is_not_journaled(lab, disk, monkeypatch):
     w = _work(lab, disk, **{"notes.txt": "untracked\n", "big.tex": "x" * (file_changes.FILE_MAX + 1) + "\n",
                             "wide.tex": "short\n", "latin.tex": b"caf\xe9\n"})
-    monkeypatch.setattr(file_changes, "LINE_MAX", 40)
+    monkeypatch.setattr(file_hunks, "LINE_MAX", 40)
     pages = {path: _page_of(folder_links.get_link(w.id), path) for path in ("big.tex", "wide.tex", "latin.tex")}
     card = _turn(lab, w, {"notes.txt": "changed\n", "big.tex": "y" * (file_changes.FILE_MAX + 1) + "\n",
                           "wide.tex": "a line longer than the code view shows, cut: " * 2 + "\n",

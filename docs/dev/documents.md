@@ -1498,7 +1498,7 @@ text; the strip lists it (below).
   what went is no text of the file: `user-select: none`, and the popup's
   and the chat's selection leave it out (`textMarks.js` `inCode`).
   The head of an edit not saved yet carries "Edited by you" with
-  TextViewer's actions (`ReviewButtons` `actions`), each finding the edit
+  the view's actions (`ReviewButtons` `actions`), each finding the edit
   under the head in the session at the press. While none of the typing is
   on its way to the file (no PUT out, the drawing not held for a save's
   rows), ✗ puts back the saved text where the edit changed it, the
@@ -1580,7 +1580,7 @@ can read it as strict UTF-8 text. The file must fit 1 MiB, with at most
 10,000 Unicode code points per line. Cloud placeholders, previews,
 shares and pages set to Reading stay read-only. See
 [Editing a text file](work_folders.md#editing-a-text-file) for the
-server's permission and revision checks.
+server's permission and revision checks (`gamma/text_editor.py`).
 
 - **Which text is on screen.** `viewers/useTextSource.js` keeps the
   range reader independent of the editing session. The asset URL can

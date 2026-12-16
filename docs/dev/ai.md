@@ -3352,8 +3352,9 @@ are its editors'.
 - An ink merge that kept others' strokes says so (`detail`, "n strokes
   someone changed since were kept").
 
-**An agent's change to a work folder's file** (`gamma/file_changes.py`;
-the design is [research/file-review.md](../research/file-review.md)). A
+**An agent's change to a work folder's file** (`gamma/file_changes.py`
+for the journal, `gamma/file_hunks.py` for the lines). The design is in
+[research/file-review.md](../research/file-review.md). A
 turn of an agent on this computer ([local_agents.md](local_agents.md)) in a
 work folder of this server changes files on disk, not blocks: Gamma cannot
 hold the write, so the review is after it, as Cursor's and Copilot's are.
@@ -3388,7 +3389,7 @@ person's save from Gamma's text editor (below) share the journal.
   (`[{turn, conversation, agent}]`; `[]` for an external save, no key for
   a person's). `unplaced: <hash>` marks a row the version `hash` of its
   file could not be measured on (below).
-- **A later change folds in** (`folded`, its author an `Author`:
+- **A later change folds in** (`file_hunks.folded`, its author an `Author`:
   `(account, source)`, so a person's typing never joins their agent's
   row). A region of a file has one open suggestion of an author: a turn's
   change of it extends that row (from the lines before the first turn to
@@ -3407,11 +3408,11 @@ person's save from Gamma's text editor (below) share the journal.
   own for it, and the agent's next turn hears of it; a turn putting back
   another author's suggestion keeps the rule above (its revert is the
   turn's suggestion).
-- **The server measures, the client draws** (`place`, `settle`). On every
-  new version of the file that a round verified is on disk
-  (`external_edits.synced`, whatever the folder's review mode;
-  `routers/pages.replace_attachment` for the rest) the page's open rows
-  are measured again, one place or none (an empty side of a record's
+- **The server measures, the client draws** (`file_hunks.place`,
+  `file_changes.settle`). On every new version of the file that a round
+  verified is on disk (`external_edits.synced`, whatever the folder's
+  review mode; `routers/pages.replace_attachment` for the rest) the page's open
+  rows are measured again, one place or none (an empty side of a record's
   context is no constraint: the file's edge, or a neighbouring
   suggestion's lines; of several places the context allows, the one it
   matches most lines of, then the strictly nearest its old line); a row
@@ -3442,11 +3443,11 @@ person's save from Gamma's text editor (below) share the journal.
   the computer's disk.
 - **Undo Accept** (a reopen, above) writes nothing: it reopens the hunk
   where its lines and all their context stand at exactly one place
-  (`place(whole_context=True)`, `_accepted`). The old lines must not be
-  back there, and a Reject there must not take or touch another open
-  hunk (409 `file_changed`). On a file nothing measures (past 1 MiB, not
-  UTF-8) it reopens with the place it had. It is refused while an agent
-  works in the vault, as every decision is.
+  (`file_hunks.place(whole_context=True)`, `file_changes._accepted`).
+  The old lines must not be back there, and a Reject there must not take
+  or touch another open hunk (409 `file_changed`). On a file nothing measures
+  (past 1 MiB, not UTF-8) it reopens with the place it had. It is refused
+  while an agent works in the vault, as every decision is.
 - **Undo Reject** puts back the exact bytes Reject took while the file
   still holds what Reject wrote (`_splice`): a Reject journals the digest
   of the file it wrote, the line index, the byte offset and both texts
@@ -3455,7 +3456,7 @@ person's save from Gamma's text editor (below) share the journal.
   refuses. Either way the row reopens measured on the written file and
   drops `rejected`. A row rejected before this existed has no `rejected`
   and takes the Redo path.
-- **A person's save from the text editor** (`file_changes.write_text`,
+- **A person's save from the text editor** (`text_editor.write_text`,
   [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
   own change, in their mode: in Reviewing each hunk is their suggestion
   (`source` `person`, `account` the person, `agent` `{}`), drawn and
