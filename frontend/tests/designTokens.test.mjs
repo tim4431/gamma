@@ -97,8 +97,10 @@ test("the scanner tells raw spacing from the grid", () => {
   assert.deepEqual(raw, [1], "a ds-allow line is exempt");
 });
 
-test("a page's <style> blocks are read at their own lines, and nothing else of it", () => {
-  const page = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "designTokens-")), "page.html");
+test("a page's <style> blocks are read at their own lines, and nothing else of it", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "designTokens-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const page = path.join(dir, "page.html");
   fs.writeFileSync(page, ["<head>", "<style>", "  .a { padding: 7px; }", "</style>", "<script>const css = '.b { gap: 7px; }';</script>", "</head>"].join("\n"));
   const raw = declarations(styleOf(page)).filter((d) => offences(d).includes("space")).map((d) => `${d.line}: ${d.prop}`);
   assert.deepEqual(raw, ["3: padding"]);

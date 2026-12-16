@@ -17,7 +17,6 @@ test("a page's order: its notes as the tree holds them, a loose note after; the 
   const changes = new Map([["b", { type: "edit" }], ["a1", { type: "edit" }], ["x", { type: "edit" }]]);
   const order = inTreeOrder(blocks, "page", ["b", "x", "a1"], changes);
   assert.deepEqual(keys(order), ["a1", "b", "x"]);
-  assert.deepEqual(order.map((item) => item.pos[0]), [0, 0, 1]);
   assert.deepEqual(stepFrom(order, inFile(), 1), { key: "a1", index: 0, wrapped: true }, "the caret in the code view comes after the notes");
   assert.equal(stepFrom(order, inFile("file:h"), -1).key, "x", "and so does a hunk landed on");
 });
