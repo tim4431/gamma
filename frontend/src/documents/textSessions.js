@@ -79,12 +79,6 @@ function heldSession(pageId) {
   return sessions.get(sessionKey(account, ws, pageId)) || null;
 }
 
-// Whether the page's file holds typing not saved yet (unsent or on its
-// way), for the account and workspace open.
-export function fileHasPending(pageId) {
-  return !!heldSession(pageId)?.hasPending();
-}
-
 // The editor may lose write access while holding a draft. Only the
 // original account and workspace can see that buffer or download it.
 export function pendingTextSession(pageId) {
@@ -331,6 +325,18 @@ function createSession({ account, ws, pageId, key }) {
     if (!sinks.size) session.release();
   };
 
+  // Keep a draft of any typing left to send. If a flush is waiting,
+  // queue the next save now instead of waiting for the idle timer.
+  const settle = (status = "pending") => {
+    if (!pending()) { saved(); return; }
+    first = first || env.now();
+    last = last || first;
+    emit({ status, note: "" });
+    writeDraft();
+    if (waiters.length) save();
+    else schedule();
+  };
+
   // --- reconciliation ---------------------------------------------------
   // During a conflict the buffer keeps its own base. Never mark it clean
   // or send it against a disk version the person has not compared yet.
@@ -349,12 +355,7 @@ function createSession({ account, ws, pageId, key }) {
     doc = changes.apply(doc);
     local = unsent;
     give(changes);
-    if (!dirty()) { saved(); return; }
-    first = first || env.now();
-    last = last || first;
-    emit({ status: "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle();
   };
 
   const take = (disk) => {
@@ -452,10 +453,7 @@ function createSession({ account, ws, pageId, key }) {
     local = inflight.unsent;
     inflight = null;
     retryIn = RETRY_FIRST_MS;
-    if (!dirty()) { saved(); return; }
-    emit({ status: "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle();
   };
 
   const schedule = () => {
@@ -577,10 +575,7 @@ function createSession({ account, ws, pageId, key }) {
     restored.add(offers.shift());
     applyLocal(changes);
     give(changes, { draft: true });
-    if (!pending()) { saved(); return true; }
-    emit({ status: inflight && !inflight.unknown ? "saving" : "pending", note: "" });
-    writeDraft();
-    schedule();
+    settle(inflight && !inflight.unknown ? "saving" : "pending");
     return true;
   }
 
@@ -590,8 +585,7 @@ function createSession({ account, ws, pageId, key }) {
     const current = () => !signal?.aborted && state.editable && !input && here() && !disposed && doc === choice.doc && base?.hash === choice.hash &&
       choice.source === (choice.draft ? offers[0] : conflict);
     if (!current()) return false;
-    const target = typeof choices === "boolean" ? (choices ? choice.theirs : choice.mine)
-      : choice.lines ? resolveLines(choice.lines, choices) : choice.mine;
+    const target = resolveLines(choice.lines, choices);
     if (!target) return false;
     if (choice.draft) {
       if (conflict) return false;
@@ -618,7 +612,6 @@ function createSession({ account, ws, pageId, key }) {
   };
 
   const session = {
-    pageId,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -699,6 +692,12 @@ function createSession({ account, ws, pageId, key }) {
       const done = new Promise((resolve) => { waiters.push(resolve); });
       if ((!inflight || inflight.unknown) && state.status !== "saving") save();
       return done;
+    },
+    // A failed save stops the review decision and tells the person why.
+    async flushOrThrow() {
+      if (!(await session.flush())) {
+        throw new Error(t("Your edits to this file are not saved yet, so nothing was decided: {why}", { why: state.note || t("not saved") }));
+      }
     },
     hasPending: pending,
     sending: () => pending() && (state.draftFailed ||
@@ -784,9 +783,7 @@ function createSession({ account, ws, pageId, key }) {
   // when already clean or the session belongs to another account or workspace.
   unregister = noteReview.registerFileFlush(pageId, async () => {
     if (!here() || !pending()) return false;
-    if (!(await session.flush())) {
-      throw new Error(t("Your edits to this file are not saved yet, so nothing was decided: {why}", { why: state.note || t("not saved") }));
-    }
+    await session.flushOrThrow();
     return true;
   }, () => session.refresh());
   return session;

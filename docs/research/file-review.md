@@ -766,10 +766,18 @@ skipped or stalled. Built as decided; the mechanics are
 [dev/documents.md](../dev/documents.md) "An agent's changes to the file".
 
 - **The live drawing is the client's alone.** The reader's unsaved
-  typing is drawn as their suggestion, with no buttons, from the session's
-  base and the rows measured on it (`documents/pendingEdits.js`,
-  `viewers/pendingDiff.js`). How it joins other suggestions waits for the
-  save, as before: predicting the server's fold on the client was dropped.
+  typing is drawn as their suggestion, each edit with its head and
+  buttons, from the session's base and the rows measured on it
+  (`documents/pendingEdits.js`, `viewers/pendingDiff.js`). How it joins
+  other suggestions waits for the save, as before: predicting the
+  server's fold on the client was dropped. So a press on it saves first
+  and decides what the save made of the edit, matched by its lines'
+  contents (`sameEdit`), the reader's own, on the saved version; a match
+  by line overlap was dropped (a merge with a neighbour, a deletion's
+  seam, another author's identical save would each decide the wrong row),
+  and so was a server receipt of the rows a save made (a protocol change
+  for a race the match already refuses). ✗ before anything is sent is the
+  editor's own revert, no request.
 - **Undo reopens by stamp.** Each Accept and Reject answers the time it
   wrote, and `{decision: "reopen", stamp}` is a compare-and-set on it, so
   only the decider's own decision, untouched since, is undone. A Reject

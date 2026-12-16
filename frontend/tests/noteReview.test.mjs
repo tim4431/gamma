@@ -13,6 +13,7 @@
 // rows read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setViewer } from "../src/chat/agents.js";
 import {
   changeKind, changeLanding, deletedAt, drawsText, fileKey, noteChanges, noteReview, objectFrame, surfaceKey, withChange,
 } from "../src/chat/noteReview.js";
@@ -353,6 +354,129 @@ function recordedSteps(t, pageId) {
   t.after(() => { off(); noteReview.drop(pageId); });
   return steps;
 }
+
+const typedHunk = (id, line, after, author = "tim") => person(id, hunk(line, "a\n", after, []), author);
+// The first flush saves Tim's typing. The journal drops a hunk it
+// replaced if it was Tim's and keeps it if it was someone else's.
+async function fileSave(t, before, after) {
+  setViewer("tim");
+  t.after(() => setViewer(""));
+  const steps = recordedSteps(t, "f");
+  let rows = before;
+  const asked = server((path, body) => {
+    if (path.includes("?page_id=")) return { changes: rows, reopen: true };
+    const id = path.split("/").at(-1);
+    const found = rows.find((r) => r.id === id);
+    if (!body) return { change: found };
+    if (body.ids) return { kept: body.ids.filter((key) => rows.some((r) => r.id === key)), stamp: "batch" };
+    if (!found) {
+      if (before.some((r) => r.id === id && r.author !== "tim")) return { state: "kept", noop: true };
+      throw Object.assign(new Error("That change is gone."), { status: 404 });
+    }
+    if (body.decision === "reopen") return { state: "open", page_id: "f" };
+    return { state: body.decision === "keep" ? "kept" : "undone", page_id: "f", stamp: id };
+  });
+  await noteReview.load("f");
+  t.after(noteReview.registerFileFlush("f", async () => {
+    if (rows === after) return false;
+    rows = after;
+    return true;
+  }));
+  return { steps, posts: () => asked.filter(([, body]) => body) };
+}
+
+function replacedHunk() {
+  const note = row("note", edit("n", "1", "2", { page_id: "f" }));
+  const listed = row("listed", hunk(1, "b\n", "B\n"), { at: "2026-11-25T10:00:01Z" });
+  const old = typedHunk("old", 3, "A\n");
+  const fresh = { ...typedHunk("fresh", 3, "AB\n"), at: "2026-11-25T10:00:02Z" };
+  const other = typedHunk("other", 5, "C\n", "alice");
+  return { before: [note, old, listed], after: [note, listed, fresh, other] };
+}
+
+test("Accept all keeps the listed file changes still open and the person's new typing", async (t) => {
+  const { before, after } = replacedHunk();
+  after.push(typedHunk("outside", 9, "D\n"));
+  const { posts } = await fileSave(t, before, after);
+  assert.equal(await noteReview.acceptPage("f", { only: (c) => c.type === "file" && c.line < 9 }), true);
+  assert.deepEqual(posts(), [["/ai/changes/keep", { ids: ["listed", "fresh"] }]]);
+  assert.deepEqual([...snap().changes.keys()], ["n", fileKey("other"), fileKey("outside")]);
+});
+
+test("Reject all takes back the person's new typing before the other listed changes", async (t) => {
+  const { before, after } = replacedHunk();
+  after.push(person("later", edit("n", "2", "3", { page_id: "f" }), "alice"));
+  const { posts, steps } = await fileSave(t, before, after);
+  assert.equal(await noteReview.rejectPage("f"), null);
+  const reject = { decision: "undo", open_only: true, force: false };
+  assert.deepEqual(posts(), [["/ai/changes/fresh", reject], ["/ai/changes/listed", reject], ["/ai/changes/note", reject]]);
+  assert.deepEqual(steps.map((s) => s.decided.map((d) => d.changeId)), [["fresh", "listed", "note"]]);
+  assert.deepEqual(snap().pages.get("f").map((r) => r.id), ["other", "later"], "both of Alice's new edits stay open");
+});
+
+test("Accept all on typing alone makes one Undo step with the depths before the save", async (t) => {
+  const { posts, steps } = await fileSave(t, [], [typedHunk("first", 1, "A\n")]);
+  const file = { undo: 4, redo: 0 }, notes = { undo: 2, redo: 0 };
+  noteReview.configureHistory({ depths: () => ({ file, notes }) });
+  t.after(() => noteReview.configureHistory());
+  const press = noteReview.acceptPage("f");
+  assert.equal(noteReview.stepping("f"), true);
+  file.undo++;
+  assert.equal(await press, true);
+  assert.deepEqual(posts(), [["/ai/changes/first", { decision: "keep", force: false }]]);
+  assert.deepEqual(steps.map((s) => [s.kind, s.depths.file.undo, s.depths.notes.undo]), [["accept", 4, 2]]);
+  assert.deepEqual(await noteReview.undoStep(steps[0]), { ok: true });
+  assert.deepEqual(posts().at(-1), ["/ai/changes/first", { decision: "reopen", stamp: "first" }]);
+  assert.equal(snap().changes.get(fileKey("first")).state, "open");
+});
+
+test("a failed file save stops both page decisions before they reach a note", async (t) => {
+  const asked = onPage([row("note", edit("n", "1", "2", { page_id: "f" }))]);
+  await noteReview.load("f");
+  t.after(() => noteReview.drop("f"));
+  t.after(noteReview.registerFileFlush("f", async () => { throw new Error("Save refused."); }));
+  await assert.rejects(noteReview.acceptPage("f"), /Save refused/);
+  await assert.rejects(noteReview.rejectPage("f"), /Save refused/);
+  assert.deepEqual(asked, [["/ai/changes?page_id=f", null]]);
+});
+
+test("Accept follows the person's replaced hunk and records the new id for Undo", async (t) => {
+  const { before, after } = replacedHunk();
+  const { posts, steps } = await fileSave(t, before, after);
+  assert.equal(await noteReview.acceptBlock(fileKey("old")), null);
+  assert.deepEqual(posts(), [["/ai/changes/fresh", { decision: "keep", force: false }]]);
+  assert.deepEqual(steps.map((s) => s.decided.map((d) => [d.changeId, d.record.after])), [[["fresh", "AB\n"]]]);
+  assert.equal(snap().states.get("fresh"), "kept");
+  assert.equal(snap().states.get("other"), "open");
+});
+
+test("Reject follows the person's replaced hunk", async (t) => {
+  const { before, after } = replacedHunk();
+  const unchanged = typedHunk("unchanged", 8, "D\n");
+  const { posts } = await fileSave(t, [...before, unchanged], [...after, unchanged]);
+  assert.equal(await noteReview.rejectBlock(fileKey("old")), null);
+  assert.deepEqual(posts(), [["/ai/changes/fresh", { decision: "undo", open_only: true, force: false }]]);
+  assert.equal(snap().states.get("fresh"), "undone");
+  assert.equal(snap().states.get("unchanged"), "open");
+});
+
+test("two new hunks of the person's own leave the replaced suggestion to decide again", async (t) => {
+  const { posts, steps } = await fileSave(t, [typedHunk("old", 3, "A\n")],
+    [typedHunk("one", 3, "AB\n"), typedHunk("two", 8, "C\n")]);
+  const why = await noteReview.acceptBlock(fileKey("old"));
+  assert.equal(why.text, "This suggestion changed with your typing: decide it again.");
+  assert.deepEqual(posts(), [["/ai/changes/old", { decision: "keep", force: false }]]);
+  assert.deepEqual([...snap().changes.keys()], [fileKey("one"), fileKey("two")]);
+  assert.deepEqual(steps, []);
+});
+
+test("Reject leaves another person's hunk kept when typing closed it", async (t) => {
+  const { posts, steps } = await fileSave(t, [typedHunk("theirs", 3, "A\n", "alice")], [typedHunk("mine", 3, "AB\n")]);
+  assert.equal(await noteReview.rejectBlock(fileKey("theirs")), null);
+  assert.deepEqual(posts(), [["/ai/changes/theirs", { decision: "undo", open_only: true, force: false }]]);
+  assert.equal(snap().states.get("theirs"), "kept");
+  assert.deepEqual(steps, []);
+});
 
 test("a server without reopen, a forced Reject and a skipped Accept leave no decision to undo", async (t) => {
   const page = "no-step";
@@ -745,6 +869,26 @@ test("typing at the notes cap goes first and typing after a reset drops the deci
   notes.edit("new");
   assert.equal(noteReview.topStep(page, "notes", true), null);
   assert.equal(noteReview.topStep(page, "file", true), null);
+});
+
+test("a press on typing not saved yet is one step, its depths taken before the save, and Undo waits for that", async (t) => {
+  const page = "typing";
+  const { steps, asked } = await journal(t, page, ["mine", "other"]);
+  const file = { undo: 4, redo: 0 }, notes = { undo: 0, redo: 0 };
+  noteReview.configureHistory({ depths: () => ({ file, notes }) });
+  t.after(() => noteReview.configureHistory());
+  let saved;
+  const saving = new Promise((resolve) => { saved = resolve; });
+  const press = noteReview.decideTyping(page, "keep", async () => { await saving; return [snap().changes.get("mine")]; });
+  assert.equal(noteReview.stepping(page), true, "no Undo while the typing saves");
+  file.undo++;
+  saved();
+  assert.equal(await press, true);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/mine", { decision: "keep", force: false }], "just what the save made");
+  assert.deepEqual(steps.map((s) => [s.kind, s.depths.file.undo]), [["accept", 4]], "the depths of the press");
+  assert.equal(await noteReview.decideTyping(page, "reject", async () => [snap().changes.get("other")]), null);
+  assert.deepEqual(asked.at(-1), ["/ai/changes/other", { decision: "undo", open_only: true, force: false }]);
+  assert.deepEqual(steps.map((s) => s.kind), ["accept", "reject"]);
 });
 
 test("while a page steps neither Undo nor Redo can start another request there", async (t) => {

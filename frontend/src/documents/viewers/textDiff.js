@@ -34,8 +34,8 @@
 // not saved, the version shown is the one the typing started from
 // (`base`), the hunks drawn on it and mapped through the typing (`local`).
 // No React here: tests/textDiff.test.mjs runs it in node.
-import { StateEffect, StateField } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { EditorSelection, RangeSet, StateEffect, StateField } from "@codemirror/state";
+import { BlockType, Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { barred, endTag, gitOrder, inlineEdit, lineSides, linesOf, shown } from "../fileHunks.js";
 import { t } from "../../shared/i18n/i18n.js";
 import { onBase } from "./textEdit.js";
@@ -149,6 +149,7 @@ class HunkWidget extends WidgetType {
     this.layout = layout;
   }
 
+  // CodeMirror compares (`eq`, `updateDOM`) only widgets of one class.
   sameHunk(other) {
     const a = other.change, b = this.change;
     return a.blockId === b.blockId && a.before === b.before && a.after === b.after && other.onHead === this.onHead
@@ -160,7 +161,7 @@ class HunkWidget extends WidgetType {
   }
 
   updateDOM(dom, view, from) {
-    if (!from || !this.sameHunk(from)) return false;
+    if (!this.sameHunk(from)) return false;
     flashDOM(dom, this.flash);
     return true;
   }
@@ -188,6 +189,42 @@ class HunkWidget extends WidgetType {
   }
 }
 
+// The head of the typing not saved yet (pendingDecorations), drawn as a
+// hunk's and its buttons portaled the same way (`onHead`, keyed `live:n`).
+// Its text changes with each key, so it stays the same widget while it is
+// the same edit's head in the same layout: the DOM and the buttons in it
+// stay, and only the rows it holds are drawn again. It carries the edit's
+// record ({before, after, line}) for a press while the drawing holds.
+class PendingHeadWidget extends HunkWidget {
+  constructor(key, { before, after, line }, onHead, rows, layout) {
+    super({ blockId: key, before, after, line }, null, onHead, rows, layout);
+    this.sig = rows ? rowsSig(rows) : "";
+  }
+
+  sameHunk(other) {
+    return other.change.blockId === this.change.blockId && other.onHead === this.onHead && other.layout === this.layout;
+  }
+
+  eq(other) {
+    return this.sameHunk(other) && other.sig === this.sig;
+  }
+
+  updateDOM(dom, view, from) {
+    if (!this.sameHunk(from)) return false;
+    if (from.sig !== this.sig) {
+      dom.querySelector(":scope > .docDiffRows")?.remove();
+      if (this.rows) dom.append(struckRows(this.rows));
+    }
+    return true;
+  }
+
+  toDOM() {
+    const box = super.toDOM();
+    box.classList.add("pending");
+    return box;
+  }
+}
+
 // Whole lines that went inside a hunk, below its first line: struck rows
 // between the lines of the text (line by line, `oldRows`), flashed with
 // the hunk.
@@ -204,7 +241,7 @@ class RowsWidget extends WidgetType {
   }
 
   updateDOM(dom, view, from) {
-    if (!from || from.sig !== this.sig) return false;
+    if (from.sig !== this.sig) return false;
     flashDOM(dom, this.flash);
     return true;
   }
@@ -311,14 +348,14 @@ function sidesOf(change) {
   return side;
 }
 
-// A hunk line by line, from its two sides (`sides`, lineSides'): its head,
-// with the lines that went before its first line (`change` null: no head,
-// those lines a row widget of their own); each other run of lines that
+// A hunk line by line, from its two sides (`sides`, lineSides'): its head
+// (`head(rows)` its widget), with the lines that went before its first
+// line (`head` null: no head, those lines a row widget of their own); each other run of lines that
 // went above the line it stands before (an index of the new side; past
 // its last, after it); the lines that came tinted, their changed words
 // marked. `tagOld`: the old side lacked the final break, its last row says
 // so, as git's diff does.
-function unifiedRanges(ranges, doc, change, sides, { key, first, start, atEnd, lights, onHead, tagOld = false }) {
+function unifiedRanges(ranges, doc, head, sides, { key, first, start, atEnd, lights, tagOld = false }) {
   const { old, now } = sides;
   const last = tagOld ? old[old.length - 1] : null;
   // Each run of lines that went, at the new-side index it stands before.
@@ -329,10 +366,9 @@ function unifiedRanges(ranges, doc, change, sides, { key, first, start, atEnd, l
     if (groups.at(-1)?.at === at) groups.at(-1).rows.push(shownRow);
     else groups.push({ at, rows: [shownRow] });
   }
-  if (change) {
+  if (head) {
     const headRows = groups[0]?.at === 0 ? groups.shift().rows : null;
-    ranges.push(Decoration.widget({ widget: new HunkWidget(change, lights, onHead, headRows, "unified"), block: true, side: atEnd ? 1 : -1, hunk: key })
-      .range(start));
+    ranges.push(Decoration.widget({ widget: head(headRows), block: true, side: atEnd ? 1 : -1, hunk: key }).range(start));
   }
   for (const { at, rows } of groups) {
     const past = first + at > doc.lines;
@@ -374,16 +410,9 @@ export function diffDecorations(doc, { changes = [], fileHash = "", flash = null
     const lights = flashOf(flash, key);
     const tag = endTag(pieces, change.before, change.after);
     const tagOld = layout === "unified" && tag?.kind === "del"; // on the old side's last row
-    if (layout === "unified") unifiedRanges(ranges, doc, change, sidesOf(change), { key, first, start, atEnd, lights, onHead, tagOld });
-    // The rows that went at the hunk's seam go with its head; past the last
-    // line, all that went does.
-    const seam = pieces[0]?.kind === "del" ? pieces[0] : null;
-    const headRows = atEnd ? (seam?.text || "") : seam?.rows || "";
-    if (layout !== "unified") {
-      ranges.push(Decoration.widget({ widget: new HunkWidget(change, lights, onHead, headRows), block: true, side: atEnd ? 1 : -1, hunk: key })
-        .range(start));
-    }
-    if (layout !== "unified" && !atEnd) pieceRanges(ranges, doc, pieces, start, key, lights, seam);
+    const head = (rows) => new HunkWidget(change, lights, onHead, rows, layout);
+    if (layout === "unified") unifiedRanges(ranges, doc, head, sidesOf(change), { key, first, start, atEnd, lights, tagOld });
+    else inlineRanges(ranges, doc, head, pieces, { key, start, atEnd, lights });
     if (lights) {
       const band = lit(key, lights);
       for (let k = 0; k < lines.length; k++) ranges.push(band.range(doc.line(first + k).from));
@@ -414,21 +443,35 @@ function pieceRanges(ranges, doc, pieces, start, key, lights, seam = null, unifi
   }
 }
 
+// A hunk in the text from `start`: its head (`head(rows)` its widget, null
+// for none), holding the rows that went at its seam (past the last line,
+// all that went, and nothing else is drawn), then its pieces.
+function inlineRanges(ranges, doc, head, pieces, { key, start, atEnd = false, lights = null }) {
+  const seam = head && pieces[0]?.kind === "del" ? pieces[0] : null;
+  if (head) ranges.push(Decoration.widget({ widget: head(atEnd ? seam?.text || "" : seam?.rows || ""), block: true, side: atEnd ? 1 : -1, hunk: key }).range(start));
+  if (!atEnd) pieceRanges(ranges, doc, pieces, start, key, lights, seam);
+}
+
+// The keys of the typing's heads, `live:n` (pendingDecorations).
+export const LIVE = "live:";
+
 // The reader's typing not saved yet (documents/pendingEdits.js
-// pendingPieces' edits, on `doc`), drawn as a hunk is in `layout` but with
-// no head, which comes with the save, keyed `live:n`: the jumps, the
-// counts and `hunkAt` read the hunks' field alone (pendingDiff.js holds
-// this set). What went inside the reader's own suggestion is not in an
-// `own` edit's pieces, so its old lines cannot be rebuilt: line by line,
-// such an edit is drawn in its lines, those that changed tinted, as its
-// suggestion is once saved.
-export function pendingDecorations(doc, edits, layout = "inline") {
+// pendingPieces' edits, on `doc`), drawn as a hunk is in `layout`, keyed
+// `live:n` (pendingDiff.js holds this set, apart from the saved hunks'
+// field; drawnHeads reads both). Each has a head of its own (`PendingHeadWidget`, its
+// buttons portaled through `onHead`) but one inside the reader's own open
+// suggestion (`own`), whose head is already there. What went inside that
+// suggestion is not in an `own` edit's pieces, so its old lines cannot be
+// rebuilt: line by line, such an edit is drawn in its lines, those that
+// changed tinted, as its suggestion is once saved.
+export function pendingDecorations(doc, edits, layout = "inline", onHead = null) {
   const ranges = [];
   edits.forEach((edit, n) => {
-    const key = `live:${n}`;
-    if (layout !== "unified") pieceRanges(ranges, doc, edit.pieces, edit.from, key, null);
+    const key = `${LIVE}${n}`;
+    const head = edit.own ? null : (rows) => new PendingHeadWidget(key, edit, onHead, rows, layout);
+    if (layout !== "unified") inlineRanges(ranges, doc, head, edit.pieces, { key, start: edit.from });
     else if (!edit.own) {
-      unifiedRanges(ranges, doc, null, lineSides(edit.pieces), { key, first: edit.line, start: edit.from, atEnd: false, lights: null, onHead: null });
+      unifiedRanges(ranges, doc, head, lineSides(edit.pieces), { key, first: edit.line, start: edit.from, atEnd: false, lights: null });
     } else {
       pieceRanges(ranges, doc, edit.pieces, edit.from, key, null, null, true);
       for (const row of lineSides(edit.pieces).now) {
@@ -439,31 +482,20 @@ export function pendingDecorations(doc, edits, layout = "inline") {
   return Decoration.set(ranges, true);
 }
 
-// The ranges of `set` whose decorations belong to the hunks `keys`.
-function rangesOf(set, keys, end) {
-  const out = [];
-  if (!keys.size) return out;
-  set.between(0, end, (from, to, value) => {
-    if (keys.has(value.spec.hunk)) out.push(value.range(from, to));
-  });
-  return out;
-}
-
 // What the field draws for `input` on `doc`, `was` its drawing before,
 // mapped onto `doc`: the hunks measured on the version shown drawn anew
 // (on `input.base` and mapped through `input.local` while typing is not
-// saved), the others as they were drawn, if they were.
-export function redrawDiff(doc, input, was = Decoration.none) {
+// saved), the others as they were drawn, if they were (a layer of their
+// own under the new drawing).
+function redrawDiff(doc, input, was) {
   const base = onBase(doc, input);
   let deco = diffDecorations(base, input);
   if (base !== doc) deco = deco.map(input.local);
   const keep = new Set(input.changes.filter((c) => !drawsOn(c, input.fileHash)).map((c) => c.blockId));
-  const kept = rangesOf(was, keep, doc.length);
-  return kept.length ? deco.update({ add: kept, sort: true }) : deco;
+  return keep.size ? RangeSet.join([deco, was.update({ filter: (from, to, value) => keep.has(value.spec.hunk) })]) : deco;
 }
 
-// The field: {input, deco}, `input` what setDiff last said. It brings the
-// scroll handler that places a hunk a jump lands on (`revealHunk`).
+// The field: {input, deco}, `input` what setDiff last said.
 export const diffField = StateField.define({
   create: () => ({ input: NOTHING, deco: Decoration.none }),
   update(value, tr) {
@@ -475,124 +507,109 @@ export const diffField = StateField.define({
     // a switch of layout it waits for the versions to agree instead.
     return { input, deco: redrawDiff(tr.state.doc, input, input.layout === value.input.layout ? mapped : Decoration.none) };
   },
-  provide: (field) => [EditorView.decorations.from(field, (value) => value.deco), EditorView.scrollHandler.of(placeHunk)],
+  provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
 });
 
-// Where the hunk `key` is drawn in `state` (its widget's offset), null
-// while it is not: the viewer's jump lands there, wherever the typing or a
-// new version moved it.
-export function hunkAt(state, key) {
-  let at = null;
-  state.field(diffField, false)?.deco.between(0, state.doc.length, (from, to, value) => {
-    if (value.spec.hunk === key && value.spec.widget instanceof HunkWidget) { at = from; return false; }
-    return undefined;
-  });
-  return at;
-}
-
-// The hunks drawn in `state`, in the order they stand: {key, at}, `at` the
-// offset of each one's head.
-function hunkPositions(state) {
-  const out = [];
-  state.field(diffField, false)?.deco.between(0, state.doc.length, (from, to, value) => {
-    if (value.spec.widget instanceof HunkWidget) out.push({ key: value.spec.hunk, at: from });
-  });
-  return out;
-}
-
-// The hunk drawn in `state` that holds the offset `pos` (from its head to
-// the end of its last line), or "".
-export function hunkHolding(state, pos) {
+// The heads drawn in `state`, in the order they stand: the saved hunks'
+// (`diffField`) and those of the typing not saved yet (`pending`,
+// pendingDiff.js pendingSet), each `{key, at, end, pending, after, widget,
+// set}`: `at` its head's offset (its first line's start), `end` the end of
+// its last line, `after` drawn past the last line, `set` the decorations
+// it was read from. The steps, the count and the caret's hunk all read
+// these, never the store's line numbers.
+export function drawnHeads(state, pending = Decoration.none) {
   const doc = state.doc;
+  const heads = [];
+  const read = (set, isPending) => set.between(0, doc.length, (from, to, value) => {
+    const widget = value.spec.widget;
+    if (!(widget instanceof HunkWidget)) return;
+    const lines = linesOf(widget.change.after).length;
+    const end = lines ? doc.line(Math.min(doc.lineAt(from).number + lines - 1, doc.lines)).to : from;
+    heads.push({ key: value.spec.hunk, at: from, end, pending: isPending, after: value.spec.side > 0, widget, set });
+  });
+  read(state.field(diffField, false)?.deco || Decoration.none, false);
+  read(pending, true);
+  return heads.sort((a, b) => a.at - b.at);
+}
+
+// The key of the head in `heads` (drawnHeads') that holds the offset `pos`
+// (from its head to the end of its last line), or "".
+export function hunkHolding(heads, pos) {
   let held = "";
-  for (const { key, at } of hunkPositions(state)) {
+  for (const { key, at, end } of heads) {
     if (at > pos) break;
-    const lines = linesOf(widgetAt(state, key, at)?.change.after || "").length;
-    const end = lines ? doc.line(Math.min(doc.lineAt(at).number + lines - 1, doc.lines)).to : at;
     if (pos <= end) held = key;
   }
   return held;
 }
 
-// The head widget of the hunk `key` drawn at `at`.
-function widgetAt(state, key, at) {
-  let widget = null;
-  state.field(diffField, false)?.deco.between(at, at, (from, to, value) => {
-    if (value.spec.hunk === key && value.spec.widget instanceof HunkWidget) { widget = value.spec.widget; return false; }
-    return undefined;
+// The first and last offsets the head's hunk marks in the text (what came,
+// what went inside a line; not a line's tint or flash), null for one drawn
+// as rows alone.
+function marked(head) {
+  let first = null, last = null;
+  head.set.between(head.at, head.end, (from, to, value) => {
+    if (value.spec.hunk !== head.key || value.spec.widget instanceof HunkWidget || value.spec.widget instanceof RowsWidget
+      || /\bdocDiff(Flash|Add)\b/.test(value.spec.class || "")) return;
+    first ??= from;
+    last = Math.max(last ?? to, to);
   });
-  return widget;
+  return { first, last };
 }
 
-// The hunk a jump asked to show, by view, until the scroll it started is
-// placed (`placeHunk`).
-const reveals = new WeakMap();
-
-// A jump to the hunk `key`, wherever the typing or a new version moved it:
-// the caret put at its start (the view's focus left where it is, so a key
-// press on the strip that asked steps again), and the view scrolled so the
-// whole hunk shows (`placeHunk`). False while it is not drawn.
-export function revealHunk(view, key) {
-  const at = hunkAt(view.state, key);
-  if (at == null) return false;
-  reveals.set(view, { key, at });
-  view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
-  return true;
+// The top of the text line holding `pos` in the height map (a line's block
+// also holds the block widgets above it).
+function textTop(view, pos) {
+  const block = view.lineBlockAt(pos);
+  return Array.isArray(block.type)
+    ? (block.type.find((b) => b.type === BlockType.Text && b.from <= pos && pos <= b.to)?.top ?? block.top) : block.top;
 }
 
-// Where a jump puts its hunk, once CodeMirror has drawn and measured it
-// (an `EditorView.scrollHandler`; any other scroll is CodeMirror's own).
-// Its top is its head, found among the parts of its first line's block (a
-// line's block holds the widgets above it, another hunk's seam rows among
-// them), its bottom its last line, or its head and rows for a deletion.
-// One that shows whole stays where it is; one that fits stands a third
-// down the pane, raised as far as its bottom needs; a taller one stands
-// with its head MARGIN below the top, its buttons in view. Unwrapped, the
-// start of what changed is scrolled into view sideways too, once measured
-// (a scroll handler may not read the layout CodeMirror keeps).
-const MARGIN = 32;
-function placeHunk(view, range) {
-  const asked = reveals.get(view);
-  reveals.delete(view);
-  if (!asked || range.head !== asked.at || hunkAt(view.state, asked.key) !== asked.at) return false;
-  const { key, at } = asked;
-  const doc = view.state.doc;
-  const block = view.lineBlockAt(at);
-  const head = (Array.isArray(block.type) ? block.type : [block]).find((b) => b.widget instanceof HunkWidget && b.widget.change.blockId === key);
-  if (!head) return false;
-  const lines = linesOf(head.widget.change.after).length;
-  const bottom = lines ? view.lineBlockAt(doc.line(Math.min(doc.lineAt(at).number + lines - 1, doc.lines)).from).bottom : head.bottom;
-  const scroller = view.scrollDOM;
-  const box = scroller.getBoundingClientRect();
-  const origin = view.documentTop - box.top + scroller.scrollTop; // the document's top in the scroller
-  const top = origin + head.top, end = origin + bottom, pane = scroller.clientHeight;
-  if (top < scroller.scrollTop || end > scroller.scrollTop + pane) {
-    const fits = end - top + 2 * MARGIN <= pane;
-    scroller.scrollTop = top - (fits ? Math.max(MARGIN, Math.min(pane / 3, pane - (end - top) - MARGIN)) : MARGIN);
-  }
-  const first = view.lineWrapping ? null : firstMark(view.state, key, at);
-  if (first != null) {
-    view.requestMeasure({
-      read: (v) => ({ coords: v.coordsAtPos(first), gutter: v.dom.querySelector(".cm-gutters")?.getBoundingClientRect().right,
-        box: v.scrollDOM.getBoundingClientRect() }),
-      write: ({ coords, gutter = box.left, box: now }, v) => {
-        if (coords && (coords.left < gutter || coords.right > now.right)) v.scrollDOM.scrollLeft += coords.left - gutter - MARGIN;
-      },
-    });
-  }
-  return true;
-}
-
-// The offset of the first thing the hunk `key` drawn at `at` marks in the
-// text (what came, what went inside a line; not a line's tint or flash),
-// or null.
-function firstMark(state, key, at) {
-  let first = null;
-  state.field(diffField, false)?.deco.between(at, state.doc.length, (from, to, value) => {
-    if (value.spec.hunk !== key) return value.spec.widget instanceof HunkWidget && from > at ? false : undefined;
-    if (value.spec.widget instanceof HunkWidget || value.spec.widget instanceof RowsWidget || /\bdocDiff(Flash|Add)\b/.test(value.spec.class || "")) return undefined;
-    first = from;
-    return false;
-  });
-  return first;
+// A jump to a head (drawnHeads'): the caret on the first thing it marks
+// (the view's focus left where it is, so a key press on the strip that
+// asked steps again), and the view scrolled by CodeMirror itself
+// (`EditorView.scrollIntoView`) over the hunk from there to its end. A
+// hunk shown whole with its head stays where it is; another lands with its
+// head `room` under the top: half what the pane leaves around it, at most
+// a quarter of the pane, at least two lines. CodeMirror resolves no offset
+// to a block widget, so the head above the hunk's first line is kept in
+// view by the margin: the head's height (the height map's where the view
+// has drawn it, else a line for its bar and one per row it holds) and what
+// stands between it and the range's start. Unwrapped, the range starts at the first mark and
+// ends in the last line at its column, so a change far along its line is
+// scrolled to sideways; wrapped, it starts at the line's start (the rows
+// above the first mark are then lines too). A head too tall for the pane
+// (a long deletion's rows) goes to the top, under the line before it.
+export function revealHead(view, head) {
+  const { doc } = view.state;
+  const { first, last } = marked(head);
+  const caret = first ?? head.at;
+  const end = Math.max(caret, last ?? head.end);
+  const from = view.lineWrapping ? doc.lineAt(caret).from : caret;
+  const tail = doc.lineAt(end);
+  const to = view.lineWrapping || tail.from <= from ? end : Math.min(tail.to, tail.from + from - doc.lineAt(from).from);
+  const block = view.lineBlockAt(head.at);
+  const { viewport } = view;
+  // by its key: the height map keeps the widget it first drew while a
+  // redraw's is `eq` to it
+  const drawn = head.at >= viewport.from && head.at <= viewport.to && Array.isArray(block.type)
+    ? block.type.find((b) => b.widget instanceof HunkWidget && b.widget.change.blockId === head.key) : null;
+  const rows = head.widget.rows;
+  const line = view.defaultLineHeight;
+  const height = drawn?.height || (1 + (!rows ? 0 : typeof rows === "string" ? linesOf(rows).length : rows.length)) * line;
+  // the hunk from its head's top to its end, against the part of the
+  // document in view (the height map's coordinates)
+  const above = head.after ? 0 : textTop(view, from) - (drawn ? drawn.top : textTop(view, head.at) - height);
+  const top = textTop(view, from) - above;
+  const bottom = view.lineBlockAt(end).bottom + (head.after ? height : 0);
+  const pane = view.scrollDOM.clientHeight;
+  const seen = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
+  const room = Math.max(2 * line, Math.min(pane / 4, (pane - (bottom - top)) / 2));
+  const range = EditorSelection.range(to, from);
+  let scroll;
+  if (top >= seen && bottom <= seen + pane) scroll = EditorView.scrollIntoView(range, { y: "nearest", yMargin: 0, xMargin: 2 * line });
+  else if (above + 2 * line <= pane) scroll = EditorView.scrollIntoView(range, { y: "start", yMargin: above + room, xMargin: 2 * line });
+  else if (head.at) scroll = EditorView.scrollIntoView(view.lineWrapping ? head.at - 1 : doc.lineAt(head.at - 1).from, { y: "start" });
+  view.dispatch({ selection: { anchor: caret }, effects: scroll || [] });
+  if (!scroll) view.scrollDOM.scrollTop = 0;
 }

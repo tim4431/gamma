@@ -88,7 +88,9 @@ export function wrapNote(delta, was) {
 // is gone (decided here or elsewhere) or names a caret steps by position:
 // Next to the first suggestion at or after it, so a decided note's
 // successor, which now has its index, is not passed; Previous to the last
-// one before it. Past either end it wraps around (`wrapped`).
+// one before it. Past either end it wraps around (`wrapped`). The code
+// view's strip steps its drawn heads so, each at `[0, offset]`
+// (documents/viewers/useHeadSteps.js).
 export function stepFrom(order, cursor, delta) {
   const n = order.length;
   if (!n) return null;
@@ -103,8 +105,7 @@ export function stepFrom(order, cursor, delta) {
     const j = order.findIndex((item) => comparePos(item.pos, cursor.pos) >= 0);
     return j < 0 ? at(0, true) : at(j);
   }
-  let j = -1;
-  order.forEach((item, k) => { if (comparePos(item.pos, cursor.pos) < 0) j = k; });
+  const j = order.findLastIndex((item) => comparePos(item.pos, cursor.pos) < 0);
   return j < 0 ? at(n - 1, true) : at(j);
 }
 

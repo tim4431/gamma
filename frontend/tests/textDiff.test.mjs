@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
-import { diffDecorations, diffField, hunkAt, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
+import { diffDecorations, diffField, drawnHeads, hunkHolding, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
 import { pendingPieces } from "../src/documents/pendingEdits.js";
 import { changesBetween } from "../src/documents/viewers/textEdit.js";
 
@@ -28,7 +28,7 @@ function list(set, d = doc) {
   set.between(0, d.length + 1, (from, to, value) => {
     const { widget, class: cls } = value.spec;
     const name = widget?.constructor.name;
-    if (name === "HunkWidget") out.push(widget.rows ? ["head", from, widget.change.blockId, widget.rows] : ["head", from, widget.change.blockId]);
+    if (name === "HunkWidget" || name === "PendingHeadWidget") out.push(widget.rows ? ["head", from, widget.change.blockId, widget.rows] : ["head", from, widget.change.blockId]);
     else if (name === "RowsWidget") out.push(["rows", from, widget.text]);
     else if (name === "DelWidget") out.push(["went", from, widget.text]);
     else if (name === "InsBarWidget") out.push(["bar", from]);
@@ -129,6 +129,8 @@ test("a jump's flash changes the classes on the hunk's DOM, never draws it again
 
 // The field over the text, fed `input` (setDiff's).
 const fieldWith = (input, text = TEXT) => EditorState.create({ doc: text, extensions: [diffField] }).update({ effects: setDiff.of(input) }).state;
+// Where the hunk `key`'s head is drawn in `state`, null while it is not.
+const headAt = (state, key) => drawnHeads(state).find((h) => h.key === key)?.at ?? null;
 // The lines that hold what came, by number.
 const tintedLines = (state) => {
   const out = new Set();
@@ -141,10 +143,10 @@ const tintedLines = (state) => {
 test("what is drawn moves with its text as the text changes, and a hunk measured on another version keeps where it was drawn", () => {
   const hunk = change("file:a", 2, "Weight decay is old.\n", "Weight decay helps.\n");
   let state = fieldWith({ changes: [hunk], fileHash: "v2" });
-  assert.equal(hunkAt(state, "file:a"), state.doc.line(2).from);
+  assert.equal(headAt(state, "file:a"), state.doc.line(2).from);
   // a new version, three lines more above, applied as the change from the text shown
   state = state.update({ changes: changesBetween(state.doc, `% a\n% b\n% c\n${TEXT}`) }).state;
-  assert.equal(hunkAt(state, "file:a"), state.doc.line(5).from);
+  assert.equal(headAt(state, "file:a"), state.doc.line(5).from);
   assert.deepEqual(tintedLines(state), [5]);
   // the view shows "v3" now, the row still says "v2": drawn where it went,
   // what went and what came with its head
@@ -156,7 +158,7 @@ test("what is drawn moves with its text as the text changes, and a hunk measured
   assert.deepEqual(tintedLines(state), [5]);
   // no longer said (decided): gone
   state = state.update({ effects: setDiff.of({ changes: [], fileHash: "v3" }) }).state;
-  assert.equal(hunkAt(state, "file:a"), null);
+  assert.equal(headAt(state, "file:a"), null);
   assert.deepEqual(tintedLines(state), []);
 });
 
@@ -166,7 +168,7 @@ test("while typing is not saved, the hunks are drawn on the saved text and moved
   const typing = changesBetween(base, `% typed\n${TEXT}`);
   state = state.update({ changes: typing }).state;
   state = state.update({ effects: setDiff.of({ changes: [change("file:a", 2, "Old.\n", "Weight decay helps.\n")], fileHash: "v2", base, local: typing }) }).state;
-  assert.equal(hunkAt(state, "file:a"), state.doc.line(3).from, "the saved version's line 2 is line 3 of the text shown");
+  assert.equal(headAt(state, "file:a"), state.doc.line(3).from, "the saved version's line 2 is line 3 of the text shown");
   assert.deepEqual(tintedLines(state), [3]);
 });
 
@@ -185,16 +187,27 @@ test("a final line break that went or came is tagged at the end of its own side'
   assert.deepEqual(appended, [["eol", f.line(2).to, "del"]], "a line appended to a file that had no final break: the tag where the old file ended");
 });
 
-test("the typing not saved yet is drawn as a hunk is, with no head, in either layout", () => {
+test("the typing not saved yet is drawn as a hunk is, with a head of its own, in either layout", () => {
   const shown = EditorState.create({ doc: TEXT.replace("helps.", "helps a lot.").replace("It is old.\n", "") }).doc;
   const edits = pendingPieces({ base: doc, doc: shown, local: changesBetween(doc, shown.toString()) });
   const typed = shown.line(2).from + "Weight decay helps".length;
-  assert.deepEqual(list(pendingDecorations(shown, edits), shown), [["came", typed, " a lot"], ["rows", shown.line(4).from, "It is old.\n"]]);
+  assert.deepEqual(list(pendingDecorations(shown, edits), shown), [
+    ["head", shown.line(2).from, "live:0"], ["came", typed, " a lot"], ["head", shown.line(4).from, "live:1", "It is old.\n"],
+  ], "each edit's head above its first line, the lines that went at its seam with it");
   const rows = list(pendingDecorations(shown, edits, "unified"), shown);
   assert.deepEqual(rows.map(([kind, from]) => [kind, from]), [
-    ["rows", shown.line(2).from], ["line", shown.line(2).from], ["came", typed], ["rows", shown.line(4).from],
-  ], "the line before above the line now, tinted, its words marked; the line that went where it stood");
+    ["head", shown.line(2).from], ["line", shown.line(2).from], ["came", typed], ["head", shown.line(4).from],
+  ], "the line before in the head above the line now, tinted, its words marked; the line that went in its own head");
   assert.equal(rows[1][2], "docDiffAdd");
+  assert.equal(rows[0][3][0].kind, "del", "line by line, the head holds the old line");
+});
+
+test("typing in the reader's own suggestion draws no head of its own: the suggestion's is there", () => {
+  const base = EditorState.create({ doc: "top\ncat\n" }).doc, shown = EditorState.create({ doc: "top\ndog\n" }).doc;
+  const edits = pendingPieces({ base, doc: shown, local: changesBetween(base, "top\ndog\n"), own: [[4, 8]] });
+  for (const layout of ["inline", "unified"]) {
+    assert.ok(!list(pendingDecorations(shown, edits, layout), shown).some(([kind]) => kind === "head"), layout);
+  }
 });
 
 test("line by line, typing in the reader's own suggestion draws no removed row: its changed lines tinted, what came marked", () => {
@@ -228,9 +241,25 @@ test("on a switch of layout the hunks measured on the version shown are drawn ag
   const theirs = change("file:b", 4, "It was old.\n", "It is old.\n");
   let state = fieldWith({ changes: [ours, theirs], fileHash: "v2" });
   state = state.update({ effects: setDiff.of({ changes: [ours, { ...theirs, hash: "v1" }], fileHash: "v2" }) }).state;
-  assert.notEqual(hunkAt(state, "file:b"), null, "kept where it was drawn");
+  assert.notEqual(headAt(state, "file:b"), null, "kept where it was drawn");
   state = state.update({ effects: setDiff.of({ changes: [ours, { ...theirs, hash: "v1" }], fileHash: "v2", layout: "unified" }) }).state;
-  assert.equal(hunkAt(state, "file:a"), state.doc.line(2).from);
-  assert.equal(hunkAt(state, "file:b"), null);
+  assert.equal(headAt(state, "file:a"), state.doc.line(2).from);
+  assert.equal(headAt(state, "file:b"), null);
   assert.deepEqual(tintedLines(state), [2]);
+});
+
+test("the heads drawn, the saved hunks' and the typing's, stand in the order of the text; the caret's is the one holding it", () => {
+  const shownText = TEXT.replace("\\end{document}", "\\end{document} % typed");
+  const shown = EditorState.create({ doc: shownText }).doc;
+  const state = fieldWith({ changes: [change("file:b", 4, "It was old.\n", "It is old.\n"), change("file:a", 2, "Weight decay hurts.\n", "Weight decay helps.\n")], fileHash: "v2" }, shownText);
+  const pending = pendingDecorations(shown, pendingPieces({ base: doc, doc: shown, local: changesBetween(doc, shownText) }));
+  const heads = drawnHeads(state, pending);
+  assert.deepEqual(heads.map(({ key, at, end, pending: p }) => [key, at, end, p]), [
+    ["file:a", shown.line(2).from, shown.line(2).to, false],
+    ["file:b", shown.line(4).from, shown.line(4).to, false],
+    ["live:0", shown.line(5).from, shown.line(5).to, true],
+  ]);
+  assert.equal(hunkHolding(heads, shown.line(2).from + 3), "file:a");
+  assert.equal(hunkHolding(heads, shown.line(5).to), "live:0", "to the end of its last line");
+  assert.equal(hunkHolding(heads, shown.line(3).from), "", "between hunks, none");
 });

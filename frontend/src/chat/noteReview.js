@@ -52,6 +52,7 @@ import { normalizePicture, turnedBox } from "../markup/picture.js";
 import { normalizeTextBox } from "../markup/textBox.js";
 import { t } from "../shared/i18n/i18n.js";
 import { makeId, sameJson } from "../shared/model/blockModel.js";
+import { isYou } from "./agents.js";
 
 const OPEN = "open";
 const KEPT = "kept";
@@ -573,18 +574,15 @@ function heldRow(id) {
   }
   return null;
 }
-// Before a decision on `ids`: the pages of the file hunks among them
-// saved, and every other page with a flush when an id is not held here (a
-// card's change on a page off screen). A flush of a hunk's page that could
-// not save throws, and the decision stops with its words; the others are
-// tried, and one that could not save (an agent at work there, a save
-// refused) does not stop a decision that is not its file's. Resolves to
-// the pages whose typing was saved, each with the ids of its file rows
-// held before (`changedWithTyping`).
-async function flushFiles(ids) {
+// Save the named pages and those of the file hunks in `ids`. A page
+// decision names its page even before the first hunk exists. A failed
+// save there stops the decision. For an unknown id (a card off screen)
+// try the other pages too, ignoring their failures. Return each page
+// saved with the ids it held before the save.
+async function flushFiles(ids, pageIds = []) {
   const saved = new Map();
   if (!fileFlushes.size) return saved;
-  const pages = new Set();
+  const pages = new Set(pageIds);
   let unknown = false;
   for (const id of ids) {
     const row = heldRow(id);
@@ -603,20 +601,22 @@ async function flushFiles(ids) {
   }
   return saved;
 }
-// A decision on `id` refused after the flush saved typing on its page
-// (`saved`, flushFiles'): in Reviewing a save that changes the person's own
-// suggestion makes it a new one, so the id decided is gone. The pages are
-// read again; when the id went, an error saying so, named for the new
-// hunk's block where one hunk came in its place (`blockId`, where its
-// buttons then show it); else null.
+// Read the saved pages again. Each open hunk has one row. Others may
+// have made suggestions too while the save was on its way.
+async function freshFileChanges(saved) {
+  await Promise.all([...saved.keys()].map((page) => noteReview.load(page)));
+  return [...saved].flatMap(([page, before]) => openFileChanges(page).filter((c) => !before.has(c.ids[0])));
+}
+const yourChange = (change) => change.authors.every(isYou);
+
+// If a refused id went with the save, ask the person to decide again.
+// Show the refusal by the new hunk when just one came in its place.
 async function changedWithTyping(id, saved) {
   if (!saved.size) return null;
-  await Promise.all([...saved.keys()].map((page) => noteReview.load(page)));
+  const fresh = await freshFileChanges(saved);
   if (heldRow(id)) return null;
   const err = new Error(t("This suggestion changed with your typing: decide it again."));
-  const fresh = [...saved].flatMap(([page, before]) => (snapshot.pages.get(page) || EMPTY)
-    .filter((r) => r.tool === FILE_TOOL && !before.has(r.change_id)));
-  if (fresh.length === 1) err.blockId = fileKey(fresh[0].change_id);
+  if (fresh.length === 1) err.blockId = fresh[0].blockId;
   return err;
 }
 
@@ -662,9 +662,11 @@ function historyDropped(pageId, surface, count) {
 // One press, one step, even when only the first part of a batch went
 // through. Take the depths at the press, before any file save. For a
 // folder the server's first decided row names the page that owns the step.
-async function withStep(ids, decision, force, run) {
-  if (!canReopen || force || !ids.length || (decision !== "keep" && decision !== "reject")) return run(null);
+// Pass `pageId` when the save may still make ids for this press.
+async function withStep(ids, decision, force, run, pageId = "") {
+  if (!canReopen || force || (!ids.length && !pageId) || (decision !== "keep" && decision !== "reject")) return run(null);
   const depths = new Map();
+  if (pageId) depths.set(pageId, historyDepths(pageId));
   const unknown = new Set(ids);
   for (const [page, rows] of snapshot.pages) {
     for (const row of rows) {
@@ -725,8 +727,17 @@ function decidedRow(changeId, answer, row) {
 // suggestion. Only the stamp says this request took it out of open.
 const decisionBody = (decision, force = false) => (decision === "reject"
   ? { decision: "undo", open_only: true, force } : { decision, force });
-async function decideOne(id, decision, force, decided) {
-  const saved = await flushFiles([id]);
+async function decideOne(requested, decision, force, decided) {
+  // Typing into your own hunk replaces its row. Follow it only when
+  // just one new hunk is yours. Typing over someone else's keeps theirs.
+  const before = fileFlushes.size ? heldRow(requested) : null;
+  const own = before?.tool === FILE_TOOL && authorsOf(before).every(isYou);
+  const saved = await flushFiles([requested]);
+  let id = requested;
+  if (saved.size && own) {
+    const fresh = (await freshFileChanges(saved)).filter(yourChange);
+    if (!heldRow(requested) && fresh.length === 1) id = fresh[0].ids[0];
+  }
   const row = decided && (heldRow(id) || await readRow(id));
   const body = decisionBody(decision, force);
   let answer;
@@ -785,13 +796,44 @@ async function decideNewestFirst(ids, decision, force, onStep, decided) {
   return true;
 }
 
-async function rejectBlock(blockId, { force = false, refused = failure }, decided) {
+// The press lists the changes and takes the typing depths. The save
+// may replace a listed hunk or make the first one on the page.
+function decidePage(pageId, decision, only, refused) {
+  const matches = (c) => !only || only(c);
+  const listed = pageChanges(pageId).filter(matches);
+  const listedIds = [...new Set(listed.flatMap(waitingIds))];
+  return withStep(listedIds, decision, false, async (decided) => {
+    const saved = await flushFiles([], [pageId]);
+    if (!saved.size) return decision === "keep" ? accept(listedIds, decided) : rejectNewestFirst(listed, refused, decided);
+
+    const fresh = (await freshFileChanges(saved)).filter((c) => yourChange(c) && matches(c));
+    const open = new Set((snapshot.pages.get(pageId) || EMPTY).map((r) => r.change_id));
+    const ids = new Set([...listedIds.filter((id) => open.has(id)), ...fresh.flatMap(waitingIds)]);
+    if (decision === "keep") return accept([...ids], decided);
+    const remaining = listed.filter((c) => c.ids.some((id) => ids.has(id)));
+    return rejectNewestFirst([...fresh, ...remaining], refused, decided, ids);
+  }, pageId);
+}
+
+// Reject newest first, stopping at the first refusal.
+async function rejectNewestFirst(changes, refused, decided, selected = null) {
+  for (const change of [...changes].sort((a, b) => (b.at > a.at) - (b.at < a.at))) {
+    const why = await rejectBlock(change.blockId, { refused }, decided, selected);
+    if (why) return { change, why };
+  }
+  return null;
+}
+
+async function rejectBlock(blockId, { force = false, refused = failure }, decided, selected = null) {
   const change = snapshot.changes.get(blockId);
-  if (!change) return null;
+  if (!change || (selected && change.state !== OPEN)) return null;
+  // Another person's edit may have joined a listed note during the save.
+  const ids = selected ? change.ids.filter((id) => selected.has(id)) : change.ids;
+  if (!ids.length) return null;
   noteReview.clearRefusal(blockId);
   try {
-    if (change.state === OPEN) await decideNewestFirst(change.ids, "reject", force, null, decided);
-    else await decideNewestFirst(change.ids, "undo", force, null, null);
+    if (change.state === OPEN) await decideNewestFirst(ids, "reject", force, null, decided);
+    else await decideNewestFirst(ids, "undo", force, null, null);
     return null;
   } catch (err) {
     return refuse(err?.blockId || blockId, refused(err));
@@ -1122,6 +1164,15 @@ export const noteReview = {
     }
     return withStep(ids, decision, force, (decided) => decideNewestFirst(ids, decision, force, onStep, decided));
   },
+  // A press on one edit still being typed in the code view. Take the
+  // depths now, before `save` returns the hunks for that edit.
+  decideTyping(pageId, decision, save, { refused } = {}) {
+    return withStep([], decision, false, async (decided) => {
+      const changes = await save();
+      return decision === "keep" ? accept([...new Set(changes.flatMap(waitingIds))], decided)
+        : rejectNewestFirst(changes, refused, decided);
+    }, pageId);
+  },
   // Accept a block's suggestion. Resolves to null, or to why it could not
   // (`failure`), which every surface drawing the block then shows by its
   // buttons, as a Reject's refusal.
@@ -1152,23 +1203,15 @@ export const noteReview = {
     refusals.delete(blockId);
     set({ ...snapshot, refusals });
   },
-  // The page's suggestions: Accept all keeps them, Reject all undoes them
-  // newest first and stops at the first that stops (its block's buttons say
-  // why), those `only(change)` holds alone where it is given (the code
-  // view's strip: the file's). Reject all resolves to {change, why}, the
-  // change it stopped at and why (rejectBlock's), or null.
-  acceptPage(pageId) {
-    return noteReview.accept(pageChanges(pageId).flatMap(waitingIds));
+  // Decide the page's suggestions and what the save made of your typing.
+  // The code view's strip uses `only` to choose file changes. Accept
+  // returns true if all were kept. Reject returns {change, why} at the
+  // first refusal, or null.
+  acceptPage(pageId, { only = null } = {}) {
+    return decidePage(pageId, "keep", only);
   },
   rejectPage(pageId, { refused, only = null } = {}) {
-    const all = pageChanges(pageId).filter((c) => !only || only(c)).sort((a, b) => (b.at > a.at) - (b.at < a.at));
-    return withStep(all.flatMap(waitingIds), "reject", false, async (decided) => {
-      for (const change of all) {
-        const why = await rejectBlock(change.blockId, { refused }, decided);
-        if (why) return { change, why };
-      }
-      return null;
-    });
+    return decidePage(pageId, "reject", only, refused);
   },
   // A row asked for a change's state: read with the others asked for now
   // (not again while it is being read, nor straight after a failed read).
@@ -1316,13 +1359,15 @@ export const usePageChanges = (pageId) => useSelect(() => {
   pageCache = new Map(pageCache).set(pageId, value);
   return value;
 });
-// The open changes of a page's file (type "file"), in line order, for the
-// code view to draw those measured on the version it shows: the same array
-// while each entry is the same.
+// The open changes of a page's file (type "file") as the store holds them
+// now, unsorted.
+export const openFileChanges = (pageId) => [...snapshot.changes.values()]
+  .filter((c) => c.type === "file" && c.pageId === pageId && c.state === OPEN);
+// The same in line order, for the code view to draw those measured on the
+// version it shows: the same array while each entry is the same.
 let fileCache = new Map();
 export const useFileChanges = (pageId) => useSelect(() => {
-  const list = [...snapshot.changes.values()].filter((c) => c.type === "file" && c.pageId === pageId && c.state === OPEN)
-    .sort((a, b) => a.line - b.line);
+  const list = openFileChanges(pageId).sort((a, b) => a.line - b.line);
   const cached = fileCache.get(pageId);
   if (cached && cached.length === list.length && cached.every((c, i) => c === list[i])) return cached;
   fileCache = new Map(fileCache).set(pageId, list);

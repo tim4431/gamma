@@ -1,20 +1,21 @@
 // The review strip in the code view's bar (TextViewer.jsx; docs/dev/ai.md
-// "Reviewing changes"): while the page's file has open suggestions
+// "Reviewing changes"): while the page's file has suggestions, saved
 // (chat/noteReview.js useFileChanges, anyone's: an agent's turn, an
-// external save, a person's typing), how many, Previous and Next, which
-// step in line order through those the viewer draws and land on each as
-// the header's do (`onJump`, the viewer's hunk jump, which says whether it
-// landed), from the review's one cursor (chat/reviewOrder.js: the
-// suggestion last landed on here or in the header, else the caret),
-// saying so as they wrap around; once on one, which it is ("3 of 7") and,
-// where the reader decides (`decide`), its Accept and Reject, each moving
-// on to the next as Word's "Accept and Move to Next" does; and Accept all
-// and Reject all for this file's alone, as Overleaf's review panel has them. Accept
-// all keeps them in one go (noteReview.accept); Reject all is the header's
-// for the page (noteReview.rejectPage) kept to the file's hunks: newest
-// first, stopping at the first that stops. A drawn one is landed on, its
-// pill saying why; one not placed on the version shown opens the list
-// below, its buttons saying why, scrolled to.
+// external save, a person's typing) or the reader's typing not saved yet,
+// how many, and Previous and Next, which step through the heads the viewer
+// draws, in the order they stand, as the header steps (`nav`, the viewer's:
+// textDiff.js drawnHeads, useHeadSteps.js, chat/reviewOrder.js stepFrom),
+// from the one landed on last, else the caret once the reader moved it,
+// saying so as they wrap around; on one, which it is ("3 of 7") and, where
+// the reader decides (`decide`), its Accept and Reject, each moving on to
+// the next as Word's "Accept and Move to Next" does, unless the reader
+// moved the caret meanwhile; and Accept all and Reject all for this file's
+// alone, as Overleaf's review panel has them: the typing saved first, then
+// those shown at the press and what the save made of the typing decided as
+// one press (Reject all newest first, stopping at the first that stops),
+// one that came meanwhile left open. A drawn one Reject all stopped at is
+// landed on, its pill saying why; one not placed on the version shown
+// opens the list below, its buttons saying why, scrolled to.
 //
 // A suggestion the server could not measure on the version shown (the file
 // went past 1 MiB or is no longer UTF-8: its record's `unplaced` names that
@@ -33,27 +34,35 @@
 import React, { useEffect, useRef, useState } from "react";
 import { t, tn } from "../../shared/i18n/i18n.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "../../shared/ui/Icons";
-import { CHANGE_STATES, noteReview, useFileChanges } from "../../chat/noteReview.js";
+import { noteReview, useFileChanges } from "../../chat/noteReview.js";
 import { ReviewButtons, refusedOnBar } from "../../editor/ReviewButtons.jsx";
 import { HunkRows } from "../../chat/FileReview.jsx";
 import { hunkPlace } from "../fileHunks.js";
-import { cursorIndex, fileOrder, reviewCursor, stepFrom, useReviewCursor, wrapNote } from "../../chat/reviewOrder.js";
+import { wrapNote } from "../../chat/reviewOrder.js";
 import { DIFF_LAYOUTS, useDiffLayout } from "../diffLayout.js";
 import { Segmented } from "../../settings/SettingsKit";
 
+const isFile = (c) => c.type === "file";
 const STALE = () => t("Some suggestions changed or were already decided. Review the remaining changes.");
 
 // `pageId`: the page whose file the view shows; `decide`: the reader may
 // accept and reject here (App's review "decide", not a tab group's view);
-// `shownHash`: the version shown (its stem); `onJump(change)`: land on a
-// hunk, true when it is drawn and was landed on; `onDecided()`: give the
-// keys back to the text if a decision left them nowhere.
-export default function FileReviewStrip({ pageId, decide, shownHash, onJump, onDecided }) {
+// `shownHash`: the version shown (its stem); `nav`, the viewer's: `heads`
+// [{key, pending}] drawn in the order they stand, `index` the current one
+// (-1), `step(delta, from?)` {wrapped} or null (`from`: the key to step
+// from), `jump(change)` land on a saved hunk (true when drawn), `moves()`
+// the reader's moves of the caret so far, `pendingChange(key)` and
+// `actionsFor(key)` for a head of the typing not saved yet (ReviewButtons'
+// `change` and `actions`); `onDecided()`:
+// give the keys back to the text if a decision left them nowhere.
+export default function FileReviewStrip({ pageId, decide, shownHash, nav, onDecided }) {
   const changes = useFileChanges(pageId);
-  const cursor = useReviewCursor(pageId);
   const { layout, setLayout } = useDiffLayout();
+  const latest = useRef(nav);
+  latest.current = nav;
   const box = useRef(null);
   const pressed = useRef(""); // the selector of the button pressed last in the strip
+  const movesAtPress = useRef(0); // the reader's moves of the caret at that press (nav.moves)
   const [wrapSaid, setWrapSaid] = useState(""); // said as a step wraps around the file
   const [listed, setListed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,28 +80,19 @@ export default function FileReviewStrip({ pageId, decide, shownHash, onJump, onD
     (item?.querySelector(".reviewRefusal") || item)?.scrollIntoView({ block: "nearest" });
     setShown("");
   }, [shown, listed]);
-  if (!changes.length) return null;
-  // Those the steps try, in line order: every one but those placed nowhere
-  // on the version shown; one the viewer has not drawn (yet) is passed.
-  const placed = changes.filter((c) => !unplaced.includes(c));
-  const order = fileOrder(placed);
-  const index = cursorIndex(order, cursor);
-  const current = index >= 0 ? placed.find((c) => c.blockId === order[index].key) : null;
+  const { heads, index } = nav;
+  // Those drawn, and those saved that are not (yet): placed nowhere on the
+  // version shown, or on their way to the view.
+  const drawn = new Set(heads.map((h) => h.key));
+  const count = heads.length + changes.filter((c) => !drawn.has(c.blockId)).length;
+  if (!count) return null;
+  const head = index >= 0 ? heads[index] : null;
+  const current = !head ? null : head.pending ? nav.pendingChange(head.key) : changes.find((c) => c.blockId === head.key) || null;
 
-  // A step from the cursor through `among` (the order by default); one
-  // the viewer has not drawn (yet) is passed, the next one tried from it.
   // The wrap is said once the step lands.
-  const step = (delta, among = order, start = cursor) => {
-    let from = start, wrapped = false;
-    for (let k = 0; k < among.length; k++) {
-      const next = stepFrom(among, from, delta);
-      wrapped ||= next.wrapped;
-      if (onJump?.(placed.find((c) => c.blockId === next.key))) {
-        setWrapSaid(wrapped ? wrapNote(delta, wrapSaid) : "");
-        return;
-      }
-      from = { key: next.key, pos: among[next.index].pos };
-    }
+  const step = (delta, from) => {
+    const next = latest.current.step(delta, from);
+    if (next) setWrapSaid(next.wrapped ? wrapNote(delta, wrapSaid) : "");
   };
   const refocus = () => requestAnimationFrame(() => {
     const active = document.activeElement;
@@ -101,16 +101,15 @@ export default function FileReviewStrip({ pageId, decide, shownHash, onJump, onD
     if (again && !again.disabled) again.focus();
     else onDecided?.();
   });
-  // Accept or Reject of the one it stands on, then on to the next after
-  // it, from its place (the store may still list the decided one); not
-  // when the reader moved on while it was on its way.
+  // Accept or Reject of the current one, then on to the next after it
+  // (from its place, whether its drawing has gone yet or not); not when
+  // the reader moved the caret while it was on its way.
   const decidedHere = () => {
-    if (reviewCursor(pageId)?.key === current.blockId) {
-      step(1, order.filter((item) => item.key !== current.blockId), { key: current.blockId, pos: order[index].pos });
-    }
+    if (latest.current.moves() === movesAtPress.current) step(1, head.key);
     refocus();
   };
   const notePress = (e) => {
+    movesAtPress.current = latest.current.moves();
     const button = e.target.closest?.("button");
     pressed.current = !button ? "" : button.closest(".reviewBtns")
       ? `.reviewBtns ${button.classList.contains("danger") ? ".danger" : ".reviewAccept"}`
@@ -128,32 +127,37 @@ export default function FileReviewStrip({ pageId, decide, shownHash, onJump, onD
       refocus();
     }
   };
+  // The page's own Accept all and Reject all (the header's), the file's
+  // suggestions alone: the typing saved first, then those shown now and
+  // what the save made of the typing decided as one press.
   const acceptAll = () => run(async () => {
-    const ids = changes.flatMap((c) => c.steps.filter((s) => s.state === CHANGE_STATES.OPEN).map((s) => s.change_id));
-    if (!(await noteReview.accept(ids))) setNote(STALE());
+    if (!(await noteReview.acceptPage(pageId, { only: isFile }))) setNote(STALE());
   });
   const rejectAll = () => run(async () => {
-    const stop = await noteReview.rejectPage(pageId, { refused: refusedOnBar, only: (c) => c.type === "file" });
+    const stop = await noteReview.rejectPage(pageId, { only: isFile, refused: refusedOnBar });
     if (!stop) return;
     const { change, why } = stop;
     if (shownHash && change.unplaced === shownHash) {
       setListed(true);
       setShown(change.blockId);
-    } else if (!onJump?.(change)) setNote(why.text);
+    } else if (!nav.jump(change)) setNote(why.text);
   });
 
   return (
     <>
       <div className="docReviewStrip" role="group" aria-label={t("Suggestions in this file")} ref={box} onClickCapture={notePress}>
         <span className="docReviewCount">
-          {current ? t("{k} of {n}", { k: index + 1, n: order.length }) : tn("{n} suggestion", "{n} suggestions", changes.length)}
+          {head ? t("{k} of {n}", { k: index + 1, n: heads.length }) : tn("{n} suggestion", "{n} suggestions", count)}
         </span>
         <span className="srOnly" role="status" aria-live="polite">{wrapSaid}</span>
-        <button type="button" className="ctlBtn" disabled={!placed.length} title={t("Previous suggestion")}
+        <button type="button" className="ctlBtn" disabled={!heads.length} title={t("Previous suggestion")}
           aria-label={t("Previous suggestion")} onClick={() => step(-1)}><ChevronUpIcon size={14} /></button>
-        <button type="button" className="ctlBtn" disabled={!placed.length} title={t("Next suggestion")}
+        <button type="button" className="ctlBtn" disabled={!heads.length} title={t("Next suggestion")}
           aria-label={t("Next suggestion")} onClick={() => step(1)}><ChevronDownIcon size={14} /></button>
-        {current && decide ? <ReviewButtons key={current.blockId} change={current} decide bare onDecided={decidedHere} /> : null}
+        {current && decide ? (
+          <ReviewButtons key={current.blockId} change={current} decide bare onDecided={decidedHere}
+            actions={head.pending ? nav.actionsFor(head.key) : null} />
+        ) : null}
         {decide ? <>
           <button type="button" className="uiBtn sm docReviewAll" disabled={busy} title={t("Accept every suggestion in this file")}
             onClick={acceptAll}><CheckIcon size={14} /> {t("Accept all")}</button>

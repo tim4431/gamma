@@ -24,12 +24,14 @@
 //   the rest, and the refusal card Reject all stopped at is in its view.
 //   Its Accept decides the one it stands on and lands on the next, the
 //   keys staying on that Accept.
-// - A jump (textDiff.js revealHunk) shows the whole hunk: one that fits a
-//   third down the pane or as far up as its end needs, a taller one (a
-//   long deletion) with its head just under the top, one already in view
-//   left where it is, the second of two hunks starting on one line by its
-//   own head, a change at the end of a long unwrapped line scrolled to
-//   sideways, on a narrow pane too, in either layout.
+// - A jump (textDiff.js revealHead, through useHeadSteps.js as the viewer
+//   steps) shows the hunk with its head: one that fits whole, its head no
+//   lower than a quarter down; a taller one (twenty lines) with its head
+//   near the top; a deletion taller than the pane with its head under the
+//   line before it; one already in view left where it is; the second of
+//   two hunks starting on one line by its own head; a change at the end of
+//   a long unwrapped line scrolled to sideways, on a narrow pane too, in
+//   either layout.
 // - Line by line (diffLayout.js "unified"): the lines that went in rows
 //   above the hunk's lines on their tint, the lines that came tinted.
 import assert from "node:assert/strict";
@@ -48,7 +50,8 @@ const bundle = await build({
     import { createPortal } from "react-dom";
     import { EditorState } from "@codemirror/state";
     import { EditorView, lineNumbers } from "@codemirror/view";
-    import { diffField, revealHunk, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { diffField, setDiff } from "./src/documents/viewers/textDiff.js";
+    import { useHeadSteps } from "./src/documents/viewers/useHeadSteps.js";
     import { DiffLayoutContext } from "./src/documents/diffLayout.js";
     import { fileOrder, setReviewCursor } from "./src/chat/reviewOrder.js";
     import FileReviewStrip from "./src/documents/viewers/FileReviewStrip.jsx";
@@ -64,10 +67,11 @@ const bundle = await build({
       const host = useRef(null);
       const [view, setView] = useState(null);
       const [heads, setHeads] = useState(() => new Map());
+      const updates = useMemo(() => new Set(), []);
       useEffect(() => {
         const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: text, extensions: [
           EditorState.readOnly.of(true), EditorView.editable.of(false), lineNumbers(), diffField,
-          wrap ? EditorView.lineWrapping : [],
+          wrap ? EditorView.lineWrapping : [], EditorView.updateListener.of((u) => { for (const fn of updates) fn(u); }),
         ] }) });
         window.view = v;
         setView(v);
@@ -79,24 +83,25 @@ const bundle = await build({
         return next;
       }), []);
       useEffect(() => { view?.dispatch({ effects: setDiff.of({ changes, fileHash: hash, flash: null, onHead, layout }) }); }, [view, changes, hash, onHead, layout]);
-      // The viewer's jump (TextViewer.jsx landOnHunk): it lands where the
-      // hunk is drawn, moves the review's cursor there, and says whether
-      // it did.
-      const jump = useCallback((c) => {
-        const landed = revealHunk(window.view, c.blockId);
-        if (landed) {
-          window.jumps.push(c.blockId);
-          setReviewCursor("p", fileOrder([c])[0]);
-        }
-        return landed;
-      }, []);
       const byKey = useMemo(() => new Map(changes.map((c) => [c.blockId, c])), [changes]);
+      // The viewer's steps and jumps (TextViewer.jsx, useHeadSteps.js): each
+      // landing noted, and made the review's cursor.
+      const byKeyRef = useRef(byKey);
+      byKeyRef.current = byKey;
+      const landed = useCallback((key) => {
+        window.jumps.push(key);
+        const c = byKeyRef.current.get(key);
+        if (c) setReviewCursor("p", fileOrder([c])[0]);
+      }, []);
+      const { drawn, step, landOn, moves } = useHeadSteps(view, updates, landed, "p");
+      window.landOn = landOn;
+      const nav = useMemo(() => ({ ...drawn, step, moves, jump: (c) => landOn(c.blockId) }), [drawn, step, moves, landOn]);
       return (
         <DiffLayoutContext.Provider value={layoutCtx}>
         <div className={margin ? "docTextView ec-root withMargin" : "docTextView ec-root"} style={{ width: "100%", height: "100%", "--doc-margin-w": margin + "px" }}>
           <div className="docTextBar">
             <span className="docTextLang">LaTeX</span>
-            <FileReviewStrip pageId="p" decide shownHash={hash} onJump={jump} />
+            <FileReviewStrip pageId="p" decide shownHash={hash} nav={nav} />
             <span className="docTextSpacer" />
           </div>
           <div className="docTextBody"><div className="docTextHost" ref={host} /></div>
@@ -108,7 +113,7 @@ const bundle = await build({
 
     // The fake server: the page's open rows, Accept keeps, a Reject of an
     // id in \`refuse\` stops (the file changed there since), another undoes.
-    window.reveal = (key) => revealHunk(window.view, key);
+    window.reveal = (key) => window.landOn(key);
     window.mount = async ({ text, rows, refuse = [], wrap = false, hash = "v1", margin = 0, layout = "inline" }) => {
       window.jumps = [];
       noteReview.setRequest(async (url, init) => {
@@ -352,17 +357,18 @@ try {
     const sr = s.getBoundingClientRect(), head = s.querySelector(`[data-hunk="file:${k}"]`);
     const end = n ? window.view.coordsAtPos(window.view.state.doc.line(n).from)?.bottom : head?.getBoundingClientRect().bottom;
     const mark = head && [...s.querySelectorAll(".cm-line .diffIns, .cm-line .diffDel")].find((el) => el.getBoundingClientRect().top >= head.getBoundingClientRect().top);
-    return { ok, moved: s.scrollTop !== was, pane: s.clientHeight, top: head ? head.getBoundingClientRect().top - sr.top : null,
+    return { ok, moved: s.scrollTop !== was, pane: s.clientHeight, line: window.view.defaultLineHeight,
+      top: head ? head.getBoundingClientRect().top - sr.top : null,
       bottom: end == null ? null : end - sr.top, gutter: s.querySelector(".cm-gutters").getBoundingClientRect().right - sr.left,
       right: s.clientWidth, mark: mark ? [mark.getBoundingClientRect().left - sr.left, mark.getBoundingClientRect().right - sr.left] : null };
   }, [key, last]);
   const placed = (m, where) => {
     assert.ok(m.ok && m.top != null && m.bottom != null, `${where}: landed and drawn`);
     const h = m.bottom - m.top;
-    if (h + 64 <= m.pane) {
+    if (h + 2 * m.line <= m.pane) {
       assert.ok(m.top >= 0 && m.bottom <= m.pane + 0.5, `${where}: shown whole (${Math.round(m.top)}–${Math.round(m.bottom)} in ${m.pane})`);
-      assert.ok(m.top <= m.pane / 3 + 1, `${where}: no lower than a third down (${Math.round(m.top)})`);
-    } else assert.ok(Math.abs(m.top - 32) <= 2, `${where}: taller than the pane, its head just under the top (${Math.round(m.top)})`);
+      assert.ok(m.top <= Math.max(m.pane / 4, 2 * m.line) + 1, `${where}: no lower than a quarter down (${Math.round(m.top)})`);
+    } else assert.ok(m.top >= 0 && m.top <= 3 * m.line, `${where}: taller than the pane, its head near the top (${Math.round(m.top)})`);
   };
   for (const layout of ["inline", "unified"]) {
     page = await open(700, { text: BIG, rows: FAR, layout, drawn: 1 });

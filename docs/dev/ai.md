@@ -3809,10 +3809,13 @@ instead, and null (a viewer, a share link) draws nothing.
   by line" puts the removed lines in rows above the new ones, tinted, as
   git does. The strip's switch and Settings → Reading & editing set it,
   and the chat's card follows it. In Reviewing, the reader's typing not
-  yet saved is drawn at once as their suggestion, with no buttons
-  (`viewers/pendingDiff.js`, `documents/pendingEdits.js`). Its buttons and
-  its place among the other suggestions come with the save, as before;
-  nothing of it reaches the server earlier.
+  yet saved is drawn at once as their suggestion, each edit with its head
+  and buttons, counted and stepped through by the strip
+  (`viewers/pendingDiff.js`, `documents/pendingEdits.js`). Its ✗ before
+  anything is sent puts the text back in the editor; otherwise a press
+  saves the typing first and decides what the save made of the edit, as
+  one step of the decision log. Its place among the other suggestions
+  comes with the save, as before.
 - **The page header's switch** (`editor/ReviewMode.jsx`, among
   `app/App.jsx`'s page actions, none through a share link or for a viewer).
   It reads "Editing ▾", "Reviewing ▾" or "Reading ▾" (`.reviewModeBtn`,
@@ -3829,14 +3832,20 @@ instead, and null (a viewer, a share link) draws nothing.
   - While the page has suggestions, the menu adds "3 suggestions on this
     page", **Previous suggestion**, **Next suggestion**, **Accept all** and
     **Reject all**. Accept all and Reject all decide everyone's suggestions
-    on the page. On a Reading page only Previous and Next show.
+    on the page. A page whose file holds typing not saved has it saved
+    first, and the press also decides what that save made of it (the
+    reader's own new suggestions; one the typing changed is decided under
+    its new id), as one press; another's that came meanwhile stays open.
+    On a Reading page only Previous and Next show.
   - Previous and Next step through them in the page's order
     (`chat/reviewOrder.js` `inTreeOrder`): the tree's, notes under a folded
     one included, a deleted note at its old place, then notes the tree does
     not hold, then the file's hunks by line. They keep the menu open.
   - They step from the page's one review cursor (`reviewCursor`, per tab),
-    which the code view's strip steps from too: the suggestion last landed
-    on (here, in the strip, or from a chat card or the folder dialog, App's
+    over saved suggestions (the code view's strip steps through what its
+    view draws, the typing's heads too, from its own last landing or the
+    caret): the suggestion last landed on (here, in the strip, or from a
+    chat card or the folder dialog, App's
     `landOnChange`), or the code view's caret once the reader moves it
     (inside a hunk, that hunk; else its line, `caretCursor`, before the
     hunks that start there). A cursor whose suggestion

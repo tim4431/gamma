@@ -219,6 +219,9 @@ export const setViewer = (username) => { viewer = String(username || ""); };
 // Whether `person` (a username) is the viewer: what an agent did for them
 // says no "for {person}".
 export const isViewer = (person) => !!person && person === viewer;
+// The viewer as a change's author: the typing the code view draws before
+// its save names them, as the row the save makes will.
+export const viewerAuthor = () => ({ person: viewer });
 
 // Who an agent that wrote or made something is, with the person it acted
 // for where that is not the viewer (`setViewer`): to tim, "Codex on

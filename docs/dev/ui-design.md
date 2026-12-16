@@ -2063,20 +2063,23 @@ control uses that choice.
   take turns (`.flashB`), so a second jump to the same hunk starts it
   again; with reduced motion the band stays without fading.
 - **The review strip** (`viewers/FileReviewStrip.jsx`), in the bar after
-  the file's size while the file has open suggestions: "{n} suggestions",
-  or "{k} of {n}" while the review's cursor stands on one (tabular
-  figures), Previous and Next as `ctlBtn` chevrons (they step in line
-  order through the hunks the viewer draws, those measured on an earlier
-  version still drawn where they were included, from the same cursor as
-  the header's, and land on each as the header's do; a wrap at either end
-  is said in a polite live region), and, where the reader decides, the ✓
-  and ✗ of the one it stands on (`ReviewButtons` `bare`: the pill's two
-  buttons without its author, which the pill in the text names), each
-  moving on to the next, then Accept all and Reject all
-  (`uiBtn sm`, Reject danger) for this file's suggestions alone, as
-  Overleaf's review panel has them; Reject all is the page's
-  (`noteReview.rejectPage`, kept to file hunks): newest first, stopping at
-  the first that stops, landing on it. The layout switch follows, a
+  the file's size while the file has suggestions, saved or typed and not
+  saved yet: "{n} suggestions", or "{k} of {n}" while it stands on a head
+  (tabular figures), Previous and Next as `ctlBtn` chevrons (they step
+  through the heads the viewer draws in the order they stand, saved
+  hunks, those measured on an earlier version still drawn where they were
+  included, and the typing's, from the head landed on last, else, once the
+  reader moved the caret, the one holding it (`viewers/useHeadSteps.js`),
+  and land on each as the header's do; a wrap at either end is said in a
+  polite live region), and, where the reader decides, the ✓ and ✗ of the
+  one it stands on (`ReviewButtons` `bare`: the pill's two buttons
+  without its author, which the pill in the text names), each moving on
+  to the next unless the reader moved the caret or landed elsewhere
+  meanwhile, then Accept all and Reject all (`uiBtn sm`, Reject danger)
+  for this file's suggestions alone, as Overleaf's review panel has them:
+  the typing saved first, then those shown at the press and what the save
+  made of the typing decided as one press, Reject all newest first,
+  stopping at the first that stops, landing on it. The layout switch follows, a
   `Segmented` In the text / Line by line (`StrikethroughIcon`,
   `SplitRowsIcon`), each choice its icon alone, the word kept as its name
   and tooltip, where the pane is under 520 px wide (`@container ec`). A
