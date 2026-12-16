@@ -352,8 +352,9 @@ def test_a_save_that_cannot_be_a_suggestion_is_logged_with_its_file(lab, disk, c
     assert any("main.tex" in r.getMessage() and file_changes.TOO_LARGE in r.getMessage() for r in caplog.records)
 
 
-def test_a_round_neither_observes_nor_settles_a_version_the_disk_no_longer_holds(lab, disk):
-    w = _folder(lab, disk)
+@pytest.mark.parametrize("mode", ["off", "always"])
+def test_a_round_neither_observes_nor_settles_a_version_the_disk_no_longer_holds(lab, disk, mode):
+    w = _folder(lab, disk, mode=mode)
     _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
     _sync(lab.owner, w.id)
     (agents,) = _open(lab.owner, w.page)
