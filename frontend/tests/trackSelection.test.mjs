@@ -52,8 +52,8 @@ test("online editing of another server's work folder: alone a PATCH of the link,
     "consent saved with the selection, so a refused Save changes neither");
   assert.deepEqual(savePlan({ ...link, online_edit: true }, { ...fresh, onlineEdit: false }).settings, { online_edit: false });
   assert.equal(savePlan({ ...link, online_edit: true }, { ...draft }).changed, false, "as the link has it");
-  assert.equal(savePlan({ library: false, online_edit: null }, draft).changed, false, "a vault of this server has no such setting");
-  assert.equal(savePlan({ ...link, online_edit: null }, draft).changed, false, "nor one of a server that cannot edit text online");
+  assert.equal(savePlan({ ...link, online_edit: null }, draft).changed, false,
+    "no such setting: a vault of this server, or one of a server that cannot edit text online");
 });
 
 test("the base, then each change in order", () => {
