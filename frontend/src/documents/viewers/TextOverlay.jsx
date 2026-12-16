@@ -4,8 +4,8 @@
 // text rides with it, the column does not.
 //
 // The badges (`.docTextOverlay`) lie inside CodeMirror's scroller over the
-// content's box, so they scroll with the text both ways: a NoteBadge past
-// a range's last character (a lost range's beside its tag) for a range
+// content's box, so they scroll with the text both ways: a NoteBadge at the
+// end of a range's last line (a lost range's beside its tag) for a range
 // with a note, or with threads no card shows (a phone, no room).
 //
 // The comment column (`.docTextMarginHost`) stands outside the scroller, in
@@ -75,7 +75,7 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
       }
       const badges = new Map();
       for (const h of wanted.current.badged) {
-        const end = badgeEnd(v, places.get(h.id), box);
+        const end = badgeEnd(v, h, box);
         if (end) badges.set(h.id, end);
       }
       return {
@@ -171,57 +171,20 @@ export default function TextOverlay({ view, updates, phone = false, regions = EM
   );
 }
 
-// Where a range's badge stands, {x, y} in the content's px, from `place`
-// (highlightPlaces' {from, to}, a lost range's tag at from = to): right of
-// its mark's last character (lastBox), or a lost range's past its tag; null
-// for a mark with no character left and while that line is not drawn
-// (CodeMirror draws the lines near the view alone).
-function badgeEnd(view, place, box) {
-  if (!place) return null;
-  const r = place.from === place.to ? view.coordsAtPos(place.from, -1) : lastBox(view, place);
-  return r && { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
-}
-
-const middle = (r) => (r.top + r.bottom) / 2;
-
-// A letter of a right-to-left script (Hebrew, Arabic, Syriac, Thaana, NKo
-// and the rest to U+08FF, their presentation forms, the astral ones) or a
-// control that starts right-to-left text (RLE, RLO, RLI).
-const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u202b\u202e\u2067\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
-
-// The box of the last character of the mark `place` ({from, to}) by
-// CodeMirror's coordsForChar, so the struck text or the insertion bar an
-// agent's change draws at the range's end does not push the badge on; the
-// line breaks at its end stepped over (a mark whose last line's text went
-// ends past them). On a line with right-to-left text the bidi order may draw
-// that character anywhere on its row: the right is then the rightmost of the
-// browser's own boxes of the mark's text on that row (those holding the
-// character's middle, not a line gap's 2 px spacer), read with one DOM Range
-// from the row's first character of the mark (found by halving: rows follow
-// the text's order) through the last, ending one code unit past
-// domAtPos(at, 1) inside its text node, where domAtPos(to, -1) would end
-// past the struck text or the bar at `to`. Not by CodeMirror's bidiSpans:
-// its analysis counts an emoji, a dash or a curly quote as left-to-right
-// where the browser does not, and gives a line past 4096 characters one
-// left-to-right span.
-function lastBox(view, { from, to }) {
-  const { doc } = view.state;
-  let at = to - 1;
-  while (at >= from && doc.sliceString(at, at + 1) === "\n") at--;
-  if (at < from) return null;
-  const last = view.coordsForChar(at), line = doc.lineAt(at);
-  if (!last || !RTL.test(line.text)) return last;
-  let row = Math.max(from, line.from), hi = at;
-  while (row < hi) {
-    const m = (row + hi) >> 1, r = view.coordsForChar(m);
-    if (!r || middle(r) > last.top) hi = m;
-    else row = m + 1;
+// Where a range's badge stands, {x, y} in the content's px: past the end of
+// its last line's text, or a lost range's past its tag; null while that
+// line is not drawn (CodeMirror draws the lines near the view alone).
+function badgeEnd(view, h, box) {
+  if (h.position?.lost) {
+    const tag = view.contentDOM.querySelector(`.docHlLost[data-hl-id="${CSS.escape(h.id)}"]`);
+    if (!tag) return null;
+    const r = tag.getBoundingClientRect();
+    return { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
   }
-  const a = view.domAtPos(row, 1), b = view.domAtPos(at, 1), range = document.createRange();
-  range.setStart(a.node, a.offset);
-  range.setEnd(b.node, b.offset + 1);
-  const mid = middle(last);
-  let right = last.right;
-  for (const r of range.getClientRects()) if (r.width && r.top < mid && r.bottom > mid) right = Math.max(right, r.right);
-  return { top: last.top, right };
+  const mark = view.contentDOM.querySelectorAll(`[data-hl-id="${CSS.escape(h.id)}"]`);
+  const last = mark[mark.length - 1];
+  if (!last) return null;
+  const rects = last.getClientRects();
+  const r = rects[rects.length - 1] || last.getBoundingClientRect();
+  return { x: Math.round(r.right - box.left), y: Math.round(r.top - box.top) };
 }
