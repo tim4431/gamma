@@ -340,18 +340,35 @@ test("a saved hunk's text deleted, then typed again a keystroke at a time, keeps
   assert.equal(hunkHolding(drawnHeads(state), state.doc.line(3).from + 1), "", "the line after it");
 });
 
-test("a saved hunk's text deleted and put back, by Undo or a paste, holds its lines again", () => {
-  let state = EditorState.create({ doc: THREE, extensions: [diffField, history()] }).update({ effects: setDiff.of({ changes: [three], fileHash: "v2" }) }).state;
-  const cut = state.sliceDoc(state.doc.line(2).from, state.doc.line(4).to);
-  state = state.update({ changes: { from: state.doc.line(2).from, to: state.doc.line(4).to } }).state;
-  let undone = null;
-  undo({ state, dispatch: (tr) => { undone = tr.state; } });
-  const pasted = state.update({ changes: { from: state.doc.line(2).from, insert: cut } }).state;
-  for (const [how, back] of [["Undo", undone], ["a paste", pasted]]) {
-    assert.equal(back.doc.toString(), THREE, how);
-    assert.deepEqual(linesHeld(back), [2, 4], how);
-    assert.equal(holding(back, back.doc.line(4).to), "file:a", `${how}: its last line`);
-    assert.equal(holding(back, back.doc.line(5).from + 1), "", `${how}: the line after it`);
+test("a saved hunk's text, or its lines with the break after them, deleted and put back, by Undo or a paste, holds its lines again", () => {
+  // Its lines gone with their break leave the line after in their place,
+  // not its own; put back, they bring no break back, and its own text
+  // whole at its head holds them, its record's lines ending \r\n too.
+  const places = [
+    ["", THREE, three],
+    [", its record in \\r\\n", THREE.replace(/\n/g, "\r\n"), change("file:a", 2, "old\r\n", "Agent one.\r\nAgent two.\r\nAgent three.\r\n")],
+  ];
+  const deletions = [
+    ["its text", (d) => d.line(4).to, "file:a"],
+    ["its lines with the break after them", (d) => d.line(5).from, ""],
+  ];
+  for (const [where, text, hunk] of places) {
+    for (const [what, to, left] of deletions) {
+      let state = EditorState.create({ doc: text, extensions: [diffField, history()] }).update({ effects: setDiff.of({ changes: [hunk], fileHash: "v2" }) }).state;
+      const from = state.doc.line(2).from, cut = state.sliceDoc(from, to(state.doc));
+      state = state.update({ changes: { from, to: to(state.doc) } }).state;
+      assert.equal(holding(state, state.doc.line(2).to), left, `${what}${where}: the line left at its head`);
+      let undone = null;
+      undo({ state, dispatch: (tr) => { undone = tr.state; } });
+      const pasted = state.update({ changes: { from, insert: cut } }).state;
+      for (const [how, back] of [["Undo", undone], ["a paste", pasted]]) {
+        const label = `${what}${where}, ${how}`;
+        assert.equal(back.doc.toString(), THREE, label);
+        assert.deepEqual(linesHeld(back), [2, 4], label);
+        assert.equal(holding(back, back.doc.line(4).to), "file:a", `${label}: its last line`);
+        assert.equal(holding(back, back.doc.line(5).from + 1), "", `${label}: the line after it`);
+      }
+    }
   }
 });
 

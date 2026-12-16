@@ -336,8 +336,13 @@ class EolWidget extends WidgetType {
 // break, the empty line left and what was typed or put back there (a word
 // and its typos fixed, a line more, the text back by Undo or a paste), as
 // is a line begun after its last line before its text went. An extent
-// whose break went had its lines deleted, and the line that took their
-// place is not its own. A pure deletion holds no line and has neither.
+// whose break went had its lines deleted (or, its text gone, the line
+// after joined onto it), and the line that took their place is not its
+// own, unless it is the hunk's own text, whole, at its head again: lines
+// deleted with their break and put back (Undo, a paste) bring no break
+// back, so drawnHeads ends them by the hunk's count of lines (a letter
+// typed in them ends it at its head again, until the save draws it
+// anew). A pure deletion holds no line and has neither.
 class HunkExtent extends RangeValue {
   constructor(key) {
     super();
@@ -565,11 +570,12 @@ export const diffField = StateField.define({
 // set}`: `at` its head's offset (its first line's start), `end` the end of
 // its last line (a saved hunk's the line holding its mapped extent's end,
 // or, the extent empty, its break; its head once its lines all went: the
-// extent empty, its break gone; the typing's, redrawn from the text shown,
-// by its count of lines; a pure deletion's its head), `after` drawn past
-// the last line, `set` the decorations it was read from. The steps, the
-// count and the caret's hunk all read these, never the store's line
-// numbers.
+// extent empty, its break gone, unless its own text stands whole at its
+// head again, put back, when its count of lines ends it; the typing's,
+// redrawn from the text shown, by its count of lines; a pure deletion's
+// its head), `after` drawn past the last line, `set` the decorations it
+// was read from. The steps, the count and the caret's hunk all read these,
+// never the store's line numbers.
 export function drawnHeads(state, pending = Decoration.none) {
   const doc = state.doc;
   const field = state.field(diffField, false) || BLANK;
@@ -583,9 +589,12 @@ export function drawnHeads(state, pending = Decoration.none) {
     const widget = value.spec.widget;
     if (!(widget instanceof HunkWidget)) return;
     const key = value.spec.hunk, extent = extents.get(key);
-    const lines = linesOf(widget.change.after).length;
-    const end = extent ? (extent[0] < extent[1] ? doc.lineAt(extent[1]).to : breaks.has(key) ? doc.lineAt(breaks.get(key)).to : from)
-      : lines ? doc.line(Math.min(doc.lineAt(from).number + lines - 1, doc.lines)).to : from;
+    const lines = linesOf(widget.change.after);
+    const count = lines.length ? doc.line(Math.min(doc.lineAt(from).number + lines.length - 1, doc.lines)).to : from;
+    const end = !extent ? count
+      : extent[0] < extent[1] ? doc.lineAt(extent[1]).to
+      : breaks.has(key) ? doc.lineAt(breaks.get(key)).to
+      : doc.sliceString(from, count) === lines.join("\n") ? count : from;
     heads.push({ key, at: from, end, pending: isPending, after: value.spec.side > 0, widget, set });
   });
   read(field.deco, false);
