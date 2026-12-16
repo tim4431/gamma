@@ -1,4 +1,4 @@
-"""Gamma's text editor on a work folder's text file (gamma/file_writes.py
+"""Gamma's text editor on a work folder's text file (gamma/file_changes.py
 ``read_text``, ``write_text``; ``GET``/``PUT
 /api/pages/{id}/text``; docs/dev/work_folders.md "Editing a
 text file"): the snapshot a save names, and saves as the person's own. In

@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import file_writes, folder_links, linked_files, remote_servers, workspaces
+from .. import file_changes, folder_links, linked_files, remote_servers, workspaces
 from ..auth import person_of, require_ws, ws_role
 from ..documents.model import page_document
 from ..markdown_import import MAX_MARKDOWN_BYTES
@@ -575,7 +575,7 @@ def write_page_file(page_id: str, payload: NoteText, request: Request):
         written = folder_links.write_note(ws, page_id, payload.text, payload.hash, person_of(request))
     except folder_links.NoteMoved as e:
         return JSONResponse({"detail": str(e), "hash": e.hash}, status_code=409)
-    except file_writes.Refused as e:
+    except file_changes.Refused as e:
         return JSONResponse(e.body(), status_code=e.status)
     except folder_links.LinkError as e:
         raise _refused(e)

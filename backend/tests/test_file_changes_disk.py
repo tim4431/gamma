@@ -1,6 +1,5 @@
 """An agent's changes to a work folder's text files on a work folder of
-this computer (gamma/file_changes.py, the decisions gamma/file_writes.py;
-docs/dev/ai.md "Reviewing changes"):
+this computer (gamma/file_changes.py; docs/dev/ai.md "Reviewing changes"):
 a turn's copy and its journal, open rows in Reviewing and kept ones in
 Editing, each a hunk measured on the version it left, and what it leaves
 out; a page's rows settled by the vault's round when the file changes, not
@@ -28,7 +27,7 @@ import pytest
 
 from conftest import account_of, fresh_client, login, make_user, token_for
 from fake_agents import requests_in, script_agent
-from gamma import agent_changes, file_changes, file_writes, folder_links, gamma_sync, page_reading, workspaces
+from gamma import agent_changes, file_changes, folder_links, gamma_sync, page_reading, workspaces
 from gamma.db import connect_pages_db
 from gamma.local_agents import runner, store
 from gamma.storage import content_digest
@@ -424,7 +423,7 @@ def test_two_rejects_of_one_suggestion_at_once_write_once(lab, disk):
     (row,) = _open(lab.owner, w.page)
     change = agent_changes.find(lab.ws, row["id"])
     with ThreadPoolExecutor(2) as pool:
-        got = list(pool.map(lambda _: file_writes.revert(lab.ws, change), range(2)))
+        got = list(pool.map(lambda _: file_changes.revert(lab.ws, change), range(2)))
     assert sorted(g["noop"] for g in got) == [False, True], "the second finds it undone"
     assert _text(w) == MAIN
 

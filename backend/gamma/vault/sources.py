@@ -11,7 +11,7 @@ clean edit that someone has since rejected.
 
 from contextlib import contextmanager
 
-from .. import external_edits, file_changes, file_writes, folder_links, server_options
+from .. import external_edits, file_changes, folder_links, server_options
 from ..documents import formats
 from ..documents.model import stored_name
 from ..ops import OpError
@@ -38,7 +38,7 @@ class Unavailable(Waiting):
 
 def _editable(data: bytes) -> bool:
     try:
-        file_writes.editable(data)
+        file_changes._editable(data)
         return True
     except file_changes.NotEditable:
         return False
@@ -113,7 +113,7 @@ def _install(rnd, path: str, info: Info, data: bytes, expected: str | None, seq:
         current = external_edits._read(rnd.root, path)
         if current is None or content_digest(current) != expected:
             raise Waiting("the file changed before the online edit could be installed")
-        file_writes.check_writable(disk.path(rnd.root, path))
+        file_changes._check_writable(disk.path(rnd.root, path))
 
     if rnd.remote.doc_of(info.id) != content_digest(data):
         raise Waiting("the server version changed during the download")
@@ -122,7 +122,7 @@ def _install(rnd, path: str, info: Info, data: bytes, expected: str | None, seq:
     if expected is not None:
         verify()
     else:
-        file_writes.check_writable(disk.path(rnd.root, path), new=True)
+        file_changes._check_writable(disk.path(rnd.root, path), new=True)
     pull._write(rnd, path, data, None, None, info.id, new=expected is None, ours=0, expected=expected,
                 kind=kinds.FILE.name, verify=verify, seq=seq, problem="", missing_since=0,
                 source=data if _eligible(path, data) else None)
@@ -166,12 +166,12 @@ def _text(rnd, read: Read, row: dict, info: Info, data: bytes, server: bytes | N
     if server is not None:
         base = store.source_base(row)
         if base is not None:
-            file_writes.editable(base)
-        file_writes.editable(server)
+            file_changes._editable(base)
+        file_changes._editable(server)
         first, final = merge3(base, data, server)
-        file_writes.editable(first)
-        file_writes.editable(final)
-        if first != final and not file_writes.can_suggest(first, final):
+        file_changes._editable(first)
+        file_changes._editable(final)
+        if first != final and not file_changes.can_suggest(first, final):
             raise file_changes.NotEditable(file_changes.UNTRACKABLE, "the conflict does not fit the journal")
         if final != data and not rnd.pulling:
             raise Waiting("the merge needs a pull to install it")
@@ -266,8 +266,8 @@ def _attempt(rnd, path: str, info: Info | None = None, read: Read | None = None,
             raise
     try:
         yield read
-    except (OpError, file_writes.Refused, ValueError) as e:
-        if not isinstance(e, ValueError) and (temporary(e.status) or e.conflict == file_writes.FILE_CHANGED):
+    except (OpError, file_changes.Refused, ValueError) as e:
+        if not isinstance(e, ValueError) and (temporary(e.status) or e.conflict == file_changes.FILE_CHANGED):
             raise
         # A merge can write the page before a refused install or second PUT.
         # Its own write must not trigger another attempt next round.
@@ -298,7 +298,7 @@ def push(rnd, path: str, read: Read | None, row: dict) -> None:
                 _reconcile(rnd, current, row, info)
             return
         except OpError as e:
-            if attempt or e.conflict != file_writes.FILE_CHANGED:
+            if attempt or e.conflict != file_changes.FILE_CHANGED:
                 raise
             info = rnd.remote.refresh(page)
             row = rnd.rows[path]
@@ -443,7 +443,7 @@ def _trash(rnd, path: str, row: dict) -> Info | None:
         rnd.remote.trash(page, base=row["hash"])
         return None
     except OpError as e:
-        if e.conflict != file_writes.FILE_CHANGED:
+        if e.conflict != file_changes.FILE_CHANGED:
             raise
     if not rnd.pulling:
         raise Waiting("the online edit is waiting for a pull")

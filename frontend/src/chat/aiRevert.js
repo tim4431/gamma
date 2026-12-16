@@ -129,7 +129,7 @@ export function revertRefusal(err) {
 }
 
 // Why a decision on a hunk of a work folder's file did not write the file
-// (gamma/file_writes.py's conflicts): none can be forced.
+// (gamma/file_changes.py's conflicts): none can be forced.
 const FILE_REFUSALS = {
   file_changed: T("The file changed there since, so nothing was put back."),
   file_unreadable: T("The file can't be changed from Gamma now: it is not here, or not UTF-8 text, or another program holds it."),

@@ -9,7 +9,7 @@ import stat
 import pytest
 
 from conftest import fresh_client
-from gamma import file_changes, file_writes, folder_links, gamma_sync, storage, trash, upload_parts
+from gamma import file_changes, folder_links, gamma_sync, storage, trash, upload_parts
 from gamma.db import connect_pages_db, connect_vaults_db
 from gamma.local_agents import runner
 from gamma.storage import content_digest
@@ -330,7 +330,7 @@ def test_reject_external_suggestion_with_online_editing_off(owner, project):
     _sync(owner, key)
     change, = _open(owner, page)
     assert change["source"] == "external"
-    assert _write(owner, page, "new save", status=403)["detail"] == file_writes.ONLINE_OFF
+    assert _write(owner, page, "new save", status=403)["detail"] == file_changes.ONLINE_OFF
     _decide(owner, change["id"], "undo")
     _sync(owner, key)
     _agreed(owner, *project, BASE)
@@ -411,7 +411,7 @@ def test_reverting_a_reselected_edit_never_installs_the_pre_claim_copy(owner, un
             if (m, p) != save or log.count(save) > 1:
                 return None
             _put(path, BASE)
-            body = {"detail": "The file changed.", "conflict": file_writes.FILE_CHANGED, "hash": content_digest(ONLINE)}
+            body = {"detail": "The file changed.", "conflict": file_changes.FILE_CHANGED, "hash": content_digest(ONLINE)}
             return 409, json.dumps(body).encode()
         rules.append(changed)
     elif interrupted in ("503", "outage", "unreachable"):

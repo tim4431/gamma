@@ -2566,7 +2566,7 @@ def page_file(ws: str, page_id: str, kind: str = "notes") -> tuple[dict, str] | 
     """The engine vault of the page and its file's path in it, of the class
     ``kind`` (gamma/vault/kinds.py: a note's for the file editor, a work
     folder's ``file`` for a decision on an agent's change to it,
-    gamma/file_writes.py); None for a page with no such file in one.
+    gamma/file_changes.py); None for a page with no such file in one.
     LinkError when the directory is not the vault's now (its marker gone or
     another's, its disk not there), as each round would find it: nothing
     there is read or written."""
@@ -2631,7 +2631,7 @@ def write_note(ws: str, page_id: str, text: str, hash: str, person=None) -> dict
     ``vault_disk.replace_note``, the bytes it replaced kept in the vault's
     history. Only a vault that pushes everything takes it: the file is then
     what the page becomes. Under the vault's round lock, refused while an
-    agent works there (``file_writes.Refused``, ``agent_working``), as
+    agent works there (``file_changes.Refused``, ``agent_working``), as
     the text editor's save is: the turn's end marks each note it changed
     as the agent's (``credit_notes``). ``person`` (``ops.Person``, the
     session's account and whether it reviews): who saved, so that the
@@ -2643,7 +2643,7 @@ def write_note(ws: str, page_id: str, text: str, hash: str, person=None) -> dict
     A page they set to Reading refuses the save
     (``page_reading.PageReading``), as it refuses their ops. → ``{hash,
     path}``; None for a page with no notes file."""
-    from . import file_writes, page_reading
+    from . import file_changes, page_reading
     from .agent_changes import PERSON
     from .local_agents import runner
     from .vault.pages import fits  # local: it imports this module
@@ -2671,8 +2671,8 @@ def write_note(ws: str, page_id: str, text: str, hash: str, person=None) -> dict
         raise LinkError("The vault is syncing: try again in a moment.")
     try:
         if runner.at_work([link["id"]]):
-            raise file_writes.Refused(file_writes.AGENT_WORKING, "An agent is working in this synced folder "
-                                                                 "now: save when it is done.")
+            raise file_changes.Refused(file_changes.AGENT_WORKING, "An agent is working in this synced folder "
+                                                                   "now: save when it is done.")
         not_in_the_cloud(root, rel)
         try:
             current = vault_disk.read(root, rel)

@@ -3047,7 +3047,7 @@ every suggestion, whoever made it. See the
 - **When Gamma reads the modes.** Gamma AI and MCP tools edit notes only.
   Chat reads the notes mode once per request (`_chat_scope`), MCP once
   per tracked call. A person's note edit uses `auth.person_of` and a code
-  view save uses `file_writes.write_text`. A local agent captures both
+  view save uses `file_changes.write_text`. A local agent captures both
   modes at the start of its turn. For external edits set to *While
   Reviewing*, the round reads the link maker's modes when it opens.
   A suggestion stays open across a switch to Editing.
@@ -3431,7 +3431,7 @@ person's save from Gamma's text editor (below) share the journal.
   ([documents.md](documents.md#viewers)).
 - **Accept** is the journal's keep. **Reject** of an open row and **Undo**
   of a kept one put its `before` back in the file, **Redo** its `after`
-  (`file_writes.revert`, never `ai_revert`): at the one place the other
+  (`file_changes.revert`, never `ai_revert`): at the one place the other
   side stands now, by the vault's atomic replace with the file's mode, the
   lines given the ends the file uses there now (an editor that rewrote
   them since gets no line of the old kind back), the bytes of the first
@@ -3461,7 +3461,7 @@ person's save from Gamma's text editor (below) share the journal.
   refuses. Either way the row reopens measured on the written file and
   drops `rejected`. A row rejected before this existed has no `rejected`
   and takes the Redo path.
-- **A person's save from the text editor** (`file_writes.write_text`,
+- **A person's save from the text editor** (`file_changes.write_text`,
   [work_folders.md](work_folders.md#editing-a-text-file)) is the person's
   own change. When Reviewing files, each hunk is their suggestion
   (`source` `person`, `account` the person, `agent` `{}`), drawn and
@@ -3967,7 +3967,7 @@ once per request, so a lock set while a reply runs stops its next write.
     (`routers/integrations.undo_token_change`), when the undo would write a
     Reading page.
 - **The account's own session.**
-  - `file_writes.write_text` checks only the file lock. A save of
+  - `file_changes.write_text` checks only the file lock. A save of
     a tracked Markdown note (`folder_links.write_note`) checks only the
     notes lock, even though the editor writes a file on disk.
   - `ops._apply` checks the notes lock before the batch's op
@@ -3983,7 +3983,7 @@ once per request, so a lock set while a reply runs stops its next write.
   other kinds the notes lock. `agent_changes.keep` checks each row in
   Accept all and leaves locked suggestions open. A single decision,
   undo or redo on a locked surface returns 403.
-  - `file_writes.revert` checks before writing the file. For notes,
+  - `file_changes.revert` checks before writing the file. For notes,
     `page_reading.record_lock` finds the first locked page a revert
     would write under the write lock. It checks the recorded page, the
     block's current page, both ends of a move, a creation or deletion's

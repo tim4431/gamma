@@ -1187,7 +1187,7 @@ For `POST /ai/changes/{id}`:
   Reopen never forces.
 - A note's Undo and Redo go by `/ai/revert`, with its 409s and 404.
   The row is read again under the write lock. A file's go by
-  `file_writes.revert`, which writes the work folder's file in place or
+  `file_changes.revert`, which writes the work folder's file in place or
   as a new stored version. Its 409s carry a conflict none can force
   (`file_changed`, `file_unreadable`, `agent_working`, `vault_paused`,
   `vault_offline`, `vault_refused`). See [Reviewing changes](ai.md#reviewing-changes).

@@ -1101,7 +1101,7 @@ the section is not drawn.
 
 The [code view](documents.md#viewers) reads and saves the whole file at
 `/api/pages/{id}/text` on every server (`routers/page_text.py`).
-`gamma/file_writes.py` chooses where to read and write. The page must
+`gamma/file_changes.py` chooses where to read and write. The page must
 carry `work_folder` and a document with `format: "text"` in the
 [formats registry](documents.md#formats). A Markdown note goes through
 the [notes file editor](synced_vaults.md#the-routes).

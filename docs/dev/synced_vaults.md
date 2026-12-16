@@ -1076,7 +1076,7 @@ The [text editor](work_folders.md#editing-a-text-file)
 writes a local work folder's text file in place. When the vault is paused
 or choosing files, the text read says why the file is read-only.
 Reject, Undo and Redo of
-a suggestion put the affected lines back (`file_writes.revert`). Both
+a suggestion put the affected lines back (`file_changes.revert`). Both
 use the same atomic replace as a note's, keeping the file's mode and the
 replaced bytes in the vault's history. The round reads the new bytes as
 any change on disk. A note's link to a file names its
@@ -2405,7 +2405,7 @@ holds now), the text one Gamma can hold (`md_lens.parse`, no block past
 `ops.MAX_CONTENT`), through `replace_note` with its history, under the
 vault's lock, then the page's round is marked to run at once. While an
 agent works in the folder it refuses (409 `{detail, conflict:
-"agent_working"}`, `file_writes.Refused`) and writes nothing, as the
+"agent_working"}`, `file_changes.Refused`) and writes nothing, as the
 text editor does, so the turn's end never marks a person's save as the
 agent's. A Markdown save follows the notes mode. A lock on the notes
 refuses the save (423, `page_reading.PageReading`). A lock on the

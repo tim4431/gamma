@@ -194,7 +194,7 @@ def ai_change_decide(change_id: str, payload: AIChangeDecision, request: Request
     and reopen are the person's: 403 to an integration token, which undoes and
     redoes only the changes made for its account (404 for another's), and
     none of a file's (``agent_changes.FILE``), whose undo and redo write the
-    file (gamma/file_writes.py ``revert``: its 409s carry a
+    file (gamma/file_changes.py ``revert``: its 409s carry a
     conflict that cannot be forced)."""
     ws = require_ws(request, write=True)
     if payload.decision in ("keep", "reopen"):

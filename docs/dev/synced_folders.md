@@ -487,8 +487,7 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |
-| `backend/gamma/routers/page_text.py`, `backend/gamma/file_writes.py` | The text API and the edit checks |
-| `backend/gamma/file_changes.py` | Suggestions |
+| `backend/gamma/routers/page_text.py`, `backend/gamma/file_changes.py` | The text API, suggestions, the edit checks |
 | `backend/gamma/computers/` | The channel and wakes |
 | `frontend/src/documents/textSessions.js` | Edit sessions and saving |
 | `frontend/src/editor/editingModes.js`, `pageReading.js` | The two modes and Reading |
