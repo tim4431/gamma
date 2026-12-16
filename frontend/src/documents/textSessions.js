@@ -18,6 +18,7 @@ import { redo as redoCmd, redoDepth, undo as undoCmd, undoDepth } from "@codemir
 import { AGENT_RETRY_MS, changesBetween, compareLines, rebase, resolveLines, saveDue, textOf } from "./viewers/textEdit.js";
 import { textDrafts } from "./textDrafts.js";
 import { noteReview } from "../chat/noteReview.js";
+import { decisionLog } from "../chat/decisionLog.js";
 import { t } from "../shared/i18n/i18n.js";
 
 const SYSTEM = {
@@ -129,7 +130,7 @@ const editors = new Map();
 export function registerFileEditor(view, pageId, updates) {
   editors.set(view, pageId);
   const resetIfEmpty = () => {
-    if (pageId && !fileHistoryDepths(pageId).undo) noteReview.historyDropped(pageId, "file", Infinity);
+    if (pageId && !fileHistoryDepths(pageId).undo) decisionLog.historyDropped(pageId, "file", Infinity);
   };
   resetIfEmpty();
   const watch = ({ transactions }) => {
@@ -141,7 +142,7 @@ export function registerFileEditor(view, pageId, updates) {
       // entry while CodeMirror trims several from the bottom.
       if (!after && (before || (redoDepth(tr.startState) && !redoDepth(tr.state)))) resetIfEmpty();
       else if (after < before && tr.docChanged && tr.annotation(Transaction.addToHistory) !== false) {
-        noteReview.historyDropped(pageId, "file", before + 1 - after);
+        decisionLog.historyDropped(pageId, "file", before + 1 - after);
       }
     }
   };

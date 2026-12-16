@@ -34,6 +34,7 @@
 //   and faded (ink/InkLayer.jsx), each with Accept and Reject
 //   (editor/ReviewButtons.jsx) where the viewer may decide them. Accept
 //   keeps it in the journal, Reject undoes it; either way it goes from here.
+//   Each press is one step of the page's undo (chat/decisionLog.js).
 // - Shown (`shown`): a press on a change's row in the chat shows that one
 //   change where it landed, from the reply's own record, until it is
 //   hidden (Esc, a press outside it, its Hide) or decided; one at a time. A
@@ -46,9 +47,9 @@
 // yet is read in a batch (`useChangeState`).
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { t } from "../shared/i18n/i18n.js";
-import { makeId, sameJson } from "../shared/model/blockModel.js";
 import { isYou } from "./agents.js";
 import { authorsOf, byAt, CHANGE_STATES, chains, FILE_TOOL, goneFrame, isFileChange, isObject, isUndone, noteChanges, recordFrame } from "./reviewChanges.js";
+import { connectStore, setCanReopen, withStep } from "./decisionLog.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;
 const EMPTY = [];
@@ -244,6 +245,18 @@ function heldRow(id) {
   }
   return null;
 }
+// The pages whose typing depths a press on `ids` takes (decisionLog.js
+// withStep): those holding them. For ids whose page we have yet to learn,
+// include any page on screen and any open editor whose rows are still on
+// their way. Off screen both depths are zero.
+function pressPages(ids) {
+  const pages = [];
+  const unknown = new Set(ids);
+  for (const [page, rows] of snapshot.pages) {
+    for (const row of rows) if (unknown.delete(row.change_id) && !pages.includes(page)) pages.push(page);
+  }
+  return unknown.size ? [...pages, ...watching.keys(), ...fileFlushes.keys()] : pages;
+}
 // Save the named pages and those of the file hunks in `ids`. A page
 // decision names its page even before the first hunk exists. A failed
 // save there stops the decision. For an unknown id (a card off screen)
@@ -288,84 +301,6 @@ async function changedWithTyping(id, saved) {
   const err = new Error(t("This suggestion changed with your typing: decide it again."));
   if (fresh.length === 1) err.blockId = fresh[0].blockId;
   return err;
-}
-
-// A page's decisions outlive its views and the typing histories those
-// views may reset. Like the store itself they go with the tab on a switch
-// of workspace. An older server never advertises reopen in a page read.
-const logs = new Map(); // page id → {done, redo}, newest last
-// One map per press still on its way: page id → depths at the press
-// (null where none are needed). Two decisions can overlap on one page.
-const pending = new Set();
-function stepping(pageId) {
-  for (const pages of pending) if (pages.has(pageId)) return true;
-  return false;
-}
-const stepListeners = new Set();
-let canReopen = false;
-const noDepths = () => ({ file: { undo: 0, redo: 0 }, notes: { undo: 0, redo: 0 } });
-let readDepths = noDepths;
-function historyDepths(pageId) {
-  const { file, notes } = readDepths(pageId);
-  return { file: { ...file }, notes: { ...notes } };
-}
-
-// Old entries leaving a typing history lower the depth at every press
-// that used it. A Reject's own reread can reset it before the step lands.
-// A clear (Infinity) also empties the typing Redo stack.
-function historyDropped(pageId, surface, count) {
-  function lower(depths) {
-    const depth = depths[surface];
-    depth.undo = Math.max(0, depth.undo - count);
-    if (count === Infinity) depth.redo = 0;
-  }
-  for (const [page, log] of logs) {
-    if (pageId !== null && page !== pageId) continue;
-    for (const step of log.done) lower(step.depths);
-    for (const step of log.redo) lower(step.undoneDepths);
-  }
-  for (const pages of pending) {
-    for (const [page, depths] of pages) if (depths && (pageId === null || page === pageId)) lower(depths);
-  }
-}
-
-// One press, one step, even when only the first part of a batch went
-// through. Take the depths at the press, before any file save. For a
-// folder the server's first decided row names the page that owns the step.
-// Pass `pageId` when the save may still make ids for this press.
-async function withStep(ids, decision, force, run, pageId = "") {
-  if (!canReopen || force || (!ids.length && !pageId) || (decision !== "keep" && decision !== "reject")) return run(null);
-  const depths = new Map();
-  if (pageId) depths.set(pageId, historyDepths(pageId));
-  const unknown = new Set(ids);
-  for (const [page, rows] of snapshot.pages) {
-    for (const row of rows) {
-      if (unknown.delete(row.change_id) && !depths.has(page)) depths.set(page, historyDepths(page));
-    }
-  }
-  // For ids whose page we have yet to learn, include any open editor
-  // whose rows are still on their way. Off screen both depths are zero.
-  if (unknown.size) {
-    for (const page of [...watching.keys(), ...fileFlushes.keys()]) {
-      if (!depths.has(page)) depths.set(page, historyDepths(page));
-    }
-  }
-  const decided = [];
-  pending.add(depths);
-  try {
-    return await run(decided);
-  } finally {
-    if (pending.delete(depths) && decided.length) {
-      const pageId = decided[0].pageId;
-      const step = { id: makeId(), pageId, kind: decision === "keep" ? "accept" : "reject",
-        decided, depths: depths.get(pageId) || noDepths() };
-      if (!logs.has(pageId)) logs.set(pageId, { done: [], redo: [] });
-      const log = logs.get(pageId);
-      log.done.push(step);
-      log.redo.length = 0;
-      for (const listener of stepListeners) listener(step);
-    }
-  }
 }
 
 // Remember each record before posting: the server's nudge can take it
@@ -512,102 +447,6 @@ async function rejectBlock(blockId, { force = false, refused = failure }, decide
   }
 }
 
-const decidedSince = () => new Error(t("This suggestion was decided since."));
-
-// The server measures a hunk again on reopen and on later saves. The
-// edit is its before and after text, wherever those lines now stand.
-function sameSuggestion(d) {
-  const row = heldRow(d.changeId);
-  if (!d.record || !row?.revert) return false;
-  if (!d.file) return sameJson(row.revert, d.record);
-  return row.tool === FILE_TOOL && row.revert.before === d.record.before && row.revert.after === d.record.after;
-}
-
-// Reopen in reverse decision order. Redo follows the original order,
-// with each new stamp replacing the one its Undo used. A person's later
-// typing can change a row without changing its id.
-async function replay(step, log, depths) {
-  const pages = new Set(depths.keys());
-  const redoDepths = depths.get(step.pageId);
-  const redo = !!redoDepths;
-  const reject = step.kind === "reject";
-  const written = new Set();
-  const redone = [];
-  try {
-    for (const d of redo ? step.decided : [...step.decided].reverse()) {
-      if (redo && !sameSuggestion(d)) {
-        throw new Error(t("This suggestion changed since."));
-      }
-      const body = redo ? decisionBody(reject ? "reject" : "keep") : { decision: "reopen", stamp: d.stamp };
-      const answer = await post(changePath(d.changeId), body);
-      if (!pending.has(depths)) throw decidedSince();
-      const page = answer.page_id || d.pageId;
-      pages.add(page);
-      if (redo ? !answer.stamp : answer.noop) {
-        if (answer.state && answer.state !== OPEN) settle([d.changeId], answer.state);
-        throw decidedSince();
-      }
-      if (redo) redone.push({ ...d, stamp: answer.stamp, pageId: page });
-      if (reject && d.file && !answer.noop) written.add(page);
-    }
-    if (!redo) {
-      step.undoneDepths = historyDepths(step.pageId);
-      log.redo.push(step);
-    }
-  } finally {
-    if (pending.has(depths)) {
-      // The rows a partial Redo decided can be undone again.
-      if (redone.length) {
-        step.decided = redone;
-        step.depths = redoDepths;
-        depths.set(step.pageId, null); // now counted in done
-        log.done.push(step);
-        settle(redone.map((d) => d.changeId), reject ? UNDONE : KEPT);
-      }
-      const reads = [...pages].map((page) => noteReview.load(page));
-      for (const page of written) for (const { reread } of fileFlushes.get(page) || EMPTY) reads.push(reread());
-      await Promise.all(reads);
-    }
-  }
-  // Undo Reject can put back different line endings. Take the file's
-  // reopened record, keeping a note's whole record as it was decided.
-  if (!redo) for (const d of step.decided) {
-    if (d.file) d.record = heldRow(d.changeId)?.revert || d.record;
-  }
-}
-
-// The notice can take a step from anywhere in the done list. A failed
-// save leaves it there for another try. Once we start, a refusal uses
-// it up, and what already went through stands.
-async function stepDecision(step, redo) {
-  if (!step) return { ok: false, error: decidedSince() };
-  const log = logs.get(step.pageId);
-  const from = redo ? log?.redo : log?.done;
-  const depths = new Map([[step.pageId, null]]);
-  for (const d of step.decided) depths.set(d.pageId, null);
-  if ([...depths.keys()].some(stepping)) return { ok: false, busy: true };
-  if (!from?.includes(step)) return { ok: false, error: decidedSince() };
-  pending.add(depths);
-  try {
-    if (redo) depths.set(step.pageId, historyDepths(step.pageId));
-    // The decided ids are gone from the store. Flush their pages
-    // directly so flushFiles' best effort for unknown ids cannot pass
-    // over a failed save on the very file we are about to write.
-    for (const page of depths.keys()) {
-      for (const { flush } of [...(fileFlushes.get(page) || EMPTY)]) await flush();
-    }
-    const index = from.indexOf(step);
-    if (index < 0 || !pending.has(depths)) throw decidedSince(); // cleared during the save
-    from.splice(index, 1);
-    await replay(step, log, depths);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error };
-  } finally {
-    pending.delete(depths);
-  }
-}
-
 export const noteReview = {
   subscribe(listener) {
     listeners.add(listener);
@@ -621,39 +460,6 @@ export const noteReview = {
   highlightsOn: (pageId) => drawIndex().highlights.get(pageId) || EMPTY,
   // How the store reaches the server: `fn(path, init)` (app/App.jsx; tests).
   setRequest(fn) { request = fn; },
-  // The page's typing histories at this instant, file and notes each
-  // with {undo, redo}. A surface with no history lets the decision through.
-  configureHistory({ depths = noDepths } = {}) { readDepths = depths; },
-  // The notes share one history across pages (null); a file names its page.
-  historyDropped,
-  // Signing out can leave this tab open for another account. Forget
-  // presses still on their way too, so their replies make no new step.
-  forgetSteps() {
-    logs.clear();
-    pending.clear();
-    canReopen = false;
-  },
-  onStep(listener) {
-    stepListeners.add(listener);
-    return () => stepListeners.delete(listener);
-  },
-  stepping,
-  undoStep: (step) => stepDecision(step, false),
-  redoStep: (step) => stepDecision(step, true),
-  // Newer typing on the focused surface goes first. A reset of that
-  // history lowers its depth, so the decision is still reachable.
-  topStep(pageId, surface, redo = false) {
-    const log = logs.get(pageId);
-    if (!log) return null;
-    const now = readDepths(pageId)[surface];
-    while (log.redo.length && now.undo > log.redo.at(-1).undoneDepths[surface].undo) log.redo.pop();
-    if (redo) {
-      const step = log.redo.at(-1);
-      return step && now.redo <= step.undoneDepths[surface].redo ? step : null;
-    }
-    const step = log.done.at(-1);
-    return step && now.undo <= step.depths[surface].undo ? step : null;
-  },
   // A code view edits the page's file: `flush()` saves its typing before
   // any decision on the page's file hunks (`flushFiles`), resolving true
   // when it saved some, false when clean. A failed save throws.
@@ -720,7 +526,7 @@ export const noteReview = {
       if (loads.get(pageId) !== read) return; // dropped meanwhile
       loads.delete(pageId);
       if (answer) {
-        canReopen = answer.reopen === true;
+        setCanReopen(answer.reopen === true);
         const rows = read.merges.reduce((held, changes) => mergedRows(held, changes, pageId), heldRows(answer.changes));
         const before = snapshot.pages.get(pageId) || [];
         const ids = new Set(rows.map((r) => r.change_id));
@@ -893,6 +699,16 @@ export const noteReview = {
     if (!reading) reading = Promise.resolve().then(readStates);
   },
 };
+
+// The decision log's reach into the store (decisionLog.js `store`).
+connectStore({
+  pagesOf: pressPages,
+  heldRow,
+  post: (id, decision, stamp) => post(changePath(id), decision === "reopen" ? { decision, stamp } : decisionBody(decision)),
+  settle,
+  load: (pageId) => noteReview.load(pageId),
+  editors: (pageId) => fileFlushes.get(pageId) || EMPTY,
+});
 
 // The most ids one request names (gamma/agent_changes.py MAX_IDS).
 const MAX_IDS = 500;

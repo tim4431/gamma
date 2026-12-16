@@ -1690,7 +1690,7 @@ for the server's permission and revision checks.
   own undo histories.
 - **Accept and Reject in the history.** Each press of Accept or Reject
   on any surface is one step of the page's decision log
-  (`chat/noteReview.js`, made only when the server's page read
+  (`chat/decisionLog.js`, made only when the server's page read
   advertises `reopen`), with the depths of the file's and the notes'
   typing histories at the press; App says "Suggestion accepted." (or
   rejected, or "{n} suggestions …") with Undo. Ctrl+Z in the code view

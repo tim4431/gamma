@@ -1,5 +1,5 @@
-// Accept and Reject as steps of the page's undo (chat/noteReview.js, its
-// decision log; docs/dev/ai.md "Reviewing changes"), as App wires them:
+// Accept and Reject as steps of the page's undo (chat/decisionLog.js;
+// docs/dev/ai.md "Reviewing changes"), as App wires them:
 // each step says so with Undo beside it, whatever surface made it
 // (`sayUndoable`); the log reads the page's typing histories (the code
 // view's, documents/textSessions.js fileHistoryDepths; the notes',
@@ -8,7 +8,7 @@
 // gesture) reaches App's undo command (`undoCommand`), so it takes back a
 // decision too. The words are chat/decisionWords.js's.
 import { useCallback, useEffect, useRef } from "react";
-import { noteReview } from "./noteReview.js";
+import { decisionLog } from "./decisionLog.js";
 import { configureFileUndo, fileHistoryDepths } from "../documents/textSessions.js";
 import { decisionNotice, decisionReport } from "./decisionWords.js";
 
@@ -30,23 +30,23 @@ export function useDecisionUndo({ account, setStatus, sayUndoable, focusedPageRe
     const msg = decisionReport(result, step, redo);
     if (msg) latest.current.setStatus(msg);
   }, []);
-  useEffect(() => { noteReview.forgetSteps(); }, [account]);
+  useEffect(() => { decisionLog.forgetSteps(); }, [account]);
   useEffect(() => {
-    noteReview.configureHistory({ depths: (pageId) => ({
+    decisionLog.configureHistory({ depths: (pageId) => ({
       file: fileHistoryDepths(pageId),
       notes: pageId === focusedPageRef.current ? latest.current.notesDepths() : ZERO,
     }) });
     configureFileUndo((redo) => latest.current.undoCommand(redo));
-    const off = noteReview.onStep((step) => latest.current.sayUndoable(decisionNotice(step),
-      () => noteReview.undoStep(step).then((result) => report(result, step, false))));
-    return () => { off(); noteReview.configureHistory(); configureFileUndo(null); };
+    const off = decisionLog.onStep((step) => latest.current.sayUndoable(decisionNotice(step),
+      () => decisionLog.undoStep(step).then((result) => report(result, step, false))));
+    return () => { off(); decisionLog.configureHistory(); configureFileUndo(null); };
   }, [focusedPageRef, report]);
   return useCallback((surface, redo, pageId = focusedPageRef.current) => {
     if (!pageId) return false;
-    if (noteReview.stepping(pageId)) return true;
-    const step = noteReview.topStep(pageId, surface, redo);
+    if (decisionLog.stepping(pageId)) return true;
+    const step = decisionLog.topStep(pageId, surface, redo);
     if (!step) return false;
-    (redo ? noteReview.redoStep(step) : noteReview.undoStep(step)).then((result) => report(result, step, redo));
+    (redo ? decisionLog.redoStep(step) : decisionLog.undoStep(step)).then((result) => report(result, step, redo));
     return true;
   }, [focusedPageRef, report]);
 }

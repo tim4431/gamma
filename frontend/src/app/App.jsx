@@ -59,6 +59,7 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { decisionLog } from "../chat/decisionLog.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
 import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
@@ -4900,7 +4901,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     caretRef,
     caretBeforeRef,
     // the review decisions' place among this history's entries
-    onHistoryDrop: (count) => noteReview.historyDropped(null, "notes", count),
+    onHistoryDrop: (count) => decisionLog.historyDropped(null, "notes", count),
     onCaret: (caret) => { pendingCaretRef.current = caret; },
     // a run of typing in a box's editor merges like one in a row's, and
     // an undo there keeps that editor, not the box's row, open
