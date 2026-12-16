@@ -262,8 +262,8 @@ async function openFolderWithGamma(dir) {
     const picked = await ctx.pickDirectory('Open with Gamma',
       'Choose this folder to let Gamma read it: the App Store version reaches a folder only once you choose it here.', dir);
     if (!picked) return {};
-    const link = await ctx.addDirectoryVault(picked);
-    return link ? { workspace: link.workspace_id, folder: link.folder_id, track: link.id } : {};
+    const made = await ctx.workFolderOf(picked);
+    return made ? { workspace: made.link.workspace_id, folder: made.link.folder_id, track: made.link.id } : {};
   }
   const r = await whereIs(dir);
   if (r.is === 'hidden') throw new Error(`${dir} is kept by another account on this computer.`);

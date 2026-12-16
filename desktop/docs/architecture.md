@@ -422,9 +422,9 @@ the host runs).
    vault on the host with `remote_url`, `workspace`, `token` and
    `token_id`; a vault that fails to be made revokes the token.
 
-**A directory's vault** (`addSyncedFolder`, `addDirectoryVault`,
-`workFolderOf`): the directory becomes a work folder (below) in a new
-folder named after it (`new_folder`). It comes three ways:
+**A directory's vault** (`addSyncedFolder`, `workFolderOf`): the
+directory becomes a work folder (below) in a new folder named after it
+(`new_folder`). It comes three ways:
 
 - the picker of *Add a synced folder…*;
 - a directory already chosen (`oneByOne`'s *Sync the folder…*);
@@ -510,7 +510,7 @@ comes first (`oneByOne`): when two or more vaults of one file of the
 workspace already sit in the picked file's directory, and a directory's
 vault there would land in that very workspace, it asks "3 files in
 D:\Papers are synced one by one. Sync the folder instead?" *Sync the
-folder…* runs `addDirectoryVault` on that directory with no picker, and
+folder…* runs `workFolderOf` on that directory with no picker, and
 the new work folder takes the files' pages in when its dialog saves;
 *Push this file only* goes on.
 
@@ -1626,7 +1626,7 @@ hash, step 2). A paper opened on a train does not go to the NAS.
 granted it, and a file from Finder only for one run: a folder handed over
 opens the picker at it (`pickDirectory(…, dir)`, *Choose this folder to
 let Gamma read it…*), whose choice becomes a work folder
-(`addDirectoryVault`, its `reachFolder` restarting the server with the new
+(`workFolderOf`, its `reachFolder` restarting the server with the new
 bookmark); a PDF is added to the library (`addPdf`, below); any other file
 is refused (`This build of Gamma opens PDFs only.`).
 

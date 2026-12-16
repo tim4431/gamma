@@ -2208,7 +2208,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     openOriginal,
     keepOffline,
     addFolderVault: vaults.addFolderVault,
-    addDirectoryVault: vaults.addDirectoryVault,
+    workFolderOf: vaults.workFolderOf,
     addFileVault: vaults.addFileVault,
     vaultAsk: vaults.vaultAskState,
     answerVault: vaults.answerVault,
