@@ -16,6 +16,7 @@
 // person replaced a range or typed into it in several steps.
 import { Annotation, ChangeSet, Compartment, StateField, Text, Transaction } from "@codemirror/state";
 import { history, isolateHistory, redoDepth } from "@codemirror/commands";
+import { characterEnd, characterStart } from "../../shared/lib/wordDiff.js";
 
 // A text as CodeMirror holds it: its lines split at \r\n, \r or \n (the
 // view's own rule), so a file saved with CRLF and the view's text compare
@@ -147,6 +148,14 @@ function replacement(from, old, insert) {
   while (t < most - h && old.charCodeAt(old.length - 1 - t) === insert.charCodeAt(insert.length - 1 - t)) t++;
   if (splitsPair(old, old.length - t) || splitsPair(insert, insert.length - t)) t--;
   return { from: from + h, to: from + old.length - t, insert: insert.slice(h, insert.length - t) };
+}
+
+// The part of a comparison's line `text` that differs from the other
+// side's line `peer` (FileComparison.jsx marks it): [from, to) of `text`,
+// whole characters as a reader counts them; null for none.
+export function changedSpan(text, peer) {
+  const edit = peer == null ? null : replacement(0, peer, text);
+  return edit && [characterStart(text, edit.from), characterEnd(text, edit.from + edit.insert.length)];
 }
 
 // Line breaks and repeated lines can hide the same edit in two different

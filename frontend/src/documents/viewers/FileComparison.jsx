@@ -6,6 +6,8 @@ import { t, tn } from "../../shared/i18n/i18n.js";
 import { ariaShortcut, chordLabel, composing } from "../../shared/lib/hotkeys.js";
 import { Icon, IconButton, TextButton, matchShortcut, number } from "./FileControls.jsx";
 import { toCodePoints } from "./textAnchors.js";
+import { changedSpan } from "./textEdit.js";
+import { characterEnd, characterStart } from "../../shared/lib/wordDiff.js";
 import { downloadText } from "./FileNotices.jsx";
 
 // The other side of a comparison, by what it is: an earlier draft of the
@@ -89,33 +91,6 @@ const OVERVIEW_LIMIT = 400;
 // The context rows each side of a difference; a block's lines and a line's
 // characters before "Show more"; the lines one press shows.
 const CONTEXT = 2, BLOCK_LINES = 60, LINE_CHARS = 800, MORE_LINES = 200;
-const SEG = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-const JOINER = /[\uDC00-\uDFFF]|[\u0300-\u036f]|\u200d|\ufe0e|\ufe0f/;
-
-function graphemeStart(s, i) {
-  if (i <= 0) return 0;
-  if (i >= s.length) return s.length;
-  if (SEG) { const g = SEG.segment(s).containing(i); return g ? g.index : i; }
-  while (i > 0 && (JOINER.test(s[i]) || s[i - 1] === "\u200d")) i -= 1;
-  return i;
-}
-function graphemeEnd(s, i) {
-  if (i <= 0) return 0;
-  if (i >= s.length) return s.length;
-  if (SEG) { const g = SEG.segment(s).containing(i); return g && g.index < i ? g.index + g.segment.length : i; }
-  while (i < s.length && (JOINER.test(s[i]) || s[i - 1] === "\u200d")) i += 1;
-  return i;
-}
-function changedSpan(text, peer) {
-  if (peer == null || peer === text) return null;
-  const max = Math.min(text.length, peer.length);
-  let p = 0;
-  while (p < max && text.charCodeAt(p) === peer.charCodeAt(p)) p += 1;
-  let s = 0;
-  while (s < max - p && text.charCodeAt(text.length - 1 - s) === peer.charCodeAt(peer.length - 1 - s)) s += 1;
-  return [graphemeStart(text, p), graphemeEnd(text, text.length - s)];
-}
 
 /**
  * Lines wrap (never clip). Very long lines show a window centred on the first
@@ -128,8 +103,8 @@ function LineText({ text, peer, max, expanded, onExpand }) {
   let to = text.length;
   if (!expanded && text.length > max) {
     const focus = span ? span[0] : 0;
-    from = graphemeStart(text, Math.max(0, Math.min(focus - 80, text.length - max)));
-    to = graphemeEnd(text, Math.min(text.length, from + max));
+    from = characterStart(text, Math.max(0, Math.min(focus - 80, text.length - max)));
+    to = characterEnd(text, Math.min(text.length, from + max));
   }
   const hidden = toCodePoints(text, from) + toCodePoints(text.slice(to), text.length - to);
   let body;

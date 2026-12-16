@@ -121,6 +121,19 @@ export const characterBreak = (s, x) => x <= 0 || x >= s.length || (GRAPHEMES
   ? GRAPHEMES.segment(s).containing(x).index === x
   : !(/[\ud800-\udbff]/.test(s[x - 1]) && /[\udc00-\udfff]/.test(s[x])));
 
+// Offset `x` of `s` moved back (characterStart) or on (characterEnd) to a
+// break between two characters as `characters` counts them, so that a mark
+// from one to the other holds whole characters; within `s`.
+export const characterStart = (s, x) => (x <= 0 ? 0 : x >= s.length ? s.length
+  : GRAPHEMES ? GRAPHEMES.segment(s).containing(x).index : x - !characterBreak(s, x));
+export function characterEnd(s, x) {
+  if (x <= 0) return 0;
+  if (x >= s.length) return s.length;
+  if (!GRAPHEMES) return x + !characterBreak(s, x);
+  const { index, segment } = GRAPHEMES.segment(s).containing(x);
+  return index < x ? index + segment.length : x;
+}
+
 // The UTF-16 length of `units[from, to)`.
 export const width = (units, [from, to]) => {
   let n = 0;

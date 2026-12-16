@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { EditorState, Transaction } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import {
-  SAVE_IDLE_MS, SAVE_MOST_MS, changesBetween, compareLines, fileHistory, lineRuns, onBase, rebase, receiveText, resolveLines, saveDue, textOf,
+  SAVE_IDLE_MS, SAVE_MOST_MS, changedSpan, changesBetween, compareLines, fileHistory, lineRuns, onBase, rebase, receiveText, resolveLines, saveDue, textOf,
 } from "../src/documents/viewers/textEdit.js";
 
 const apply = (a, b) => changesBetween(a, b).apply(textOf(a)).toString();
@@ -178,6 +178,20 @@ test("a comparison can mix deletions, additions and a final newline without gene
   assert.equal(resolveLines(lines, [true, false]), null);
   assert.equal(resolveLines(lines, [true, true, false]).toString(), "one\nmiddle\nb\nz\ntail\n");
   assert.equal(resolveLines(lines, [false, true, true]).toString(), "one\na\nmiddle\nb\nz\ntail");
+});
+
+test("a comparison marks the characters of a line that differ, never a character both sides keep or half of one", () => {
+  const marked = (text, peer) => {
+    const span = changedSpan(text, peer);
+    return span && text.slice(...span);
+  };
+  const long = "% " + "x".repeat(900);
+  assert.equal(marked(`${long}😀`, `${long}😁`), "😀", "an emoji sharing its high surrogate with the other side's is marked whole");
+  assert.equal(marked("👨‍👩‍👧😀b", "😀b"), "👨‍👩‍👧", "a family that came before a kept emoji sharing its first half: the emoji stays unmarked");
+  assert.equal(marked("👨‍👩‍👧", "👨‍👩‍👦"), "👨‍👩‍👧", "a family that differs in one member is marked whole");
+  assert.equal(marked("café", "cafe"), "é", "an accent added marks its letter");
+  assert.equal(marked("same", "same"), null);
+  assert.equal(marked("added", null), null, "a line the other side lacks is marked by its row");
 });
 
 test("generated edits on repeated text are symmetric, converge when clean and round-trip both choices", () => {
