@@ -263,3 +263,43 @@ test("the heads drawn, the saved hunks' and the typing's, stand in the order of 
   assert.equal(hunkHolding(heads, shown.line(5).to), "live:0", "to the end of its last line");
   assert.equal(hunkHolding(heads, shown.line(3).from), "", "between hunks, none");
 });
+
+// A saved hunk of three lines, 2 to 4, and the lines after it.
+const THREE = "top\nAgent one.\nAgent two.\nAgent three.\nafter\nlast\n";
+const three = change("file:a", 2, "old\n", "Agent one.\nAgent two.\nAgent three.\n");
+const headOf = (state) => drawnHeads(state).find((h) => h.key === "file:a");
+// The hunk's first and last line in `state`, by number.
+const linesHeld = (state) => [state.doc.lineAt(headOf(state).at).number, state.doc.lineAt(headOf(state).end).number];
+const holding = (state, pos) => hunkHolding(drawnHeads(state), pos);
+
+test("typing in a saved hunk, once it is drawn or before: a line split in it or words added to its end are its own, the line after it never", () => {
+  // The edit typed once the hunk is drawn (mapped through the transaction,
+  // as in Editing), or before (drawn on the saved text and mapped through
+  // the typing not saved).
+  const typed = (edit) => {
+    const drawn = fieldWith({ changes: [three], fileHash: "v2" }, THREE);
+    const tr = drawn.update({ changes: edit(drawn.doc) });
+    return [["once drawn", tr.state], ["before", fieldWith({ changes: [three], fileHash: "v2", base: drawn.doc, local: tr.changes }, tr.state.doc.toString())]];
+  };
+  const cases = [
+    ["a line split in it", (d) => ({ from: d.line(2).from + 5, insert: "\n" }), [2, 5], (d) => [[d.line(5).from + 2, "file:a"], [d.line(6).from, ""]]],
+    ["two of its lines joined", (d) => ({ from: d.line(3).to, to: d.line(4).from }), [2, 3], (d) => [[d.line(4).from + 1, ""]]],
+    ["words typed at the end of its last line", (d) => ({ from: d.line(4).to, insert: " More" }), [2, 4], (d) => [[d.line(4).to, "file:a"]]],
+    ["a line begun after its last", (d) => ({ from: d.line(4).to, insert: "\nnew" }), [2, 4], (d) => [[d.line(5).to, ""]]],
+    ["its lines all gone: it ends at its head", (d) => ({ from: d.line(2).from, to: d.line(5).from }), [2, 2], (d) => [[d.line(2).from + 1, ""]]],
+  ];
+  for (const [what, edit, lines, carets] of cases) {
+    for (const [when, state] of typed(edit)) {
+      assert.deepEqual(linesHeld(state), lines, `${what}, ${when}`);
+      for (const [pos, key] of carets(state.doc)) assert.equal(holding(state, pos), key, `${what}, ${when}: the caret at ${pos}`);
+    }
+  }
+});
+
+test("a hunk kept from another version holds a line the version shown adds inside it", () => {
+  let state = fieldWith({ changes: [three], fileHash: "v2" }, THREE);
+  state = state.update({ changes: changesBetween(state.doc, THREE.replace("Agent two.\n", "Agent two.\nAgent two and a half.\n")) }).state;
+  state = state.update({ effects: setDiff.of({ changes: [three], fileHash: "v3" }) }).state;
+  assert.deepEqual(linesHeld(state), [2, 5], "the row still says v2: kept where it was drawn, the added line in it");
+  assert.equal(holding(state, state.doc.line(5).from + 1), "file:a");
+});
