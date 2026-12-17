@@ -245,10 +245,11 @@ from the bracket-pair pass.
 Implementation: `editor/latexInput.js` contains delimiter edits and the shared
 `escapedAt` check. `editor/latexLint.js` (pure) turns KaTeX's parse error
 into the underline range and applies the caret rule. `editor/BlockCmEditor.jsx`
-applies delimiter edits as atomic CodeMirror transactions and draws the
-underlines in its decoration field. `editor/latexCompletion.js`
-(pure, node-testable) holds the command catalog, the matching tiers, snippet
-insertion, the math span under the caret and Tab navigation;
+applies delimiter edits as atomic CodeMirror transactions, and the live
+renderer (`editor/liveRender.js`) draws the underlines in its decoration
+field. `editor/latexCompletion.js` (pure, node-testable) holds the command
+catalog, the matching tiers, snippet insertion, the math span under the
+caret and Tab navigation;
 `editor/LatexEditor.jsx` re-exports it and holds the preview and popup
 components with their placement (`useCaretAnchored`, also used by the "/"
 menu). `editor/BlockTree.jsx` computes the preview's docked anchor from the
@@ -410,7 +411,7 @@ formula and wraps), and the selection snaps over whole formulas, since a
 pointer over a widget maps to one of its edges. Ctrl+A keeps every formula
 drawn and the note its height.
 
-A press on a formula (`formulaPress` in `BlockCmEditor.jsx`) holds it drawn
+A press on a formula (`formulaPress` in `liveRender.js`) holds it drawn
 (`mathHoldField`), the caret at its start. Released without moving
 `DRAG_MIN`, it puts the caret just inside and shows the source, as a click
 always did; a drag selects from the edge it leaves, forward from the start

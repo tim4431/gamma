@@ -1,6 +1,6 @@
 // One renderer for every formula Gamma draws: a note's rendered view, a chat
 // reply, a comment, a text box, the backlinks, the block editor's in-place
-// widget (editor/BlockCmEditor.jsx MathWidget), the composer's chips
+// widget (editor/liveRender.js MathWidget), the composer's chips
 // (chat/ChipPreview.jsx), the LaTeX preview and the \command popup
 // (editor/LatexEditor.jsx). KaTeX's own HTML string, made once per formula
 // and kept in one cache, so the view drawn again when the editor closes, a

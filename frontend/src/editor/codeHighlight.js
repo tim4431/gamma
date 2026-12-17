@@ -13,7 +13,7 @@
 // A failed load is not kept: the next fence asks again.
 import { useSyncExternalStore } from "react";
 import { escapeHtml } from "../shared/lib/format.js";
-import { copyText } from "../shared/lib/utils";
+import { copyText } from "../shared/lib/clipboard.js";
 
 let highlightFence = null;
 let pending = null;

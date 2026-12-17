@@ -1,7 +1,7 @@
 // The source scanners for a note's math, images and tables, shared by the
 // rendered view (BlockTree's mdPreprocess, the tools in MdTools.jsx, the
 // object frame in MdObject.jsx) and the block editor's live rendering
-// (BlockCmEditor.jsx), so all of them agree on which construct is "the nth
+// (liveMarkdown.js), so all of them agree on which construct is "the nth
 // one". Pure: no DOM, no React.
 import { escapedAt } from "./latexInput.js";
 import { scanImageSyntax } from "./mdMarks.js";
