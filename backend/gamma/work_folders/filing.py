@@ -41,7 +41,7 @@ the two to the same answers.
 
 from . import marks
 from .library import STAMPS, follows, work_folder_of
-from ..documents.model import page_document
+from ..documents.model import page_document, text_version
 
 WRITERS = ("person", "vault", "mirror")
 
@@ -126,10 +126,7 @@ def _document(before: dict, patch: dict, writer: str, text_save: bool, require_b
     with online editing off."""
     w = work_folder_of(before)
     if text_save:
-        old, new = before.get("doc"), patch["doc"]
-        own = {k: v for k, v in old.items() if k != "copy"} if isinstance(old, dict) else {}
-        if not (own.get("format") == "text" and own.get("at") == "store"
-                and isinstance(new, dict) and new == {**own, "hash": new.get("hash"), "size": new.get("size")}):
+        if not text_version(before.get("doc"), patch["doc"]):
             raise Refused("document")
         return
     if w and writer == "person":

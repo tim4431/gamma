@@ -130,7 +130,7 @@ from .blocks_store import (
     page_for_file, page_root_id, subtree_refs, touch_page, trashed_page, valid_block_id, valid_parent_value,
     write_lock)
 from .db import connect_pages_db, format_stamp, page_now, parse_stamp
-from .documents.model import document_props, own_hash, page_document
+from .documents.model import document_props, own_hash, page_document, stored_name, text_version
 from .logbuf import log
 from .search import index as text_index
 from .storage import content_digest, store_file, upload_refs
@@ -529,6 +529,7 @@ class _Batch:
         # upload names the ops stopped / started referencing (gamma/upload_gc.py)
         self.dropped: set[str] = set()
         self.added: set[str] = set()
+        self.versions: set[str] = set()  # the text versions a mirror's batch replaced (``note_version``)
         self.doc_deleted = False  # a deleted block carried a PDF (a doc, or a highlight's doc_id)
         self.chats_filed: dict[str, str] = {}  # folder chats a tree delete filed into the library's history
         # block id → (the people its text named before the batch, and names now), for the Inbox
@@ -595,6 +596,14 @@ class _Batch:
                                for u in sorted(every_gained & every_lost)],
             "mentions_dropped": [{"block_id": b, "users": sorted(users - every_gained)}
                                  for b, users in lost.items() if b not in gone and users - every_gained]}
+
+    def note_version(self, old, new) -> None:
+        """A mirror's batch carrying a later save of a stored text document
+        (``documents.model.text_version``) replaced the stored file of
+        ``old``: ``after_commit`` keeps it as briefly as the save that
+        replaced it did where it was typed (``upload_gc.SHORT_S``)."""
+        if text_version(old, new) and old.get("hash") and old["hash"] != new["hash"]:
+            self.versions.add(stored_name(old["hash"], old["ext"]))
 
     def refs_changed(self, old: set, new: set) -> None:
         self.dropped |= old - new
@@ -799,6 +808,8 @@ class _Batch:
             content = _merged(self.merges, block_id, op["base"], content, row[0] or "", self.cursor)
         if patch:
             patch = _document_patch(patch)
+            if self.mirror and block_id == self.page_id and "doc" in patch:
+                self.note_version(props.get("doc"), patch["doc"])
         base_props = op.get("base_props")
         url = (patch or {}).get("ink_url")
         if url and isinstance(url, str) and url != props.get("ink_url"):
@@ -1435,8 +1446,9 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
     """Apply one batch inside one transaction (committed here) and log it.
     Returns ``{page_id, seq, at, actor, client, ops (as applied), deleted_ids,
     dropped_uploads, doc_deleted, chats_filed, mentions_added, mentions_moved,
-    mentions_dropped, cursor?, ink_conflicts?, changes?, nudge?}`` — hand it
-    to ``after_commit`` for the derived-data work and the room fan-out. The
+    mentions_dropped, cursor?, ink_conflicts?, versions?, changes?, nudge?}``
+    — hand it to ``after_commit`` for the derived-data work and the room
+    fan-out. The
     ``mentions_*`` are the batch's person mentions (``@name`` outside code;
     an insert counts every one it has) diffed across the whole batch, for
     the Inbox (``_Batch.mention_changes``). ``person``: the person the batch
@@ -1454,7 +1466,9 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
     ``shares_stopped``). ``dropped_uploads``: the
     upload names the batch stopped referencing (the names it started
     referencing have their orphan rows cleared in the same transaction —
-    gamma/upload_gc.py); ``doc_deleted``: a deleted block carried a PDF.
+    gamma/upload_gc.py); ``doc_deleted``: a deleted block carried a PDF;
+    ``versions``: the stored files of a text document a mirror's batch
+    replaced by a later save of it (``_Batch.note_version``).
     ``cursor`` (``{block, anchor, head}``, the writer's
     caret in the text it sent) comes back remapped into the text actually
     stored when a merge changed it; the text merges are computed before the
@@ -1604,6 +1618,8 @@ def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
         result["cursor"] = cursor
     if batch.ink_conflicts:
         result["ink_conflicts"] = batch.ink_conflicts
+    if batch.versions:
+        result["versions"] = sorted(batch.versions)
     if changes:
         made = changes.pop("made")
         result["changes"] = changes
@@ -1671,8 +1687,10 @@ def after_commit(ws: str, conn, result: dict, *, via: str = "", shares: bool = T
     the room in seq order as a rule (the client's ordered inbox copes with
     the exception). Then the derived data: the upload names the batch
     dropped go to the orphan check (gamma/upload_gc.py, debounced on its own
-    thread, never on the request), and when a deleted block carried a PDF,
-    data.db's rows of papers nothing carries any more go
+    thread, never on the request), a text document's versions a mirror's
+    batch replaced get the hour the save gave them where it was typed
+    (``upload_gc.retain``, on the request), and when a deleted block
+    carried a PDF, data.db's rows of papers nothing carries any more go
     (``search.index.purge_unused``; it may wait on data.db's lock). A batch
     that changed what a folder holds — a page refiled, a folder moved or
     deleted — re-checks the room peers a folder share admitted, and the
@@ -1696,6 +1714,11 @@ def after_commit(ws: str, conn, result: dict, *, via: str = "", shares: bool = T
         from .routers.shares import delete_folder_shares  # local: the router imports ops' neighbours
         result["shares_stopped"] = delete_folder_shares(ws, result["deleted_ids"])
     upload_gc.schedule(ws, result["dropped_uploads"])
+    for name in result.get("versions", ()):  # after the commit: retain takes the purge's lock
+        try:
+            upload_gc.retain(ws, name, upload_gc.SHORT_S)
+        except Exception as e:  # noqa: BLE001 — the version keeps the usual life
+            log.warning(f"[uploads] {result['page_id']}: could not shorten the life of {name}: {e}")
     if result["doc_deleted"]:
         text_index.purge_unused(ws, conn)
     inbox.from_ops(ws, result, via)

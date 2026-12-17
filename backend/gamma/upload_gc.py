@@ -41,8 +41,10 @@ Who notices what:
   (what a trashed copy it replaces held is left to ``reconcile``). A batch
   that drops nothing (typing in a block that keeps its image) costs nothing.
 - ``retain``, after a replacement that asked for a short life for the
-  outgoing file, records that file's row at once when nothing references
-  it: UPLOAD_GRACE_S is for an upload not attached yet, and this one was.
+  outgoing file (and after a mirror's batch carrying a later save of a
+  text document, ``ops.after_commit``), records that file's row at once
+  when nothing references it: UPLOAD_GRACE_S is for an upload not
+  attached yet, and this one was.
   A file some block still shows gets no short life at all.
 - ``reconcile`` is the whole picture of one workspace in one pass: one scan
   of the blocks that mention an upload, diffed against the stored files

@@ -175,7 +175,12 @@ the frontend changes: editing a mirror is editing a workspace.
   write never turns into a read. What
   is stored goes through the store, written whole
   (`storage.put_upload`, [user_db.md](user_db.md) "Stored files"), and so
-  do the presence checks, the missing-file sweep and a push's reads.
+  do the presence checks, the missing-file sweep and a push's reads. A
+  text file saved in the code view arrives as its page's new `doc`; the
+  version it replaced is kept an hour on the side that receives it, as on
+  the side where it was typed (`ops.after_commit`, `upload_gc.SHORT_S`),
+  so an editing session's autosaves do not pile up on a clone or the share
+  host.
 - **Deletions**: pages through the tombstones (the change feed's `deleted`
   entries, a page's row of the change log turned `deleted`), blocks
   through the diff. The trash ([home_library.md](home_library.md) "Recently

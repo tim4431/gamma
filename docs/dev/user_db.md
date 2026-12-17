@@ -1067,7 +1067,12 @@ track of the ones nothing uses.
   ([synced_vaults.md](synced_vaults.md#a-round)). A text save
   ([documents.md](documents.md#viewers) "Editing a text file") writes it
   for an hour (`upload_gc.SHORT_S`) for the version it replaced, and for
-  the bytes it stored when its save then failed. A file nothing
+  the bytes it stored when its save then failed. A server that receives
+  the save through a mirror (a clone, the share host behind a publication)
+  gives the version it replaced the same hour: the op batch of a mirror
+  whose root `doc` is a later save of the same stored text document
+  (`documents.model.text_version`) names the outgoing file in its result
+  (`versions`), and `ops.after_commit` retains it. A file nothing
   references then gets its `upload_orphans` record at once, past no upload
   grace (it was attached, not just uploaded). A file only highlights hold
   keeps its row for when the last of them goes, and then goes after its own

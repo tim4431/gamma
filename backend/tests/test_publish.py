@@ -17,8 +17,8 @@ from fractional_indexing import generate_key_between
 from conftest import account_of, doc_props, login, make_folder, make_page, make_user, workspace_of
 from test_cloud_auth import ISSUER, FakeAccountServer
 
-from gamma import cloud_auth, cloud_sync, publish, storage, sync_engine, text_editor, workspaces
-from gamma.db import connect_users_db, ws_uploads_dir
+from gamma import cloud_auth, cloud_sync, publish, storage, sync_engine, text_editor, upload_gc, workspaces
+from gamma.db import connect_pages_db, connect_users_db, ws_uploads_dir
 from gamma.documents.model import stored_name
 from gamma.integrations import create_token, resolve_token
 from gamma.storage import content_digest
@@ -410,6 +410,10 @@ def test_a_published_text_file_is_edited_where_it_was_published(publishing):
     assert r.status_code == 200, r.text
     sync(local_ws)
     assert host.get(url).json()["text"] == "line one\nline two, edited here\n"
+    # the version the save replaced is kept there the hour it is kept here (upload_gc.SHORT_S)
+    with connect_pages_db(workspace_of("pb_tex")) as conn:
+        assert conn.execute("SELECT keep_s FROM upload_retention WHERE name = ?",
+                            (stored_name(stem, ".tex"),)).fetchone() == (upload_gc.SHORT_S,)
 
 
 def test_publish_needs_a_cloud_identity_and_a_home_of_its_own(publishing, monkeypatch):
