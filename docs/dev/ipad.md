@@ -2133,15 +2133,13 @@ The iPad app shows this same bar, since it is the web app.
     edge, clear of the home indicator (`.editBar.atEdge`).
   - Its layer, `--z-editbar`, is over the compact shell's full-screen Notes
     panel and under the editor's own popups.
-  - The room it takes at the visual viewport's bottom (`editBarSpace()`)
-    is the editor's bottom scroll margin, so the caret scrolls into view
-    above it. An editor a key opens scrolls as it mounts, since focus
+  - Its top edge (`editBarTop()`) is the editor's covered bottom margin
+    (`EditorView.coveredMargins`), so the caret scrolls into view above
+    it. An editor a key opens scrolls as it mounts, since focus
     scrolls nothing, and a caret placed from outside
     (`setSelectionRange`) replaces that scroll's target, or a row taller
-    than the pane would scroll to its end. A row must not overflow its own
-    box downward or to the right: that makes it a scroller to CodeMirror,
-    which clips that margin to the row. Caret-anchored popups (the slash menu, the math preview,
-    `useCaretAnchored`) leave that room free.
+    than the pane would scroll to its end. Caret-anchored popups (the
+    slash menu, the math preview, `useCaretAnchored`) leave that room free.
   - On a narrow screen the tools scroll sideways and Done stays at the end.
 - **The keyboard stays up.** iPadOS keeps it while focus stays in the
   editor, and raises it again only for a `focus()` made during a gesture.

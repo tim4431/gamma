@@ -1,6 +1,6 @@
 // A note editor's links (docs/dev/mentions.md "The link card"), for
 // BlockCmEditor.jsx: a web link drawn as the rendered view's chip
-// (linkChip), an address pasted over selected words (pasteLinkOver), and
+// (linkChip, which noteWidgets.js draws), an address pasted over selected words (pasteLinkOver), and
 // the link card under the link the caret is in, with its form
 // (useEditorLinkCard). The links are linkEdit.js's spans; the card is
 // shared/ui/LinkCard.jsx's.
@@ -156,8 +156,8 @@ function EditorLinkCard({ view, card, labels, blockId, onEditing, onClose }) {
 // a press on a link's chip, until the caret moves; typing hides it. Its
 // form (Ctrl+K, a Link button, its ✎) holds it until it closes, and a press
 // outside the editor and the form closes both (`cbRef.current.onBlur`: the
-// editor's blur skipped the card's fields). `decoCtx`, the decoration
-// pass's context, gets the cards' context (`linkCtx`) and a chip's press
+// editor's blur skipped the card's fields). `decoCtx`, the context the
+// note widgets read (noteWidgets.js), gets the cards' context (`linkCtx`) and a chip's press
 // (`pressLink`). The answer's functions stay the same for the editor's
 // life, for the extensions it makes once: `update(u)` an update
 // listener's, `openForm()` linkCardHost.js's, `escape()` true when Escape

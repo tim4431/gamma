@@ -28,10 +28,11 @@ export const isUndone = (action, state) => (state ? state === UNDONE : !!action?
 // add_text_box's `edit`, a picture moved place_picture's `props`.
 const NOTE_TOOLS = { edit_block: "edit", create_block: "create", move_block: "move", delete_block: "delete" };
 const OBJECT_TOOLS = new Set(["draw", "add_text_box", "place_picture", "add_sheet", "highlight"]);
-// A change to a work folder's text file, from a local agent or another app
-// (gamma/file_changes.py): one hunk of its lines, which the code view draws
-// (documents/viewers/textDiff.js). No block holds it: it is a change of its
-// own, keyed by its change id (`fileKey`).
+// A change to a page's text file, from a local agent, another app or a
+// person's save in Reviewing (gamma/file_changes.py): one hunk of its
+// lines, which the code view draws (documents/viewers/textDiff.js). No
+// block holds it: it is a change of its own, keyed by its change id
+// (`fileKey`).
 export const FILE_TOOL = "edit_file";
 export const fileKey = (id) => `file:${id}`;
 // Whether a change is a hunk of a page's source file (the code view's

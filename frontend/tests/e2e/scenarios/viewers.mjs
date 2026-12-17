@@ -91,6 +91,19 @@ function log() {
   return parts.join("");
 }
 
+// A LaTeX chapter past the live renderer's 2 MiB: 3 MB of sections and
+// formulas, no preamble.
+function bigTex() {
+  const parts = [];
+  let size = 0;
+  for (let i = 0; size < 3 * 1024 * 1024; i++) {
+    const line = i % 20 ? `Step ${i} has energy $E_{${i}} = \\hbar \\omega$ and \\textbf{weight} ${i}.\n` : `\\section{Part ${i}}\n`;
+    parts.push(line);
+    size += line.length;
+  }
+  return parts.join("");
+}
+
 export async function viewerScenarios(env) {
   const { browser, step, openPage, assert, assertEq, assertNoProblems, until, sleep } = env;
   if (!wanted("viewers")) return;
@@ -128,6 +141,8 @@ export async function viewerScenarios(env) {
     const files = {
       "main.tex": tex(200), "data.json": jsonText, "figures/fig.png": png(1200, 800), "blob.bin": crypto.randomBytes(40_000),
       "tone.wav": wav(), "clip.mp4": wav(1, 660), "run.log": logText, "weights.ckpt": Buffer.alloc(5 * 1024 * 1024),
+      // an \input chapter, a heading its first line; one past 2 MiB
+      "chapter.tex": "\\section{Method}\nWe use $x$ and \\textbf{bold} here.\n", "big.tex": bigTex(),
     };
     for (const [rel, bytes] of Object.entries(files)) write(path.join(dir, rel), bytes);
     const feedbackDir = path.join(dir, ".gamma", "annotations");
@@ -183,17 +198,18 @@ export async function viewerScenarios(env) {
         await dialog.locator('.importTreeFile[title="main.tex"]').waitFor({ timeout: 15000 });
         await dialog.getByRole("button", { name: "Select all", exact: true }).click();
         const summary = dialog.locator(".trackSummary");
-        await until(async () => /^8 files,/.test((await summary.innerText()).trim()), { timeout: 10000, what: "the summary counts the eight files" });
+        await until(async () => /^10 files,/.test((await summary.innerText()).trim()), { timeout: 10000, what: "the summary counts the ten files" });
         await dialog.getByText(/1 chosen file is over 4\.0 MB and is listed without its bytes/).waitFor({ timeout: 10000 });
         await dialog.getByRole("button", { name: "Save", exact: true }).click();
         await dialog.waitFor({ state: "detached", timeout: 15000 });
-        await until(async () => (await pagesOf(W)).length === 7, { timeout: 60000, what: "the round made the top's seven pages" });
+        await until(async () => (await pagesOf(W)).length === 9, { timeout: 60000, what: "the round made the top's nine pages" });
         const figures = (await allFolders()).find((f) => f.content === "figures");
         assert(figures, "the figures directory's folder");
         const fig = await until(async () => pageNamed(await pagesOf(figures.id), "fig.png"), { timeout: 20000, what: "the figure's page" });
         const top = await pagesOf(W);
         const want = { "main.tex": ["text", ".tex"], "data.json": ["text", ".json"], "blob.bin": ["binary", ".bin"], "tone.wav": ["audio", ".wav"],
-          "clip.mp4": ["video", ".mp4"], "run.log": ["text", ".log"], "weights.ckpt": ["binary", ".ckpt"] };
+          "clip.mp4": ["video", ".mp4"], "run.log": ["text", ".log"], "weights.ckpt": ["binary", ".ckpt"],
+          "chapter.tex": ["text", ".tex"], "big.tex": ["text", ".tex"] };
         for (const [name, [format, ext]] of Object.entries(want)) {
           const p = pageNamed(top, name);
           assert(p, `${name} has a page`);
@@ -363,6 +379,71 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
+    await step("viewers: main.tex draws its formulas and its \\section as it reads; a press on a formula shows its source, Find's match shows the formula it is in, and the bar's button shows plain source and back at the same line", async () => {
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(ids["main.tex"]));
+      try {
+        const content = code(page);
+        await content.waitFor({ timeout: 20000 });
+        const widgets = content.locator(".cmMathWidget");
+        await until(async () => (await widgets.count()) > 10, { timeout: 15000, what: "the formulas drawn" });
+        assertEq(await content.locator(".cm-line.cmH1").textContent(), "Energy", "\\section{Energy} is a heading, its command hidden");
+        // the formula of level k, by the TeX KaTeX keeps in its MathML
+        const formula = (k) => widgets.filter({ has: page.locator("annotation", { hasText: `E_{${k}} =` }) });
+        // the lines whose formula shows its source (Find's match mark splits
+        // its raw span), each as written: level k is on line k + 6
+        const rawLines = () => content.evaluate((el) => [...el.querySelectorAll(".cm-line")]
+          .filter((l) => l.querySelector(".cmMathRaw")).map((l) => l.textContent).join("\n"));
+        const source = (k) => files["main.tex"].split("\n")[k + 5];
+        await formula(2).click();
+        await until(async () => (await rawLines()) === source(2), { what: "the pressed formula's source" });
+        assertEq(await formula(2).count(), 0, "it is source, not drawn");
+        assertEq(await page.locator(".docTextPosition").innerText(), "Ln 8, Col 13", "the caret just inside, after its $");
+        // Find selects its match, and the selection shows the formula it is in
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.press("ControlOrMeta+f");
+        const panel = page.locator(".docTextView .cm-panels-top .docFindRow");
+        await panel.locator("input").fill("omega");
+        await until(async () => (await rawLines()) === source(0), { what: "the first match's formula as source" });
+        assertEq(await formula(2).count(), 1, "the formula left drawn again");
+        await page.keyboard.press("Enter");
+        await until(async () => (await rawLines()) === source(1), { what: "Enter's match's formula as source" });
+        assertEq(await formula(0).count(), 1, "the previous match's formula drawn again");
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        // the bar's button: plain source, at the line it stood at, and back.
+        // The view at rest first (closing Find keeps its match in view), then
+        // half way down the file and at rest again.
+        const topAtRest = async () => {
+          let last = -1;
+          await until(async () => { const now = await topLine(page); const same = now === last; last = now; return same; }, { what: "the view at rest" });
+          return last;
+        };
+        await topAtRest();
+        await content.evaluate((el) => { const s = el.closest(".cm-scroller"); s.scrollTop = s.scrollHeight / 2; });
+        const top = await topAtRest();
+        assert(top > 50, `scrolled down the file (line ${top} on top)`);
+        const toggle = page.locator(".docTextBar").getByRole("button", { name: "Render math and formatting", exact: true });
+        assertEq(await toggle.getAttribute("aria-pressed"), "true", "pressed while rendering");
+        await toggle.click();
+        await until(async () => (await widgets.count()) === 0, { what: "plain source" });
+        assertEq(await toggle.getAttribute("aria-pressed"), "false", "not pressed showing plain source");
+        assertEq(await page.locator(".docTextView .cm-editor.cmLive").count(), 0, "nothing of the renderer left");
+        // the line kept at the top as showLine puts it, 5px clear of the
+        // edge, where the line above may still show its foot
+        const near = async () => Math.abs((await topLine(page)) - top) <= 1;
+        await until(near, { what: `line ${top} still on top` });
+        const n = top + 2; // a line on screen, of level n - 6
+        assertEq(await content.locator(".cm-line", { hasText: `level ${n - 6}.` }).textContent(), files["main.tex"].split("\n")[n - 1],
+          "a line is its source");
+        await toggle.click();
+        await until(async () => (await widgets.count()) > 10, { what: "drawn again" });
+        await until(near, { what: `line ${top} on top again` });
+        assertEq(await page.locator(".docTextBar").getByRole("button", { name: "Render math and formatting" }).count(), 1, "one button");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
     await step("viewers: editing, undo and download follow the live file while the display request stalls and fails", async () => {
       const ctx = await desktop();
       const upload = /\/api\/uploads\/[a-f0-9]+\.tex(?:\?|$)/;
@@ -470,6 +551,33 @@ export async function viewerScenarios(env) {
         // the line under the bar saying why (the editor's read answers 400)
         await page.locator(".docTextNote", { hasText: "Read-only here: The file is larger than Gamma edits" }).waitFor({ timeout: 15000 });
         assertEq(await code(page).getAttribute("contenteditable"), "false", "read-only");
+        assertNoProblems(page, [/GET \/api\/pages\/[^/]+\/text -> 400$/]);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: chapter.tex opens with its first line's \\section drawn, no caret placed there; big.tex, past 2 MiB, is plain source with no Render button, its head and all of it", async () => {
+      const ctx = await desktop();
+      try {
+        const chapter = await openPage(ctx, at(ids["chapter.tex"]));
+        await code(chapter).locator(".cmMathWidget").waitFor({ timeout: 20000 });
+        assertEq(await code(chapter).locator(".cm-line").first().textContent(), "Method", "\\section{Method} is a heading, its command hidden");
+        assertNoProblems(chapter);
+        await chapter.close();
+        const page = await openPage(ctx, at(ids["big.tex"]));
+        await code(page).waitFor({ timeout: 30000 });
+        const foot = page.locator(".docTextFoot");
+        await foot.waitFor();
+        const toggle = page.locator(".docTextBar").getByRole("button", { name: "Render math and formatting", exact: true });
+        const plain = async (what) => {
+          assertEq(await toggle.count(), 0, `no Render button: ${what}`);
+          assertEq(await page.locator(".docTextView .cm-editor.cmLive").count(), 0, `nothing drawn: ${what}`);
+          assertEq(await code(page).locator(".cm-line").first().textContent(), "\\section{Part 0}", `its source: ${what}`);
+        };
+        await plain("the head");
+        await foot.getByRole("button", { name: "Show all", exact: true }).click();
+        await foot.waitFor({ state: "detached", timeout: 30000 });
+        await page.locator(".docTextNote", { hasText: "Read-only here" }).waitFor({ timeout: 15000 });
+        await plain("all of it");
         assertNoProblems(page, [/GET \/api\/pages\/[^/]+\/text -> 400$/]);
       } finally { await ctx.close(); }
     });

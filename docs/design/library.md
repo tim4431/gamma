@@ -71,6 +71,7 @@ format it is, and differs from a library page in a few ways:
 | Filed in | any folders you like | exactly one: its directory's |
 | Named by | its title | its file name |
 | Renamed or moved by | you, in Gamma | the disk (notes can also be renamed and moved in Gamma) |
+| Its text edited by | you, in the code view | you in the code view, and the disk |
 | Goes away when | you delete it | the file is deleted or no longer tracked |
 
 You can still label, pin, annotate and comment on any file. *Add to

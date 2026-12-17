@@ -325,8 +325,10 @@ both sides with the last shared hash:
 
 ## Editing in the browser
 
-One text API serves both kinds of folder: `GET/PUT /api/pages/{id}/text`.
-The browser never knows whether the file is read in place or stored.
+One text API serves both kinds of folder, and a text file stored outside
+every folder ([documents.md](documents.md#viewers) "Editing a text
+file"): `GET/PUT /api/pages/{id}/text`. The browser never knows whether
+the file is read in place or stored.
 
 ```mermaid
 sequenceDiagram
@@ -493,7 +495,7 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |
-| `backend/gamma/routers/page_text.py`, `backend/gamma/text_editor.py` | The text API and the edit checks |
+| `backend/gamma/routers/page_text.py`, `backend/gamma/text_editor.py` | The text API and the edit checks, for a folder's files and a stored text document |
 | `backend/gamma/file_changes.py`, `file_decisions.py`, `file_hunks.py` | The journal of suggestions; Reject, Undo and Redo of them; the line logic they share |
 | `backend/gamma/computers/` | The channel and wakes |
 | `frontend/src/documents/textSessions.js` | Edit sessions and saving |

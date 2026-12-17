@@ -1,10 +1,10 @@
 // The pure half of the code view's editing (docs/dev/documents.md "Editing
-// a work folder's text file"): how a new version of the file becomes a
-// change of the text shown, how a version that arrived is laid under the
-// typing not saved yet, which undo steps can cross that boundary, and
-// when the typing is saved. The save owner
-// (documents/textSessions.js) and the viewer (TextViewer.jsx) use it; no
-// React and no DOM here, so tests/textEdit.test.mjs runs it in node.
+// a text file"): how a new version of the file becomes a change of the text
+// shown, how a version that arrived is laid under the typing not saved yet,
+// which undo steps can cross that boundary, and when the typing is saved.
+// The save owner (documents/textSessions.js) and the viewer (TextViewer.jsx)
+// use it; no React and no DOM here, so tests/textEdit.test.mjs runs it in
+// node.
 //
 // A version that arrives (another program's save, an agent's turn, a
 // Reject, another member's save) is the change from the text the view had

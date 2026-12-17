@@ -59,7 +59,9 @@ IP per hour.
 
 Everything keyed on `is_guest` applies: no export of every workspace at
 once (its workspace and its pages export as anyone's do), no workspace creation,
-no cloud link, no integrations, no notices, no provider editing, the
+no cloud link, no integrations, no notices, no provider editing, no text
+editor (`GET`/`PUT /pages/{id}/text` refuse it, and App's `fileWritable`
+opens no session, so its uploads show read-only), the
 bounded default quota (`server_settings.user_limits` decides by `is_guest`,
 never by name), and the shared AI keys only while the admin's switch is on.
 `workspaces.is_guest_workspace` means "a personal workspace whose owner is

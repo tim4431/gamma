@@ -1,4 +1,4 @@
-// The save owner of a work folder's text file edited in the code view
+// The save owner of a text file edited in the code view
 // (src/documents/textSessions.js), against a fake server holding one file:
 // the typing saved 1.5 s after the last edit on the hash it started from;
 // a new version laid under typing not saved yet, the session's own save

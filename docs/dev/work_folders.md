@@ -1103,8 +1103,12 @@ the section is not drawn.
 The [code view](documents.md#viewers) reads and saves the whole file at
 `/api/pages/{id}/text` on every server (`routers/page_text.py`).
 `gamma/text_editor.py` (`read_text`, `write_text`) chooses where to read
-and write. The page must carry `work_folder` and a document with
-`format: "text"` in the [formats registry](documents.md#formats). A
+and write. The page carries a document with `format: "text"` in the
+[formats registry](documents.md#formats). A work folder's file
+(`work_folder` on the page) follows the rules below. A text document
+stored outside every work folder follows the same routes, reads, saves,
+Reading, limits and decisions, with none of the mark's rules
+([documents.md](documents.md#viewers) "Editing a text file"). A
 Markdown note goes through the
 [notes file editor](synced_vaults.md#the-routes).
 
@@ -1122,8 +1126,9 @@ Markdown note goes through the
 - **Who can edit.** Both routes take a session with workspace write access
   (owner, editor or public editor) or the vault's write token. Viewers,
   guests, share links and other tokens get 403. A workspace kept in step
-  elsewhere (a clone or a Zotero link) is read-only here. A stored file
-  needs `edit: true` and a keeper on its [mark](#the-mark). Otherwise GET
+  elsewhere (a clone or a Zotero link) is read-only here. The folder's
+  [mark](#the-mark) decides the rest: a stored file needs `edit: true` and
+  a keeper on it. Otherwise GET
   returns `editable: false` with the reason “Update Gamma on the computer that
   keeps this folder, or turn on editing there, to edit its files here.”
   A save to such a folder returns 403. For a file read in place, GET
@@ -1163,9 +1168,11 @@ Markdown note goes through the
 reads the version the page names, bounded by the editor's limit. A save
 prepares the line endings before taking any lock. It stores the new
 bytes in the workspace's uploads and uses `replace_attachment` to change
-the document. The page lock and the workspace's `decision_lock` serialize
-writes. Inside the transaction the server checks the page, folder mark,
-text document and base hash again. For a person's save or a decision it
+the document's hash and size, dropping `copy`: the saved version is the
+page's own. The page lock and the workspace's `decision_lock` serialize
+writes. Inside the transaction the server checks the page, its folder
+(the same one, or still none: else 409 `vault_refused`), the folder's
+mark, the text document and the base hash again. For a person's save or a decision it
 also rechecks file Reading. It writes the document
 op, change log and journal rows together. If the open suggestions changed
 since the server planned the rows, it plans again. After commit the page's

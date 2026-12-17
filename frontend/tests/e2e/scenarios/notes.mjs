@@ -726,17 +726,21 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
     assertNoProblems(page);
   });
 
-  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card", async () => {
-    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place
+  await step("notes: a fenced code block colours once its highlighter is in, in the rendered note and in the editor's code card, a tex one too", async () => {
+    // highlight.js is a chunk of its own, loaded on first use (editor/codeHighlight.js): the code shows, then colours in place;
+    // the chunk carries highlight.js's LaTeX beside lib/common (editor/highlighter.js), so a tex fence colours as well
     const host = await alice2.api("/api/pages", { method: "POST", body: { title: "Code colours" } });
-    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id, content: "Intro line\n\n```js\nconst answer = 42;\n```" } });
+    await alice2.api("/api/blocks", { method: "POST", body: { parent_id: host.id,
+      content: "Intro line\n\n```js\nconst answer = 42;\n```\n\n```tex\n\\section{Results} % the numbers\n```" } });
     const ctx2 = await alice2.context(browser);
     const page2 = await openPage(ctx2, `${server.base}/?ws=${second.id}&page=${host.id}`);
     try {
       await page2.locator(".blockBody pre code .hljs-keyword").first().waitFor();
+      await page2.locator(".blockBody pre.codeBlock", { hasText: "\\section" }).locator(".hljs-keyword").first().waitFor();
       // in the editor, with the caret on the intro, the fence is a code card, coloured too
       await page2.locator(".blockBody").getByText("Intro line").click();
       await page2.locator(".blockEditorCm .cmCodeWidget code .hljs-keyword").first().waitFor();
+      await page2.locator(".blockEditorCm .cmCodeWidget", { hasText: "\\section" }).locator("code .hljs-keyword").first().waitFor();
       assertNoProblems(page2);
     } finally {
       await ctx2.close();
@@ -1459,9 +1463,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
 
       // On a row's first line, level with its text: the "+", then the ⋮⋮, then
       // the row. They stay in the row's height, so over neither the next row
-      // nor their own text, and the row is no scroller to CodeMirror. A press
-      // reaches all of the "+", clear of the sash's margin at the pane's edge
-      // and of the guide line of the row above.
+      // nor their own text. A press reaches all of the "+", clear of the
+      // sash's margin at the pane's edge and of the guide line of the row
+      // above.
       const handlesOf = (id) => p2.evaluate((id) => {
         const wrap = document.querySelector(`.sortableBlockWrap[data-block-id="${id}"]`);
         const box = (selector) => { const r = wrap.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };

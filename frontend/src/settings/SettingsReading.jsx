@@ -190,7 +190,7 @@ export function ReadingPane({ value }) {
         icon={TextSearchIcon}
         label={t("Suggestions in text files")}
         hint={t("Marked in the text, or line by line as git shows them")}
-        title={t("How a suggested change to a work folder's text file is drawn, in the code view and in the chat. In the text marks what was added and strikes what was removed where it stands, as Overleaf and Word track changes. Line by line puts the removed lines above the lines that replaced them, as git and GitHub show a diff.")}
+        title={t("How a suggested change to a text file is drawn, in the code view and in the chat. In the text marks what was added and strikes what was removed where it stands, as Overleaf and Word track changes. Line by line puts the removed lines above the lines that replaced them, as git and GitHub show a diff.")}
       >
         <Segmented value={value.fileDiffLayout} onChange={value.setFileDiffLayout} options={DIFF_LAYOUTS} />
       </Row>

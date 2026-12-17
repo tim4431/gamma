@@ -66,8 +66,8 @@ on purpose:
 
 The document decides the viewer. A PDF opens in the reader, with
 highlights, ink and translation; text and code in a code view whose
-lines you can mark, editable when it is a work folder's file on this
-computer; a picture in a view whose regions you can mark;
+lines you can mark, editable when it is a text file you added or a
+synced folder's; a picture in a view whose regions you can mark;
 audio and video in a player; any other file as a card with Download. A
 page without one shows its notes alone. The layout is the same for every
 page: only whether a viewer appears differs.

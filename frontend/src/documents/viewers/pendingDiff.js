@@ -14,11 +14,12 @@
 // the saved head that replaces a pending one is never painted beside it.
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
-import { drawnHeads, pendingDecorations } from "./textDiff.js";
+import { diffField, drawnHeads, pendingDecorations } from "./textDiff.js";
 
 const HOLD_MS = 2000;
 
-const setPending = StateEffect.define();
+// What is drawn of the typing (the plugin's, and a test's).
+export const setPending = StateEffect.define();
 // Dispatched by the view's host when what `read` answers may have changed
 // with no change of the text (the rows, the version, the layout, Reviewing).
 export const refreshPending = StateEffect.define();
@@ -39,6 +40,32 @@ export const pendingSet = (state) => state.field(pendingField, false) || Decorat
 // The heads drawn in `state`: the saved hunks' and the typing's
 // (textDiff.js drawnHeads).
 export const headsIn = (state) => drawnHeads(state, pendingSet(state));
+
+// The live renderer's reason to show a construct's source (editor/liveRender.js
+// revealSource): a hunk touches it, saved or typed, through its lines (its
+// extent), its head, its struck rows or what came and went inside its
+// lines. A drawn formula would hide them (a replaced range hides every
+// other decoration in it), and what went is TeX, so the hunk reads as the
+// change it is. The typing's drawing has no extents: what it draws on a
+// construct's lines touches it (a new line's mark that ends where they
+// start does not), so the line typed on re-lays at the first key, not when
+// the save turns the typing into a saved hunk.
+export const hunkReveal = {
+  keep(state, from, to) {
+    const field = state.field(diffField, false);
+    let hit = false;
+    const touch = () => { hit = true; return false; };
+    for (const set of [field?.extents, field?.deco]) {
+      if (set?.size) set.between(from, to, touch);
+      if (hit) return true;
+    }
+    const typing = pendingSet(state);
+    const start = state.doc.lineAt(from).from;
+    if (typing.size) typing.between(start, state.doc.lineAt(to).to, (a, b) => (b === start && a < b ? undefined : touch()));
+    return hit;
+  },
+  changed: (a, b) => a.field(diffField, false) !== b.field(diffField, false) || pendingSet(a) !== pendingSet(b),
+};
 
 // `read()`: what to draw now, null for nothing (Editing, a read-only
 // view), else `{hold, layout, onHead, edits(memo)}`, `hold` while the rows

@@ -13,9 +13,10 @@ import { cutLinesOf, loadText } from "./textLoad.js";
 const READER_FALLBACK_MS = 1200;
 
 // `writable`: the reader holds the file's complete session (an editor of a
-// work folder's text file); `locked`: but may not change it now (the file
-// set to Reading), so a switch to Reading and back keeps the session, the
-// view and its history rather than falling back to the display read.
+// work folder's text file or a stored text document); `locked`: but may not
+// change it now (the file set to Reading), so a switch to Reading and back
+// keeps the session, the view and its history rather than falling back to
+// the display read.
 export function useTextSource({ doc, fileUrl, pageId, writable, locked = false, retain, keepPlace }) {
   const docHash = fileHash(doc);
   const editing = writable && !!pageId && !!fileUrl;

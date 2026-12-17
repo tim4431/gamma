@@ -64,6 +64,15 @@ test("every text language of the registry has an editor profile, its grammar lan
   const opened = DOCUMENT_CASES.cases.find((c) => c.note.startsWith("a Markdown file read in place as text"));
   assert.equal(grammarOf(pageDocument({ properties: opened.properties })), "Markdown", "an opened .md is coloured as Markdown");
   // a language's own fields over plain text's defaults
-  assert.deepEqual(editorProfile({ language: "python", name: "a.py" }), { grammar: "Python", prose: false, indent: "    " });
-  assert.deepEqual(editorProfile({ language: null, name: "data.unknown" }), { grammar: null, prose: false, indent: "  " });
+  assert.deepEqual(editorProfile({ language: "python", name: "a.py" }), { grammar: "Python", prose: false, indent: "    ", render: null });
+  assert.deepEqual(editorProfile({ language: null, name: "data.unknown" }), { grammar: null, prose: false, indent: "  ", render: null });
+});
+
+test("a LaTeX package or class is coloured as LaTeX but never drawn live, as a paper is", () => {
+  assert.ok(editorProfile({ language: "latex", name: "main.tex" }).render, "a paper is drawn");
+  for (const name of ["paper.sty", "PAPER.CLS"]) {
+    const profile = editorProfile({ language: "latex", name });
+    assert.equal(profile.grammar, "LaTeX", `${name} is coloured`);
+    assert.equal(profile.render, null, `${name} is macro code`);
+  }
 });

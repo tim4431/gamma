@@ -1,10 +1,10 @@
-// A hunk of an agent's change to a work folder's text file, as the client
-// reads it (gamma/file_hunks.py's record: {line, before, after, above,
-// below}, each side its lines exactly): its lines as the viewer counts them
-// and its edit in place or line by line. The code view draws it in the
-// file (documents/viewers/textDiff.js), and the turn's card in the chat
-// as the same rows with their context (chat/FileReview.jsx).
-// No DOM, no CodeMirror.
+// A hunk of a change to a page's text file, as the client reads it
+// (gamma/file_hunks.py's record: {line, before, after, above, below}, each
+// side its lines exactly): its lines as the viewer counts them and its edit
+// in place or line by line. The code view draws it in the file
+// (documents/viewers/textDiff.js), and the turn's card in the chat as the
+// same rows with their context (chat/FileReview.jsx). No DOM, no
+// CodeMirror.
 import { characterBreak, characters, diffRuns, foldKept, REFINE_MAX, refineChange, TABLE_MAX, width } from "../shared/lib/wordDiff.js";
 import { t } from "../shared/i18n/i18n.js";
 

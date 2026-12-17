@@ -367,11 +367,12 @@ export function latexCompletionEdit(value, start, end, entry, display) {
 // A "$" the caret sits right in front of is never an escaped one: "$\|$" is
 // the auto-paired closer with a \command being started before it, not a
 // literal dollar — reading it as "\$" would swallow the closer and preview
-// the whole rest of the line as math. A dollar in code is none (mdCode.codeTest),
-// and a lone "$" ends with its paragraph.
-export function findMathAtCursor(value, cursor) {
+// the whole rest of the line as math. A dollar in code is none (mdCode.codeTest;
+// `code`, the text's codeRanges when the caller has read them), and a lone
+// "$" ends with its paragraph.
+export function findMathAtCursor(value, cursor, code = null) {
   const re = /\$\$?/g;
-  const inCode = codeTest(value);
+  const inCode = codeTest(value, true, code);
   let m, open = null;
   while ((m = re.exec(value))) {
     if ((m.index !== cursor && escapedAt(value, m.index)) || inCode(m.index)) continue;

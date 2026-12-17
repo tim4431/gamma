@@ -146,8 +146,10 @@ export function FilePosition({ view, updates }) {
   );
 }
 
-export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap, findOpen, comparison,
-  review, pageId, decide, nav, onDecided, onFileFlush, onStatus }) {
+// `rendered`: whether the file's math and formatting are drawn (null where
+// its language has none, no button), `onRendered` the button's press.
+export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap, rendered = null, onRendered,
+  findOpen, comparison, review, pageId, decide, nav, onDecided, onFileFlush, onStatus }) {
   const { session, saving, size: byteCount, hash, ready } = source;
   const saveShortcut = commandChord("app.saveTextFile", useContext(KeybindingsContext));
   const lineCount = useFileSnapshot(updates, () => ready ? view?.state.doc.lines : null);
@@ -191,6 +193,10 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
 
         <div className="ec-header__actions" role="group" aria-label={t("Editor actions")}>
           {pageId && onFileFlush ? <FileMode pageId={pageId} onFlush={onFileFlush} onStatus={onStatus} /> : null}
+          {rendered == null ? null : (
+            <IconButton icon="render" className="ec-header__render" label={t("Render math and formatting")} pressed={rendered}
+              onClick={onRendered} />
+          )}
           <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onWrap} />
           {onToggleFind ? (
             <IconButton
@@ -214,7 +220,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
 
         {reviewControls ? <div className="ec-header__review">{reviewControls}</div> : null}
       </div>
-      <FileNotices source={source} comparison={comparison} onDownload={onDownload} />
+      <FileNotices source={source} comparison={comparison} onDownload={onDownload} stored={doc.at === "store"} />
     </>
   );
 }

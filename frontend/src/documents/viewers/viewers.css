@@ -121,6 +121,20 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* A .tex or .md file drawn as it reads (editor/liveRender.js, the editor
+   .cmLive; app.css holds the looks a note's editor shares): the source
+   shown as source (raw math, \texttt, a raw fence's lines) keeps the
+   code's size, and with Wrap off a display formula starts at its line's
+   indentation and scrolls with the code, never centred across the longest
+   line. Child combinators, so a comment's field in the view keeps its own. */
+.docTextHost > .cm-editor.cmLive > .cm-scroller > .cm-content > .cm-line :is(.cmMathRaw, .cmInlineCode),
+.docTextHost > .cm-editor.cmLive > .cm-scroller > .cm-content > .cm-line.cmCodeLine { font-size: 1em; }
+.docTextHost > .cm-editor.cmLive > .cm-scroller > .cm-content:not(.cm-lineWrapping) > .cm-line .cmMathDisplay {
+  width: auto;
+  max-width: none;
+  text-align: start;
+}
+
 /* An agent's change to the file (textDiff.js), drawn in the text as
    Overleaf draws a tracked change (app.css .diffDel, .diffIns, .diffBar):
    what came marked where it is; what went struck inside a line where it

@@ -15,10 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 from fractional_indexing import generate_key_between
 
-from conftest import account_of, doc_props, login, make_user
-from gamma import gamma_sync, migrations, sync_engine
+from conftest import account_of, doc_props, login, make_page, make_user
+from gamma import gamma_sync, migrations, storage, sync_engine, upload_gc
 from gamma.db import connect_pages_db, connect_users_db, page_now, ws_uploads_dir
+from gamma.documents.model import stored_name
 from gamma.integrations import create_token
+from gamma.storage import content_digest
 
 PDF = b"%PDF-1.4 mirror test\n" + b"m" * 1500
 REAL_BACKGROUND = sync_engine.sync_in_background  # before ``_transport`` stubs it
@@ -433,6 +435,33 @@ def test_documents_of_any_format_travel_by_their_stored_name():
     assert (ws_uploads_dir(remote.ws) / jname).read_bytes() == jpeg
     assert (ws_uploads_dir(remote.ws) / pname).read_bytes() == b"k=v\n"
     assert remote.pages()[jpage["id"]]["properties"]["doc"]["ext"] == ".jpeg"
+
+
+def test_a_clone_keeps_a_text_files_replaced_versions_an_hour_as_its_origin_does(monkeypatch):
+    """Each save of a text file on the origin reaches the clone as a new
+    ``doc``; the version it replaced there is kept the hour the save gave
+    it on the origin (``upload_gc.SHORT_S``), not the month of a file let
+    go of, so an editing session's autosaves leave the clone too."""
+    remote, local, _ = _pair()
+    stem = content_digest(b"v0\n")
+    storage.put_upload(remote.ws, stored_name(stem, ".tex"), b"v0\n")
+    page = make_page(remote.client, "c.tex", properties=doc_props(stem, name="c.tex", format="text", ext=".tex",
+                                                                   size=3))["id"]
+    _sync(local)
+    names, base = [stored_name(stem, ".tex")], stem
+    for text in ("v1\n", "v2\n"):
+        r = remote.client.put(f"/api/pages/{page}/text", json={"hash": base, "text": text})
+        assert r.status_code == 200, r.text
+        base = r.json()["hash"]
+        names.append(stored_name(base, ".tex"))
+        _sync(local)
+    with connect_pages_db(local.ws) as conn:
+        kept = dict(conn.execute("SELECT name, keep_s FROM upload_retention").fetchall())
+    assert {n: kept.get(n) for n in names} == {**{n: upload_gc.SHORT_S for n in names[:-1]}, names[-1]: None}
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(upload_gc.time, "time", lambda: later)
+    assert sorted(upload_gc.reconcile(local.ws)["purged"]) == sorted(names[:-1])
+    assert (ws_uploads_dir(local.ws) / names[-1]).read_bytes() == b"v2\n"
 
 
 def _recorded(monkeypatch):

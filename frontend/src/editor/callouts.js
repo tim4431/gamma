@@ -30,7 +30,7 @@ export function calloutType(name) {
 
 // The marker line: "[!type]" plus Obsidian's fold flag — "-" starts
 // collapsed, "+" starts open, none = a plain callout. Shared with the
-// editor's live callout rendering (BlockCmEditor), which hides it.
+// editor's live callout rendering (liveMarkdown.js), which hides it.
 export const CALLOUT_MARKER_RE = /^\[!(\w+)\]([-+]?)[ \t]*/;
 
 function transformBlockquote(bq) {

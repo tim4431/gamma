@@ -741,9 +741,10 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
     its bytes sniff otherwise) and gamma-sync's new builds of a file.
 
     A PUT's ``base`` names the version it replaces. A text save checks the
-    full document in ``check``, changes only hash and size and keeps the
-    outgoing upload for an hour. The keeper's optional ``batch_id`` names
-    the document op in the page's log.
+    full document in ``check``, changes only hash and size, drops ``copy``
+    (the saved version is the page's own, a duplicated page's too) and
+    keeps the outgoing upload for an hour. The keeper's optional
+    ``batch_id`` names the document op in the page's log.
 
     In the transaction: ``check(conn)``, a caller's compare-and-set, runs
     first (False: nothing is written, and the answer is None); the page is
@@ -848,7 +849,8 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
             had = old_doc is not None
             if text_save:
                 content, moved = page["content"], hash != outgoing
-                after = {**page["properties"], "doc": {**page["properties"]["doc"], "hash": hash, "size": size}}
+                own = {k: v for k, v in page["properties"]["doc"].items() if k != "copy"}
+                after = {**page["properties"], "doc": {**own, "hash": hash, "size": size}}
                 op = {"op": "set", "id": page_id, "props": props_patch(page["properties"], after)}
             else:
                 op, content, after, moved = _attachment_op(page, hash, url, name, at=at, format=format, ext=ext,
@@ -899,7 +901,7 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
         after_commits(ws, conn, results)
         if old and old != hash:
             text_index.purge_doc(ws, None, conn, old)
-    keep_s = 3600 if text_save else (keep_old_days or 0) * 86400
+    keep_s = upload_gc.SHORT_S if text_save else (keep_old_days or 0) * 86400
     if keep_s and outgoing and outgoing != incoming:
         replaced = stored_name(outgoing, old_doc["ext"])
         try:  # after the commit: retain takes the purge's lock, which never waits on the write lock
