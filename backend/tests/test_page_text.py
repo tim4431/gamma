@@ -496,6 +496,8 @@ def test_a_duplicated_pages_save_owns_its_new_version_and_leaves_the_original(la
     with connect_pages_db(lab.ws) as conn:
         assert page_for_file(conn, saved["hash"], ".tex")[0] == copy
     assert _retained(lab.ws, stored_name(stem, ".tex")) is None  # the original still shows it
+    _write(lab.owner, original, "changed in the original\n", stem)
+    assert _retained(lab.ws, stored_name(stem, ".tex")) == (upload_gc.SHORT_S,)  # its own save let it go
 
 
 @pytest.mark.parametrize("clone", [False, True])

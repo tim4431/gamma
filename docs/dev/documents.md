@@ -1675,10 +1675,11 @@ mark's rules:
   (`page_for_file`) answer the older page.
 - **The version a save replaced** is kept an hour (`upload_gc.retain`,
   `SHORT_S`). While another page still shows it (a duplicated page's
-  original), the hour does not apply: it stays that page's file, and keeps
-  the usual 30 days once that page lets it go. Gamma keeps no history of
-  the document: the editor's undo, a Reject in Reviewing and
-  the backups bring earlier text back.
+  original), the hour does not apply: it stays that page's file. It keeps
+  the usual 30 days once that page lets it go otherwise (a detach,
+  Replace the file…), and an hour when that page's own save replaces it.
+  Gamma keeps no history of the document: the editor's undo, a Reject in
+  Reviewing and the backups bring earlier text back.
 - **Each save costs** a reference scan of the workspace for the outgoing
   file (`upload_gc.retain`: about 40 ms of an 80 ms save in a workspace
   of 60,000 blocks), dropping the outgoing version's search rows
