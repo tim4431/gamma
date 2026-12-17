@@ -1,7 +1,9 @@
-"""The journal of changes to a work folder's text files. A change comes
-from a local agent, an external save (gamma/external_edits.py), a person
-typing in Gamma's text editor, or the keeper's save of a disk edit or a
-conflict from another computer (gamma/text_editor.py). See docs/dev/ai.md
+"""The journal of changes to a page's text file: a work folder's, or a
+text document stored in the workspace's uploads. A change comes from a
+local agent, an external save (gamma/external_edits.py), a person typing
+in Gamma's text editor, or the keeper's save of a disk edit or a
+conflict from another computer (gamma/text_editor.py); a stored document
+outside every work folder has only the person's. See docs/dev/ai.md
 "Reviewing changes", docs/dev/work_folders.md "Reviewing external edits"
 and docs/dev/synced_folders.md.
 

@@ -51,8 +51,9 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
-# A hunk of a work folder's text file changed by an agent or another
-# program. file_decisions.revert puts it back in the file.
+# A hunk of a page's text file changed by an agent, another program or a
+# person's save in Reviewing. file_decisions.revert puts it back in the
+# file.
 FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a

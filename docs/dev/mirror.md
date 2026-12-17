@@ -175,7 +175,19 @@ the frontend changes: editing a mirror is editing a workspace.
   write never turns into a read. What
   is stored goes through the store, written whole
   (`storage.put_upload`, [user_db.md](user_db.md) "Stored files"), and so
-  do the presence checks, the missing-file sweep and a push's reads.
+  do the presence checks, the missing-file sweep and a push's reads. A
+  text file saved in the code view arrives as its page's new `doc`. The
+  `set` carries the `doc` it was computed from in `base_props`
+  (`sync_tree.diff`). When the side that receives it still holds that
+  `doc`, a version both sides had, its file is kept an hour, as a save
+  keeps the version it replaced (`ops.after_commit`, `upload_gc.SHORT_S`),
+  so an editing session's autosaves do not pile up on a clone or the share
+  host. A version saved on the receiving side since the last round, which
+  the incoming `doc` overwrites (last writer wins), keeps the 30 days of a
+  file let go of: it may be the only copy of that save. The receiving
+  side cannot tell a save from Replace the file… with a file of the same
+  name: it gives that outgoing version the hour too, while the side that
+  replaced it keeps it 30 days.
 - **Deletions**: pages through the tombstones (the change feed's `deleted`
   entries, a page's row of the change log turned `deleted`), blocks
   through the diff. The trash ([home_library.md](home_library.md) "Recently
@@ -1250,7 +1262,9 @@ workspace there:
 
 From then on the page is an ordinary mirrored page: edits here go there at
 the next round, edits made through an edit share come back, conflicts are
-the usual rows. The pages inside it go with it (the filter's reach, "The
+the usual rows. Its text file, an upload's, is edited on either side, a
+save on each between two rounds keeping the share host's ("Limits and
+next steps"). The pages inside it go with it (the filter's reach, "The
 page filter"), keeping their `parent_page`, and its share there reaches
 them (`ShareScope.allows_page`), so the share link opens them too; a
 sub-page made in it later goes over at the next round (one made inside it
@@ -1543,6 +1557,21 @@ pages, folders and labels to send to Zotero
 - A clone made before the times travelled takes the origin's as its
   pages change; a Force pull after a Sync takes them all at once, since
   it reads every page's tree (`_adopt_page`).
+- A text file saved in the code view travels as a replaced document: its
+  `doc` as one value and the new upload by hash. A full clone therefore
+  shows its stored text documents read-only
+  ([documents.md](documents.md#viewers) "Editing a text file"): an edit
+  on each side would be last writer wins, with no conflict row. Editing
+  them there needs a conflict row for a `doc` that changed on both sides.
+  A publication's copy on the share host is edited there too: the
+  workspace it writes into is the account's default workspace there,
+  where a Lite or Plus library lives, and nothing there tells a published
+  page from one made in it. A save on each side between two rounds keeps
+  the share host's, since the round applies the remote's change first:
+  the publishing server's version is replaced without a conflict row, and
+  its file keeps the 30 days of a file let go of ("What travels"). A
+  read-only copy there needs a per-page record of what the publication
+  wrote.
 - Comments do not travel, nor do publications or the share host carry
   them: each server keeps its own threads ([comments.md](comments.md)).
   A comment's author is an account id of its server, which the other side

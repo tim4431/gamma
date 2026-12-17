@@ -4125,7 +4125,7 @@ replays each saved reply's recorded actions as assistant `tool_calls` +
 `role:"tool"` turns, so the model keeps prior tool results across turns
 instead of re-listing. Every replayed result is prefixed with a note
 (`_REPLAYED_NOTE`): it is from an earlier turn, the notes may have changed,
-call again before quoting or editing (a work folder's text file, too, may
+call again before quoting or editing (a text file, too, may
 have changed under a replayed read: a rebuild, an edit). The base prompt says the same, so a
 request to read, show or check something is answered from a fresh call, not
 last turn's outline (the agent's own edits change what `read_block`

@@ -286,14 +286,17 @@ Where a document is written:
   ranges are placed again by their quotes, in the replacement's request
   up to 512 KiB, else by the job
   ([highlight_relocation.md](highlight_relocation.md#text-files)).
-- **A work folder's text file** can be saved through
-  [`PUT /api/pages/{id}/text`](work_folders.md#editing-a-text-file).
-  For a stored file, `replace_attachment` changes only `doc.hash` and
-  `doc.size`. The page keeps its title and metadata, and the document
-  keeps its name, extension, format and `at`. The version check and the
-  journal rows share the document op's transaction. The old upload gets
-  one hour's retention if nothing else uses it. For a file read in place
-  the save writes the file itself and the next round updates `doc`.
+- **A text file** can be saved through
+  [`PUT /api/pages/{id}/text`](work_folders.md#editing-a-text-file): a
+  text document stored in the workspace's uploads, a work folder's or
+  not, and a work folder's file read in place ("Editing a text file",
+  below). For a stored file, `replace_attachment` changes only `doc.hash`
+  and `doc.size` and drops `copy`, so the saved version is the page's
+  own. The page keeps its title and metadata, and the document keeps its
+  name, extension, format and `at`. The version check and the journal
+  rows share the document op's transaction. The old upload gets one
+  hour's retention if nothing else uses it. For a file read in place the
+  save writes the file itself and the next round updates `doc`.
   Where the [mark](work_folders.md#the-mark) allows online editing,
   a vault replacing a document through `PUT /attachment` must also
   supply the current hash as `base`.
@@ -1192,7 +1195,7 @@ image view"); what they are:
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
-| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), presented by `editorProfile` (its grammar, wrapping by default and indent), a LaTeX or Markdown file's math and formatting drawn as it reads, its source wherever the caret is (the notes' live renderer; the bar's Render math and formatting button turns it off for the view, [latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)), with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction`, `onFileFlush`, `onStatus` |
+| `text` | the file's text in CodeMirror, read-only (a stored text file, or a work folder's, editable where the reader may: "Editing a text file", below), presented by `editorProfile` (its grammar, wrapping by default and indent), a LaTeX or Markdown file's math and formatting drawn as it reads, its source wherever the caret is (the notes' live renderer; the bar's Render math and formatting button turns it off for the view, [latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)), with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction`, `onFileFlush`, `onStatus` |
 | `image` | the picture at fit or at App's zoom, its regions drawn as the PDF draws areas (dashed with "Drawn on an earlier version of this picture" when `image_position.hash` is not the file's), the comment margin beside it or a badge per commented region, the region drag and its tip (Comment, Note, Ask AI); "Loading…" (`.loadingHint`) in its box until the picture loads; a picture that will not load (the file pane's Try again mounts it again), or no `fileUrl`, hands over to `FilePane`, and the next version of the file mounts a picture again | `doc`, `fileUrl`, `readOnly`, `hidden`, `scale`, `place {top, left, scale}`, `onPlace`, `reportRef`, `regions`, `anchors`, `flashId`, `regionMode`, `onRegion`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `captureRef`, `onAskRegion`, `onReveal` |
 | `media` | `<audio>` or `<video>` with the browser's controls (a `.webm` a video until its metadata says it has no picture), paused when the pane closes | `doc`, `fileUrl`, `hidden`, `onReveal` |
 | `file` | the format's glyph, the name, the format and size (`doc.size`, else one HEAD's `Content-Length`), one sentence (a binary, a listed file, a document at an address, whose `fileUrl` is `""`, a file whose bytes are on another computer, a file that would not play or was binary after all), or, for a viewer's read that failed (`onRetry`), "Could not read this file." with Try again (a 404 still says the bytes are on another computer), Download (not for a listed file, nor one with no `fileUrl`, nor one the HEAD answered 404; no HEAD is sent for those) and Show in Explorer (Finder, the file manager: `vaultState.js` `revealLabel`, with `HardDriveIcon`) where `onReveal` is given | `doc`, `fileUrl`, `onReveal`, `sentence` and `onRetry` (the other panes' hand-over) |
@@ -1210,7 +1213,7 @@ place, onPlace, reportRef, regions, scale}`):
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
 | `review` | App passes `fileReview` for the code view. It is `decide` for an editor, `draw` on a file set to Reading and null for viewers and share links. The page's notes and annotations use their own `readOnly` and review state. |
 | `onFileFlush`, `onStatus` | `flushFile` (null where the file is not writable) and `setStatus`: the code view's own Editing / Reviewing / Reading switcher (`editor/ReviewMode.jsx` `FileMode`) lands the file's typing before a switch and says why one did not happen |
-| `writable` | An editor can open a text session on a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
+| `writable` | An editor (not a guest) can open a text session on a stored text document or a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
 | `regions`, `anchors`, `flashId`, `regionMode` | `highlights` and `anchors`, which are the document's (`pageHighlights` / `commentAnchors` with `positionKeyOf(doc)` and `fileHash(doc)`: a PDF's highlights, a picture's regions or a text file's ranges, so the jumps, the margin, the chat and the comment cleanup take a region or a range with no branch); `flashingId`; `areaSelectMode` off a share |
@@ -1408,8 +1411,7 @@ file"). When a work folder tracks [external edits](work_folders.md#reviewing-ext
 sync records them in the same journal. The viewer labels them **External
 edit** because a save on disk does not identify its author.
 A person's typing in the code view is journaled the same way, as their
-own suggestions in Reviewing ("Editing a work folder's text file",
-below). The code view reads the page's open hunks
+own suggestions in Reviewing ("Editing a text file", below). The code view reads the page's open hunks
 (`chat/noteReview.js` `useFileChanges`, by the surface's `pageId`, the
 page watched while `review` is set) and draws those the server measured
 on the version it shows (their record's `hash` the text's,
@@ -1644,19 +1646,76 @@ renders each head's buttons.
   it is listed under the bar. The strip's Previous and Next land on a
   head the same way, with no target (`viewers/useHeadSteps.js`).
 
-**Editing a work folder's text file.** The code view uses
-`GET /api/pages/{id}/text` for the complete text, its hash and whether the
-folder allows edits (`gamma/text_editor.py`). The same API serves a file
-read in place and a file stored on another server. A local vault that is
-paused or choosing files returns `editable: false` with a reason. The
-session then opens read-only and keeps any unsaved typing as a draft. The
-read-only notice offers Retry, which reads the file again once its cause
-lifts: the bytes are unchanged, so nothing else reads it again.
+**Editing a text file.** The code view edits a page's text file in two
+places: a text document stored in the workspace's uploads (an upload, a
+detached folder's file, a duplicated page's), and a work folder's file.
+It uses `GET /api/pages/{id}/text` for the complete text, its hash and
+whether the file may be edited (`gamma/text_editor.py`). The same API
+serves a stored document, a work folder's file read in place and one
+stored on another server. A local vault that is paused or choosing files
+returns `editable: false` with a reason. The session then opens
+read-only and keeps any unsaved typing as a draft. The read-only notice
+offers Retry, which reads the file again once its cause lifts: the bytes
+are unchanged, so nothing else reads it again.
+
+A stored text document outside every work folder (`text_editor.Source`
+with no `folder`) follows the work folder's rules for reading, saving,
+Reading, Reviewing, the limits and the decisions, with none of the
+mark's rules:
+
+- **Who edits it.** The workspace's editors: owner, editor and public
+  editor. App's `fileWritable` opens no session for a viewer, a share
+  link or a guest, whom the text API refuses (403). A vault's disk token
+  gets the 404 of a page with no text file, which a released vault reads
+  as that file's problem. No keeper or online-edit rule applies: no
+  computer keeps the file.
+- **A clone shows it read-only** (`text_editor.CLONED`: "This workspace
+  is a copy of another server's: edit this file there."), and refuses
+  Reject and Undo on it too. The clone's mirror carries `doc` as one
+  value with no conflict row ([mirror.md](mirror.md#limits-and-next-steps)),
+  so an edit on each side would be last writer wins. A publication and a
+  workspace linked to Zotero edit it: the page there is the original, and
+  Zotero writes PDFs alone. The share host edits its copy of a published
+  page too. The workspace a publication writes into is the account's
+  default workspace there, which also holds a Lite or Plus library
+  ([cloud_accounts.md](cloud_accounts.md) "Plans on the share host"), and
+  the share host cannot tell a published page from one made there. A
+  save on each side between two rounds keeps the share host's, as
+  mirror.md's limits say.
+- **A save's new version is the page's own.** A duplicated page's first
+  save that changes the text drops `copy`; the original page keeps its
+  file. A save whose bytes another library page owns (an
+  emptied file, a file put back to a duplicate's text) is allowed, since
+  an autosave must not fail at random: the lookups by file
+  (`page_for_file`) answer the older page.
+- **The version a save replaced** is kept an hour (`upload_gc.retain`,
+  `SHORT_S`). While another page still shows it (a duplicated page's
+  original), the hour does not apply: it stays that page's file. It keeps
+  the usual 30 days once that page lets it go otherwise (a detach,
+  Replace the file…), and an hour when that page's own save replaces it.
+  Gamma keeps no history of the document: the editor's undo, a Reject in
+  Reviewing and the backups bring earlier text back.
+- **Each save costs** a reference scan of the workspace for the outgoing
+  file (`upload_gc.retain`: about 40 ms of an 80 ms save in a workspace
+  of 60,000 blocks), dropping the outgoing version's search rows
+  (`text_index.purge_doc`) and placing the page's ranges again on the new
+  version, as a replacement does: in the request up to 512 KiB, else by the
+  job. The new version's text is indexed when a search or the chat next
+  asks.
+- **No agent writes it.** The chat's and MCP's tools read and comment,
+  and a local agent works only in a synced folder's directory.
+- **An Opened file** (read in place outside every vault) and a document
+  at an address are not edited: Gamma writes no file outside a synced
+  folder.
+- **A page that changes class** between the read and the save (a folder
+  detached with its files kept, the document detached) is refused 409
+  `vault_refused` inside the save's transaction, with the typing kept;
+  Retry reads the page under its new rules.
 
 The document's `format` must be `text`. The file must fit 1 MiB of strict
 UTF-8 text, with at most 10,000 Unicode code points per line. Listed
-files, cloud placeholders, previews, shares and files set to Reading stay
-read-only. Switching the file to Reading keeps its editing session,
+files, cloud placeholders, previews, shares, guests and files set to
+Reading stay read-only. Switching the file to Reading keeps its editing session,
 selection, scroll and undo history. The view still follows the versions
 the session takes, as a read-only view attaches to the session to
 receive them. The file's mode is set in the code view's bar
@@ -1937,7 +1996,6 @@ rest:
   PDF's rows (a region has no rows of its own yet); the AI title is offered
   for a PDF alone (`docId` is a PDF's); the chat's context and `read_block`
   draw a PDF's area pictures, not a region's; a region exports as a note in
-  the readable exports. Text files outside work folders stay read-only.
-  Carrying an *Opened files* page to another server is for a PDF alone (the page
+  the readable exports. Carrying an *Opened files* page to another server is for a PDF alone (the page
   itself takes every format with a viewer); a listed file's head is not shown as text; the keep limit is
   an environment setting ([work_folders.md](work_folders.md) "Known gaps").

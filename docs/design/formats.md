@@ -9,8 +9,9 @@ lists every format and how to use it.
 
 Notes are stored as Markdown ([Blocks and pages](blocks.md#notes-are-markdown)):
 math in dollars, diagrams as fenced blocks, mentions and links as readable
-text. Files are stored as you added them, except that annotations another
-app wrote into a PDF become Gamma's own marks
+text. Files are stored as you added them, or as you last saved them in
+the code view, except that annotations another app wrote into a PDF
+become Gamma's own marks
 ([Reading](reading.md#your-marks-live-beside-the-pdf)). So a page exported
 to Markdown reads well anywhere, and a synced folder's notes open in
 Obsidian or any editor as they are.

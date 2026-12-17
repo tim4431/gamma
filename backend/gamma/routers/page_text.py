@@ -1,7 +1,9 @@
-"""A work folder's text file, read in place or stored on this server.
-The hash of the bytes read is the revision a save must name. A keeper
-can name the save's log batch to recover a lost answer. See
-docs/dev/work_folders.md "Editing a text file"."""
+"""A page's text file: a work folder's, read in place or stored on this
+server, or a text document stored in the workspace's uploads. The hash
+of the bytes read is the revision a save must name. A keeper can name
+the save's log batch to recover a lost answer. See
+docs/dev/work_folders.md "Editing a text file" and docs/dev/documents.md
+"Editing a text file"."""
 
 import base64
 from typing import Literal
@@ -47,7 +49,7 @@ def _answer(action):
     except folder_links.LinkError as e:
         raise HTTPException(404, str(e)) from e
     if result is None:
-        raise HTTPException(404, "This page has no text file of a work folder here.")
+        raise HTTPException(404, "This page has no text file Gamma edits here.")
     return result
 
 

@@ -203,7 +203,7 @@ Notes are a nested outline. Highlights and free notes are the same kind of block
 
 ### Editing, Reviewing and Reading
 
-Choose **Editing**, **Reviewing** or **Reading** in the page header for your notes and annotations. The [code editor](#code-editor) has its own mode button for a tracked source file. You can keep a file read-only while taking notes on it, or review your changes to the file while editing notes directly. Highlighting a line of code follows the notes mode.
+Choose **Editing**, **Reviewing** or **Reading** in the page header for your notes and annotations. The [code editor](#code-editor) has its own mode button for a text file. You can keep a file read-only while taking notes on it, or review your changes to the file while editing notes directly. Highlighting a line of code follows the notes mode.
 
 <img alt="In Reviewing, an edit shows as a suggestion, struck out and tinted, to accept or reject" src="clips/review-suggest.svg" width="640">
 
@@ -552,7 +552,7 @@ A page can carry any file, not only a PDF: a LaTeX source, a data file, a figure
 - **Add one**: drop it on the library, or **+ → Upload files…**; a single file opens its page. A PDF becomes a paper and a Markdown file a note, as before; any other file becomes a page showing it. A folder dropped in brings every file in it, its subfolders as folders, and leaves out dot folders such as `.git`, `node_modules`, an editor's temporary files and executables; past 100 files it asks first. The same file added twice is one page.
 - **From your notes**: right-click a file chip → **Add to library** makes the page for that file, whatever its format, filed with the page you are on; **Open page** takes you there afterwards.
 - **The paperclip** (Document) on any page: **Upload a file…** attaches one, **Replace the file…** swaps it for a new version of the same format (a PDF's highlights, and a text file's, are found again in the new file; a picture's regions stay where they were), **Detach the file…** takes it off. A page keeps its document's format: to give a picture page a text file, detach the picture first.
-- **Text and code** open in the [code editor](#code-editor) with line numbers and syntax colours. You can search and annotate an upload. To edit the text, open the file in a synced folder. Ctrl+wheel changes the text size. Large files open at the first 2 MiB. Choose **Show all** below the text to read more.
+- **Text and code** open in the [code editor](#code-editor) with line numbers and syntax colours, where anyone who can edit the workspace, except a guest, types in them. Each save replaces the stored file, and Gamma keeps no earlier version of it. Ctrl+wheel changes the text size. Large files open at the first 2 MiB. Choose **Show all** below the text to read more.
 - **A line link** (`/?page=…&line=12`, or `line=12-20` for a range: a search hit, a chat's `method.tex:12`, or such a link in a note) opens the code view at that line and marks it; **Escape** or a click elsewhere clears the mark. A link that carries the line's text finds it again after the file changed, and says it moved; a line past the end says the file is shorter now. **Back** returns to the line you were reading.
 - **Highlights in a text file**: select text in the code view and the bar opens as over a PDF: a color or a [highlighter](#highlight-and-annotate) marks the passage, which becomes a note block whose row says its lines, and the speech bubble comments on it ([Comments](#comments-and-inbox)). A highlighter turned on in the strip marks a selection as soon as you let go. Each marked line has a bar in the passage's color at its left, so commented lines stand out as you scroll. Click a passage to jump to its note; right-click it to recolor, restyle, comment on, move or delete it.
 - **When the file changes** (a synced folder's file rewritten on disk, or *Replace the file…*), each passage is found again by its own text: found word for word, it moves with its text; reworded a little, it is drawn dashed for you to check, and right-clicking it offers **Accept**; its text gone, it becomes a small dashed tag at the line where it was, never a mark over the text there now, and its menu offers **Move to a selection…** and, when some passage reads at least half like it, **Use the closest match**. How alike is alike enough is the setting for PDFs (Settings → Reading & editing › Opening & replacing PDFs › Highlight matching). *Find highlights in this file* in the paperclip menu runs the search again. A text file has no review card: its rows and menus do that work.
@@ -754,15 +754,17 @@ A synced folder that pushes everything is one you **work in**: a directory such 
 
 ### Code editor
 
-To edit a script, a LaTeX source or another text file, open a [synced folder](#working-in-a-synced-folder) in a workspace you can edit. In **Choose files…**, tick the file and press **Save**. Markdown notes open in [Notes](#notes).
+To edit a script, a LaTeX source or another text file, open it in a workspace you can edit: drop it on the library, or tick it in a [synced folder](#working-in-a-synced-folder)'s **Choose files…** and press **Save**. Markdown notes open in [Notes](#notes).
 
 Press **?** in the file toolbar for a walkthrough. **Show me** points to the save status and the file mode button.
 
 <img alt="Open main.tex, type a section heading and use Save now to save it" src="clips/code-save.svg" width="640">
 
-1. Open the file in **View → Files** or press **Ctrl+P** (⌘P on Mac) and type its name, such as `main.tex`. Pick the result under **Files**.
+1. Open the file from the library, or press **Ctrl+P** (⌘P on Mac) and type its name, such as `main.tex`. A synced folder's files are listed under **Files**, and in **View → Files**.
 2. Choose **Editing** in the file toolbar and type. **Tab** indents and **Shift+Tab** outdents. The bottom row shows your line and column and counts selected characters.
 3. Pause to autosave or choose **Save now** (**Ctrl+S** or **⌘S**). Wait for **Saved** before you [highlight or comment on a passage](#files-of-any-kind) or quote it in [chat](#ai-chat). **Waiting to save** can mean an agent is working in the folder. Gamma retries when it finishes.
+
+**Earlier text** of a file you uploaded is not kept: each save replaces it, and Gamma deletes the version it replaced within hours. To get earlier text back, use **Ctrl+Z**, reject your changes in [Reviewing](#review-changes-to-the-file), or restore a [backup](#backups-and-upgrades).
 
 **Find** (**Ctrl+F**) searches this file. With **Regular expression** off, type a LaTeX command like `\section` with one backslash. Use **Match case** or **Whole word** to narrow the results. **Enter** and **Shift+Enter** step through matches. **Esc** returns to the text. **Wrap lines** fits long lines to the pane without adding line breaks to the file.
 
@@ -771,7 +773,7 @@ In a LaTeX or Markdown file, formulas, headings and bold or italic text are draw
 #### Why is the file read-only?
 
 - **Check the file toolbar.** If it says **Reading**, choose **Editing** or **Reviewing** there. The mode in the page header controls notes and highlights separately.
-- **Check where you opened it.** Uploads, share links and offline copies are read-only in the code editor. Open the tracked file in the desktop app on the computer that syncs the folder. If that folder is paused, resume it and press **Retry**.
+- **Check where you opened it.** Share links, guest accounts and offline copies are read-only in the code editor: edit an offline copy's file on the server it copies. A file you opened from your computer outside a synced folder is read-only too, since Gamma never writes it. In a synced folder, open the tracked file in the desktop app on the computer that syncs the folder. If that folder is paused, resume it and press **Retry**.
 - **Editing in a browser on another server?** On the computer that syncs the folder, enable **Choose files… → Edits made online**. Workspace editors can then save on the server even while that computer is off. **Saved** means the server has the edit. It reaches the directory at the [next sync](#synced-folders-and-files).
 - **Check the file itself.** Gamma can edit UTF-8 text up to 1 MiB with at most 10,000 characters per line. Download cloud placeholders to the computer first.
 

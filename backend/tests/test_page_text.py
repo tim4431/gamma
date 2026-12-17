@@ -1,16 +1,22 @@
-"""A work folder's stored text through /pages/{id}/text. Its vault uses
-a write token. The version and review decisions must commit together."""
+"""A stored text file through /pages/{id}/text: a work folder's, whose
+vault uses a write token, and a text document stored outside every work
+folder (an upload, a detached folder's file, a duplicated page's), which
+the workspace's editors alone save. The version and review decisions
+must commit together."""
 
 import base64
 import sqlite3
+import time
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import fresh_client, login, make_user, token_for, work_props
-from gamma import agent_changes, file_changes, file_hunks, page_reading, storage, sync_engine, text_editor, workspaces
-from gamma.blocks_store import new_block_id
+from conftest import account_of, doc_props, fresh_client, login, make_page, make_user, token_for, work_props
+from gamma import (agent_changes, file_changes, file_hunks, page_reading, storage, sync_engine, text_editor,
+                   upload_gc, workspaces)
+from gamma.blocks_store import new_block_id, page_for_file
 from gamma.db import connect_pages_db, page_now
-from gamma.documents.model import document, stored_name
+from gamma.documents.model import document, stored_name, upload_url
 from gamma.routers import pages
 from gamma.storage import content_digest
 from test_ai_changes import _nudges
@@ -405,3 +411,171 @@ def test_a_conflict_starts_its_own_suggestion_even_when_putting_an_edit_back(lab
     assert [row["id"] for row in listed] == [clash["id"]]
     _decide(lab.owner, clash["id"], "undo")
     assert _doc_hash(lab, page) == server["hash"]
+
+
+# --- a text document stored outside every work folder ----------------------------------
+
+def _upload(lab, data=b"\\section{Uploaded}\n", name="up.tex"):
+    """A library page whose document is ``data`` stored as the text file
+    ``name``, as a drop on the library makes one: ``(page id, hash)``."""
+    stem = content_digest(data)
+    storage.put_upload(lab.ws, stored_name(stem, ".tex"), data)
+    page = make_page(lab.owner, name, properties=doc_props(stem, name=name, format="text", ext=".tex",
+                                                           size=len(data)))["id"]
+    return page, stem
+
+
+def _doc(lab, page) -> dict:
+    return lab.owner.get(f"/api/blocks/{page}").json()["properties"]["doc"]
+
+
+def _retained(ws, name):
+    with connect_pages_db(ws) as conn:
+        return conn.execute("SELECT keep_s FROM upload_retention WHERE name = ?", (name,)).fetchone()
+
+
+def test_an_uploaded_text_file_is_its_editors_to_save(lab, keeper):
+    page, stem = _upload(lab)
+    assert _read(lab.editor, page) == {"text": "\\section{Uploaded}\n", "hash": stem, "editable": True}
+    edited = b"\\section{Edited}\n"
+    new = content_digest(edited)
+    assert _write(lab.editor, page, edited.decode(), stem) == {"hash": new, "noop": False}
+    assert _read(lab.owner, page)["text"] == edited.decode()
+    (batch,) = _log(lab.owner, page)[-1:]
+    assert batch["client"] == "text"
+    assert batch["ops"] == [{"op": "set", "id": page, "props": {"doc": document(
+        new, name="up.tex", ext=".tex", format="text", at="store", size=len(edited))}}]
+    assert lab.owner.get(f"/api/blocks/{page}").json()["content"] == "up.tex"
+    assert _retained(lab.ws, stored_name(stem, ".tex")) == (3600,)
+    url, body = f"/api/pages/{page}/text", {"hash": new, "text": "no\n"}
+    assert lab.viewer.get(url).status_code == 403
+    assert lab.viewer.put(url, json=body).status_code == 403
+    script = fresh_client()
+    script.headers.update({"Authorization": f"Bearer {token_for(lab.owner, 'write', 'Script')}",
+                           "X-Gamma-Workspace": lab.ws})
+    assert script.put(url, json=body).status_code == 403
+    # a vault's token meets the 404 of a page with no file of its own, which
+    # a released vault reads as that file's problem, never its token refused
+    for r in (keeper.get(url), keeper.put(url, json={**body, "review": "off"})):
+        assert r.status_code == 404, r.text
+    assert _read(lab.owner, page)["hash"] == new
+
+
+def test_a_guest_is_refused_the_text_api_on_its_own_upload():
+    guest = fresh_client()
+    assert guest.post("/api/login-guest").is_success
+    ws = guest.get("/api/session").json()["default_workspace"]
+    page, stem = _upload(SimpleNamespace(ws=ws, owner=guest), name="guest.tex")
+    url = f"/api/pages/{page}/text"
+    assert guest.get(url).status_code == 403
+    assert guest.put(url, json={"hash": stem, "text": "no\n"}).status_code == 403
+    assert guest.get(f"/api/uploads/{stored_name(stem, '.tex')}").content == b"\\section{Uploaded}\n"
+
+
+def test_a_reviewing_save_on_an_upload_is_a_suggestion_its_undo_puts_back(lab, reviewing):
+    page, stem = _upload(lab, b"one\ntwo\n", "notes.tex")
+    saved = _write(lab.owner, page, "one\nTWO\n", stem)
+    (row,) = _open(lab.owner, page)
+    assert (row["source"], row["author"], row["revert"]["path"]) == ("person", OWNER, "notes.tex")
+    assert _decide(lab.editor, row["id"], "undo")["state"] == "undone"
+    assert _read(lab.owner, page) == {"text": "one\ntwo\n", "hash": stem, "editable": True}
+    assert saved["hash"] != stem and _open(lab.owner, page) == []
+
+
+def test_a_duplicated_pages_save_owns_its_new_version_and_leaves_the_original(lab):
+    original, stem = _upload(lab, b"base\n", "dup.tex")
+    copy = make_page(lab.owner, "dup.tex (copy)", properties=doc_props(
+        url=upload_url(stored_name(stem, ".tex")), name="dup.tex", format="text", ext=".tex", size=5))["id"]
+    assert _doc(lab, copy)["copy"] is True
+    assert _write(lab.owner, copy, "base\n", stem) == {"hash": stem, "noop": True}
+    assert _doc(lab, copy)["copy"] is True, "a save that changes nothing leaves the copy as it is"
+    saved = _write(lab.owner, copy, "changed\n", stem)
+    doc = _doc(lab, copy)
+    assert "copy" not in doc and doc["hash"] == saved["hash"] and doc["name"] == "dup.tex"
+    assert _doc(lab, original)["hash"] == stem and _read(lab.owner, original)["text"] == "base\n"
+    with connect_pages_db(lab.ws) as conn:
+        assert page_for_file(conn, saved["hash"], ".tex")[0] == copy
+    assert _retained(lab.ws, stored_name(stem, ".tex")) is None  # the original still shows it
+    _write(lab.owner, original, "changed in the original\n", stem)
+    assert _retained(lab.ws, stored_name(stem, ".tex")) == (upload_gc.SHORT_S,)  # its own save let it go
+
+
+@pytest.mark.parametrize("clone", [False, True])
+def test_a_clone_shows_an_upload_read_only(lab, monkeypatch, clone):
+    page, stem = _upload(lab, b"c\n", f"clone-{clone}.tex")
+    if clone:
+        monkeypatch.setattr(sync_engine, "get_mirror", lambda ws: {"page_filter": None})
+    snap = _read(lab.owner, page)
+    assert snap["editable"] is not clone and snap["text"] == "c\n"
+    if clone:
+        assert snap["reason"] == "This workspace is a copy of another server's: edit this file there."
+        _write(lab.owner, page, "no\n", stem, status=403)
+        assert _read(lab.owner, page) == snap
+    else:
+        _write(lab.owner, page, "yes\n", stem)
+
+
+def test_a_work_folders_file_detached_with_keep_is_edited_as_an_upload(lab, keeper):
+    page = _file(lab, keeper, b"kept\n", edit=False)
+    snap = _read(lab.owner, page)
+    assert snap["editable"] is False and snap["reason"] == text_editor.ONLINE_OFF
+    folder = lab.owner.get(f"/api/blocks/{page}").json()["properties"]["work_folder"]
+    r = lab.owner.post(f"/api/folders/{folder}/detach", json={"pages": "keep"})
+    assert r.status_code == 200, r.text
+    after = _read(lab.owner, page)
+    assert after == {"text": "kept\n", "hash": snap["hash"], "editable": True}
+    _write(lab.owner, page, "kept and edited\n", snap["hash"])
+    assert _read(lab.editor, page)["text"] == "kept and edited\n"
+
+
+@pytest.mark.parametrize("upload", [False, True])
+def test_a_save_read_before_its_page_changed_class_is_refused(lab, keeper, upload):
+    """The class a save was read as is checked again in its transaction: a
+    work folder's file detached since, or an upload whose document was
+    detached since, refuses it with words for what changed."""
+    if upload:
+        page, base = _upload(lab, b"w\n", "detached.tex")
+    else:
+        page = _file(lab, keeper, b"w\n", edit=True)
+        base = content_digest(b"w\n")
+    with connect_pages_db(lab.ws) as conn:
+        source = text_editor.Source.read(conn, page)
+    if upload:
+        assert source.folder == "" and lab.owner.delete(f"/api/pages/{page}/attachment").is_success
+    else:
+        assert lab.owner.post(f"/api/folders/{source.folder}/detach", json={"pages": "keep"}).is_success
+    with pytest.raises(file_changes.Refused) as e:
+        text_editor.store_text(lab.ws, page, source, file_hunks.Text.of("w\n", base), b"x\n", account=lab.user,
+                               by=file_hunks.Author.person(lab.user, False))
+    assert e.value.conflict == file_changes.VAULT_REFUSED
+    assert e.value.detail == ("This page no longer holds a text file Gamma edits." if upload
+                              else "This file is no longer in the synced folder.")
+
+
+def test_a_save_places_an_uploads_ranges_as_a_replacement_does(lab):
+    from test_text_relocation import ABOVE, MAIN, SPANS, _props, _text_page
+    page, old, (intro, _spectrum, _gone) = _text_page(lab.owner, MAIN, SPANS)
+    lines = _read(lab.owner, page)["text"].split("\n")
+    saved = _write(lab.owner, page, "\n".join(lines[:1] + ABOVE + lines[1:]), old)
+    pos = _props(lab.owner, intro)["text_position"]
+    assert (pos["line"], pos["hash"]) == (7, saved["hash"]) and "lost" not in pos
+
+
+def test_an_editing_sessions_replaced_versions_are_purged_past_the_cap(lab, monkeypatch):
+    """Each save replaces a version kept an hour (``upload_gc.retain``): a
+    long session makes hundreds, which the purge's cap does not hold."""
+    owner = login(OWNER, f"pw-{OWNER}")
+    owner.headers["X-Gamma-Workspace"] = ws = workspaces.create("Autosaves", account_of(OWNER), kind="shared")["id"]
+    lab = SimpleNamespace(ws=ws, owner=owner)
+    page, base = _upload(lab, b"v0\n", "many.tex")
+    names = [stored_name(base, ".tex")]
+    for n in range(1, 13):
+        base = _write(owner, page, f"v{n}\n", base)["hash"]
+        names.append(stored_name(base, ".tex"))
+    monkeypatch.setattr(upload_gc, "PURGE_MAX", 2)
+    monkeypatch.setattr(upload_gc, "PURGE_FLOOR", 2)
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(upload_gc.time, "time", lambda: later)
+    out = upload_gc.reconcile(ws)
+    assert sorted(out["purged"]) == sorted(names[:-1]) and out["left"] == 0 and out["blocked"] == ""
+    assert storage.exists(ws, names[-1]) and _read(owner, page)["text"] == "v12\n"

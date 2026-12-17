@@ -12,7 +12,8 @@ import { downloadText } from "./FileNotices.jsx";
 
 // The other side of a comparison, by what it is: an earlier draft of the
 // typing, the file on disk (one read in place), or the server's copy (a
-// file stored for a folder another computer keeps, `doc.at` "store").
+// stored file, `doc.at` "store": an upload, or a file of a folder another
+// computer keeps).
 const OTHER = {
   draft: { name: t("Earlier draft"), use: t("Use draft"), download: t("Download draft"), prefix: "draft-" },
   disk: { name: t("On disk"), use: t("Use disk"), download: t("Download disk version"), prefix: "disk-" },

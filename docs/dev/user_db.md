@@ -1064,7 +1064,21 @@ track of the ones nothing uses.
   writes it for the file a page let go of when it was asked
   `keep_old_days` ([api.md](api.md) `PUT /pages/{page_id}/attachment`),
   which every PDF sent back from disk asks, for a day
-  ([synced_vaults.md](synced_vaults.md#a-round)). A file nothing
+  ([synced_vaults.md](synced_vaults.md#a-round)). A text save
+  ([documents.md](documents.md#viewers) "Editing a text file") writes it
+  for an hour (`upload_gc.SHORT_S`) for the version it replaced, and for
+  the bytes it stored when its save then failed. A server that receives
+  the save through a mirror (a clone, the share host behind a publication)
+  gives the version it replaced the same hour when both sides had it: the
+  op batch of a mirror whose root `doc` is a later version of the same
+  stored text document (`documents.model.text_version`), and whose
+  `base_props.doc` is the document it replaces, names the outgoing file in
+  its result (`versions`), and `ops.after_commit` retains it. A version
+  saved on the receiving side since the last round, which the batch
+  overwrites, keeps the 30 days: it may be the only copy of that save.
+  Replace the file… with a file of the same name on the other side reads
+  as a later version too: the receiving side gives the outgoing file the
+  hour, while the side that replaced it keeps it 30 days. A file nothing
   references then gets its `upload_orphans` record at once, past no upload
   grace (it was attached, not just uploaded). A file only highlights hold
   keeps its row for when the last of them goes, and then goes after its own
@@ -1115,9 +1129,18 @@ track of the ones nothing uses.
   Empty of Recently deleted that let 300 PDFs go makes them all due on one
   day, thirty days on, and in a workspace of 1,000 files they go in three
   passes, within a day. The cap still bounds what one pass can take from a
-  pages.db that reads wrong in a way the checks miss. A restore starts the
+  pages.db that reads wrong in a way the checks miss. The files kept an
+  hour or less (`SHORT_S`: the versions a text save replaced) are counted
+  apart, at most ten caps of them a pass (`SHORT_SHARE`), the rest waiting
+  for the next pass. Continuous typing saves about every 10 seconds, so a
+  long session replaces hundreds of versions an hour, past what the cap
+  takes. These are no orphans a database that reads wrong could make:
+  `retain` named each one as replaced. Their own bound keeps the work
+  under the write lock (a `storage.stat` and a `storage.delete` per file)
+  short: about a thousand files a pass at most. A restore starts the
   restored records' 30 days over and drops the shorter lives
-  (`upload_gc.restart_clocks`), so it never makes a file due soon.
+  (`upload_gc.restart_clocks`), so it never makes a file due soon, and no
+  restored file goes past the cap.
 - **Elsewhere.** A workspace's deletion removes its files with its
   directory (`workspaces.remove_files`, `storage.delete_workspace`). A
   backup zip reads the files through the store, and a restore puts the ones

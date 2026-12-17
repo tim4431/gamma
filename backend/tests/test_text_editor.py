@@ -20,8 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import doc_props, make_page
-from gamma import agent_changes, file_changes, file_hunks, folder_links, storage
-from gamma.documents.model import stored_name
+from gamma import agent_changes, file_changes, file_hunks, folder_links
 from gamma.local_agents import runner
 from gamma.storage import content_digest
 from gamma.vault import disk as vault_disk, store as vault_store
@@ -161,12 +160,16 @@ def test_a_file_the_editor_does_not_edit_says_why(lab, disk):
     _read(lab.owner, _page_of(link, "notes.md"), status=404)
 
 
-def test_a_text_page_no_work_folder_keeps_is_not_found_to_read_or_save(lab, disk):
-    data = b"\\section{Uploaded}\n"
+@pytest.mark.parametrize("at", ["path", "url"])
+def test_an_opened_file_outside_every_vault_is_not_found_to_read_or_save(lab, at):
+    """Gamma writes no file outside a synced folder: an Opened file (read
+    where it lies) or a document at an address is no text file it edits."""
+    data = b"\\section{Opened}\n"
     stem = content_digest(data)
-    storage.put_upload(lab.ws, stored_name(stem, ".tex"), data)
-    page = make_page(lab.owner, "up.tex", properties=doc_props(stem, name="up.tex", format="text", ext=".tex",
-                                                              size=len(data)))["id"]
+    props = (doc_props(stem, name="opened.tex", format="text", ext=".tex", at="path", size=len(data)) if at == "path"
+             else doc_props(url="https://example.org/opened.tex", name="opened.tex", format="text", ext=".tex"))
+    page = make_page(lab.owner, "opened.tex", properties=props)["id"]
+    assert lab.owner.get(f"/api/blocks/{page}").json()["properties"]["doc"]["at"] == at
     _read(lab.owner, page, status=404)
     _write(lab.owner, page, "x\n", base=stem, status=404)
 

@@ -399,6 +399,31 @@ def test_a_backlog_past_the_cap_goes_a_cap_at_a_time_the_longest_due_first(ann, 
     assert upload_gc.reconcile(ws)["purged"] == []
 
 
+def test_versions_a_text_save_replaced_go_past_the_cap_up_to_a_bound_of_their_own(gc, monkeypatch):
+    """An hour of autosaves replaces hundreds of versions, each kept an hour
+    (``retain`` for SHORT_S): the purge takes them past its cap, which still
+    holds every other file, up to SHORT_SHARE caps a pass; the rest of
+    either wait for the next pass."""
+    make_user("gc_autosaves", "pw")
+    c, ws = login("gc_autosaves", "pw"), workspace_of("gc_autosaves")
+    page = _page(c, "autosaves")
+    _ops(c, page, [{"op": "insert", "id": "gcS", "parent": page, "content": "x"}])
+    monkeypatch.setattr(upload_gc, "PURGE_MAX", 2)
+    monkeypatch.setattr(upload_gc, "SHORT_SHARE", 2)
+    month = [_image(c, f"month-{i}")[1] for i in range(3)]
+    hour = [_image(c, f"hour-{i}")[1] for i in range(5)]
+    for days, name in zip((33, 32, 31), month):
+        _age(ws, name, days)
+    for i, name in enumerate(hour):  # replaced three hours ago, the first the longest due
+        _age(ws, name, (3 * 3600 - 60 * i) / DAY)
+        upload_gc.retain(ws, name, upload_gc.SHORT_S)
+    out = upload_gc.reconcile(ws)
+    assert out["purged"] == month[:2] + hour[:4] and out["left"] == 2 and out["blocked"] == ""
+    out = upload_gc.reconcile(ws)
+    assert out["purged"] == month[2:] + hour[4:] and out["left"] == 0
+    assert not any((ws_uploads_dir(ws) / n).exists() for n in month + hour)
+
+
 def test_a_chunk_skips_a_file_redated_meanwhile_and_takes_the_next(ann, monkeypatch):
     """The cap counts the files the purge deletes, not the ones it asks
     about: a due file an upload re-dated since the listing is kept, and the
