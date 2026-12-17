@@ -7,13 +7,14 @@
 // longest text it draws.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { ChangeSet, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { LIVE_MAX, liveRender, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
 import { markdownLive } from "../src/editor/liveMarkdown.js";
 import { texLive } from "../src/editor/liveTex.js";
-import { diffField, setDiff } from "../src/documents/viewers/textDiff.js";
-import { hunkReveal } from "../src/documents/viewers/pendingDiff.js";
+import { pendingPieces } from "../src/documents/pendingEdits.js";
+import { diffField, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
+import { hunkReveal, pendingDiff, setPending } from "../src/documents/viewers/pendingDiff.js";
 import { highlightField, highlightReveal, setHighlights } from "../src/documents/viewers/textMarks.js";
 
 // Decorations as "from-to what": a widget's class name and label, else the
@@ -185,6 +186,23 @@ test("a formula a hunk's lines hold shows its source, the formulas outside it st
   assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "cmMathRaw", "MathWidget"]);
   state = state.update({ effects: setDiff.of({ changes: [], fileHash: "v1" }) }).state;
   assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "MathWidget", "MathWidget"]);
+});
+
+test("the reader's typing in Reviewing shows the source of every formula on the lines it touches, as its saved hunk will", () => {
+  // the typing drawn as pendingDiff.js draws it, its edits on the text saved
+  const typed = (state, from, insert) => {
+    const local = ChangeSet.of({ from, insert }, state.doc.length);
+    const next = state.update({ changes: local }).state;
+    const edits = pendingPieces({ base: state.doc, doc: next.doc, local });
+    return next.update({ effects: setPending.of(pendingDecorations(next.doc, edits)) }).state;
+  };
+  const base = paperState([pendingDiff(() => null)]);
+  const shown = (state) => formulas(state).map((d) => d.split(" ")[1]);
+  // an "s" typed in line 3's "level", away from its formula
+  assert.deepEqual(shown(typed(base, PAPER.indexOf("level 1") + 5, "s")), ["MathWidget", "cmMathRaw", "MathWidget"]);
+  // a new line typed at line 2's end: the typing's lines are line 2 (its
+  // head above it) and the new one, and the line below keeps its formula
+  assert.deepEqual(shown(typed(base, PAPER.indexOf("\nThe energy $E_1"), "\nnew")), ["cmMathRaw", "MathWidget", "MathWidget"]);
 });
 
 test("a range shows a formula's source when an end of it or its lost tag lies in the formula, and washes around one it covers", () => {

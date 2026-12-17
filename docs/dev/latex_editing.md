@@ -423,9 +423,12 @@ providers, asked before the selection's rule):
 - A hunk, saved or typed in Reviewing (`pendingDiff.js` `hunkReveal`):
   every construct that its lines, its head, its struck rows or its marks
   touch, read from `diffField`'s extents and decorations and the typing's
-  set. A replaced range hides every other decoration inside it, and what
-  went is TeX. So what came is marked in the source and what went stands
-  struck where it went. A hunk kept from another version still reveals; an
+  set. The typing's set has no extents, so what it draws on a construct's
+  lines counts: the line typed on shows its source from the first key,
+  not from the save that turns the typing into a saved hunk. A replaced
+  range hides every other decoration inside it, and what went is TeX. So
+  what came is marked in the source and what went stands struck where it
+  went. A hunk kept from another version still reveals; an
   unplaced one draws nowhere and reveals nothing.
 - A range (`textMarks.js` `highlightReveal`): a construct that a range's
   mark meets with an end inside it or at its edge, where CodeMirror cannot
