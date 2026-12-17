@@ -96,6 +96,9 @@ component 58, the guide's engine and tour data 50, collaboration 48, ink 39.
   (November 2026): uncoloured code for a moment is plain text, not wrong
   text, and it costs no layout; App preloads it once the library is idle
   ([frontend-refactor.md](../dev/frontend-refactor.md#lazy-boundaries)).
+  In December its chunk (`editor/highlighter.js`) took highlight.js's
+  LaTeX as well, for `latex` and `tex` fences: 164,647 bytes to 168,300,
+  39,504 to 40,807 Brotli.
 - CodeMirror: an empty page opens with its seed block in the editor, and
   the editor's ref is used right after a block opens (caret, focus).
 - `App.jsx` holds the library and the page markup alike; it splits only
