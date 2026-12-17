@@ -19,7 +19,9 @@ can edit one page at once and only the touched rows move:
   is merged key by key (``PLACED_KEYS``: ``gamma/text_box.py``
   ``merge_text_box``, ``gamma/picture.py`` ``merge_picture``; the applied
   op carries the merged value), so one person's move survives another's
-  typing or crop. Other keys stay last-writer-wins.
+  typing or crop. Other keys stay last-writer-wins; a mirror's root
+  ``doc`` names the document it replaces, whose text file then gets a
+  replaced version's short life (``_Batch.note_version``).
 - ``insert {id, parent, position?, content, props}`` — the client mints the
   id and the fractional position; a position that collides with a sibling is
   re-keyed here and the applied op carries the final value. Re-inserting a
@@ -404,7 +406,7 @@ class SetOp(BaseModel):
     content: str | None = None
     base: str | None = None  # the text `content` was edited from (three-way merge)
     props: dict | None = None
-    base_props: dict | None = None  # the values `props` was computed from (an ink group's, a text box's merge)
+    base_props: dict | None = None  # what `props` was computed from (an ink group's, a text box's merge, a mirror's doc)
     base_ids: list[str] | None = None  # an ink merge: the base file's stroke ids, for a base that is gone
     quiet: bool | None = None  # the vault's or the mirror's stamp of a page root: its updated_at stays
 
@@ -597,12 +599,18 @@ class _Batch:
             "mentions_dropped": [{"block_id": b, "users": sorted(users - every_gained)}
                                  for b, users in lost.items() if b not in gone and users - every_gained]}
 
-    def note_version(self, old, new) -> None:
-        """A mirror's batch carrying a later save of a stored text document
-        (``documents.model.text_version``) replaced the stored file of
-        ``old``: ``after_commit`` keeps it as briefly as the save that
-        replaced it did where it was typed (``upload_gc.SHORT_S``)."""
-        if text_version(old, new) and old.get("hash") and old["hash"] != new["hash"]:
+    def note_version(self, old, new, base) -> None:
+        """A mirror's batch carrying a later version of a stored text
+        document (``documents.model.text_version``) replaced the stored
+        file of ``old``, which is ``base``, the document its sender's
+        change was made from (``sync_tree.diff`` sends it in
+        ``base_props``): both sides had it, and ``after_commit`` keeps it
+        as briefly as a save keeps the version it replaced
+        (``upload_gc.SHORT_S``). A document saved here since the sender
+        read it keeps the usual 30 days: the batch's ``doc`` overwrote it
+        (last writer wins), and its file may be the only copy of that
+        save."""
+        if old == base and text_version(old, new) and old.get("hash") and old["hash"] != new["hash"]:
             self.versions.add(stored_name(old["hash"], old["ext"]))
 
     def refs_changed(self, old: set, new: set) -> None:
@@ -809,7 +817,7 @@ class _Batch:
         if patch:
             patch = _document_patch(patch)
             if self.mirror and block_id == self.page_id and "doc" in patch:
-                self.note_version(props.get("doc"), patch["doc"])
+                self.note_version(props.get("doc"), patch["doc"], (op.get("base_props") or {}).get("doc"))
         base_props = op.get("base_props")
         url = (patch or {}).get("ink_url")
         if url and isinstance(url, str) and url != props.get("ink_url"):
@@ -1468,7 +1476,8 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
     referencing have their orphan rows cleared in the same transaction —
     gamma/upload_gc.py); ``doc_deleted``: a deleted block carried a PDF;
     ``versions``: the stored files of a text document a mirror's batch
-    replaced by a later save of it (``_Batch.note_version``).
+    replaced by a later version of it, which both sides had
+    (``_Batch.note_version``).
     ``cursor`` (``{block, anchor, head}``, the writer's
     caret in the text it sent) comes back remapped into the text actually
     stored when a merge changed it; the text merges are computed before the
@@ -1687,11 +1696,12 @@ def after_commit(ws: str, conn, result: dict, *, via: str = "", shares: bool = T
     the room in seq order as a rule (the client's ordered inbox copes with
     the exception). Then the derived data: the upload names the batch
     dropped go to the orphan check (gamma/upload_gc.py, debounced on its own
-    thread, never on the request), a text document's versions a mirror's
-    batch replaced get the hour the save gave them where it was typed
-    (``upload_gc.retain``, on the request), and when a deleted block
-    carried a PDF, data.db's rows of papers nothing carries any more go
-    (``search.index.purge_unused``; it may wait on data.db's lock). A batch
+    thread, never on the request), a text document's version a mirror's
+    batch replaced, which both sides had, gets the hour of a version a
+    save replaced (``upload_gc.retain``, on the request), and when a
+    deleted block carried a PDF, data.db's rows of papers nothing carries
+    any more go (``search.index.purge_unused``; it may wait on data.db's
+    lock). A batch
     that changed what a folder holds — a page refiled, a folder moved or
     deleted — re-checks the room peers a folder share admitted, and the
     shares of folders that are gone stop (``shares_stopped`` in the

@@ -176,11 +176,18 @@ the frontend changes: editing a mirror is editing a workspace.
   is stored goes through the store, written whole
   (`storage.put_upload`, [user_db.md](user_db.md) "Stored files"), and so
   do the presence checks, the missing-file sweep and a push's reads. A
-  text file saved in the code view arrives as its page's new `doc`; the
-  version it replaced is kept an hour on the side that receives it, as on
-  the side where it was typed (`ops.after_commit`, `upload_gc.SHORT_S`),
+  text file saved in the code view arrives as its page's new `doc`. The
+  `set` carries the `doc` it was computed from in `base_props`
+  (`sync_tree.diff`). When the side that receives it still holds that
+  `doc`, a version both sides had, its file is kept an hour, as a save
+  keeps the version it replaced (`ops.after_commit`, `upload_gc.SHORT_S`),
   so an editing session's autosaves do not pile up on a clone or the share
-  host.
+  host. A version saved on the receiving side since the last round, which
+  the incoming `doc` overwrites (last writer wins), keeps the 30 days of a
+  file let go of: it may be the only copy of that save. The receiving
+  side cannot tell a save from Replace the file… with a file of the same
+  name: it gives that outgoing version the hour too, while the side that
+  replaced it keeps it 30 days.
 - **Deletions**: pages through the tombstones (the change feed's `deleted`
   entries, a page's row of the change log turned `deleted`), blocks
   through the diff. The trash ([home_library.md](home_library.md) "Recently
@@ -1561,7 +1568,8 @@ pages, folders and labels to send to Zotero
   where a Lite or Plus library lives, and nothing there tells a published
   page from one made in it. A save on each side between two rounds keeps
   the share host's, since the round applies the remote's change first:
-  the publishing server's version is replaced without a conflict row. A
+  the publishing server's version is replaced without a conflict row, and
+  its file keeps the 30 days of a file let go of ("What travels"). A
   read-only copy there needs a per-page record of what the publication
   wrote.
 - Comments do not travel, nor do publications or the share host carry

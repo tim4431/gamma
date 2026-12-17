@@ -8,6 +8,7 @@ test_cloud_auth.py grown a /userinfo and a share host address."""
 import io
 import threading
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -424,6 +425,30 @@ def test_a_published_text_file_is_edited_on_either_side_and_the_share_hosts_own_
     assert r.status_code == 200, r.text
     sync(local_ws)
     assert local.get(url).json()["text"] == "line one, edited there\nline two, edited here\n"
+
+
+def test_a_save_the_share_hosts_overwrote_keeps_its_30_days(publishing, monkeypatch):
+    """A save on each side of a publication between two rounds keeps the
+    share host's (last writer wins on ``doc``). The publishing server's
+    version never reached the share host, so its file is the only copy of
+    that save: it keeps the 30 days of a file let go of, not the hour of a
+    version both sides had."""
+    local, local_ws = linked(publishing, "pb_both")
+    host = bound(login("pb_both", "pw"), workspace_of("pb_both"))
+    stem = content_digest(b"v0\n")
+    storage.put_upload(local_ws, stored_name(stem, ".tex"), b"v0\n")
+    page = make_page(local, "both.tex", properties=doc_props(stem, name="both.tex", format="text", ext=".tex",
+                                                              size=3))["id"]
+    assert local.post(f"/api/pages/{page}/publish").status_code == 200
+    url = f"/api/pages/{page}/text"
+    here = local.put(url, json={"hash": stem, "text": "typed here\n"}).json()["hash"]
+    assert host.put(url, json={"hash": stem, "text": "typed there\n"}).status_code == 200
+    sync(local_ws)
+    assert local.get(url).json()["text"] == "typed there\n"
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(upload_gc.time, "time", lambda: later)
+    assert upload_gc.reconcile(local_ws)["purged"] == [stored_name(stem, ".tex")]
+    assert (ws_uploads_dir(local_ws) / stored_name(here, ".tex")).read_bytes() == b"typed here\n"
 
 
 def test_publish_needs_a_cloud_identity_and_a_home_of_its_own(publishing, monkeypatch):

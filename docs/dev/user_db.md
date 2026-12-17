@@ -1069,10 +1069,16 @@ track of the ones nothing uses.
   for an hour (`upload_gc.SHORT_S`) for the version it replaced, and for
   the bytes it stored when its save then failed. A server that receives
   the save through a mirror (a clone, the share host behind a publication)
-  gives the version it replaced the same hour: the op batch of a mirror
-  whose root `doc` is a later save of the same stored text document
-  (`documents.model.text_version`) names the outgoing file in its result
-  (`versions`), and `ops.after_commit` retains it. A file nothing
+  gives the version it replaced the same hour when both sides had it: the
+  op batch of a mirror whose root `doc` is a later version of the same
+  stored text document (`documents.model.text_version`), and whose
+  `base_props.doc` is the document it replaces, names the outgoing file in
+  its result (`versions`), and `ops.after_commit` retains it. A version
+  saved on the receiving side since the last round, which the batch
+  overwrites, keeps the 30 days: it may be the only copy of that save.
+  Replace the file… with a file of the same name on the other side reads
+  as a later version too: the receiving side gives the outgoing file the
+  hour, while the side that replaced it keeps it 30 days. A file nothing
   references then gets its `upload_orphans` record at once, past no upload
   grace (it was attached, not just uploaded). A file only highlights hold
   keeps its row for when the last of them goes, and then goes after its own
