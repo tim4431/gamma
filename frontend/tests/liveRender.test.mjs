@@ -1,24 +1,31 @@
 // The live renderer (src/editor/liveRender.js) with Markdown
-// (src/editor/liveMarkdown.js), on an EditorState: what its decoration
-// field draws, what a host's reveal source and refresh do to it, and a
-// language's prose read over a window of whole lines.
+// (src/editor/liveMarkdown.js), on an EditorState: what its structure field
+// draws, what a host's reveal source and refresh do to it, the windows its
+// prose is read in, and a language's prose read over a window of whole lines.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import { liveRender, refreshLive, revealSource } from "../src/editor/liveRender.js";
+import { liveRender, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
 import { markdownLive } from "../src/editor/liveMarkdown.js";
 
-// The field's decorations as "from-to what": a widget's class name and
-// label, else the class it sets ("hidden" for a replace without one).
-function drawn(state) {
-  const set = state.facet(EditorView.decorations).find((v) => typeof v !== "function");
+// Decorations as "from-to what": a widget's class name and label, else the
+// class it sets ("hidden" for a replace without one).
+function list(set) {
   const out = [];
   for (const it = set.iter(); it.value; it.next()) {
     const { widget, class: cls } = it.value.spec;
     out.push(`${it.from}-${it.to} ${widget ? widget.constructor.name + (widget.label ? `:${widget.label}` : "") : cls || "hidden"}`);
   }
   return out;
+}
+// What the structure field draws.
+const drawn = (state) => list(state.facet(EditorView.decorations).find((v) => typeof v !== "function"));
+
+class Chip extends WidgetType {
+  constructor(label) { super(); this.label = label; }
+  eq(other) { return other.label === this.label; }
+  toDOM() { return null; }
 }
 
 test("a construct a host keeps shows its source, and the host's change alone draws it again", () => {
@@ -30,28 +37,70 @@ test("a construct a host keeps shows its source, and the host's change alone dra
   const source = { keep: (state, from) => state.field(kept) && from === 0, changed: (a, b) => a.field(kept) !== b.field(kept) };
   const doc = "$x$ and $y$ **b**";
   let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [kept, revealSource.of(source), liveRender(markdownLive())] });
-  assert.deepEqual(drawn(state).slice(0, 2), ["0-3 MathWidget", "8-11 MathWidget"]);
+  assert.deepEqual(drawn(state), ["0-3 MathWidget", "8-11 MathWidget"]);
   state = state.update({ effects: keepAll.of(true) }).state;
-  assert.deepEqual(drawn(state).slice(0, 2), ["0-3 cmMathRaw", "8-11 MathWidget"], "the formula at 0 shows its source");
+  assert.deepEqual(drawn(state), ["0-3 cmMathRaw", "8-11 MathWidget"], "the formula at 0 shows its source");
   state = state.update({ effects: keepAll.of(false) }).state;
   assert.equal(drawn(state)[0], "0-3 MathWidget");
 });
 
 test("a host's refresh draws its widgets again from its context, the text and the selection unchanged", () => {
-  class Chip extends WidgetType {
-    constructor(label) { super(); this.label = label; }
-    eq(other) { return other.label === this.label; }
-    toDOM() { return null; }
-  }
-  const ctx = { labels: {} };
-  const language = { ...markdownLive({ note: ctx }), widgets: { ref: (p) => new Chip(ctx.labels[p.id] || p.id) } };
-  let state = EditorState.create({ doc: "see [[p1]] now", extensions: liveRender(language) });
-  assert.deepEqual(drawn(state), ["4-10 Chip:p1"]);
-  ctx.labels = { p1: "Weight decay" }; // the label resolved
+  const ctx = { caption: "first" };
+  const language = { ...markdownLive({ note: { mentions: null } }), widgets: { table: () => new Chip(ctx.caption) } };
+  let state = EditorState.create({ doc: "| a | b |\n|---|---|\n| 1 | 2 |\n\nafter", extensions: liveRender(language) });
+  assert.deepEqual(drawn(state), ["0-29 Chip:first"]);
+  ctx.caption = "second"; // the context changed
   state = state.update({}).state;
-  assert.deepEqual(drawn(state), ["4-10 Chip:p1"], "nothing told the field");
+  assert.deepEqual(drawn(state), ["0-29 Chip:first"], "nothing told the field");
   state = state.update({ effects: refreshLive.of(null) }).state;
-  assert.deepEqual(drawn(state), ["4-10 Chip:Weight decay"]);
+  assert.deepEqual(drawn(state), ["0-29 Chip:second"]);
+});
+
+// Lines "`prefix` 0" to "`prefix` n-1", each its own paragraph when `apart`.
+const lines = (n, prefix = "line", apart = false) => Array.from({ length: n }, (_, i) => `${prefix} ${i}`).join(apart ? "\n\n" : "\n");
+const markdownState = (doc) => EditorState.create({ doc, extensions: liveRender(markdownLive()) });
+
+test("a text of at most 20,000 characters is read whole for its prose, wherever the screen is", () => {
+  const state = markdownState("a\n".repeat(10000));
+  assert.equal(state.doc.length, 20000);
+  assert.deepEqual(proseWindows(state, [{ from: 100, to: 200 }]), [{ from: 0, to: 20000 }]);
+});
+
+test("a longer text is read in the paragraphs on screen, to their blank lines, past a blank line a construct holds, within 200 lines", () => {
+  const state = markdownState(["para a1", "para a2", "", "para b1", "```", "code", "", "code", "```", "para b2", "", "para c1", "", lines(3000, "filler", true)].join("\n"));
+  const at = (n) => state.doc.line(n).from, end = (n) => state.doc.line(n).to;
+  // the screen holds para b1: its paragraph runs from the blank line above
+  // to the one below the fence, past the fence's own blank line
+  assert.deepEqual(proseWindows(state, [{ from: at(4), to: end(4) }]), [{ from: at(3), to: at(11) }]);
+  // a blank line on screen reads no paragraph beyond it
+  assert.deepEqual(proseWindows(state, [{ from: at(3), to: at(3) }]), [{ from: at(3), to: at(3) }]);
+  // two ranges whose paragraphs meet are one window
+  assert.deepEqual(proseWindows(state, [{ from: at(4), to: end(4) }, { from: at(12), to: end(12) }]), [{ from: at(3), to: at(13) }]);
+  // with no blank line, 200 lines past each visible edge
+  const solid = markdownState(lines(3000));
+  assert.deepEqual(proseWindows(solid, [{ from: solid.doc.line(1000).from, to: solid.doc.line(1100).to }]),
+    [{ from: solid.doc.line(800).from, to: solid.doc.line(1300).to }]);
+  // or 32 KB, on lines of 1,000 characters
+  const wide = markdownState(Array.from({ length: 200 }, () => "w".repeat(999)).join("\n"));
+  assert.deepEqual(proseWindows(wide, [{ from: wide.doc.line(100).from, to: wide.doc.line(100).to }]),
+    [{ from: wide.doc.line(68).from, to: wide.doc.line(132).to }]);
+});
+
+test("a prose piece that would hide a line break draws nothing, its source shown; Markdown yields none", () => {
+  const text = "see [words](\nnotes/a.md) and **b**";
+  const st = markdownLive().structure(text);
+  assert.deepEqual(markdownLive().prose(st, 0, text.length, windowClaims(st.claimed, 0, text.length)).map((p) => p.type), ["mark"]);
+  // a language's piece that hides one anyway is left out, the rest drawn
+  const language = {
+    structure: (t) => ({ text: t, pieces: [], claimed: [], open: () => null }),
+    prose: () => [
+      { type: "mark", from: 0, to: 7, open: 4, close: 1, cls: "cmStrong", reveal: "touch" },
+      { type: "mark", from: 8, to: 12, open: 1, close: 1, cls: "cmEm", reveal: "touch" },
+    ],
+    widgets: {},
+  };
+  const state = EditorState.create({ doc: "\\b{\nab} *it* tail", selection: { anchor: 17 }, extensions: liveRender(language) });
+  assert.deepEqual(list(proseDecos(state, [{ from: 0, to: state.doc.length }])), ["8-9 hidden", "9-11 cmEm", "11-12 hidden"]);
 });
 
 test("Markdown's prose over a window of whole lines is the whole text's prose in it, in document offsets", () => {
@@ -59,20 +108,21 @@ test("Markdown's prose over a window of whole lines is the whole text's prose in
     `# Head ${n} with **bold** and [words](notes/${n}.md)`,
     `> [!note] Callout ${n}`,
     `> - [x] done ${n} at https://example.com/${n}`,
-    `1. [[p${n}]] and @today, ==hl== and ![pic](${n}.png)`,
+    `1. [[p${n}]] and @today, ==hl== and ![pic](${n}.png) and $x_${n}$`,
     "---",
   ].join("\n");
   const text = [1, 2, 3].map(paragraph).join("\n\n");
   const note = { labels: {}, mentions: { me: "", known: new Set() } };
   const { structure, prose } = markdownLive({ note });
   const st = structure(text);
-  const whole = prose(st, 0, text.length);
+  const read = (from, to) => prose(st, from, to, windowClaims(st.claimed, from, to));
+  const whole = read(0, text.length);
   let from = 0;
   for (const part of text.split("\n\n")) {
     const to = from + part.length;
     const inWindow = whole.filter((p) => p.from >= from && p.to <= to);
     assert.ok(inWindow.some((p) => p.kind === "image") && inWindow.some((p) => p.type === "line"));
-    assert.deepEqual(prose(st, from, to), inWindow, `the window ${from}-${to}`);
+    assert.deepEqual(read(from, to), inWindow, `the window ${from}-${to}`);
     from = to + 2;
   }
 });

@@ -1,7 +1,7 @@
 // The timing budgets' fixtures (docs/dev/debugging.md "Performance
 // budgets"), seeded so every run times the same data: an annotated page of
-// 1,000 blocks, a drawing of 500 strokes, a PDF page's text runs. The ink
-// benches (tests/bench/) draw the same drawing.
+// 1,000 blocks, a drawing of 500 strokes, a PDF page's text runs, a long
+// Markdown file. The ink benches (tests/bench/) draw the same drawing.
 import { register } from "node:module";
 import { generateNKeysBetween } from "fractional-indexing";
 import { seedPositions } from "../../src/shared/model/blockOps.js";
@@ -136,4 +136,40 @@ export function pageRuns(rnd = rng(3)) {
     text: words(rnd, 9) + (i % 7 === 0 ? " ﬁnite lat­tice trans-" : ""),
     hasEOL: i % 2 === 1 || i % 7 === 0,
   }));
+}
+
+// A Markdown file of `lines` lines (5,000 by default, ~220 KB), shaped like
+// a long README or lab notebook: a heading every 40 lines or so, and between
+// them paragraphs of 1-6 lines with bold, italic, inline code, links to
+// files and addresses and inline math, bullet, task and numbered lists,
+// quotes and callouts, $$ display math, ``` fences (some holding a blank
+// line) and rules.
+export function markdownFile(rnd = rng(11), lines = 5000) {
+  const out = [];
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const sentence = () => {
+    const parts = [words(rnd, 4 + Math.floor(rnd() * 6))];
+    for (let k = Math.floor(rnd() * 3); k > 0; k--) {
+      parts.push(pick([
+        `**${words(rnd, 2)}**`, `*${words(rnd, 2)}*`, `\`${words(rnd, 1)}\``, `$x_{${Math.floor(rnd() * 9)}} + \\alpha$`,
+        `[${words(rnd, 2)}](notes/${words(rnd, 1)}.md)`, `https://example.com/${words(rnd, 1)}`, `==${words(rnd, 1)}==`,
+      ]), words(rnd, 1 + Math.floor(rnd() * 4)));
+    }
+    return parts.join(" ") + ".";
+  };
+  for (let head = 0; out.length < lines;) {
+    if (out.length >= head) {
+      out.push(`${"#".repeat(1 + Math.floor(rnd() * 3))} ${words(rnd, 3)}`, "");
+      head += 40;
+    }
+    const kind = rnd();
+    if (kind < 0.45) for (let k = 1 + Math.floor(rnd() * 6); k > 0; k--) out.push(sentence());
+    else if (kind < 0.6) for (let k = 2 + Math.floor(rnd() * 4); k > 0; k--) out.push(`${pick(["- ", "- [ ] ", "- [x] ", "1. "])}${sentence()}`);
+    else if (kind < 0.7) out.push(pick(["> [!note] Note", "> " + sentence()]), "> " + sentence(), "> - " + sentence());
+    else if (kind < 0.8) out.push("$$", `\\int_0^1 ${words(rnd, 1)}(x)\\,dx = \\frac{1}{2}`, "$$");
+    else if (kind < 0.9) out.push("```js", `const ${words(rnd, 1)}Value = "$a$ **b**";`, ...(rnd() < 0.3 ? [""] : []), "return 1;", "```");
+    else out.push(sentence(), "", "---");
+    out.push("");
+  }
+  return out.join("\n");
 }

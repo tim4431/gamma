@@ -145,13 +145,15 @@ function structure(text, note) {
 
 // The pieces of the whole lines from…to: a note's chips, mentions and
 // pictures, the links, the inline marks, then the line constructs, each
-// claimed in that order. Read in the slice; `o` brings its offsets to the
-// document's.
-function prose(st, from, to, note) {
+// claimed in that order (onto `claimed`, the structure's in the slice).
+// Read in the slice; `o` brings its offsets to the document's. A link that
+// holds a line break, or a coloured run whose tag does, stays source: a
+// prose piece may hide no line break (liveRender.js).
+function prose(st, from, to, claimed, note) {
   const text = st.text.slice(from, to), o = from;
   const pieces = [];
-  const claimed = st.claimed.filter(([a, b]) => a < to && b > from).map(([a, b]) => [a - o, b - o]);
   const overlapsClaimed = (a, b) => claimed.some(([c, d]) => a < d && b > c);
+  const crossesLine = (a, b) => text.slice(a, b).includes("\n");
 
   if (note) {
     for (const m of text.matchAll(CHIP_RE)) {
@@ -214,7 +216,7 @@ function prose(st, from, to, note) {
   // zero-length mark decoration throws.
   for (const s of scanMarks(text, claimed)) {
     const inner = s.from + s.openLen, outer = s.to - s.closeLen;
-    if (outer <= inner) continue;
+    if (outer <= inner || crossesLine(s.from, inner)) continue;
     if (links.some((l) => l.from < s.to && s.from < l.to && !(inner <= l.from && l.to <= outer))) continue;
     pieces.push({ type: "mark", from: o + s.from, to: o + s.to, open: s.openLen, close: s.closeLen, cls: s.cls, style: s.style, reveal: "touch" });
   }
@@ -224,6 +226,7 @@ function prose(st, from, to, note) {
   // path) shows its words, link-styled, until the selection touches it.
   for (const l of links) {
     claimed.push([l.from, l.to]);
+    if (crossesLine(l.from, l.to)) continue;
     if (note && /^https?:\/\//i.test(l.href)) {
       pieces.push({
         type: "object", kind: "weblink", from: o + l.from, to: o + l.to, reveal: webLinkShown,
@@ -345,7 +348,7 @@ function prose(st, from, to, note) {
 export function markdownLive({ note = null } = {}) {
   return {
     structure: (text) => structure(text, note),
-    prose: (st, from, to) => prose(st, from, to, note),
+    prose: (st, from, to, claimed) => prose(st, from, to, claimed, note),
     widgets: {},
     extensions: note ? [typedLinkField] : [],
   };

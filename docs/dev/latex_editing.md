@@ -246,7 +246,7 @@ Implementation: `editor/latexInput.js` contains delimiter edits and the shared
 `escapedAt` check. `editor/latexLint.js` (pure) turns KaTeX's parse error
 into the underline range and applies the caret rule. `editor/BlockCmEditor.jsx`
 applies delimiter edits as atomic CodeMirror transactions, and the live
-renderer (`editor/liveRender.js`) draws the underlines in its decoration
+renderer (`editor/liveRender.js`) draws the underlines in its structure
 field. `editor/latexCompletion.js` (pure, node-testable) holds the command
 catalog, the matching tiers, snippet insertion, the math span under the
 caret and Tab navigation;

@@ -14,11 +14,20 @@
 //   no other construct is read inside; `open(pos)`, the math being written at
 //   pos, still unclosed ({from, to, inner, display}), or null; `text`; and
 //   whatever else the language's prose reads.
-// - prose(structure, from, to): the pieces of the whole lines from…to that
-//   stay inside their lines (marks, links, line styles, list markers,
-//   chips), in document offsets, none inside structure.claimed.
+// - prose(structure, from, to, claimed): the pieces of the whole lines
+//   from…to that stay inside their lines (marks, links, line styles, list
+//   markers, chips), in document offsets, none inside a claim. `claimed` is
+//   the structure's claims that meet from…to, in the slice's offsets (from
+//   is 0), a fresh array the prose may add its own claims to.
 // - widgets: {kind: (piece) => WidgetType}, the language's objects.
 // - extensions: what else its pieces read (a StateField), if anything.
+//
+// The structure's pieces are drawn by a StateField (liveField) over the
+// whole text: a replace that hides a line break (a display formula, a code
+// card) may not come from a plugin. The prose's are drawn by a ViewPlugin
+// (prosePlugin) over the paragraphs on screen (proseWindows), so a caret
+// move or a key in a long file reads a few paragraphs, not the file. A
+// text of at most WHOLE_TEXT characters, every note's, is read whole.
 //
 // A piece is {type, from, to, reveal} and its type's fields:
 // - math {inner, display, tex}: a MathWidget drawing `tex`; shown, its
@@ -42,7 +51,7 @@
 // null: always drawn, for a style that hides nothing. Before its rule, any
 // revealSource provider that keeps the piece shows its source.
 import { EditorState, Facet, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { formulaHtml } from "../shared/lib/mathRender.js";
 import { DRAG_MIN } from "../shared/ui/press.js";
 import { latexErrors, visibleLatexErrors } from "./latexLint.js";
@@ -402,10 +411,10 @@ function rawMathDecos(state, text, raw, ranges) {
   }
 }
 
-// Every decoration of the state: the structure's pieces, the math being
-// written at an empty caret (raw too, its brackets lit while it is only
-// half-written), the aids of the raw math, then the prose's pieces.
-function buildLive(state) {
+// The structure's decorations: its pieces, the math being written at an
+// empty caret (raw too, its brackets lit while it is only half-written) and
+// the aids of the raw math.
+function structureDecos(state) {
   const language = state.facet(liveLanguage);
   const structure = state.field(structureField, false);
   if (!language || !structure) return Decoration.none;
@@ -418,7 +427,6 @@ function buildLive(state) {
     ranges.push(RAW_MATH.range(open.from, open.to));
   }
   rawMathDecos(state, structure.text, raw, ranges);
-  buildDecos(state, language.prose(structure, 0, state.doc.length), language, ranges);
   return Decoration.set(ranges, true);
 }
 
@@ -429,19 +437,128 @@ const rebuilds = (tr) => tr.docChanged || tr.selection || tr.reconfigured
   || tr.effects.some((e) => e.is(holdMath) || e.is(showEdge) || e.is(refreshLive))
   || tr.state.facet(revealSource).some((source) => source.changed(tr.startState, tr.state));
 
-// A StateField, not a ViewPlugin: replace decorations that hide line breaks
-// (multi-line $$math$$, ``` fences) are only allowed from state-level
-// decoration sources — a plugin throws "Decorations that replace line breaks
-// may not be specified via plugins".
 const liveField = StateField.define({
-  create: buildLive,
-  update: (deco, tr) => (rebuilds(tr) ? buildLive(tr.state) : deco),
+  create: structureDecos,
+  update: (deco, tr) => (rebuilds(tr) ? structureDecos(tr.state) : deco),
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// A text up to this long is read whole for its prose: every note is, so a
+// note's prose never waits for the viewport. A longer one is read in
+// windows around what is on screen, reaching at most REACH_LINES lines or
+// REACH_CHARS characters past each visible edge for its paragraph.
+const WHOLE_TEXT = 20000;
+const REACH_LINES = 200;
+const REACH_CHARS = 32 * 1024;
+
+// The index of the first of `claimed` (sorted, disjoint) that ends after pos.
+function firstEndingAfter(claimed, pos) {
+  let lo = 0, hi = claimed.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (claimed[mid][1] > pos) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+// The claims that meet from…to, in the slice's offsets: a fresh array, as
+// a language's prose adds its own claims to it.
+export function windowClaims(claimed, from, to) {
+  const out = [];
+  for (let i = firstEndingAfter(claimed, from); i < claimed.length && claimed[i][0] < to; i++) {
+    out.push([claimed[i][0] - from, claimed[i][1] - from]);
+  }
+  return out;
+}
+
+// Whether `line` ends a paragraph: blank, and not inside a claim (a blank
+// line in a code fence or a verbatim block is the construct's own).
+function isParagraphBreak(line, claimed) {
+  if (/\S/.test(line.text)) return false;
+  const c = claimed[firstEndingAfter(claimed, line.from)];
+  return !(c && c[0] < line.from && c[1] > line.to);
+}
+
+// The windows the state's prose is read in: [{from, to}], whole lines,
+// sorted and apart. A text of at most WHOLE_TEXT characters is one window;
+// otherwise each visible range (`ranges`, the view's visibleRanges) grows
+// to its paragraphs' breaks (isParagraphBreak, over the structure's
+// claims), within the reach, and windows that meet are merged. A construct
+// crossing a window's edge at the reach is read as source.
+export function proseWindows(state, ranges) {
+  const { doc } = state;
+  if (doc.length <= WHOLE_TEXT) return [{ from: 0, to: doc.length }];
+  const claimed = state.field(structureField, false)?.claimed ?? [];
+  const windows = [];
+  for (const r of ranges) {
+    let first = doc.lineAt(r.from), last = doc.lineAt(r.to);
+    for (let n = 0; n < REACH_LINES && first.from > 0 && !isParagraphBreak(first, claimed); n++) {
+      const above = doc.lineAt(first.from - 1);
+      if (r.from - above.from > REACH_CHARS) break;
+      first = above;
+    }
+    for (let n = 0; n < REACH_LINES && last.to < doc.length && !isParagraphBreak(last, claimed); n++) {
+      const below = doc.lineAt(last.to + 1);
+      if (below.to - r.to > REACH_CHARS) break;
+      last = below;
+    }
+    const prev = windows[windows.length - 1];
+    if (prev && first.from <= prev.to + 1) prev.to = Math.max(prev.to, last.to);
+    else windows.push({ from: first.from, to: last.to });
+  }
+  return windows;
+}
+
+// The prose's decorations over `windows`. A piece that would hide a line
+// break is left out, its source shown: a plugin's decorations may not, and
+// a language keeps its prose inside its lines (a development build names
+// the piece that does not).
+export function proseDecos(state, windows) {
+  const language = state.facet(liveLanguage);
+  const structure = state.field(structureField, false);
+  if (!language || !structure) return Decoration.none;
+  const { doc } = state, ranges = [];
+  for (const w of windows) {
+    for (const p of language.prose(structure, w.from, w.to, windowClaims(structure.claimed, w.from, w.to))) {
+      const at = ranges.length;
+      buildDecos(state, [p], language, ranges);
+      for (let i = at; i < ranges.length; i++) {
+        const r = ranges[i];
+        if (!r.value.point || r.to <= doc.lineAt(r.from).to) continue;
+        if (import.meta.env?.DEV) console.warn("liveRender: a prose piece hides a line break, its source is shown", p);
+        ranges.length = at;
+        break;
+      }
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const sameWindows = (a, b) => a.length === b.length && a.every((w, i) => w.from === b[i].from && w.to === b[i].to);
+
+// Built again on what builds the field again, and on a scroll that brings
+// other paragraphs on screen.
+const prosePlugin = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.windows = proseWindows(view.state, view.visibleRanges);
+    this.decorations = proseDecos(view.state, this.windows);
+  }
+  update(u) {
+    const rebuild = u.transactions.some(rebuilds);
+    if (!rebuild && !u.viewportChanged) return;
+    const windows = proseWindows(u.state, u.view.visibleRanges);
+    if (!rebuild && sameWindows(windows, this.windows)) return;
+    this.windows = windows;
+    this.decorations = proseDecos(u.state, windows);
+  }
+}, { decorations: (v) => v.decorations });
+
+// The field comes first: its widgets take precedence over the prose's
+// marks, so a mark around a formula wraps the drawn formula.
 export function liveRender(language) {
   return [
-    liveLanguage.of(language), structureField, liveField,
+    liveLanguage.of(language), structureField, liveField, prosePlugin,
     mathHoldField, pointerCaret, guardDrawnFormulas,
     language.extensions || [],
   ];
