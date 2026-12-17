@@ -15,7 +15,7 @@ import {
 import { history, historyKeymap, redo, standardKeymap, undo } from "@codemirror/commands";
 import { findMathAtCursor } from "./LatexEditor";
 import { formulaHtml } from "../shared/lib/mathRender.js";
-import { editBarSpace } from "./EditBar";
+import { editBarSpace, editBarTop } from "./EditBar";
 import { emptyLeftPair, escapedAt, leftDelimiterEdit, rightDelimiterAt } from "./latexInput";
 import { latexErrors, visibleLatexErrors } from "./latexLint";
 import { calloutType } from "./callouts";
@@ -1343,8 +1343,13 @@ const BlockCmEditor = React.forwardRef(function BlockCmEditor({
             return true;
           },
         })),
-        // The caret scrolls into view above the touch editing bar.
-        EditorView.scrollMargins.of(() => ({ bottom: editBarSpace() })),
+        // The caret scrolls into view above the touch editing bar. `elt` is
+        // the editor, as in the scrollMargins facet this replaces: the margin
+        // holds up to the editor's nearest scroller, the notes pane.
+        EditorView.coveredMargins.of((view) => {
+          const top = editBarTop();
+          return top == null ? null : { bottom: top, elt: view.dom };
+        }),
         typingAids,
         dollarPairing,
         dollarBackspace,

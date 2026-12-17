@@ -9,7 +9,8 @@ boundaries and the preload rule, are in
 [frontend-refactor.md](../dev/frontend-refactor.md#lazy-boundaries). How
 startup grew in the month after, and the budget that now holds it:
 [A month later](#a-month-later-november-2026); what a trim took off it
-when the budget failed: [Trimmed in late November](#trimmed-in-late-november-2026).
+when the budget failed: [Trimmed in late November](#trimmed-in-late-november-2026);
+what CodeMirror 6.44 added: [CodeMirror 6.44](#codemirror-644-december-2026).
 
 ## How it was measured
 
@@ -212,3 +213,14 @@ no button, and the sanitizer), once a PDF page shows a highlight to review
 the survey judged them: KaTeX behind one math front door, the sync pill and
 merge card, the search popover, the guide's content, the AI connect
 editor, the PDF viewer component and the markup layers.
+
+## CodeMirror 6.44 (December 2026)
+
+Updating CodeMirror (`@codemirror/view` 6.43.9 to 6.44.3, `state` 6.7.1
+to 6.7.6, `commands` 6.11.0 to 6.11.2, `search` 6.7.2 to 6.7.3, with the
+grammars' `@lezer/common` 1.5.2 to 1.5.7 and `style-mod` 4.1.3 to 4.1.5)
+added 6,974 bytes raw and 1,309 Brotli to startup JS: 3,166,117 to
+3,173,091 raw, 881,245 to 882,554 Brotli, most of it the view's, in
+the `App` chunk. The code view's chunk (`TextViewer`) grew 11 bytes. The
+ceilings stand. Measured with `npm run budget` on scratch builds of the
+same sources before and after.
