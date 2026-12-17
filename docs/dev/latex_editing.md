@@ -404,14 +404,22 @@ Rendering is on each time a file's view opens. The bar's **Render math and
 formatting** button (`TextFileBar.jsx`) turns it off for that view, as
 Wrap is kept: local state, nothing stored. Off is the plain source. The
 button shows only for a file the renderer has a language for, and only
-while its text is at most 2 MiB (`LIVE_MAX`, 2,097,152 characters). The
-renderer reads nothing past that length, since each caret move builds
-every formula's decoration again, and the range reader's **Show all**
-reaches 16 MiB. A read-only file (a viewer,
+for a file of at most 2 MiB (`LIVE_MAX`): its size where the view knows
+it, else the text read, a head read alone being of a longer file (the
+head is 2 MiB). A larger file opens as plain source, its head and all of
+it after **Show all**, which reaches 16 MiB. The renderer itself draws no
+text past 2,097,152 characters, since each caret move builds every
+formula's decoration again. A read-only file (a viewer,
 a file set to Reading, a share, a preview) is drawn too. A press reveals
 the source, so the TeX can be read and copied. A `.md` task box is
 disabled there: CodeMirror's `readOnly` does not stop a dispatch, so the
 widget checks it.
+
+A file opens with no caret placed. CodeMirror's default selection at the
+text's start reveals nothing until a press, a key, Find or focus places a
+caret (`liveRender.js` `caretPlaced`), so a chapter whose first line is a
+`\section`, or a `.md` file's first `#` heading, opens drawn. A note's
+editor places its caret as it opens, at the press.
 
 A blank line ends any formula still open, as TeX allows no `\par` in math.
 A `$` or a `\begin{align}` being typed draws its paragraph as raw math and

@@ -58,7 +58,9 @@
 // (the selection touches its lines), "inside" (the selection reaches
 // strictly inside), a function (state, piece) => bool of the language's, or
 // null: always drawn, for a style that hides nothing. Before its rule, any
-// revealSource provider that keeps the piece shows its source.
+// revealSource provider that keeps the piece shows its source; the rule
+// holds once a caret is placed (caretPlaced), not at the default caret a
+// view is made with.
 import { EditorState, Facet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { formulaHtml } from "../shared/lib/mathRender.js";
@@ -112,6 +114,20 @@ const pointerCaret = StateField.define({
     return tr.selection.eq(tr.startState.selection) ? value : false;
   },
 });
+
+// Whether a caret was placed. A view made with CodeMirror's default
+// selection (a file opening in the code view, where no one put a caret)
+// has none until a transaction sets the selection (a press, a key, Find,
+// the note editor placing its caret as it opens) or the editor takes
+// focus, and the selection reveals nothing until then: a file whose first
+// line is a \section or a # heading opens with it drawn. A host's reason
+// and a press's hold count all the same.
+const placeCaret = StateEffect.define();
+const caretPlaced = StateField.define({
+  create: ({ selection }) => selection.ranges.length > 1 || selection.main.anchor > 0 || selection.main.head > 0,
+  update: (value, tr) => value || !!tr.selection || tr.effects.some((e) => e.is(placeCaret)),
+});
+const placeOnFocus = EditorView.focusChangeEffect.of((state, focusing) => (focusing && !state.field(caretPlaced) ? placeCaret.of(null) : null));
 
 // A delete that cuts into a drawn formula (Backspace at a press's caret
 // beside it, Ctrl+Backspace a space after it, Delete line across the ends
@@ -295,6 +311,7 @@ class MathWidget extends WidgetType {
 export function revealed(state, p) {
   if (!p.reveal) return false;
   for (const source of state.facet(revealSource)) if (source.keep(state, p.from, p.to)) return true;
+  if (state.field(caretPlaced, false) === false) return false;
   const sel = state.selection.main;
   switch (p.reveal) {
     // A formula shows its source while the caret is in it, or at its edge
@@ -456,7 +473,7 @@ function structureDecos(state) {
   const ranges = [];
   const raw = buildDecos(state, structure.pieces, language, ranges);
   const sel = state.selection.main;
-  const open = sel.empty ? structure.open(sel.head) : null;
+  const open = sel.empty && state.field(caretPlaced) ? structure.open(sel.head) : null;
   if (open) {
     raw.push(open);
     ranges.push(RAW_MATH.range(open.from, open.to));
@@ -466,10 +483,11 @@ function structureDecos(state) {
 }
 
 // What builds the decorations again: the text or the selection, a press's
-// hold, the guard's edge, a new configuration (the language, read-only), a
-// host's refreshLive, a revealSource provider's change.
+// hold, the guard's edge, a caret placed by focus, a new configuration (the
+// language, read-only), a host's refreshLive, a revealSource provider's
+// change.
 const rebuilds = (tr) => tr.docChanged || tr.selection || tr.reconfigured
-  || tr.effects.some((e) => e.is(holdMath) || e.is(showEdge) || e.is(refreshLive))
+  || tr.effects.some((e) => e.is(holdMath) || e.is(showEdge) || e.is(placeCaret) || e.is(refreshLive))
   || tr.state.facet(revealSource).some((source) => source.changed(tr.startState, tr.state));
 
 const liveField = StateField.define({
@@ -600,7 +618,7 @@ const LIVE_CLASS = EditorView.editorAttributes.of({ class: "cmLive" });
 export function liveRender(language) {
   return [
     liveLanguage.of(language), structureField, liveField, prosePlugin,
-    mathHoldField, pointerCaret, guardDrawnFormulas, LIVE_CLASS,
+    mathHoldField, pointerCaret, caretPlaced, placeOnFocus, guardDrawnFormulas, LIVE_CLASS,
     language.extensions || [],
   ];
 }

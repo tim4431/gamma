@@ -225,6 +225,21 @@ test("a range shows a formula's source when an end of it or its lost tag lies in
   assert.equal(shown([range("l", 5, 0, 5, 2, { lost: true })], display), "MathWidget");
 });
 
+test("a file opens with its first line drawn: the default caret at 0 is none placed, until a selection or focus places one", () => {
+  const doc = "\\section{Method}\nWe use $x$ here.";
+  const firstLine = (state) => list(proseDecos(state, [{ from: 0, to: state.doc.length }])).filter((d) => +d.split("-")[0] < 16);
+  const opened = EditorState.create({ doc, extensions: liveRender(texLive) });
+  assert.deepEqual(firstLine(opened), ["0-0 cmHeadLine cmH1", "0-9 hidden", "15-16 hidden"], "the heading drawn, its command hidden");
+  const placed = opened.update({ selection: { anchor: 0 } }).state;
+  assert.deepEqual(firstLine(placed), ["0-0 cmHeadLine cmH1"], "a caret placed on its line shows its source");
+  // a formula at the text's start: drawn at the default caret, its source at a key's
+  const math = EditorState.create({ doc: "$x$ starts", extensions: liveRender(markdownLive()) });
+  assert.deepEqual(drawn(math), ["0-3 MathWidget"]);
+  assert.deepEqual(drawn(math.update({ selection: { anchor: 0 } }).state), ["0-3 cmMathRaw"]);
+  // a caret given as the view is made is placed
+  assert.deepEqual(drawn(EditorState.create({ doc: "$x$ starts", selection: { anchor: 1 }, extensions: liveRender(markdownLive()) })), ["0-3 cmMathRaw"]);
+});
+
 test("KaTeX's error in a shown environment lands on the file's text, past the name it is drawn under", () => {
   const doc = "\\begin{align}\na &= \\nosuch b\n\\end{align}";
   const caret = doc.indexOf("a &=") + 1;

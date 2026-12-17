@@ -238,9 +238,12 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
 
   const textRef = useRef("");
   textRef.current = live ? session.doc() : load.text ?? "";
-  // The language drawn live, null for none: none either past LIVE_MAX,
-  // where the renderer draws nothing and the bar has no button.
-  const renderer = renderAs && textRef.current.length <= LIVE_MAX ? RENDERERS[renderAs] : null;
+  // The language drawn live, null for none: none either for a file past
+  // LIVE_MAX, where the renderer draws nothing and the bar has no button.
+  // Its size counts where it is known, else what is read of it: a head
+  // read alone is of a file longer than the head (HEAD_BYTES, LIVE_MAX).
+  const fileLength = source.size ?? (whole ? textRef.current.length : Infinity);
+  const renderer = renderAs && Math.max(fileLength, textRef.current.length) <= LIVE_MAX ? RENDERERS[renderAs] : null;
   const drawLive = rendered ? renderer : null; // what the view draws, as the bar's button says
   const drawnLive = useRef(null); // what it was made or last set to draw
   const [cm, setCm] = useState(null); // the view, for the layers drawn over it
