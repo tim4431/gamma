@@ -406,7 +406,9 @@ function buildDecos(state, pieces, language, ranges) {
 
 // VSCode-style bracket pair colorization inside raw math (each `raw` piece's
 // `inner`): ( [ { colored by nesting depth (3-color cycle), the innermost
-// pair enclosing the caret lifted, unmatched brackets flagged.
+// pair enclosing the caret lifted, unmatched brackets flagged. A % comment
+// is skipped to its line's end, as TeX and KaTeX read it (a % after an odd
+// run of backslashes, \%, is a character).
 const OPENERS = "([{", CLOSERS = ")]}";
 function rawMathDecos(state, text, raw, ranges) {
   const sel = state.selection.main;
@@ -414,6 +416,15 @@ function rawMathDecos(state, text, raw, ranges) {
     const [from, to] = r.inner;
     const stack = [], pairs = [], loose = [];
     for (let p = from; p < to; p++) {
+      if (text[p] === "%") {
+        let slashes = 0;
+        while (text[p - slashes - 1] === "\\") slashes++;
+        if (slashes % 2 === 0) {
+          const nl = text.indexOf("\n", p);
+          p = nl < 0 || nl >= to ? to : nl;
+          continue;
+        }
+      }
       const oi = OPENERS.indexOf(text[p]);
       if (oi >= 0) { stack.push({ p, t: oi }); continue; }
       const ci = CLOSERS.indexOf(text[p]);

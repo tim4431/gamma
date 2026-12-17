@@ -248,6 +248,18 @@ test("KaTeX's error in a shown environment lands on the file's text, past the na
   assert.deepEqual(errors.map(([a, b]) => doc.slice(a, b)), ["\\nosuch"]);
 });
 
+test("raw math's brackets skip a % comment to its line's end, and a \\% is a character", () => {
+  const doc = "\\begin{align}\n  a &= (b) % from (2\n  c &= 50\\% (d\n\\end{align}";
+  const state = EditorState.create({ doc, selection: { anchor: doc.indexOf("c &=") }, extensions: liveRender(texLive) });
+  const brackets = drawn(state).filter((d) => /cmBk/.test(d)).map((d) => {
+    const [range, cls] = d.split(" ");
+    const [a, b] = range.split("-").map(Number);
+    return `${doc.slice(a, b)}@${a} ${cls}`;
+  });
+  const at = (s) => doc.indexOf(s);
+  assert.deepEqual(brackets, [`(@${at("(b)")} cmBk0`, `)@${at("(b)") + 2} cmBk0`, `(@${at("(d")} cmBkErr`]);
+});
+
 test("a text longer than LIVE_MAX characters is not drawn at all; one at it is", () => {
   const line = "$x$ and \\textbf{bold}\n";
   const filler = (n) => "%".repeat(n - line.length);

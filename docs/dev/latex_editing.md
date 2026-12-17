@@ -244,7 +244,8 @@ not underlined, so a half-typed `\fo` or the open tail of `\frac{a}{` waits
 until the caret moves on. The message is the mark's hover title. Only raw
 spans are checked: a span the caret has left renders as a widget, which
 shows KaTeX's own red error text. Unmatched brackets keep their own mark
-from the bracket-pair pass.
+from the bracket-pair pass, which skips a `%` comment to its line's end as
+KaTeX does (`\%` is a character).
 
 Implementation: `editor/latexInput.js` contains delimiter edits and the shared
 `escapedAt` check. `editor/latexLint.js` (pure) turns KaTeX's parse error
