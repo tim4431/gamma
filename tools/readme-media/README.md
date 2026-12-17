@@ -38,7 +38,8 @@ npm --prefix frontend ci
 npm --prefix frontend exec -- playwright install chromium
 backend/venv/Scripts/python.exe -m pip install imageio-ffmpeg pillow numpy
 
-# Prompts for the curated demo password, or accepts DEMO_PASSWORD.
+# Skip this export for code-collab and agent-collab. Both supply their own files.
+# Otherwise prompts for the curated demo password, or accepts DEMO_PASSWORD.
 backend/venv/Scripts/python.exe tools/readme-media/export-demo.py
 
 # Avoid replacing a running developer frontend's build.
@@ -65,9 +66,8 @@ readback throttles input, and a scripted one-second stroke took three.
 
 ## How a take is recorded
 
-The six README stories below (the two AI demos, the agent on your computer,
-the Notability import, the collaboration and the Connector) record on
-`take.mjs`, which holds what they share; each recorder holds only its story:
+The AI demos, the agent on your computer, the Notability import, both
+collaboration demos and the Connector use the shared helpers in `take.mjs`.
 
 - `library()` starts an isolated server through the e2e harness (free port,
   throwaway data dir; never the developer's 9001, 5173 or 9002) with the
@@ -290,6 +290,8 @@ two papers.
 
 ## Share and work together
 
+### Notes
+
 ```powershell
 node tools/readme-media/record-collab.mjs        # --inspect: the story without a capture
 backend/venv/Scripts/python.exe tools/readme-media/render_feature_demos.py collab
@@ -309,6 +311,21 @@ Fig. 1c, d (cut from the paper's PDF by `collab-figure.py`) and drags its grip
 to size it. The take checks the picture's saved width on every screen, the
 peers' words saved and on Alex's screen, and the same after a reload. The
 edit plays at 1×, cutting only Alex's click out of the block.
+
+### LaTeX and code
+
+```powershell
+node tools/readme-media/record-code-collab.mjs        # --inspect for screenshots only
+backend/venv/Scripts/python.exe tools/readme-media/render_feature_demos.py code-collab
+node tools/readme-media/check-media.mjs code-collab
+```
+
+The recorder creates a temporary folder containing `main.tex` and syncs it to
+an isolated shared workspace. Three browser sessions open the file in Reviewing
+mode. Alex sees Maya's corrected measurement and Sam's calculation, types the
+result and accepts all three suggestions. The recorder checks the suggestions
+on the server, the final file on disk and the text in each session, including
+Alex's after a reload. This demo needs neither a library export nor a TeX installation.
 
 ## Connect your research: the Gamma Connector
 
@@ -415,9 +432,9 @@ recordings.
 
 ## Delivery and review
 
-`render-suite.py <name>` re-renders one published slot; `all` renders every
-slot, including the five feature demos (`render_feature_demos.py`:
-`native-agentic`, `agentic-notes`, `agent-collab`, `collab`, `ink-import`). Notes,
+`render-suite.py <name>` re-renders one published slot. `all` renders every
+slot, including the feature demos registered in `render_feature_demos.py`
+(`native-agentic`, `agentic-notes`, `agent-collab`, `collab`, `code-collab`, `ink-import`). Notes,
 library, search, the connector and the feature demos are retina captures
 composed by `compose.py` (the connector's three captures under a toolbar,
 `render-suite.py`'s `Browser`). Metadata and reference-links are still 1× WebM

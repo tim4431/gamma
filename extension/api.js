@@ -8,6 +8,7 @@
 export const DEFAULTS = {
   server: "",          // e.g. "http://gamma.local:9001"
   servers: [],         // remembered origins for the options-page switcher
+  serverNames: {},     // optional display name per origin, never used to route a request
   workspaces: {},      // the workspace saves go to, per server: {origin: workspace id}
   defaultFolders: {},  // default folder for saves, per server and workspace (folderKey)
   folder: "",          // the default as a path, stored before folders had ids (defaultFolder)
@@ -42,13 +43,28 @@ export async function setSettings(patch) {
   await chrome.storage.sync.set(patch);
 }
 
+// A rename can finish after another view has switched or removed the server.
+// Only update the names, and only for an address still in the list.
+export async function renameServer(origin, name) {
+  const { servers, serverNames } = await getSettings();
+  name = name.trim();
+  if (!servers.includes(origin) || (serverNames[origin] || "") === name) return;
+  const names = { ...serverNames };
+  if (name) names[origin] = name;
+  else delete names[origin];
+  await setSettings({ serverNames: names });
+}
+
 // Forgetting an active address disconnects, without logging out or selecting
-// another destination for saves. Write both keys together to avoid re-adding it.
+// another destination for saves. Write the keys together to avoid re-adding it.
 export async function removeServer(origin) {
   const settings = await getSettings();
+  const serverNames = { ...settings.serverNames };
+  delete serverNames[origin];
   await chrome.storage.sync.set({
     server: settings.server === origin ? "" : settings.server,
     servers: settings.servers.filter((server) => server !== origin),
+    serverNames,
   });
 }
 

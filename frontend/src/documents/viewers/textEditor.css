@@ -65,7 +65,7 @@
 }
 .ec-meta + .ec-meta::before { content: "·"; margin: 0 var(--space-3); color: var(--text-hint); }
 .ec-header__status { grid-area: status; }
-.ec-header__actions { grid-area: actions; display: flex; gap: 2px; }
+.ec-header__actions { grid-area: actions; display: flex; align-items: center; gap: 2px; }
 .ec-header__review:empty { display: none; }
 .ec-header__review {
   grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: var(--space-3); min-width: 0;
@@ -276,7 +276,8 @@
   .ec-compare { --ec-cmp-num: 3.5ch; } /* a container can't restyle itself; set on a descendant */
 }
 @container ec (max-width: 380px) {
-  .ec-header { --ec-status-width: 8.5em; padding-left: var(--space-4); }
+  .ec-header { --ec-status-width: 7em; column-gap: var(--space-2); padding-left: var(--space-4); }
+  .ec-status__action { max-inline-size: 75%; padding-inline: var(--space-2); }
   .ec-header__name ~ .ec-header__meta { display: none; }
   .ec-cmp__title > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .ec-cmp__range { display: none; }

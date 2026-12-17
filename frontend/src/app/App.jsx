@@ -70,6 +70,7 @@ import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLab
 import { BacklinksPanel } from "../editor/BacklinksPanel";
 import { SubPagesPanel } from "../editor/SubPagesPanel";
 import { PageCrumbs } from "../editor/PageCrumbs";
+import { PageTitle } from "../editor/PageTitle";
 import { dropGapAtPoint, findObject } from "../editor/MdObject";
 import { cutObject, moveObjectInTree } from "../editor/mdObjects";
 import { scanMathSpans } from "../editor/mdScan";
@@ -11626,16 +11627,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 }}
               />
             ) : (
-              <h3
-                className={!readOnly && !titleLocked && focusedBlockId ? "titleText editable" : "titleText"}
-                title={titleLocked ? refusalText("named")
-                  : !readOnly && focusedBlockId ? t("Click to rename") : undefined}
-                onClick={() => {
-                  if (readOnly || titleLocked || !focusedBlockId) return;
+              <PageTitle
+                collapsed={view.folds[focusedBlockId]}
+                onCollapsedChange={(folded) => setView((v) => ({ ...v, folds: { ...v.folds, [focusedBlockId]: folded } }))}
+                hint={titleLocked ? refusalText("named") : undefined}
+                onRename={readOnly || titleLocked || !focusedBlockId ? undefined : () => {
                   setTitleDraft(pageTitle || t("Untitled"));
                   setTitleEditing(true);
                 }}
-              >{focusedBlockId ? (pageTitle || t("Untitled")) : t("Notes")}</h3>
+              >{focusedBlockId ? (pageTitle || t("Untitled")) : t("Notes")}</PageTitle>
             )}
             {focusedBlockId && !shareMode ? (
               <div className={labelEditing ? "categoryFrontmatter editing" : "categoryFrontmatter"}>

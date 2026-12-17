@@ -133,31 +133,66 @@ try {
   await mainTrigger.click();
   await popup.locator('#server-list [aria-pressed="true"]').waitFor({ state: "visible" });
   assert.equal(await popup.locator('#server-list [aria-pressed="true"]').textContent(), b.origin);
+  assert.equal(await popup.locator("#foot").textContent(), `${new URL(b.origin).host} · bob`);
+
+  // Naming a server in Options updates the open switcher without changing
+  // its selection or the account the popup is showing.
+  async function rename(origin, name, key = "Enter") {
+    await page.getByRole("button", { name: `Rename ${origin}` }).click();
+    const field = page.getByRole("textbox", { name: `Name for ${origin}` });
+    assert.equal(await field.evaluate((el) => el === document.activeElement), true);
+    await field.fill(name);
+    await field.press(key);
+  }
+  const pick = (name, origin) => popup.getByRole("button", { name: `${name} ${origin}`, exact: true });
+  await rename(a.origin, " Local ", "Tab");
+  await pick("Local", a.origin).waitFor();
+  await rename(b.origin, "NAS");
+  await pick("NAS", b.origin).waitFor();
+  assert.equal(await popup.locator("#foot").textContent(), "NAS · bob");
+  assert.equal(await pick("NAS", b.origin).getAttribute("aria-pressed"), "true");
+  assert.equal((await getState()).result.hit.block_id, "bob-paper");
+  await rename(b.origin, "Discard this", "Escape");
+  assert.equal(await page.getByRole("button", { name: `NAS ${b.origin}`, exact: true }).isVisible(), true);
+  await rename(b.origin, "   ");
+  await popup.getByRole("button", { name: b.origin, exact: true }).waitFor();
+  assert.equal(await popup.locator("#foot").textContent(), `${new URL(b.origin).host} · bob`);
+  await rename(b.origin, "NAS");
+  await pick("NAS", b.origin).waitFor();
+  await page.reload();
+  await ready("bob");
+  assert.equal(await page.getByRole("button", { name: `Local ${a.origin}`, exact: true }).isVisible(), true);
+  await popup.reload();
+  await mainTrigger.click();
+  await pick("NAS", b.origin).waitFor();
+  assert.equal(await popup.evaluate(() => document.activeElement.dataset.origin), b.origin);
   await popup.keyboard.press("Home");
   assert.equal(await popup.evaluate(() => document.activeElement.dataset.origin), a.origin);
   await popup.keyboard.press("Escape");
   assert.equal(await mainTrigger.getAttribute("aria-expanded"), "false");
   assert.equal(await mainTrigger.evaluate((el) => el === document.activeElement), true);
   await mainTrigger.click();
-  await popup.getByRole("button", { name: a.origin, exact: true }).click();
-  await popup.waitForFunction(() => document.getElementById("foot").textContent.includes("alice"));
+  await pick("Local", a.origin).click();
+  await popup.waitForFunction(() => document.getElementById("foot").textContent === "Local · alice");
   await ready("alice"); // The open options page also follows the popup's selection.
   assert.equal(await popup.locator("#server-menu").isVisible(), false);
   b.state.user = null;
   await mainTrigger.click();
-  await popup.getByRole("button", { name: b.origin, exact: true }).click();
+  await pick("NAS", b.origin).click();
   const loginTrigger = popup.locator("#view-login [data-server-switch]");
   await loginTrigger.waitFor({ state: "visible" });
+  assert.equal(await loginTrigger.textContent(), "NAS");
   await loginTrigger.click();
-  await popup.getByRole("button", { name: a.origin, exact: true }).click();
+  await pick("Local", a.origin).click();
   await mainTrigger.waitFor({ state: "visible" });
   b.state.offline = true;
   await mainTrigger.click();
-  await popup.getByRole("button", { name: b.origin, exact: true }).click();
+  await pick("NAS", b.origin).click();
   const offlineTrigger = popup.locator("#view-offline [data-server-switch]");
   await offlineTrigger.waitFor({ state: "visible" });
+  assert.equal(await offlineTrigger.textContent(), "NAS");
   await offlineTrigger.click();
-  await popup.getByRole("button", { name: a.origin, exact: true }).click();
+  await pick("Local", a.origin).click();
   await mainTrigger.waitFor({ state: "visible" });
   await ready("alice");
 
@@ -176,17 +211,22 @@ try {
   assert.equal(await page.locator("#saved-servers").isVisible(), false);
   assert.equal(await page.locator("#server").inputValue(), "");
   assert.deepEqual((await worker.evaluate(() => chrome.storage.sync.get("servers"))).servers, []);
+  assert.deepEqual((await worker.evaluate(() => chrome.storage.sync.get("serverNames"))).serverNames, {});
   // Reconnecting after removing the final row still works.
   await page.locator("#server").fill(a.origin);
   await page.locator("#connect").click();
   await ready("alice");
   await mainTrigger.waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#foot").textContent(), `${new URL(a.origin).host} · alice`);
   if (process.env.GAMMA_SERVER_SCREENSHOTS) {
     await page.locator("#server").fill(b.origin);
     await page.locator("#connect").click();
     await page.waitForFunction(() => !document.getElementById("connect").disabled);
     await page.getByRole("button", { name: a.origin, exact: true }).click();
     await ready("alice");
+    await rename(a.origin, "Local");
+    await rename(b.origin, "Lab NAS");
+    await page.getByRole("button", { name: `Lab NAS ${b.origin}` }).waitFor();
     await page.setViewportSize({ width: 520, height: 820 });
     await page.screenshot({ path: "tmp/connector-server-rows.png" });
     await popup.setViewportSize({ width: 360, height: 650 });
@@ -194,7 +234,7 @@ try {
     await popup.screenshot({ path: "tmp/connector-footer-switcher.png" });
   }
   assert.deepEqual(errors, []);
-  console.log("PASS: server rows, footer switching, keyboard access, removal/reconnect, account/offline states, library and in-flight save isolation.");
+  console.log("PASS: server names, footer switching, keyboard access, removal/reconnect, account/offline states, library and in-flight save isolation.");
 } finally {
   releasePdf?.();
   await context?.close();

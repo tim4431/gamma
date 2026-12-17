@@ -37,6 +37,7 @@ import { picturesBySurface } from "../markup/picture.js";
 import { groupsBySurface } from "../ink/inkSurfaces.js";
 import { inkBySheet, sheetsOf } from "../notebook/notebook.js";
 import { BlockTree } from "../editor/BlockTree";
+import { PageTitle } from "../editor/PageTitle";
 import { useWatchPage } from "../chat/noteReview.js";
 import { pageReading, useReading } from "../editor/pageReading.js";
 import { ReviewModeStandIn } from "../editor/ReviewMode";
@@ -418,9 +419,10 @@ function NotesView({ pageId, block, children_, title, dock, doc, hasSheets, note
     <div className="sidebar">
       <div className="pageTitleRow">
         <div className="pageTitleMain">
-          <h3 className={canWrite ? "titleText editable" : "titleText"} onClick={canWrite ? () => press({ title: true }) : undefined}>
+          <PageTitle collapsed={folds[pageId]} onCollapsedChange={(folded) => setFolds((f) => ({ ...f, [pageId]: folded }))}
+            onRename={canWrite ? () => press({ title: true }) : undefined}>
             {block?.content || title || t("Untitled")}
-          </h3>
+          </PageTitle>
           {shared?.labels ? (
             <div className="categoryFrontmatter">
               <span className="categoryIcon" title={t("Labels")}><LabelIcon size={14} /></span>

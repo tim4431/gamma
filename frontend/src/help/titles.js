@@ -25,6 +25,7 @@ export const TITLES = {
   assistants: { title: T("Assistants"), summary: T("Connect Claude Code, Codex or another assistant to your library.") },
   "ai-services": { title: T("AI services"), summary: T("Connect a service with your sign-in or key, and choose a model for each task.") },
   "synced-folders": { title: T("Synced folders"), summary: T("A library folder and a folder on your disk, kept in step.") },
+  "code-editor": { title: T("Code editor"), summary: T("Edit a synced file, review suggestions and resolve conflicts.") },
   zotero: { title: T("Zotero"), summary: T("Link a Zotero library; highlights and notes travel both ways.") },
   "import-export": { title: T("Import and export"), summary: T("Bring in notes from other apps, and take everything with you.") },
   "folders-labels": { title: T("Folders and labels"), summary: T("Both tag a paper without copying it. A label is a word you search for; a folder is a label that nests, and holds everything filed below it.") },

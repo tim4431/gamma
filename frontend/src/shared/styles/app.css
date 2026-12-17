@@ -2116,13 +2116,27 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
 }
 
 /* --- inline-editable title --- */
+.pageHeading { position: relative; display: flex; align-items: flex-start; gap: var(--space-1); }
+.pageHeading > .ctlBtn { flex: none; }
+.titleMeasure {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.titleMeasure > span { display: block; width: max-content; }
+.titleMeasure > span::before { content: attr(data-text); }
 .titleText { margin: 0; }
+.titleText.folded { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .titleText.editable {
   cursor: text;
   border-radius: var(--radius-xs);
   padding: 2px 6px;
   margin-left: -6px;
 }
+.titleText.editable .titleMeasure { right: var(--space-3); }
 .titleText.editable:hover { background: var(--bg-hover); }
 .titleEdit {
   font: inherit;

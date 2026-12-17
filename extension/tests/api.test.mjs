@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   api, checkedDefaultFolder, checkedWorkspace, defaultFolder, folderByPath, folderTree, getSettings, makeFolder, namedKid,
-  rememberFolder, removeServer, setSettings, whoAmI, writableWorkspaces,
+  rememberFolder, removeServer, renameServer, setSettings, whoAmI, writableWorkspaces,
 } from "../api.js";
 
 function settings(t, server) {
@@ -121,6 +121,24 @@ test("switching servers remembers the existing address and deduplicates normaliz
   assert.deepEqual(stored.defaultFolders, { "http://localhost:9001": "papers-id" });
   await setSettings({ allowOa: false });
   assert.deepEqual(stored.servers, ["http://localhost:9001", "https://gamma.example"]);
+});
+
+test("server names belong to saved origins and never change the destination", async (t) => {
+  const a = "http://localhost:9001", b = "http://localhost:9002";
+  const { stored, writes } = settings(t, a);
+  await renameServer(a, "  Local  "); // A single address saved before the switcher.
+  assert.deepEqual(writes, [{ serverNames: { [a]: "Local" } }]);
+  await setSettings({ server: b });
+  await renameServer(b, "NAS");
+  await renameServer(a, "NAS");
+  assert.deepEqual((await getSettings()).serverNames, { [a]: "NAS", [b]: "NAS" });
+  assert.equal(stored.server, b);
+  await renameServer(a, "   ");
+  assert.deepEqual(stored.serverNames, { [b]: "NAS" });
+  await removeServer(b);
+  await renameServer(b, "stale edit");
+  await setSettings({ server: b });
+  assert.deepEqual((await getSettings()).serverNames, {});
 });
 
 test("a request pinned to the previous server cannot send data after switching", async (t) => {
