@@ -889,6 +889,7 @@ The browser extension saves the paper you are reading in one click: PDF, metadat
 - The badge lights up on a page with a paper. Click it, pick a folder and labels, **Save to Gamma**. The folder field opens your folders as a tree: a folder's arrow shows what is inside it, its **+** makes a subfolder there, and **New folder…** makes one at the top. Type in either field to find a folder or label, or to name a new one; **New label…** names one too. **Ctrl+Shift+S** saves with the default folder.
 - On a page that isn't a paper (a blog post, an article, an issue), choose **Save as**: **Article** keeps its text, headings, pictures and math as notes, without the site's menus; **Selection** keeps the text you selected; **Link** keeps only the link.
 - Right-click to save a link, a page, or clip a selection as a quote.
+- With several servers, use **Rename** in the Connector's **Options** to give each saved address a name, such as *Local* or *Lab NAS*. Click the name at the bottom of the popup to check the address or switch servers.
 - With several libraries, pick which one saves go to in the popup's **Workspace** row.
 - **Publisher sign-ins**: the cookie button sends your browser's sign-in for that journal to your server, so it can fetch that publisher's PDFs by itself from then on.
 

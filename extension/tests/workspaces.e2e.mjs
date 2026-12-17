@@ -76,7 +76,9 @@ try {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
-  await worker.evaluate((server) => chrome.storage.sync.set({ server }), origin);
+  // The test paper shares Gamma's origin. Reusing its tab as an app tab
+  // would navigate away from the paper the later saves still need.
+  await worker.evaluate((server) => chrome.storage.sync.set({ server, reuseAppTab: false }), origin);
   const sync = () => worker.evaluate(() => chrome.storage.sync.get(["workspaces", "defaultFolders"]));
   const id = new URL(worker.url()).host;
   const errors = [];
@@ -214,8 +216,9 @@ try {
   assert.deepEqual({ ws: clips.at(-1).ws, folder: clips.at(-1).folder }, { ws: "w-lab", folder: "f-lab" });
   // The saved notice names that library, and the link back opens it.
   assert.equal(await popup.locator("#existing-where").textContent(), "Saved to Lab");
+  const opening = context.waitForEvent("page");
   await popup.locator("#open-existing").click();
-  const opened = await context.waitForEvent("page");
+  const opened = await opening;
   await opened.waitForLoadState("domcontentloaded");
   assert.equal(new URL(opened.url()).searchParams.get("ws"), "w-lab");
   await opened.close();

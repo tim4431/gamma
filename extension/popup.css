@@ -331,6 +331,9 @@ code, kbd { font-family: var(--font-mono); }
 .serverRow.current { background: var(--accent-bg); }
 .serverPick { flex: 1; min-width: 0; border-radius: var(--radius-sm); padding: 9px 8px; }
 .serverRow.current .serverPick { color: var(--accent-bright); }
+.serverAddress { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-muted); }
+.serverRename { padding: 6px; }
+.serverRow .ctxMenuInput { flex: 0 0 45%; min-width: 0; }
 .serverCheck { visibility: hidden; }
 .serverRow.current .serverCheck { visibility: visible; color: inherit; }
 .serverRemove:hover:not(:disabled) { color: var(--danger); background: var(--danger-bg); }
