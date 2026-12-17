@@ -48,5 +48,5 @@ export default {
     ],
   },
   guide: "synced-folders-and-files",
-  related: ["editing-modes", "local-agents", "workspaces", "highlights"],
+  related: ["code-editor", "editing-modes", "local-agents", "workspaces", "highlights"],
 };

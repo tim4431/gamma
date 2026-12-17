@@ -286,8 +286,10 @@ open ([ui-design.md](ui-design.md#block-editor-interactions)); a mouse's
 click on a note then leaves the page as it is (PagePane's `onClick`), since
 the page made live would take the place of the view, and of the row the
 first press recorded, before the second press comes; the
-title gives `{title: true}`, the labels `{labels: true}`. Every press
-carries the folds the view's notes were given (`folds`): the page opens
+title gives `{title: true}`, the labels `{labels: true}`. The chevron beside
+a wrapped title (`editor/PageTitle.jsx`) folds it to one line without
+activating the group. The view keeps this fold under the page id in
+`folds`. A press that activates the group carries all its folds along. The page opens
 folded as the view had it, with the note to edit revealed (openBlock),
 so no row below moves and the editor opens in sight. A highlight, link
 or note badge on a viewer told nothing of them (PdfViewer hands its

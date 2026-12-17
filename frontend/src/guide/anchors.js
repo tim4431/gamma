@@ -152,6 +152,7 @@ export const ANCHORS = {
   "chat.strip": { view: "agent chat", description: "The strip over a computer's agent's chat: what it is doing there, and its menu (Continue in a terminal)" },
   "page.reviewMode": { view: "page", description: "The page header's Editing / Reviewing / Reading button for the notes, and its menu" },
   "file.reviewMode": { view: "text file", description: "The code view bar's Editing / Reviewing / Reading button for the file, and its menu" },
+  "file.saveStatus": { view: "text file", description: "The file's save status and Save now action in the code view" },
   "chat.pdfSwitch": { view: "chat with a PDF", description: "The PDF switch: the whole file with each message, or its text only" },
   "chat.changes": { view: "agent changes", pick: "last", description: "A reply's list of what the assistant changed, each with its own undo" },
   "chat.steps": { view: "agent steps", pick: "last", description: "A reply's steps pill: pressed, every step it took, each command or edit opening to what it ran or changed" },

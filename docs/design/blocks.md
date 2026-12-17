@@ -43,6 +43,10 @@ text. Everything keys on the page's id: opening, sharing, exporting,
 search, the AI's context, links, tabs, recents and chats. All of it works
 on a page that holds nothing but text.
 
+When the title wraps in Notes, the arrow beside it folds it to one line
+with an ellipsis. Press the arrow again to see the full title. The fold
+lasts for the current view. Renaming always shows the whole title.
+
 **There are no page types.** A page is not "a note" or "a paper". A card
 describes it by what it carries: *PDF*, *Page*, or the kind of file it
 shows (*LaTeX*, *Picture*). A page-type field was considered twice and

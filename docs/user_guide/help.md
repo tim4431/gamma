@@ -232,7 +232,7 @@ More: [Outline and links between pages](user_guide.md#outline-and-links-between-
 
 Suggest changes for someone else to accept, or read without editing.
 
-1. Press **Editing** among the page's buttons, choose **Reviewing** (a text file's code view has its own, in its bar)
+1. For notes, choose **Editing** → **Reviewing** in the page header
 2. Edit a note as usual: an accent edge runs down its left
 3. Click away: what went is struck out, what came is tinted
 4. Anyone who edits the page can accept **✓** or reject **✗** it
@@ -428,6 +428,35 @@ A library folder and a folder on your disk, kept in step.
 3. Highlights move with their text; your notes stay
 
 More: [Synced folders and files](user_guide.md#synced-folders-and-files)
+
+### Code editor
+
+<img alt="Open main.tex, type a section heading and use Save now to save it" src="clips/code-save.svg" width="480" height="300">
+
+Edit a synced file, review suggestions and resolve conflicts.
+
+**Edit and save a file**
+
+1. Use <kbd>Ctrl+P</kbd> to open a tracked file like `main.tex`
+2. Choose **Editing** in the file toolbar and type. The page header controls notes and highlights.
+3. Pause to autosave or press <kbd>Ctrl+S</kbd> to **Save now**
+4. Wait for **Saved** before highlighting or quoting lines in chat
+
+**Review changes to the file**
+
+1. Choose **Editing** → **Reviewing** in the file toolbar
+2. Type a change. Gamma saves it in the file as a suggestion.
+3. Use the toolbar arrows to step through suggestions
+4. Choose **✓** to keep the change or **✗** to restore the previous text
+
+**Resolve a conflict or recover a draft**
+
+1. When you see **Changed elsewhere**, open **Compare**
+2. For each difference, choose **Keep yours** or the other version (**Use disk** or **Use server's copy**)
+3. Press **Apply choices** to save, or <kbd>Esc</kbd> to close without saving
+4. Reopening a file? Choose **Restore unsaved edits** or **Compare** to recover selected changes.
+
+More: [Code editor](user_guide.md#code-editor)
 
 ### Zotero
 

@@ -38,6 +38,9 @@ test("topics: the interface's language and English both find a topic", () => {
 test("the real topics: a word people use finds the topic about it", () => {
   const first = (q) => searchTopics(q, TOPICS, (s) => s)[0]?.id;
   assert.equal(first("synced folders"), "synced-folders");
+  for (const query of ["code editor", "code view", "edit main.tex", "changed elsewhere", "unsaved edits"]) {
+    assert.equal(first(query), "code-editor", query);
+  }
   assert.equal(first("zotero"), "zotero");
   assert.equal(first("keyboard"), "keyboard");
   assert.ok(searchTopics("label", TOPICS, (s) => s).some((x) => x.id === "folders-labels"), "folders and labels by 'label'");

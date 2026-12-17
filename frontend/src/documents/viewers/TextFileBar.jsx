@@ -9,6 +9,7 @@ import { fmtBytes } from "../../shared/lib/format.js";
 import { ariaShortcut, chordLabel } from "../../shared/lib/hotkeys.js";
 import { saveUrl } from "../../shared/lib/saveFile.js";
 import { FileMode } from "../../editor/ReviewMode.jsx";
+import { HelpButton } from "../../help/HelpButton.jsx";
 import { toCodePoints } from "./textAnchors.js";
 import { Icon, IconButton, cx, number, usePrevious } from "./FileControls.jsx";
 import { downloadText, FileNotices } from "./FileNotices.jsx";
@@ -90,7 +91,7 @@ function StatusIndicator({ status, composing, onSaveNow, saveShortcut, className
   const showSave = kind === "pending" && typeof onSaveNow === "function";
 
   return (
-    <div className={cx("ec-status", className)} data-kind={kind} role="group" aria-label={t("Save status")}>
+    <div className={cx("ec-status", className)} data-kind={kind} data-guide="file.saveStatus" role="group" aria-label={t("Save status")}>
       <span className="ec-status__pill" title={hint ? `${label} · ${hint}` : label}>
         <Icon name={ICON[kind]} className="ec-status__icon" />
         <span className="ec-status__text docTextSave">{label}</span>
@@ -208,6 +209,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
             disabled={!!source.opening && !source.live}
             title={source.downloadText ? t("Download current text (UTF-8, LF)") : t("Download")}
           />
+          {review ? <HelpButton topic="code-editor" part={saving?.conflict || saving?.restore ? 2 : null} /> : null}
         </div>
 
         {reviewControls ? <div className="ec-header__review">{reviewControls}</div> : null}

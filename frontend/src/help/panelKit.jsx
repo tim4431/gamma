@@ -9,7 +9,7 @@ import {
   ActivityIcon, BookIcon, BotIcon, BracesIcon, ClockIcon, CloudIcon, DatabaseIcon, ExportIcon, EyeIcon, FileTextIcon, FilePlusIcon,
   FoldersIcon, HighlightIcon, KeyIcon, KeyboardIcon, LabelIcon, LanguagesIcon, LayoutIcon, LinkIcon, MessageSquareIcon, MicIcon,
   NotebookIcon, PenIcon, PlayIcon, QuoteMarkIcon, SearchIcon, ShareIcon, ShieldIcon, SlashIcon, SparklesIcon, SyncedFolderIcon,
-  TerminalIcon, UserIcon, UsersIcon,
+  SquareCodeIcon, TerminalIcon, UserIcon, UsersIcon,
 } from "../shared/ui/Icons";
 import { showsLocalAgents } from "../chat/agents.js";
 import { PANE_LABELS } from "../settings/settingsNavigation.js";
@@ -27,7 +27,7 @@ const TOPIC_ICONS = {
   notes: FileTextIcon, "page-links": LinkIcon, "editing-modes": EyeIcon,
   "ai-chat": SparklesIcon, "library-agent": ShieldIcon, skills: SlashIcon, "local-agents": TerminalIcon,
   "agent-steps": ActivityIcon, "agent-comments": BotIcon, assistants: BracesIcon, "ai-services": KeyIcon,
-  "synced-folders": SyncedFolderIcon, zotero: QuoteMarkIcon, "import-export": ExportIcon,
+  "synced-folders": SyncedFolderIcon, "code-editor": SquareCodeIcon, zotero: QuoteMarkIcon, "import-export": ExportIcon,
   "folders-labels": LabelIcon, organize: SearchIcon, "windows-tabs": LayoutIcon, tasks: ClockIcon,
   sharing: ShareIcon, comments: MessageSquareIcon, workspaces: UsersIcon,
   "cloud-sync": CloudIcon, backups: DatabaseIcon, keyboard: KeyboardIcon,
