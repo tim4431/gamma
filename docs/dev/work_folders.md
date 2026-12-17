@@ -1,17 +1,18 @@
 # Work folders
 
-A *work folder* is a folder of the workspace kept by a synced vault of
-this computer's server that pushes everything: a directory of working
-files (a paper's LaTeX project, a repository) whose tracked files are each
-a page, whatever their format: a note, a PDF, a LaTeX source, a figure, a
-data file, a build (step 3, the class `file` of
+A *work folder* is a folder of the workspace kept by a synced vault that
+pushes everything, on this computer's server or
+[another server](#work-folders-of-another-server). Each tracked file in
+the directory gets a page, whether it's a note, a PDF, a LaTeX source,
+a figure, a data file or a build (step 3, the class `file` of
 [synced vaults](synced_vaults.md) "The classes"). Its pages are *files*.
-They follow the disk: a file is filed in its directory's folder, named by
-its file, and leaves when its file is deleted or untracked. They are not
-library pages: the library lists none of them unless a file is added to it
-by hand, and a PDF in a work folder is no paper (no record looked up, no
-"one page per document") until it is. Every other folder vault (pull only,
-PDFs only, a vault of the whole library, a vault of another server) is a
+The directory on disk gives each file its name and folder. A file leaves
+when it is deleted or untracked. An [online edit](#syncing-stored-files)
+can bring back a file deleted before the computer saw the edit.
+By default these files stay out of the library. Until a PDF joins it,
+Gamma treats it as a project file (no record looked up, no
+"one page per document"). Every other folder vault (pull only,
+PDFs only, a vault of the whole library, a remote vault without the mark) is a
 *kept folder* and behaves as before: notes and PDFs are its pages, and its
 pictures are read for its notes' links alone. The interface calls every
 folder vault, a work folder too, a *synced folder* (English and zh); this
@@ -33,10 +34,12 @@ cancelling and removing one), `gamma/db.py`
 `test_work_folders_filing.py` over the fixtures `tests/shared/library.json`
 and `tests/shared/workfiling.json`, which `frontend/tests/library.test.mjs`
 and `workFolders.test.mjs` read too; the op path's
-(`test_work_folder_ops.py`), the readers' (`test_work_folder_reads.py`,
+(`test_work_folder_ops.py`), the text editor's (`test_text_editor.py`
+in place and `test_page_text.py` for stored files), the readers' (`test_work_folder_reads.py`,
 `test_library_routes.py`), the matcher's (`test_ignore_rules.py`, held to
 git where git is on PATH), the round's (`test_work_folder_rounds.py`,
-`test_work_folder_takeover.py`), the dialog's routes
+`test_work_folder_takeover.py`, `test_vault_text_merge.py`,
+`test_vault_source_fallback.py`, `test_vault_plan.py`), the dialog's routes
 (`test_track_routes.py`), Detach's (`test_vault_routes.py` on the desktop
 app's own server, keeping every format or removing; `test_remote_work_folders.py`
 for a folder a computer keeps, the wake and who may; `detach.test.mjs` its
@@ -91,22 +94,21 @@ its own opt-in ("Work folders of another server", below): `work_vault`.
 
 A vault that only pulls, or pulls and sends PDFs back, makes Gamma its
 folder's source, so under the rule below nobody could rename or refile its
-pages; a vault of the whole library has no folder to mark; a vault of
-another server is one only when made one of an empty folder there. These
-stay kept folders. A vault of the whole library is refused when it is made, or
+pages. A vault of the whole library has no folder to mark. These stay
+kept folders. A vault of the whole library is refused when it is made, or
 turned, to push everything (`folder_links._whole_library`, from
 `create_link` and from `set_push` when the push changes; the desktop shell
 says the same, `keeping.WHOLE_RULE`); one that pushed everything before
 step 1 goes on as a kept folder, since `check_vault`, which every round
-runs, does not ask. Turning a kept folder's push to everything makes it a
+runs, does not ask. Turning a local kept folder's push to everything makes it a
 work folder at its next round, its library switch on so that its pages
 stay in the library.
 
 ## Work folders of another server
 
 A vault of another Gamma server (a NAS) is a work folder **there** when it
-was made one: the computer's directory pushes everything into an empty
-folder of that server, which carries the mark, so the folder's files are
+was made one: the computer's directory pushes everything into a new or an
+empty folder of that server, which carries the mark, so the folder's files are
 that server's pages (its explorer, comments and feedback), chosen with
 *Choose files…* on the computer. This is step 4b of
 [agent-collab.md](../research/agent-collab.md); the computer's agents
@@ -123,26 +125,33 @@ work in such a folder for that server's chats and comments
   with the vault's token ([annotations.md](annotations.md) "The files");
   `work_folder_link` keeps its local meaning for the agents, the hot pass
   of those files and the chip.
-- **Made of an empty folder only.** `create_remote_link(..., choose,
-  library)` (the host's `POST /api/folder-links` with `remote_url`,
-  `choose: true`, push everything, pull on): that server must say
-  `work_folders: 1` in `GET /api/sync/whoami` (an older one: "The other
-  server is older than this app and keeps no synced folders: update it
-  first."); the folder must be no work folder already, nor inside one or
-  around one (`HttpRemote.work_tree()`); the mark is written through the
-  vault's token, then the folder's listing is read again and the mark
-  taken off when any page there is not the work folder's ("That folder of
-  the other server is not empty: a work folder of another server starts
-  empty."), since from the mark on a person's page filed there is stamped
-  the work folder's and filing a library page into it is refused. The link
-  is then paused and choosing, as a local one is. No takeover over HTTP: a
-  folder of that server with pages stays a kept folder.
+- **Creation.** The host's `POST /api/folder-links` takes `remote_url`,
+  a write token, `choose: true`, `push: "everything"` and `pull: true`.
+  Both ways of creating a work folder check `source_files: 1` in
+  `GET /api/sync/whoami`, which implies work-folder support. Without it,
+  the host says "The other server is older than this app: update it first."
+  This refusal applies only at creation. Both ways start paused and choosing.
+- **A new folder.** With `new_folder: true`, `create_remote_link` gives
+  `HttpRemote` the new id and sends one insert with the mark. Under the
+  write lock, `ops._Batch.mark_rule` chooses the first free name among
+  top-level folders, starting with the directory's name, then adding
+  ` 2`, ` 3` and so on. The host records the actual name in
+  `status.folder_path` and sets `state.made.folder`. On Cancel or failure
+  it releases the mark and calls `drop_folder`. If anyone added a page,
+  the folder stays and the page becomes an ordinary library page.
+- **An existing folder.** With `folder`, the host checks that the folder
+  carries no mark and lies neither inside nor around a work folder
+  (`_unmarked_there`). It sets the mark through the vault's token, then
+  checks the listing (`_empty_there`). A page already there without the
+  work folder's stamp means the host takes the mark back and returns 409.
+  A note made after the mark gets the stamp. Cancel leaves the folder.
 - **What that server enforces** (the op path's `mark_rule`, every server): a vault
   writer's `set` or `insert` on the folder tree with a non-null `vault` is
   refused `locked` in a clone or a Zotero-linked workspace
   (`work_folders/elsewhere.kept_elsewhere`) and inside or around another
   work folder ("A work folder is never inside another work folder, nor
-  around one."); taking a mark off always passes. `pushing_vault` answers
+  around one."). A disk client changing or removing a mark must be its
+  [keeper](#the-mark). `pushing_vault` answers
   a workspace whose folder tree carries a mark, so a clone or a Zotero
   link is refused over a computer's work folder.
 - **Over HTTP** (`HttpRemote`): `work_pages()` and `stamp(ids, plan)` as
@@ -159,12 +168,31 @@ work in such a folder for that server's chats and comments
   desktop app moves the vault with it (`POST /api/remote-servers/move`,
   [https.md](https.md)): the link, its state and its mark stay as they are.
 - **Locked switches.** Push stays everything and pull on (`REMOTE_LOWERED`:
-  "A work folder of another server pushes everything and pulls: remove the
-  vault to stop it."); raising a remote kept folder to everything is still
-  refused (`REMOTE_RAISED`). No agent is turned on for it yet.
-- **The tracking dialog** is the host's, in the desktop app's own window
-  (never a directory listing through that server): the maker of a remote
-  work folder passes `_chooser`. Its preview adds `uploads: {files,
+  "A synced folder of another server pushes everything and pulls: stop
+  syncing it to end that."): pull, because what its workspace's editors change
+  there, edits made online among them, reaches the directory only by a
+  pull; push, because its files are that server's pages only through the
+  directory. Raising a remote kept folder to everything is still refused
+  (`REMOTE_RAISED`). The desktop app keeps to both in its own switches
+  (`desktop/lib/keeping.js` `REMOTE_WORK_RULE`, `REMOTE_RULE`).
+- **Edits made online.** The desktop app sends `online_edit: true` for
+  either destination. If omitted, it defaults to true for `new_folder`
+  and false for `folder`. The maker can change it with *Edits made online*
+  in the tracking dialog: a `PATCH {online_edit}` when only that changes,
+  else inside the selection's Save (`PUT …/selection`), so a refused Save
+  changes neither. When a round finds that the server lacks `source_files`,
+  the link answers `online_edit: null`. The dialog omits the switch and
+  the host refuses attempts to set it. On a supporting server the switch
+  lets workspace editors edit the folder's text files online.
+  The computer [syncs those edits](#syncing-stored-files) even if the maker
+  turns the switch off before the next round.
+- **The tracking dialog** is the host's (never a directory listing through
+  that server): the maker of a remote work folder passes `_chooser`. The
+  desktop app shows it over its window, which stays on that server: the
+  host's page `/?dialog=track&link=<id>` in a view of its own, in the
+  host's own session (`desktop/main.js` `openTrackOverlay`,
+  `frontend/src/main.jsx`), its first line naming where the files go
+  (*Uploads to {server} · {workspace}*). Its preview adds `uploads: {files,
   bytes}` (the ticked files whose bytes go to that server, the large ones
   listed without them) and `secrets` (the ticked files that may hold
   secrets, `documents/text.is_secret`), which the dialog says: every
@@ -174,8 +202,8 @@ work in such a folder for that server's chats and comments
 - **Removing** (the sync panel's *Stop syncing…*, with its choice, below), and
   cancelling one still choosing, reads the files from that server (asked
   with the dialog's 15 s, not a round's 120 s); while it cannot be reached
-  either is refused (409 "The other server cannot be reached: remove the
-  vault when it can, or detach the synced folder there."), unless forced
+  either is refused (409 "The other server cannot be reached: stop syncing
+  it once it answers, or stop syncing the synced folder there."), unless forced
   (`?force=1`: the link forgotten, `mark_stays: true`, which also comes
   back when that server stopped answering or refused midway). A mark
   written whose answer was lost is taken off again.
@@ -201,29 +229,64 @@ work in such a folder for that server's chats and comments
 ### The mark
 
 ```text
-W's folder block: properties.vault = {"pull": bool, "library": bool}
+W's folder block: properties.vault = {"pull": bool, "library": bool, "edit": bool, "keeper": string}
 ```
 
 - `pull` is the link's `pull` column. It tells the op path, on any server,
   whether the notes in W follow Gamma's renames and moves.
 - `library` is the vault's library switch, `folder_links.library`. It says
   which `library` a new file's page gets.
+- `edit` lets workspace editors save [stored text files](#editing-a-text-file)
+  online when the mark also names a keeper. The host writes it from
+  `folder_links.state.online_edit` at creation and checks it at each
+  whole round. Changing the switch by PATCH updates a kept folder's mark
+  at once, even while paused. If the server cannot be reached or the
+  mark has no keeper, the change waits for the next whole round. On a
+  server without `source_files` the mark grants no online edits. The
+  host keeps the maker's setting for an upgrade. An older link without
+  the setting stays off until its maker opts in, whatever the mark says.
+  Files read in place need neither `edit` nor `keeper`.
+- `keeper` identifies the integration token that keeps this folder. When a
+  `disk` client sends a mark with `edit`, even `false`, the server stamps
+  the authenticated token id and ignores any id in the request. An older
+  host sends only `{pull, library}`. Its writes preserve the existing
+  keeper and leave a new folder unclaimed, so replacing its token still
+  lets it sync. When the maker replaces a link's token, the host stores
+  the old keeper id alongside the new token and claims the mark if it
+  still names the old keeper. A refusal restores the previous
+  token. After an interruption or lost reply, a repeated PATCH or
+  the next round finishes the handover. The round then compares the
+  keeper with `token_id` in `GET /api/sync/whoami`. A different
+  keeper, or a 409 `not_keeper` during the round, stops the link
+  with “Another computer now keeps this folder”. If an older mark
+  has no keeper and the server answers `source_files: 1`, the first
+  whole round rewrites the mark so the server can stamp it. Before
+  claiming, the host records that the disk wins until a whole
+  round reconciles the source files. Only a problem on a source
+  file whose server hash still differs can hold the claim open
+  once waits and retries clear. A differing server version goes to
+  [vault history](synced_vaults.md#stored-files-edited-on-another-server)
+  because no online save, Reject or Undo was authorized without a keeper.
 - Only W carries it, never a folder below W. The key is `vault`, so the
   generated `work_folder` column is NULL on every folder row.
 - Only the vault writes it (op client `disk`, on the `folders`
   pseudo-page): in the insert of a folder made for the vault, as a `set` on
-  a folder a vault is made of, at the takeover, and from `set_pull` /
-  `set_library` at once (one that cannot be written then waits for the
-  round). `release` removes it (`vault: null`), when the vault is removed
-  or its push is lowered, and a whole round writes it again where it
-  differs from the row (after a restore or a mirror merge).
+  a folder a vault is made of, at the takeover, and from `set_pull`,
+  `set_library` or `set_tracking` at once (one that cannot be written
+  then waits for the round). `release` removes it (`vault: null`), when
+  the vault is removed or its push is lowered, and a whole round writes
+  it again where it differs from the row (after a restore or a mirror
+  merge).
 - The listing's folder tree carries folder properties, so the client sees
   the mark with the tree.
 
 `marks.Tree` reads the folder tree (`tree_rows(conn, FOLDERS)`) into
 `parent`, `names`, `marks` and `order`; `work_of(f)` is W(f), `mark(w)`,
 `roots()` and `subtree(f)` the rest, `mark_of(props)` a folder's mark from
-its properties. `filing_targets(tree)` are the folders in no work folder,
+its properties. The vault reads and rewrites the same four fields through
+`mark_of`, so changing a switch keeps the other settings. An older mark
+reads as `edit: false` and `keeper: ""`.
+`filing_targets(tree)` are the folders in no work folder,
 where a person may file a page. The op path reads the tree once a batch
 (again after a person's move, insert or delete on the folder tree), and
 once a bulk trash, when a rule needs it.
@@ -247,6 +310,7 @@ once a bulk trash, when a rule needs it.
   new page, a new version, the takeover, a file vault taken in), listed
   ones included: the size the list view shows. Notes have none ("—").
 - A file of another format than a note or a PDF has its document at `path`
+  here or `store` on another server
   (`{format, name, hash, ext, at, size}`; its `ext` is
   `formats.vault_extension`, a blocked one `.bin`) or, past the keep limit
   (Settings → Server → Files & scans, 64 MB), at `listed` with no hash: the page lists it
@@ -526,10 +590,14 @@ make one in a directory of W: pull renames, moves, trashes or writes its
 PDF with its notes), and the directories. A library file's title is free;
 its file keeps its name.
 
-The mirror passes every rule (it replays another copy's writes, and its
-restore keeps the stamps it carries). The vault passes the person's rules
-but is held to the shape, so a vault bug fails its file's round rather
-than storing a bad shape.
+The mirror replays another copy's writes and its restore keeps the stamps
+it carries. Its token can rename or move a marked folder without being
+the keeper. A `sync` token gets 403 `locked` if it deletes a kept folder
+or a folder holding one, or changes a mark that names a keeper or grants
+online edits. A `sync` token cannot change a kept file's document version,
+even with online editing off. The in-process mirror still applies versions
+from the origin to a clone. The vault passes the person's rules but is
+held to the shape, so a vault bug fails its file's round.
 
 **The shape (S)**, of what a write leaves on a page root, checked for the
 keys the write touches (an unstamp at `release` leaves the folders as they
@@ -550,7 +618,7 @@ are, and they stop being W's once the mark goes):
 | Key or action | A person | |
 |---|---|---|
 | R1 `work_folder`, `file_name` | refused | the vault's; a patch that repeats the value passes |
-| R2 `doc` | refused | the page's document is the disk's. The vault's replacement (`LocalRemote.replace_doc` over `replace_attachment`) passes. Gamma writes the file on disk, never the document: Reject or Undo of an [agent's](ai.md#reviewing-changes) or [external](#reviewing-external-edits) text edit puts the affected lines back, and [the text editor](#editing-a-text-file) saves a local work folder's text file. The next round updates the page's document. |
+| R2 `doc` | refused | A person's op cannot replace a work folder's document. The [text API](#editing-a-text-file) checks the version and saves just the file's contents. |
 | R3 `folders[0]` | only when P follows and the new one is in W | pull moves the note |
 | R4 `folders[1:]` | while P is in the library, library folders only | |
 | R5 the title | while P is in the library (before or after the write), or follows | asked only when the title changes |
@@ -561,6 +629,18 @@ are, and they stop being W's once the mark goes):
 | Trash | only when P follows | |
 | Restore | only when P follows and not `deleted_by_vault` | |
 | Purge from Recently deleted | free | |
+
+**Changing a file's bytes.** In a folder marked `edit`, a plan or op
+batch cannot replace the bytes of a document (403 `locked`). A vault
+can use `PUT /api/pages/{id}/attachment` with `base` equal to the current
+`doc.hash`, including `""` for a listed file. The same check applies
+when a file grows past the keep limit and the vault sends its new size
+in `listed`. A missing or stale base gives 409 `file_changed` with the
+current hash. The text API makes the same check for an editor or the
+vault. Only the server can pass the exception to R2 through
+`replace_attachment`, `apply_batches` and `_Batch.work_patch`. It allows
+only `hash` and `size` to change on an existing text document. No request
+field grants it.
 
 A person's new page (`create_page`, `insert_page_tree`, `POST /api/pages`,
 `POST /blocks` at the root, an import, a clip, `get_or_create_doc_page`)
@@ -634,9 +714,13 @@ trash's restore, `DELETE /folders/{id}`), and honours the clients `disk`
 and `sync` only on an integration-token request with no share; any other
 request that claims them writes as a person. The HTTP vault names `disk`
 on its API requests (`HttpRemote._asked`; a file's upload and download,
-which the rule does not judge, go without it). A token that claims `disk`
-is trusted as a vault: this
-is an integrity rule, not a security boundary.
+which the rule does not judge, go without it). When a mark names a
+keeper, a `disk` write to that folder or its files must use the same
+token. A different token gets 409 `{error: "not_keeper"}` with one
+exception. A `disk` client setting just the mark, including `edit`, on the
+work folder itself can claim it if the keeper token has expired, was revoked or
+deleted, or belongs to the same account. The server stamps the new
+token's id. The exception never covers removal of a mark.
 
 **Quiet stamps.** A root `set` of the vault or the mirror may carry
 `quiet: true`: the page's `updated_at` stays, and a batch of nothing but
@@ -648,6 +732,7 @@ nobody's recents.
 
 | A person in Gamma | Allowed | Pull |
 |---|---|---|
+| Saves a stored text file | with [online editing](#editing-a-text-file) on | writes the edit to disk or [merges it with local changes](#syncing-stored-files) |
 | Renames a note that follows | yes | renames the `.md`, or patches `title:`, and sets `file_name` |
 | Renames a library file with a document | yes | nothing on disk |
 | Renames any other file | no | |
@@ -744,22 +829,18 @@ and git's `?` and sets match a byte where this one matches a character.
 
 ## The tracking dialog
 
-**Making a work folder.** The desktop shell picks the directory, since only
-the shell may name a path: *Add a synced folder…* makes one in a new folder,
-and *Sync with this computer…* on an empty folder of a local server whose
-directory holds notes or PDFs makes that folder one (`makeWorkFolder`). It
-posts `POST /api/folder-links` with `push: "everything"` and
-`choose: true`, and opens the page with `?track=<link id>`
+**Making a work folder.** The desktop shell picks the directory. *Add a
+synced folder…* makes a new folder and *Sync with this computer…* uses
+an existing empty one. The directory can be empty too. The shell sends
+`POST /api/folder-links` with `push: "everything"` and `choose: true`.
+It opens the local page with `?track=<link id>` or shows the host's
+dialog over [another server's window](#work-folders-of-another-server)
 ([desktop architecture](../../desktop/docs/architecture.md)). The server
 makes the folder with its mark (or marks the folder it was made of) and
 the marker, and keeps the link paused and *choosing* (`state.choosing`,
 and `state.made = {folder, marker, marker_dir}`, what making it made, for
 a Cancel): every way into a round refuses it ("choose its files first"),
-a resume too, and the file vaults inside wait for the Save. Every other
-vault (of a folder with pages, or with a directory of no notes or PDFs, of
-one file, of the whole library) still asks in the bar, as before; an
-empty folder of another server becomes a work folder of it the same way
-("Work folders of another server").
+a resume too, and the file vaults inside wait for the Save.
 
 **The routes**, by the link's id, never a path, for the link's maker
 alone (`routers/folder_links.py` `_chooser`: another editor gets 403,
@@ -792,13 +873,14 @@ state and its round.
   there, or Gamma's own), so the dialog warns only before it rewrites a
   hand-written one. Every file it tracks is a page (the tree's `kind`:
   `notes`, `pdf` or `file`).
-- `PUT …/selection {selection, base_hash, library?, external_review?}`
+- `PUT …/selection {selection, base_hash, library?, external_review?, online_edit?}`
   checks the file under the link's lock. A changed `.gammaignore` returns
   409 with its current hash. Otherwise the vault takes in the file
   vaults inside, keeps a hand-written old file in `.gamma/trash/`, and
   writes the new file even for the default selection. It applies the
-  library switch and [external review mode](#reviewing-external-edits)
-  when given, unpauses the vault and runs a confirmed round. The dialog
+  library switch, [external review mode](#reviewing-external-edits) and
+  the online-edit consent when given (a refused Save applies none of
+  them), unpauses the vault and runs a confirmed round. The dialog
   showed what would leave, so Save confirms the removals.
 - `DELETE /api/folder-links/{id}` on a choosing link cancels it: the link
   goes, the marker when making it wrote one (an adopted marker stays),
@@ -877,20 +959,22 @@ once the round is over the app asks
 `GET /api/folder-links/{id}/page?path=<rel>` and opens the page it names,
 or, with `""` (no round read the file yet, or its page is in Recently
 deleted), says the file is tracked and its page opens once the work folder
-has read it. A work folder of another server hands the window back to the shell on
-Save, as it always does.
+has read it. For a work folder of another server, Save closes the dialog
+over that server's window.
 
 ## Reviewing external edits
 
-In **Choose files…**, the maker of a local work folder can set **Track
-external file changes**. Gamma checks the mode once when a sync round
-opens, including a round for one page. Several saves between rounds can
-therefore appear as one edit.
+In **Choose files…**, the maker of a work folder on either server can set
+**Track external file changes**. Several saves between rounds can appear
+as one edit. Gamma checks the maker's notes mode for Markdown merges
+and file mode for other text files. A local round checks both when it
+starts (`review_notes`, `review_files`), even for a single page. A remote
+server checks the account behind the link's token on each request.
 
 | Setting | API value | What happens at sync |
 |---|---|---|
 | Off | `off` | Sync applies the edit without creating a suggestion. Existing folders start here. |
-| While Reviewing | `reviewing` | The edit becomes a suggestion if the account that made the link is Reviewing when the round opens. New local work folders start here. |
+| While Reviewing | `reviewing` | The edit becomes a suggestion if the maker is Reviewing that kind of content. New work folders start here. |
 | Always | `always` | The edit becomes a suggestion even when the maker is Editing. |
 
 The maker's choice lives in `users.db` under
@@ -899,12 +983,23 @@ The [folder link API](api.md) accepts it at creation and when saving
 the selection. Changing this setting alone uses
 `PATCH /api/folder-links/{id}`, preserving
 `.gammaignore` and the pause state. Older clients can omit the field.
-The setting is absent on files, kept folders and vaults of another
-server. Switching it off stops new external suggestions. Open ones are
-still available for review. A Gamma agent's own changes continue to use
-the account's mode when its turn starts.
+For a remote work folder the host saves the policy on the link without
+seeding local review copies. File vaults and kept folders have no such
+setting. Switching it off stops new external suggestions. Open ones are
+still available for review. [Conflicts in stored text](#syncing-stored-files)
+still need a decision even with tracking off. A Gamma agent's own
+changes continue to use the two modes of the account the turn is for,
+captured at turn start.
 
-**What sync records** depends on the file.
+**Over HTTP** the computer sends the policy as `review` on a text PUT
+and on each Markdown plan that carries an external edit. If a block has
+moved to another page, `vault.pages._follow` sends the same policy with
+that page's plan. A forced push, an import and the vault's own changes
+to names or filing carry no request for review. Only the folder's keeper
+can ask for external credit. The server resolves `reviewing` against
+`ai-review` for a plan and `file-review` for a text PUT.
+
+**What local sync records** depends on the file.
 
 - For a tracked Markdown note, `vault.pages._merge_into` compares the
   file to its last synced content. An unsynced save made before enabling
@@ -925,7 +1020,7 @@ the account's mode when its turn starts.
   holds the folder's note merges while it works and marks each note it
   changed at its end, so the merge is the agent's: a suggestion *Edited
   by Codex* in the note and the page header when the account the turn
-  was for was Reviewing as it started, untracked otherwise. Bytes alone
+  was for was Reviewing notes at turn start, untracked otherwise. Bytes alone
   cannot tell the agent's write from another program's, so another
   program's save of a note during the turn is credited to the turn too.
   The turn's chat card lists only its other text files' hunks; its notes
@@ -980,11 +1075,13 @@ version it measures on. File creation, deletion and renaming remain
 ordinary sync operations.
 
 **Review external changes…** on the work folder's menu lists open
-external suggestions for workspace editors. `explorer/FolderReviewDialog.jsx`
+external suggestions for workspace editors, including a vault's conflict
+suggestions on [stored text](#editing-a-text-file). `explorer/FolderReviewDialog.jsx`
 asks `GET /api/ai/changes?folder_id=<W>` for the current relative paths and
 ids. Open a file to see its first suggestion, or accept or reject by file
-or across the folder. Bulk actions skip pages set to Reading and operate
-on the ids shown. Accept uses batches of up to 500 ids. Reject goes newest
+or across the folder. Bulk actions check each id shown and skip changes
+to a surface set to Reading. Markdown changes use the notes lock and
+file hunks use the file lock. Accept uses batches of up to 500 ids. Reject goes newest
 first with `open_only: true` and shows progress. It stops if a change is
 stale or refused. When resolving a conflict requires a preview, the
 message names the file to open. The dialog refreshes the remaining list
@@ -996,70 +1093,119 @@ last `KEEP_DAYS` (newest decision first, at most 200, each with its
 `agent_changes.external_in`).
 Under *Recently decided* each stands as its file's name, its hunk's line,
 what was decided and when, with Undo for a kept one and Redo for an undone one (one at a
-time, no question asked, as a chat card's; disabled on a page set to
+time, no question asked, as a chat card's; disabled when that surface is set to
 Reading). A kept external edit is on no chat card, so this is where it can
 be taken back. A server that does not know `decided` answers without it and
 the section is not drawn.
 
 ## Editing a text file
 
-The code view of a local work folder's text file is an editor in the
-desktop app ([documents.md](documents.md#viewers)): Gamma reads the file
-and writes it whole on this computer, as the person's own change
-(`gamma/file_changes.py` `read_text`, `write_text`). The server says it
-can (`text_editor: true` in `GET /api/folder-links/page/{id}`'s
-`vault`).
+The [code view](documents.md#viewers) reads and saves the whole file at
+`/api/pages/{id}/text` on every server (`routers/page_text.py`).
+`gamma/text_editor.py` (`read_text`, `write_text`) chooses where to read
+and write. The page must carry `work_folder` and a document with
+`format: "text"` in the [formats registry](documents.md#formats). A
+Markdown note goes through the
+[notes file editor](synced_vaults.md#the-routes).
 
-- `GET /api/folder-links/page/{id}/text` answers `{text, hash, path}`:
-  one bounded read of the disk, `hash` the bytes' `content_digest`, the
-  base a save names, `text` without the byte-order mark. The read waits
-  for any earlier save of this page still running on the desktop server,
-  including one whose caller disconnected. After 30 seconds it returns
-  503 so recovery can retry without acknowledging stale bytes. A file is
-  edited when it is UTF-8 text of at most 1 MiB with no NUL, no line past
-  10,000 Unicode code points (the code view's cut) and not a cloud placeholder;
-  otherwise 400 with a `reason` (`not_utf8`, `too_large`, `long_line`,
-  `binary`, `placeholder`) and the view stays read-only. 404 for a page
-  with no text file of a local work folder.
-- `PUT …/text` `{text, hash}` answers `{hash, noop}`. It takes the
-  vault's round lock (waited for as the file editor's, 30 s), then the
-  review lock, then the decision lock, and checks the vault again inside.
-  It refuses with 409 `{detail, conflict, hash?}`: `file_changed` when
-  the disk holds other bytes than `hash` (with their digest; the page's
-  round is marked), `agent_working`, `vault_paused`, `vault_offline`
-  (also while a round holds the vault past the wait), `vault_refused`,
-  `file_unreadable`; 423 on a page the account set to Reading (the op
-  route's answer, with `conflict: "reading"`); 400 `{detail, reason}`
-  for a text a file here cannot be (`too_large`, `long_line`, `binary`)
-  and for a Reviewing save whose suggestion could not be journaled
-  (`untrackable`), both before anything is written.
-- The writer preserves the byte-order mark and line endings. A file
-  using one convention keeps it throughout. With mixed endings, each
-  unchanged line keeps its bytes and a changed line gets the most
-  common ending. The editor determines the final newline.
-- A byte-identical save checks the revision and returns a no-op. A
-  change also requires a writable file. The vault keeps a backup and
-  flushes a temporary file beside the target. The editor and review
-  decisions use `_replace_checked` to recheck the target's bytes and
-  write permission before **each** rename attempt, including retries
-  when another program held the file. A changed target stops the
-  write. A deleted target stays deleted. The vault rejects symlinks
-  and copies permission bits on POSIX.
-- The filesystem does not combine the comparison and rename into one
-  operation. If the backup reveals a concurrent change in that final
-  interval, Gamma keeps it in history and tries to restore it only
-  while the target still matches the bytes Gamma wrote. If another
-  edit slips between verification and restoration, Gamma keeps that
-  version too and tries to restore it once. Further races go to vault
-  history and stop the write. A hard link to the old file cannot
-  reveal another atomic replacement in this last interval.
-- An external save still to be reviewed is journaled first, so it keeps
-  its own credit. Then the save is journaled as the person's
-  (`Author.person`): in Reviewing their suggestions (`source` `person`),
-  folded per region, a changed one under a new id; in Editing no row, the
-  rows it changed closed (kept, or undone where it typed their lines
-  back). The comparison copy and the round's shortcut are updated, so the
-  round takes the bytes at once and suggests nothing again.
+- **Read.** GET answers `{text, hash, editable, reason?}`. The text leaves
+  out the byte-order mark. The hash names the exact bytes read, including
+  the mark and line ends (`storage.content_digest`, the first 24 hex digits
+  of SHA-256). A read waits for earlier saves of this page, even after a
+  writer disconnected. After 30 seconds it returns 503 so recovery can
+  retry without acknowledging stale bytes.
+- **Save.** PUT takes `{text, hash}` and returns `{hash, noop}`. It checks
+  the base hash even for identical bytes (`noop: true`). A stale base
+  returns 409 `file_changed` with the current hash. If a save's reply
+  was lost, a fresh read can confirm that the text landed. Retrying
+  against the old hash creates no second suggestion.
+- **Who can edit.** Both routes take a session with workspace write access
+  (owner, editor or public editor) or the vault's write token. Viewers,
+  guests, share links and other tokens get 403. A workspace kept in step
+  elsewhere (a clone or a Zotero link) is read-only here. A stored file
+  needs `edit: true` and a keeper on its [mark](#the-mark). Otherwise GET
+  returns `editable: false` with the reason “Update Gamma on the computer that
+  keeps this folder, or turn on editing there, to edit its files here.”
+  A save to such a folder returns 403. For a file read in place, GET
+  also checks whether the vault is paused or choosing files. In either
+  case it returns `editable: false` with “The synced folder is paused or
+  choosing its files. Resume it to edit the file here.” PUT returns
+  409 `vault_paused`.
+- **Reading.** The GET's `editable` says what the folder allows. If a
+  person sets the file to Reading, their saves return 423 `page_reading`.
+  Their review decisions are also blocked. The vault keeps pushing disk
+  edits, as it does for [notes](ai.md#reading-a-page). The page's notes
+  have their own lock.
+- **Limits.** The file must be strict UTF-8 text of at most 1 MiB, with no
+  NUL and at most 10,000 Unicode code points per line. A listed file or
+  cloud placeholder stays read-only. A file outside the limits or a
+  Reviewing save too large for the journal returns 400 with a `reason`.
+  See the [API](api.md) for the refusals.
+- **A person's save** keeps the byte-order mark. A file using one line
+  ending keeps it throughout. With mixed endings, unchanged lines keep
+  their bytes and changed lines get the most common ending. The editor
+  determines the final newline. In Reviewing (`file-review`) the person's
+  saves are suggestions (`source: "person"`, `file_hunks.Author.person`).
+  Successive edits to the same region fold into one suggestion with a
+  fresh id. In Editing a save closes the suggestions it changes without
+  opening new ones.
+- **The vault** sends `X-Gamma-Client: disk` with the keeper's write
+  token. It writes stored files byte for byte, using `text` exactly as
+  sent or `data_b64` for the bytes in base64. Only the vault chooses
+  `review`, one of `off` (the default), `reviewing` (the token account's
+  file mode) or `always`. Its suggestions have `source: "external"`.
+  With `review: "always"` and `conflict: true` the change stands on its
+  own (`source: "conflict"`). Reject puts back the lines as they stood
+  just before this push, even over an earlier external suggestion. The
+  vault can name the save's log batch with `token` to recover a lost reply.
+
+**Stored on this server.** For `doc.at: "store"`, `text_anchors.version_bytes`
+reads the version the page names, bounded by the editor's limit. A save
+prepares the line endings before taking any lock. It stores the new
+bytes in the workspace's uploads and uses `replace_attachment` to change
+the document. The page lock and the workspace's `decision_lock` serialize
+writes. Inside the transaction the server checks the page, folder mark,
+text document and base hash again. For a person's save or a decision it
+also rechecks file Reading. It writes the document
+op, change log and journal rows together. If the open suggestions changed
+since the server planned the rows, it plans again. After commit the page's
+room gets the op and an `ai_changes` nudge. If nothing else uses the
+outgoing upload, Gamma keeps it for an hour (`upload_gc.retain`).
+
+**In place.** When this server keeps the file's local work folder, a save
+takes the vault's round lock (waiting up to 30 seconds), then the review
+lock and the decision lock. It checks the vault again inside. A different
+hash marks the page for a round. A change needs a writable file and,
+on POSIX, a writable parent directory.
+The vault keeps a backup and flushes a temporary file beside the
+target. The editor and review decisions use `file_changes.replace_checked` to
+recheck the target's bytes and write permission before **each**
+rename attempt, including retries when another program held the
+file. A changed target stops the write. A deleted target stays deleted.
+The vault rejects symlinks and copies permission bits on POSIX.
+
+The filesystem does not combine the comparison and rename into one
+operation. If the backup reveals a concurrent change in that final
+interval, Gamma keeps it in history and tries to restore it only
+while the target still matches the bytes Gamma wrote. If another
+edit slips between verification and restoration, Gamma keeps that
+version too and tries to restore it once. Further races go to vault
+history and stop the write. A hard link to the old file cannot
+reveal another atomic replacement in this last interval.
+
+Gamma journals any pending external save first, so it keeps its own
+credit. It updates the comparison copy and the round's shortcut, so
+the round takes the bytes at once without suggesting the change again.
+
+**Decisions.** Accept only marks the suggestion kept. Reject, Undo and
+Redo write the affected lines back to the same place as a save. For a
+stored file the new version and the decision on the original row commit
+together. The decision already holds the workspace lock. It creates no
+suggestion of its own. With online editing off, editors can still Reject
+or Undo a change and Redo an external or conflict change. Redo of a
+person's or agent's change writes online text and requires online editing
+just like a new save. The stored file still needs a keeper, and the
+clone, Zotero and Reading restrictions still apply.
 
 ## The folder view
 
@@ -1294,7 +1440,8 @@ classes" the class `file`.)
 
 - **Every tracked file is a page**: a note (`notes`), a PDF (`pdf`), or a
   file of any other format, pictures included (`file`: its document the
-  file, read where it is, or listed without its bytes past the keep limit,
+  file, read where it is, stored on another server, or listed without
+  its bytes past the keep limit,
   Settings → Server → Files & scans). A picture is no longer only what a note links:
   the default selection makes every picture a page, and a note's
   `![[fig.png]]` keeps its Gamma text `![](/api/uploads/<hash>.png)`, which
@@ -1309,14 +1456,15 @@ classes" the class `file`.)
   keeping the folders outside every work folder, and sets `file_name`; the
   title follows the stem only for a file not in the library whose note has
   no `title:`, and the leaf for a file of another format. A new name that
-  says another format or extension (`a.txt` to `a.png`) settles the
-  document again with the same hash; one that changes the class (`a.txt`
-  to `a.md`) is a removal and a new page.
+  says another format or extension (`a.txt` to `a.png`) updates the
+  document too. For a stored file the rename leaves the server's current
+  document in place until the same round has reconciled the contents.
+  A change of class (`a.txt` to `a.md`) is a removal and a new page.
 - **A change** of a file read in place replaces its document (its
   versions stored while it is in the library or has an open thread); a
   touch with the same bytes keeps it served. A file that crosses the keep
   limit either way, or is listed with a new size, has its document set
-  anew.
+  anew. For files stored on another server see [Syncing stored files](#syncing-stored-files).
 - **Pull** moves or renames only notes that follow, never a PDF or a file
   of another format, and writes no note beside such a file (its notes are
   Gamma's own); writes a
@@ -1341,7 +1489,10 @@ classes" the class `file`.)
   as `\x00kept/<path>`, `was` the path, no pending; one a path, a newer
   one taking an older one's place), and comes back with everything on it
   when the file is tracked again, whatever its bytes. The file is never
-  moved. The guard counts deselected pages beside removals. One of a
+  moved. Before a remote source file leaves, the keeper
+  [checks for an unseen online edit](#syncing-stored-files).
+  The [guard](synced_vaults.md#push) counts each deselected page once,
+  even when the keeper has to try again. One of a
   page's two files left out by a hand edit is forgotten, the page keeping
   the other, and so is the other of a page deselected whole when one of
   its files is ticked again (the dialog joins the two: its pages count the
@@ -1381,6 +1532,92 @@ classes" the class `file`.)
   it from here: resume it in the sync panel, then open the file again), and
   a file whose page is in Recently deleted (restore it there; the round put
   it there).
+
+### Syncing stored files
+
+After a person's save or a review decision changes a stored text file,
+the server sends a [`files:<folder_id>` wake](computers.md#a-work-folder-edited-or-detached-here)
+to computers that announced the folder. The host runs an automatic round
+only for vaults keeping that folder. A pause or a selection still in
+progress holds the round,
+even if it was already waiting for the link's lock. The 60-second poll
+of the change feed covers a missed wake.
+
+When the server answers `source_files: 1`, the computer compares the file
+on disk and the stored document with the last disk version synced
+(`vault/sources.py`). For editable text other than secrets and build
+outputs, it keeps those bytes compressed in `vaults.db`
+(`vault_bases`), even with tracking off. The bytes and the file's row
+advance together. On upgrade, the first scan supplies missing copies
+where the disk still matches the row. A copy with a different hash
+cannot serve as a base.
+
+- **Only the computer changed the file.** For eligible text the vault
+  sends the exact bytes with the old hash and the
+  [review policy](#reviewing-external-edits). Other files use the
+  conditional attachment route. A PDF paired with a note uses the page's
+  current document hash as `base`, or `""` if it has none. After a PDF is
+  deleted on disk and rebuilt, the page can still hold the previous build.
+  The filing keeps
+  the exact file name while the document uses its display name.
+  If the server reports `file_changed`,
+  the vault reads both sides again once.
+- **Only the server changed it.** Pull checks the size and digest of the
+  download, saves the old file in vault history and checks the target
+  again just before replacing it. It keeps the file's permissions and
+  follows no symlinks. A local agent's turn holds off the write. A file
+  that changed meanwhile waits for a merge. The link keeps transient
+  failures in `state.retry` even after its feed cursor has passed the edit.
+  [Lasting refusals](synced_vaults.md#stored-files-edited-on-another-server)
+  such as a full quota or read-only directory wait for a changed disk
+  file, a new page version or *Sync now*. A cloud placeholder or a name
+  the scan refuses waits for the next whole round without scheduling one.
+  Pull leaves deselected and trashed files alone.
+- **The file was deleted on disk.** The vault checks the hash before
+  sending the page to Recently deleted. If the server has an unseen edit,
+  the computer restores the file and says so in the link's status.
+  A refused removal stays out of quiet push rounds until the file
+  returns, pull sees a new page version or the person asks to sync again.
+- **The file was unticked.** The same hash check protects the page. The
+  keeper writes an unseen online edit to the file or, if the file changed
+  too, saves the online version in vault history. Only then can it send
+  that version to Recently deleted. If preservation fails or another
+  edit lands first, the page and its live row stay. A temporary failure
+  schedules another whole round, even if the change feed is quiet.
+  A push-only round tries a new deselection even after an upload
+  refusal, so a hand edit of `.gammaignore` takes effect in a quiet
+  folder. It waits before downloading an unseen edit. A lasting
+  deselection refusal leaves the page out of `state.retry` and later
+  push-only rounds skip it. A feed change, a selection save or *Sync now*
+  can start the whole round that tries again.
+  If both sides changed before deselection, reselecting the file still
+  offers the differences as conflict suggestions for editable text.
+  Pull leaves a known disk edit for the next push. The
+  [tombstone's hash](synced_vaults.md#stored-files-edited-on-another-server)
+  stays in `state.reselected` while the row has no hash, never on the
+  row itself. Only a server that moved from it clashes, and only a
+  disk that still differs from it meets that server as conflict
+  suggestions. A deletion before then sends the server copy to vault
+  history.
+- **Both changed it.** Equal bytes need no write. Otherwise
+  `vault.text_merge.merge3` combines identical edits once and keeps
+  separate changes with at least one unchanged line between them.
+  The vault pushes the merged file and writes it back to disk. For
+  overlapping or adjacent edits the first save keeps Gamma's lines.
+  The vault then proposes the disk's lines in separate conflict
+  suggestions, even with tracking off. Without a base every difference
+  is a clash. The file on disk has the proposed lines and no conflict
+  markers. Accept keeps them. Reject restores Gamma's lines and the
+  next pull brings them back to disk. Once the final save lands, the
+  bytes read from disk become the base before the install. After a lost
+  reply the [journal](synced_vaults.md#conflicts) checks every batch after
+  the seq read before either save, falling back to the document hash
+  when the log cannot answer.
+- **When the clash cannot be suggested.** Secrets, build outputs, files
+  or merged versions outside the [editor's limits](#editing-a-text-file)
+  and changes too large for the journal take the disk version. The
+  computer must first keep the server version in vault history. The
+  server keeps that upload for the full 30 days.
 
 ## The takeover
 
@@ -1664,8 +1901,8 @@ into a work folder or one of its directories (`import_review.destination`).
   no text, lists the listing's pages only, as a label view does; the open
   file is kept to the filters by its own page.
 - Label views list library pages only.
-- A work folder of another server is made of an empty folder of it only
-  (no takeover over HTTP).
+- An existing folder on another server must be empty to become a work
+  folder. There is no takeover over HTTP.
 - A deselected file's last edits are pushed until the next whole round.
 - A note's link to a file stays its stored address
   (`/api/uploads/<hash><ext>`), a chip, where the vault does not make it

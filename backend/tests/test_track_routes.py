@@ -107,7 +107,7 @@ def test_a_work_folder_made_to_choose_its_files_runs_no_round_until_they_are_cho
     assert state["choosing"] is True and state["made"] == {"folder": True, "marker": True, "marker_dir": True}
     assert state["work_folder_at"]                                     # nothing to take over
     assert (root / vault_disk.MARKER).is_file() and not (root / ignore_rules.NAME).exists()
-    assert _mark(link) == {"pull": True, "library": False}
+    assert _mark(link) == {"pull": True, "library": False, "edit": False, "keeper": ""}
     with connect_pages_db(link["workspace_id"]) as conn:
         assert conn.execute("SELECT COUNT(*) FROM unified_blocks WHERE parent_id = 'root' AND work_folder = ?",
                             (link["folder_id"],)).fetchone()[0] == 0
@@ -162,7 +162,7 @@ def test_cancelling_a_work_folder_takes_back_what_making_it_made(owner, disk, ro
     _put(other / vault_disk.MARKER_DIR / "mine.txt", "mine\n")
     link = _create(owner, folder=folder, path=str(other), push="everything", choose=True)
     assert folder_links.get_link(link["id"])["state"]["made"] == {"folder": False, "marker": True, "marker_dir": False}
-    assert _mark(link) == {"pull": True, "library": False}
+    assert _mark(link) == {"pull": True, "library": False, "edit": False, "keeper": ""}
     assert owner.delete(f"/api/folder-links/{link['id']}").status_code == 200
     assert (other / vault_disk.MARKER_DIR / "mine.txt").is_file() and not (other / vault_disk.MARKER).exists()
     with connect_pages_db(ws) as conn:
@@ -448,7 +448,8 @@ def test_saving_writes_the_gammaignore_and_runs_the_first_round_confirmed(owner,
     assert text.startswith(ignore_rules.HEADER + "\n")
     state = folder_links.get_link(link["id"])["state"]
     assert state[vault_sync.SELECTION] == hashlib.sha256(text.encode()).hexdigest()
-    assert "choosing" not in state and "made" not in state and _mark(link) == {"pull": True, "library": True}
+    assert "choosing" not in state and "made" not in state
+    assert _mark(link) == {"pull": True, "library": True, "edit": False, "keeper": ""}
     assert _sync(owner, link["id"])["last_error"] == ""
     assert set(vault_store.files(link["id"])) == {"main.pdf", "notes.md", "figures/fig1.pdf"}
     page = _page_of(link, "main.pdf")
@@ -595,7 +596,7 @@ def test_a_work_folders_push_comes_down_only_with_its_files_in_the_library(owner
     assert r.status_code == 400 and "not in the library" in r.json()["detail"]
     r = owner.patch(url, json={"library": True, "pull": False})
     assert r.status_code == 200 and r.json()["library"] is True and r.json()["pull"] is False
-    assert _mark(link) == {"pull": False, "library": True}
+    assert _mark(link) == {"pull": False, "library": True, "edit": False, "keeper": ""}
     pages = [_page_of(link, p) for p in ("a.md", "b.md")]
     assert all("library" not in _props(link, p) for p in pages)         # the switch changes no page there is
     owner.patch(url, json={"pull": True}).raise_for_status()
@@ -610,7 +611,7 @@ def test_a_work_folders_push_comes_down_only_with_its_files_in_the_library(owner
     r = owner.patch(url, json={"push": "everything"})                    # a kept folder becomes one again
     assert r.status_code == 200 and r.json()["library"] is True
     _sync(owner, link["id"])
-    assert _mark(link) == {"pull": True, "library": True}
+    assert _mark(link) == {"pull": True, "library": True, "edit": False, "keeper": ""}
     assert all(_props(link, p)["work_folder"] == link["folder_id"] and _props(link, p)["library"] is True for p in pages)
 
 

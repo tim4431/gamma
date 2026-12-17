@@ -26,7 +26,9 @@ write and no row (a vault made again over the files it kept when it was
 removed), there or where the client kept a sub-page's, is taken as that
 page's, never written beside. A PDF changed on disk whose page left the vault
 stays where it is, no longer synced. A vault without notes files (an older
-folder kept with its PDFs alone) writes PDFs only.
+folder kept with its PDFs alone) writes PDFs only. The keeper of a work
+folder on another server writes a source file's stored version where the
+disk still holds the base (``sources.pull``).
 """
 
 import os
@@ -40,7 +42,7 @@ from ..folder_links import KEPT_SHOWN
 from ..jobs import error_text
 from ..logbuf import log
 from ..obsidian_export import anchor_marker
-from . import disk, kinds, links, merge, pages, store
+from . import disk, kinds, links, merge, pages, sources, store
 from .remote import Changed, Edit, Gone, Info, Page, Waiting
 from .round import (LEFT_OUT, Base, Read, _base, _dir, _fields, _gamma_id, _join, _kind_of, _name, _named, _Rows,
                     _stem, _tags, _text, _token, _unknown)
@@ -85,6 +87,7 @@ def _pull(rnd) -> None:
             rnd._each(_name_of(rnd, rnd.only), _left, rnd, rnd.only)
         return
     rnd.cursor = rnd.layout.cursor
+    rnd.retry.intersection_update(rnd.layout.pages)
     if rnd.layout.shared:       # filed below an earlier vault beside this one too: that vault's
         rnd.status["shared"] = [{"page": page_id, "title": title}
                                 for page_id, title in rnd.layout.shared[:KEPT_SHOWN]]
@@ -282,8 +285,9 @@ def _restore_file(rnd, tomb: dict) -> None:
     it (a page's round, or one of pull alone, in a vault that pushes
     everything): that may be the page's own, so the page waits for a
     round that reads the disk (``buried``), never writing another file
-    beside it. An in-place tombstone's file is where it was: tracked, its
-    row is that file's again, nothing moved. Untracked, in a work folder
+    beside it. An in-place tombstone's file is where it was. If tracked,
+    it gets its row back unless a local edit must wait for push
+    (``sources.unbury``). Untracked, in a work folder
     whose page has no other file tracked and there, the page goes back to
     Recently deleted, where a work folder's page whose file the vault
     does not track is; one with its other file is kept by that one, and in
@@ -293,7 +297,7 @@ def _restore_file(rnd, tomb: dict) -> None:
     if store.in_place(tomb):
         page_id, was = tomb["page_id"], tomb["was"]
         if rnd._tracked(was) and rnd._there(was):
-            store.unbury(rnd.id, tomb["path"], was)
+            sources.unbury(rnd, tomb, was, defer_edits=True)
             rnd.rows = _Rows(store.files(rnd.id))
         elif rnd.work and not _kept_by(rnd, page_id, tomb["path"]):
             rnd.remote.trash(page_id)
@@ -343,11 +347,9 @@ def _pull_page(rnd, info: Info, again: bool = False) -> None:
     Gamma replaced is that file's problem: pull never writes it. A page
     whose file a tombstone waits to read back (``buried``) waits too. A
     work folder's PDFs are the disk's: pull copies none out, and says so
-    of a stored PDF filed there; a document of another format is never
-    copied out (a work folder's file is the disk's, a kept folder writes
-    notes and PDFs alone). Then the page's main class pulls it
-    (``Kind.pull``: a note's and a paper's write its notes, a file's
-    nothing)."""
+    of a stored PDF filed there. Then the page's main class pulls it
+    (``Kind.pull``). A note or paper writes its notes. A remote keeper's
+    file follows stored edits at its tracked path."""
     if info.id in rnd.buried:
         return
     folder = rnd._first(info.folders, rnd.layout.folders)
@@ -358,6 +360,9 @@ def _pull_page(rnd, info: Info, again: bool = False) -> None:
     notes, pdf = rows.get(kinds.NOTES.name), rows.get(kinds.PDF.name)
     row = (notes or pdf or next(iter(rows.values()), (None, None)))[1]
     if (row is not None and not again and rnd.force != "pull" and info.seq == row["seq"]
+            and info.id not in rnd.retry
+            and not (rnd.source_files and row["kind"] == kinds.FILE.name
+                     and (info.doc_id != row["hash"] or not sources.named(info, info.file_name)))
             and not (rnd.relabelled and notes and _tagged(notes[1]["text"]))):
         rnd.counts["unchanged"] += 1
         return
@@ -875,40 +880,48 @@ def _record_force(rnd, page_id: str, path: str, row: dict, base: Base, ctx) -> N
         rnd.remote.apply(page_id, lambda _page, _held: Edit([], rows, True))
 
 
-def _write(rnd, path: str, data: bytes, text: str, nodes: list, page_id: str, *, new: bool, ours: int,
-           **stamp) -> None:
-    """The note written (``replace_note``; ``write_new`` for a new one, which
+def _write(rnd, path: str, data: bytes, text: str | None, nodes: list | None, page_id: str, *, new: bool, ours: int,
+           kind=kinds.NOTES.name, verify=None, source=None, expected=None, **stamp) -> None:
+    """The file written (``replace_note``; ``write_new`` for a new one, which
     never replaces a file that appeared meanwhile), in the journal
     (``_journal``); what it replaced kept in the history, always when that
     was not the base the round checked: a person's save in the moment
     between the check and the rename. The copy of those bytes beside the
     note goes only once the history has them."""
-    token, base = _token(), (rnd.rows.get(path) or {}).get("hash")
-    journal = _journal(rnd, path, kinds.NOTES.name, token, data, page_id, {**stamp, "ours": ours}, text, nodes)
+    token, base = _token(), expected or (rnd.rows.get(path) or {}).get("hash")
+    digest = storage.content_digest if kind == kinds.FILE.name else disk.sha
+    journal = _journal(rnd, path, kind, token, data, page_id, {**stamp, "ours": ours}, text, nodes, source)
     try:
         if new:
             written = disk.write_new(rnd.root, path, data, ready=journal)
         else:
-            written = disk.replace_note(rnd.root, path, data, journal, hold=True)
+            written = disk.replace_note(rnd.root, path, data, journal, hold=True, verify=verify)
     except PermissionError as e:
         store.drop(rnd.id, path, token)
         raise OSError(f"another program holds the file: {error_text(e)}") from e
     except FileNotFoundError:
         store.drop(rnd.id, path, token)
+        if verify:
+            raise Waiting("the file disappeared before it could be replaced") from None
         return
     except BaseException:
         try:
-            landed = disk.sha(disk.read(rnd.root, path)) == disk.sha(data)
+            if kind == kinds.FILE.name:
+                from .. import external_edits
+
+                landed = external_edits._read(rnd.root, path) == data
+            else:
+                landed = digest(disk.read(rnd.root, path)) == digest(data)
         except OSError:
             landed = False
         if not landed:
             store.drop(rnd.id, path, token)
         raise
     if written.replaced is not None:
-        saved = disk.sha(written.replaced) != base
+        saved = digest(written.replaced) != base
         if saved:
             log.warning(f"[vault] {rnd.root / path}: saved while Gamma wrote it; that save is in the vault's history")
-        store.keep(rnd.id, path, written.replaced, always=saved)
+        store.keep(rnd.id, path, written.replaced, always=saved or kind == kinds.FILE.name)
     store.promote(rnd.id, path, token, size=written.size, mtime_ns=written.mtime_ns, file_id=written.file_id,
                         read_at=time.time(), ours=ours, **stamp)
     disk.drop_temp(rnd.root, written.kept)
@@ -917,15 +930,18 @@ def _write(rnd, path: str, data: bytes, text: str, nodes: list, page_id: str, *,
 
 
 def _journal(rnd, path: str, kind: str, token: str, data: bytes, page_id: str, fields: dict, text=None,
-             nodes=None):
+             nodes=None, source=None):
     """The ``ready`` of a file pull writes: its pending, once the bytes are
     on the disk under a temporary name and before the rename, naming the
     stat the rename puts there and where what it replaces is kept, so that
     a round that died finds the write and those bytes
     (``journal._recover_write``)."""
+    digest = storage.content_digest if kind == kinds.FILE.name else disk.sha
+
     def ready(written):
         store.put_pending(rnd.id, path, kind, {
-            "op": "pull", "token": token, "hash": disk.sha(data), "text": text, "nodes": nodes,
+            "op": "pull", "token": token, "hash": digest(data), "text": text, "nodes": nodes,
+            **store.source_pending(source),
             "page_id": page_id, "fields": fields, "size": written.size, "mtime_ns": written.mtime_ns,
             "file_id": written.file_id, "kept": written.kept})
     return ready

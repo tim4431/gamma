@@ -588,7 +588,8 @@ export async function localAgentScenarios(env) {
           && m.state === "done") || null, { timeout: 40000, what: `the turn of "${text}" ended` });
         await waitForTexSync(tex.id);
       };
-      await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: true } });
+      // the turn's file journal follows the file's mode, never the notes'
+      await user.api("/api/prefs/file-review", { method: "PUT", body: { value: true } });
       const ctx = await desktop({ viewport: { width: 1600, height: 900 } });
       try {
         await turn(REVIEW_ASK);
@@ -605,20 +606,38 @@ export async function localAgentScenarios(env) {
         const first = page.locator(`.docTextView .docDiffHunk[data-hunk="${firstKey}"]`);
         const second = page.locator(`.docTextView .docDiffHunk[data-hunk="${secondKey}"]`);
         await strip.getByText("2 suggestions", { exact: true }).waitFor({ timeout: 20000 });
-        // the header counts them with the page's suggestions, and its Next lands on the first by its line
-        await page.locator(".reviewModeBtn").click();
-        await page.locator(".reviewModeMenu").getByText("2 suggestions on this page").waitFor({ timeout: 10000 });
-        await page.locator(".reviewModeMenu").getByRole("menuitem", { name: "Next suggestion" }).click();
+        // the code view's own switcher says the file's mode; the notes' menu leaves the file's hunks to the strip
+        const fileMode = page.locator('.reviewModeBtn[data-guide="file.reviewMode"]');
+        assertEq(await fileMode.getAttribute("aria-label"), "Editing mode of this file: Reviewing", "the file's switcher says Reviewing");
+        const notesMode = page.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+        // a text file's Notes window may start folded beside its code view
+        const folded = page.locator(".dockWindow.collapsed", { hasText: "Notes" });
+        if (await folded.count()) await folded.click();
+        await notesMode.waitFor({ timeout: 10000 });
+        assertEq(await notesMode.getAttribute("aria-label"), "Editing mode of the notes: Editing", "the notes keep their own mode");
+        await notesMode.click();
+        const notesMenu = page.locator(".reviewModeMenu");
+        await notesMenu.getByRole("menuitemradio", { name: /^Editing/ }).waitFor({ timeout: 10000 });
+        assertEq(await notesMenu.getByText("2 suggestions on this page").count(), 0, "no file hunk in the notes' menu");
+        await page.keyboard.press("Escape");
+        // the strip's Next lands on the first by its line
+        await next.click();
         const flashed = page.locator(".docTextView .docDiffHunk.docDiffFlash");
         await flashed.waitFor({ timeout: 10000 });
         assertEq(await flashed.getAttribute("data-hunk"), firstKey, "Next lands on the first hunk of the file");
-        await page.keyboard.press("Escape");
-        // on a page set to Reading the hunks say who made them, and decide nothing
-        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: true } });
+        // the file set to Reading from its own switcher: the hunks say who made them, and decide nothing,
+        // the notes left in their mode
+        await fileMode.click();
+        await page.locator(".reviewModeMenu").getByRole("menuitemradio", { name: /^Reading/ }).click();
+        await until(async () => (await fileMode.getAttribute("aria-label")) === "Editing mode of this file: Reading",
+          { timeout: 10000, what: "the file's switcher says Reading" });
+        assertEq((await user.api("/api/reading")).pages.includes(tex.id), false, "the notes are not set to Reading");
         await first.locator(".reviewWho").waitFor({ timeout: 10000 });
         await strip.getByRole("button", { name: "Previous suggestion" }).click();
         await second.locator(".reviewWho").waitFor({ timeout: 10000 });
-        await user.api(`/api/pages/${tex.id}/reading`, { method: "PUT", body: { on: false } });
+        await fileMode.click();
+        await page.locator(".reviewModeMenu").getByRole("menuitemradio", { name: /^Reviewing/ }).click();
+        await until(async () => !(await user.api("/api/reading")).files.includes(tex.id), { timeout: 10000, what: "the file's Reading lifted" });
         await strip.getByRole("button", { name: "Accept all" }).waitFor({ timeout: 10000 });
         await next.click();
         await first.getByRole("button", { name: "Accept", exact: true }).click();
@@ -635,7 +654,7 @@ export async function localAgentScenarios(env) {
         assertNoProblems(page);
 
         // Editing: the turn's change is kept and nothing is drawn; its card says so and its Undo writes the file
-        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await user.api("/api/prefs/file-review", { method: "PUT", body: { value: false } });
         await turn(KEPT_ASK);
         await page.reload();
         await page.locator(`${CODE} > .cm-line`).first().waitFor();
@@ -662,7 +681,7 @@ export async function localAgentScenarios(env) {
         assertNoProblems(page);
       } finally {
         await ctx.close();
-        await user.api("/api/prefs/ai-review", { method: "PUT", body: { value: false } });
+        await user.api("/api/prefs/file-review", { method: "PUT", body: { value: false } });
       }
     });
 

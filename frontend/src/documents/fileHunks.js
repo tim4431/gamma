@@ -1,11 +1,11 @@
 // A hunk of an agent's change to a work folder's text file, as the client
-// reads it (gamma/file_changes.py's record: {line, before, after, above,
+// reads it (gamma/file_hunks.py's record: {line, before, after, above,
 // below}, each side its lines exactly): its lines as the viewer counts them
 // and its edit in place or line by line. The code view draws it in the
 // file (documents/viewers/textDiff.js), and the turn's card in the chat
 // as the same rows with their context (chat/FileReview.jsx).
 // No DOM, no CodeMirror.
-import { characters, diffRuns, foldKept, REFINE_MAX, refineChange, TABLE_MAX } from "../shared/lib/wordDiff.js";
+import { characterBreak, characters, diffRuns, foldKept, REFINE_MAX, refineChange, TABLE_MAX, width } from "../shared/lib/wordDiff.js";
 import { t } from "../shared/i18n/i18n.js";
 
 // A text's lines as the viewer splits them: \r\n, \r or \n ends one, and a
@@ -54,13 +54,11 @@ const wholeLine = (list, [from, to]) => (from === 0 || list[from - 1] === "\n") 
 export function inlineEdit(before, after) {
   const a = normal(before), b = normal(after);
   const out = [];
-  let at = 0;
   const push = (kind, text) => {
     if (!text) return;
     const last = out[out.length - 1];
     if (last?.kind === kind) last.text += text;
-    else out.push({ kind, text, at });
-    if (kind !== "del") at += text.length;
+    else out.push({ kind, text });
   };
   const whole = (was, now) => {
     push("del", was);
@@ -70,12 +68,7 @@ export function inlineEdit(before, after) {
   const compare = (was, now) => {
     const A = words(was), B = words(now);
     if (!was || !now || A.length * B.length > TABLE_MAX) return false;
-    const size = (list, [from, to]) => {
-      let n = 0;
-      for (let k = from; k < to; k++) n += list[k].length;
-      return n;
-    };
-    const widest = (run) => Math.max(size(A, run.a), size(B, run.b));
+    const widest = (run) => Math.max(width(A, run.a), width(B, run.b));
     const runs = foldKept(diffRuns(A, B), (kept, left, right) => {
       const stretch = B.slice(...kept.b).join("");
       if (stretch.includes("\n") || wholeLine(A, kept.a) || wholeLine(B, kept.b)) return false;
@@ -117,19 +110,6 @@ export function inlineEdit(before, after) {
   return drawn(out, b);
 }
 
-// Whether offset `x` of `s` falls between two characters as a reader
-// counts them (wordDiff.js characters), never inside an emoji or under an
-// accent: read from a window around it, wider than any but a contrived one.
-function between(s, x) {
-  if (x <= 0 || x >= s.length) return true;
-  let at = Math.max(0, x - 32);
-  for (const c of characters(s.slice(at, x + 32))) {
-    if (at >= x) break;
-    at += c.length;
-  }
-  return at === x;
-}
-
 const startsLine = (text, at) => at === 0 || text[at - 1] === "\n";
 
 // A deletion at `at` in the text shown. A pending deletion split around
@@ -147,9 +127,9 @@ export function deletedPiece(text, at, after) {
 // "a\n[-b\n-]c", a line added above "\begin" takes its own "\" rather
 // than the next line's). It moves only where that scores higher than
 // where the comparison put it, and never inside a character: "the cat
-// sat" to "the cat" keeps " sat" gone, not "at s". Changes the slide left
-// side by side join, then each piece's `at` again, and each deletion's
-// rows and rest.
+// sat" to "the cat" keeps " sat" gone, not "at s". Join adjacent pieces
+// of the same kind before setting each piece's `at` and each deletion's
+// `rows` and `rest`.
 function drawn(out, b) {
   let pos = 0; // where out[k] stands in b
   for (let k = 0; k < out.length; k++) {
@@ -163,7 +143,7 @@ function drawn(out, b) {
       while (p > 0 && s[p - 1] === s[p + size - 1]) p--;
       let best = left.length, most = score(best);
       for (;; p++) {
-        if (score(p) > most && between(s, p) && between(s, p + size)) {
+        if (score(p) > most && characterBreak(s, p) && characterBreak(s, p + size)) {
           best = p;
           most = score(p);
         }
@@ -186,11 +166,7 @@ function drawn(out, b) {
     else pieces.push(Object.assign(piece, { at }));
     if (piece.kind !== "del") at += piece.text.length;
   }
-  for (let k = 0; k < pieces.length; k++) {
-    const piece = pieces[k];
-    if (piece.kind === "del") pieces[k] = deletedPiece(piece.text, piece.at, b);
-  }
-  return pieces;
+  return pieces.map((p) => (p.kind === "del" ? deletedPiece(p.text, p.at, b) : p));
 }
 
 // The two sides of an inline edit, line by line. A row's `at` is its

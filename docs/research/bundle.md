@@ -48,9 +48,7 @@ times move by tens of milliseconds between runs.
 By package or folder: the Settings panes 250 KB, CodeMirror altogether
 245 KB, `highlight.js` 165 KB over 37 modules (`lib/common`, for code
 fences in notes, chat replies and the editor's code widget), `parse5` with
-`entities` 159 KB, the chat 116 KB, the guide 80 KB. `diff-match-patch` is
-not in the web bundle (only the iPad's replica used it, since removed); `perfect-freehand`
-is 4 KB.
+`entities` 159 KB, the chat 116 KB, the guide 80 KB, `perfect-freehand` 4 KB.
 
 Every first screen also downloaded the pdf.js worker, 1.4 MB (333 KB as
 Brotli): it was created at module scope, so the library and notes pages

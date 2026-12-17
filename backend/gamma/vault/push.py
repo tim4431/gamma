@@ -26,7 +26,7 @@ from ..documents import formats
 from ..documents.model import document, stored_name
 from ..logbuf import log
 from ..ops import CYCLE, OpError
-from . import disk, kinds, pages, store
+from . import disk, kinds, pages, sources, store
 from .remote import Edit, Waiting
 from .round import LEFT_OUT, Read, _base, _dir, _fields, _gamma_id, _kind_of, _Rows, _stem, _text, _token, _why
 
@@ -52,7 +52,7 @@ def _push(rnd) -> bool:
         return True
     plan = _classify(rnd)
     if any(plan[k] for k in ("renames", "moves", "changed", "new", "removed", "deselected")):
-        rnd.remote.layout()      # ``Stopped`` when the vault's folder went: nothing is filed into it
+        rnd.layout = rnd.remote.layout()  # also the server observations for this push
     if _held(rnd, plan):
         return False
     rnd.total += len(plan["changed"]) + len(plan["new"])
@@ -125,8 +125,10 @@ def _classify(rnd) -> dict:
     known = {carried(p): row for p, row in rnd.rows.items()
              if kinds.by_kind(row["kind"]).compared and kinds.class_of(p, work=work) is kinds.by_kind(row["kind"])}
     rnd.origin = {carried(p): p for p in rnd.rows}
+    retry_refused = rnd.source_files and rnd.retry_refused
     changed = [p for p in found if p in known and not found[p].placeholder
-               and (rnd.force == "push" or disk.moved(known[p], found[p]))
+               and (rnd.force == "push" or known[p]["page_id"] in rnd.retry
+                    or (retry_refused and known[p]["problem"]) or disk.moved(known[p], found[p]))
                and (rnd.push_pdfs or known[p]["kind"] == kinds.NOTES.name)]   # push off: a PDF changed is not read
     gone, left_out, deselected = [], [], []     # a file the scan leaves out that is there is never a removal
     listed = {p.casefold() for p in found}      # Note.md found as note.md is renamed, not left out
@@ -159,25 +161,26 @@ def _classify(rnd) -> dict:
     if capped:
         rnd.status["capped"] = True
         log.info(f"[vault] {rnd.root}: the search for moved notes stopped at {disk.MOVE_COMPARES} comparisons")
-    sources = set(pairs.values())
-    pairs = {f: g for f, g in pairs.items() if f not in known or f in sources}   # never onto a file that stays
+    moved_from = set(pairs.values())
+    pairs = {f: g for f, g in pairs.items() if f not in known or f in moved_from}   # never onto a file that stays
     pairs.update(_papers_notes(rnd, pairs, known, gone, new))
     pairs.update(_named_notes(rnd, pairs, known, gone, new))
-    sources = set(pairs.values())
-    displaced = {p for p in changed if p in sources and p not in pairs and p in rnd.reads}
+    moved_from = set(pairs.values())
+    displaced = {p for p in changed if p in moved_from and p not in pairs and p in rnd.reads}
     moving = sorted(pairs)
     new = sorted({p for p in new if p in rnd.reads and p not in pairs} | displaced)
-    changed = sorted({p for p in changed if p in rnd.reads and p not in sources} | set(moving))
+    changed = sorted({p for p in changed if p in rnd.reads and p not in moved_from} | set(moving))
     missing, removed, empty, now = [], [], set(), time.time()
     for p in gone:
-        if p in sources:
+        if p in moved_from:
             continue
         if not rnd.push_all:
             if known[p]["kind"] == kinds.NOTES.name and rnd.force != "pull":       # a force pull writes it
                 rnd._keep(p, "not on this computer: a force pull writes Gamma's page here again", True)
         elif not known[p]["missing_since"]:
             missing.append(p)
-        elif store.missing_long(known[p], now) and known[p]["kind"] not in unread:
+        elif (store.missing_long(known[p], now) and known[p]["kind"] not in unread
+              and (retry_refused or not sources.refused_removal(rnd, known[p]))):
             removed.append(p)
     for p in list(changed):     # a note emptied whose base had text waits as a missing one does
         read, row = rnd.reads[p], known.get(p)
@@ -276,6 +279,12 @@ def _report_kept(rnd) -> None:
 
 # --- the guard -----------------------------------------------------------------------------
 
+def _removal_key(row: dict) -> str:
+    """Deleting a PDF and its notes counts two files even though they share a page."""
+    page = row["page_id"] or row["path"]
+    return page if row["kind"] == kinds.FILE.name else f"{row['kind']}:{page}"
+
+
 def _held(rnd, plan: dict) -> bool:
     """Whether the round stops before it writes anything: its removals, a
     note emptied counting as one, and in a work folder each page whose
@@ -285,21 +294,29 @@ def _held(rnd, plan: dict) -> bool:
     all the same."""
     origin = rnd.origin
     if plan["missing"]:
-        store.mark_missing(rnd.id, [origin.get(p, p) for p in plan["missing"]])
-    if plan["back"]:
-        store.found_again(rnd.id, [origin.get(p, p) for p in plan["back"]])
-    back = {origin.get(p, p) for p in plan["back"]}
-    waiting = plan["missing"] or [p for p, r in rnd.rows.items() if r["missing_since"] and p not in back]
-    compared = sum(1 for r in rnd.rows.values() if kinds.by_kind(r["kind"]).compared)   # a picture's row is no file's
-    total = rnd.state.get("total") or compared
-    leaving = {rnd.rows[origin.get(p, p)]["page_id"] or p for p in plan["deselected"]} if rnd.work else set()
-    going = len(plan["removed"]) + len(plan["emptied"]) + len(leaving)
-    removals = rnd.state.get("removed", 0) + going
-    if going and not rnd.confirm and total >= REMOVE_FLOOR and removals > REMOVE_SHARE * total:
+        store.mark_missing(rnd.id, [origin[p] for p in plan["missing"]])
+    back = {origin[p] for p in plan["back"]}
+    if back:
+        store.found_again(rnd.id, back)
+    missing = {_removal_key(r) for p, r in rnd.rows.items() if r["missing_since"] and p not in back}
+    planned = {_removal_key(rnd.rows[origin[p]]) for p in plan["removed"] + plan["emptied"]}
+    if rnd.work:
+        planned.update(rnd.rows[origin[p]]["page_id"] or origin[p] for p in plan["deselected"])
+    rnd.counted_before = counted = set(rnd.state.get("counted", ()))
+    fresh = planned - counted
+    total = rnd.state.get("total") or sum(1 for r in rnd.rows.values() if kinds.by_kind(r["kind"]).compared)
+    removals = rnd.state.get("removed", 0) + len(fresh)
+    if fresh and not rnd.confirm and total >= REMOVE_FLOOR and removals > REMOVE_SHARE * total:
         rnd.status["held"] = {"removals": removals, "total": total}
         return True
-    if not going and not waiting:
-        rnd.state.update(removed=0, total=compared + len(plan["new"]))
+    # Count the whole plan even if the first request fails. Quiet rounds
+    # reset the totals but remember retries, including a refused deletion
+    # that stays missing while it waits outside the plan for a page change.
+    rnd.state["counted"] = sorted(planned | (missing & counted))
+    if not fresh and not plan["missing"] and missing <= counted:
+        live = sum(1 for p, r in rnd.rows.items()
+                   if kinds.by_kind(r["kind"]).compared and (not r["missing_since"] or p in back))
+        rnd.state.update(removed=0, total=live + len(plan["new"]))
     else:
         rnd.state.update(removed=0 if rnd.confirm else removals, total=total)
     return False
@@ -428,9 +445,9 @@ def _moved(rnd, new: str, old: str) -> bool:
     library, whose paper's title is free. A file of another format is
     titled by its leaf, and one whose new name says another format or
     extension (``notes.txt`` to ``notes.log``, ``a.txt`` to ``a.png``)
-    has its document settled again with the same hash, in the same
-    ``set``, its linked row under the new name first and the old one gone
-    after (``_file_doc``); a rename that changes the class (``a.txt`` to
+    takes its new shape here (``_file_doc``) or, on a server that allows
+    online edits, after reconciliation (``sources.push``).
+    A rename that changes the class (``a.txt`` to
     ``a.md``) never pairs, and is a removal and a new page."""
     row = rnd.rows[new]
     cls = kinds.by_kind(row["kind"])
@@ -474,7 +491,11 @@ def _moved(rnd, new: str, old: str) -> bool:
         leaf, was = new.rsplit("/", 1)[-1], old.rsplit("/", 1)[-1]
         if leaf != was and not free:
             title = leaf
-        doc = _file_doc(rnd, new, old, row)
+        # The conditional content write settles the new name and extension
+        # after reconciling any online edit. A plan must never republish B.
+        doc = None if rnd.source_files else _file_doc(rnd, new, old, row)
+        if rnd.source_files:
+            rnd.retry.add(page_id)  # also finish a move recovered before the scan
         if doc is not None:
             props["doc"] = doc
             if row["hash"]:
@@ -556,6 +577,9 @@ def _removed(rnd, page_id: str, paths: list) -> None:
             rnd.rows.pop(path, None)
         return
     if not stays:
+        checked = rnd.source_files and rnd.rows[paths[0]]["kind"] == kinds.FILE.name
+        if checked and not sources.remove(rnd, paths[0], rnd.rows[paths[0]]):
+            return
         when, token, buried, taken = disk.stamp(), _token(), [], rnd._tomb_paths()
         for path in paths:
             store.put_pending(rnd.id, path, rnd.rows[path]["kind"], {"op": "trash", "token": token, "disk": True})
@@ -563,7 +587,8 @@ def _removed(rnd, page_id: str, paths: list) -> None:
             store.bury(rnd.id, path, trash)
             buried.append(trash)
             taken.add(trash)
-        rnd.remote.trash(page_id)
+        if not checked:
+            rnd.remote.trash(page_id)
         for trash in buried:
             store.put(rnd.id, trash, pending=None)
         for path in paths:
@@ -601,7 +626,8 @@ def _deselected(rnd, page_id: str, paths: list) -> None:
     """A work folder's page whose files ``paths`` the selection left: with
     every file of the page gone, the page to Recently deleted first, then
     each row an in-place tombstone (``store.bury_in_place``), the
-    file never moved, so that a round that dies in between leaves a live
+    file never moved. A keeper saves any unseen online edit before
+    removing the page. A round that dies in between leaves a live
     row the next deselects again, or a tombstone of a live page, which
     ``pull._restore_file`` sends back. One of two files left out (a hand edit:
     the dialog keeps a paper's two together) is forgotten, its page
@@ -614,7 +640,11 @@ def _deselected(rnd, page_id: str, paths: list) -> None:
             rnd._keep(path, LEFT_OUT)
         return
     if page_id and rnd.remote.state(page_id) is not None:
-        rnd.remote.trash(page_id)
+        row = rnd.rows[paths[0]]
+        if rnd.source_files and row["kind"] == kinds.FILE.name:
+            sources.leave(rnd, paths[0], row)
+        else:
+            rnd.remote.trash(page_id)
         for path in paths:
             store.bury_in_place(rnd.id, path)
             rnd.rows.pop(path, None)

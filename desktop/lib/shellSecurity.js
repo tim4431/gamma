@@ -21,4 +21,22 @@ function trustedShellSender(event, bar, content) {
     || (event.sender === content?.webContents && isShellPage(event.senderFrame.url, 'launcher'));
 }
 
-module.exports = { pages, isShellPage, trustedShellSender };
+// The tracking dialog over the window (main.js openTrackOverlay) is a
+// host's page held to that host: an address it may go to, of that origin
+// (`origin`) over http(s) only.
+function trackPageAllows(raw, origin) {
+  try {
+    const url = new URL(raw);
+    return /^https?:$/.test(url.protocol) && url.origin === origin;
+  } catch { return false; }
+}
+
+// A word from that dialog (`overlay`: `{ view, origin }`, null when none is
+// up): its own view's main frame, at the host's origin.
+function fromTrackOverlay(event, overlay) {
+  if (!overlay || !event.sender || event.sender !== overlay.view.webContents) return false;
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false;
+  return trackPageAllows(event.senderFrame.url, overlay.origin);
+}
+
+module.exports = { pages, isShellPage, trustedShellSender, trackPageAllows, fromTrackOverlay };

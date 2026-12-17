@@ -23,11 +23,13 @@ def test_read_token_reads_and_cannot_write(guest):
     owner = login("tok_reader", "pw")
     ws = workspace_of("tok_reader")
     page = make_page(owner, "Token page")
-    token = create_token(account_of("tok_reader"), ws, "reader", 90)["token"]
-    c = _bearer(token)
+    token = create_token(account_of("tok_reader"), ws, "reader", 90)
+    c = _bearer(token["token"])
     me = c.get("/api/sync/whoami").json()
     assert me == {"user": "tok_reader", "workspace": {"id": ws, "name": me["workspace"]["name"]},
-                  "role": "owner", "scope": "read", "work_folders": 1, "computer_asks": 1}
+                  "role": "owner", "scope": "read", "work_folders": 1, "computer_asks": 1,
+                  "source_files": 1, "token_id": token["id"]}
+    assert owner.get("/api/sync/whoami").json()["token_id"] == ""
     assert c.get(f"/api/blocks/{page['id']}").json()["content"] == "Token page"
     r = c.post(f"/api/pages/{page['id']}/ops", json={"client": "t", "ops": [
         {"op": "set", "id": page["id"], "content": "renamed"}]})

@@ -6,11 +6,23 @@ import { t, tn } from "../../shared/i18n/i18n.js";
 import { ariaShortcut, chordLabel, composing } from "../../shared/lib/hotkeys.js";
 import { Icon, IconButton, TextButton, matchShortcut, number } from "./FileControls.jsx";
 import { toCodePoints } from "./textAnchors.js";
+import { changedSpan } from "./textEdit.js";
+import { characterEnd, characterStart } from "../../shared/lib/wordDiff.js";
 import { downloadText } from "./FileNotices.jsx";
+
+// The other side of a comparison, by what it is: an earlier draft of the
+// typing, the file on disk (one read in place), or the server's copy (a
+// file stored for a folder another computer keeps, `doc.at` "store").
+const OTHER = {
+  draft: { name: t("Earlier draft"), use: t("Use draft"), download: t("Download draft"), prefix: "draft-" },
+  disk: { name: t("On disk"), use: t("Use disk"), download: t("Download disk version"), prefix: "disk-" },
+  server: { name: t("Server's copy"), use: t("Use server's copy"), download: t("Download server's copy"), prefix: "server-" },
+};
 
 // Keep a comparison pinned to the two snapshots the person saw. A new
 // disk revision resets the choices. Typing leaves comparison mode.
-export function useFileComparison(source, view, updates, name) {
+// `doc`: the page's document (documents/pageDocument.js).
+export function useFileComparison(source, view, updates, doc) {
   const id = useId();
   const [choice, setChoice] = useState(null);
   // Dismissing or replacing a comparison cancels its final read. Moving
@@ -61,11 +73,12 @@ export function useFileComparison(source, view, updates, name) {
     if (preview) show(preview);
     else view?.focus();
   };
+  const other = OTHER[choice?.draft ? "draft" : doc.at === "store" ? "server" : "disk"];
   const panel = choice && editable ? (
-    <InlineCompare id={id} mine={choice.lines?.a} other={choice.lines?.b} ranges={choice.lines?.runs}
-      otherKind={choice.draft ? "draft" : "disk"} baseUnknown={choice.whole} revisionKey={choice.source}
+    <InlineCompare id={id} mine={choice.lines.a} other={choice.lines.b} ranges={choice.lines.runs}
+      otherSide={other} baseUnknown={choice.whole} revisionKey={choice.source}
       onConfirm={confirm} onClose={close}
-      onDownloadOther={() => downloadText(choice.other, (choice.draft ? "draft-" : "disk-") + name)} />
+      onDownloadOther={() => downloadText(choice.other, other.prefix + doc.name)} />
   ) : null;
   return {
     id, open: !!panel, panel, show, restore: restoreDraft,
@@ -74,35 +87,10 @@ export function useFileComparison(source, view, updates, name) {
   };
 }
 
-const EMPTY = [];
 const OVERVIEW_LIMIT = 400;
-const SEG = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-const JOINER = /[\uDC00-\uDFFF]|[\u0300-\u036f]|\u200d|\ufe0e|\ufe0f/;
-
-function graphemeStart(s, i) {
-  if (i <= 0) return 0;
-  if (i >= s.length) return s.length;
-  if (SEG) { const g = SEG.segment(s).containing(i); return g ? g.index : i; }
-  while (i > 0 && (JOINER.test(s[i]) || s[i - 1] === "\u200d")) i -= 1;
-  return i;
-}
-function graphemeEnd(s, i) {
-  if (i <= 0) return 0;
-  if (i >= s.length) return s.length;
-  if (SEG) { const g = SEG.segment(s).containing(i); return g && g.index < i ? g.index + g.segment.length : i; }
-  while (i < s.length && (JOINER.test(s[i]) || s[i - 1] === "\u200d")) i += 1;
-  return i;
-}
-function changedSpan(text, peer) {
-  if (peer == null || peer === text) return null;
-  const max = Math.min(text.length, peer.length);
-  let p = 0;
-  while (p < max && text.charCodeAt(p) === peer.charCodeAt(p)) p += 1;
-  let s = 0;
-  while (s < max - p && text.charCodeAt(text.length - 1 - s) === peer.charCodeAt(peer.length - 1 - s)) s += 1;
-  return [graphemeStart(text, p), graphemeEnd(text, text.length - s)];
-}
+// The context rows each side of a difference; a block's lines and a line's
+// characters before "Show more"; the lines one press shows.
+const CONTEXT = 2, BLOCK_LINES = 60, LINE_CHARS = 800, MORE_LINES = 200;
 
 /**
  * Lines wrap (never clip). Very long lines show a window centred on the first
@@ -115,8 +103,8 @@ function LineText({ text, peer, max, expanded, onExpand }) {
   let to = text.length;
   if (!expanded && text.length > max) {
     const focus = span ? span[0] : 0;
-    from = graphemeStart(text, Math.max(0, Math.min(focus - 80, text.length - max)));
-    to = graphemeEnd(text, Math.min(text.length, from + max));
+    from = characterStart(text, Math.max(0, Math.min(focus - 80, text.length - max)));
+    to = characterEnd(text, Math.min(text.length, from + max));
   }
   const hidden = toCodePoints(text, from) + toCodePoints(text.slice(to), text.length - to);
   let body;
@@ -131,7 +119,7 @@ function LineText({ text, peer, max, expanded, onExpand }) {
       {body}
       {to < text.length ? <span className="ec-cmp__ellipsis" aria-hidden="true">…</span> : null}
       {hidden > 0 ? (
-        <button type="button" className="ec-cmp__expand" onClick={(e) => { e.stopPropagation(); onExpand?.(); }}>
+        <button type="button" className="ec-cmp__expand" onClick={(e) => { e.stopPropagation(); onExpand(); }}>
           {t("Show full line ({count} more characters)", { count: number(hidden) })}
         </button>
       ) : null}
@@ -149,7 +137,7 @@ function Rows({ lines, from, to, numA, numB, kind, limit, maxChars, peerOf, isOp
         <span className="ec-cmp__num">{numB ? numB(i) : ""}</span>
         <span className="ec-cmp__code">
           <LineText text={lines[i]} peer={peerOf ? peerOf(i) : null} max={maxChars}
-            expanded={!!isOpen?.(i)} onExpand={() => onOpen?.(i)} />
+            expanded={isOpen(i)} onExpand={() => onOpen(i)} />
         </span>
       </div>,
     );
@@ -159,14 +147,11 @@ function Rows({ lines, from, to, numA, numB, kind, limit, maxChars, peerOf, isOp
 
 function InlineCompare({
   id,
-  mine = EMPTY,
-  other = EMPTY,
-  ranges = EMPTY,
-  otherKind = "disk",
+  mine,
+  other,
+  ranges,
+  otherSide,
   baseUnknown = false,
-  context = 2,
-  maxBlockLines = 60,
-  maxLineChars = 800,
   revisionKey,
   onConfirm,
   onClose,
@@ -211,8 +196,8 @@ function InlineCompare({
   useEffect(() => { if (hunkRef.current) hunkRef.current.scrollTop = 0; }, [idx, revisionKey]);
 
   const mineName = t("Yours");
-  const otherName = otherKind === "draft" ? t("Earlier draft") : t("On disk");
-  const useOtherText = otherKind === "draft" ? t("Use draft") : t("Use disk");
+  const otherName = otherSide.name;
+  const useOtherText = otherSide.use;
   let resolved = 0;
   for (let i = 0; i < choices.length; i += 1) if (choices[i] != null) resolved += 1;
   const allResolved = resolved === n;
@@ -261,20 +246,18 @@ function InlineCompare({
       return;
     }
     setApplyFailed(false);
-    const result = onConfirm?.(choices.map((c) => c === true));
-    if (result && typeof result.then === "function") {
-      submittingRef.current = true;
-      setSubmitting(true);
-      setAnnounce(t("Applying…"));
-      Promise.resolve(result)
-        .catch(() => { setApplyFailed(true); setAnnounce(t("Couldn’t apply. Your choices are kept. Try again.")); })
-        .finally(() => { submittingRef.current = false; setSubmitting(false); });
-    }
+    const result = onConfirm(choices.map((c) => c === true));
+    submittingRef.current = true;
+    setSubmitting(true);
+    setAnnounce(t("Applying…"));
+    result
+      .catch(() => { setApplyFailed(true); setAnnounce(t("Couldn’t apply. Your choices are kept. Try again.")); })
+      .finally(() => { submittingRef.current = false; setSubmitting(false); });
   };
 
   const onKeyDown = (e) => {
     if (composing(e)) return;
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose?.(); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable=\"true\"]")) return;
     let handled = true;
     if (matchShortcut(e, "Alt-ArrowDown") || matchShortcut(e, "F7")) go(idx + 1);
@@ -290,12 +273,12 @@ function InlineCompare({
     const [aS, aE, bS, bE] = ranges[idx];
     const prevAEnd = idx > 0 ? ranges[idx - 1][1] : 0;
     const nextAStart = idx < n - 1 ? ranges[idx + 1][0] : mine.length;
-    const ctxFrom = Math.max(prevAEnd, aS - context);
-    const ctxTo = Math.min(nextAStart, aE + context);
+    const ctxFrom = Math.max(prevAEnd, aS - CONTEXT);
+    const ctxTo = Math.min(nextAStart, aE + CONTEXT);
     const before = bS - aS;
     const after = bE - aE;
     const choice = choices[idx];
-    const limit = (side) => maxBlockLines + (extra[`${idx}:${side}`] || 0);
+    const limit = (side) => BLOCK_LINES + (extra[`${idx}:${side}`] || 0);
     const more = (side, count) => setExtra((x) => ({ ...x, [`${idx}:${side}`]: (x[`${idx}:${side}`] || 0) + count }));
     const isOpen = (side) => (i) => !!openLines[`${idx}:${side}:${i}`];
     const onOpen = (side) => (i) => setOpenLines((o) => ({ ...o, [`${idx}:${side}:${i}`]: true }));
@@ -338,19 +321,19 @@ function InlineCompare({
           <div
             className="ec-cmp__rows"
             onClick={() => {
-              const sel = typeof window !== "undefined" ? window.getSelection() : null;
+              const sel = window.getSelection();
               if (!sel || sel.isCollapsed) choose(idx, !isMine);
             }}
           >
             {s === e ? <div className="ec-cmp__none">{t("No lines")}</div> : (
-              <Rows lines={lines} from={s} to={e} limit={lim} maxChars={maxLineChars} kind={side}
+              <Rows lines={lines} from={s} to={e} limit={lim} maxChars={LINE_CHARS} kind={side}
                 numA={isMine ? (i) => i + 1 : null} numB={isMine ? null : (i) => i + 1}
                 peerOf={isMine ? peerMine : peerOther} isOpen={isOpen(side)} onOpen={onOpen(side)} />
             )}
           </div>
           {hidden > 0 ? (
-            <button type="button" className="ec-link ec-cmp__more" onClick={() => more(side, Math.max(200, maxBlockLines))}>
-              {tn("Show {n} more line", "Show {n} more lines", Math.min(hidden, Math.max(200, maxBlockLines)))}
+            <button type="button" className="ec-link ec-cmp__more" onClick={() => more(side, MORE_LINES)}>
+              {tn("Show {n} more line", "Show {n} more lines", Math.min(hidden, MORE_LINES))}
             </button>
           ) : null}
         </div>
@@ -360,13 +343,13 @@ function InlineCompare({
     hunk = (
       <div ref={hunkRef} className="ec-cmp__hunk" tabIndex={-1} aria-labelledby={`${titleId} ${positionId}`}>
         <div className="ec-cmp__ctx">
-          <Rows lines={mine} from={ctxFrom} to={aS} limit={context} maxChars={maxLineChars} kind="ctx"
+          <Rows lines={mine} from={ctxFrom} to={aS} limit={CONTEXT} maxChars={LINE_CHARS} kind="ctx"
             numA={(i) => i + 1} numB={(i) => i + 1 + before} isOpen={isOpen("ctx")} onOpen={onOpen("ctx")} />
         </div>
         {block("mine")}
         {block("other")}
         <div className="ec-cmp__ctx">
-          <Rows lines={mine} from={aE} to={ctxTo} limit={context} maxChars={maxLineChars} kind="ctx"
+          <Rows lines={mine} from={aE} to={ctxTo} limit={CONTEXT} maxChars={LINE_CHARS} kind="ctx"
             numA={(i) => i + 1} numB={(i) => i + 1 + after} isOpen={isOpen("ctx")} onOpen={onOpen("ctx")} />
         </div>
       </div>
@@ -405,24 +388,20 @@ function InlineCompare({
               {t("{resolved} of {total} chosen", { resolved: number(resolved), total: number(n) })}
             </span>
           ) : null}
-          {onDownloadOther ? (
-            <IconButton icon="download" label={(otherKind === "draft" ? t("Download draft") : t("Download disk version"))} onClick={onDownloadOther} />
-          ) : null}
-          {onConfirm ? (
-            <TextButton
-              variant="primary"
-              aria-disabled={!allResolved || isBusy}
-              aria-busy={isBusy || undefined}
-              aria-describedby={allResolved ? undefined : hintId}
-              aria-keyshortcuts={ariaShortcut("Mod-Enter")}
-              title={allResolved ? `${t("Apply choices")} (${chordLabel("Mod-Enter")})` : t("Choose a version for every difference to apply.")}
-              onClick={apply}
-            >
-              {isBusy ? <Icon name="spinner" /> : null}
-              <span className="ec-btn__label">{isBusy ? t("Applying…") : t("Apply choices")}</span>
-            </TextButton>
-          ) : null}
-          <IconButton icon="close" label={t("Close comparison")} shortcut="Escape" onClick={() => onClose?.()} />
+          <IconButton icon="download" label={otherSide.download} onClick={onDownloadOther} />
+          <TextButton
+            variant="primary"
+            aria-disabled={!allResolved || isBusy}
+            aria-busy={isBusy || undefined}
+            aria-describedby={allResolved ? undefined : hintId}
+            aria-keyshortcuts={ariaShortcut("Mod-Enter")}
+            title={allResolved ? `${t("Apply choices")} (${chordLabel("Mod-Enter")})` : t("Choose a version for every difference to apply.")}
+            onClick={apply}
+          >
+            {isBusy ? <Icon name="spinner" /> : null}
+            <span className="ec-btn__label">{isBusy ? t("Applying…") : t("Apply choices")}</span>
+          </TextButton>
+          <IconButton icon="close" label={t("Close comparison")} shortcut="Escape" onClick={onClose} />
         </div>
       </div>
 

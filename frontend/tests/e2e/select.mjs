@@ -251,9 +251,14 @@ export const RULES = [
   ["frontend/src/chat/ApprovalCard.jsx", [...CHAT, "local-agents", "remote-asks"]],
   ["frontend/src/chat/AgentChanges.jsx", [...CHAT, "local-agents", "remote-chat"]],
   ["frontend/src/chat/ChatHistoryPop.jsx", [...CHAT, "local-agents", "remote-chat"]],
-  // the page's suggestions, anyone's, as the notes and the page's layers draw them, and the account's mode
+  // the page's suggestions, anyone's, as the notes and the page's layers draw them
   // (mcp: a connection's drawn where they land; review: a person's and a collaborator's)
   ["frontend/src/chat/noteReview.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
+  // their Accept and Reject as steps of the page's undo, made in that store (viewers: the code view's
+  // Ctrl+Z takes back a Reject all)
+  ["frontend/src/chat/decisionLog.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review", "viewers"]],
+  // what a row draws and where it lands, which the same surfaces read
+  ["frontend/src/chat/reviewChanges.js", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat", "mcp", "review"]],
   // ink-zoom: a selection's Transcribe reaches the chat's request; text-search: a reply's line link;
   // text-anchors: a selection of lines as the chat's chip
   ["frontend/src/chat/**", [...CHAT, "ink-zoom", "text-search", "text-anchors", "remote-chat"]],

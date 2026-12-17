@@ -25,7 +25,7 @@ export default {
     { clip: "work-folder", title: T("Work in a project folder"),
       steps: [
         { beat: 0, text: T("**Open with Gamma** on a folder, then tick files in **Choose files**") },
-        { beat: 1, text: T("On this computer, set **Track external file changes** to **While Reviewing** and press **Save**") },
+        { beat: 1, text: T("Set **Track external file changes** to **While Reviewing** and press **Save**") },
         { beat: 2, text: T("Open a file in the tree or pick **Review external changes…** from the folder menu") },
         { beat: 3, text: T("Select lines and press the speech bubble to comment on them") },
       ] },

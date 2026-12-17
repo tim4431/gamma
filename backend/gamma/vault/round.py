@@ -20,6 +20,7 @@ reaches it.
 
 import os
 import secrets
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -260,7 +261,7 @@ class Round:
     hears how far a whole round is as it goes (``_report``)."""
 
     def __init__(self, link: dict, remote, *, direction: str = "both", force: str = "", confirm: bool = False,
-                 page_id: str = "", progress=None):
+                 retry_refused: bool = False, page_id: str = "", progress=None):
         if force and force not in FORCES:
             raise ValueError(f"force is pull or push, not {force!r}")
         if direction not in DIRECTIONS:
@@ -294,8 +295,14 @@ class Round:
         self.unplaced = []          # the same, of moves whose page is in Recently deleted this round
         self.buried = set()         # pages whose file a tombstone keeps this round: a scan reads it back, or it is left
         self.parents = {}           # a new note -> the ``parent`` its front matter names (``pages._sub_page``)
-        self.work = None            # the mark of the vault's folder, {pull, library}: a work folder's round
-        self.review_external = False  # set once at open, for both Markdown and text files
+        self.work = None            # the mark of the vault's folder: a work folder's round
+        self.review_notes = False   # external edits to Markdown notes and source files, set at open
+        self.review_files = False
+        self.source_files = False   # the remote keeper and server both speak the text API
+        self.retry = set(self.state.get(folder_links.RETRY, ()))  # pages still waiting after their feed entry
+        self.retry_refused = retry_refused  # Sync now only, never persisted in state.retry
+        self.counted_before = set()  # removals counted before this push planned its deselections
+        self.attempted = set()      # a failed push must not be retried by pull in this round
         self.rules = None           # what the vault tracks (its .gammaignore, else the default), read in ``sync._open``
         self.relabelled = False     # the labels tree changed since the last round: a note's tags may be stale
         self.layout = None
@@ -528,7 +535,7 @@ class Round:
 
         is_text = read.format == "text" if read else bool(file_changes.text_pages(
             self.link["workspace_id"], [row["page_id"]]))
-        if not external_edits.synced(self.link, path, row, is_text=is_text, track=self.review_external):
+        if not external_edits.synced(self.link, path, row, is_text=is_text, track=self.review_files):
             # Force disk.racy on the next pass, as journal._landed does.
             # A turn can finish without writing this particular file.
             self._put(path, row, read_at=row["mtime_ns"] / 1e9)
@@ -557,7 +564,7 @@ class Round:
             st = disk.lstat(self.root, path)
         except disk.Outside:
             return None
-        if st is None:
+        if st is None or not stat.S_ISREG(st.st_mode):
             return None
         return disk.Found(self.rows[path]["kind"], st.st_size, st.st_mtime_ns, str(st.st_ino),
                                 disk._placeholder(st))

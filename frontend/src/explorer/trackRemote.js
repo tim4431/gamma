@@ -5,9 +5,10 @@
 // summary says so with how many files and bytes leave this computer, and
 // names each ticked file that may hold secrets (gamma/documents/text.py is_secret).
 // Both from the server's preview: `uploads` {files, bytes}, the large files
-// already counted out, and `secrets`, the ticked ones' paths. Pure:
+// already counted out, and `secrets`, the ticked ones' paths. Over them the
+// dialog names where the files go (destinationText). Pure:
 // tests/trackRemote.test.mjs.
-import { tn } from "../shared/i18n/i18n.js";
+import { t, tn } from "../shared/i18n/i18n.js";
 import { fmtBytes } from "../shared/lib/format.js";
 
 // The server a link's `remote_url` names, as people read it: its host.
@@ -43,7 +44,21 @@ export function secretsWarning(link, preview) {
   };
 }
 
-// Whether the dialog hands the window back to the desktop app's shell when
-// it closes (the page ask `tracked`): a vault of another server, whose
-// dialog the shell opened in its own server's window.
-export const handsBack = (link, desktop) => !!(desktop && link?.remote_url);
+// The name of the link's workspace on its server, as this computer's link
+// to that server last read it (GET /api/computer-links's `links`), "" when
+// none names it.
+export function workspaceNameOf(link, links) {
+  const host = serverOf(link?.remote_url);
+  const found = (Array.isArray(links) ? links : [])
+    .find((l) => l && l.workspace_id === link?.workspace_id && serverOf(l.remote_url) === host);
+  return found?.workspace_name || "";
+}
+
+// The line naming where the ticked files go: "Uploads to {server} ·
+// {workspace}" ({workspace} "" when unknown: the server alone), "" for a
+// vault of this server.
+export function destinationText(link, workspace) {
+  if (!link?.remote_url) return "";
+  const server = serverOf(link.remote_url);
+  return workspace ? t("Uploads to {server} · {workspace}", { server, workspace }) : t("Uploads to {server}", { server });
+}

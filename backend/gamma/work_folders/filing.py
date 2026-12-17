@@ -4,8 +4,8 @@ it reads a ``marks.Tree`` and a page's properties, and answers with what
 is stored or ``Refused``. gamma/ops.py and blocks_store's page writers call
 it; ops turns a refusal into a 403 with the ``locked`` conflict.
 
-Three writers. The mirror (op client ``sync``) passes every rule: it
-replays another copy's writes. The vault (``disk``) passes the person's
+Three writers. The mirror (op client ``sync``) replays another copy's
+writes. The vault (``disk``) passes the person's
 rules but is held to the shape, so a vault bug fails its file's round
 rather than storing a bad shape. Anyone else is a person: a tab, a share
 editor, the AI, an import, a route.
@@ -41,6 +41,7 @@ the two to the same answers.
 
 from . import marks
 from .library import STAMPS, follows, work_folder_of
+from ..documents.model import page_document
 
 WRITERS = ("person", "vault", "mirror")
 
@@ -62,8 +63,8 @@ class Refused(Exception):
     """A write the rule refuses: ``kind`` (a key of ``WORDS``) and
     ``detail``, the words a person reads."""
 
-    def __init__(self, kind: str):
-        self.kind, self.detail = kind, refusal_text(kind)
+    def __init__(self, kind: str, detail: str = ""):
+        self.kind, self.detail = kind, detail or refusal_text(kind)
         super().__init__(self.detail)
 
 
@@ -116,17 +117,40 @@ def _shape(tree: marks.Tree, after: dict, touched: dict, target_is_file: bool) -
             raise Refused("directories")
 
 
+def _document(before: dict, patch: dict, writer: str, text_save: bool, require_base: bool) -> None:
+    """Only the text writer can pass R2, and only with new bytes of the
+    same document. No batch can change a version open for online editing
+    without the comparison the attachment or text route made. A mirror
+    token also cannot change a kept version with online editing off."""
+    w = work_folder_of(before)
+    if text_save:
+        old, new = before.get("doc"), patch["doc"]
+        if not (w and isinstance(old, dict) and old.get("format") == "text" and old.get("at") == "store"
+                and isinstance(new, dict) and new == {**old, "hash": new.get("hash"), "size": new.get("size")}):
+            raise Refused("document")
+        return
+    if w and writer == "person":
+        raise Refused("document")
+    if require_base:
+        old, new = page_document(before), page_document(patch)
+        if not old or not new or any(old[k] != new[k] for k in ("hash", "at", "ext", "url")) \
+                or (old["at"] == "listed" and old["size"] != new["size"]):
+            raise Refused("document", "Replace this file with the hash of the version it replaces.")
+
+
 def root_patch(tree: marks.Tree, before: dict, patch: dict | None, content: str | None, writer: str,
-               *, target_is_file: bool = False) -> dict | None:
+               *, target_is_file: bool = False, text_save: bool = False, require_base: bool = False) -> dict | None:
     """The props patch of a page root ``set`` as stored, or ``Refused``:
     ``before`` the page's properties, ``patch`` the op's (a null removes a
     key; None for none), ``content`` its new title (None for none),
     ``target_is_file`` whether the ``parent_page`` it sets names a file.
     Clearing ``library`` on a file drops its ``folders[1:]`` in the same
     patch."""
+    before = before if isinstance(before, dict) else {}
+    if patch and "doc" in patch and patch["doc"] != before.get("doc"):
+        _document(before, patch, writer, text_save, require_base)
     if writer == "mirror":
         return patch
-    before = before if isinstance(before, dict) else {}
     out = dict(patch) if patch else {}
     if "library" in out and out["library"] is None and work_folder_of(_merged(before, out)):
         have = _folders(out["folders"] if "folders" in out else before.get("folders"))
@@ -139,8 +163,6 @@ def root_patch(tree: marks.Tree, before: dict, patch: dict | None, content: str 
         w = work_folder_of(before)
         if w:
             follows_ = follows(before, tree.mark(w))
-            if "doc" in out and out["doc"] != before.get("doc"):
-                raise Refused("document")
             library_after = out["library"] is True if "library" in out else before.get("library") is True
             if "folders" in out:
                 old, new = _folders(before.get("folders")), _folders(out["folders"])

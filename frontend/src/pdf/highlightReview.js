@@ -19,7 +19,7 @@
 // it; and the word comparison of the old quote with the current one. Pure,
 // so node tests it (tests/highlightReview.test.mjs).
 import { PREV_MAX_QUOTE, PREV_MAX_RECTS, acceptedPosition, blockPlace, closestPlace, closestPlacement, findBlock, insertBlockAt, placeToReview, placedToCheck, removeBlockTree, reviewUndone, roughMatchPercent, sameJson, updateBlockTree } from "../shared/model/blockModel.js";
-import { tokens, wordDiff } from "../shared/lib/wordDiff.js";
+import { TABLE_MAX, tokens, wordDiff } from "../shared/lib/wordDiff.js";
 import { plainSnippet } from "../search/snippets.js";
 
 // --- Which highlights are to review, in document order ---------------------
@@ -383,7 +383,13 @@ const wordCount = (text) => tokens(text).filter((s) => /\S/.test(s)).length;
 // whole word, and the current quote only as far: what the current one has
 // past that point is not marked added (the old one's words there are not
 // known), save the words that replace old ones struck at the cut. An
-// ellipsis ends the comparison. A change past the cut is not shown.
+// ellipsis ends the comparison. A change past the cut is not shown. The
+// current quote is read only as far as the word table holds against the
+// old one (TABLE_MAX), or a thousand words and spaces past the old one's
+// length where that is further: one as long as a text range keeps
+// (TEXT_QUOTE_MAX) would otherwise go to Myers' diff, which counts its
+// rest as changes, gives up past its step cap and strikes the whole old
+// quote for one word changed.
 export function quoteDiff(before, after, { context = DIFF_CONTEXT, clipped = false } = {}) {
   let old = String(before || "").replace(/\s+/g, " ").trim();
   if (clipped) {
@@ -391,7 +397,8 @@ export function quoteDiff(before, after, { context = DIFF_CONTEXT, clipped = fal
     if (!old) return null;
   }
   const a = tokens(old);
-  const b = tokens(String(after || "").replace(/\s+/g, " ").trim());
+  let b = tokens(String(after || "").replace(/\s+/g, " ").trim());
+  if (clipped) b = b.slice(0, Math.max(Math.floor(TABLE_MAX / a.length), a.length + 1000));
   if (!a.length && !b.length) return null;
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;

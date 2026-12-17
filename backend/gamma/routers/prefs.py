@@ -53,7 +53,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import cloud_sync, collab
-from ..agent_changes import REVIEW_PREF_KEY
+from ..agent_changes import FILE_REVIEW_PREF_KEY, REVIEW_PREF_KEY
 from ..ai_roles import AI_MODELS_PREF_KEY
 from ..ai_settings import AI_SETTINGS_PREF_KEY
 from ..search_services import PREF_KEY as SEARCH_PREF_KEY
@@ -164,8 +164,8 @@ def write_pref(key: str, payload: PrefWriteRequest, request: Request):
     if key == PROFILE_PREF_KEY and not isinstance(payload.value, dict):
         raise HTTPException(status_code=400, detail="the profile is a JSON object")
     updated_at = set_pref(user_id, key, payload.value, "" if key in USER_PREF_KEYS else require_ws(request))
-    if key == REVIEW_PREF_KEY:  # the account's other tabs take the review mode at once (gamma/agent_changes.py)
-        collab.publish_account(user_id, {"t": "review_mode"})
+    if key in (REVIEW_PREF_KEY, FILE_REVIEW_PREF_KEY):  # the account's other tabs reload just this mode
+        collab.publish_account(user_id, {"t": "review_mode", "key": key})
     return {"key": key, "updated_at": updated_at}
 
 

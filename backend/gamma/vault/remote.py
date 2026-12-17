@@ -45,6 +45,11 @@ class Waiting(Exception):
     next round looks again."""
 
 
+def temporary(status: int) -> bool:
+    """Retry a timeout, rate limit or server failure. A full quota is a refusal."""
+    return status in (408, 429) or status >= 500 and status != 507
+
+
 @dataclass(slots=True)
 class Page:
     """A page as a round reads it: its change-log ``seq``, read before its
@@ -82,6 +87,8 @@ class Info:
     format: str = ""
     ext: str = ""
     at: str = ""
+    size: int | None = None
+    doc_name: str = ""
 
 
 @dataclass(slots=True)
@@ -92,7 +99,7 @@ class Layout:
     labels tree's seq (``labels``: a label renamed moves it, and no page's),
     ``shared``, ``(page id, title)`` of the pages filed here too that a
     vault beside this one, made before it, keeps (left out of ``pages``),
-    and ``work``, the mark the vault's folder carries (``{pull, library}``:
+    and ``work``, the mark the vault's folder carries (``work_folders.marks``:
     a work folder's; None for none, gamma/work_folders/marks.py)."""
     pages: dict
     folders: dict
@@ -112,7 +119,8 @@ def info_stamps(props: dict) -> dict:
 def doc_info(view) -> dict:
     """``Info``'s fields of a page's document (its ``page_document`` view;
     None for none)."""
-    return {"format": view["format"], "ext": view["ext"], "at": view["at"]} if view else {}
+    return {"format": view["format"], "ext": view["ext"], "at": view["at"],
+            "size": view["size"], "doc_name": view["name"]} if view else {}
 
 
 @dataclass(slots=True)
@@ -122,10 +130,11 @@ class Edit:
     ``resolved`` for a force); the ids of the file's blocks it gives
     (``ids``), whether the page then says what the file says (``level``), the
     blocks the file dropped (``deleted``), and the file's changes of blocks
-    Gamma moved to other pages (``away``, ``merge.Merged.away``). A local
-    Markdown merge journals its steps as an external edit
-    (``review_external``) or as the writer's of the bytes, when Gamma
-    wrote them itself (``credit``, an ``ops.Credit``)."""
+    Gamma moved to other pages (``away``, ``merge.Merged.away``).
+    ``review_external`` marks a Markdown merge for external review. Over
+    HTTP the server checks the token account's notes mode. A local merge
+    can instead credit the writer of bytes Gamma wrote itself (``credit``,
+    an ``ops.Credit``)."""
     ops: list
     conflicts: list = field(default_factory=list)
     resolved: bool = False
@@ -133,7 +142,7 @@ class Edit:
     level: bool = True
     deleted: list = field(default_factory=list)
     away: list = field(default_factory=list)
-    review_external: bool = False  # local Markdown merge only
+    review_external: bool = False
     credit: Credit | None = None   # local Markdown merge only
 
 

@@ -13,8 +13,10 @@ That one row is what every surface reads: the reply's rows in the chat,
 the page that draws a suggestion, the connection's Changes in Settings and
 MCP's own ``list_changes`` and ``undo_change``.
 
-The account's review mode (``REVIEW_PREF_KEY``, read by ``reviewing``)
-decides that state. In Editing, the default, a change is made once the
+The account's mode of the surface a change is on (``reviewing``) decides
+that state: its notes mode, or its file mode for a source file's hunks
+(gamma/file_changes.py).
+In Editing, the default, a change is made once the
 person allowed it as their permissions say (a card, a client's question,
 Allow) and is kept as it is written. In Reviewing, a change Gamma draws
 where it lands (``ai_tools.registry.TRACKED_TOOLS``) is made without
@@ -28,8 +30,8 @@ merge into the notes as they are now, which stops (``filled``,
 ``changed``, ``moved``; forceable) when someone's work since would be
 lost. A page's suggestions are its editors': every member who may edit
 the workspace sees them, whoever made them or had them made, and any of
-them accepts or rejects them (gamma/routers/agent_changes.py), but not on
-a page they set to Reading (gamma/page_reading.py). Each write tells the
+them accepts or rejects them (gamma/routers/agent_changes.py), except on
+a surface they set to Reading (gamma/page_reading.py). Each write tells the
 tabs that may draw the page and the author's (``nudge``, ``{t:
 "ai_changes"}``) so every page that draws a suggestion draws it as it is
 now. Of the decided changes, the newest KEEP_PER_CONNECTION per account,
@@ -50,7 +52,7 @@ from .db import account_names, connect_pages_db, connect_users_db, format_stamp,
 KEEP_DAYS = 30
 KEEP_PER_CONNECTION = 500
 # A hunk of a work folder's text file changed by an agent or another
-# program. file_changes.revert puts it back on disk.
+# program. file_decisions.revert puts it back in the file.
 FILE = "file"
 # The revert kinds a note or page tool's record is taken back by
 # (ai_revert._PLANS; frontend chat/aiRevert.js ``revertKind``); ``props`` a
@@ -62,6 +64,7 @@ OPEN, KEPT, UNDONE = "open", "kept", "undone"
 PERSON = "person"
 COMPUTER = "computer"
 EXTERNAL = "external"  # observed on disk, no known author or agent
+CONFLICT = "conflict"  # the disk side of a clash, decided separately from other external saves
 # What the model reads after a change made as a suggestion (Reviewing), in
 # the chat and over MCP alike (ai_tools/registry.py run_agent_tool).
 SUGGESTED = ("It is made, as a suggestion: the user or a collaborator reviews it in Gamma and accepts or "
@@ -71,9 +74,12 @@ SUGGESTED = ("It is made, as a suggestion: the user or a collaborator reviews it
 UNTRACKED = "It is made, but could not be kept as a suggestion: it stands as written. Tell the user."
 # The most ids one read of their states or one Accept all names.
 MAX_IDS = 500
-# The account's review mode (db.USER_PREF_KEYS): true for Reviewing; false
-# or unset for Editing. The web app reads and writes it through /api/prefs.
+# The account's modes (db.USER_PREF_KEYS), one per surface
+# (page_reading.Surface): true for Reviewing, false or unset for Editing.
+# The web app reads and writes them through /api/prefs.
 REVIEW_PREF_KEY = "ai-review"
+FILE_REVIEW_PREF_KEY = "file-review"
+_PREF_KEYS = {"notes": REVIEW_PREF_KEY, "file": FILE_REVIEW_PREF_KEY}
 
 LIST_SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -104,12 +110,13 @@ UNDO_DESCRIPTION = (
     "change first when several touch the same note.")
 
 
-def reviewing(account: str) -> bool:
+def reviewing(account: str, surface: page_reading.Surface = "notes") -> bool:
     """Whether ``account`` (users.id, as the journal's ``account``) is in
-    Reviewing, where its own edits and its agents' become suggestions: its
-    ``REVIEW_PREF_KEY`` pref is true. An account that never chose is
-    Editing, and so is no account (a share link's visitor)."""
-    return bool(account) and get_pref(account, REVIEW_PREF_KEY)[0] is True
+    Reviewing on ``surface``, where its own edits and its agents' become
+    suggestions: its pref of that surface (``_PREF_KEYS``) is true. An
+    account that never chose is Editing, and so is no account (a share
+    link's visitor)."""
+    return bool(account) and get_pref(account, _PREF_KEYS[surface])[0] is True
 
 
 def revert_kind(tool: str, action: dict) -> str:
@@ -271,19 +278,19 @@ def external_in(ws: str, folder_id: str, *, decided: bool = False) -> list[dict]
     from .work_folders import marks, paths
 
     live = ("FROM agent_changes c JOIN unified_blocks p ON p.id = c.page_id "
-            "WHERE p.work_folder = ? AND p.parent_id = 'root' AND c.source = ?")
+            "WHERE p.work_folder = ? AND p.parent_id = 'root' AND c.source IN (?, ?)")
     columns = ("c.id, c.page_id, c.block_id, c.kind, c.at, p.properties, p.content, c.kept_at, c.undone_at, "
                "json_extract(c.revert, '$.line')")
     with connect_pages_db(ws) as conn:
         tree = marks.Tree.read(conn)
         rows = conn.execute(f"SELECT {columns} {live} AND c.kept_at = '' AND c.undone_at = '' ORDER BY c.at, c.id",
-                            (folder_id, EXTERNAL)).fetchall()
+                            (folder_id, EXTERNAL, CONFLICT)).fetchall()
         if decided:
             since = format_stamp(datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS))
             when = "CASE WHEN c.undone_at != '' THEN c.undone_at ELSE c.kept_at END"
             rows += conn.execute(f"SELECT {columns} {live} AND NOT (c.kept_at = '' AND c.undone_at = '') "
                                  f"AND {when} >= ? ORDER BY {when} DESC, c.id LIMIT ?",
-                                 (folder_id, EXTERNAL, since, DECIDED_MAX)).fetchall()
+                                 (folder_id, EXTERNAL, CONFLICT, since, DECIDED_MAX)).fetchall()
     names, out = {}, []
     for change_id, page, block, kind, at, props, title, kept_at, undone_at, line in rows:
         if page not in names:
@@ -341,11 +348,11 @@ def _taken(revert: dict) -> list[str]:
 def keep(ws: str, ids, *, by: str) -> tuple[list[str], str]:
     """Accept the suggestions among ``ids``, whoever made them, as ``by``
     (users.id), and tell the tabs of each page they are on and their
-    authors': the ids kept now and their stamp ("" for none).
-    One undone or kept already is not among them, nor one on a page
-    ``by`` set to Reading (gamma/page_reading.py),
-    which stays a suggestion. A deletion kept closes the remaining open
-    suggestions on the blocks it took (``change_tracking.close_deleted``)."""
+    authors': the ids kept now and their stamp ("" for none). One undone
+    or kept already is not among them, nor one on a surface ``by`` set to
+    Reading (gamma/page_reading.py), which stays a suggestion. A deletion
+    kept closes the remaining open suggestions on the blocks it took
+    (``change_tracking.close_deleted``)."""
     from . import change_tracking  # local: it builds on this module
 
     wanted = _wanted(ids)
@@ -356,9 +363,10 @@ def keep(ws: str, ids, *, by: str) -> tuple[list[str], str]:
         # Redo accepts one row at a time in the order we return. Keep a
         # block's edits before its deletion, which closes any still open.
         rows = conn.execute(f"SELECT id, page_id, account, kind, revert FROM agent_changes WHERE {_UNDECIDED} "
-                            f"AND id IN ({', '.join('?' * len(wanted))}) AND page_id NOT IN "
-                            "(SELECT page_id FROM page_reading WHERE user_id = ?) ORDER BY kind = 'delete', at",
-                            (*wanted, by)).fetchall()
+                            f"AND id IN ({', '.join('?' * len(wanted))}) AND CASE WHEN kind = ? "
+                            "THEN page_id NOT IN (SELECT page_id FROM file_reading WHERE user_id = ?) "
+                            "ELSE page_id NOT IN (SELECT page_id FROM page_reading WHERE user_id = ?) END "
+                            "ORDER BY kind = 'delete', at", (*wanted, FILE, by, by)).fetchall()
         stamp = page_now() if rows else ""
         kept = [r[0] for r in rows]
         if kept:
@@ -455,16 +463,16 @@ def reopen(ws: str, change: dict, *, stamp: str, actor: str, reader: str) -> dic
     wrote no content. A Reject goes back by Redo, never forced, with the
     suggestion opened in the same transaction."""
     if change["kind"] == FILE:
-        from . import file_changes
+        from . import file_decisions
 
         # Reading and a stale decision need no access to the vault, which
         # may be offline. A live decision is checked again under its lock.
         with connect_pages_db(ws) as conn:
-            if page_reading.reading(conn, reader, change["page_id"]):
-                raise page_reading.PageReading(change["page_id"], status=403)
+            if page_reading.reading(conn, reader, change["page_id"], surface="file"):
+                raise page_reading.PageReading(change["page_id"], status=403, surface="file")
         if not decided_by(stamp, change["at"], change["kept_at"], change["undone_at"]):
             return {"state": change["state"], "page_id": change["page_id"], "noop": True}
-        return file_changes.revert(ws, change, reader=reader, reopen=stamp)
+        return file_decisions.revert(ws, change, reader=reader, reopen=stamp)
     with decision_lock(ws):
         if change["state"] == UNDONE:
             return _revert_note(ws, change, actor=actor, reader=reader, redo=True, reopen=stamp)
@@ -502,12 +510,12 @@ def undo(ws: str, change: dict, *, actor: str, force: bool = False, redo: bool =
     the revert would write a page it set to Reading (``record_lock``).
     Raises ``ai_revert.RevertError`` when it cannot (409 with what forcing
     would do, 404 when what it changed, or the change, is gone). A file's
-    change (``FILE``) is put back on the disk (gamma/file_changes.py
+    change (``FILE``) is put back in the file (gamma/file_decisions.py
     ``revert``), never forced."""
     if change["kind"] == FILE:
-        from . import file_changes  # local: it builds on this module
+        from . import file_decisions  # local: it builds on this module
 
-        return file_changes.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
+        return file_decisions.revert(ws, change, redo=redo, reader=reader, open_only=open_only)
     return _revert_note(ws, change, actor=actor, reader=reader, force=force, redo=redo, open_only=open_only)
 
 

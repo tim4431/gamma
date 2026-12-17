@@ -344,6 +344,7 @@ class Server:
     def __init__(self, url, token, timeout=120):
         self.url = url.rstrip("/")
         self.token = token
+        self.workspace = ""
         self.timeout = timeout   # seconds a request may wait on a silent server
         if default_open_url is not None:
             self.open_ = lambda method, path, headers, body=None: default_open_url(self.url, method, path, headers, body)
@@ -360,6 +361,8 @@ class Server:
         headers = {"Accept": "application/json", "User-Agent": "gamma-sync/1"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if self.workspace:
+            headers["X-Gamma-Workspace"] = self.workspace
         return headers
 
     def _urllib_open(self, method, path, headers, body=None):
@@ -401,22 +404,31 @@ class Server:
         JSON (a sign-in or captive portal's page, answered with 200), is a
         SyncError like a refusal (``Unreachable``), so a round reports it;
         so is a refusal by something in front of the server (``Blocked``):
-        ``Denied`` is a 401 or 403 of Gamma's own."""
+        Gamma's own refusals keep their HTTP status. ``Denied`` is a 401
+        or 403."""
         status, data = self._send(method, path, headers, body)
         if not 200 <= status < 300:
             kind = blocked(status, self.last_headers, data)
             if kind:
                 raise Blocked(self.host, status, kind)
-            raise {404: NotFound, 401: Denied, 403: Denied}.get(status, SyncError)(_refusal(status, data, path, self.token))
+            error = {404: NotFound, 401: Denied, 403: Denied}.get(status, SyncError)
+            refusal = error(_refusal(status, data, path, self.token))
+            refusal.status = status
+            raise refusal
         try:
             return json.loads(data.decode("utf-8")) if data else {}
         except ValueError as e:
             raise Unreachable(f"{path}: the server did not answer JSON") from e
 
-    def _send(self, method, path, headers, body=None) -> tuple[int, bytes]:
+    def _send(self, method, path, headers, body=None, *, limit=None) -> tuple[int, bytes]:
         status, self.last_headers, resp = self.open_(method, path, headers, body)
         try:
-            return status, resp.read()
+            if limit is None:
+                return status, resp.read()
+            try:
+                return status, resp.read(limit + 1)
+            finally:
+                resp.close()
         except http.client.HTTPException as e:   # IncompleteRead among others; not an OSError
             raise Unreachable(f"{path}: the answer broke off ({e!r})") from e
 
@@ -429,17 +441,19 @@ class Server:
         return self._json(method, path, {**self._headers(), "Content-Type": "application/json",
                                          "Content-Length": str(len(body))}, body)
 
-    def ask(self, method, path, obj=None, headers=None) -> tuple[int, bytes]:
+    def ask(self, method, path, obj=None, headers=None, *, limit=None) -> tuple[int, bytes]:
         """``method path``, with ``obj`` as a JSON body when given and
         ``headers`` beside the client's own: ``(status, the answer's bytes)``
         whatever the status, for a caller that reads a refusal's own body
         (the desktop app's synced vault of another server,
-        gamma/vault/http_remote.py). ``Unreachable`` as for ``get_json``."""
+        gamma/vault/http_remote.py). With ``limit``, at most that many bytes
+        and one more are read, so a longer answer shows by its length.
+        ``Unreachable`` as for ``get_json``."""
         headers, body = {**self._headers(), **(headers or {})}, None
         if obj is not None:
             body = json.dumps(obj).encode("utf-8")
             headers = {**headers, "Content-Type": "application/json", "Content-Length": str(len(body))}
-        return self._send(method, path, headers, body)
+        return self._send(method, path, headers, body, limit=limit)
 
     def upload_pdf(self, path: Path) -> dict:
         """The PDF at ``path`` stored on the server (``POST /api/uploads``,

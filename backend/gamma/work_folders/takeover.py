@@ -2,7 +2,7 @@
 folder let go (docs/dev/work_folders.md "The takeover"). Run by the round's
 caller under the link's lock (gamma/folder_links.py ``_vault_round``). A
 takeover runs on this server's workspace alone (``vault.local_remote.LocalRemote``):
-a work folder of another server is made of an empty folder there, and only
+a work folder of another server starts in a new or empty folder there, and is
 let go through it (``vault.http_remote.HttpRemote``); a server detaches one
 whose vault it keeps no link of in place (``let_go``,
 gamma/work_folders/detach.py).
@@ -33,27 +33,33 @@ mark names their work folder (``filing.may_restore``)."""
 import os
 from pathlib import Path
 
+from .. import folder_links
 from ..vault import disk as vault_disk, kinds, store as vault_store
 from ..db import page_now
-from . import selection
+from . import marks, selection
 from .library import STAMPS, work_folder_of
 from .selection import MAX_FILES
 
 TAKEN_OVER = "work_folder_at"     # the link state's key: when the vault became a work folder
 
 
-def mark_of(link: dict) -> dict:
-    """The mark a work folder's link asks of its folder: its pull and its
-    library switch."""
-    return {"pull": bool(link.get("pull")), "library": bool(link.get("library"))}
+def mark_of(link: dict, current: dict | None = None) -> dict:
+    """The computer controls online editing. The server stamps the keeper."""
+    mark = {**(current or {}), "pull": bool(link.get("pull")), "library": bool(link.get("library"))}
+    if link.get("remote_url"):
+        mark["edit"] = bool(folder_links.online_edit(link))
+    return marks.mark_of({"vault": mark})
 
 
-def write_mark(link: dict, remote) -> dict:
+def write_mark(link: dict, remote, *, claim: bool = False) -> dict:
     """The link's mark on its folder, written when the folder carries
     another or none (a restore, a mirror's merge). → the mark."""
-    want = mark_of(link)
-    if remote.mark() != want:
-        remote.folder_op({"op": "set", "id": link["folder_id"], "props": {"vault": want}})
+    current = remote.mark()
+    want = mark_of(link, current)
+    if current != want or claim:
+        op = remote.folder_op({"op": "set", "id": link["folder_id"], "props": {"vault": want}})
+        if op:
+            return marks.mark_of(op.get("props")) or want
     return want
 
 

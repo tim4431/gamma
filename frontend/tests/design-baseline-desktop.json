@@ -1,0 +1,16 @@
+{
+  "desktop/ui/bar.html": {
+    "z": 1,
+    "space": 35
+  },
+  "desktop/ui/launcher.html": {
+    "color": 1,
+    "duration": 1,
+    "space": 22
+  },
+  "desktop/ui/theme.css": {
+    "color": 4,
+    "shadow": 1,
+    "space": 2
+  }
+}

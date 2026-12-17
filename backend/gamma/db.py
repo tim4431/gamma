@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 74
+SCHEMA_VERSION = 75
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -769,6 +769,13 @@ VAULTS_SCHEMA = [
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
+    """CREATE TABLE IF NOT EXISTS vault_bases (
+        link_id TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (link_id, page_id)
+    )""",
     """CREATE TABLE IF NOT EXISTS vault_review (
         link_id TEXT NOT NULL,
         page_id TEXT NOT NULL,
@@ -787,7 +794,8 @@ VAULTS_SCHEMA = [
         link_id TEXT NOT NULL,
         path TEXT NOT NULL,
         at TEXT NOT NULL,
-        data BLOB NOT NULL
+        data BLOB NOT NULL,
+        conflict TEXT
     )""",
     """CREATE TABLE IF NOT EXISTS agent_folders (
         link_id TEXT PRIMARY KEY,
@@ -1251,6 +1259,15 @@ WORKSPACE_PREFS_SCHEMA = """CREATE TABLE IF NOT EXISTS workspace_prefs (
     PRIMARY KEY (user_id, key)
 )"""
 
+# The notes and the source file of a page can each be set to Reading.
+# Step 75 creates the file's table before the schema statements run.
+READING_SCHEMA = """CREATE TABLE IF NOT EXISTS {table} (
+    user_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (user_id, page_id)
+) WITHOUT ROWID"""
+
 
 def copy_chats(src: sqlite3.Connection, dst: sqlite3.Connection, where: str = "1", args=(),
                tables=tuple(_CHAT_COLUMNS)) -> int:
@@ -1512,19 +1529,11 @@ PAGES_SCHEMA = [
         by TEXT NOT NULL,
         PRIMARY KEY (stroke_id, by)
     ) WITHOUT ROWID""",
-    # page_reading (gamma/page_reading.py, docs/dev/ai.md "Reading a page"):
-    # the pages an account set to Reading, for itself only, `at` when it
-    # did. Each account's own: a backup carries none
-    # (ws_backup.PRIVATE_TABLES), the rows go with its membership
-    # (delete_workspace_prefs) and with the page deleted for good; a page in
-    # Recently deleted keeps its rows. Additive: no step
-    # (docs/dev/migrations.md rule 2).
-    """CREATE TABLE IF NOT EXISTS page_reading (
-        user_id TEXT NOT NULL,
-        page_id TEXT NOT NULL,
-        at TEXT NOT NULL,
-        PRIMARY KEY (user_id, page_id)
-    ) WITHOUT ROWID""",
+    # Reading (gamma/page_reading.py): each account's own. A backup carries
+    # none (ws_backup.PRIVATE_TABLES), the rows go with its membership
+    # (delete_workspace_prefs) and with the page deleted for good.
+    READING_SCHEMA.format(table="page_reading"),
+    READING_SCHEMA.format(table="file_reading"),
     # agent_changes (gamma/agent_changes.py, docs/dev/ai.md "Reviewing
     # changes"): each change an agent made here, Gamma AI's in the
     # chat and an MCP connection's, and each change a person made in
@@ -2111,8 +2120,9 @@ def connect_vaults_db() -> Connection:
 # ``(table, column, declaration)``: each added where its table lacks it, as
 # a connection opens, the one change its statements make that ``IF NOT
 # EXISTS`` cannot say. vault_files.writer: who wrote a note's bytes from
-# this computer (gamma/vault/store.py ``set_writer``).
-VAULTS_COLUMNS = [("vault_files", "writer", "TEXT")]
+# this computer (gamma/vault/store.py ``set_writer``). vault_history.conflict
+# identifies a server version saved outside the size budget (``keep``).
+VAULTS_COLUMNS = [("vault_files", "writer", "TEXT"), ("vault_history", "conflict", "TEXT")]
 
 
 def _added_vault_columns(conn) -> None:
@@ -2202,12 +2212,9 @@ USER_PREF_KEYS = frozenset({"ai-settings", "translate-engines", "search-services
                             # /api/ai/models/roles and /import write it,
                             # never synced to Gamma Cloud.
                             "ai-models",
-                            # gamma/agent_changes.py REVIEW_PREF_KEY: true
-                            # while the account reviews its agents' changes
-                            # (Reviewing), else Editing; read and written
-                            # through /api/prefs, never synced to Gamma Cloud
-                            # (the suggestions are this server's).
-                            "ai-review"})
+                            # Reviewing notes and source files independently
+                            # (gamma/agent_changes.py), never synced to Gamma Cloud.
+                            "ai-review", "file-review"})
 
 
 def pref_scope(key: str, ws: str) -> str:
@@ -2325,7 +2332,7 @@ def restamp_pref(user_id: str, key: str, old: str, new: str, ws: str = "") -> bo
 def delete_workspace_prefs(ws: str, user_id: str) -> int:
     """Delete the account's prefs kept in the workspace (``workspace_prefs``),
     the pages it follows there (``page_follows``) and set to Reading
-    (``page_reading``), and its conversations with the agent on this
+    (``page_reading``, ``file_reading``), and its conversations with the agent on this
     computer (``computer_chats``, its alone, and their turns run on
     another, ``computer_chat_runs``): its membership ended, or the account
     is deleted. Returns how many prefs went; a workspace without a pages.db
@@ -2335,6 +2342,7 @@ def delete_workspace_prefs(ws: str, user_id: str) -> int:
     with connect_pages_db(ws) as db:
         db.execute("DELETE FROM page_follows WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM page_reading WHERE user_id = ?", (user_id,))
+        db.execute("DELETE FROM file_reading WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chats WHERE user_id = ?", (user_id,))
         db.execute("DELETE FROM computer_chat_runs WHERE user_id = ?", (user_id,))
         return db.execute("DELETE FROM workspace_prefs WHERE user_id = ?", (user_id,)).rowcount

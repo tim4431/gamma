@@ -1184,8 +1184,11 @@ def _filed_as(conn, props: dict, writer: str) -> dict:
     if not any(key in props for key in (FOLDERS, PARENT_PAGE, *STAMPS)):
         return props
     parent = props.get(PARENT_PAGE)
+    tree = marks.Tree.read(conn)
+    if writer == "vault":
+        marks.check_keeper(tree.mark(work_folder_of(props)))
     try:
-        return work_filing.creation(marks.Tree.read(conn), props, writer, target_is_file=is_file(conn, parent))
+        return work_filing.creation(tree, props, writer, target_is_file=is_file(conn, parent))
     except work_filing.Refused as e:
         from .ops import locked  # ops imports this module
         raise locked(e) from None

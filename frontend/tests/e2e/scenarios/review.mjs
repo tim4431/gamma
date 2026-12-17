@@ -44,10 +44,10 @@ export async function reviewScenarios({ server, browser, alice, bob, makePdf, st
   const rowOf = (p, id) => p.locator(`.blockRowWrap[data-block-id="${id}"]`).first();
   const accept = (where) => where.getByRole("button", { name: "Accept", exact: true });
   const reject = (where) => where.getByRole("button", { name: "Reject", exact: true });
-  // the page header's Editing / Reviewing / Reading button and its menu
-  const mode = (p) => p.locator(".reviewModeBtn");
-  // its choice, by its name (a narrow pane shows the glyph alone)
-  const modeIs = async (p) => mode(p).getAttribute("aria-label");
+  // the page header's Editing / Reviewing / Reading button for the notes, and its menu
+  const mode = (p) => p.locator('.reviewModeBtn[data-guide="page.reviewMode"]');
+  // its choice, by its name after the switcher's (a narrow pane shows the glyph alone)
+  const modeIs = async (p) => (await mode(p).getAttribute("aria-label")).replace(/^Editing mode of the notes: /, "");
   // (open: a menu on its way out after Escape or a press elsewhere is not)
   const modeMenu = (p) => p.locator(live(".reviewModeMenu"));
   const closeMenu = async (p) => {

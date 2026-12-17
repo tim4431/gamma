@@ -16,7 +16,7 @@ import {
   reviewActions, reviewCardState, reviewList, reviewPlace, reviewPrev, reviewQueue, reviewStep, stepInEffect, stepOrigin,
   waitingForAccept,
 } from "../src/pdf/highlightReview.js";
-import { PREV_MAX_QUOTE, acceptedPosition, blockPlace, blocksToHighlights, closestPlacement, findBlock, insertBlockAt } from "../src/shared/model/blockModel.js";
+import { PREV_MAX_QUOTE, TEXT_QUOTE_MAX, acceptedPosition, blockPlace, blocksToHighlights, closestPlacement, findBlock, insertBlockAt } from "../src/shared/model/blockModel.js";
 
 const at = (id, pageNumber, y, x = 72, extra = {}) => ({
   id, position: { pageNumber, width: 612, height: 792, boundingRect: { x1: x, y1: y, x2: x + 100, y2: y + 12 },
@@ -555,6 +555,9 @@ test("an old quote clipped to a prev's length is compared only as far as it goes
   const changed = words.map((w) => (w === "word50" ? "WORD50" : w));
   assert.deepEqual(plain(quoteDiff(old.quote, paragraph("[27].", changed), { clipped: true })),
     [["del", "word50"], ["add", "WORD50"]]);
+  // the same, the current quote ending in the old head's last whole word: still nothing past the cut marked
+  assert.deepEqual(plain(quoteDiff(old.quote, paragraph("word137", changed), { clipped: true })),
+    [["del", "word50"], ["add", "WORD50"]]);
   // a word inserted inside the head: only the insertion, nothing struck at the cut
   const inserted = [...words.slice(0, 80), "NEW", ...words.slice(80)];
   assert.deepEqual(plain(quoteDiff(old.quote, paragraph("[27].", inserted), { clipped: true })), [["add", "NEW"]]);
@@ -562,6 +565,19 @@ test("an old quote clipped to a prev's length is compared only as far as it goes
   const last = words.map((w) => (w === "word137" ? "WORD137" : w));
   assert.deepEqual(plain(quoteDiff(old.quote, paragraph("[27].", last), { clipped: true })),
     [["del", "word137"], ["add", "WORD137"]]);
+  // a current quote as long as a text range keeps (TEXT_QUOTE_MAX), in short words, one of them changed near the
+  // start: exactly that word, though the old head and the current quote are too many words for the word table
+  const short = Array.from({ length: 2800 }, (_, i) => i.toString(36));
+  const shortHead = reviewPrev({ prev: { quote: short.join(" ").slice(0, PREV_MAX_QUOTE) } });
+  const current = short.map((w) => (w === "a" ? "A" : w)).join(" ");
+  assert.ok(shortHead.clipped && current.length > 9000 && current.length <= TEXT_QUOTE_MAX, `${current.length} characters`);
+  assert.deepEqual(plain(quoteDiff(shortHead.quote, current, { clipped: true })), [["del", "a"], ["add", "A"]]);
+  // 600 words inserted after the tenth of a long current quote: the insertion alone, the old head's words after it kept
+  const run = Array.from({ length: 2000 }, (_, i) => `w${i}`);
+  const runHead = reviewPrev({ prev: { quote: run.join(" ").slice(0, PREV_MAX_QUOTE) } });
+  const insertion = Array.from({ length: 600 }, (_, i) => `NEW${i}`);
+  const expanded = [...run.slice(0, 10), ...insertion, ...run.slice(10)].join(" ").slice(0, TEXT_QUOTE_MAX);
+  assert.deepEqual(plain(quoteDiff(runHead.quote, expanded, { clipped: true })), [["add", insertion.join(" ")]]);
   // a clipped quote that is one word cut short leaves nothing to compare
   assert.equal(quoteDiff("x".repeat(PREV_MAX_QUOTE), "x".repeat(2000), { clipped: true }), null);
 });

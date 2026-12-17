@@ -20,6 +20,11 @@ import { movePast } from "./pdf.mjs";
 // feedback files; a lost one takes its closest match by hand and is
 // accepted. A selection reaches the chat by its line and file; on a phone
 // the popup comments on a selection in the popover and the badge opens it.
+// A row's dot brings a range drawn just past the screen into view; a click
+// at a soft wrap is the range's under it, never the blank beside it; a
+// badge stands at its mark's end, on right-to-left text too (a dash in the
+// mark, a line past 4096 characters) and beside the text a suggestion
+// struck.
 // The vaults recipe (GAMMA_FOLDER_LINKS, no shell secret, a desktop user
 // agent).
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
@@ -98,6 +103,67 @@ function codeNeedle([code, needle, select]) {
   const rects = range.getClientRects();
   const first = rects[0], last = rects[rects.length - 1];
   return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 };
+}
+
+// In the page: the code view's line whose text is `text`, brought 40 px clear
+// of the scroller's edges, read by its characters' boxes: `cut` the offset
+// its second row starts at (0 when it does not wrap), and the points a
+// click goes to: `mark` on the right half of the first row's last
+// character (the space it wraps at), below its box in the row's leading,
+// where the press's target is the line and no mark (`leading`), so the
+// range is read from the point; `blank` right of the first row, `end` past
+// the line's last character (each null without room).
+function wrapPoints([code, text]) {
+  const line = [...document.querySelectorAll(`${code} > .cm-line`)].find((l) => l.textContent === text);
+  if (!line) return null;
+  const scroller = line.closest(".cm-scroller");
+  const view = scroller.getBoundingClientRect(), box = line.getBoundingClientRect();
+  if (box.top - view.top < 40 || view.bottom - box.bottom < 40) scroller.scrollTop += (box.top + box.bottom - view.top - view.bottom) / 2;
+  const chars = [];
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    for (let i = 0; i < n.data.length; i++) {
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + 1);
+      const rects = [...r.getClientRects()];
+      chars.push(rects.find((b) => b.width > 0 && b.height > 0) || rects.pop());
+    }
+  }
+  const right = line.getBoundingClientRect().right - 2;
+  const mid = (r) => Math.round((r.top + r.bottom) / 2);
+  const cut = chars.findIndex((r) => r.top >= chars[0].bottom - 1);
+  if (cut <= 0) return { cut: 0 };
+  const c = chars[cut - 1], rowEnd = c.right, lineEnd = chars[chars.length - 1];
+  const blankX = Math.min(rowEnd + 10, right);
+  // halfway down the leading under the row's text, which is half the gap to the next row's
+  const mark = { x: c.left + (c.right - c.left) * 0.75, y: c.bottom + (chars[cut].top - c.bottom) / 4 };
+  return {
+    cut, mark, leading: document.elementFromPoint(mark.x, mark.y) === line,
+    blank: blankX >= rowEnd + 4 ? { x: blankX, y: mid(c) } : null,
+    end: lineEnd.right + 12 <= right ? { x: lineEnd.right + 12, y: mid(lineEnd) } : null,
+  };
+}
+
+// In the page: the right edge of the range `id`'s mark (the rightmost of its
+// boxes) and the left edge of its badge, in px; null until both are drawn.
+function badgeBeside([code, id]) {
+  const boxes = [...document.querySelectorAll(`${code} [data-hl-id="${id}"]`)].flatMap((el) => [...el.getClientRects()]);
+  const anchor = document.querySelector(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`)?.closest(".pdfNoteAnchor");
+  if (!boxes.length || !anchor) return null;
+  return { mark: Math.round(Math.max(...boxes.map((b) => b.right))), badge: Math.round(anchor.getBoundingClientRect().left) };
+}
+
+// `fn(arg)` read in the page until two readings agree: a view still
+// scrolling would put a press off what it measured.
+function held(page, fn, arg, what) {
+  let last = null;
+  return until(async () => {
+    const next = await page.evaluate(fn, arg);
+    const still = !!next && JSON.stringify(next) === JSON.stringify(last);
+    last = next;
+    return still && next;
+  }, { what });
 }
 
 // Select `needle` in the code view with the mouse, as dragSelectPdfText does
@@ -557,6 +623,168 @@ export async function textAnchorScenarios(env) {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
         assertNoProblems(page);
       } finally { await ctx.close(); }
+    });
+
+    const SCROLLER = ".docTextView .docTextHost > .cm-editor > .cm-scroller";
+    await step("text anchors: a row's dot brings a range drawn just past the screen into view and flashes it", async () => {
+      // line 33's range, some thirty lines below the top of a short view:
+      // CodeMirror draws lines past the screen, so it is drawn and not seen
+      const id = ten[30].block;
+      const ctx = await desktop({ viewport: { width: 1280, height: 600 } });
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await codeShown(page);
+        await showNotes(page);
+        const where = () => page.evaluate(([scroller, code, id]) => {
+          const box = document.querySelector(scroller).getBoundingClientRect();
+          const mark = document.querySelector(`${code} [data-hl-id="${id}"]`)?.getBoundingClientRect();
+          return { top: document.querySelector(scroller).scrollTop, drawn: !!mark, below: !!mark && mark.top >= box.bottom,
+            seen: !!mark && mark.top >= box.top && mark.bottom <= box.bottom };
+        }, [SCROLLER, CODE, id]);
+        await page.evaluate((scroller) => { document.querySelector(scroller).scrollTop = 0; }, SCROLLER);
+        const before = await until(async () => { const w = await where(); return w.top === 0 && w.drawn && w; },
+          { what: "the view at the file's top, line 33 drawn" });
+        assert(before.below, `line 33's range is drawn below the screen: ${JSON.stringify(before)}`);
+        await page.locator(`.blockRowWrap[data-block-id="${id}"] .highlightDotBtn`).first().click();
+        await page.locator(`${CODE} [data-hl-id="${id}"].docHlFlash`).first().waitFor({ timeout: 3000 });
+        await until(async () => (await where()).seen, { timeout: 3000, what: "the range brought on screen" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    // A range made on main.tex as it is now (its `lines`, its version
+    // `hash`), `note` its note.
+    const rangeOn = async (lines, hash, span, note = "") => {
+      const { quote, prefix, suffix } = contextOf(lines, span);
+      return user.api("/api/blocks", { method: "POST", body: { parent_id: main.id, content: note,
+        properties: { quote, color: YELLOW, text_position: { ...span, prefix, suffix, hash } } } });
+    };
+    const linesNow = rewritten(LINES).replace(/\n$/, "").split("\n");
+    // the code view scrolled to the file's end, where the lines below are drawn
+    const toEnd = (page) => page.evaluate((scroller) => { const el = document.querySelector(scroller); el.scrollTop = el.scrollHeight; }, SCROLLER);
+
+    await step("text anchors: a click at a soft wrap is the range's under it: under the right half of the marked space a row wraps at it is, in the blank right of the row or past the line's end it is none", async () => {
+      // every word of line 43 a range with the space after it, so the words
+      // either side of its wrap are both marked, the space it wraps at too
+      const n = 43, text = linesNow[n - 1];
+      assert(text.startsWith("Larger data sets"), `line ${n}: ${text}`);
+      const hash = await docHash(main.id);
+      const words = new Map();
+      for (const m of text.matchAll(/\S+ ?/g)) {
+        const block = await rangeOn(linesNow, hash, { line: n, col: m.index, end: n, end_col: m.index + m[0].length });
+        words.set(m.index, { id: block.id, quote: m[0] });
+      }
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        const input = page.getByRole("combobox", { name: "Message AI" });
+        await input.waitFor({ timeout: 15000 });
+        await codeShown(page);
+        await showNotes(page);
+        await toEnd(page);
+        await until(async () => (await drawn(page)).includes(words.get(0).id), { timeout: 10000, what: `line ${n}'s ranges drawn` });
+        // the passages a click on a range gives the chat (not the notes' cursor block)
+        const chips = page.locator(".chatSelChips .chatSelChip:not(.isCursor)");
+        // the points read again before each click
+        const points = () => held(page, wrapPoints, [CODE, text], `line ${n} to hold still`);
+        const p = await points();
+        assert(p.cut > 0 && p.blank && p.end, `line ${n} wraps, with room right of its first row and past its end: ${JSON.stringify(p)}`);
+        assert(p.leading, `the first row's leading under its last character is the line's, no mark's: ${JSON.stringify(p)}`);
+        const ends = text.slice(0, p.cut).match(/\S+ $/);
+        const rowEnd = ends && words.get(ends.index), next = words.get(p.cut);
+        assert(rowEnd && next, `a marked word and its space end the first row and one starts the second: ${JSON.stringify(p)}`);
+        // the view focused first, on another line: the press that focuses it
+        // draws the line under it again, and Chrome sends no click then
+        const other = await held(page, codeNeedle, [CODE, "or doubled", false], "line 41 to hold still");
+        await page.mouse.click(other.x2, other.y2);
+        await focused(page.locator(CODE), "the code view takes the focus");
+        const press = async (at) => { await page.mouse.click(at.x, at.y); };
+        const hit = async (what) => {
+          await press((await points()).mark);
+          const want = rowEnd.quote.trim();
+          await until(async () => (await chips.count()) === 1 && (await chips.first().locator(".chatSelChipText").innerText()).trim() === want,
+            { what: `${what}: "${want}"'s chip, not "${next.quote.trim()}"'s` });
+        };
+        const none = async (at, what) => {
+          await press((await points())[at]);
+          await until(async () => (await chips.count()) === 0, { timeout: 3000, what: `${what} clears the chat's passages` });
+        };
+        await hit("a click under the right half of the space the first row wraps at");
+        await none("end", "a click past the line's end");
+        await hit("again");
+        await none("blank", `a click right of the first row, though "${next.quote.trim()}" starts the second`);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("text anchors: a range's badge stands at its mark's end, on right-to-left text too, not past the text a suggestion struck right after it", async () => {
+      // "equation" in "equation~\eqref{eq:loss}", the reference after it to
+      // go; and two lines of right-to-left text put at the file's end, each
+      // with a range whose last letter is drawn at the mark's left: the last
+      // word of a line longer than the 4096 characters CodeMirror's bidi
+      // analysis takes, and "— עולם", whose dash it counts as left-to-right
+      const n = 35, text = linesNow[n - 1], word = "equation", cut = "~\\eqref{eq:loss}";
+      assert(text.includes(word + cut), `line ${n}: ${text}`);
+      const rtl = [[`% ${"מילה ".repeat(830)}סוף`, "סוף"], ["% שלום — עולם and more", "— עולם"]];
+      const lines = [...linesNow, ...rtl.map(([line]) => line)];
+      const was = await docHash(main.id);
+      write(path.join(paperDir, "main.tex"), `${lines.join("\n")}\n`);
+      await sync();
+      const hash = await until(async () => { const h = await docHash(main.id); return h !== was && h; }, { timeout: 30000, what: "main.tex's new version" });
+      const col = text.indexOf(word);
+      const { id } = await rangeOn(lines, hash, { line: n, col, end: n, end_col: col + word.length }, "Which equation?");
+      const rtlMarks = [];
+      for (const [k, [line, mark]] of rtl.entries()) {
+        const ln = linesNow.length + k + 1, c = line.indexOf(mark);
+        rtlMarks.push({ mark, id: (await rangeOn(lines, hash, { line: ln, col: c, end: ln, end_col: c + mark.length }, "Which word?")).id });
+      }
+      const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
+      await reviewing(true);
+      const ctx = await desktop();
+      const page = await openPage(ctx, at(main.id));
+      try {
+        await codeShown(page);
+        await page.locator(`${CODE}[contenteditable="true"]`).waitFor();
+        await toEnd(page);
+        // each right-to-left mark's badge right of it, not over it
+        const off = [];
+        for (const { mark, id: rtlId } of rtlMarks) {
+          const beside = await held(page, badgeBeside, [CODE, rtlId], `"${mark}"'s badge to hold still`);
+          if (Math.abs(beside.badge - beside.mark - 2) > 2) off.push({ quote: mark, ...beside });
+        }
+        assert(!off.length, `the badges at their right-to-left marks' right edges: ${JSON.stringify(off)}`);
+        // back at the top: the long line's rows put line 35 out of the lines
+        // CodeMirror draws near the end
+        await page.evaluate((scroller) => { document.querySelector(scroller).scrollTop = 0; }, SCROLLER);
+        await page.locator(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`).waitFor({ timeout: 10000 });
+        // the reference deleted from the keyboard (a press beside the mark
+        // would meet its badge): the caret at the line's start, then past
+        // the word
+        const start = await held(page, codeNeedle, [CODE, text.slice(0, col), false], `line ${n} to hold still`);
+        await page.mouse.click(start.x1, start.y1);
+        for (let i = 0; i < col + word.length; i++) await page.keyboard.press("ArrowRight");
+        for (let i = 0; i < cut.length; i++) await page.keyboard.press("Delete");
+        // in px: the mark's right edge, the struck text's span, the badge's left edge
+        const look = () => page.evaluate(([code, id]) => {
+          const mark = [...document.querySelectorAll(`${code} [data-hl-id="${id}"]`)].pop();
+          const del = mark?.closest(".cm-line").querySelector(".diffDel");
+          const anchor = document.querySelector(`.docTextView .docTextOverlay .pdfNoteBadge[data-hl-id="${id}"]`)?.closest(".pdfNoteAnchor");
+          if (!mark || !del || !anchor) return null;
+          const m = [...mark.getClientRects()].pop(), d = del.getBoundingClientRect();
+          return { mark: Math.round(m.right), del: [Math.round(d.left), Math.round(d.right)], badge: Math.round(anchor.getBoundingClientRect().left) };
+        }, [CODE, id]);
+        await until(async () => { const l = await look(); return !!l && Math.abs(l.del[0] - l.mark) <= 2 && l.del[1] - l.mark > 40; },
+          { what: "the reference struck right after the mark" });
+        // the badges measured again with the struck text drawn
+        await page.setViewportSize({ width: 1280, height: 820 });
+        let seen = null;
+        await until(async () => {
+          const before = seen;
+          seen = await look();
+          return !!seen && JSON.stringify(seen) === JSON.stringify(before) && Math.abs(seen.badge - seen.mark - 2) <= 2;
+        }, { timeout: 5000, what: "the badge at the mark's end" }).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(seen)}`); });
+        assertNoProblems(page);
+      } finally { await ctx.close(); await reviewing(false); }
     });
   } finally {
     await server.stop();

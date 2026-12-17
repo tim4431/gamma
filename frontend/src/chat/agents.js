@@ -219,6 +219,9 @@ export const setViewer = (username) => { viewer = String(username || ""); };
 // Whether `person` (a username) is the viewer: what an agent did for them
 // says no "for {person}".
 export const isViewer = (person) => !!person && person === viewer;
+// The viewer as a change's author: the typing the code view draws before
+// its save names them, as the row the save makes will.
+export const viewerAuthor = () => ({ person: viewer });
 
 // Who an agent that wrote or made something is, with the person it acted
 // for where that is not the viewer (`setViewer`): to tim, "Codex on
@@ -248,9 +251,10 @@ export const stampLabel = (stamp) => (typeof stamp?.name === "string" && stamp.n
 // person is the viewer, whom a change's words call "you" in sentences of
 // their own (editor/ReviewButtons.jsx); `authorLabel` names anyone else, a
 // person by username, an agent as stampLabel does. For an external edit,
-// only the origin of the change is known.
+// only the origin of the change is known; for a conflict, that the folder's
+// computer changed the file while it was edited online.
 export const isYou = (author) => !!author && "person" in author && isViewer(author.person);
-export const authorLabel = (author) => (author?.external ? t("another app")
+export const authorLabel = (author) => (author?.conflict ? t("the folder's computer") : author?.external ? t("another app")
   : author && "person" in author ? author.person || t("Someone")
   : stampLabel(author?.stamp) || t("Gamma AI"));
 // A change's authors as its sentence names them: `you`, whether the viewer

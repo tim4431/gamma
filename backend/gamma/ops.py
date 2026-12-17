@@ -48,10 +48,13 @@ by (gamma/blocks_store.py ``filing``).
 
 A work folder's files and folders are held to the work-folder rule
 (gamma/work_folders/filing.py; docs/dev/work_folders.md "The op rule"), by
-the writer the batch's op client names: the mirror (``sync``) passes it,
+the writer the batch's op client names: the mirror (``sync``) replays its writes,
 the vault (``disk``) is held to the shape a file keeps, its mark to no
 folder of a clone or a Zotero-linked workspace nor inside or around another
-work folder (``mark_rule``), anyone else is a person. A person changes no file's stamps, document or directory (a note
+work folder (``mark_rule``), anyone else is a person. An online file's bytes
+change only through a route that checked its version. A ``sync`` token
+cannot replace a file's bytes in any folder with a keeper. A person's batch
+changes no file's stamps, document or directory (a note
 of a work folder that pulls follows: its title and directory move its
 file), files no page of the library in a work folder, and changes no
 folder inside one (its directories follow the disk); trashing and restoring
@@ -117,7 +120,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from . import authorship, collab, comments, inbox, mentions, page_reading, storage, textmerge, upload_gc
 from . import ink as inkmod
-from .auth import DISK_CLIENT, ZOTERO_CLIENT
+from .auth import DISK_CLIENT, MIRROR_ACTOR, ZOTERO_CLIENT
 from .picture import merge_picture, normalize_picture, resend_picture
 from .text_box import merge_text_box, normalize_text_box
 from .blocks_store import (
@@ -349,6 +352,8 @@ def _work_rule(rule, conn, props: dict, writer: str, memo: dict | None = None):
     memo = {} if memo is None else memo
     if "tree" not in memo:
         memo["tree"] = marks.Tree.read(conn)
+    if writer == "vault":
+        marks.check_keeper(memo["tree"].mark(work_folder_of(props)))
     try:
         return rule(memo["tree"], props, writer)
     except work_filing.Refused as e:
@@ -477,6 +482,7 @@ class PlanRequest(BaseModel):
     batch: str = ""
     seq: int
     ops: list[Op] = Field(max_length=MAX_PLAN_OPS)
+    review: Literal["off", "reviewing", "always"] = "off"
 
 
 def props_patch(old: dict, new: dict) -> dict:
@@ -495,12 +501,15 @@ class _Batch:
 
     def __init__(self, conn, page_id: str, now: str, share_scoped: bool, cursor: dict | None = None,
                  merges: dict | None = None, client: str = "", person: Person | None = None, actor: str = "",
-                 review_external: bool = False, credit: Credit | None = None):
+                 review_external: bool = False, credit: Credit | None = None,
+                 text_save: bool = False, conditional: bool = False, protected: set | None = None):
         self.conn = conn
         self.actor = actor
         self._author: list = []  # the writer's name (``author``), once read
         # who writes, by the op client (gamma/work_folders/filing.py): the mirror, the vault or a person
         self.writer = work_filing.writer_of(client)
+        self.text_save, self.conditional = text_save, conditional
+        self.protected = protected if protected is not None else set()
         self.mirror = self.writer == "mirror"  # an offline copy's own batch: a merged parent cycle is stored
         self._work_tree: marks.Tree | None = None  # the folder tree as the work-folder rule reads it
         self.quiet = 0  # the quiet root sets among the ops (``set``)
@@ -635,8 +644,9 @@ class _Batch:
     def tree_rule(self, op: dict) -> None:
         """A person's op on the folder tree, held to the work-folder rule
         (``filing.tree_op``: inside a work folder the tree is the disk's),
-        and a vault's mark to ``mark_rule``. A move, an insert or a delete
-        changes the tree the next op is judged by (W moved under a folder
+        and a vault's mark to ``mark_rule``. A vault can claim a work folder
+        by setting just its mark. A move, insert or delete changes the
+        tree the next op is judged by (W moved under a folder
         that the batch then deletes), so the tree is read again after one."""
         if self.page_id != FOLDERS:
             return
@@ -646,13 +656,37 @@ class _Batch:
             except work_filing.Refused as e:
                 raise locked(e) from None
         elif self.writer == "vault":
+            if marks.request_token.get():
+                tree = self.work_tree()
+                work = tree.work_of(op["id"])
+                props = op.get("props") or {}
+                claim = (op["op"] == "set" and op["id"] == work and op.get("content") is None
+                         and props.keys() == {"vault"} and isinstance(props["vault"], dict))
+                marks.check_keeper(tree.mark(work), claim_by=self.actor if claim else "")
+                marks.check_keeper(tree.mark(tree.work_of(op.get("parent"))))
+                if op["op"] in ("move", "delete"):
+                    for folder in tree.subtree(op["id"]) & tree.marks.keys():
+                        marks.check_keeper(tree.mark(folder))
             self.mark_rule(op)
-        if op["op"] != "set":
+        elif marks.request_token.get():
+            # A mirror token can rename or move a kept folder. It cannot
+            # remove its mark, even by deleting a folder above it.
+            if op["op"] == "delete":
+                tree = self.work_tree()
+                if any(tree.marks[f]["keeper"] for f in tree.subtree(op["id"]) & tree.marks.keys()):
+                    raise OpError(403, "Only the vault may delete a folder it keeps.", conflict=LOCKED)
+            if "vault" in (op.get("props") or {}):
+                old, new = self.work_tree().mark(op["id"]), marks.mark_of(op["props"])
+                if old != new and any(m and (m["keeper"] or m["edit"]) for m in (old, new)):
+                    raise OpError(403, "Only the vault may change its keeper.", conflict=LOCKED)
+        if op["op"] != "set" or "vault" in (op.get("props") or {}):
             self._work_tree = None
 
     def mark_rule(self, op: dict) -> None:
         """A vault's ``set`` or ``insert`` of a folder that carries a mark
-        (``props.vault`` not null; taking one off always passes), refused
+        (``props.vault`` not null). A mark with ``edit`` names the caller's
+        token. Older hosts never claim a folder after replacing a token,
+        so their marks leave the keeper unchanged. Refused
         403 ``locked`` with why: in a clone or a Zotero-linked workspace,
         which write it too (``elsewhere.kept_elsewhere``; a computer of
         another server is not asked there), and for a folder inside another
@@ -669,21 +703,57 @@ class _Batch:
         below = tree.subtree(folder)
         if tree.work_of(parent) or any(w != folder and w in below for w in tree.roots()):
             raise OpError(403, "A synced folder is never inside another synced folder, nor around one.", conflict=LOCKED)
+        mark = marks.mark_of(props)
+        if mark is None:
+            raise OpError(400, "a vault mark must be an object")
+        current = tree.mark(folder)
+        if current and "edit" not in props["vault"]:
+            mark["edit"] = current["edit"]  # changing pull or library with an older host
+        token = marks.request_token.get()
+        mark["keeper"] = token if token and "edit" in props["vault"] else (current["keeper"] if current else "")
+        props["vault"] = mark
+        if token and op["op"] == "insert" and parent == FOLDERS:
+            # Remote vaults compare paths by name. Choose the name under
+            # the insert's write lock and echo it to the computer.
+            from .obsidian_export import unique_name
+
+            used = {tree.names[f].strip().lower() for f in tree.order if tree.parent[f] == FOLDERS}
+            op["content"] = unique_name(used, "", (op.get("content") or "").strip() or "Vault", "")
 
     def work_patch(self, page_id: str, before: dict, patch: dict | None, content: str | None) -> dict | None:
         """A page root's ``set`` held to the work-folder rule
         (``filing.root_patch``): ``patch`` as stored (clearing ``library``
         drops the library folders), or ``locked``. ``before``: the page's
         properties; ``content``: its new title, None when it stays. Passed
-        by for the mirror, and for a write that touches no stamp, filing,
+        by for a write that touches no stamp, filing,
         parent or document and no file's title. A person who puts a file in
         the library does so only while its bytes are stored here and no
         other library page owns them (one page per library document)."""
-        if self.mirror or not ((patch and any(key in patch for key in _WORK_KEYS))
-                               or (content is not None and work_folder_of(before))):
+        if not ((patch and any(key in patch for key in _WORK_KEYS))
+                or (content is not None and work_folder_of(before))):
             return patch
+        # A clone still receives the origin's committed versions through
+        # its in-process mirror. A token claiming "sync" is never that actor.
+        version = patch and ("doc" in patch or "work_folder" in patch)
+        if self.mirror and (self.actor == MIRROR_ACTOR or not version):
+            return patch
+        if self.writer != "person" and version:
+            old, new = work_folder_of(before), work_folder_of(patch)
+            for folder in {old, new} - {""}:
+                mark = self.work_tree().mark(folder)
+                if self.writer == "vault":
+                    marks.check_keeper(mark)
+                elif "work_folder" in patch and old != new and marks.request_token.get() and mark and mark["keeper"]:
+                    raise OpError(403, "Only the vault may move this file.", conflict=LOCKED)
+                if mark and (mark["edit"] or self.mirror and mark["keeper"]):
+                    # An unstamp earlier in the same batch or plan cannot
+                    # make this file's bytes free to change.
+                    self.protected.add(page_id)
+        checked = self.conditional and self.index == 0
         try:
             out = work_filing.root_patch(self.work_tree(), before, patch, content, self.writer,
+                                         text_save=self.text_save and self.index == 0,
+                                         require_base=page_id in self.protected and not checked,
                                          target_is_file=is_file(self.conn, (patch or {}).get(PARENT_PAGE)))
         except work_filing.Refused as e:
             raise locked(e) from None
@@ -861,7 +931,7 @@ class _Batch:
         if not valid_block_id(block_id):
             raise OpError(400, f"invalid block id: {block_id!r}")
         if self.tree:
-            self.tree_rule({"op": "insert", "id": block_id, "parent": parent, "props": op.get("props")})
+            self.tree_rule(op)
         content = op.get("content") or ""
         if len(content) > MAX_CONTENT:
             raise OpError(413, "content too long")
@@ -1415,7 +1485,9 @@ def apply_ops(conn, page_id: str, ops: list[dict], *, actor: str, client: str = 
 
 
 def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, client: str = "",
-                  batch_id: str = "", review_external: bool = False, credit: Credit | None = None) -> list[dict]:
+                  batch_id: str = "", person: Person | None = None,
+                  review_external: bool = False, credit: Credit | None = None,
+                  text_save: bool = False, conditional: bool = False, protected: set | None = None) -> list[dict]:
     """Several batches, ``[(page_id, ops), …]`` — each its own page's, each
     logged on its page — in the caller's transaction: what one request
     changes across pages as one step (a folder deleted together with the
@@ -1424,12 +1496,17 @@ def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, cl
     result to ``after_commit``. ``client`` names the writer on each
     batch's log row, as ``apply_ops``'s does, and ``batch_id`` the first
     batch's (a synced vault's journal looks for it after a crash).
+    ``person``: a session writer as for ``apply_ops``.
     ``review_external``: a synced vault's merge journaled as an external
     edit; ``credit``: one Gamma wrote the bytes of, credited to that
-    writer (``Credit``), who is then the batches' actor. Raises
+    writer (``Credit``), who is then the batches' actor. ``text_save`` and
+    ``conditional`` name the first batch of a text save or a replacement
+    whose base the server has checked in this transaction. Raises
     ``OpError`` as ``apply_ops`` does."""
     write_lock(conn)
     results = []
+    if protected is None:
+        protected = set()
     if credit is not None:
         actor = credit.account
     for k, (page_id, ops) in enumerate(batches):
@@ -1437,7 +1514,8 @@ def apply_batches(conn, batches: list[tuple[str, list[dict]]], *, actor: str, cl
         if not is_op_page(conn, page_id):
             raise OpError(404, "page not found")
         results.append(_apply(conn, page_id, ops, actor=actor, client=client, batch_id=batch_id if k == 0 else "",
-                              review_external=review_external, credit=credit))
+                              person=person, review_external=review_external, credit=credit, protected=protected,
+                              text_save=k == 0 and text_save, conditional=k == 0 and conditional))
     return results
 
 
@@ -1452,10 +1530,11 @@ def apply_each(conn, batches: list[tuple[str, list[dict]]], *, actor: str,
     the results (the dicts) to ``after_commits``."""
     write_lock(conn)
     out: list[dict | OpError] = []
+    protected = set()
     for page_id, ops in batches:
         conn.execute("SAVEPOINT apply_each")
         try:
-            out += apply_batches(conn, [(page_id, ops)], actor=actor, client=client)
+            out += apply_batches(conn, [(page_id, ops)], actor=actor, client=client, protected=protected)
         except OpError as e:
             conn.execute("ROLLBACK TO apply_each")
             out.append(e)
@@ -1474,18 +1553,23 @@ def _checked(ops: list[dict]) -> list[dict]:
 def _apply(conn, page_id: str, ops: list[dict], *, actor: str, client: str = "",
            share_scoped: bool = False, cursor: dict | None = None, batch_id: str = "",
            merges: dict | None = None, person: Person | None = None, review_external: bool = False,
-           credit: Credit | None = None) -> dict:
+           credit: Credit | None = None, text_save: bool = False, conditional: bool = False,
+           protected: set | None = None) -> dict:
     """One checked batch on ``page_id`` inside the caller's transaction,
     under its write lock: the ops applied, the person's changes journaled,
     the page touched, the batch logged (under ``batch_id``, with the caret
     as stored). ``merges``: the text merges ``_premerge`` computed before
     the lock. Returns ``apply_ops``' result; commits nothing."""
+    if client == DISK_CLIENT and page_id not in TREES:
+        if not marks.check_page_keeper(conn, page_id):
+            review_external = False
     if person and page_id not in TREES and page_reading.reading(conn, person.account, page_id) \
             and not all(_reading_allows(op, page_id) for op in ops):
         raise page_reading.PageReading(page_id)
     now = page_now()
     batch = _Batch(conn, page_id, now, share_scoped, cursor, merges, client=client, person=person, actor=actor,
-                   review_external=review_external, credit=credit)
+                   review_external=review_external, credit=credit, text_save=text_save, conditional=conditional,
+                   protected=protected)
     for i, op in enumerate(ops):
         kind = op.get("op")
         batch.index = i
@@ -1662,7 +1746,8 @@ def commit_ops(ws: str, page_id: str, ops: list[dict], *, actor: str, client: st
         return after_commit(ws, conn, result, via=via)
 
 
-def commit_plan(ws: str, page_id: str, ops: list[dict], *, actor: str, client: str, batch_id: str, seq: int) -> dict:
+def commit_plan(ws: str, page_id: str, ops: list[dict], *, actor: str, client: str, batch_id: str, seq: int,
+                person: Person | None = None, review_external: bool = False) -> dict:
     """A synced vault's plan for a page from another computer
     (gamma/vault/http_remote.py): every op of it in one transaction, in
     ``MAX_OPS`` batches each logged on the page, the first under
@@ -1687,7 +1772,8 @@ def commit_plan(ws: str, page_id: str, ops: list[dict], *, actor: str, client: s
                 return {"seq": replay["seq"] + len(chunks) - 1}
             if latest_seq(conn, page_id) != seq:
                 raise OpError(409, "the page changed since the plan was made", conflict=STALE)
-            results = apply_batches(conn, chunks, actor=actor, client=client, batch_id=batch_id)
+            results = apply_batches(conn, chunks, actor=actor, client=client, batch_id=batch_id,
+                                    person=person, review_external=review_external)
             conn.commit()
         except BaseException:
             conn.rollback()
@@ -1832,6 +1918,7 @@ def _purge(conn, page_id: str, actor: str) -> list:
     comments.purge(conn, page_id, [r[0] for r in rows])
     conn.execute("DELETE FROM page_follows WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM page_reading WHERE page_id = ?", (page_id,))
+    conn.execute("DELETE FROM file_reading WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM agent_changes WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM page_ops WHERE page_id = ?", (page_id,))
     conn.execute("DELETE FROM chats WHERE bucket = ?", (page_id,))
@@ -1987,8 +2074,11 @@ def restore_page(ws: str, conn, page_id: str, *, actor: str, client: str = "") -
         writer = work_filing.writer_of(client)
         props = json.loads(row[1] or "{}")
         if writer != "mirror":
+            tree = marks.Tree.read(conn)
+            if writer == "vault":
+                marks.check_keeper(tree.mark(work_folder_of(props)))
             try:
-                props = work_filing.may_restore(marks.Tree.read(conn), props, writer)
+                props = work_filing.may_restore(tree, props, writer)
             except work_filing.Refused as e:
                 raise locked(e) from None
         stamp = props.get("deleted_with")

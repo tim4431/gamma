@@ -1,29 +1,28 @@
-// The order a page's suggestions are stepped through, and the one cursor the
-// steps start from (docs/dev/ai.md "Reviewing changes"): the page header's
-// Previous and Next (editor/ReviewMode.jsx) and the code view's strip
-// (documents/viewers/FileReviewStrip.jsx) step from the same place, which is
-// the last suggestion either landed on (or a jump from a chat card or the
-// folder dialog did, app/App.jsx landOnChange), or, once the reader moves
-// the caret in the code view, the caret. Client-only, per tab, per page.
+// The order the page header's Previous and Next (editor/ReviewMode.jsx) step
+// through the notes' suggestions, and the one cursor they step from
+// (docs/dev/ai.md "Reviewing changes"): the note suggestion last landed on,
+// by the header or by a jump from a reply's row or Settings' Open
+// (app/App.jsx landOnChange). A landing in the code view leaves it where it
+// was. The strip (documents/viewers/FileReviewStrip.jsx) steps through the
+// heads its view draws from its own landing or the caret
+// (documents/viewers/useHeadSteps.js, with stepFrom), not from this cursor.
+// Client-only, per tab, per page.
 //
-// Each suggestion has a position `[section, index]`:
-// section 0 for the notes the page's tree holds (index: their tree order),
-// 1 for notes the tree does not hold, 2 for the hunks of the page's file
-// (index: their line). A hunk has a third entry, its key, to keep its
-// place among hunks on the same line even after it is decided. Pure but
-// for the cursor's small store and its hook. tests/reviewOrder.test.mjs
-// runs it in node.
+// Each suggestion has a position `[section, index]`: section 0 for the
+// notes the page's tree holds (index: their tree order), 1 for notes the
+// tree does not hold. Pure but for the cursor's small store and its hook.
+// tests/reviewOrder.test.mjs runs it in node.
 import { useSyncExternalStore } from "react";
 import { t } from "../shared/i18n/i18n.js";
-import { deletedAt } from "./noteReview.js";
+import { deletedAt } from "./reviewChanges.js";
 
-const NOTES = 0, LOOSE = 1, FILE = 2;
+const NOTES = 0, LOOSE = 1;
 
-// The page's suggestions (their keys, `ids`, the blocks they draw on) in
-// the order its tree holds them, depth first, a deleted note's among its
+// The page's note suggestions (their keys, `ids`, the blocks they draw on)
+// in the order its tree holds them, depth first, a deleted note's among its
 // parent's notes at its place; one the tree does not hold (its parent went
-// too) after them, then the hunks of the page's file (type "file") by line.
-// `changes`: the store's changes by key. Each item is `{key, pos}`.
+// too) after them. `changes`: the store's changes by key. Each item is
+// `{key, pos}`.
 export function inTreeOrder(blocks, rootId, ids, changes) {
   if (!ids.length) return [];
   const wanted = new Set(ids);
@@ -48,29 +47,13 @@ export function inTreeOrder(blocks, rootId, ids, changes) {
   };
   walk(blocks || [], rootId);
   const placed = new Set(out);
-  const rest = ids.filter((id) => !placed.has(id));
-  const loose = rest.filter((id) => changes.get(id)?.type !== "file");
   return [
     ...out.map((key, i) => ({ key, pos: [NOTES, i] })),
-    ...loose.map((key, i) => ({ key, pos: [LOOSE, i] })),
-    ...fileOrder(rest.map((id) => changes.get(id)).filter((c) => c?.type === "file")),
+    ...ids.filter((id) => !placed.has(id)).map((key, i) => ({ key, pos: [LOOSE, i] })),
   ];
 }
 
-function comparePos(a, b) {
-  const x = a[2] ?? "", y = b[2] ?? "";
-  return a[0] - b[0] || a[1] - b[1] || (x < y ? -1 : x > y ? 1 : 0);
-}
-
-// The hunks of a page's file (the store's changes of type "file") in line
-// order, hunks at one line by key, each `{key, pos}`.
-export function fileOrder(hunks) {
-  return hunks.map((c) => ({ key: c.blockId, pos: [FILE, Number(c.line) || 0, c.blockId] }))
-    .sort((a, b) => comparePos(a.pos, b.pos));
-}
-
-// A caret outside any hunk comes before the hunks on its line.
-export const caretCursor = (line) => ({ key: "", pos: [FILE, line, ""] });
+const comparePos = (a, b) => a[0] - b[0] || a[1] - b[1];
 
 export function cursorIndex(order, cursor) {
   return cursor?.key ? order.findIndex((item) => item.key === cursor.key) : -1;
@@ -88,7 +71,9 @@ export function wrapNote(delta, was) {
 // is gone (decided here or elsewhere) or names a caret steps by position:
 // Next to the first suggestion at or after it, so a decided note's
 // successor, which now has its index, is not passed; Previous to the last
-// one before it. Past either end it wraps around (`wrapped`).
+// one before it. Past either end it wraps around (`wrapped`). The code
+// view's strip steps its drawn heads so, each at `[0, offset]`
+// (documents/viewers/useHeadSteps.js).
 export function stepFrom(order, cursor, delta) {
   const n = order.length;
   if (!n) return null;
@@ -103,8 +88,7 @@ export function stepFrom(order, cursor, delta) {
     const j = order.findIndex((item) => comparePos(item.pos, cursor.pos) >= 0);
     return j < 0 ? at(0, true) : at(j);
   }
-  let j = -1;
-  order.forEach((item, k) => { if (comparePos(item.pos, cursor.pos) < 0) j = k; });
+  const j = order.findLastIndex((item) => comparePos(item.pos, cursor.pos) < 0);
   return j < 0 ? at(n - 1, true) : at(j);
 }
 

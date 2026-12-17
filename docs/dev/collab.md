@@ -329,7 +329,7 @@ spot.
 A batch names its writer by `actor` and `client`. A person's own session
 also passes `person`, an `ops.Person(account, tracked)` from
 `auth.person_of(request, client)`: the account, and whether it was
-Reviewing when the request came ([ai.md](ai.md#reviewing-changes)). The
+Reviewing notes when the request came ([ai.md](ai.md#reviewing-changes)). The
 routes that pass one are `POST /pages/{id}/ops` (`routers/collab.post_ops`),
 the `/blocks` routes (`routers/blocks._ops`: POST, PUT and DELETE, and the
 same-page reorder) and the cross-page reorder. Nothing else does.
@@ -340,7 +340,7 @@ same-page reorder) and the cross-page reorder. Nothing else does.
   a dozen machine writers. The machines (the mirror, the vault, Zotero, the
   metadata, OCR, the imports, the clip, the seed, the agents' `ai`, a
   revert's `revert`) never track and are never refused for Reading.
-- **Reading.** A person's batch on a page they set to Reading is refused
+- **Reading.** A person's batch on a page whose notes they set to Reading is refused
   before its op loop with 423 `page_reading` (`page_reading.PageReading`;
   [ai.md](ai.md#reading-a-page)), never a 409 or a `conflict`, so a client
   neither retries it nor drops one op. `ops._reading_allows` lets through a
@@ -373,7 +373,7 @@ same-page reorder) and the cross-page reorder. Nothing else does.
   Reading on both pages (423) and answers an `OpError` through
   `routers/blocks.op_refusal` (`{detail, conflict}`, so `untrackable` too).
 - **A page deleted for good** (`ops._purge`) deletes its journal rows and
-  its `page_reading` rows.
+  its `page_reading` and `file_reading` rows.
 
 ## The op log
 
@@ -662,10 +662,11 @@ Messages:
   dropped, closed, accepted, undone or redone. It goes to the tabs that may
   draw the page and to its author's (`collab.publish_page`, below), and the
   tab reads the page's suggestions again if it shows the page. `reading
-  {ws, page_id, on}`: the account set a page to Reading or lifted it, sent
-  to the account's sockets ([ai.md](ai.md#reading-a-page)). `review_mode`
-  (no fields): the account's Editing or Reviewing was written, sent the
-  same way; the tab reads the mode again. `vault` (no fields): a synced vault's round touched the page, so
+  {ws, page_id, on, surface}` tells the account's sockets when the notes
+  or file of a page enter or leave Reading
+  ([ai.md](ai.md#reading-a-page)). `review_mode {key}` tells those tabs
+  to reload either `ai-review` or `file-review`
+  ([ai.md](ai.md#reviewing-changes)). `vault` (no fields): a synced vault's round touched the page, so
   the desktop app's page refetches its standing with this computer, as it
   does on every `hello` after a reconnect (`onVault`)
   (`GET /api/folder-links/page/{id}`,
@@ -744,13 +745,14 @@ peer whose send fails, as `Room.broadcast` does. It is safe from any
 thread and a no-op when the account has no socket open. The Inbox uses it
 for its content-free nudge, `{t: "inbox"}` ([comments.md](comments.md)
 "Live delivery"); the tab then asks `/api/inbox` itself, so a socket
-admitted to one page learns nothing about another. A page set to Reading
-or lifted sends `{t: "reading", ws, page_id, on}` the same way
-(`page_reading.set_reading`), and a write of the account's review mode
-`{t: "review_mode"}` (`routers/prefs.write_pref`). The session hands them on
-(`onReading(msg)`, `onReviewMode()`; a rejoin's hello calls `onReviewMode`
-too), and the hook fires the window events `gamma:reading {ws, pageId, on}`
-and `gamma:review-mode` ([ai.md](ai.md#reading-a-page)).
+admitted to one page learns nothing about another. A switch sends
+`{t: "reading", ws, page_id, on, surface}` (`page_reading.set_reading`)
+or `{t: "review_mode", key}` (`routers/prefs.write_pref`) the same way.
+The session passes these to `onReading(msg)` and `onReviewMode(key)`.
+The hook fires `gamma:reading {ws, pageId, on, surface}` and
+`gamma:review-mode {key}`. A rejoin refreshes both Reading lists and
+calls `onReviewMode` without a key to reload both preferences
+([ai.md](ai.md#reading-a-page)).
 
 **One page's tabs.** `collab.publish_page(ws, page_ids, message,
 accounts=())` sends to everyone in the rooms of `page_ids`, share visitors
@@ -1178,7 +1180,7 @@ poll (`hidden`), and `peers` / `me` as React state. The session owns:
     `POLL_COMMENTS_EVERY` answer, and on any answer whose batches include
     another client's.
   - `hasPending(pageId)` counts that page's session alone (none: any
-    page's). Entering Reading uses it ([ai.md](ai.md#reading-a-page)).
+    page's). Switching the notes mode uses it ([ai.md](ai.md#reading-a-page)).
 - **presence**: `peers` state from `hello`/`join`/`leave`/`cursor` and the
   `cursor` on an `ops` batch; every update bumps the peer's `rev`, which is
   how the editor tells a fresh caret report from one it should keep mapping.

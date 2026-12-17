@@ -8,6 +8,7 @@ import { t, tn } from "../../shared/i18n/i18n.js";
 import { fmtBytes } from "../../shared/lib/format.js";
 import { ariaShortcut, chordLabel } from "../../shared/lib/hotkeys.js";
 import { saveUrl } from "../../shared/lib/saveFile.js";
+import { FileMode } from "../../editor/ReviewMode.jsx";
 import { toCodePoints } from "./textAnchors.js";
 import { Icon, IconButton, cx, number, usePrevious } from "./FileControls.jsx";
 import { downloadText, FileNotices } from "./FileNotices.jsx";
@@ -144,8 +145,8 @@ export function FilePosition({ view, updates }) {
   );
 }
 
-export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap: onToggleWrap, findOpen, comparison,
-  review, pageId, decide, onJump, onDecided }) {
+export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap, onWrap, findOpen, comparison,
+  review, pageId, decide, nav, onDecided, onFileFlush, onStatus }) {
   const { session, saving, size: byteCount, hash, ready } = source;
   const saveShortcut = commandChord("app.saveTextFile", useContext(KeybindingsContext));
   const lineCount = useFileSnapshot(updates, () => ready ? view?.state.doc.lines : null);
@@ -162,7 +163,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
   } : null;
   const onDownload = () => source.downloadText ? downloadText(session.doc(), fileName) : saveUrl(fileUrl, fileName);
   const reviewControls = review && pageId && view
-    ? <FileReviewStrip pageId={pageId} decide={decide} shownHash={hash} onJump={onJump} onDecided={onDecided} /> : null;
+    ? <FileReviewStrip pageId={pageId} decide={decide} shownHash={hash} nav={nav} onDecided={onDecided} /> : null;
   return (
     <>
       <div className="ec-header docTextBar">
@@ -188,9 +189,8 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
         />
 
         <div className="ec-header__actions" role="group" aria-label={t("Editor actions")}>
-          {onToggleWrap ? (
-            <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onToggleWrap} />
-          ) : null}
+          {pageId && onFileFlush ? <FileMode pageId={pageId} onFlush={onFileFlush} onStatus={onStatus} /> : null}
+          <IconButton icon="wrap" label={t("Wrap lines")} pressed={!!wrap} onClick={onWrap} />
           {onToggleFind ? (
             <IconButton
               icon="find"
@@ -201,15 +201,13 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
               onClick={onToggleFind}
             />
           ) : null}
-          {onDownload ? (
-            <IconButton
-              icon="download"
-              label={t("Download")}
-              onClick={onDownload}
-              disabled={!!source.opening && !source.live}
-              title={source.downloadText ? t("Download current text (UTF-8, LF)") : t("Download")}
-            />
-          ) : null}
+          <IconButton
+            icon="download"
+            label={t("Download")}
+            onClick={onDownload}
+            disabled={!!source.opening && !source.live}
+            title={source.downloadText ? t("Download current text (UTF-8, LF)") : t("Download")}
+          />
         </div>
 
         {reviewControls ? <div className="ec-header__review">{reviewControls}</div> : null}

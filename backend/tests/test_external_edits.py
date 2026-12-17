@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gamma import agent_changes, external_edits, file_changes, folder_links, page_reading
+from gamma import agent_changes, external_edits, file_changes, file_hunks, folder_links, page_reading
 from gamma.db import page_now
 from gamma.local_agents import runner
 from gamma.vault import store
@@ -43,10 +43,10 @@ def test_default_follows_the_maker_and_baselines_advance_in_editing(lab, disk):
     w = _folder(lab, disk, mode=None)
     assert w.link["external_review"] == "reviewing"
     assert _open(lab.owner, w.page) == []
-    assert lab.editor.put("/api/prefs/ai-review", json={"value": True}).is_success
+    assert lab.editor.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         assert _save(lab, w, "before\n") == []
-        assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
+        assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
         (row,) = _save(lab, w, "after\n")
         assert (row["source"], row["agent"], row["author"]) == ("external", {}, "")
         assert row["revert"]["before"] == "before\n" and row["revert"]["turns"] == []
@@ -56,7 +56,21 @@ def test_default_follows_the_maker_and_baselines_advance_in_editing(lab, disk):
         assert store.review_base(w.id, w.page) is None
     finally:
         for who in (lab.owner, lab.editor):
-            who.put("/api/prefs/ai-review", json={"value": False})
+            who.put("/api/prefs/file-review", json={"value": False})
+
+
+@pytest.mark.parametrize("key, path", [("ai-review", "notes.md"), ("file-review", "main.tex")])
+def test_while_reviewing_follows_the_makers_mode_for_each_edit_in_one_round(lab, disk, key, path):
+    w = _folder(lab, disk, mode="reviewing", **{"notes.md": "The first draft.\n"})
+    assert lab.owner.put(f"/api/prefs/{key}", json={"value": True}).is_success
+    try:
+        _put(w.root / "notes.md", "The second draft.\n")
+        _put(w.root / "main.tex", MAIN.replace("part 1.", "part one."))
+        status = _sync(lab.owner, w.id)
+        assert not status["last_error"] and not status["kept"], status
+        assert [r["path"] for r in _folder_rows(lab.owner, w)] == [path]
+    finally:
+        lab.owner.put(f"/api/prefs/{key}", json={"value": False})
 
 
 def test_repeat_saves_revert_and_old_decisions_cannot_touch_new_content(lab, disk):
@@ -98,10 +112,10 @@ def test_folder_shows_only_external_rows_and_decisions_respect_reading_and_unsyn
     assert [(r["path"], r["id"]) for r in _folder_rows(lab.editor, w)] == [
         ("main.tex", row["id"]), ("sub/test.tex", sub["id"])]
     assert _folder_rows(lab.viewer, w) == []
-    page_reading.set_reading(lab.ws, lab.user, w.page, True)
+    page_reading.set_reading(lab.ws, lab.user, w.page, True, surface="file")
     _decide(lab.owner, row["id"], "undo", 403)
     assert agent_changes.keep(lab.ws, [row["id"]], by=lab.user) == ([], "")
-    page_reading.set_reading(lab.ws, lab.user, w.page, False)
+    page_reading.set_reading(lab.ws, lab.user, w.page, False, surface="file")
     later = both.replace("part 3.", "part three.")
     _put(w.root / "main.tex", later, age=1)
     assert _decide(lab.owner, row["id"], "undo", 409)["conflict"] == "file_changed"
@@ -303,7 +317,7 @@ def test_a_save_before_a_turn_in_editing_is_taken_whether_or_not_the_agent_edits
     saved = MAIN.replace("Text of part 1.", "Text of part one.")
     _put(w.root / "main.tex", saved)      # no round yet; the maker is Editing
     copy = file_changes.checkpoint(lab.ws, folder_links.get_link(w.id), w.root, first=w.page)
-    assert lab.owner.put("/api/prefs/ai-review", json={"value": True}).is_success
+    assert lab.owner.put("/api/prefs/file-review", json={"value": True}).is_success
     try:
         if touched:
             _put(w.root / "main.tex", saved.replace("Text of part 6.", "Text of part six."), age=1)
@@ -312,7 +326,7 @@ def test_a_save_before_a_turn_in_editing_is_taken_whether_or_not_the_agent_edits
         befores = [r["revert"]["before"] for r in _open(lab.owner, w.page)]
         assert befores == (["Text of part 6.\n"] if touched else []), "the save, made in Editing, is taken"
     finally:
-        lab.owner.put("/api/prefs/ai-review", json={"value": False})
+        lab.owner.put("/api/prefs/file-review", json={"value": False})
 
 
 def test_a_deletion_survives_a_change_two_lines_below_from_another_author(lab, disk):
@@ -332,22 +346,22 @@ def test_a_deletion_survives_a_change_two_lines_below_from_another_author(lab, d
 
 def test_a_save_that_cannot_be_a_suggestion_is_logged_with_its_file(lab, disk, caplog):
     w = _folder(lab, disk)
-    wide = "% " + "x" * (file_changes.LINE_MAX + 10) + "\n"
+    wide = "% " + "x" * (file_hunks.LINE_MAX + 10) + "\n"
     with caplog.at_level(logging.WARNING, logger="gamma"):
         assert _save(lab, w, MAIN.replace("Text of part 3.\n", wide)) == []
     assert any("main.tex" in r.getMessage() and file_changes.TOO_LARGE in r.getMessage() for r in caplog.records)
 
 
-def test_a_round_settles_no_suggestion_on_a_version_the_disk_no_longer_holds(lab, disk, monkeypatch):
-    w = _folder(lab, disk, mode="off")
+@pytest.mark.parametrize("mode", ["off", "always"])
+def test_a_round_neither_observes_nor_settles_a_version_the_disk_no_longer_holds(lab, disk, mode):
+    w = _folder(lab, disk, mode=mode)
     _agent(lab, w, MAIN.replace("Text of part 2.", "Text of part two."))
     _sync(lab.owner, w.id)
+    (agents,) = _open(lab.owner, w.page)
     row = store.files(w.id)["main.tex"]
-    _put(w.root / "main.tex", MAIN.replace("Text of part 4.", "A save since the round read it."), age=1)
-    settled = []
-    monkeypatch.setattr(file_changes, "settle", lambda ws, page: settled.append(page))
-    assert external_edits.synced(folder_links.get_link(w.id), "main.tex", row, is_text=True, track=False) is False
-    assert settled == [], "measured on no version but the disk's"
+    _put(w.root / "main.tex", MAIN, age=1)   # the agent's line put back since the round read the file
+    assert external_edits.synced(folder_links.get_link(w.id), "main.tex", row, is_text=True, track=True) is False
+    assert _open(lab.owner, w.page) == [agents], "the save waits for a round that reads it"
 
 
 def test_the_folder_lists_its_recently_decided_external_edits_to_undo_or_redo(lab, disk):

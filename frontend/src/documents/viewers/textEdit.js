@@ -8,14 +8,20 @@
 //
 // A version that arrives (another program's save, an agent's turn, a
 // Reject, another member's save) is the change from the text the view had
-// to the new one: a line diff (Myers', over whole lines with their breaks),
-// each changed run then narrowed to the characters that differ by their
-// common head and tail, so a word changed in a line is a change of that
-// word, and a change on another line of it can be laid beside it. Both
-// sides are diffed against the same base, independent of whether the
-// person replaced a range or typed into it in several steps.
+// to the new one: a line diff (Myers', over whole lines with their breaks:
+// shared/lib/wordDiff.js `lineRuns`), each changed run then narrowed to
+// the characters that differ by their common head and tail, so a word
+// changed in a line is a change of that word, and a change on another
+// line of it can be laid beside it. Both sides are diffed against the
+// same base, independent of whether the person replaced a range or typed
+// into it in several steps.
 import { Annotation, ChangeSet, Compartment, StateField, Text, Transaction } from "@codemirror/state";
 import { history, isolateHistory, redoDepth } from "@codemirror/commands";
+import { characterEnd, characterStart, lineRuns } from "../../shared/lib/wordDiff.js";
+
+// The line diff itself is shared (shared/lib/wordDiff.js);
+// tests/textEdit.test.mjs takes it from here.
+export { lineRuns };
 
 // A text as CodeMirror holds it: its lines split at \r\n, \r or \n (the
 // view's own rule), so a file saved with CRLF and the view's text compare
@@ -38,35 +44,6 @@ function partsOf(text) {
     at = nl + 1;
     starts.push(at);
   }
-}
-
-// Past this many steps of Myers' diff (lines changed, roughly) the middle
-// between the common head and tail goes out and comes in whole: a file
-// rewritten end to end, which no rebase keeps apart anyway.
-const MAX_STEPS = 2000;
-
-// The runs that differ between line arrays `a` and `b`: [[i, i2, j, j2]],
-// a[i..i2) replaced by b[j..j2), in order, between them lines that are the
-// same. Myers' O(ND) diff on what is left once the common head and tail
-// are matched; past MAX_STEPS, that middle as one run.
-export function lineRuns(a, b) {
-  const n = a.length, m = b.length;
-  let head = 0;
-  while (head < n && head < m && a[head] === b[head]) head++;
-  let tail = 0;
-  while (tail < n - head && tail < m - head && a[n - 1 - tail] === b[m - 1 - tail]) tail++;
-  const A = a.slice(head, n - tail), B = b.slice(head, m - tail);
-  if (!A.length && !B.length) return [];
-  const pairs = matches(A, B);
-  if (!pairs) return [[head, n - tail, head, m - tail]];
-  const runs = [];
-  let i = 0, j = 0;
-  for (const [x, y] of [...pairs, [A.length, B.length]]) {
-    if (x > i || y > j) runs.push([head + i, head + x, head + j, head + y]);
-    i = x + 1;
-    j = y + 1;
-  }
-  return runs;
 }
 
 // The comparison is between two complete results. Each already contains
@@ -94,45 +71,6 @@ export function resolveLines({ a, b, runs }, choices) {
   return Text.of(lines.length ? lines : [""]);
 }
 
-// The lines `A` and `B` keep in common, as [i, j] pairs in order (Myers'
-// greedy diff, its path read back from each step's furthest points); null
-// past MAX_STEPS.
-function matches(A, B) {
-  const n = A.length, m = B.length, max = Math.min(n + m, MAX_STEPS);
-  const off = max + 1;
-  const v = new Int32Array(2 * max + 3);
-  const trace = [];
-  for (let d = 0; d <= max; d++) {
-    trace.push(v.slice(off - d - 1, off + d + 2));
-    for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
-      let y = x - k;
-      while (x < n && y < m && A[x] === B[y]) { x++; y++; }
-      v[off + k] = x;
-      if (x >= n && y >= m) return backtrack(trace, A, B, d, k);
-    }
-  }
-  return null;
-}
-
-function backtrack(trace, A, B, d, k) {
-  const pairs = [];
-  let x = A.length, y = B.length;
-  for (; d > 0; d--) {
-    const snap = trace[d], at = (kk) => snap[kk + d + 1];
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
-    const pk = down ? k + 1 : k - 1;
-    const px = at(pk), py = px - pk;
-    const sx = down ? px : px + 1;
-    while (x > sx && y > sx - k) { x--; y--; pairs.push([x, y]); }
-    x = px;
-    y = py;
-    k = pk;
-  }
-  while (x > 0 && y > 0) { x--; y--; pairs.push([x, y]); }
-  return pairs.reverse();
-}
-
 // Narrow a replacement to the part that actually changed. Undo can leave
 // a replacement of a range by itself, even beside other real edits.
 // Keep a Unicode surrogate pair together when two symbols share a half.
@@ -147,6 +85,14 @@ function replacement(from, old, insert) {
   while (t < most - h && old.charCodeAt(old.length - 1 - t) === insert.charCodeAt(insert.length - 1 - t)) t++;
   if (splitsPair(old, old.length - t) || splitsPair(insert, insert.length - t)) t--;
   return { from: from + h, to: from + old.length - t, insert: insert.slice(h, insert.length - t) };
+}
+
+// The part of a comparison's line `text` that differs from the other
+// side's line `peer` (FileComparison.jsx marks it): [from, to) of `text`,
+// whole characters as a reader counts them; null for none.
+export function changedSpan(text, peer) {
+  const edit = peer == null ? null : replacement(0, peer, text);
+  return edit && [characterStart(text, edit.from), characterEnd(text, edit.from + edit.insert.length)];
 }
 
 // Line breaks and repeated lines can hide the same edit in two different
@@ -187,21 +133,9 @@ export function changesBetween(a, b) {
   return ChangeSet.of(editsBetween(x, y), x.length);
 }
 
-// Apply only independent edits to the other text. Count the offset of
-// every preceding change, including changes kept on both sides.
-function onto(changes, other, length) {
-  let j = 0, shift = 0;
-  const specs = [];
-  for (const edit of changes) {
-    if (edit.skip) continue;
-    while (j < other.length && other[j].to <= edit.from) {
-      const { from, to, insert } = other[j++];
-      shift += insert.length - (to - from);
-    }
-    specs.push({ from: edit.from + shift, to: edit.to + shift, insert: edit.insert });
-  }
-  return ChangeSet.of(specs, length);
-}
+// Map one side's independent edits over all of the other side's edits,
+// shared ones included, so the result applies to the other side's text.
+const onto = (edits, other, n) => ChangeSet.of(edits.filter((e) => !e.skip), n).map(ChangeSet.of(other, n));
 
 // Require a whole unchanged line between edits. The editor also supports
 // two separate words on one line when neither replacement moves a word
@@ -237,7 +171,7 @@ export function rebase(base, remote, local) {
       if (!independent(x, y, original)) x.skip = y.skip = conflict = true;
     }
   }
-  return { conflict, remote: onto(a, b, local.length), local: onto(b, a, remote.length) };
+  return { conflict, remote: onto(a, b, original.length), local: onto(b, a, original.length) };
 }
 
 // The text an input's places are measured on: its `base` while it carries

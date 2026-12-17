@@ -59,10 +59,12 @@ import { BlockTree, _dragState } from "../editor/BlockTree";
 import { blockDrop, useBlockDrop } from "../editor/blockDrop.js";
 import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
+import { decisionLog } from "../chat/decisionLog.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
-import { configureTextSessions, fileCanSave, fileHasPending, flushFile, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
+import { editingModes } from "../editor/editingModes.js";
 import { MentionClock, MentionContext } from "../editor/MentionMenu";
 import { REF_RE, refIdsOf, refLabelOf, refLabelsByBlock } from "../editor/refLabels.js";
 import { BacklinksPanel } from "../editor/BacklinksPanel";
@@ -278,7 +280,7 @@ import {
 import { ZoteroPdfCard, ZoteroReadonlyBadge } from "../collaboration/ZoteroPage.jsx";
 import { isVaultConflict } from "../collaboration/conflictKinds.js";
 import { VaultBanner, VaultChip } from "../vault/VaultChip.jsx";
-import { askShell, useVault } from "../vault/useVault.js";
+import { askShell, shellTakes, useVault } from "../vault/useVault.js";
 import { usePageComputer } from "../vault/usePageComputer.js";
 import { addsToLibrary, baseName, carriesToServer, isOpenedFile, libraryWorkspaces, notesLocked as vaultNotesLocked, openedHere, openedNote, opensAsPdf, revealLabel, showsOnDisk, vaultConflictsPath } from "../vault/vaultState.js";
 import { StateTag } from "../shared/ui/StateTag";
@@ -615,11 +617,12 @@ function captureViewerSnapshot(root) {
   try { return out.toDataURL("image/jpeg", SNAP_QUALITY); } catch { return null; }
 }
 
-// The agents' suggestions and the account's Editing / Reviewing mode, and
-// the pages it set to Reading, reach the server through the API
-// (chat/noteReview.js and editor/pageReading.js stay free of the browser,
-// for their tests).
+// The agents' suggestions, the account's Editing / Reviewing mode per
+// surface and the pages it set to Reading reach the server through the API
+// (chat/noteReview.js, editor/editingModes.js and editor/pageReading.js stay
+// free of the browser, for their tests).
 noteReview.setRequest((path, init) => apiJson(`${API}${path}`, init));
+editingModes.setRequest((path, init) => apiJson(`${API}${path}`, init));
 pageReading.setRequest((path, init) => apiJson(`${API}${path}`, init));
 // The code view's save owners (documents/textSessions.js) likewise, each
 // sending only while the tab is still its account's and workspace's.
@@ -629,7 +632,7 @@ configureTextSessions({
 });
 // The account's Editing / Reviewing switched in another tab or on another
 // device (the account's nudge, collaboration/usePageCollab.js): read again.
-window.addEventListener("gamma:review-mode", () => noteReview.loadMode());
+editingModes.listen(window);
 
 // Horizontal card strip. No arrow chrome: the wheel pans it sideways.
 function CardCarousel({ label, children, className, guide }) {
@@ -716,7 +719,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const initialLabel = params.get("unlabelled") ? NO_LABEL : (params.get("label") || "");
   const initialFolder = params.get("folder") || "";
   // The desktop app's hand-over once it made a work folder (desktop/lib/vaults.js
-  // addDirectoryVault): its vault's tracking dialog opens (vault/useVault.js);
+  // workFolderOf): its vault's tracking dialog opens (vault/useVault.js);
   // `tick`, a file of its directory opened with Gamma that it does not track
   // yet, by its path there, which the dialog ticks (explorer/TrackDialog.jsx).
   const initialTrack = params.get("track") || "";
@@ -1112,17 +1115,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return link?.kind === "citation" || link?.kind === "line" ? link : null;
   });
   const [focusedBlockId, setFocusedBlockId] = useState("");
-  // The open page set to Reading by this account (editor/pageReading.js:
-  // known in the batch that loads the page, so it flips with the page), and
-  // so read-only as a viewer's is. `review`: how its suggestions show
-  // (editor/BlockTree.jsx, markup/ReviewLayer.jsx): decided, drawn alone on
-  // a Reading page, none for a viewer or through a share link, which has no
-  // journal to read. `readingPages`: every page set so, which the
-  // library's rename and the Move to page picker leave alone.
+  // The open page's notes set to Reading by this account (editor/
+  // pageReading.js: known in the batch that loads the page, so it flips
+  // with the page), and so read-only as a viewer's is: every note, ink,
+  // picture and PDF tool, and the ranges drawn in the code view, which are
+  // blocks too. `review`: how its note suggestions show (editor/
+  // BlockTree.jsx, markup/ReviewLayer.jsx): decided, drawn alone on a
+  // Reading page, none for a viewer or through a share link, which has no
+  // journal to read. The page's file has its own Reading (`fileReadingHere`)
+  // and so its own `fileReview`, for the code view's text and hunks alone.
+  // `readingPages`: every page whose notes are set so, which the library's
+  // rename and the Move to page picker leave alone.
   const readingPages = useReadingPages();
   const readingHere = useReading(focusedBlockId) && !shareMode;
+  const fileReadingHere = useReading(focusedBlockId, "file") && !shareMode;
   const readOnly = viewOnly || readingHere;
   const review = viewOnly || shareMode ? null : readingHere ? "draw" : "decide";
+  const fileReview = viewOnly || shareMode ? null : fileReadingHere ? "draw" : "decide";
   const [focusedBlock, setFocusedBlock] = useState(null);
   // The open page's document (documents/pageDocument.js): THE switch for
   // layout and page-level affordances. `docId`: the hash of the PDF it owns
@@ -4762,7 +4771,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     pendingJumpRef.current = id;
     setPdfJumpReq((n) => n + 1);
   };
-  // A jump to an agent's change on the open page (chat/noteReview.js
+  // A jump to an agent's change on the open page (chat/reviewChanges.js
   // changeLanding's `where`), from the page header's Previous and Next
   // (editor/ReviewMode.jsx) and, through openChangeAt, a reply's row and
   // Settings' Open. Its note's row is scrolled to and flashes. A highlight's
@@ -4773,24 +4782,25 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its parent and the parent's folded ones unfolded for it, and flashes
   // (the scroll effect below). A hunk of the page's file (an agent's change,
   // `where.file`) is the code view's to land on once it draws it: a
-  // `pageTarget` of kind "hunk" (documents/viewers/TextViewer.jsx), the
+  // `pageTarget` of kind "hunk" (documents/viewers/useCodeReview.jsx), the
   // document pane opened for it (a phone's notes or chat put away). The
   // navigation (gammaNav) holds it, so what it reads besides refs is among
   // the navigation's deps.
-  // The review's cursor (chat/reviewOrder.js) on a change landed on, its
-  // page's or another's: Previous and Next go on from there.
+  // The review's cursor (chat/reviewOrder.js) on a note's change landed on,
+  // its page's or another's: the header's Previous and Next go on from
+  // there. A hunk's landing leaves it where it was.
   const cursorOnChange = (pageId, where) => {
     if (where.key && reviewCursor(pageId)?.key !== where.key) setReviewCursor(pageId, { key: where.key, pos: null });
   };
   const landOnChange = (where) => {
     if (!where?.blockId) return;
-    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.file) { // a hunk of the page's file: the code view's jump, once it draws it
       setPageTarget({ kind: "hunk", pageId: where.pageId || focusedBlockId, change: where.file });
       setPdfHidden(false);
       setPhonePanel(null);
       return;
     }
+    cursorOnChange(where.pageId || focusedBlockId, where);
     if (where.struck) {
       scrollToBlock({ struck: where.struck, parent: where.blockId });
       return;
@@ -4891,7 +4901,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     caretRef,
     caretBeforeRef,
     // the review decisions' place among this history's entries
-    onHistoryDrop: (count) => noteReview.historyDropped(null, "notes", count),
+    onHistoryDrop: (count) => decisionLog.historyDropped(null, "notes", count),
     onCaret: (caret) => { pendingCaretRef.current = caret; },
     // a run of typing in a box's editor merges like one in a row's, and
     // an undo there keeps that editor, not the box's row, open
@@ -5623,7 +5633,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // A jump to an agent's change from a reply's row or Settings' Open
   // (GammaNavContext's openChange, chat/AgentChanges.jsx; `where` is
-  // chat/noteReview.js changeLanding's): on the open page, landOnChange;
+  // chat/reviewChanges.js changeLanding's): on the open page, landOnChange;
   // else a link jump to its page, which Back returns from, landing on the
   // note (a highlight's or a drawing's passage with it, as openBlock's
   // `block` lands), at the PDF page of a text box or a picture on one (as a
@@ -5634,7 +5644,6 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     const pageId = where.pageId || (findBlock(blocks, where.blockId) ? focusedBlockId : await pageOfBlock(where.blockId));
     if (pageId && pageId === focusedBlockId) { landOnChange(where); return; }
     if (!pageId) { await openBlockLink(where.blockId); return; }
-    cursorOnChange(pageId, where);
     if (where.file) { // a hunk of its file: the code view lands on it once it draws it, its pane open
       setPageTarget({ kind: "hunk", pageId, change: where.file });
       await openBlock(pageId, { pushNav: true, link: true });
@@ -5642,6 +5651,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       setPhonePanel(null);
       return;
     }
+    cursorOnChange(pageId, where);
     if (where.struck) {
       // once opened (its answer is the PDF's address, "" for none; nothing
       // for an open that failed or was taken over), the struck row's jump
@@ -5942,10 +5952,18 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     try {
       const data = await apiJson(`${API}/blocks/${blockId}/subtree`);
       if (!current()) return;
-      pageReading.knowReading(blockId, data.reading, since);
+      pageReading.knowTree(blockId, data, since);
       const children = collabRef.current.overlay(blockId, data.block?.children || []);
       loadedSeqRef.current = data.seq ?? null;
       setBlocks(loaded(children));
+      // The page's own document as fetched: a version replaced while this
+      // tab missed its op (a file saved online, pulled from a disk) reaches
+      // the viewer as the op would have brought it, so the code view reads
+      // the new text.
+      const doc = data.block?.properties?.doc;
+      if (doc && JSON.stringify(doc) !== JSON.stringify(focusedBlock?.properties?.doc)) {
+        applyRemoteRef.current?.([{ op: "set", id: blockId, props: { doc } }], blockId);
+      }
       r.tries = 0;
       postPill("refresh", null);
     } catch (err) {
@@ -7153,7 +7171,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // Its Reading is known before the page shows, so the render that
       // shows it locks it (`readingHere`), and this open's choices go by it;
       // a switch of it since the read was sent stands.
-      pageReading.knowReading(blockId, subtreeData.reading, since);
+      pageReading.knowTree(blockId, subtreeData, since);
       const locked = viewOnly || pageReading.reading(blockId);
 
       setMissingPage(null);
@@ -8575,20 +8593,29 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     clearInkRuler();
     clearInkZoom();
   }
-  // Reading set on the open page (editor/ReviewMode.jsx), once what is
-  // being written has landed, since the server refuses this account's
-  // writes to the page from then on: the row editor closed (its close may
-  // tidy a table), the text box and the picture let go, the lasso cleared
-  // and the ink tools put down, at once (flushSync: what they leave is
-  // queued before the flush), a note's or a highlight's wait for a press
-  // ended, then the page's queued edits, the handwriting and the typing in
-  // its file's code view sent (documents/textSessions.js). A save
-  // that does not get through leaves the page as it was, and says so
-  // (ReviewMode's status), as a recording running on the page does: its
-  // writes go on until it is stopped.
-  async function enterReading(pageId) {
-    if (recorderStore.coarseNow()?.pageId === pageId) throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
-    if (pageId === focusedBlockId) {
+  // What is being written on a surface of a page lands before the surface
+  // takes another mode (editor/ReviewMode.jsx, editingModes.choose), so it
+  // is saved under the mode it was typed in, and before Reading, since the
+  // server refuses this account's writes to it from then on. A save that
+  // does not get through leaves the surface as it was, and says so
+  // (ReviewMode's status). Leaving Reading has nothing to send: the server
+  // refused this account's writes there.
+  //
+  // The notes' (the header's switcher): the page's queued edits and the
+  // handwriting sent, the file's typing going on. Before Reading, first the
+  // row editor closed (its close may tidy a table), the text box and the
+  // picture let go, the lasso cleared and the ink tools put down, at once
+  // (flushSync: what they leave is queued before the flush), a note's or a
+  // highlight's wait for a press ended; a recording running on the page
+  // holds Reading back, as its writes go on until it is stopped. Between
+  // Editing and Reviewing the tools and the selection stay.
+  async function flushNotes(pageId, mode) {
+    if (pageReading.reading(pageId)) return;
+    if (mode === "reading" && recorderStore.coarseNow()?.pageId === pageId) {
+      throw new Error(t("A recording is running on this page: stop it first, then set the page to Reading."));
+    }
+    if (pageId !== focusedBlockId) return;
+    if (mode === "reading") {
       flushSync(() => {
         setView((v) => (v.editingId ? closeEditing(v, v.editingId) : v));
         textBoxes.actions.onBoxDeselect();
@@ -8597,14 +8624,40 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         closeInkStrip();
         hlWait.end();
       });
-      await collabRef.current.flush();
-      await flushInk();
-      const fileSaved = await flushFile(pageId);
-      if (!fileSaved || collabRef.current.hasPending(pageId) || inkPending() || fileHasPending(pageId)) {
-        throw new Error(t("Your latest edits are not saved yet, so this page was not set to Reading."));
-      }
     }
-    await pageReading.setReading(pageId, true);
+    await collabRef.current.flush();
+    await flushInk();
+    if (collabRef.current.hasPending(pageId) || inkPending()) {
+      throw new Error(t("Your latest edits are not saved yet, so this page's mode was not changed."));
+    }
+  }
+  // The file's (the code view's switcher), the notes untouched
+  // (documents/textSessions.js): before Reading, which is this file's
+  // alone, its own typing sent; before Editing or Reviewing, the account's
+  // for every file, every file's typing sent, but this one's while it is set
+  // to Reading (refused there, it is sent once the lift comes: a code view
+  // holding a refused save saves it once Reading lifts, useTextSource), and
+  // none when only this file's Reading lifts, the mode staying.
+  async function flushFile(pageId, mode) {
+    const reading = pageReading.reading(pageId, "file");
+    if (reading && (mode === "reviewing") === editingModes.reviewing("file")) return undefined;
+    // Typing refused as too large to keep as a suggestion goes under
+    // Editing, as its refusal asks: sent once that mode is in place.
+    const held = await flushHeldFiles(mode === "editing", mode === "reading" ? { only: pageId } : { except: reading ? pageId : "" });
+    if (held.left.includes(pageId)) throw new Error(t("Your latest edits to this file are not saved yet, so its mode was not changed."));
+    if (held.left.length) {
+      // named as the library knows them, else as the server does; one count for the rest
+      const unknown = held.left.filter((id) => !pagesById.get(id)?.content);
+      const read = unknown.length ? await apiJson(`${API}/pages/summaries`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: unknown }),
+      }).catch(() => null) : null;
+      const titles = new Map((read?.pages || []).map((p) => [p.id, p.content]));
+      const names = held.left.map((id) => pagesById.get(id)?.content || titles.get(id)).filter(Boolean);
+      const rest = held.left.length - names.length;
+      const files = [...names, ...(rest ? [tn("{n} other file", "{n} other files", rest)] : [])].join(", ");
+      throw new Error(t("Your latest edits to {files} are not saved yet, so the mode of source files was not changed.", { files }));
+    }
+    return held.resend;
   }
   // The strip's keys while it is open (ink/useStripKeys.js; the table is
   // ink/stripKeys.js): in the capture phase, so the page's block undo
@@ -9624,10 +9677,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         return undefined;
     }
   }
-  // The Save command and the viewer use the same work folder permissions.
-  const textVault = vault.state?.vault;
-  const fileWritable = !readOnly && review === "decide" && !!textVault?.work_folder && !textVault.paused && !textVault.choosing
-    && textVault.text_editor === true;
+  // The Save command and the viewer use the same permission: an editor of
+  // the workspace on a work folder's text file, on whichever server keeps it
+  // (in place on this computer's, stored on another's); the session's read
+  // (GET /api/pages/<id>/text) says the rest: a paused vault, a folder whose
+  // computer has not allowed online edits, a file past the editor's limits.
+  const fileWritable = !!fileReview && !!workFolderOf(focusedBlock) && doc?.format === "text";
   bindingsRef.current = keybindings;
   appCmdRef.current = {
     shareMode, homeMode, readOnly, hasPage: !!focusedBlockId, hasPdf: !!pdfUrl && !homeMode, hasDoc: !!doc && !homeMode, commentsOn,
@@ -9650,7 +9705,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // The tab the strip shows active: a pressed one whose page is still on
     // its way, else the open page's.
     closeTab: () => closeTab(tabPick || focusedBlockId),
-    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileCanSave(focusedBlockId),
+    canSaveText: () => !homeMode && docView.shown && docView.viewer === "text" && fileWritable && fileReview === "decide"
+      && fileCanSave(focusedBlockId),
     saveTextFile: () => { requestFileSave(focusedBlockId); },
     mouseBack: () => {
       if (navStackLen) goBackNavRef.current?.();
@@ -10796,13 +10852,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone). The code view edits a work folder's text file where
-  // this computer's server keeps the folder, unpaused and done choosing,
-  // and offers the editor (`vault.text_editor`, useVault: the desktop app),
-  // for an editor of the workspace on a page not set to Reading.
+  // the desktop alone). The code view edits a work folder's text file for
+  // an editor of the workspace (`fileWritable`); read-only while the file is
+  // set to Reading (`review` "draw"), which its own switcher in the code
+  // view's bar sets (`onFileFlush`), apart from the notes'.
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review, writable: fileWritable, checkingAccess: vault.checking && review === "decide" && inPlace(doc), scale: pdfScale,
+    review: fileReview, writable: fileWritable, scale: pdfScale,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
@@ -10828,6 +10884,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onMarginLost: marginLost,
     onAskRegion: shareMode ? null : (position) => addChatPicture(regionPicture("area", focusedBlockId, 1, regionBox(position))),
     onReveal: IS_DESKTOP && focusedFile ? () => askShell("reveal-on-disk", { page: focusedBlockId }) : null,
+    // the file's own Editing / Reviewing / Reading switcher, for an editor
+    // of a work folder's text file (where the file's mode takes effect)
+    onFileFlush: fileWritable ? flushFile : null,
+    onStatus: setStatus,
   });
   // Kept by identity while the colours are the same (highlights are rebuilt
   // from the tree on every edit): a row prop of every block.
@@ -11742,7 +11802,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                     the way out of it; a step to one lands where it shows
                     (landOnChange) */}
                 {!viewOnly ? (
-                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onReading={enterReading} onStatus={setStatus} />
+                  <ReviewMode pageId={focusedBlockId} blocks={blocks} onLand={landOnChange} onFlush={flushNotes} onStatus={setStatus} />
                 ) : null}
                 {hasSheets && !notebook ? (
                   // the way to the notebook view that stays in sight, opening at the sheet in view
@@ -13336,6 +13396,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
                 title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
             ) : null}
+            {shellTakes("add-synced-folder") ? (
+              <MenuItem icon={HardDriveIcon} disabled={loading}
+                onClick={() => { setOpenPopover(null); askShell("add-synced-folder", {}); }}
+                title={t("A directory on this computer becomes a folder of Gamma, its files kept in step with it")}>{t("Add a synced folder…")}</MenuItem>
+            ) : null}
             <MenuItem icon={FilePlusIcon} data-guide="add.newPage" onClick={() => createPage()}>{t("New page")}</MenuItem>
             <MenuItem icon={NotebookIcon} data-guide="add.newNotebook" onClick={() => createNotebook()}
               title={t("A page of blank paper to write on, with pages added as you go")}>{t("New notebook")}</MenuItem>
@@ -14854,18 +14919,19 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <LazyBoundary>
           <TrackDialog link={vault.tracking.link} fresh={vault.tracking.fresh} tick={vault.tracking.tick} setStatus={setStatus}
             onClose={vault.closeTracking}
-            onSaved={(ticked, reviewOnly) => {
+            onSaved={(ticked, settingsOnly) => {
               const { link, tick } = vault.tracking;
               vault.closeTracking();
-              if (reviewOnly) {
+              if (settingsOnly) {
                 vault.refreshLinks();
                 setStatus(t("Saved"));
                 return;
               }
               // A file opened from this computer (?tick=) in a work folder of
-              // this server: left unticked, said so; ticked, its page opens
-              // once the round read it.
-              const lands = tick && !link.remote_url ? ticked : null;
+              // this server (a folder of another server is tracked over the
+              // window, explorer/trackOverlay.jsx): left unticked, said so;
+              // ticked, its page opens once the round read it.
+              const lands = tick ? ticked : null;
               const file = baseName(tick);
               setStatus(lands === false ? t("{file} was left unticked, so it is not a page of this synced folder.", { file })
                 : t("Saved. The synced folder reads its files now."));

@@ -251,9 +251,9 @@ in its browser tab). AI keys, provider choice and the preference profile
 belong to the account. Open tabs, recents, reading positions and saved
 layouts belong to an **account and workspace**; the server keeps the
 first three in the workspace's pages.db (`workspace_prefs`), and an
-account's go when it leaves the workspace or is deleted. So do the pages
-it set to Reading (`page_reading`, [ai.md](ai.md#reading-a-page)), a lock
-for that account alone. A page's suggestions are its editors': every owner
+account's go when it leaves the workspace or is deleted. So do the account's
+[Reading locks](ai.md#reading-a-page) on notes (`page_reading`) and
+source files (`file_reading`). A page's suggestions are its editors': every owner
 and editor sees and decides them, whoever made them, and a viewer sees none
 ([ai.md](ai.md#reviewing-changes)). Inbox items are
 the account's too, in users.db: an account's go when it leaves the
@@ -413,9 +413,10 @@ recents and reading positions: a zip's pages.db has `workspace_prefs`
 empty, none of its bytes left (`ws_backup.PRIVATE_TABLES`), and a restore
 keeps the live rows. The same holds for the other private tables: the
 comment follows (`page_follows`), the computer chats, the journal of
-changes (`agent_changes`) and the Reading locks (`page_reading`). A replace
-restore closes the journal's open suggestions as kept, since the notes no
-longer read as they recorded (`agent_changes.keep_open`).
+changes (`agent_changes`) and both Reading tables (`page_reading` and
+`file_reading`). A replace restore marks open note suggestions as kept.
+File suggestions stay open if the restored copy contains their page
+(`agent_changes.keep_open`).
 
 A snapshot copies the databases first (the SQLite backup API) and lists the
 uploads only after that, so every file the copied pages name is on disk when

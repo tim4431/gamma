@@ -43,7 +43,6 @@ def disk(tmp_path, monkeypatch):
     monkeypatch.setenv("GAMMA_FOLDER_LINKS", "1")
     monkeypatch.setattr(folder_links, "run_in_background", lambda link_id, **kw: None)
     monkeypatch.setattr(folder_links, "due", lambda link: "")
-    monkeypatch.setattr(folder_links, "HOT_S", 3600)
     monkeypatch.setattr(kinds, "SETTLE_NOTE_S", 0)
     monkeypatch.setattr(gamma_sync, "SETTLE_S", 0)
     monkeypatch.setattr(vault_store, "MISSING_S", 0)

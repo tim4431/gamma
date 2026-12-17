@@ -306,7 +306,7 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("viewers: Ctrl+F in the code view opens CodeMirror's Find and not Gamma's search; Enter selects the match; the bar's Find does the same", async () => {
+    await step("viewers: Ctrl+F in the code view opens CodeMirror's Find and not Gamma's search; Enter selects the match, F3 and Shift+F3 step through the matches; the bar's Find does the same", async () => {
       const ctx = await desktop();
       const page = await openPage(ctx, at(ids["main.tex"]));
       try {
@@ -336,6 +336,13 @@ export async function viewerScenarios(env) {
         const match = page.locator(".docTextView .cm-searchMatch-selected");
         await match.first().waitFor();
         assertEq((await match.allInnerTexts()).join(""), "section{Energy}", "Enter selects the match");
+        // five matches, so a step either way says which way it went (with two, both wrap to the other)
+        await field.fill("level 19");
+        await until(async () => (await count.innerText()) === "1 of 5", { what: "the first of levels 19 and 190 to 193" });
+        await page.keyboard.press("F3");
+        await until(async () => (await count.innerText()) === "2 of 5", { what: "F3 steps to the next match" });
+        await page.keyboard.press("Shift+F3");
+        await until(async () => (await count.innerText()) === "1 of 5", { what: "Shift+F3 steps back" });
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
         await page.locator(".docTextBar").getByRole("button", { name: "Find", exact: true }).click();
@@ -359,19 +366,16 @@ export async function viewerScenarios(env) {
     await step("viewers: editing, undo and download follow the live file while the display request stalls and fails", async () => {
       const ctx = await desktop();
       const upload = /\/api\/uploads\/[a-f0-9]+\.tex(?:\?|$)/;
-      let respond, allowEditor, allowAccess;
+      let respond, allowEditor;
       const gate = new Promise((resolve) => { respond = resolve; });
       const editorGate = new Promise((resolve) => { allowEditor = resolve; });
-      const access = new Promise((resolve) => { allowAccess = resolve; });
-      await ctx.route("**/api/folder-links/page/" + ids["main.tex"], async (r) => { await access; await r.continue(); });
-      await ctx.route("**/api/folder-links/page/*/text*", async (r) => { await editorGate; await r.continue(); });
+      await ctx.route("**/api/pages/*/text*", async (r) => { await editorGate; await r.continue(); });
       await ctx.route(upload, async (r) => { allowEditor(); await gate; await r.fulfill({ status: 503 }); });
       const page = await openPage(ctx, at(ids["main.tex"]));
       try {
         const content = page.locator(".docTextContent[contenteditable=true]");
         await page.locator(".docTextView .ec-status[data-kind=opening]").waitFor();
-        assertEq(await content.count(), 0, "a pending work folder check grants no edit access");
-        allowAccess();
+        assertEq(await content.count(), 0, "a pending session read grants no edit access");
         await content.waitFor({ timeout: 15000 });
         const meta = page.locator(".docTextMeta");
         const lines = files["main.tex"].split("\n").length;
@@ -394,7 +398,7 @@ export async function viewerScenarios(env) {
         }
         assertEq(await page.locator(".docTextSave").innerText(), "Saved", "undo to disk cancels the save");
         assertNoProblems(page, [/GET \/api\/uploads\/[0-9a-f]+\.tex.* -> 503$/]);
-      } finally { allowAccess(); allowEditor(); respond(); await ctx.close(); }
+      } finally { allowEditor(); respond(); await ctx.close(); }
     });
 
     await step("viewers: file and page drops stay out of the source, plain text still drops into it", async () => {
@@ -466,7 +470,7 @@ export async function viewerScenarios(env) {
         // the line under the bar saying why (the editor's read answers 400)
         await page.locator(".docTextNote", { hasText: "Read-only here: The file is larger than Gamma edits" }).waitFor({ timeout: 15000 });
         assertEq(await code(page).getAttribute("contenteditable"), "false", "read-only");
-        assertNoProblems(page, [/GET \/api\/folder-links\/page\/[^/]+\/text -> 400$/]);
+        assertNoProblems(page, [/GET \/api\/pages\/[^/]+\/text -> 400$/]);
       } finally { await ctx.close(); }
     });
 
@@ -810,7 +814,7 @@ export async function viewerScenarios(env) {
     // reached the .tex file, including during interrupted input and saves.
     const texFile = path.join(dir, "main.tex");
     const diskText = () => fs.readFileSync(texFile, "utf8");
-    const textApi = "**/api/folder-links/page/" + ids["main.tex"] + "/text*";
+    const textApi = "**/api/pages/" + ids["main.tex"] + "/text*";
     const editorPage = async (ctx, { clock = false } = {}) => {
       const page = await openPage(ctx);
       if (clock) await page.clock.install();
@@ -835,7 +839,7 @@ export async function viewerScenarios(env) {
       try {
         const initial = diskText(), writes = [];
         page.on("request", (r) => {
-          if (r.method() === "PUT" && r.url().includes("/folder-links/page/")) writes.push(r.postDataJSON().text);
+          if (r.method() === "PUT" && r.url().includes("/api/pages/") && r.url().includes("/text")) writes.push(r.postDataJSON().text);
         });
         const cdp = await ctx.newCDPSession(page);
         const compose = (text) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
@@ -924,7 +928,7 @@ export async function viewerScenarios(env) {
         await view.locator(".ec-status[data-kind=saved]").waitFor();
         await focused(input, "a successful Apply returns the keyboard to the file");
         assertEq(writes, 2);
-        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]);
       } finally { unblock(); await ctx.close(); }
     });
 
@@ -995,7 +999,7 @@ export async function viewerScenarios(env) {
         await view.locator(".ec-status[data-kind=saved]").waitFor();
         await focused(find, "the delayed answer leaves focus in Find");
         assertEq(writes, 2, "just the refused write and the final choice");
-        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]);
       } finally { unblock(); await ctx.close(); }
     });
 
@@ -1019,7 +1023,7 @@ export async function viewerScenarios(env) {
         await page.keyboard.press("ControlOrMeta+s");
         await until(() => diskText() === incoming, { what: "undo preserves the incoming line" });
         await view.locator(".ec-status[data-kind=saved]").waitFor();
-        assertNoProblems(page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 409$/]);
+        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]);
       } finally { await ctx.close(); }
     });
 
@@ -1043,7 +1047,7 @@ export async function viewerScenarios(env) {
         await second.view.locator(".ec-status[data-kind=saved]").waitFor();
         assertNoProblems(second.page);
         await second.page.close();
-        assertNoProblems(first.page, [/PUT \/api\/folder-links\/page\/.*\/text.* -> 400$/]);
+        assertNoProblems(first.page, [/PUT \/api\/pages\/[^/]+\/text.* -> 400$/]);
         await first.page.close();
         const next = await editorPage(ctx);
         await button(next.view, "Discard").click();
@@ -1071,7 +1075,7 @@ export async function viewerScenarios(env) {
 
     await step("viewers: review actions leave the file name readable, Undo reopens a rejected deletion and Redo restores the line once", async () => {
       const ctx = await desktop({ viewport: { width: 641, height: 760 } });
-      const reviewing = (value) => user.api("/api/prefs/ai-review", { method: "PUT", body: { value } });
+      const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
       await reviewing(true);
       try {
         const { page, view, input } = await editorPage(ctx);

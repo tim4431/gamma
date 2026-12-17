@@ -16,6 +16,9 @@
 //   │ workspace's own Gamma frontend (http://…)         │
 //   └──────────────────────────────────────────────────┘
 //
+// A third view comes over the content for a while: the tracking dialog of a
+// work folder of another server, the host's page (openTrackOverlay).
+//
 // The shell owns only its chrome (bar + launcher), the server registry and
 // sidecar lifecycles. It reads two things off Gamma: the `data-theme`
 // attribute the preload mirrors so the chrome paints in the same theme, and
@@ -61,13 +64,14 @@ const microphone = require('./lib/microphone');
 const permissions = require('./lib/permissions');
 const agentAsks = require('./lib/agentAsks');
 const fileClipboard = require('./lib/fileClipboard');
-const { pages: shellPages, isShellPage, trustedShellSender } = require('./lib/shellSecurity');
+const { pages: shellPages, isShellPage, trustedShellSender, trackPageAllows, fromTrackOverlay } = require('./lib/shellSecurity');
 const windowControls = require('./lib/windowControls');
 const terminal = require('./lib/terminal');
 const certs = require('./lib/certs');
 const hostScope = require('./lib/hostScope');
 const addresses = require('./lib/addresses');
 const vaults = require('./lib/vaults');
+const remoteFolders = require('./lib/remoteFolders');
 const thisComputer = require('./lib/thisComputer');
 const syncPanel = require('./lib/syncPanel');
 const agentAskBar = require('./lib/agentAskBar');
@@ -246,7 +250,11 @@ function layout() {
   bar.setBounds({ x: 0, y: 0, width: w, height: barH });
   content.setBounds({ x: 0, y: BAR_H, width: w, height: Math.max(0, h - BAR_H) });
   content.setVisible(!agentAskBar.shownKey);
-  if (TEST_MINIMIZED) for (const v of [bar, content]) emulateViewSize(v);
+  if (trackOverlay) {
+    trackOverlay.view.setBounds({ x: 0, y: BAR_H, width: w, height: Math.max(0, h - BAR_H) });
+    trackOverlay.view.setVisible(trackOverlay.loaded && !agentAskBar.shownKey);
+  }
+  if (TEST_MINIMIZED) for (const v of [bar, content, trackOverlay && trackOverlay.view]) if (v) emulateViewSize(v);
 }
 
 // A page takes its size from the window's client area, of which a minimized
@@ -491,6 +499,7 @@ function createWindow({ inactive = false } = {}) {
   });
   win.on('closed', () => {
     if (win !== self) return; // a window made since is not this one's to clear
+    closeTrackOverlay();
     // The views go with the window (they would otherwise live on, detached),
     // and nothing is open any more: a window shown later loads afresh.
     for (const v of [bar, content]) {
@@ -508,6 +517,103 @@ function createWindow({ inactive = false } = {}) {
     agentAskBar.redrawCard(); // a card still waiting is drawn again in the next window, armed afresh
     vaults.cancelVaultAsk(); // its panel went with the window
   });
+}
+
+// The tracking dialog of a work folder of another server, over the content
+// (lib/remoteFolders.js trackOver): a view of its own, below the bar, sized,
+// focused, hidden and closed with the window, that shows the host's page in
+// the host's own session, the one that made the link (`keeping-<hostId>`,
+// main.js localServer), so the window never leaves the server it shows and
+// the directory's names stay on this computer. Its page is held to the
+// host's origin (shellSecurity.trackPageAllows), opens no window, may use
+// nothing and downloads nothing (guardPartition), and has no bridge: its
+// preload passes on one word, `track-done` (trackDone). Closed, `done`
+// reads what became of the link. `{ view, origin, linkId, done, loaded }`.
+let trackOverlay = null;
+
+async function openTrackOverlay({ hostId, origin, linkId, ws, tick = '', done }) {
+  if (!win) await showWindow();
+  closeTrackOverlay();
+  const partition = `keeping-${hostId}`;
+  guardPartition(partition);
+  const view = new WebContentsView({ webPreferences: { partition, preload: path.join(__dirname, 'preload.js'), contextIsolation: true,
+    nodeIntegration: false, sandbox: true, additionalArguments: ['--gamma-track-overlay'] } });
+  view.setBackgroundColor('#00000000'); // its page is a dialog on a transparent ground: the window shows through
+  const overlay = { view, origin, linkId, done, loaded: false };
+  trackOverlay = overlay;
+  const wc = view.webContents;
+  const guard = (event, url) => { if (!trackPageAllows(url, origin)) event.preventDefault(); };
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  wc.on('will-frame-navigate', (details) => { if (!trackPageAllows(details.url, origin)) details.preventDefault(); });
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('select-bluetooth-device', (event, _devices, callback) => { event.preventDefault(); callback(''); });
+  // shown once its page is there, so no blank sheet hides the window meanwhile
+  wc.on('did-finish-load', () => {
+    if (trackOverlay !== overlay) return;
+    overlay.loaded = true;
+    layout();
+    wc.focus();
+  });
+  wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || trackOverlay !== overlay) return; // -3: a load the next one replaced
+    showNotice(`Could not open Choose files…: ${description || code}`);
+    closeTrackOverlay({ failed: true });
+  });
+  wc.on('render-process-gone', () => { if (trackOverlay === overlay) closeTrackOverlay(); });
+  wc.on('focus', () => { if (barExpanded) setBarExpanded(false); });
+  if (TEST_MINIMIZED) wc.on('did-navigate', () => { sizedViews.add(view); emulateViewSize(view); });
+  view.setVisible(false);
+  win.contentView.addChildView(view);
+  win.contentView.addChildView(bar); // the bar back on top, its menus over the dialog
+  layout();
+  const q = new URLSearchParams({ dialog: 'track', link: linkId, ws: ws || '', theme: currentTheme() }); // in the window's theme
+  if (tick) q.set('tick', tick);
+  wc.loadURL(`${origin}/?${q}`).catch(() => {});
+}
+
+// What a page in a host's own session may do, set once per session: ask for
+// no permission, download nothing. The main process's calls through it
+// (localServer) are not pages and go on.
+const guardedPartitions = new Set();
+function guardPartition(partition) {
+  if (guardedPartitions.has(partition)) return;
+  guardedPartitions.add(partition);
+  const ses = session.fromPartition(partition);
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.on('will-download', (_e, item) => item.cancel());
+}
+
+// The tracking dialog's view gone (its word, the window closing or showing
+// something else, its page failing), then what became of the link read and
+// said (`done`, lib/remoteFolders.js trackedSaid), told how it went: `refused`, a
+// Cancel the server refused (its page's word); `failed`, its page did not
+// load, which the bar said already.
+function closeTrackOverlay({ refused = false, failed = false } = {}) {
+  const overlay = trackOverlay;
+  if (!overlay) return;
+  trackOverlay = null;
+  try {
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(overlay.view); // a closed window has no views to take it from
+  } catch {}
+  try {
+    if (!overlay.view.webContents.isDestroyed()) overlay.view.webContents.close(); // else its page lives on, detached
+  } catch {}
+  if (content && !content.webContents.isDestroyed()) content.webContents.focus();
+  if (overlay.done) overlay.done({ refused, failed });
+}
+
+// The overlay's page says its dialog closed (`shell:track-done`, `linkId`,
+// `refused` for a Cancel the server refused): taken only from that view's
+// main frame at the host's origin, for the link it was opened for
+// (shellSecurity.fromTrackOverlay); the page's word is not what became of
+// the link, which the host is asked (closeTrackOverlay), and only words
+// the bar.
+function trackDone(event, linkId, refused = false) {
+  if (!fromTrackOverlay(event, trackOverlay) || linkId !== trackOverlay.linkId) return false;
+  closeTrackOverlay({ refused });
+  return true;
 }
 
 function openExternal(url) {
@@ -590,6 +696,7 @@ function launcherError(error, serverId) {
 function loadLauncher(error, serverId) {
   if (!win) return;
   vaults.cancelVaultAsk();
+  closeTrackOverlay();
   current = null;
   gamma = null;
   busy = null;
@@ -614,7 +721,9 @@ function currentWsId() {
 
 // Gamma's workspaces on the open server, read from `/api/session` with the
 // content session's cookies (a public API call, nothing injected into the
-// page). Anonymous (not signed in) → null. Lands asynchronously via pushState.
+// page). Anonymous (not signed in) → null. Lands asynchronously via pushState;
+// an answer for a server the window no longer shows is dropped, and the one
+// it shows now is read instead.
 function refreshGamma() {
   if (!current || !content || content.webContents.isDestroyed()) return;
   const url = content.webContents.getURL();
@@ -632,15 +741,17 @@ function refreshGamma() {
     .fetch(origin + '/api/session', { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(5000) })
     .then((r) => (r.ok ? r.json() : null))
     .then(async (j) => {
+      if (current !== server) return;
       gamma = j && j.user
         ? { user: j.user, guest: Boolean(j.is_guest), current: currentWsId() || j.default_workspace || '', list: j.workspaces || [] }
         : null;
       if (gamma && server.type === 'local') await reconcileMirrors(server.id, origin, ses);
     })
-    .catch(() => { gamma = null; })
+    .catch(() => { if (current === server) gamma = null; })
     .finally(() => {
       gammaFetch = null;
       pushState();
+      if (current && current !== server) refreshGamma();
     });
 }
 
@@ -895,10 +1006,12 @@ async function reachFolder(srv, dir) {
   return true;
 }
 
-// The local server that hosts what this computer keeps of remote servers —
-// the clones and the synced vaults: the first local server, made when
-// there is none (hostOf), started, and signed into with its seeded
-// credentials in the session of `api`.
+// The local server that hosts what this computer keeps of remote servers
+// (hostOf: the first local server, made when there is none), started and
+// signed into with its seeded credentials in the session of `api`: the
+// window's, for a clone, which the window opens there next (keepOffline).
+// The synced vaults reach the host in its own session (lib/vaults.js
+// startHost).
 async function ensureHost(api) {
   const local = vaults.hostOf();
   const entry = await startLocal(local);
@@ -1454,6 +1567,7 @@ async function openServerNow(id) {
   if (!win) createWindow();
   if (current && current.id === id) return { url: current.url, autoLogin: 'already-open' };
   vaults.cancelVaultAsk(); // it was asked about what the window showed
+  closeTrackOverlay(); // its link stays choosing: Choose files… opens it again
   busy = ws.type === 'local' ? `Starting ${ws.name}…` : `Connecting to ${ws.name}…`;
   pushState();
   try {
@@ -1712,7 +1826,8 @@ function registerIpc() {
   ipcMain.handle('shell:folders', shellOnly((wsId) => vaults.listFolders(wsId)));
   ipcMain.handle('shell:add-folder-vault', shellOnly((wsId, folderId) =>
     withDialog('Could not sync the folder with this computer.', oneAsk(() => vaults.addFolderVault(wsId, folderId)))()));
-  ipcMain.handle('shell:add-vault', shellOnly(() => withDialog('Could not add the synced folder.', oneAsk(() => vaults.addDirectoryVault()))()));
+  ipcMain.handle('shell:add-vault', shellOnly(() => withDialog('Could not add the synced folder.', oneAsk(() => vaults.addSyncedFolder()))()));
+  ipcMain.on('shell:track-done', (event, linkId, outcome) => { trackDone(event, String(linkId || ''), outcome === 'refused'); });
   ipcMain.handle('shell:answer-vault', shellOnly((id, answer) => vaults.answerVault(id, answer)));
   ipcMain.handle('shell:keeping', shellOnly(() => { syncPanel.refreshKeeping().catch(() => {}); return syncPanel.keepingState; }));
   // Of a vault's actions, those that change it or run a round leave the sync
@@ -1725,14 +1840,14 @@ function registerIpc() {
   // with this computer…", a page's "Push from a file on this computer…", its
   // file shown in its folder, its missing file located, an opened PDF carried
   // to another server's library, its computer chat continued in a terminal,
-  // the tracking dialog of a work folder of another server answered in the
-  // host's window, `flag` saying whether it was cancelled; Settings → AI's
+  // *Add a synced folder…* in its library menu; Settings → AI's
   // agents of this computer turned on or off, let ask or not, a directory
   // offered to them, a person let use one; the servers this computer
   // answers added, removed, let answer its agents' asks or not), passed on
   // by the page preload: only from the content
   // view's page of the open server, with plain ids, one action at a time
-  // (oneAsk: none while a picker, a question or the vault dialog is up), and
+  // (oneAsk: none while a picker, a question, the vault dialog or a tracking
+  // dialog over the content is up), and
   // at most one a second, so a page asking in a loop opens no row of file
   // manager windows. The native picker and the native question are the
   // user's say, so the page can start nothing on its own.
@@ -1745,7 +1860,7 @@ function registerIpc() {
       showNotice(agentAsks.answerFirst(agentAskBar.askCard()));
       return false;
     }
-    if (busy || vaults.vaultAsk || asking || !current) return false;
+    if (busy || vaults.vaultAsk || asking || trackOverlay || !current) return false;
     let from = '';
     try { from = new URL(event.senderFrame.url).origin; } catch {}
     if (from !== openOrigin() || !ids.every((id) => /^[\w-]{1,64}$/.test(id))) return false;
@@ -1761,7 +1876,6 @@ function registerIpc() {
     'shell:carry-from-page': ['Could not add the page to the other server\'s library.', systemFiles.carryToServer],
     'shell:copy-file-from-page': ['Could not copy the file.', thisComputer.copyFileFromPage],
     'shell:terminal-from-page': ['Could not open a terminal.', thisComputer.terminalFromPage],
-    'shell:tracked-from-page': ['Could not go back to the synced folder.', vaults.trackedFromPage],
     'shell:set-agent-from-page': ['Could not change the agent.', thisComputer.setAgentFromPage],
     'shell:agent-runs-from-page': ['Could not change what the agent may run.', thisComputer.agentRunsFromPage],
     'shell:agent-dirs-from-page': ['Could not offer the directory.', thisComputer.agentDirsFromPage],
@@ -1776,6 +1890,11 @@ function registerIpc() {
       withDialog(message, oneAsk(() => run(wsId, id, flag === true, ...more)))().catch(() => {});
     });
   }
+  // *Add a synced folder…* of the page's library menu: the workspace it was asked in, and nothing else.
+  ipcMain.on('shell:add-synced-folder-from-page', (event, wsId) => {
+    if (!fromPage(event, wsId)) return;
+    withDialog('Could not add the synced folder.', oneAsk(() => vaults.addSyncedFolder(wsId)))().catch(() => {});
+  });
   // Reveal a directory a link of the open server's workspace writes — only such a one.
   ipcMain.handle('shell:open-path', shellOnly(async (wsId, p) => {
     const { links } = await vaults.listFolders(wsId);
@@ -1908,10 +2027,11 @@ async function runSmoke() {
 }
 
 // ---------------------------------------------------------- the sections -----
-// The shell's sections in lib/ (addresses.js, vaults.js, thisComputer.js,
-// syncPanel.js, agentAskBar.js, systemFiles.js) share one context, `ctx`:
-// main.js's window and server state as accessors, the functions of main.js
-// they call, and every section's exported names, its state through getters.
+// The shell's sections in lib/ (addresses.js, vaults.js, remoteFolders.js,
+// thisComputer.js, syncPanel.js, agentAskBar.js, systemFiles.js) share one
+// context, `ctx`: main.js's window and server state as accessors, the
+// functions of main.js they call, and every section's exported names, its
+// state through getters.
 // A section reaches the rest of the shell only through it (`ctx.openServer`,
 // `ctx.busy = …`), so no section requires another; main.js names a
 // section's function by its module (`vaults.addFolderVault`). Each section
@@ -1940,7 +2060,6 @@ const ctx = {
   revokedToken,
   startLocal,
   reachFolder,
-  ensureHost,
   localServer,
   JSON_TYPE,
   shellWord,
@@ -1958,12 +2077,13 @@ const ctx = {
   surfaceWindow,
   offerBackground,
   openGammaWorkspace,
+  openTrackOverlay,
   pushState,
   get opening() { return opening; },
   openServer,
   buildMenu,
 };
-for (const section of [addresses, vaults, thisComputer, syncPanel, agentAskBar, systemFiles]) {
+for (const section of [addresses, vaults, remoteFolders, thisComputer, syncPanel, agentAskBar, systemFiles]) {
   const { init, ...names } = Object.getOwnPropertyDescriptors(section);
   Object.defineProperties(ctx, names);
   section.init(ctx);
@@ -2088,7 +2208,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     openOriginal,
     keepOffline,
     addFolderVault: vaults.addFolderVault,
-    addDirectoryVault: vaults.addDirectoryVault,
+    workFolderOf: vaults.workFolderOf,
     addFileVault: vaults.addFileVault,
     vaultAsk: vaults.vaultAskState,
     answerVault: vaults.answerVault,
@@ -2123,12 +2243,14 @@ if (process.env.GAMMA_SHELL_TEST) {
     carryPage: systemFiles.carryPage,
     carryToServer: systemFiles.carryToServer,
     terminalFromPage: thisComputer.terminalFromPage,
-    trackedFromPage: vaults.trackedFromPage,
+    addSyncedFolder: vaults.addSyncedFolder,
     chooseFiles: vaults.chooseFiles,
+    trackDone,
+    trackOverlay: () => trackOverlay,
     terminals: thisComputer.terminals,
     asked,
     answers,
-    // addresses and certificates: e2e.js's self-signed step and main.test.js
+    // addresses and certificates: e2e.js's self-signed step and addresses.test.js
     moveServer: addresses.moveServer,
     trustCert: addresses.trustCert,
     forgetCert: addresses.forgetCert,
@@ -2146,16 +2268,16 @@ if (process.env.GAMMA_SHELL_TEST) {
     upgrades: addresses.upgrades,
     accepted: addresses.accepted,
     launcherUrl: () => (content ? content.webContents.getURL() : ''),
-    // main.test.js: the window shows server `srv`, `view` standing in for its
-    // content view, `window` (none by default) for the window itself and
-    // `barView` (none) for the bar's.
+    // the tests on test/shellHarness.js: the window shows server `srv`,
+    // `view` standing in for its content view, `window` (none by default)
+    // for the window itself and `barView` (none) for the bar's.
     pretendShown: (srv, view, window = null, barView = null) => {
       current = srv && { id: srv.id, name: srv.name, type: srv.type, url: srv.type === 'local' ? sidecar.status(srv.id).url : srv.url };
       content = view;
       win = window;
       bar = barView;
     },
-    // an agent's ask on this computer: main.test.js and e2e.js
+    // an agent's ask on this computer: agentAskBar.test.js and e2e.js
     agentAsk: agentAskBar.agentAskState,
     answerAgentAsk: agentAskBar.answerAgentAsk,
     agentAskDrawn: agentAskBar.agentAskDrawn,
@@ -2169,7 +2291,7 @@ if (process.env.GAMMA_SHELL_TEST) {
     askAnswers: agentAskBar.askAnswers,
     isLocalPage,
     trayMenu,
-    // main.test.js: the app up (`on`) or not yet, as the boot sets it; → what was handed over meanwhile.
+    // the tests on test/shellHarness.js: the app up (`on`) or not yet, as the boot sets it; → what was handed over meanwhile.
     pretendBooted: systemFiles.boot,
     hintServers: thisComputer.hintServers,
     shellSecret: SHELL_SECRET,

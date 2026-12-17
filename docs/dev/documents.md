@@ -286,6 +286,17 @@ Where a document is written:
   ranges are placed again by their quotes, in the replacement's request
   up to 512 KiB, else by the job
   ([highlight_relocation.md](highlight_relocation.md#text-files)).
+- **A work folder's text file** can be saved through
+  [`PUT /api/pages/{id}/text`](work_folders.md#editing-a-text-file).
+  For a stored file, `replace_attachment` changes only `doc.hash` and
+  `doc.size`. The page keeps its title and metadata, and the document
+  keeps its name, extension, format and `at`. The version check and the
+  journal rows share the document op's transaction. The old upload gets
+  one hour's retention if nothing else uses it. For a file read in place
+  the save writes the file itself and the next round updates `doc`.
+  Where the [mark](work_folders.md#the-mark) allows online editing,
+  a vault replacing a document through `PUT /attachment` must also
+  supply the current hash as `base`.
 - **One library page per stored file**, for every format, keyed by hash
   and extension (`blocks_store.page_for_file(conn, hash, ext)`: the same
   bytes uploaded as `a.txt` and `a.log` are two stored files and two
@@ -1095,8 +1106,8 @@ document pane a format gets: `pdf` → `pdf`, `text` → `text`, `image` →
 has none, since its notes are the file. A Markdown file opened outside
 every vault is not a note: it is a text document (`format: "text"`,
 `ext: ".md"`, read in place), so it gets the code view, coloured as
-Markdown (`language_of` answers `markdown`, `codeLanguages.js` maps it to
-language-data's `Markdown`). No document of format `markdown` is ever
+Markdown (`language_of` answers `markdown`, and `editorProfiles.js` gives
+it language-data's `Markdown` grammar). No document of format `markdown` is ever
 stored. `viewerOf(format, doc)` reads it,
 with `"file"` for a listed document whatever its format ("The listed
 state"). `VIEWERS` is one descriptor per pane, the notebook's included,
@@ -1150,15 +1161,21 @@ seeds no empty note and starts no editor; a file page with nothing
 written yet, and no arrangement of its own, opens with the Notes window
 collapsed to its bar ("Click to start writing" in the tail once it
 opens); only a PDF sets `pdfUrl`, and `docId` is a PDF's hash or "" (its
-readers mean a PDF). `documents/codeLanguages.js`
-`codeLanguageName(doc)` is the text viewer's language: the registry's
-language word (the view's, else the name's own extension's) mapped to a
+readers mean a PDF). `documents/editorProfiles.js` `editorProfile(doc)`
+is how the code view presents the document's language, the registry's
+word (the view's, else the name's own extension's), else plain text's
+defaults. A profile holds three things: `grammar`, a
 `@codemirror/language-data` description name (`latex` → LaTeX, `matlab` →
 Octave, `ini` → Properties files, …), never language-data's own file-name
-matching, which disagrees with the registry; plain text, CSV, BibTeX,
-Typst, reStructuredText and a Makefile are shown plain. It picks the
-grammar alone: the view's bar names the language by `formatLabel`, the
-Format column's word (MATLAB, not Octave). Tests:
+matching, which disagrees with the registry, and absent for a language
+shown plain (plain text, CSV, TSV, BibTeX, Typst, reStructuredText, a
+Makefile); `prose`, lines wrapped by default (plain text, BibTeX, Typst,
+reStructuredText, LaTeX, Markdown; the Wrap button overrides it, and a
+phone always wraps); and `indent`, the indent unit (tabs for Go and a
+Makefile). The editor, its session, the text API, sync and review know a
+text document and nothing of its format, so a new language is a row there
+and a row in the registry. The view's bar names the language by
+`formatLabel`, the Format column's word (MATLAB, not Octave). Tests:
 `tests/documents.test.mjs` and `tests/viewers.test.mjs`.
 
 ### Viewers
@@ -1171,7 +1188,7 @@ image view"); what they are:
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
-| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), coloured by `codeLanguageName`, with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction` |
+| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), presented by `editorProfile` (its grammar, wrapping by default and indent), with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction`, `onFileFlush`, `onStatus` |
 | `image` | the picture at fit or at App's zoom, its regions drawn as the PDF draws areas (dashed with "Drawn on an earlier version of this picture" when `image_position.hash` is not the file's), the comment margin beside it or a badge per commented region, the region drag and its tip (Comment, Note, Ask AI); "Loading…" (`.loadingHint`) in its box until the picture loads; a picture that will not load (the file pane's Try again mounts it again), or no `fileUrl`, hands over to `FilePane`, and the next version of the file mounts a picture again | `doc`, `fileUrl`, `readOnly`, `hidden`, `scale`, `place {top, left, scale}`, `onPlace`, `reportRef`, `regions`, `anchors`, `flashId`, `regionMode`, `onRegion`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `captureRef`, `onAskRegion`, `onReveal` |
 | `media` | `<audio>` or `<video>` with the browser's controls (a `.webm` a video until its metadata says it has no picture), paused when the pane closes | `doc`, `fileUrl`, `hidden`, `onReveal` |
 | `file` | the format's glyph, the name, the format and size (`doc.size`, else one HEAD's `Content-Length`), one sentence (a binary, a listed file, a document at an address, whose `fileUrl` is `""`, a file whose bytes are on another computer, a file that would not play or was binary after all), or, for a viewer's read that failed (`onRetry`), "Could not read this file." with Try again (a 404 still says the bytes are on another computer), Download (not for a listed file, nor one with no `fileUrl`, nor one the HEAD answered 404; no HEAD is sent for those) and Show in Explorer (Finder, the file manager: `vaultState.js` `revealLabel`, with `HardDriveIcon`) where `onReveal` is given | `doc`, `fileUrl`, `onReveal`, `sentence` and `onRetry` (the other panes' hand-over) |
@@ -1187,9 +1204,9 @@ place, onPlace, reportRef, regions, scale}`):
 |---|---|
 | `doc`, `fileUrl`, `pageId` | the page's document, `documentFileUrl(doc, {asset: assetUrl})`, the page |
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
-| `review` | how the page's suggestions show (App's `review`: `decide`, `draw` on a page set to Reading, null for a viewer or a share link), which `readOnly` cannot say: the code view decides an agent's changes to its file only with `decide` |
-| `checkingAccess` | The desktop app is checking the local folder for an in-place document. Show *Opening…* while the answer is outstanding. |
-| `writable` | The page allows editing, `review` is `decide` and `useVault` reports an active local work folder that offers the text editor. The file GET still has to authorize and return complete text. |
+| `review` | App passes `fileReview` for the code view. It is `decide` for an editor, `draw` on a file set to Reading and null for viewers and share links. The page's notes and annotations use their own `readOnly` and review state. |
+| `onFileFlush`, `onStatus` | `flushFile` (null where the file is not writable) and `setStatus`: the code view's own Editing / Reviewing / Reading switcher (`editor/ReviewMode.jsx` `FileMode`) lands the file's typing before a switch and says why one did not happen |
+| `writable` | An editor can open a text session on a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
 | `regions`, `anchors`, `flashId`, `regionMode` | `highlights` and `anchors`, which are the document's (`pageHighlights` / `commentAnchors` with `positionKeyOf(doc)` and `fileHash(doc)`: a PDF's highlights, a picture's regions or a text file's ranges, so the jumps, the margin, the chat and the comment cleanup take a region or a range with no branch); `flashingId`; `areaSelectMode` off a share |
@@ -1274,7 +1291,10 @@ on). In the code view:
   (`onAnchor`). A mouse selection's popup opens where the button was
   released once the hand moves on (`pdf/selectionTip.js`), a finger's
   once its selection is still for 350 ms (`selectionchange`; touch sends
-  no mouseup), and a scroll or a press elsewhere closes it. With a text
+  no mouseup), and a scroll or a press elsewhere closes it. While the
+  file holds typing not saved, none opens and the chat is not told; a
+  selection made then gets both once the typing is saved, read where it
+  stands then, with no second selection. With a text
   highlighter armed a release of the mouse or the pen makes the range at
   once, the selection tinted its colour meanwhile, and the bar over it
   follows where the host gives `onHighlightAction`. The same release (a
@@ -1312,7 +1332,12 @@ on). In the code view:
   each of its lines, so a file can be scanned for its commented lines. A
   click on a mark or a tag jumps to the range (`onRegionJump`: the quote
   to the chat, the row in the notes) and makes its card the active one; a
-  right-click or a held finger opens its menu (`menuPress`).
+  right-click or a held finger opens its menu (`menuPress`). A press is
+  on a range when the character under it is. `textMarks.js`
+  `highlightOfEvent` takes that character from CodeMirror's
+  `posAndSideAtCoords`, which is right at a soft wrap and in right-to-left
+  text. A press in the blank past a line's end, right of a wrapped row or
+  before a line's start is on no range.
 - *The layers beside the text* (`viewers/TextOverlay.jsx`), two because the
   scroller scrolls both ways when lines do not wrap. The badges
   (`.docTextOverlay`, inside CodeMirror's scroller over the content's
@@ -1339,9 +1364,15 @@ on). In the code view:
   draws it now (`highlightPlaces`), wherever the text moved it.
 - *A jump* (`scrollRef`: a thread opened, a row's dot, the pending jump)
   brings the range's first line, where it is drawn now, into view,
-  centred, unless it is in view already, and flashes it; asked before the text of this version is in,
-  while the pane is closed or past the head read so far (the whole file
-  read first), it waits and runs once the text is there.
+  centred, unless it is on screen already, and flashes it. App's flash
+  (a row's dot, a deep link) brings it into view the same way. On screen
+  means inside the scroller's box (`FileControls.jsx` `inSight`, by
+  CodeMirror's `coordsAtPos`). CodeMirror's `visibleRanges` is not that
+  test: it holds the lines drawn past the screen too. Find's typing
+  starts from the selection when it is on screen, else from the top of
+  what is. Asked before the text of this version is in, while the pane is
+  closed or past the head read so far (the whole file read first), a jump
+  waits and runs once the text is there.
 - *A new version of the file* is read at the same top line and applied as
   the change from the text shown (`viewers/textEdit.js` `changesBetween`:
   the lines that differ, each run narrowed to its characters), so the
@@ -1361,7 +1392,8 @@ on). In the code view:
 
 **An agent's changes to the file.** A turn of an agent on this computer
 that changed a work folder's text file journals each changed run of its
-lines, a hunk, as a row of the review journal, a suggestion in Reviewing
+lines, a hunk, as a row of the review journal. It is a suggestion if the
+account was Reviewing files at turn start
 ([ai.md](ai.md#reviewing-changes) "An agent's change to a work folder's
 file"). When a work folder tracks [external edits](work_folders.md#reviewing-external-edits),
 sync records them in the same journal. The viewer labels them **External
@@ -1371,15 +1403,19 @@ own suggestions in Reviewing ("Editing a work folder's text file",
 below). The code view reads the page's open hunks
 (`chat/noteReview.js` `useFileChanges`, by the surface's `pageId`, the
 page watched while `review` is set) and draws those the server measured
-on the version it shows (their record's `hash` the text's). One measured
-on another version than the one shown keeps what was drawn of it, moved
+on the version it shows (their record's `hash` the text's,
+`gamma/file_hunks.py` `settled`). One measured on another version than
+the one shown keeps what was drawn of it, moved
 with the text, until rows measured on the version shown arrive (the new
 text and the new rows reach the view apart, in either order), and one
 never drawn waits, as a range measured on another version reads pending.
 One the server could not measure on the version shown (the file went
 past 1 MiB or stopped being UTF-8 since: the record's `unplaced` names
 that version, `gamma/file_changes.py` settle) is drawn nowhere in the
-text; the strip lists it (below).
+text; the strip lists it (below). The view's part of all this is
+`viewers/useCodeReview.jsx`, a hook TextViewer calls with its view and
+session: it feeds the drawing, holds the typing's, lands the jumps and
+renders each head's buttons.
 
 - *The drawing* (`viewers/textDiff.js`, no React): one state field fed
   `setDiff({changes, fileHash, flash, onHead, layout, base?, local?})`, which draws
@@ -1388,7 +1424,28 @@ text; the strip lists it (below).
   keeps a hunk measured on another version where it was drawn (every
   decoration names its hunk, `spec.hunk`); while typing is not saved the
   hunks are drawn on the saved version's text and mapped through the
-  typing, as the ranges are. In the text (`layout` "inline", the
+  typing, as the ranges are.
+
+  Beside the decorations the field keeps each hunk's lines: its first
+  line's start to its last line's end (`HunkExtent`, a CodeMirror
+  `RangeValue`). It is drawn, mapped and kept as the decorations are, so
+  a line split or joined in the hunk still leaves it its own lines. So
+  does a line a new version adds to a kept hunk. Its sides are -1, as in
+  CodeMirror's own line ranges (`BlockWrapper`): a line begun after the
+  hunk stays out of it. `drawnHeads` ends a saved head at the line
+  holding the extent's end. The typing's heads, drawn again from the
+  text shown, end by their count of lines.
+  - At the extent's end stands its break (`HunkBreak`, sides 1,
+    `MapMode.TrackAfter`). CodeMirror drops it with the line break after
+    the hunk.
+  - A hunk whose text was deleted ends at the line holding its break. It
+    keeps the empty line and what is typed or put back there: a word, its
+    typos fixed, Undo, a paste.
+  - Once its lines went with their break, it ends at its head: the line
+    that took their place is not its own. Lines put back whole there
+    (Undo, a paste) are its own again, ended by its count of lines.
+
+  In the text (`layout` "inline", the
   default) a hunk is drawn as Overleaf draws a tracked change, no line
   tinted: what came marked where it is
   (`.diffIns`), with a green bar where a line came that shows nothing
@@ -1414,8 +1471,9 @@ text; the strip lists it (below).
   inside glued markup, "\begin{document}Hi", takes only its own letters),
   a change sharing only chance letters going and coming whole; a change
   alone between kept text slides along the letters it shares with them to
-  where it starts a line and ends with a break (diff-match-patch's lossless
-  shift, scored by lines), so a line added above `\begin` takes its own
+  where it starts a line and ends with a break (`fileHunks.js`'s own
+  lossless shift, as diff-match-patch's cleanup does it, scored by lines),
+  so a line added above `\begin` takes its own
   "\", not the next line's; it moves only where that scores higher than
   where the comparison put it, and never inside a character, so "the cat
   sat" to "the cat" strikes " sat". A hunk whose words would not fit the
@@ -1453,11 +1511,14 @@ text; the strip lists it (below).
   "unified")`: rows signed − and +). On a switch, a hunk kept from
   another version (drawn before, not measured on the version shown) is
   dropped until the rows and the text agree again.
-- *Your typing as you type*: in Reviewing, in an editable view (not
-  Editing, not a preview), the typing not saved yet is drawn as the
-  reader's suggestion at once, in either layout, with no head: the head
-  and its buttons come with the save, 1.5 s after typing stops or on
-  Ctrl+S, as before. `documents/pendingEdits.js` `pendingPieces` compares
+- *Your typing as you type*: in the file's Reviewing
+  (`editor/editingModes.js` `useReviewing("file")`), in an editable view
+  (not Editing, not a preview), the typing not saved yet is drawn as the
+  reader's suggestion at once, in either layout, each edit with a head of
+  its own and its buttons (below), counted and stepped through by the
+  strip; the save, 1.5 s after typing stops or on Ctrl+S, replaces them
+  with the server's. Typing inside the reader's own open suggestion has
+  that suggestion's head. `documents/pendingEdits.js` `pendingPieces` compares
   the changed lines of the session's base and the text shown (its
   `local` ChangeSet's ranges, capped at a record's size) with
   `inlineEdit`, keeping each region's comparison for the next frame
@@ -1467,16 +1528,22 @@ text; the strip lists it (below).
   suggestion (`own`) draws no removed rows of that suggestion: its
   changed lines are tinted and what came marked, as the suggestion looks
   once saved. `viewers/pendingDiff.js` draws them
-  (`textDiff.js` `pendingDecorations`, keys `live:n`, a field of its own,
-  so the steps, the counts and `hunkAt` never see them) once per
-  animation frame after a change, never during an input method's
+  (`textDiff.js` `pendingDecorations`, keys `live:n`, heads
+  `PendingHeadWidget`, a field of its own, which `drawnHeads` reads beside
+  the saved hunks') once
+  per animation frame after a change, never during an input method's
   composition (again at its end and on blur). While a row is measured on
   another version than the base (a save's answer and its rows cross),
   or the base is the reader's own save and no row measured on it has come
   yet (the session's base `saved`; the first suggestion of a file has no
-  rows before it), the drawing holds, mapped through the typing, until
-  they agree or 2 s pass, so the typing just saved never blinks out
-  before its suggestion is drawn.
+  rows before it; once per saved version, so typing after its rows are
+  decided is drawn at once), the drawing holds, mapped through the
+  typing, until they agree or 2 s pass, so the typing just saved never
+  blinks out before its suggestion is drawn. Each new disagreement (a
+  new base, or rows on another version) holds afresh, so a hold that ran
+  out for one save, which made no suggestion, still holds for the next. When they agree it is drawn
+  again in a microtask, in the same frame as the saved head that takes
+  the place of a pending one.
 - *Its buttons*: each head's element is told to the viewer as its widget
   is drawn and goes (`onHead`), and `editor/ReviewButtons.jsx` is
   portaled into it: ✓ and ✗, who made it, why one stopped, as on a note;
@@ -1486,64 +1553,106 @@ text; the strip lists it (below).
   than sitting past it. A widget's presses are its own (`ignoreEvent`), and
   what went is no text of the file: `user-select: none`, and the popup's
   and the chat's selection leave it out (`textMarks.js` `inCode`).
+  The head of an edit not saved yet carries "Edited by you" with
+  the view's actions (`ReviewButtons` `actions`), each finding the edit
+  under the head in the session at the press. While none of the typing is
+  on its way to the file (no PUT out, the drawing not held for a save's
+  rows), ✗ puts back the saved text where the edit changed it, the
+  minimal inverse of the session's `local` within the edit's lines, as
+  typing isolated in the history (`isolateHistory`), so Ctrl+Z brings it
+  back; nothing is sent. Otherwise ✗, and ✓ always, save the typing
+  (the session's `flushOrThrow`), read the page's rows and decide what the save made of
+  the edit: the one open change of the reader's own measured on the saved
+  version that changes those lines the same way (`fileHunks.js`
+  `sameEdit`; among several alike, the one on its line), as one press of
+  the decision log whose typing depths are taken at the press
+  (`noteReview.decideTyping`). The save merged it with a neighbour, made
+  none, or the text changed meanwhile, and nothing is decided: the bar
+  says "This suggestion changed with your typing: decide it again.", and
+  the saved heads are there to decide.
 - *The strip* (`viewers/FileReviewStrip.jsx`, in the bar while the file
-  has open suggestions, where `review` is set): their count, or "{k} of
-  {n}" while the review's cursor stands on one, Previous and Next through
-  those drawn (the viewer's hunk jump, `landOnHunk`), and, with `decide`,
-  the Accept and Reject of the one it stands on (`ReviewButtons` `bare`),
-  each moving on to the next after it as Word's "Accept and Move to Next"
-  does, then Accept all and Reject all for this file's alone; the layout
+  has suggestions, saved or typed, where `review` is set): their count
+  (the heads drawn and the saved ones drawn nowhere), or "{k} of {n}"
+  while it stands on a head, Previous and Next through the heads drawn,
+  saved or typed, in the order they stand (`viewers/useHeadSteps.js`:
+  `textDiff.js` `drawnHeads`, stepped by the header's `chat/reviewOrder.js`
+  `stepFrom`, each head placed by its offset), from the head landed on
+  last, else, once the
+  reader moved the caret, the one holding it (`hunkHolding`: from its
+  head to the end of its last line, as drawn), else from the top; and,
+  with `decide`, the Accept and Reject of the one it stands on
+  (`ReviewButtons` `bare`), each moving on to the next after it as Word's
+  "Accept and Move to Next" does, unless the reader moved the caret while
+  it was on its way, then Accept all and Reject all for this file's alone
+  (`noteReview.acceptPage`, `rejectPage` on the surface `"file"`; the
+  header passes `"notes"`): the typing saved first,
+  then the ones listed at the press and what the save made of the typing
+  decided as one press (Reject all newest first, stopping at a refusal),
+  one that came meanwhile left open; the layout
   switch; the suggestions not shown on this version are counted and
   listed there, each with its buttons and its diff, so they can still be
   decided ([ui-design.md](ui-design.md) "The code view"). After a
   decision the keys stay on the strip's same button; where it went (the
   strip goes with the last suggestion, a pill with its hunk) they go back
-  to the text (`onDecided`, TextViewer's `backToText`), so Ctrl+Z
+  to the text (`onDecided`, `useCodeReview.jsx` `backToText`), so Ctrl+Z
   reaches the file.
 - *The review's cursor* (`chat/reviewOrder.js`): one per page,
-  `{key, pos}`, that the header's Previous and Next and the strip's both
-  step from (`stepFrom`): the suggestion last landed on, by either of
-  them or a jump from a chat card or the folder dialog (App's
-  `landOnChange`), else, once the reader moves the caret in the code
-  view, the caret (the hunk holding it, `textDiff.js` `hunkHolding`, else
-  its line of the saved version, `caretCursor`). The order is the tree's
-  notes, the notes it does not hold, then the file's hunks by line, those
-  on one line by key, which stays in a decided hunk's position
-  (`inTreeOrder`, `fileOrder`). A cursor whose suggestion was decided
-  steps by its position, so Next goes to the one now in its place, not
-  past it; both ends wrap, a polite live region saying "Back at the first
-  suggestion" or "At the last suggestion".
-- *A jump to a hunk* (the header's Previous and Next, a hunk's place on
-  the turn's card, the folder dialog's file) is App's `pageTarget` of kind
-  `hunk`, the document pane opened for it (`setPdfHidden(false)`, a
-  phone's panel put away; after `openBlock` for another page, whose own
-  restore of the layout would close it again): once the hunk is drawn,
-  `textDiff.js` `revealHunk` puts the caret at its head and, once
-  CodeMirror has measured it (`placeHunk`, a scroll handler), shows it
-  whole: one already whole in view stays where it is, one that fits
-  stands a third down the pane or as high as its end needs, a taller one
-  with its head 32 px under the top; unwrapped, the first changed word is
-  scrolled to sideways in a following measure. It flashes, becomes the
-  review's cursor, and the target ends; the focus stays where it was, so
-  Enter on Next steps again. Until then it waits, through the page
-  opening and the viewer mounting; a later jump or a move of the caret
-  ends one still waiting, and one whose hunk was decided ends once the
-  page's rows are read. A jump to one drawn nowhere
+  `{key, pos}`, that the header's Previous and Next step from through the
+  notes' suggestions (`stepFrom`): the note suggestion last landed on, by
+  the header or a jump from a reply's row (App's `landOnChange`). A
+  landing in the code view, and a move of its caret, leave it where it
+  was. Positions order the tree's notes, then the notes it does not hold
+  (`inTreeOrder`). A cursor whose suggestion was decided steps by its
+  position, so Next goes to the one now in its place, not past it. Both
+  ends wrap, a polite live region saying "Back at the first suggestion"
+  or "At the last suggestion". The strip steps from its own landing or
+  the caret (above), not from this cursor.
+- *A jump to a hunk* (a hunk's place on the turn's card, the folder
+  dialog's file) is App's `pageTarget` of kind `hunk`, the document pane
+  opened for it (`setPdfHidden(false)`, a phone's panel put away; after
+  `openBlock` for another page, whose own restore of the layout would
+  close it again): once the hunk is drawn,
+  `textDiff.js` `revealHead` puts the caret on its first change and lets
+  CodeMirror scroll (`EditorView.scrollIntoView` over the hunk, its head
+  kept in view by the margin, since CodeMirror resolves no offset to a
+  block widget): one already whole in view with its head stays where it
+  is, another lands with its head a quarter of the pane under the top at
+  most (less to centre a tall one, at least two lines), a head taller
+  than the pane (a long deletion) under the line before it; unwrapped,
+  the range ends at the first change's column, so a change far along its
+  line is scrolled to sideways. It flashes and the target ends; the
+  focus stays where it was, so Enter on Next steps again. Until then it
+  waits, through the page opening and the viewer mounting; a later jump
+  or a move of the caret ends one still waiting, and one whose hunk was
+  decided ends once the page's rows are read. A jump to one drawn nowhere
   on the version shown (`unplaced`) ends at once, `.docMarkNotice` saying
-  it is listed under the bar.
+  it is listed under the bar. The strip's Previous and Next land on a
+  head the same way, with no target (`viewers/useHeadSteps.js`).
 
-**Editing a work folder's text file.** The desktop app can edit a
-tracked file where the viewer surface grants `writable` and the server
-can read it as strict UTF-8 text. The file must fit 1 MiB, with at most
-10,000 Unicode code points per line. Cloud placeholders, previews,
-shares and pages set to Reading stay read-only. See
-[Editing a text file](work_folders.md#editing-a-text-file) for the
-server's permission and revision checks.
+**Editing a work folder's text file.** The code view uses
+`GET /api/pages/{id}/text` for the complete text, its hash and whether the
+folder allows edits (`gamma/text_editor.py`). The same API serves a file
+read in place and a file stored on another server. A local vault that is
+paused or choosing files returns `editable: false` with a reason. The
+session then opens read-only and keeps any unsaved typing as a draft. The
+read-only notice offers Retry, which reads the file again once its cause
+lifts: the bytes are unchanged, so nothing else reads it again.
+
+The document's `format` must be `text`. The file must fit 1 MiB of strict
+UTF-8 text, with at most 10,000 Unicode code points per line. Listed
+files, cloud placeholders, previews, shares and files set to Reading stay
+read-only. Switching the file to Reading keeps its editing session,
+selection, scroll and undo history. The view still follows the versions
+the session takes, as a read-only view attaches to the session to
+receive them. The file's mode is set in the code view's bar
+(`onFileFlush`). Highlights on its lines follow the notes mode in the
+page header. See [Editing a text file](work_folders.md#editing-a-text-file)
+for the server's permission and revision checks.
 
 - **Which text is on screen.** `viewers/useTextSource.js` keeps the
   range reader independent of the editing session. The asset URL can
   name a different revision from the bytes a work folder holds now.
-  For a local editable file the session's GET runs first. If permission
+  For an editable file the session's GET runs first. If permission
   or that first read is still pending after 1.2 seconds, the ordinary
   range reader can show a read-only preview. A slow or failed display read
   cannot hide it or replace it. The line count, Find, cursor position
@@ -1557,7 +1666,7 @@ server's permission and revision checks.
   only for the active identity. A session with neither viewers nor
   unsaved work releases its timers, read and review callbacks.
 - **What a save means.** `base` pairs text with the hash of the bytes
-  from one disk read. `doc` is the current buffer and `local` the
+  from one GET. `doc` is the current buffer and `local` the
   composed CodeMirror changes from base to buffer. Undoing to the
   saved text clears the local changes. A write with an outstanding
   answer or an unresolved conflict still counts as pending. A PUT
@@ -1571,9 +1680,9 @@ server's permission and revision checks.
   composition. Publishing and applying incoming versions wait until
   the input is confirmed or cancelled. A review or switch to Reading
   cannot flush provisional text.
-- **Changes on disk.** A new page hash or `file_changed` causes a
-  fresh GET. Disk text identical to the buffer acknowledges it. If
-  disk text still equals the base, only its hash needs updating.
+- **A new version.** A new page hash or `file_changed` causes a
+  fresh GET. Text identical to the buffer acknowledges it. If the
+  file's text still equals the base, only its hash needs updating.
   Otherwise `viewers/textEdit.js` diffs both results against the same
   original, independent of the user's typing history. A bounded line
   diff trims common characters without splitting surrogate pairs.
@@ -1583,14 +1692,14 @@ server's permission and revision checks.
   pair of equal-width word replacements on the same line separated by
   unchanged whitespace. Adjacent line edits, different insertions at
   the same point and a competing whole-file replacement stop publishing.
-- **Comparison.** The session keeps the editor and disk versions
+- **Comparison.** The session keeps the editor and server versions
   separate. Both proposed results include independent edits wherever
   the common base is known. The person can choose a side for each
   differing run of lines. A decision belongs to the exact buffer
-  and source revision compared. It rechecks the disk before applying
+  and source revision compared. It rechecks the file before applying
   a conflict resolution, even when the choice needs no write. Closing
   or replacing the panel cancels the outstanding check. Moving focus to
-  Find leaves it running. Later typing or a newer disk version invalidates
+  Find leaves it running. Later typing or a newer file version invalidates
   the decision. If Undo removes the overlap, the comparison shows the
   changes the merge would make to the buffer or to the file. A write
   still names the checked hash. No conflict markers enter the source.
@@ -1614,7 +1723,7 @@ server's permission and revision checks.
   own undo histories.
 - **Accept and Reject in the history.** Each press of Accept or Reject
   on any surface is one step of the page's decision log
-  (`chat/noteReview.js`, made only when the server's page read
+  (`chat/decisionLog.js`, made only when the server's page read
   advertises `reopen`), with the depths of the file's and the notes'
   typing histories at the press; App says "Suggestion accepted." (or
   rejected, or "{n} suggestions …") with Undo. Ctrl+Z in the code view
@@ -1661,19 +1770,21 @@ server's permission and revision checks.
   recovery copy does not block Electron reload.
 - *Decisions and Reading wait for the save*: `chat/noteReview.js`
   `registerFileFlush` holds each page's flush, and `accept` and `decide`
-  (under every surface's Accept and Reject: the hunk's pill, the strip,
-  the header's Accept all and Reject all, a turn's card, the folder's
-  dialog) await the flushes of the pages of the file hunks they name
-  first, and one that could not save stops the decision with why; for an
+  (under every surface's Accept and Reject: the hunk's pill, the strip's
+  bulk actions, a turn's card, the folder's dialog) await the flushes of
+  the pages of the file hunks they name first, and one that could not save stops the decision with why; for an
   id the store does not hold every other page edited is flushed too, but
   one that could not save there does not stop it. A decision refused after
   its page's flush saved typing reads the page's rows again: in Reviewing
-  that save may have made the person's suggestion a new one, so when the
-  id went it says "This suggestion changed with your typing: decide it
-  again." (by the new hunk's buttons when one came in its place). A
+  that save may have made the person's suggestion a new one. A decision
+  on the person's own suggestion follows it: when its id went and one new
+  suggestion of theirs came on that page, that one is decided in its
+  place, as the same press (`decideOne`). Otherwise, when the id went it
+  says "This suggestion changed with your typing: decide it again." (by
+  the new hunk's buttons when one came in its place). A
   Reject, Undo or Redo reads the file again (`reread`), since the page may
-  name no new version. App's `enterReading` flushes the file too and
-  refuses Reading while it is still pending.
+  name no new version. App's `flushFile` saves file edits before a change
+  to the file mode. Switching the notes mode leaves file edits alone.
 
 **Back's place.** `navEntry` asks the pane's `reportRef` and keeps the
 page's place (`place`, the code view's `{line}`) beside the PDF's scroll.
@@ -1811,10 +1922,7 @@ rest:
   PDF's rows (a region has no rows of its own yet); the AI title is offered
   for a PDF alone (`docId` is a PDF's); the chat's context and `read_block`
   draw a PDF's area pictures, not a region's; a region exports as a note in
-  the readable exports; a text file is read, never edited in Gamma (a
-  Reject of an [agent's change](ai.md#reviewing-changes) or an
-  [external edit](work_folders.md#reviewing-external-edits) restores
-  only the affected lines). Carrying an
-  *Opened files* page to another server is for a PDF alone (the page
+  the readable exports. Text files outside work folders stay read-only.
+  Carrying an *Opened files* page to another server is for a PDF alone (the page
   itself takes every format with a viewer); a listed file's head is not shown as text; the keep limit is
   an environment setting ([work_folders.md](work_folders.md) "Known gaps").

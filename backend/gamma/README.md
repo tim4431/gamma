@@ -67,12 +67,14 @@ vault/http_remote.py   HttpRemote: a folder on another Gamma server, over HTTP w
 vault/disk.py      the directory as files: the marker, the scan, the evidence of a move, the writes, the trash
 vault/store.py     vaults.db's rows of a vault: the bases, the journal, tombstones, directories, history
 vault/merge.py     the three-way merge of a note changed on disk
+vault/sources.py   a keeper's source files on another server: send, merge, install, a clash as a suggestion, unticking and ticking again (docs/dev/synced_folders.md)
+vault/text_merge.py    merge3, a source file's line merge against its base
 vault/links.py     links, pictures and highlights, block by block, between the file's text and Gamma's
 vault/upgrade.py   a folder kept on disk before synced vaults, taken onto the engine
 md_lens.py         the lens between a Markdown file and a page's blocks
 linked_files.py    files read where they are on this computer: a vault's PDFs, Opened files, the follow worker
 documents/         a page's document (docs/dev/documents.md): formats (the format registry), model (the stored shape and its view), text (a document's text for the index and the chat), text_anchors (a text file's highlight ranges placed again after it changes, docs/dev/highlight_relocation.md "Text files")
-work_folders/      a work folder's rules: the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
+work_folders/      a work folder's rules: the mark and its keeper (marks), the library switch, the op rule, .gammaignore, the tracking dialog, the takeover, its Detach (detach), a file's path in it (paths), files found by name or path (file_search) (docs/dev/work_folders.md)
 annotations/       the highlights and comment threads of a page, a folder or the library as entries an agent reads and answers, the writing tools' hand (hand: a comment, a reply, a resolve, a highlight as an agent) and their places (places: a PDF quote, a text file's lines, a note, the page), the annotation files a work folder or a followed file writes on disk (docs/dev/annotations.md)
 zotero_sync.py     Zotero links: a personal workspace kept in step with a Zotero library (docs/dev/zotero_sync.md): the registry, the round, conflicts, the clock
 zotero_sync_rows.py    what the engine's parts share: the link's row, the round's state, pages.db rows, conflict rows and log lines
@@ -146,11 +148,14 @@ ai_plan.py         a reply's plan, the checklist under its steps: one shape for 
 ai_permissions.py  the chat tools' Allow / Ask / Off states and the approvals a reply waits on
 ai_steer.py        the messages a user steers into their chat reply while it runs
 ai_revert.py       taking back one change the agent or a person made: a note change, a property change, pages it renamed, moved or labelled, or a folder or label it deleted; and putting it back
-agent_changes.py   the journal of every agent's changes, the chat's and MCP's, and a person's, and the account's Editing or Reviewing mode: kept, undone, or a suggestion a page's editors accept or reject
+agent_changes.py   the journal of changes by agents and people, and the account's separate Editing or Reviewing choices for notes and source files
 change_tracking.py a person's own changes in Reviewing as their suggestions, journaled in the op batch; the suggestions every other batch makes moot settled
-file_changes.py    work folder text changes by line, the copy before an agent runs, folding suggestions, measuring them on new versions and writing Reject, Undo or Redo to disk
+file_hunks.py      work folder text changes by line, folding suggestions and measuring them on new versions of the file, and the line ends a save or a decision keeps
+file_changes.py    the copy before an agent runs, the journal of changes to a work folder's text files, settling suggestions, and what the text editor and the decisions share
+text_editor.py     Gamma's text editor: a work folder's text file in place or stored, read and saved whole against its version, a person's save or the keeper's
+file_decisions.py  Reject, Undo or Redo of a suggestion on a work folder's text file, written in place or as a stored version through the text editor
 external_edits.py  local work folder review settings at sync, baselines for text read in place and external changes in the file journal
-page_reading.py    Reading: a page one account set to read only, for itself, and the refusals of its writes and its agents'
+page_reading.py    Reading for one account on a page's notes or source file and the refusals of writes to either
 ai_web.py          the agent's scholarly reach: search_papers, related_papers, fetch_paper (the paper resolver first, then the page) and the papers' cache
 openalex.py        OpenAlex: a registry search_papers asks, the citation graph behind related_papers
 search_services.py online search: the engines behind search_web (Brave, Tavily, SearXNG, the chat's AI connection), their adapters, and the account's settings

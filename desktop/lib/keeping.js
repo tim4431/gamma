@@ -68,7 +68,7 @@ const bytesText = (n) => (n >= 1e6 ? `${Math.round(n / 1e5) / 10} MB` : `${Math.
 // as the link's `work` says (a server from before it: a folder of the
 // server's own that pushes everything), with its library switch (`library`)
 // and whether its files wait to be chosen in Gamma (`choosing`). A work
-// folder of another server, made from an empty folder there, pushes
+// folder of another server, made from a new or an empty folder there, pushes
 // everything and pulls, both locked (REMOTE_WORK_RULE). `letGo`: a work
 // folder of another server that server detached (the list's `let_go`),
 // which the shell forgets as Detach… does (lib/thisComputer.js forgetDetached).
@@ -383,30 +383,65 @@ function itemsOf(server, { mirrors = [], links = [], zotero: zoteroLinks = [], r
 
 // --- what the shell says about a vault ---------------------------------------------
 
-// What a vault of another server may be: it pulls, and pushes PDFs at most,
-// unless it is a work folder there, which is made from an empty folder of
-// that server (lib/vaults.js makeRemoteWorkFolder) and only then pushes
-// everything. The dialog, the vault's view and the shell's switches
-// (lib/vaults.js setPull, changePush) keep to it.
-const REMOTE_RULE = 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from an empty folder.';
+// What a vault of another server that is no synced folder there (a kept
+// folder) may be, whatever its switches are asked. Pull stays on: the
+// folder is that server's, and the host has its pages only to write them
+// to the directory. Push goes as far as PDFs: everything would make that
+// server's pages the directory's, which takes the takeover no round runs
+// over HTTP. A synced folder there is made anew (lib/remoteFolders.js
+// makeRemoteWorkFolder), of a new folder or an empty one.
+const REMOTE_RULE = 'A vault of another server pulls, and pushes PDFs at most: a synced folder there is made from a new or an empty folder.';
 
-// What a work folder of another server is, whatever its switches are asked:
-// it pushes everything and pulls, until it is removed (the server refuses
-// the rest too: its release would read this computer's library).
+// What a synced folder (a work folder) of another server is, whatever its
+// switches are asked. Pull stays on: what its workspace's editors change
+// there, edits of its text files online among them, reaches the directory
+// only by pull. Push stays everything: its files are that server's pages
+// only through the directory, and letting them go reads its library there
+// (the server refuses the rest too), so stopping is removing it.
 const REMOTE_WORK_RULE = 'A synced folder of another server pushes everything and pulls: stop syncing it to end that.';
 
 // Why the empty folder `folder` of server `remote` did not become a work
 // folder there (`reason`: that server older than this app, the account only
-// a viewer there, or that server's or the host's refusal), for the bar while
-// the vault dialog asks how it is synced instead (lib/vaults.js addFolderVault).
+// a viewer there, or that server's or the host's refusal; on a local server
+// its own, a clone's or a Zotero-linked workspace's), for the bar while the
+// vault dialog asks how it is synced instead (lib/vaults.js addFolderVault).
 function remoteWorkRefused(remote, folder, reason) {
   return `“${folder}” cannot be a synced folder of ${remote}: ${said(String(reason || `${remote} refused it`))} It can be synced as a vault that pulls instead.`;
 }
+
+// Why a directory holding the marker of a vault no link holds any more
+// (a synced folder before) is no vault of another server: only a vault of
+// the host's own takes the marker up again (`adopt`, which the host never
+// does for another server's folder).
+// `here`: the vault dialog offers This computer, the place that takes it.
+const farOrphan = (dir, here = false) => `${dir} was a synced folder before: only this computer takes it up again. ${here ? 'Choose This computer, or pick another directory.' : 'Pick another directory.'}`;
 
 // What a vault of the whole library may not be: a work folder, which needs
 // a folder of its own (the server's words, gamma/folder_links.py). One that
 // pushed everything before goes on as it is.
 const WHOLE_RULE = 'A vault of the whole library cannot push everything: make one of a folder.';
+
+// The vault dialog of *Add a synced folder…* asked in the window of another
+// server (lib/remoteFolders.js newRemoteFolder): what making the directory `dir`
+// a synced folder does in the destination `place` (`{ name, remote,
+// refusal }`, the workspace as the dialog names it, there or on this
+// computer's host, and why that server takes none), a new folder named
+// `folder`, from what `POST /api/folder-links/preview` found. `{ ok, text }`,
+// as firstRound's: the preview's refusal shuts it, so does a place's, and a
+// marker no link holds shuts the places of another server (farOrphan).
+function newFolderSaid({ path: dir, folder, place, preview = {} }) {
+  const p = preview || {};
+  if (p.refusal) return { ok: false, text: p.refusal };
+  if (place.refusal) return { ok: false, text: said(place.refusal) }; // that server takes no synced folder (lib/remoteFolders.js remoteWorkRefusal)
+  if (place.remote && p.marker && !p.marker.link_id) return { ok: false, text: farOrphan(dir, true) };
+  const main = place.remote
+    ? `A new folder “${folder}” is made in ${place.name}: the files you choose next are uploaded there, and what its editors change there is written to ${dir}.`
+    : `A new folder “${folder}” is made in ${place.name}, kept in step with ${dir}: you choose the files it tracks next.`;
+  const marker = p.marker || null;
+  const more = !marker ? 'Gamma adds .gamma/ there, to know the directory again, and nothing else of its own.'
+    : !marker.link_id ? `${dir} was a synced folder before: it is taken up again.` : '';
+  return { ok: true, text: [main, more].filter(Boolean).join(' ') };
+}
 
 // The dialog's sentence: what the first round of a vault would do, from
 // what `POST /api/folder-links/preview` found in the directory `path` and
@@ -703,7 +738,7 @@ function roundSaid(item, status) {
   return `${item.name} is up to date${parts.length ? `: ${parts.join(', ')}` : ''}.`;
 }
 
-module.exports = { PUSH, pushWord, clone, zotero, vault, itemsOf, summarize, REMOTE_RULE, REMOTE_WORK_RULE, remoteWorkRefused, WHOLE_RULE, firstRound, removalAsk, farRemovalAsk, forceAsk,
+module.exports = { PUSH, pushWord, clone, zotero, vault, itemsOf, summarize, REMOTE_RULE, REMOTE_WORK_RULE, remoteWorkRefused, farOrphan, WHOLE_RULE, firstRound, newFolderSaid, removalAsk, farRemovalAsk, forceAsk,
   goOnAsk, roundSaid, AGENT_LABELS, agentAsk, agentSaid, runsAsk, runsSaid, personAsk, personSaid, placeName, dirSaid,
   computerLine, computerFailed, computerSaid, serverAsk, serverSignIn, serverPlaceAsk, linkAsksAsk, linkAsksSaid,
   computerStranded, computerOtherAccount, upgradeOf, failureOf, plainAsk, moveAsk, moveSaid };
