@@ -183,6 +183,26 @@ export const highlightField = StateField.define({
   provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
 });
 
+// The live renderer's reason to show a construct's source (editor/liveRender.js
+// revealSource): a range's mark meets it with an end inside it or at its
+// edge, where CodeMirror cannot draw the mark around the construct's
+// drawing, or a lost range's tag lies there. A range that covers a
+// construct past both its edges washes around it drawn, as a selection
+// does; a mark that only touches it and a line cue reveal nothing.
+export const highlightReveal = {
+  keep(state, from, to) {
+    let hit = false;
+    state.field(highlightField, false)?.deco.between(from, to, (a, b, value) => {
+      if (!value.spec.hl) return undefined;
+      if (value.spec.widget instanceof LostTag) hit = true;
+      else if (a < b) hit = a < to && b > from && (a >= from || b <= to);
+      return hit ? false : undefined;
+    });
+    return hit;
+  },
+  changed: (a, b) => a.field(highlightField, false) !== b.field(highlightField, false),
+};
+
 // Where each range is drawn in `state` now, wherever the typing or a new
 // version moved it: id → {from, to, line} (a lost range's tag at `from` =
 // `to`; `line` its first line, 1-based). Its comment card stands there

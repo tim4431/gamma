@@ -139,10 +139,13 @@ is a work folder: each file you track is a page that follows the disk
 
 **Source files in the browser.** A work folder's text files, such as
 `main.tex`, open in the code view, and the workspace's editors can change
-them there. On this computer's server the browser edits the file on disk.
-On another server the server keeps the saved text, so co-authors can edit
-while the computer is off. There the maker allows it with *Edits made
-online* in the file dialog.
+them there. A `.tex` file's formulas, headings and marks are drawn as you
+write, as in notes, and the source shows where the caret is. The bar's
+**Render math and formatting** button shows plain source. On this
+computer's server the browser edits the file on disk. On another server
+the server keeps the saved text, so co-authors can edit while the computer
+is off. There the maker allows it with *Edits made online* in the file
+dialog.
 
 ```mermaid
 flowchart TD

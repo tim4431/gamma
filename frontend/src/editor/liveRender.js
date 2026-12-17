@@ -4,7 +4,10 @@
 // reaches shows its source again (docs/dev/latex_editing.md, "Selecting and
 // copying formulas"). It knows no language: the host passes one in, the note
 // editor (BlockCmEditor.jsx) the notes' Markdown (noteWidgets.js
-// noteMarkdown, over liveMarkdown.js).
+// noteMarkdown, over liveMarkdown.js), the code view (TextViewer.jsx) a
+// .tex file's LaTeX (liveTex.js) or a .md file's Markdown. The editor
+// carries the class `cmLive`, which the shared styles of what it draws
+// hang from (app.css).
 //
 // liveRender(language) is the extension. A language is
 // {structure, prose, widgets, extensions}:
@@ -27,12 +30,16 @@
 // card) may not come from a plugin. The prose's are drawn by a ViewPlugin
 // (prosePlugin) over the paragraphs on screen (proseWindows), so a caret
 // move or a key in a long file reads a few paragraphs, not the file. A
-// text of at most WHOLE_TEXT characters, every note's, is read whole.
+// text of at most WHOLE_TEXT characters, every note's, is read whole; one
+// over LIVE_MAX is not drawn at all.
 //
 // A piece is {type, from, to, reveal} and its type's fields:
-// - math {inner, display, tex}: a MathWidget drawing `tex`; shown, its
+// - math {inner, display, tex, texAt, macros}: a MathWidget drawing `tex`
+//   with the KaTeX macro table `macros` ({table, key}, or none); shown, its
 //   source in cmMathRaw with the raw-math aids (rawMathDecos) over `inner`,
-//   the [from, to] of its TeX.
+//   the [from, to] of its TeX. KaTeX's errors are read on `tex`, whose
+//   offset k is texAt + k in the text, when texAt is given, else on the
+//   text of `inner`.
 // - code {code, lang, caret, lines}: a code card (a press puts the caret
 //   `caret` past from); shown, `lines`, the line pieces of its source.
 // - object {kind, line, raw}: language.widgets[kind](piece); drawn, `line`
@@ -42,8 +49,9 @@
 // - link {words}: the [from, to] of its words, link-styled, the rest hidden.
 // - line {cls, hide}: `cls` on the line `from` starts, always; drawn, the
 //   [from, to] ranges of `hide` hidden.
-// - marker {widget, checked, checkOffset}: replaced by a "bullet", a "task"
-//   box (`checked`, its x `checkOffset` past from) or an "hr" rule.
+// - marker {widget, checked, checkOffset, label}: replaced by a "bullet", a
+//   "task" box (`checked`, its x `checkOffset` past from; disabled in a
+//   read-only editor), an "hr" rule or a "label" (`label`, a list's 1.).
 // `reveal` is when its source shows (revealed): "math" (the notes' formula
 // rule), "touch" (the selection touches it, boundaries included), "line"
 // (the selection touches its lines), "inside" (the selection reaches
@@ -55,7 +63,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view
 import { formulaHtml } from "../shared/lib/mathRender.js";
 import { DRAG_MIN } from "../shared/ui/press.js";
 import { latexErrors, visibleLatexErrors } from "./latexLint.js";
-import { BulletWidget, CodeBlockWidget, HrWidget, TaskCheckboxWidget } from "./liveWidgets.js";
+import { BulletWidget, CodeBlockWidget, HrWidget, MarkerWidget, TaskCheckboxWidget } from "./liveWidgets.js";
 
 // The language liveRender draws with: the first one given.
 export const liveLanguage = Facet.define({ combine: (values) => values[0] ?? null });
@@ -212,10 +220,16 @@ export function formulaPress(view, s, x, y, { shift = false } = {}) {
   return stop;
 }
 
-// The language's reading of the text: its structure, or null with none.
+// The longest text drawn (in characters): a longer one (the range
+// reader's Show all reads up to 16 MiB) shows its source, as every
+// formula's widget and decoration would be built again at each caret move.
+export const LIVE_MAX = 2 * 1024 * 1024;
+
+// The language's reading of the text: its structure, or null with none and
+// past LIVE_MAX.
 const structureOf = (state) => {
   const language = state.facet(liveLanguage);
-  return language ? language.structure(state.doc.toString()) : null;
+  return language && state.doc.length <= LIVE_MAX ? language.structure(state.doc.toString()) : null;
 };
 const structureField = StateField.define({
   create: structureOf,
@@ -229,28 +243,42 @@ export function mathPieceAt(state, pos) {
   return structure?.pieces.find((p) => p.type === "math" && p.from <= pos && pos < p.to) || null;
 }
 
+// The height of a line in the last view drawn live (px): what a display
+// formula off screen is estimated by (MathWidget.estimatedHeight).
+let lineHeight = 20;
+
 class MathWidget extends WidgetType {
-  constructor(tex, display, selected = false) {
+  constructor(tex, display, selected = false, macros = null, lines = 1) {
     super();
     this.tex = tex;
     this.display = display;
     this.selected = selected; // inside the selection: drawn as selected text is
+    this.macros = macros;
+    this.lines = lines; // the source's lines it stands in
   }
-  eq(other) { return other.tex === this.tex && other.display === this.display && other.selected === this.selected; }
+  eq(other) {
+    return other.tex === this.tex && other.display === this.display && other.selected === this.selected
+      && other.macros?.key === this.macros?.key;
+  }
   // The same formula drawn in or out of the selection keeps its DOM: only
   // its washed look changes (a select-all and back typeset every formula of
   // the note again). Any other change is a new widget.
   updateDOM(dom) {
-    if (dom.mathTex !== this.tex || dom.mathDisplay !== this.display) return false;
+    if (dom.mathTex !== this.tex || dom.mathDisplay !== this.display || dom.mathMacros !== this.macros?.key) return false;
     dom.classList.toggle("cmMathSelected", this.selected);
     return true;
   }
+  // A display formula not drawn yet (off screen) stands as tall as the
+  // lines of its source, so a jump far down a file lands about where the
+  // measure, once it is drawn, puts it.
+  get estimatedHeight() { return this.display ? this.lines * lineHeight : -1; }
   toDOM(view) {
     const span = document.createElement("span");
     span.className = "cmMathWidget" + (this.display ? " cmMathDisplay" : "") + (this.selected ? " cmMathSelected" : "");
     span.mathTex = this.tex;
     span.mathDisplay = this.display;
-    span.innerHTML = formulaHtml(this.tex, this.display);
+    span.mathMacros = this.macros?.key;
+    span.innerHTML = formulaHtml(this.tex, this.display, this.macros);
     span.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -295,8 +323,9 @@ const RAW_MATH = Decoration.mark({ class: "cmMathRaw" });
 const HIDDEN = Decoration.replace({});
 const LINK_TEXT = Decoration.mark({ class: "cmLinkText" });
 
-function markerWidget(p) {
-  if (p.widget === "task") return new TaskCheckboxWidget(p.checked, p.checkOffset);
+function markerWidget(state, p) {
+  if (p.widget === "task") return new TaskCheckboxWidget(p.checked, p.checkOffset, state.readOnly);
+  if (p.widget === "label") return new MarkerWidget(p.label);
   return p.widget === "hr" ? new HrWidget() : new BulletWidget();
 }
 
@@ -314,7 +343,8 @@ function buildDecos(state, pieces, language, ranges) {
           ranges.push(RAW_MATH.range(p.from, p.to));
         } else {
           const selected = !sel.empty && sel.from <= p.from && sel.to >= p.to;
-          ranges.push(Decoration.replace({ widget: new MathWidget(p.tex, p.display, selected) }).range(p.from, p.to));
+          const lines = p.display ? state.doc.lineAt(p.to).number - state.doc.lineAt(p.from).number + 1 : 1;
+          ranges.push(Decoration.replace({ widget: new MathWidget(p.tex, p.display, selected, p.macros, lines) }).range(p.from, p.to));
         }
         break;
       case "code":
@@ -349,7 +379,7 @@ function buildDecos(state, pieces, language, ranges) {
         if (!shown && p.hide) for (const [from, to] of p.hide) ranges.push(HIDDEN.range(from, to));
         break;
       case "marker":
-        if (!shown) ranges.push(Decoration.replace({ widget: markerWidget(p) }).range(p.from, p.to));
+        if (!shown) ranges.push(Decoration.replace({ widget: markerWidget(state, p) }).range(p.from, p.to));
         break;
     }
   }
@@ -391,12 +421,16 @@ function rawMathDecos(state, text, raw, ranges) {
     }
     for (const p of loose) ranges.push(Decoration.mark({ class: "cmBkErr" }).range(p, p + 1));
     // KaTeX's own verdict, underlined where it points (latexLint.js), the
-    // message as the hover title. The range under the caret is being typed
-    // and waits until the caret moves on.
-    const caret = sel.empty && sel.head >= from && sel.head <= to ? sel.head - from : null;
-    for (const e of visibleLatexErrors(latexErrors(text.slice(from, to), r.display), caret)) {
-      ranges.push(Decoration.mark({ class: "cmLatexErr", attributes: { title: e.message } })
-        .range(from + e.from, from + e.to));
+    // message as the hover title, on what KaTeX draws (`tex` from texAt,
+    // an environment's name changed around the body; an error on the name
+    // lands on the piece's own edge), else on the source. The range under
+    // the caret is being typed and waits until the caret moves on.
+    const at = r.texAt ?? from;
+    const tex = r.texAt == null ? text.slice(from, to) : r.tex;
+    const caret = sel.empty && sel.head >= from && sel.head <= to ? sel.head - at : null;
+    for (const e of visibleLatexErrors(latexErrors(tex, r.display, r.macros), caret)) {
+      const a = Math.max(r.from, Math.min(at + e.from, r.to)), b = Math.max(a, Math.min(at + e.to, r.to));
+      if (b > a) ranges.push(Decoration.mark({ class: "cmLatexErr", attributes: { title: e.message } }).range(a, b));
     }
     // The \command the caret sits on lights up, like the active bracket pair.
     if (sel.empty) {
@@ -488,8 +522,10 @@ function isParagraphBreak(line, claimed) {
 // crossing a window's edge at the reach is read as source.
 export function proseWindows(state, ranges) {
   const { doc } = state;
+  const structure = state.field(structureField, false);
+  if (!structure) return [];
   if (doc.length <= WHOLE_TEXT) return [{ from: 0, to: doc.length }];
-  const claimed = state.field(structureField, false)?.claimed ?? [];
+  const { claimed } = structure;
   const windows = [];
   for (const r of ranges) {
     let first = doc.lineAt(r.from), last = doc.lineAt(r.to);
@@ -541,10 +577,12 @@ const sameWindows = (a, b) => a.length === b.length && a.every((w, i) => w.from 
 // other paragraphs on screen.
 const prosePlugin = ViewPlugin.fromClass(class {
   constructor(view) {
+    lineHeight = view.defaultLineHeight;
     this.windows = proseWindows(view.state, view.visibleRanges);
     this.decorations = proseDecos(view.state, this.windows);
   }
   update(u) {
+    if (u.geometryChanged) lineHeight = u.view.defaultLineHeight;
     const rebuild = u.transactions.some(rebuilds);
     if (!rebuild && !u.viewportChanged) return;
     const windows = proseWindows(u.state, u.view.visibleRanges);
@@ -556,10 +594,11 @@ const prosePlugin = ViewPlugin.fromClass(class {
 
 // The field comes first: its widgets take precedence over the prose's
 // marks, so a mark around a formula wraps the drawn formula.
+const LIVE_CLASS = EditorView.editorAttributes.of({ class: "cmLive" });
 export function liveRender(language) {
   return [
     liveLanguage.of(language), structureField, liveField, prosePlugin,
-    mathHoldField, pointerCaret, guardDrawnFormulas,
+    mathHoldField, pointerCaret, guardDrawnFormulas, LIVE_CLASS,
     language.extensions || [],
   ];
 }

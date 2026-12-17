@@ -3,7 +3,11 @@
 These aids apply inside `$...$` and `$$...$$` in notes, editable embedded
 notes and a comment's field ([comments.md](comments.md) "The composer"),
 which share `editor/useMathUi.js`. Ordinary prose and fenced code retain
-their usual typing behavior.
+their usual typing behavior. Formulas drawn in place, and the rule that
+shows their source ([Selecting and copying
+formulas](#selecting-and-copying-formulas)), apply to a `.tex` or `.md`
+file in the code view too ([Live rendering in the code
+view](#live-rendering-in-the-code-view)); the typing aids do not.
 
 `BlockCmEditor.jsx` auto-pairs `$`: the first press inserts `$|$` (the bar is
 the caret), and a second press inside that freshly created pair makes `$$|$$`.
@@ -97,8 +101,8 @@ suites check: `dollar` the conversion, `paste` the caret positions where a
 paste stays as copied.
 
 Where code is, the keys, a paste, the editor's marks and formulas and the chat
-read one way: `shared/lib/mdCode.js` (`codeFences`, `codeSpans`, `codeTest`,
-`mapProse`), with `paste_math._fences`, `_code_spans`, `_code_test` and
+read one way: `shared/lib/mdCode.js` (`codeFences`, `codeSpans`, `codeRanges`,
+`codeTest`, `mapProse`), with `paste_math._fences`, `_code_spans`, `_code_test` and
 `map_prose` its backend twins. `tests/shared/codefences.json` holds the cases both suites
 check, and `tests/mdCode.test.mjs` holds the reading to the renderer's own
 parser, on those cases and on random notes.
@@ -248,7 +252,10 @@ into the underline range and applies the caret rule; `latexErrors(tex,
 display, macros)` parses with a macro table when given one.
 `editor/BlockCmEditor.jsx` applies delimiter edits as atomic CodeMirror
 transactions, and the live renderer (`editor/liveRender.js`) draws the
-underlines in its structure field. `editor/latexCompletion.js` (pure, node-testable) holds the command
+underlines in its structure field, on the source KaTeX draws: a `.tex`
+file's environment is parsed under the name it is drawn as (`tex`), its
+offsets mapped onto the file by `texAt`, an error on the name landing on
+the formula's own edge. `editor/latexCompletion.js` (pure, node-testable) holds the command
 catalog, the matching tiers, snippet insertion, the math span under the
 caret and Tab navigation;
 `editor/LatexEditor.jsx` re-exports it and holds the preview and popup
@@ -358,6 +365,98 @@ inside `\textbf{…}`) and stop at a blank line.
   figures. `\item[label]` stays as written.
 - `\href{url}{words}` shows its words link-styled, `\url{…}` its address.
 
+## Live rendering in the code view
+
+The code view (`documents/viewers/TextViewer.jsx`) draws a `.tex` or
+`.ltx` file with the live renderer and the LaTeX language, and a `.md`
+file with the notes' Markdown, the note-only kinds left out. The profile
+says which (`documents/editorProfiles.js` `render`: `latex`, `markdown`,
+or null for every other language and for a `.sty` or `.cls` file, which is
+macro code). It is the notes' renderer: the same reveal rule, press, drag,
+double-click, delete guard and raw-math aids, and the same looks, which
+`app.css` hangs from the editor's `cmLive` class. The code view's own
+adjustments are in `viewers.css`, written with child combinators so a
+comment's field portaled into the view keeps the notes' looks. Raw math,
+`\texttt` and a raw fence keep the code's size. With Wrap off a display
+formula starts at its line's indentation and scrolls with the code: the
+notes' centred rule would centre it across the file's longest line, out
+of view.
+
+A `.tex` file draws what [The LaTeX language](#the-latex-language) reads:
+the formulas, the text commands, the headings, the list items and the
+links. The preamble, the verbatim-like zones, comments, `\cite`, `\ref`,
+`\footnote`, figures, tables, accents, `~` and `--` stay as written. A
+display formula is one widget, its source's lines one visual line, and
+the gutter shows its first line's number. KaTeX draws no equation numbers:
+the environments are drawn starred, since KaTeX numbers by a CSS counter
+across the page, which would count only the formulas CodeMirror has drawn.
+The file's own macros go to KaTeX; the notes have none. A macro defined in
+another file draws as KaTeX's red source.
+
+A `.md` file draws the notes' Markdown: headings, quotes and callouts,
+task boxes, bullets and numbers, rules, the inline marks, a link's words,
+math under the notes' `$` rules and fenced code as highlighted cards. What
+needs a note's context stays source: `[[page links]]`, `![[embeds]]`,
+`@mentions`, web-link chips, tables and pictures (a work folder's picture
+paths are relative to the file).
+
+Rendering is on each time a file's view opens. The bar's **Render math and
+formatting** button (`TextFileBar.jsx`) turns it off for that view, as
+Wrap is kept: local state, nothing stored. Off is the plain source. The
+button shows only for a file the renderer has a language for, and only
+while its text is at most 2 MiB (`LIVE_MAX`, 2,097,152 characters). The
+renderer reads nothing past that length, since each caret move builds
+every formula's decoration again, and the range reader's **Show all**
+reaches 16 MiB. A read-only file (a viewer,
+a file set to Reading, a share, a preview) is drawn too. A press reveals
+the source, so the TeX can be read and copied. A `.md` task box is
+disabled there: CodeMirror's `readOnly` does not stop a dispatch, so the
+widget checks it.
+
+A blank line ends any formula still open, as TeX allows no `\par` in math.
+A `$` or a `\begin{align}` being typed draws its paragraph as raw math and
+pairs nothing past it.
+
+The code view adds its own reasons to show source (`revealSource`
+providers, asked before the selection's rule):
+
+- A hunk, saved or typed in Reviewing (`pendingDiff.js` `hunkReveal`):
+  every construct that its lines, its head, its struck rows or its marks
+  touch, read from `diffField`'s extents and decorations and the typing's
+  set. A replaced range hides every other decoration inside it, and what
+  went is TeX. So what came is marked in the source and what went stands
+  struck where it went. A hunk kept from another version still reveals; an
+  unplaced one draws nowhere and reveals nothing.
+- A range (`textMarks.js` `highlightReveal`): a construct that a range's
+  mark meets with an end inside it or at its edge, where CodeMirror cannot
+  draw the mark around a widget, and one holding a lost range's tag. A
+  range that covers a formula past both its edges washes around the drawn
+  formula, as a selection does: the live renderer comes before the ranges
+  in TextViewer's extensions, so their marks wrap its widgets. A line cue
+  reveals nothing.
+- A line link's mark (`TextViewer.jsx` `lineMarkReveal`): a construct
+  holding a marked line's start, so a marked line is never folded into a
+  display formula.
+
+Find adds none. Its typing and its steps select the current match, and the
+selection rule shows the construct holding it. A line the range reader cut
+at 10,000 characters adds none either: a construct cut there is unclosed,
+so already raw, and the blank-line rule keeps the damage to its paragraph.
+
+The copy, the chat's selection and a new range take the source text.
+CodeMirror copies the state's text, and `TextTip` and `spanOf` read
+offsets through `posAtDOM`, which maps a point inside a widget to the
+widget's start: a touch selection that ends inside a drawn formula leaves
+that formula out.
+
+A display formula off screen stands at its source's line count times the
+line height (`MathWidget.estimatedHeight`), so a jump far down a file (a
+line link, a hunk, Find) lands near where the measure puts it once drawn.
+
+The notes' typing aids (the `$` and bracket pairing, `\command` completion,
+the preview) are not in the code view. They read `$` math alone and would
+need the language's rule for open math. Completion is the follow-up.
+
 ## How formulas are drawn
 
 One renderer draws every formula: a note's rendered view, a chat reply, a
@@ -449,13 +548,17 @@ with the same pixels. A popup drawn inside one of these boxes is portaled
 Validation (from `frontend`):
 
 ```sh
-node --test tests/latexInput.test.mjs tests/latexCompletion.test.mjs tests/latexLint.test.mjs tests/pasteMath.test.mjs tests/mdCode.test.mjs tests/liveTex.test.mjs
+node --test tests/latexInput.test.mjs tests/latexCompletion.test.mjs tests/latexLint.test.mjs tests/pasteMath.test.mjs tests/mdCode.test.mjs tests/liveTex.test.mjs tests/liveRender.test.mjs
 npm run e2e:latex
+npm run e2e:hunks
 ```
 
 The browser regression (`tests/e2e/latexEditor.mjs`) bundles the real note
 editor with esbuild over an in-memory fixture; it needs installed Playwright
 Chromium, but no backend or AI provider, and is not part of `npm run e2e`.
+`tests/e2e/hunkLayout.mjs` does the same for the code view's drawing of a
+`.tex` file: a display environment's gutter, a hunk in it and with Wrap
+off. The `viewers` group of `npm run e2e` drives it in the app.
 
 The delimiter pairing follows Overleaf's scalable-delimiter matching, the
 argument snippets and Tab-out navigation Obsidian's LaTeX Suite, the fuzzy

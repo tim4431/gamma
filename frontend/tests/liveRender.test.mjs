@@ -1,13 +1,20 @@
 // The live renderer (src/editor/liveRender.js) with Markdown
-// (src/editor/liveMarkdown.js), on an EditorState: what its structure field
-// draws, what a host's reveal source and refresh do to it, the windows its
-// prose is read in, and a language's prose read over a window of whole lines.
+// (src/editor/liveMarkdown.js) and LaTeX (src/editor/liveTex.js), on an
+// EditorState: what its structure field draws, what a host's reveal source
+// and refresh do to it (the code view's: a hunk, a range), the windows its
+// prose is read in, a language's prose read over a window of whole lines,
+// KaTeX's error placed on a .tex file's text, and nothing drawn past the
+// longest text it draws.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import { liveRender, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
+import { LIVE_MAX, liveRender, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
 import { markdownLive } from "../src/editor/liveMarkdown.js";
+import { texLive } from "../src/editor/liveTex.js";
+import { diffField, setDiff } from "../src/documents/viewers/textDiff.js";
+import { hunkReveal } from "../src/documents/viewers/pendingDiff.js";
+import { highlightField, highlightReveal, setHighlights } from "../src/documents/viewers/textMarks.js";
 
 // Decorations as "from-to what": a widget's class name and label, else the
 // class it sets ("hidden" for a replace without one).
@@ -125,4 +132,64 @@ test("Markdown's prose over a window of whole lines is the whole text's prose in
     assert.deepEqual(read(from, to), inWindow, `the window ${from}-${to}`);
     from = to + 2;
   }
+});
+
+// A .tex file as the code view draws it: the renderer before the hunks and
+// the ranges, each a reason to show source.
+const PAPER = ["\\section{Energy}", "The energy $E_0$ of level 0.", "The energy $E_1 = \\hbar\\omega$ of level 1.", "The energy $E_2$ of level 2."].join("\n");
+const paperState = (extensions = [], doc = PAPER) => EditorState.create({ doc, extensions: [
+  liveRender(texLive), revealSource.of(hunkReveal), revealSource.of(highlightReveal), diffField, highlightField, ...extensions] });
+const formulas = (state) => drawn(state).filter((d) => /MathWidget|cmMathRaw/.test(d));
+
+test("a formula a hunk's lines hold shows its source, the formulas outside it stay drawn, and its going draws it again", () => {
+  let state = paperState();
+  assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "MathWidget", "MathWidget"]);
+  const hunk = { blockId: "file:a", line: 3, before: "The energy $E_1 = h\\nu$ of level 1.\n", after: "The energy $E_1 = \\hbar\\omega$ of level 1.\n", hash: "v1", type: "file" };
+  state = state.update({ effects: setDiff.of({ changes: [hunk], fileHash: "v1" }) }).state;
+  assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "cmMathRaw", "MathWidget"], "what came and went is marked in the TeX");
+  // typing elsewhere maps the hunk's lines with their text: still source
+  state = state.update({ changes: { from: 0, insert: "% a comment\n" } }).state;
+  assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "cmMathRaw", "MathWidget"]);
+  state = state.update({ effects: setDiff.of({ changes: [], fileHash: "v1" }) }).state;
+  assert.deepEqual(formulas(state).map((d) => d.split(" ")[1]), ["MathWidget", "MathWidget", "MathWidget"]);
+});
+
+test("a range shows a formula's source when an end of it or its lost tag lies in the formula, and washes around one it covers", () => {
+  // columns are code points from 0: line 2 is "The energy $E_0$ of level 0.", its formula at 11-16
+  const range = (id, line, col, end, endCol, extra = {}) => ({ id, color: "#ffeb3b", quote: "q",
+    position: { line, col, end, end_col: endCol, prefix: "", suffix: "", hash: "v1", ...extra } });
+  const shown = (highlights, doc = PAPER) => {
+    const state = paperState([], doc).update({ effects: setHighlights.of({ highlights, fileHash: "v1" }) }).state;
+    return formulas(state)[0].split(" ")[1];
+  };
+  assert.equal(shown([range("a", 2, 4, 2, 13)]), "cmMathRaw", "an end inside it");
+  assert.equal(shown([range("a", 2, 11, 2, 20)]), "cmMathRaw", "an end at its edge, the mark meeting it");
+  assert.equal(shown([range("a", 2, 4, 2, 20)]), "MathWidget", "covered past both edges: washed around it, drawn");
+  assert.equal(shown([range("a", 2, 17, 2, 25)]), "MathWidget", "on its line beyond it: the line's cue reveals nothing");
+  assert.equal(shown([range("a", 2, 0, 2, 11)]), "MathWidget", "a mark ending where it starts only touches it");
+  // a lost range's tag stands at its old first line's start: inside an
+  // environment's drawing it shows the source, so the tag is seen
+  const display = ["Before.", "\\begin{equation}", "a = b", "\\end{equation}", "After."].join("\n");
+  assert.equal(shown([range("l", 3, 0, 3, 2, { lost: true })], display), "cmMathRaw");
+  assert.equal(shown([range("l", 5, 0, 5, 2, { lost: true })], display), "MathWidget");
+});
+
+test("KaTeX's error in a shown environment lands on the file's text, past the name it is drawn under", () => {
+  const doc = "\\begin{align}\na &= \\nosuch b\n\\end{align}";
+  const caret = doc.indexOf("a &=") + 1;
+  const state = EditorState.create({ doc, selection: { anchor: caret }, extensions: liveRender(texLive) });
+  const errors = drawn(state).filter((d) => d.endsWith("cmLatexErr")).map((d) => d.split(" ")[0].split("-").map(Number));
+  assert.deepEqual(errors.map(([a, b]) => doc.slice(a, b)), ["\\nosuch"]);
+});
+
+test("a text longer than LIVE_MAX characters is not drawn at all; one at it is", () => {
+  const line = "$x$ and \\textbf{bold}\n";
+  const filler = (n) => "%".repeat(n - line.length);
+  const at = EditorState.create({ doc: line + filler(LIVE_MAX), selection: { anchor: LIVE_MAX }, extensions: liveRender(texLive) });
+  assert.equal(at.doc.length, LIVE_MAX);
+  assert.deepEqual(drawn(at), ["0-3 MathWidget"]);
+  assert.equal(list(proseDecos(at, proseWindows(at, [{ from: 0, to: 100 }]))).length, 3, "\\textbf{ hidden, bold, } hidden");
+  const over = at.update({ changes: { from: at.doc.length, insert: "%" } }).state;
+  assert.deepEqual(drawn(over), []);
+  assert.deepEqual(proseWindows(over, [{ from: 0, to: 100 }]), []);
 });

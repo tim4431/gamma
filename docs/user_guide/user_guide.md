@@ -766,6 +766,8 @@ Press **?** in the file toolbar for a walkthrough. **Show me** points to the sav
 
 **Find** (**Ctrl+F**) searches this file. With **Regular expression** off, type a LaTeX command like `\section` with one backslash. Use **Match case** or **Whole word** to narrow the results. **Enter** and **Shift+Enter** step through matches. **Esc** returns to the text. **Wrap lines** fits long lines to the pane without adding line breaks to the file.
 
+In a LaTeX or Markdown file, formulas, headings and bold or italic text are drawn as in notes, and the source shows where the caret is. Click a formula to edit its source. **Render math and formatting** shows the plain source until you press it again or reopen the file.
+
 #### Why is the file read-only?
 
 - **Check the file toolbar.** If it says **Reading**, choose **Editing** or **Reviewing** there. The mode in the page header controls notes and highlights separately.

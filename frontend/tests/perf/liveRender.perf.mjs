@@ -59,6 +59,8 @@ test("a key in the middle of a 5,000-line Markdown file: the structure, its deco
   budget(t, await measure(key), 30);
 });
 
+// The text's code is read once per text, at the first caret asking for
+// the formula being written (liveMarkdown.js open): the warmups pay it.
 test("a caret move into a formula of a 5,000-line Markdown file: the structure's decorations and the prose on screen", async (t) => {
   const formula = pieces.find((p) => p.type === "math" && p.from > screen[0].from);
   const move = () => {
@@ -66,7 +68,7 @@ test("a caret move into a formula of a 5,000-line Markdown file: the structure's
     return prose(state) && state;
   };
   assert.equal(formulas(move()), formulas(base) - 1, "the formula at the caret shows its source");
-  budget(t, await measure(move), 17);
+  budget(t, await measure(move), 5);
 });
 
 const paper = texFile();

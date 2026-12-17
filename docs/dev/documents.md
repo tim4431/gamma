@@ -1107,7 +1107,8 @@ has none, since its notes are the file. A Markdown file opened outside
 every vault is not a note: it is a text document (`format: "text"`,
 `ext: ".md"`, read in place), so it gets the code view, coloured as
 Markdown (`language_of` answers `markdown`, and `editorProfiles.js` gives
-it language-data's `Markdown` grammar). No document of format `markdown` is ever
+it language-data's `Markdown` grammar and draws its Markdown as it reads).
+No document of format `markdown` is ever
 stored. `viewerOf(format, doc)` reads it,
 with `"file"` for a listed document whatever its format ("The listed
 state"). `VIEWERS` is one descriptor per pane, the notebook's included,
@@ -1164,15 +1165,18 @@ opens); only a PDF sets `pdfUrl`, and `docId` is a PDF's hash or "" (its
 readers mean a PDF). `documents/editorProfiles.js` `editorProfile(doc)`
 is how the code view presents the document's language, the registry's
 word (the view's, else the name's own extension's), else plain text's
-defaults. A profile holds three things: `grammar`, a
+defaults. A profile holds four things: `grammar`, a
 `@codemirror/language-data` description name (`latex` → LaTeX, `matlab` →
 Octave, `ini` → Properties files, …), never language-data's own file-name
 matching, which disagrees with the registry, and absent for a language
 shown plain (plain text, CSV, TSV, BibTeX, Typst, reStructuredText, a
 Makefile); `prose`, lines wrapped by default (plain text, BibTeX, Typst,
 reStructuredText, LaTeX, Markdown; the Wrap button overrides it, and a
-phone always wraps); and `indent`, the indent unit (tabs for Go and a
-Makefile). The editor, its session, the text API, sync and review know a
+phone always wraps); `indent`, the indent unit (tabs for Go and a
+Makefile); and `render`, the live renderer's language the view draws its
+math and formatting in (`latex`, `markdown`, else null; null for a `.sty`
+or `.cls` file, which is macro code; [latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)).
+The editor, its session, the text API, sync and review know a
 text document and nothing of its format, so a new language is a row there
 and a row in the registry. The view's bar names the language by
 `formatLabel`, the Format column's word (MATLAB, not Octave). Tests:
@@ -1188,7 +1192,7 @@ image view"); what they are:
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
-| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), presented by `editorProfile` (its grammar, wrapping by default and indent), with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction`, `onFileFlush`, `onStatus` |
+| `text` | the file's text in CodeMirror, read-only (a work folder's text file editable where the reader may: "Editing a work folder's text file", below), presented by `editorProfile` (its grammar, wrapping by default and indent), a LaTeX or Markdown file's math and formatting drawn as it reads, its source wherever the caret is (the notes' live renderer; the bar's Render math and formatting button turns it off for the view, [latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)), with line numbers, Find (CodeMirror's search, its panel the app's find row at the top, `FindPanel.jsx`; Ctrl+F in `.docTextView` is left to it by `app.search`), Wrap and Download in its bar, Ctrl+wheel for the text size (`useTextScale`, as the notes and the chat; no A−/A+ buttons, since none of them has any); "Loading…" (`.loadingHint`) in its body until the head is in; a binary after all, a file the server refuses (404: a work folder's file on another computer), a read that failed otherwise (the file pane's Try again, which reads the head again), or no `fileUrl`, hands over to `FilePane`; a line link's lines marked (below); the page's ranges of the file drawn over its text, a selection made into one or sent to the chat, and their comment cards in a column beside the text or their badges ("A range of a text file", below); an agent's changes to the file drawn in the text as Overleaf draws tracked changes or line by line as git does, with their Accept and Reject, and the bar's strip of them ("An agent's changes to the file", below) | `doc`, `fileUrl`, `pageId`, `phone`, `hidden`, `readOnly`, `preview`, `review`, `writable`, `place {line}`, `onPlace`, `reportRef`, `mark`, `onMarkDone`, `onReveal`, `regions`, `anchors`, `flashId`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `onAnchor`, `onChatSelection`, `onHighlightAction`, `onFileFlush`, `onStatus` |
 | `image` | the picture at fit or at App's zoom, its regions drawn as the PDF draws areas (dashed with "Drawn on an earlier version of this picture" when `image_position.hash` is not the file's), the comment margin beside it or a badge per commented region, the region drag and its tip (Comment, Note, Ask AI); "Loading…" (`.loadingHint`) in its box until the picture loads; a picture that will not load (the file pane's Try again mounts it again), or no `fileUrl`, hands over to `FilePane`, and the next version of the file mounts a picture again | `doc`, `fileUrl`, `readOnly`, `hidden`, `scale`, `place {top, left, scale}`, `onPlace`, `reportRef`, `regions`, `anchors`, `flashId`, `regionMode`, `onRegion`, `onRegionJump`, `onRegionContext`, `onRegionThread`, `commentMargin`, `marginRef`, `onMarginLost`, `scrollRef`, `captureRef`, `onAskRegion`, `onReveal` |
 | `media` | `<audio>` or `<video>` with the browser's controls (a `.webm` a video until its metadata says it has no picture), paused when the pane closes | `doc`, `fileUrl`, `hidden`, `onReveal` |
 | `file` | the format's glyph, the name, the format and size (`doc.size`, else one HEAD's `Content-Length`), one sentence (a binary, a listed file, a document at an address, whose `fileUrl` is `""`, a file whose bytes are on another computer, a file that would not play or was binary after all), or, for a viewer's read that failed (`onRetry`), "Could not read this file." with Try again (a 404 still says the bytes are on another computer), Download (not for a listed file, nor one with no `fileUrl`, nor one the HEAD answered 404; no HEAD is sent for those) and Show in Explorer (Finder, the file manager: `vaultState.js` `revealLabel`, with `HardDriveIcon`) where `onReveal` is given | `doc`, `fileUrl`, `onReveal`, `sentence` and `onRetry` (the other panes' hand-over) |
@@ -1337,7 +1341,12 @@ on). In the code view:
   `highlightOfEvent` takes that character from CodeMirror's
   `posAndSideAtCoords`, which is right at a soft wrap and in right-to-left
   text. A press in the blank past a line's end, right of a wrapped row or
-  before a line's start is on no range.
+  before a line's start is on no range. In a file drawn live (a `.tex` or
+  `.md` file), a formula or mark a range's mark meets with an end inside it
+  or at its edge shows its source, and so does one holding a lost range's
+  tag (`highlightReveal`): CodeMirror draws no mark around a widget it
+  only partly covers. A range covering a formula past both its edges
+  washes around it drawn.
 - *The layers beside the text* (`viewers/TextOverlay.jsx`), two because the
   scroller scrolls both ways when lines do not wrap. The badges
   (`.docTextOverlay`, inside CodeMirror's scroller over the content's
@@ -1425,6 +1434,12 @@ renders each head's buttons.
   decoration names its hunk, `spec.hunk`); while typing is not saved the
   hunks are drawn on the saved version's text and mapped through the
   typing, as the ranges are.
+
+  In a file drawn live (a `.tex` or `.md` file), every formula, mark or
+  heading that a hunk's lines, head, struck rows or marks touch shows its
+  source (`pendingDiff.js` `hunkReveal`, the typing's hunks too): what
+  went is TeX, and a drawn formula would hide every decoration inside it
+  ([latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)).
 
   Beside the decorations the field keeps each hunk's lines: its first
   line's start to its last line's end (`HunkExtent`, a CodeMirror

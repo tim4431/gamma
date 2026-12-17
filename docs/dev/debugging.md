@@ -1106,7 +1106,9 @@ a time (`--test-concurrency=1`):
   alone, as the view plugin reads it on every update, and so are a key
   and a caret move into a formula: the structure field built again on an
   `EditorState` (the key reading the structure first), then that prose.
-  Each first checks what it drew: the window's prose is the whole text's
+  A caret move keeps the structure, and the text's code, around which the
+  formula being written at the caret is sought, is read once per text:
+  the warmups pay it. Each first checks what it drew: the window's prose is the whole text's
   there, and the caret's formula alone shows its source. The view's own
   update is not timed. On a 5,000-line LaTeX paper (`editor/liveTex.js`)
   it times `texStructure` alone, and a key with the structure, its

@@ -221,16 +221,21 @@ function fencesBesideMath(text) {
   return kept;
 }
 
-// A test of whether a position in `text` is code: in a code span beside the
-// formulas (codeSpans) or, with `fences`, in a fence outside them, its delimiters
-// too. Asked in ascending order, as math reads its dollars, and read at the
-// first asking.
-export function codeTest(text, fences = true) {
-  if (!text || !(text.includes("`") || text.includes("~~~"))) return () => false;
-  let ranges = null, k = 0;
+// The code of `text`, sorted [from, to] ranges: its code spans beside the
+// formulas (codeSpans) and, with `fences`, its fences outside them, their
+// delimiters too.
+export function codeRanges(text, fences = true) {
+  if (!text || !(text.includes("`") || text.includes("~~~"))) return [];
+  return [...(fences ? fencesBesideMath(text) : []), ...codeSpans(text, true)].sort((a, b) => a[0] - b[0]);
+}
+
+// A test of whether a position in `text` is code (codeRanges). Asked in
+// ascending order, as math reads its dollars, and read at the first asking,
+// unless `ranges` gives the text's codeRanges already read.
+export function codeTest(text, fences = true, ranges = null) {
+  let k = 0;
   return (pos) => {
-    ranges ??= [...(fences ? fencesBesideMath(text) : []), ...codeSpans(text, true)]
-      .sort((a, b) => a[0] - b[0]);
+    ranges ??= codeRanges(text, fences);
     while (k < ranges.length && ranges[k][1] <= pos) k++;
     return k < ranges.length && ranges[k][0] <= pos;
   };

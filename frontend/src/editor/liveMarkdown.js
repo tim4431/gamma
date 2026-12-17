@@ -18,7 +18,7 @@
 // draws. Without it they stay source, a web link's words or a bare address
 // link-styled. Pure but for its StateField: node loads it.
 import { StateField } from "@codemirror/state";
-import { codeFences } from "../shared/lib/mdCode.js";
+import { codeFences, codeRanges } from "../shared/lib/mdCode.js";
 import { calloutType } from "./callouts.js";
 import { scanFences } from "./fences.js";
 import { findMathAtCursor } from "./latexCompletion.js";
@@ -130,9 +130,11 @@ function structure(text, note) {
     const dlen = s.display ? 2 : 1;
     pieces.push({ type: "math", from: s.from, to: s.to, reveal: "math", inner: [s.from + dlen, s.to - dlen], display: s.display, tex: mathTex(text, s) });
   }
-  // The unclosed math span being typed at pos, outside closed spans and fences.
+  // The unclosed math span being typed at pos, outside closed spans and
+  // fences. The text's code is read once, at the first caret asking.
+  let code = null;
   const open = (pos) => {
-    const um = findMathAtCursor(text, pos);
+    const um = findMathAtCursor(text, pos, code ??= codeRanges(text));
     if (!um || spans.some((s) => um.start >= s.from && um.end <= s.to)
       || fences.some((f) => um.start >= f.from && um.start < f.to)) return null;
     return { from: um.start - (um.display ? 2 : 1), to: um.end, inner: [um.start, um.end], display: um.display };

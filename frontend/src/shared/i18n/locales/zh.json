@@ -5035,6 +5035,7 @@
   "Renaming {n} page…": "正在重命名 {n} 个页面…",
   "Renaming “{title}” to “{to}”…": "正在将“{title}”重命名为“{to}”…",
   "Renaming “{title}”…": "正在重命名“{title}”…",
+  "Render math and formatting": "渲染公式和格式",
   "Rendering diagram…": "正在渲染图表…",
   "Rendering page…": "正在渲染页面…",
   "Reopen": "重新打开",
