@@ -2136,7 +2136,7 @@ ins.mdDiff img { outline-color: color-mix(in srgb, var(--ok) 60%, transparent); 
   padding: 2px 6px;
   margin-left: -6px;
 }
-.titleText.editable .titleMeasure { right: 6px; }
+.titleText.editable .titleMeasure { right: var(--space-3); }
 .titleText.editable:hover { background: var(--bg-hover); }
 .titleEdit {
   font: inherit;
