@@ -2,7 +2,7 @@
 
 # Gamma PDF Annotator
 
-**Organize papers and knowledge, in one place.** Self-hosted, multi-user, Logseq-inspired: read and annotate PDFs in your browser, keep the notes as a nested outliner, and link everything together.
+**Organize papers and knowledge in one place.** Read and annotate PDFs, link notes in a Logseq-inspired outliner, and [write LaTeX together](#collaborate-on-latex-and-code) in your browser. Gamma is self-hosted and supports multiple users.
 
 [![Release](https://img.shields.io/github/v/release/tim4431/Gamma?filter=v%2A&style=flat&label=release&color=2563eb)](https://github.com/tim4431/Gamma/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/tim4431/Gamma?style=flat&logo=github&color=eab308)](https://github.com/tim4431/Gamma/stargazers)
@@ -90,9 +90,9 @@ Highlights and free notes are the same kind of block, so a paper's notes and a p
 
 <a href="./docs/user_guide/user_guide.md#search"><img alt="In an open paper Ctrl+F finds a word and steps through its matches in the page, then Ctrl+P finds the quantum computing label and opens its papers" src="./docs/assets/demos/demo-search.webp" width="100%"></a>
 
-- **Find in the paper** — in an open PDF, `Ctrl+F` counts the matches and Enter steps through them, marked in the page.
-- **Jump anywhere** — `Ctrl+P` opens any page, folder or label as you type, typos forgiven; `Ctrl+Enter` there searches notes and PDFs, and `Ctrl+Shift+P` runs any command by name.
-- **Search everything** — `Ctrl+F` searches notes, highlights and the full text of every PDF at once; narrow with label and folder chips. Matching is forgiving: "3000" finds "3,000-qubit" across a line break.
+- **Find in a paper or source file** — press `Ctrl+F` and step through matches with Enter. In the code editor, search for a LaTeX command like `\section` or switch on regular expressions.
+- **Jump anywhere** — `Ctrl+P` finds pages, folders and labels as you type, typos forgiven. Open a synced file by name or path, like `sections/methods.tex`. Press `Ctrl+Enter` to search the library or `Ctrl+Shift+P` to run a command by name.
+- **Search everything** — `Ctrl+Shift+F` searches notes, highlights, PDFs and text files at once. Filter by label or folder, or click a match under **Files** to jump to that line in the editor. Even "3000" finds "3,000-qubit" across a line break.
 
 ### Labels or folders?
 
@@ -117,10 +117,24 @@ Coming from Zotero? A folder is a collection and a label is a tag. Importing or 
 
 <a href="./docs/user_guide/user_guide.md#workspaces"><img alt="Three people on one page of a shared workspace: Maya types a question and Sam adds to the takeaway, each caret labeled with its writer's name, while the owner pastes a figure from the paper and drags it larger" src="./docs/assets/demos/demo-collab.webp" width="100%"></a>
 
-- **Edit together** — changes and cursors appear live; edits to different blocks coexist, same-block edits merge.
+- **Edit notes together** — see each other's cursors and changes as you type. Edits to different blocks coexist, and edits to the same block merge.
 - **Comments and an inbox** — comment on a note, a highlight or the whole page, @mention people, reply and resolve; viewers comment too. The bell gathers the mentions, replies, shares and invitations of every workspace and share you can open, and opens each one at its note with the thread showing.
 
 → Guide: [Share a page](./docs/user_guide/user_guide.md#share-a-page) · [Workspaces](./docs/user_guide/user_guide.md#workspaces) · [Comments and inbox](./docs/user_guide/user_guide.md#comments-and-inbox)
+
+### Collaborate on LaTeX and code
+
+Three coauthors, one `main.tex`. Maya corrects a measurement, Sam calculates the pendulum's period, and you finish the equation and review all three changes.
+
+<a href="./docs/user_guide/user_guide.md#code-editor"><img alt="In main.tex, Maya replaces “about forty” with 40.2 seconds and Sam adds the period of 2.01 seconds. Alex types the result for gravity, 9.8 m/s², then clicks Accept all to keep the three named suggestions." src="./docs/assets/demos/demo-code-collab.webp" width="100%"></a>
+
+- **Write in the same file** — sync your project folder to a shared workspace and invite coauthors as editors. Open a `.tex` file, a `.bib` file or a script in the code editor with syntax highlighting and line numbers. Select a passage to comment on it.
+- **Review each other's edits** — choose **Editing** to edit directly or **Reviewing** to show who changed what. Coauthors see your suggestions when you save. Review them inline or line by line, then accept or reject changes individually or for the whole file.
+- **Resolve overlapping edits** — Gamma autosaves when you pause and combines independent edits. If changes overlap, saving pauses. Open **Compare** to choose which version to keep for each difference.
+
+For browser editing on a server, turn on **Choose files… → Edits made online** on the computer that syncs the folder. Changes reach that computer at the next sync. Share links open the source read-only.
+
+→ [Code editor](./docs/user_guide/user_guide.md#code-editor) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder) · [Compare versions and recover edits](./docs/user_guide/user_guide.md#compare-versions-and-recover-edits)
 
 ## Connect your research
 

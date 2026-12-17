@@ -2,13 +2,12 @@
 
 Start with [README.md](README.md) for setup, recording and WebP delivery. These
 recipes describe the real interactions; selectors and timing marks live in the
-corresponding recorder. The source workspace must be the user-curated demo
-library. Use its exported copy for recording, not synthetic replacement papers.
-The stories recorded on `take.mjs` (README "How a take is recorded") run on an
-isolated server with that export and, for AI, the scripted model. The one
-exception is the agent on your computer, whose subject is the user's own
-working files: it brings a LaTeX project of its own (`agents/attention-notes/`)
-and the scripted agent `demo-agent.mjs`.
+corresponding recorder. For papers, use the exported copy of the user-curated
+demo library. The stories recorded on `take.mjs` run on an isolated server
+with that export and, for AI, the scripted model. The two synced folder
+stories bring their own LaTeX sources. The agent demo uses
+`agents/attention-notes/` and `demo-agent.mjs`. The code editor demo creates
+one small `main.tex` in the server's temporary directory.
 
 | Demo | Story | Recording details |
 |---|---|---|
@@ -22,6 +21,7 @@ and the scripted agent `demo-agent.mjs`.
 | Metadata | Fetch a paper, watch fields fill, copy BibTeX and slide citation | `run-case.mjs metadata`; arXiv 2312.03982 removed first; never fill metadata by hand |
 | Reference links | Click citation 36, jump to its reference, fetch the linked paper | `run-case.mjs reference-links`; arXiv 0904.2557 removed so Fetch appears; fixed detail crop includes the citation and modal |
 | Collaboration | A shared workspace's page seen by its owner: Maya types a question, Sam adds to the takeaway, the owner pastes Fig. 1c, d and drags it larger | `record-collab.mjs`; isolated server; the others are real sessions in a second browser whose keystrokes are sent after 40 ms (`fastPeerTyping`) so words arrive key by key; picture width on every screen, peers' words and a reload checked |
+| Code editor | Maya corrects a measurement in `main.tex`, Sam adds the pendulum's period, and Alex types the result and accepts all three suggestions | `record-code-collab.mjs` records Alex's window. Maya and Sam save in separate sessions. Check the file on disk and in all three windows. |
 | Connector | A PRL paper's APS page, the toolbar badge, the real popup: folder, label, Save, open in Gamma | `record-connector.mjs` on take.mjs, isolated server; full Chromium at 2× with the unpacked extension; APS requests fetched with curl past its bot check, institution notices removed; popup opened through its `?tab=` hook and hung under a composited toolbar; PDF, folder and label checked |
 
 ## Details that matter

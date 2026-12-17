@@ -23,6 +23,7 @@ Read papers, keep what you learn. This guide shows each part of Gamma in a short
 | [Workspaces](#workspaces) | Personal and shared libraries, editing together |
 | [Comments and inbox](#comments-and-inbox) | Threads on notes, highlights and pages; mentions, replies and shares in one inbox |
 | [Offline copies](#offline-copies) | A synced copy on your laptop or iPad |
+| [Code editor](#code-editor) | Edit and review source files, compare versions and recover unsaved work |
 | [Zotero link](#zotero-link) | A workspace in step with a Zotero library, both ways; what travels, PDFs, conflicts |
 | [Gamma Connector](#gamma-connector) | Save papers from the browser |
 | [Assistants](#assistants) | Codex, Claude Code, DeepSeek Harness and other MCP clients; the tools they get |
@@ -202,7 +203,7 @@ Notes are a nested outline. Highlights and free notes are the same kind of block
 
 ### Editing, Reviewing and Reading
 
-Choose **Editing**, **Reviewing** or **Reading** in the page header for your notes and annotations. The code view has its own button for the source file. You can keep a file read-only while taking notes on it, or review your changes to the file while editing notes directly. Highlighting a line of code follows the notes mode.
+Choose **Editing**, **Reviewing** or **Reading** in the page header for your notes and annotations. The [code editor](#code-editor) has its own mode button for a tracked source file. You can keep a file read-only while taking notes on it, or review your changes to the file while editing notes directly. Highlighting a line of code follows the notes mode.
 
 <img alt="In Reviewing, an edit shows as a suggestion, struck out and tinted, to accept or reject" src="clips/review-suggest.svg" width="640">
 
@@ -551,7 +552,7 @@ A page can carry any file, not only a PDF: a LaTeX source, a data file, a figure
 - **Add one**: drop it on the library, or **+ → Upload files…**; a single file opens its page. A PDF becomes a paper and a Markdown file a note, as before; any other file becomes a page showing it. A folder dropped in brings every file in it, its subfolders as folders, and leaves out dot folders such as `.git`, `node_modules`, an editor's temporary files and executables; past 100 files it asks first. The same file added twice is one page.
 - **From your notes**: right-click a file chip → **Add to library** makes the page for that file, whatever its format, filed with the page you are on; **Open page** takes you there afterwards.
 - **The paperclip** (Document) on any page: **Upload a file…** attaches one, **Replace the file…** swaps it for a new version of the same format (a PDF's highlights, and a text file's, are found again in the new file; a picture's regions stay where they were), **Detach the file…** takes it off. A page keeps its document's format: to give a picture page a text file, detach the picture first.
-- **Text and code** open with line numbers and syntax colours. Use **Find** (Ctrl+F) to search, **Wrap lines** to read long lines and Ctrl+wheel to change the text size. You can search for a LaTeX command such as `\section` with a single backslash. Press Enter or Shift+Enter in Find to move between matches and Escape to return to the text. Large files open at the first 2 MiB. Choose **Show all** below the text to read more.
+- **Text and code** open in the [code editor](#code-editor) with line numbers and syntax colours. You can search and annotate an upload. To edit the text, open the file in a synced folder. Ctrl+wheel changes the text size. Large files open at the first 2 MiB. Choose **Show all** below the text to read more.
 - **A line link** (`/?page=…&line=12`, or `line=12-20` for a range: a search hit, a chat's `method.tex:12`, or such a link in a note) opens the code view at that line and marks it; **Escape** or a click elsewhere clears the mark. A link that carries the line's text finds it again after the file changed, and says it moved; a line past the end says the file is shorter now. **Back** returns to the line you were reading.
 - **Highlights in a text file**: select text in the code view and the bar opens as over a PDF: a color or a [highlighter](#highlight-and-annotate) marks the passage, which becomes a note block whose row says its lines, and the speech bubble comments on it ([Comments](#comments-and-inbox)). A highlighter turned on in the strip marks a selection as soon as you let go. Each marked line has a bar in the passage's color at its left, so commented lines stand out as you scroll. Click a passage to jump to its note; right-click it to recolor, restyle, comment on, move or delete it.
 - **When the file changes** (a synced folder's file rewritten on disk, or *Replace the file…*), each passage is found again by its own text: found word for word, it moves with its text; reworded a little, it is drawn dashed for you to check, and right-clicking it offers **Accept**; its text gone, it becomes a small dashed tag at the line where it was, never a mark over the text there now, and its menu offers **Move to a selection…** and, when some passage reads at least half like it, **Use the closest match**. How alike is alike enough is the setting for PDFs (Settings → Reading & editing › Opening & replacing PDFs › Highlight matching). *Find highlights in this file* in the paperclip menu runs the search again. A text file has no review card: its rows and menus do that work.
@@ -746,14 +747,54 @@ A synced folder that pushes everything is one you **work in**: a directory such 
 - **Not in the library**: a synced folder's files stay out of the library's own lists and pickers, and are no papers: no record is looked up, and no Paper metadata. Its tab, Recently viewed and a pin keep it at hand, and Ctrl+P and the Files window find it. **Add to library…** (the file's menu or its card) puts a file in the library too, filed in a library folder if you pick one, where it gets its record; **Remove from library** takes it out again and gives it back its file's name. **Save a copy to library…** stores the file as it is now, a PDF or any other, as a library page of its own; a file too large to keep has no copy. *Add its PDFs and notes to the library* in Choose files… does this for every new PDF and note; files of other formats stay out of the library until you add them.
 - **One place**: a file is where its directory has it, named by its file. Rename, move and delete it on disk; a file unticked in Choose files… goes to Recently deleted with no Restore, and comes back, with its notes and comments, when it is ticked again. Its file is never moved. The directories inside a synced folder follow the disk too: the synced folder itself may be renamed or moved in the library, never deleted (stop syncing it instead: its *Delete* says so).
 - **Notes follow Gamma** where the synced folder pulls: rename a note's page and its `.md` file is renamed, move it to another of its directories, delete it, or make a new page in the synced folder and its note is written there.
-- **Sources**: a LaTeX source, a script or any text file of the directory takes highlights and comments on its lines ([Files of any kind](#files-of-any-kind)), which follow their text when the file is rewritten on disk.
-- **Editing a text file** works in the desktop app on the computer that keeps your synced folder. On a NAS whose synced folder has **Edits made online** on, it works from any browser, for every editor of the workspace, while the computer is off too: the edits reach the directory at the computer's next sync. Open a tracked file such as `main.tex` and type in the code view. Tab indents. Ctrl+Z undoes your typing. The bottom row shows your line and column. A file set to Reading stays read-only, as do files over 1 MiB, files outside UTF-8 and files with a line longer than 10,000 characters.
-  - **Saving.** Gamma saves after a short pause. Press Ctrl+S (⌘S on Mac) or choose **Save now** to write immediately. Wait for **Saved** before highlighting a new selection or sending it to chat. With the code view set to [Reviewing](#editing-reviewing-and-reading), your edits appear as suggestions marked *Edited by you*. If a Gamma agent is working in the folder, saving waits for it to finish.
-  - **Changed elsewhere.** Gamma can keep independent edits together. When the versions overlap, saving pauses and you can keep typing. Choose **Compare**, then **Keep yours** or the other version for each difference: **Use disk**, or **Use server's copy** for a synced folder on another server, such as a NAS. **Apply choices** saves the result. If the file changes again, check the new differences before applying. Escape closes the comparison without writing.
-  - **Unsaved work.** If a save fails, use **Retry** or **Download** to keep a copy of the current text. If Gamma closes before saving, reopen the file and choose **Compare** or **Restore unsaved edits** when offered. **Discard** asks for confirmation. You can undo a restored draft with Ctrl+Z.
+- **Source files** open in the [code editor](#code-editor). Edit the file directly or suggest changes. [Highlights and comments](#files-of-any-kind) follow their text when the file changes on disk.
 - **Figures and other files**: a figure of the directory is a page where you draw regions and comment on them, and a build that rewrites it shows the new picture at once, the regions staying where they were, dashed. Your comments on it reach the [annotation files](#comments-and-inbox) with a crop of each region, a comment on the picture's page with the whole picture. A file past the size Gamma keeps is listed with its name and size, its bytes never read; make it smaller and the page shows it.
 - **Stop syncing** is how a synced folder leaves Gamma for good (unlike a clone's or a Zotero link's *Detach*, which only pauses): *Stop syncing with TIM-PC…* in the folder's menu, in the library or the Files window, or on a file's card, in any window, a browser too, for whoever made it, and for the workspace's owner when it is kept on another computer; anyone else sees the row greyed, saying who can. The dialog says that Gamma stops syncing it with that computer, how many files it has and how many are in your library, then asks: **Keep the files in Gamma** (each becomes an ordinary page, filed where it is, a copy of each file stored in Gamma; a file too large to store stays listed by name) or **Remove them from Gamma** (the files not in your library go to Recently deleted; those in it stay). Either way the directory on the computer stays as it is: Gamma takes away only its own `.gamma` folder. A computer that is off forgets the folder when it is next online. The sync panel's *Stop syncing…* asks the same.
 - **Search and the chat**: a tracked text file's lines are [searched](#search) with the rest, under its path, and the [AI chat](#ai-chat) and assistants read it by its lines, with its open comments. As *Choose files…* says, the chat sends a tracked file's text to the AI service when the file is in its context, as it sends a PDF's; a secrets file's never. A file the selection leaves out is never read.
+
+### Code editor
+
+To edit a script, a LaTeX source or another text file, open a [synced folder](#working-in-a-synced-folder) in a workspace you can edit. In **Choose files…**, tick the file and press **Save**. Markdown notes open in [Notes](#notes).
+
+Press **?** in the file toolbar for a walkthrough. **Show me** points to the save status and the file mode button.
+
+<img alt="Open main.tex, type a section heading and use Save now to save it" src="clips/code-save.svg" width="640">
+
+1. Open the file in **View → Files** or press **Ctrl+P** (⌘P on Mac) and type its name, such as `main.tex`. Pick the result under **Files**.
+2. Choose **Editing** in the file toolbar and type. **Tab** indents and **Shift+Tab** outdents. The bottom row shows your line and column and counts selected characters.
+3. Pause to autosave or choose **Save now** (**Ctrl+S** or **⌘S**). Wait for **Saved** before you [highlight or comment on a passage](#files-of-any-kind) or quote it in [chat](#ai-chat). **Waiting to save** can mean an agent is working in the folder. Gamma retries when it finishes.
+
+**Find** (**Ctrl+F**) searches this file. With **Regular expression** off, type a LaTeX command like `\section` with one backslash. Use **Match case** or **Whole word** to narrow the results. **Enter** and **Shift+Enter** step through matches. **Esc** returns to the text. **Wrap lines** fits long lines to the pane without adding line breaks to the file.
+
+#### Why is the file read-only?
+
+- **Check the file toolbar.** If it says **Reading**, choose **Editing** or **Reviewing** there. The mode in the page header controls notes and highlights separately.
+- **Check where you opened it.** Uploads, share links and offline copies are read-only in the code editor. Open the tracked file in the desktop app on the computer that syncs the folder. If that folder is paused, resume it and press **Retry**.
+- **Editing in a browser on another server?** On the computer that syncs the folder, enable **Choose files… → Edits made online**. Workspace editors can then save on the server even while that computer is off. **Saved** means the server has the edit. It reaches the directory at the [next sync](#synced-folders-and-files).
+- **Check the file itself.** Gamma can edit UTF-8 text up to 1 MiB with at most 10,000 characters per line. Download cloud placeholders to the computer first.
+
+#### Review changes to the file
+
+<img alt="Review a change in a Python file and find its Accept and Reject buttons" src="clips/code-review.svg" width="640">
+
+Choose **Reviewing** in the file toolbar. Your change appears as *Edited by you* as you type. Gamma saves the new text in the file even while the suggestion is open. Switching back to **Editing** leaves existing suggestions open. [Editing and Reviewing](#editing-reviewing-and-reading) apply across files for your account. **Reading** protects just this file for you.
+
+- Use **Previous suggestion** and **Next suggestion** in the file toolbar. **In the text** strikes through removed words and marks additions. **Line by line** puts the old lines above their replacements.
+- **✓ Accept** keeps the new text. **✗ Reject** restores the previous text. Either button in the toolbar moves to the next suggestion. You can also decide a change beside the lines themselves, even before autosave.
+- **Accept all** and **Reject all** in the file toolbar apply to everyone's suggestions in this file. The page header has separate controls for notes. To review changes made in another editor, see [Reviewing external edits](#reviewing-external-edits).
+- With the cursor in the file, **Ctrl+Z** undoes your latest typing or review decision. **Ctrl+Shift+Z** redoes it.
+
+#### Compare versions and recover edits
+
+<img alt="Compare two versions of a line and choose which one to save" src="clips/code-compare.svg" width="640">
+
+Gamma combines independent edits when it can. If you see **Changed elsewhere**, saving has paused. You can keep typing or **Download** a copy of your current text.
+
+1. Open **Compare**. For each difference, choose **Keep yours** or the other version. The second button says **Use disk** for a local file and **Use server's copy** for a file stored on a server.
+2. Use **Previous difference** and **Next difference** to check your choices. If a newer version arrives, review the differences again.
+3. Press **Apply choices** to save. **Esc** closes the comparison without writing. While the comparison has focus, **1** picks yours, **2** picks the other version and **Ctrl+Enter** applies your choices.
+
+If a save fails, press **Retry**. If you see **No recovery copy**, save or **Download** before closing. When you reopen a file and see **Unsaved edits found**, choose **Restore unsaved edits** to bring the draft back, or **Compare** and pick **Use draft** for the changes you want. **Ctrl+Z** undoes a restore. **Discard** asks for confirmation and permanently removes that draft.
 
 ### Reviewing external edits
 
@@ -763,7 +804,7 @@ If you added a [synced folder](#working-in-a-synced-folder) with **Push** set to
 - **Always** shows suggestions even in Editing.
 - **Off** syncs new edits without suggesting them. Folders added before this feature start with **Off**.
 
-With tracking active, save a change to `main.tex` in your editor and open it in Gamma after sync. The suggestion reads **External edit** (what you [type in Gamma's code view](#working-in-a-synced-folder) is yours, never an external edit). Anyone who can edit the workspace can see the previous text and use **✓** to keep the edit or **✗** to restore the previous lines on disk.
+With tracking active, save a change to `main.tex` in your editor and open it in Gamma after sync. The suggestion reads **External edit** (what you [type in Gamma's code editor](#code-editor) is yours, never an external edit). Anyone who can edit the workspace can see the previous text and use **✓** to keep the edit or **✗** to restore the previous lines on disk.
 
 For Markdown files, Gamma merges edits into the notes. Rejecting an edit restores the text in Gamma. If **Pull** is on, the next sync writes the correction to the `.md` file.
 
@@ -1068,12 +1109,12 @@ A Gamma Cloud account links to your account on any Gamma server whose administra
 | F1 / Ctrl+Shift+/ | Help: short guides to everything in Gamma, and their search (again: into Help, or close it) |
 | F2 / Del | Rename / delete the selected page |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
-| Ctrl+S | Save the editable text file in the open work folder |
+| Ctrl+S | Save the file in the [code editor](#code-editor) |
 | Alt+← | Back through link jumps |
 | Ctrl+W | In the desktop app: close the tab (Ctrl+Shift+W closes the window); in a browser, give Close tab a key in Settings → Keyboard |
 | Ctrl+Shift+A / Ctrl+Shift+C | In the desktop app: copy the citation / the bibliography of the selected papers, or of the open one; in a browser, give them keys in Settings → Keyboard |
 | Enter / Shift+Enter | New note / line break (swappable); in search: next / previous match; in chat and in a comment: send / newline |
-| Tab / Shift+Tab | Indent / outdent a note; accept a filter chip; hop `{}` arguments or table cells |
+| Tab / Shift+Tab | Indent or outdent a note or lines in the code editor, accept a filter chip or hop between `{}` arguments or table cells |
 | ↑ / ↓ | On a note's first / last line: move into the note above / below |
 | ← / → | At the text's edge: collapse / expand the note's children |
 | ↑ / ↓ / ← / → | In a table cell: the cell above / below; left / right once the caret is at that end of its text |

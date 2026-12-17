@@ -833,6 +833,24 @@ export async function viewerScenarios(env) {
       await page.keyboard.insertText(text);
     };
 
+    await step("viewers: the code editor's Help shows the file's save status and mode", async () => {
+      const ctx = await desktop();
+      try {
+        const { page, view } = await editorPage(ctx);
+        await button(view, "Help: Code editor").click();
+        const topic = page.locator('.helpTopic[data-topic="code-editor"]');
+        await topic.getByRole("heading", { name: "Edit and save a file" }).waitFor();
+        await button(topic, "Show me").click();
+        const card = page.locator('[data-guide-show="code-editor"] .guideCard');
+        await card.getByText("Check whether your edits are saved").waitFor();
+        await button(card, "Next").click();
+        await card.getByText("Choose how to edit the file").waitFor();
+        await button(card, "Done").click();
+        await card.waitFor({ state: "detached" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
     await step("viewers: an input method can pause or cancel, and Save writes only the committed text", async () => {
       const ctx = await desktop();
       const { page, view } = await editorPage(ctx, { clock: true });
@@ -889,6 +907,15 @@ export async function viewerScenarios(env) {
         await replaceFirst(page, "% local version");
         await page.keyboard.press("ControlOrMeta+s");
         const compare = button(view, "Compare");
+        await compare.waitFor();
+        await button(view, "Help: Code editor").click();
+        const recovery = page.getByRole("heading", { name: "Resolve a conflict or recover a draft" });
+        await until(() => recovery.evaluate((el) => {
+          const r = el.getBoundingClientRect(), body = el.closest(".helpBody").getBoundingClientRect();
+          return r.top >= body.top && r.bottom <= body.bottom;
+        }), { what: "Help opens at the conflict steps" });
+        await page.keyboard.press("Escape");
+        await recovery.waitFor({ state: "detached" });
         await compare.click();
         const panel = view.locator(".docTextCompare");
         await panel.locator(".ec-cmp__code", { hasText: "% on disk" }).waitFor();
