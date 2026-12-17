@@ -660,7 +660,8 @@ export async function assertMenuRoles(menu, what, around = 0) {
 // same font as a Chinese PDF's fonts often are: CID-keyed (Type0,
 // Identity-H), naming Adobe-GB1 and with no ToUnicode map, so pdf.js reads
 // its text through the Adobe-GB1-UCS2 CMap, whose CIDs 1 to 95 are printable
-// ASCII (the run's text is written as those CIDs, each drawn with its glyph);
+// ASCII (the run's text is written as those CIDs, each drawn with its glyph),
+// or "F8", Chinese text in STSong-Light with a full em per character;
 // `rgb` its colour (0 to 1), over `fills`: [{x, y, w, h, rgb}].
 export function makePdf(pages, { padBytes = 0 } = {}) {
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
@@ -685,7 +686,14 @@ export function makePdf(pages, { padBytes = 0 } = {}) {
       fonts += ` /F7 ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /GAMMAE+LiberationSans /Encoding /Identity-H /DescendantFonts [${cidFont} 0 R] >>`)} 0 R`;
     }
   }
-  const shown = (r) => (r.font === "F7"
+  if (uses("F8")) {
+    const descriptor = add("<< /Type /FontDescriptor /FontName /STSong-Light /Flags 5 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>");
+    const cidFont = add(`<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor ${descriptor} 0 R /DW 1000 >>`);
+    fonts += ` /F8 ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [${cidFont} 0 R] >>`)} 0 R`;
+  }
+  const shown = (r) => (r.font === "F8"
+    ? `<${Buffer.from(r.text, "utf16le").swap16().toString("hex")}>`
+    : r.font === "F7"
     ? `<${[...r.text].map((c) => (c.charCodeAt(0) - 31).toString(16).padStart(4, "0")).join("")}>`
     : `(${esc(r.text)})`);
   const kids = [];

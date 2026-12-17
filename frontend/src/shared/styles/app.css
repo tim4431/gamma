@@ -6783,6 +6783,10 @@ button.chatPdfChip:hover { background: color-mix(in srgb, var(--text-primary) 15
    which WebKit needs to see the new value (viewerZoom.js says why). */
 .pdfZoomLayer > .pdfPageWrap, .pdfPageWrap > .pdfTransLayer { --viewer-scale: inherit; }
 
+/* The PDF already placed the punctuation. Keep its full spacing in both
+   the selectable text and pdf.js's measuring canvas, e.g. between ） and ，. */
+.textLayer, canvas.hiddenCanvasElement { text-spacing-trim: space-all; }
+
 /* The page's bitmaps (pdf/pageRaster.js): a canvas over the whole page and,
    at high zoom, a second one over the part in view, which the raster places
    and shows. The theme treatments further down (blend, opacity, invert) sit
