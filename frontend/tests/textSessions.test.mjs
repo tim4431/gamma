@@ -18,9 +18,10 @@ import { ChangeSet, EditorState, Transaction } from "@codemirror/state";
 import { history } from "@codemirror/commands";
 import { changesBetween, fileHistory, receiveText } from "../src/documents/viewers/textEdit.js";
 import {
-  configureTextSessions, fileCanSave, fileHistoryDepths, flushHeldFiles, pendingTextSession, registerFileEditor,
-  requestFileSave, resetTextSessions, stepFileHistory, textSession,
+  configureTextSessions, fileCanSave, flushHeldFiles, pendingTextSession,
+  requestFileSave, resetTextSessions, textSession,
 } from "../src/documents/textSessions.js";
+import { attachEditor, fileHistoryDepths, fileSelectionForChat, registerFileEditor, stepFileHistory } from "../src/documents/fileEditors.js";
 import { noteReview } from "../src/chat/noteReview.js";
 import { decisionLog } from "../src/chat/decisionLog.js";
 
@@ -791,7 +792,7 @@ test("a successful refresh of an unchanged file clears the previous read error",
 test("the app's Undo reaches the file's history from its text alone, not Find's row or a comment's editor in the view", () => {
   const inside = { id: "find" };
   const view = { dom: { contains: () => true }, contentDOM: { contains: (el) => el !== inside } };
-  const off = registerFileEditor(view);
+  const off = registerFileEditor(view, { pageId: "" });
   try {
     assert.equal(stepFileHistory(inside, false), null, "in the view's DOM, outside its text");
   } finally {
@@ -804,9 +805,9 @@ test("file history depths take the largest undo and redo counts among the page's
   const state = empty.update({ changes: { from: 0, insert: "typed" } }).state;
   const text = {};
   const view = { state, contentDOM: { contains: (el) => el === text }, dispatch: (tr) => { view.state = tr.state; } };
-  const off = registerFileEditor(view, PAGE);
-  const second = registerFileEditor({ state }, PAGE);
-  const other = registerFileEditor({ state }, "page2");
+  const off = registerFileEditor(view, { pageId: PAGE });
+  const second = registerFileEditor({ state }, { pageId: PAGE });
+  const other = registerFileEditor({ state }, { pageId: "page2" });
   try {
     assert.deepEqual(fileHistoryDepths(PAGE), { undo: 1, redo: 0 });
     assert.equal(stepFileHistory(text, false), true);
@@ -824,11 +825,11 @@ test("file history depths take the largest undo and redo counts among the page's
 
 // The code view's update listeners hear each transaction, including the
 // ones receiveText sends to replace the file's typing history.
-function fileView(t) {
+function fileView(t, session = null) {
   const updates = new Set();
   const view = {
-    state: EditorState.create({ doc: "one\n", extensions: [fileHistory] }),
-    contentDOM: { contains: (el) => el === view.contentDOM },
+    state: EditorState.create({ doc: session?.doc() || "one\n", extensions: [fileHistory] }),
+    contentDOM: Object.assign(new EventTarget(), { contains: (el) => el === view.contentDOM }),
     dispatch: (spec) => {
       const tr = spec instanceof Transaction ? spec : view.state.update(spec);
       view.state = tr.state;
@@ -837,10 +838,64 @@ function fileView(t) {
     type: () => view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.paste" }),
     undo: () => stepFileHistory(view.contentDOM, false),
   };
-  view.close = registerFileEditor(view, PAGE, updates);
+  view.close = session ? attachEditor(view, session, updates, true) : registerFileEditor(view, { pageId: PAGE }, updates);
   t.after(view.close);
   return view;
 }
+
+test("chat can replace just the saved selection through the normal file session and undo it as one edit", async (t) => {
+  const h = harness("top\n  x = 1\nend");
+  const session = textSession(PAGE);
+  await session.open();
+  const view = fileView(t, session);
+  assert.equal(fileSelectionForChat(PAGE), null);
+  view.dispatch({ selection: { anchor: 12, head: 4 } });
+  const selection = fileSelectionForChat(PAGE);
+  const { text, line, end, hash } = selection;
+  assert.deepEqual({ text, line, end, hash }, { text: "  x = 1\n", line: 2, end: 2, hash: "h1" });
+  assert.equal(selection.replace("  x = 2\n  y = x\n"), true);
+  assert.equal(selection.replace("again"), false);
+  assert.equal(fileSelectionForChat(PAGE), null, "a pending edit has no saved selection");
+  assert.equal(session.doc().toString(), "top\n  x = 2\n  y = x\nend");
+  assert.equal(await session.flush(), true);
+  assert.equal(h.disk.text, session.doc().toString());
+  assert.equal(view.undo(), true);
+  assert.equal(session.doc().toString(), "top\n  x = 1\nend");
+});
+
+test("chat cannot apply a stale edit across composition, a workspace switch, a new revision or a closed view", async (t) => {
+  const h = harness();
+  const session = textSession(PAGE);
+  await session.open();
+  const view = fileView(t, session);
+  const select = () => view.dispatch({ selection: { anchor: 0, head: 3 } });
+  select();
+  const first = fileSelectionForChat(PAGE);
+  view.contentDOM.dispatchEvent(new Event("compositionstart"));
+  assert.equal(first.replace("bad"), false);
+  view.contentDOM.dispatchEvent(new Event("compositionend"));
+  h.identity.ws = "other";
+  assert.equal(fileSelectionForChat(PAGE), null);
+  assert.equal(first.replace("bad"), false);
+  h.identity.ws = "w1";
+  view.dispatch({ selection: { anchor: 4, head: 7 } });
+  assert.equal(first.replace("bad"), false);
+  select();
+  const before = fileSelectionForChat(PAGE);
+  h.external("new\ntwo\n");
+  await session.refresh();
+  select();
+  assert.equal(before.replace("bad"), false);
+  const fresh = fileSelectionForChat(PAGE);
+  const second = fileView(t, session);
+  assert.equal(fileSelectionForChat(PAGE), null, "two editing views have independent selections");
+  assert.equal(fresh.replace("bad"), false);
+  second.close();
+  view.close();
+  assert.equal(fresh.replace("bad"), false);
+  assert.equal(fileSelectionForChat(PAGE), null);
+  assert.equal(h.puts().length, 0);
+});
 
 async function reviewingFile(t) {
   harness();

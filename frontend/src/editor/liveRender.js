@@ -65,6 +65,7 @@ import { EditorState, Facet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { formulaHtml } from "../shared/lib/mathRender.js";
 import { DRAG_MIN } from "../shared/ui/press.js";
+import { escapedAt } from "./latexInput.js";
 import { latexErrors, visibleLatexErrors } from "./latexLint.js";
 import { BulletWidget, CodeBlockWidget, HrWidget, MarkerWidget, TaskCheckboxWidget } from "./liveWidgets.js";
 
@@ -412,18 +413,15 @@ function buildDecos(state, pieces, language, ranges) {
 const OPENERS = "([{", CLOSERS = ")]}";
 function rawMathDecos(state, text, raw, ranges) {
   const sel = state.selection.main;
+  let preview = null;
   for (const r of raw) {
     const [from, to] = r.inner;
     const stack = [], pairs = [], loose = [];
     for (let p = from; p < to; p++) {
-      if (text[p] === "%") {
-        let slashes = 0;
-        while (text[p - slashes - 1] === "\\") slashes++;
-        if (slashes % 2 === 0) {
-          const nl = text.indexOf("\n", p);
-          p = nl < 0 || nl >= to ? to : nl;
-          continue;
-        }
+      if (text[p] === "%" && !escapedAt(text, p)) {
+        const nl = text.indexOf("\n", p);
+        p = nl < 0 || nl >= to ? to : nl;
+        continue;
       }
       const oi = OPENERS.indexOf(text[p]);
       if (oi >= 0) { stack.push({ p, t: oi }); continue; }
@@ -461,8 +459,13 @@ function rawMathDecos(state, text, raw, ranges) {
       const a = Math.max(r.from, Math.min(at + e.from, r.to)), b = Math.max(a, Math.min(at + e.to, r.to));
       if (b > a) ranges.push(Decoration.mark({ class: "cmLatexErr", attributes: { title: e.message } }).range(a, b));
     }
-    // The \command the caret sits on lights up, like the active bracket pair.
-    if (sel.empty) {
+    if (caret != null) {
+      // The preview follows the same piece as the lint, including its
+      // environment wrapper and macros. A quoted Markdown formula loses
+      // its quote marks when drawn, so its raw offset cannot mark a caret.
+      preview = { from, to, tex: r.tex ?? tex, display: r.display, macros: r.macros,
+        caret: r.tex != null && r.tex !== tex ? null : caret };
+      // The \command the caret sits on lights up, like the active bracket pair.
       for (const m of text.slice(from, to).matchAll(/\\[a-zA-Z]+/g)) {
         const start = from + m.index, end = start + m[0].length;
         if (sel.head >= start && sel.head <= end) {
@@ -472,6 +475,7 @@ function rawMathDecos(state, text, raw, ranges) {
       }
     }
   }
+  return preview;
 }
 
 // The structure's decorations: its pieces, the math being written at an
@@ -480,7 +484,7 @@ function rawMathDecos(state, text, raw, ranges) {
 function structureDecos(state) {
   const language = state.facet(liveLanguage);
   const structure = state.field(structureField, false);
-  if (!language || !structure) return Decoration.none;
+  if (!language || !structure) return { decorations: Decoration.none, preview: null };
   const ranges = [];
   const raw = buildDecos(state, structure.pieces, language, ranges);
   const sel = state.selection.main;
@@ -489,8 +493,8 @@ function structureDecos(state) {
     raw.push(open);
     ranges.push(RAW_MATH.range(open.from, open.to));
   }
-  rawMathDecos(state, structure.text, raw, ranges);
-  return Decoration.set(ranges, true);
+  const preview = rawMathDecos(state, structure.text, raw, ranges);
+  return { decorations: Decoration.set(ranges, true), preview };
 }
 
 // What builds the decorations again: the text or the selection, a press's
@@ -504,8 +508,12 @@ const rebuilds = (tr) => tr.docChanged || tr.selection || tr.reconfigured
 const liveField = StateField.define({
   create: structureDecos,
   update: (deco, tr) => (rebuilds(tr) ? structureDecos(tr.state) : deco),
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => EditorView.decorations.from(f, (value) => value.decorations),
 });
+
+// Stable between changes to the live field, so a view can subscribe
+// without having to find or parse the formula a second time.
+export const mathPreview = (state) => state.field(liveField, false)?.preview ?? null;
 
 // A text up to this long is read whole for its prose, so a short one's
 // prose never waits for the viewport. A longer one (a file, or a long note:

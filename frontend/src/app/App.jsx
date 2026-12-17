@@ -61,7 +61,8 @@ import { ReviewMode } from "../editor/ReviewMode";
 import { noteReview } from "../chat/noteReview.js";
 import { decisionLog } from "../chat/decisionLog.js";
 import { reviewCursor, setReviewCursor } from "../chat/reviewOrder.js";
-import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave, stepFileHistory } from "../documents/textSessions.js";
+import { configureTextSessions, fileCanSave, flushHeldFiles, requestFileSave } from "../documents/textSessions.js";
+import { stepFileHistory } from "../documents/fileEditors.js";
 import { useDecisionUndo } from "../chat/useDecisionUndo.js";
 import { pageReading, useReading, useReadingPages, useReadingStore } from "../editor/pageReading.js";
 import { editingModes } from "../editor/editingModes.js";
@@ -9721,7 +9722,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       // The code view's own history while its text has the focus
       // (`.docTextContent`, or a hunk's buttons drawn in it) or one of the
       // file's controls (its bar, the review strip, the list under it):
-      // the file's typing (documents/textSessions.js stepFileHistory),
+      // the file's typing (documents/fileEditors.js stepFileHistory),
       // never the notes'; a read-only code view has nothing to undo. Find's
       // field and a comment's editor beside the text keep their own undo,
       // and the rest of the view (the cards' buttons) is the notes'. The

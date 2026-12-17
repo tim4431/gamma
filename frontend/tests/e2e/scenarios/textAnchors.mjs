@@ -627,9 +627,9 @@ export async function textAnchorScenarios(env) {
 
     const SCROLLER = ".docTextView .docTextHost > .cm-editor > .cm-scroller";
     await step("text anchors: a row's dot brings a range drawn just past the screen into view and flashes it", async () => {
-      // line 33's range, some thirty lines below the top of a short view:
-      // CodeMirror draws lines past the screen, so it is drawn and not seen
-      const id = ten[30].block;
+      // Line 25 is just below this short view even without wrapping.
+      // Farther lines can be virtualized once the comment column opens.
+      const id = ten[22].block;
       const ctx = await desktop({ viewport: { width: 1280, height: 600 } });
       const page = await openPage(ctx, at(main.id));
       try {
@@ -643,8 +643,8 @@ export async function textAnchorScenarios(env) {
         }, [SCROLLER, CODE, id]);
         await page.evaluate((scroller) => { document.querySelector(scroller).scrollTop = 0; }, SCROLLER);
         const before = await until(async () => { const w = await where(); return w.top === 0 && w.drawn && w; },
-          { what: "the view at the file's top, line 33 drawn" });
-        assert(before.below, `line 33's range is drawn below the screen: ${JSON.stringify(before)}`);
+          { what: "the view at the file's top, line 25 drawn" });
+        assert(before.below, `line 25's range is drawn below the screen: ${JSON.stringify(before)}`);
         await page.locator(`.blockRowWrap[data-block-id="${id}"] .highlightDotBtn`).first().click();
         await page.locator(`${CODE} [data-hl-id="${id}"].docHlFlash`).first().waitFor({ timeout: 3000 });
         await until(async () => (await where()).seen, { timeout: 3000, what: "the range brought on screen" });

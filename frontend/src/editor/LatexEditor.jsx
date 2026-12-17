@@ -1,9 +1,9 @@
-// LaTeX editing aids for the block editor, modeled on Overleaf/VSCode:
+// LaTeX editing aids for the block editor and the file editor:
 // a live KaTeX preview of the math span being typed, docked to the editor
 // column above the caret line, and \command autocompletion (Tab accepts;
 // Enter keeps its own job). The catalog and matching live in editor/latexCompletion.js
 // (re-exported here); this file holds the two presentational components and
-// their placement. editor/BlockTree.jsx owns the state and key handling.
+// their placement. useMathUi.js handles completion in the block editor.
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { formulaHtml } from "../shared/lib/mathRender.js";
@@ -31,8 +31,8 @@ const sampleFor = (c) => c.sample
 // and again in the frame its size changes or the page scrolls
 // (useFloatingPosition, shared/ui/placement.js).
 //
-// The anchor is {left, top, bottom} of the caret, optionally with
-// getRect() for a fresh measurement. A `dock` rect ({left, right} of the
+// The anchor is {left, top, bottom} of the caret or getRect() for a
+// fresh measurement (null when off screen). A `dock` rect ({left, right} of the
 // editor's content box) makes the tip a docked strip instead: it hugs the
 // editor's left edge and is capped at the editor's width, so it never spills
 // over the gutter, the PDF next to a narrow notes column, or off the page.
@@ -48,7 +48,8 @@ export function useCaretAnchored(anchor, preferAbove, deps) {
     const width = viewport?.width || window.innerWidth;
     // the touch editing bar takes the bottom of the view (EditBar.jsx)
     const height = (viewport?.height || window.innerHeight) - editBarSpace();
-    const rect = anchor.getRect?.() || anchor;
+    const rect = anchor.getRect ? anchor.getRect() : anchor;
+    if (!rect) return { visibility: "hidden" };
     const dock = rect.dock && rect.dock.right - rect.dock.left >= 240 ? rect.dock : null;
     el.style.setProperty("--caret-max-width",
       `${Math.max(0, dock ? Math.min(dock.right - dock.left, width - 16) : width - 16)}px`);
@@ -89,29 +90,39 @@ export function withCaretMark(tex, caret) {
   return before + CARET_MARK + after;
 }
 
+// The preview follows the formula's first and last lines. In a long file
+// CodeMirror may only have the caret's own line on screen.
+export function mathPreviewRect(dock, first, last, at) {
+  return {
+    left: first?.left ?? at.left, top: first?.top ?? at.top, bottom: last?.bottom ?? at.bottom,
+    caretTop: at.top, caretBottom: at.bottom, dock,
+  };
+}
+
 // Live preview of the math span under the caret, docked to the editor
 // column: above the span's first line (below its last when there's no
 // room), as wide as the editor at most. Long math scrolls inside the
 // preview; interacting with it keeps the editor focused.
-export function MathLivePreview({ tex, display, anchor, caret }) {
+export function MathLivePreview({ tex, display, anchor, caret, macros, completions = true }) {
   // A trailing lone backslash is a \command being typed — render what's
   // before it instead of flashing KaTeX's red error for the half keystroke.
   const src = escapedAt(tex, tex.length) ? tex.slice(0, -1) : tex;
   const marked = src.trim() && caret != null && caret <= src.length ? withCaretMark(src, caret) : null;
   let html = null;
   if (src.trim()) {
-    html = marked ? formulaHtml(marked, display) : null;
-    if (!html || html.includes("katex-error")) html = formulaHtml(src, display);
+    html = marked ? formulaHtml(marked, display, macros) : null;
+    if (!html || html.includes("katex-error")) html = formulaHtml(src, display, macros);
   }
   const [ref, style] = useCaretAnchored(anchor, true, [tex, display, html]);
-  const shown = !!html;
-  useEffect(() => { if (shown) guideEvents.emit("math.previewed"); }, [shown]);
+  // The guide offers Tab to accept a completion, only in the note editor.
+  const guide = !!html && completions;
+  useEffect(() => { if (guide) guideEvents.emit("math.previewed"); }, [guide]);
   if (!html) return null;
   return createPortal(
     <div
       ref={ref}
       className="mathPreviewTip"
-      data-guide="editor.mathPreview"
+      data-guide={completions ? "editor.mathPreview" : undefined}
       role="region"
       aria-label={t("Equation preview")}
       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}

@@ -2,14 +2,14 @@
 // docs/dev/ai.md "Reviewing changes"), as App wires them:
 // each step says so with Undo beside it, whatever surface made it
 // (`sayUndoable`); the log reads the page's typing histories (the code
-// view's, documents/textSessions.js fileHistoryDepths; the notes',
+// view's, documents/fileEditors.js fileHistoryDepths; the notes',
 // `notesDepths()` for the focused page) to order a step against the
 // typing; and the code view's own Undo (the editor's menu, a tablet's
 // gesture) reaches App's undo command (`undoCommand`), so it takes back a
 // decision too. The words are chat/decisionWords.js's.
 import { useCallback, useEffect, useRef } from "react";
 import { decisionLog } from "./decisionLog.js";
-import { configureFileUndo, fileHistoryDepths } from "../documents/textSessions.js";
+import { configureFileUndo, fileHistoryDepths } from "../documents/fileEditors.js";
 import { decisionNotice, decisionReport } from "./decisionWords.js";
 
 const ZERO = { undo: 0, redo: 0 };

@@ -1559,11 +1559,14 @@ without a picture. Nothing placed at all falls back to the
 plain head excerpt. With a native PDF attachment there is no window and no
 picture, and the passages carry the viewer's page only.
 
-A selection in a text file's code view comes as `{text, page: 0, line,
-end}`: `request_selections` keeps its `lines`, the question labels it
-"Selected passage (lines 118–120)", and `text_selection_context` sends the
-numbered lines around it with the message, as a PDF passage's window
-([ai_context.md](ai_context.md)); there is no section and no picture.
+A text file selection reaches Chat as `{text, page: 0, line, end}`.
+`request_selections` keeps its `lines`, the question labels it
+"Selected passage (lines 118–120)", and `text_selection_context` sends
+the surrounding [numbered lines](ai_context.md) with the message.
+For a local edit, Chat can call `fileSelectionForChat(pageId)` from
+`documents/fileEditors.js`. The [editor](documents.md#editing-a-text-file)
+checks that the selection and revision still match when Chat calls
+`replace(text)` after approval. The callback stays in the tab.
 
 **How much is quoted.** A selection is what the user asks about, so it gets
 the single-paper budget the request carries (`context_char_limit`,
@@ -3627,7 +3630,7 @@ The store's rules:
     text, its bar, the strip and the list under it) or the notes. Each
     step records both surfaces' history depths at the press
     (`configureHistory`: the code view's CodeMirror undo depth,
-    `textSessions.fileHistoryDepths`, the deeper of two views; the notes'
+    `fileEditors.fileHistoryDepths`, the deeper of two views; the notes'
     `blockHistory.depths()` for the focused page). Undo takes the step
     while the surface's undo depth is no deeper than then, so typing after
     the decision is undone first and a reset history lowers the depth

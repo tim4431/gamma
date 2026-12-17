@@ -20,7 +20,8 @@
 // mode) the popup offers Move here alone, as the PDF's does, and the armed
 // highlighter makes nothing. No Link or Translate: those are the PDF's.
 import React, { useEffect, useRef, useState } from "react";
-import { lineSpotOf, spanOf } from "./textAnchors.js";
+import { filePassage } from "../fileEditors.js";
+import { spanOf } from "./textAnchors.js";
 import { highlightOfEvent, inCode } from "./textMarks.js";
 import { TipMarks, useMarkTools } from "../../pdf/MarkTools.jsx";
 import { nearRelease, tipAnchor, tipWaiter } from "../../pdf/selectionTip.js";
@@ -115,8 +116,10 @@ export default function TextTip({ view, hash = "", cutLines = null, file = "", h
       const { range, from, to } = selected;
       const span = spanOf(view.state, from, to, L.hash, L.cutLines);
       if (!span) { setTip(keepMade); return; }
-      const lines = lineSpotOf(view.state.doc, from, to);
-      L.onChatSelection?.(view.state.sliceDoc(Math.min(from, to), Math.max(from, to)), released && additive, { ...lines, file: L.file });
+      if (L.onChatSelection) {
+        const { text, line, end } = filePassage(view.state.doc, from, to);
+        L.onChatSelection(text, released && additive, { line, end, file: L.file });
+      }
       if (!L.onAnchor) { missed.current = true; setTip(null); return; }
       const r = range.getBoundingClientRect();
       const rect = { top: r.top, left: r.left, width: r.width, bottom: r.bottom };

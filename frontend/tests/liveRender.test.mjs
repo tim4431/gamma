@@ -9,9 +9,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ChangeSet, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
-import { LIVE_MAX, liveRender, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
+import { LIVE_MAX, liveRender, mathPreview, proseDecos, proseWindows, refreshLive, revealSource, windowClaims } from "../src/editor/liveRender.js";
 import { markdownLive } from "../src/editor/liveMarkdown.js";
 import { texLive } from "../src/editor/liveTex.js";
+import { latexErrors } from "../src/editor/latexLint.js";
 import { pendingPieces } from "../src/documents/pendingEdits.js";
 import { diffField, pendingDecorations, setDiff } from "../src/documents/viewers/textDiff.js";
 import { hunkReveal, pendingDiff, setPending } from "../src/documents/viewers/pendingDiff.js";
@@ -246,6 +247,37 @@ test("KaTeX's error in a shown environment lands on the file's text, past the na
   const state = EditorState.create({ doc, selection: { anchor: caret }, extensions: liveRender(texLive) });
   const errors = drawn(state).filter((d) => d.endsWith("cmLatexErr")).map((d) => d.split(" ")[0].split("-").map(Number));
   assert.deepEqual(errors.map(([a, b]) => doc.slice(a, b)), ["\\nosuch"]);
+});
+
+test("the preview tracks a file's macros and the caret in a rewritten environment, open or closed", () => {
+  const body = "x &= \\energy + y";
+  const doc = "\\newcommand{\\energy}{E_0}\n\\begin{document}\n\\begin{align}" + body;
+  const opened = EditorState.create({ doc, selection: { anchor: doc.lastIndexOf("+") }, extensions: liveRender(texLive) });
+  const closed = opened.update({ changes: { from: doc.length, insert: "\\end{align}" } }).state;
+  for (const state of [opened, closed]) {
+    const { tex, display, macros, caret, from, to } = mathPreview(state);
+    assert.equal(state.sliceDoc(from, to), body);
+    assert.equal(tex, "\\begin{align*}" + body + "\\end{align*}");
+    assert.equal(tex[caret], "+");
+    assert.deepEqual(latexErrors(tex, display, macros), []);
+  }
+  const outside = closed.update({ selection: { anchor: closed.doc.length } }).state;
+  assert.equal(mathPreview(outside), null);
+});
+
+test("preview follows each language's math and closes on selection or leaving the body", () => {
+  const preview = (doc, language, anchor, head = anchor) =>
+    mathPreview(EditorState.create({ doc, selection: { anchor, head }, extensions: language ? liveRender(language) : [] }));
+  const md = markdownLive();
+  assert.equal(preview("\\(x\\)", texLive, 3).tex, "x");
+  assert.equal(preview("\\(x\\)", md, 3), null);
+  assert.equal(preview("\\(x\\)", texLive, 4), null);
+  assert.equal(preview("\\(x\\)", texLive, 2, 3), null);
+  assert.equal(preview("% $x$", texLive, 4), null);
+  assert.equal(preview("$x$", null, 2), null);
+  assert.equal(preview("$x", md, 2).tex, "x");
+  assert.equal(preview("> $$\n> x\n> $$", md, 8).tex.trim(), "x");
+  assert.equal(preview("~~~\n$x$\n~~~", md, 6), null);
 });
 
 test("raw math's brackets skip a % comment to its line's end, and a \\% is a character", () => {

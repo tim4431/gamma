@@ -1,6 +1,6 @@
 // The code view's buttons and key labels. Use the same icons, language
 // and keybinding conventions as the rest of the app.
-import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorView } from "@codemirror/view";
 import { ariaShortcut, chordFromEvent, chordLabel, normalizeChord } from "../../shared/lib/hotkeys.js";
 import { localeTag } from "../../shared/i18n/i18n.js";
@@ -65,6 +65,16 @@ export function usePrevious(value) {
   const ref = useRef(undefined);
   useEffect(() => { ref.current = value; });
   return ref.current;
+}
+
+// Read a slice of CodeMirror's state (or focus). React checks the
+// snapshot on each update and renders only when that slice changes.
+export function useFileSnapshot(updates, snapshot) {
+  const subscribe = useCallback((notify) => {
+    updates.add(notify);
+    return () => { updates.delete(notify); };
+  }, [updates]);
+  return useSyncExternalStore(subscribe, snapshot);
 }
 
 // Whether the offset `pos` of `view` is on screen: its character inside
