@@ -1654,18 +1654,19 @@ mark's rules:
   gets the 404 of a page with no text file, which a released vault reads
   as that file's problem. No keeper or online-edit rule applies: no
   computer keeps the file.
-- **A copy shows it read-only**, and refuses Reject and Undo on it too:
-  a clone (`text_editor.CLONED`: "This workspace is a copy of another
-  server's: edit this file there.") and a share host's workspace that a
-  publication writes into (`text_editor.PUBLISHED`, from
-  `elsewhere.published_into`: the workspace holds a token of the
-  exchange). A mirror carries `doc` as one value with no conflict row
-  ([mirror.md](mirror.md#limits-and-next-steps)), so an edit on each side
-  would be last writer wins. The share host cannot tell a published page
-  from one made in that workspace, so the rule holds for every stored
-  text document there. The publishing server and a workspace linked to
-  Zotero edit it: the page there is the original, and Zotero writes PDFs
-  alone.
+- **A clone shows it read-only** (`text_editor.CLONED`: "This workspace
+  is a copy of another server's: edit this file there."), and refuses
+  Reject and Undo on it too. The clone's mirror carries `doc` as one
+  value with no conflict row ([mirror.md](mirror.md#limits-and-next-steps)),
+  so an edit on each side would be last writer wins. A publication and a
+  workspace linked to Zotero edit it: the page there is the original, and
+  Zotero writes PDFs alone. The share host edits its copy of a published
+  page too. The workspace a publication writes into is the account's
+  default workspace there, which also holds a Lite or Plus library
+  ([cloud_accounts.md](cloud_accounts.md) "Plans on the share host"), and
+  the share host cannot tell a published page from one made there. A
+  save on each side between two rounds keeps the share host's, as
+  mirror.md's limits say.
 - **A save's new version is the page's own.** A duplicated page's first
   save that changes the text drops `copy`; the original page keeps its
   file. A save whose bytes another library page owns (an

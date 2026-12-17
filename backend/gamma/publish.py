@@ -214,14 +214,9 @@ def cap_refusal(ws: str) -> dict | None:
 
 # --- the share host ---------------------------------------------------------------
 
-# The exchange's tokens are named for the calling server: a workspace holding
-# one takes a publishing mirror's pages (``work_folders.elsewhere.published_into``).
-TOKEN_PREFIX = "Published pages from "
-
-
 def token_name(caller: str) -> str:
     caller = re.sub(r"[\x00-\x1f\x7f]", "", caller or "").strip()[:80] or "a Gamma server"
-    return TOKEN_PREFIX + caller
+    return f"Published pages from {caller}"
 
 
 def exchange(access_token: str, caller: str, base_url: str) -> dict:
@@ -257,7 +252,7 @@ def exchange(access_token: str, caller: str, base_url: str) -> dict:
                      (user_id, name))
         conn.commit()
     item = integrations.create_token(user_id, ws, name, TOKEN_DAYS, scope="write")
-    log.info(f"share host: {username} got a publishing token for {name[len(TOKEN_PREFIX):]}")
+    log.info(f"share host: {username} got a publishing token for {name[len('Published pages from '):]}")
     return {"token": item["token"], "workspace_id": ws, "username": username, "url": base_url}
 
 
