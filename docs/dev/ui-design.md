@@ -88,7 +88,9 @@ block) uses `--bg-selected`.
   when text in its range shows. No third-party request, so it works offline
   and in the desktop sidecar. `--font-sans` names it with system and CJK
   fallbacks (Chinese text keeps the OS face). `body` uses it, and form
-  controls inherit the family from a zero-specificity rule.
+  controls inherit the family from a zero-specificity rule. The CJK
+  fallbacks are grouped in `--font-cjk` so a PDF's invisible text layer
+  can give Chinese quotes the same width as the surrounding characters.
 - **One monospace stack**, `--font-mono`: code, raw math, key caps, cron
   fields, workspace folders. Bare `code`/`pre`/`kbd`/`samp` get it from a
   zero-specificity rule.
@@ -97,7 +99,7 @@ block) uses `--bg-selected`.
   digits beside formulas cropped from the page, then the serif CJK faces,
   which `:lang()` rules in `tokens.css` pick for Traditional Chinese, Japanese
   and Korean. It is set in the system's fonts, not bundled.
-- A component rule never names a font family; it uses one of the three tokens.
+- A component rule uses a font token instead of naming a font family.
 - Counts, times and page numbers use `font-variant-numeric: tabular-nums`
   (the grouped rule under `body` in app.css), so they keep their width as
   the digits change.
@@ -850,12 +852,10 @@ viewer, never its pages or sheets:
 - No page or sheet takes the scale as a prop. The PDF's pages in
   comment-margin mode are the exception: the card column's offset is
   worked out in px.
-- Code inside a page that needs the scale as a number reads the viewer's
-  `pdf/pageScale.js`. `get()` is the live value, which the raster reads.
-  `rest()` is the value once the zoom has stopped for `ZOOM_SETTLE_MS`,
-  at which the text layer is re-measured. The translation layer needs
-  neither: it is laid out once at its reference scale, and its one
-  transform reads `--viewer-scale` (`pdf/TransOverlay.jsx`).
+- The raster reads the live scale from `pdf/pageScale.js` and redraws
+  after `ZOOM_SETTLE_MS`. The text layer and the translation layer are
+  each laid out once at their own reference scale. Their transforms read
+  `--viewer-scale` ([PDF loading](pdf_loading.md#high-zoom-and-touch-scrolling)).
 
 ### Fullscreen on touch devices
 
