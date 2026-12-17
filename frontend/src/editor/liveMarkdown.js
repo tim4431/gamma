@@ -22,8 +22,8 @@ import { codeFences, codeRanges } from "../shared/lib/mdCode.js";
 import { calloutType } from "./callouts.js";
 import { scanFences } from "./fences.js";
 import { findMathAtCursor } from "./latexCompletion.js";
-import { linkSpanAt, linkSpans } from "./linkEdit.js";
-import { scanImageSyntax, scanMarks } from "./mdMarks.js";
+import { MD_LINK_RE, linkSpanAt, linkSpans } from "./linkEdit.js";
+import { COLOR_SPAN_RE, scanImageSyntax, scanMarks } from "./mdMarks.js";
 import { mathTex, protectedSpans, scanImages, scanMathSpans, scanTables } from "./mdScan.js";
 import { NO_MENTIONS, mentionChip, proseMentions } from "./mentions.js";
 import { CHIP_RE, refWords } from "./refLabels.js";
@@ -142,18 +142,85 @@ function structure(text, note) {
   // A note's pictures as the rendered view numbers them (its scan skips
   // images in code and math like the claims do): a picture widget's index.
   const images = note && text.includes("![") ? scanImages(text) : [];
-  return { text, pieces, claimed: claimed.sort((a, b) => a[0] - b[0]), open, fences, images };
+  // Where no link or mention is (protectedSpans: math, fences, inline
+  // code), read on the whole text and merged: a window of the prose may
+  // start inside a fence, whose closing ``` its slice would read as an
+  // opener.
+  const hidden = [];
+  for (const s of protectedSpans(text, spans)) {
+    const last = hidden[hidden.length - 1];
+    if (last && s.from <= last.to) last.to = Math.max(last.to, s.to);
+    else hidden.push({ from: s.from, to: s.to });
+  }
+  const st = { text, pieces, claimed, open, fences, images, hidden };
+  // A Markdown link that holds a line break (its address or title on the
+  // next line, as a hard wrap leaves it), and a coloured run whose tag
+  // holds one, are the structure's: a prose piece may hide no line break,
+  // the field may. The prose reads each, over its lines.
+  for (const [a, b] of brokenLines(text)) {
+    const inLines = claimed.filter(([c, d]) => c < b && d > a).map(([c, d]) => [c - a, d - a]);
+    for (const p of prose(st, a, b, inLines, note, true)) {
+      if (p.type === "line" || !text.slice(p.from, p.to).includes("\n")) continue;
+      pieces.push(p);
+      claimed.push([p.from, p.to]);
+    }
+  }
+  claimed.sort((a, b) => a[0] - b[0]);
+  return st;
+}
+
+// The lines [from, to] that hold a Markdown link or a coloured run's tag
+// with a line break in it, sorted and apart.
+function brokenLines(text) {
+  const found = [];
+  const add = (re, test) => {
+    if (!test.test(text)) return;
+    for (const m of text.matchAll(re)) {
+      if (!m[0].includes("\n")) continue;
+      const end = text.indexOf("\n", m.index + m[0].length);
+      found.push([text.lastIndexOf("\n", m.index) + 1, end < 0 ? text.length : end]);
+    }
+  };
+  // what may be one: a "](" its ")" does not follow on its line, a tag
+  // that does not close on its line
+  add(MD_LINK_RE, /\]\([^)\n]*\n/);
+  add(COLOR_SPAN_RE, /<span style="[^">\n]*\n/);
+  found.sort((x, y) => x[0] - y[0]);
+  const lines = [];
+  for (const [a, b] of found) {
+    const last = lines[lines.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else lines.push([a, b]);
+  }
+  return lines;
+}
+
+// The ranges of `spans` (sorted, disjoint) that meet from…to, in the
+// slice's offsets.
+function spansIn(spans, from, to) {
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid].to > from) hi = mid;
+    else lo = mid + 1;
+  }
+  const out = [];
+  for (let i = lo; i < spans.length && spans[i].from < to; i++) out.push({ from: spans[i].from - from, to: spans[i].to - from });
+  return out;
 }
 
 // The pieces of the whole lines from…to: a note's chips, mentions and
 // pictures, the links, the inline marks, then the line constructs, each
 // claimed in that order (onto `claimed`, the structure's in the slice).
-// Read in the slice; `o` brings its offsets to the document's. A link that
-// holds a line break, or a coloured run whose tag does, stays source: a
-// prose piece may hide no line break (liveRender.js).
-function prose(st, from, to, claimed, note) {
+// Read in the slice, but where code and math are is the whole text's
+// (`hidden`); `o` brings its offsets to the document's. A link that
+// holds a line break, or a coloured run whose tag does, is left out
+// unless `broken` asks for it: a prose piece may hide no line break
+// (liveRender.js), and the structure draws those (brokenLines).
+function prose(st, from, to, claimed, note, broken = false) {
   const text = st.text.slice(from, to), o = from;
   const pieces = [];
+  const hidden = spansIn(st.hidden, from, to);
   const overlapsClaimed = (a, b) => claimed.some(([c, d]) => a < d && b > c);
   const crossesLine = (a, b) => text.slice(a, b).includes("\n");
 
@@ -173,9 +240,8 @@ function prose(st, from, to, claimed, note) {
   // (note.mentions, App's MentionContext) — any other "@name" stays text.
   // Claimed before the marks, so a username's "_" never reads as emphasis.
   if (note && text.includes("@")) {
-    const code = protectedSpans(text);
     for (const m of proseMentions(text)) {
-      if (overlapsClaimed(m.from, m.to) || code.some((s) => m.from < s.to && m.to > s.from)) continue;
+      if (overlapsClaimed(m.from, m.to) || hidden.some((s) => m.from < s.to && m.to > s.from)) continue;
       const chip = mentionChip(m, note.mentions || NO_MENTIONS);
       if (!chip) continue;
       claimed.push([m.from, m.to]);
@@ -208,7 +274,7 @@ function prose(st, from, to, claimed, note) {
   // link, a bare or <…> address; its page links are the chips above),
   // found before the marks so that a "_" or "*" of an address never reads
   // as emphasis, while a mark around a whole link still does.
-  const links = linkSpans(text).filter((s) => s.kind !== "ref" && !overlapsClaimed(s.from, s.to));
+  const links = linkSpans(text, hidden).filter((s) => s.kind !== "ref" && !overlapsClaimed(s.from, s.to));
 
   // Inline marks (table in mdMarks.js, shared with the formatting commands:
   // **bold** and the rest, <u>underline</u> and the colored runs the color
@@ -218,7 +284,7 @@ function prose(st, from, to, claimed, note) {
   // zero-length mark decoration throws.
   for (const s of scanMarks(text, claimed)) {
     const inner = s.from + s.openLen, outer = s.to - s.closeLen;
-    if (outer <= inner || crossesLine(s.from, inner)) continue;
+    if (outer <= inner || (!broken && crossesLine(s.from, inner))) continue;
     if (links.some((l) => l.from < s.to && s.from < l.to && !(inner <= l.from && l.to <= outer))) continue;
     pieces.push({ type: "mark", from: o + s.from, to: o + s.to, open: s.openLen, close: s.closeLen, cls: s.cls, style: s.style, reveal: "touch" });
   }
@@ -228,7 +294,7 @@ function prose(st, from, to, claimed, note) {
   // path) shows its words, link-styled, until the selection touches it.
   for (const l of links) {
     claimed.push([l.from, l.to]);
-    if (crossesLine(l.from, l.to)) continue;
+    if (!broken && crossesLine(l.from, l.to)) continue;
     if (note && /^https?:\/\//i.test(l.href)) {
       pieces.push({
         type: "object", kind: "weblink", from: o + l.from, to: o + l.to, reveal: webLinkShown,

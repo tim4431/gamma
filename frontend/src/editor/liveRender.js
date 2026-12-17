@@ -30,8 +30,9 @@
 // card) may not come from a plugin. The prose's are drawn by a ViewPlugin
 // (prosePlugin) over the paragraphs on screen (proseWindows), so a caret
 // move or a key in a long file reads a few paragraphs, not the file. A
-// text of at most WHOLE_TEXT characters, every note's, is read whole; one
-// over LIVE_MAX is not drawn at all.
+// text of at most WHOLE_TEXT characters is read whole, as a note's almost
+// always is (a block holds up to 200,000, and a longer one is read in
+// windows as a file is); one over LIVE_MAX is not drawn at all.
 //
 // A piece is {type, from, to, reveal} and its type's fields:
 // - math {inner, display, tex, texAt, macros}: a MathWidget drawing `tex`
@@ -477,10 +478,11 @@ const liveField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-// A text up to this long is read whole for its prose: every note is, so a
-// note's prose never waits for the viewport. A longer one is read in
-// windows around what is on screen, reaching at most REACH_LINES lines or
-// REACH_CHARS characters past each visible edge for its paragraph.
+// A text up to this long is read whole for its prose, so a short one's
+// prose never waits for the viewport. A longer one (a file, or a long note:
+// a block holds up to 200,000 characters) is read in windows around what
+// is on screen, reaching at most REACH_LINES lines or REACH_CHARS
+// characters past each visible edge for its paragraph.
 const WHOLE_TEXT = 20000;
 const REACH_LINES = 200;
 const REACH_CHARS = 32 * 1024;

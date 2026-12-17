@@ -13,7 +13,7 @@ import { codeSpans } from "../shared/lib/mdCode.js";
 // opening tag varies with the style, so the table's `marker` names the kind.
 export const COLOR_MARK = "color";
 const SPAN_OPEN = '<span style="';
-const COLOR_SPAN_RE = /<span style="(?:(?:color|background(?:-color)?):[^";<>]+;?(?:\s*(?:color|background(?:-color)?):[^";<>]+;?)?)">((?:(?!<\/?span\b)[^\n])*)<\/span>/g;
+export const COLOR_SPAN_RE = /<span style="(?:(?:color|background(?:-color)?):[^";<>]+;?(?:\s*(?:color|background(?:-color)?):[^";<>]+;?)?)">((?:(?!<\/?span\b)[^\n])*)<\/span>/g;
 
 // Matched in this order — code first (its content is literal), then the
 // HTML pairs (their tags are unambiguous), italic last (most false-positive

@@ -93,10 +93,18 @@ test("a longer text is read in the paragraphs on screen, to their blank lines, p
     [{ from: wide.doc.line(68).from, to: wide.doc.line(132).to }]);
 });
 
-test("a prose piece that would hide a line break draws nothing, its source shown; Markdown yields none", () => {
-  const text = "see [words](\nnotes/a.md) and **b**";
+test("a prose piece that would hide a line break draws nothing, its source shown; Markdown's are the structure's", () => {
+  // a link whose address or title is on the next line, and a coloured run
+  // whose tag breaks, are drawn by the field, as a note drew them before
+  const text = "see [words](\nnotes/a.md) and **b** [w](https://x.org\n\"title\") <span style=\"color:\nred\">c</span>";
   const st = markdownLive().structure(text);
   assert.deepEqual(markdownLive().prose(st, 0, text.length, windowClaims(st.claimed, 0, text.length)).map((p) => p.type), ["mark"]);
+  const at = (s) => text.indexOf(s);
+  assert.deepEqual(drawn(EditorState.create({ doc: text, extensions: liveRender(markdownLive()) })), [
+    `4-5 hidden`, `5-10 cmLinkText`, `10-${at(" and")} hidden`,
+    `${at("[w]")}-${at("[w]") + 1} hidden`, `${at("[w]") + 1}-${at("[w]") + 2} cmLinkText`, `${at("[w]") + 2}-${at(" <span")} hidden`,
+    `${at("<span")}-${at("c</span>")} hidden`, `${at("c</span>")}-${at("c</span>") + 1} cmColorSpan`, `${at("c</span>") + 1}-${text.length} hidden`,
+  ]);
   // a language's piece that hides one anyway is left out, the rest drawn
   const language = {
     structure: (t) => ({ text: t, pieces: [], claimed: [], open: () => null }),
@@ -131,6 +139,31 @@ test("Markdown's prose over a window of whole lines is the whole text's prose in
     assert.ok(inWindow.some((p) => p.kind === "image") && inWindow.some((p) => p.type === "line"));
     assert.deepEqual(read(from, to), inWindow, `the window ${from}-${to}`);
     from = to + 2;
+  }
+});
+
+test("a window that starts inside a code fence reads the links, mentions and marks after it as the whole text does", () => {
+  const filler = lines(400, "Filler paragraph with a few words", true);
+  const after = "2. Then read the [guide](https://example.com/guide), [notes](docs/a.md) and @today with **bold**.";
+  const fences = {
+    "a list item's fence holding a blank line": ["1. Install it:", "   ```bash", "   npm install", "", "   npm run build", "   ```"].join("\n"),
+    "a fence longer than the reach": ["```js", ...Array.from({ length: 250 }, (_, i) => `const v${i} = ${i};`), "```"].join("\n"),
+  };
+  const note = { labels: {}, mentions: { me: "", known: new Set() } };
+  for (const [name, fence] of Object.entries(fences)) {
+    const text = [filler, `${fence}\n${after}`, filler].join("\n\n");
+    const at = text.indexOf(after);
+    // the screen starts on the line after the fence
+    const [w] = proseWindows(markdownState(text), [{ from: at, to: at + after.length }]);
+    assert.ok(w.from > text.indexOf(fence) && w.from < at, `${name}: the window starts inside the fence`);
+    for (const language of [markdownLive(), markdownLive({ note })]) {
+      const st = language.structure(text);
+      const read = (from, to) => language.prose(st, from, to, windowClaims(st.claimed, from, to))
+        .filter((p) => p.from >= at && p.to <= at + after.length);
+      const got = read(w.from, w.to);
+      assert.equal(got.filter((p) => p.type === "link" || p.kind === "weblink").length, 2, `${name}: both links`);
+      assert.deepEqual(got, read(0, text.length), name);
+    }
   }
 });
 
