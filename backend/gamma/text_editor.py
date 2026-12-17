@@ -8,10 +8,10 @@ or a text document stored in the workspace's uploads outside every work
 folder (an upload, a detached folder's file, a duplicated page's). The
 server decides whether a file is editable and says why not: for a work
 folder's file the keeper, online editing or a workspace a clone or a
-Zotero link keeps in step, for a stored document a clone
-(``Source.readonly``); the account's Reading of the file
-(gamma/page_reading.py, surface ``file``); a file or a text the editor
-does not edit (NotEditable).
+Zotero link keeps in step, for a stored document a clone or a share
+host's workspace a publication writes into (``Source.readonly``); the
+account's Reading of the file (gamma/page_reading.py, surface ``file``);
+a file or a text the editor does not edit (NotEditable).
 
 A person's save keeps the file's byte-order mark and line ends
 (``file_hunks.with_ends``). The keeper's save sends exact bytes, a disk
@@ -133,10 +133,12 @@ def saving_text(ws: str, page_id: str):
 ONLINE_OFF = ("Update Gamma on the computer that keeps this folder, or turn on editing there, "
               "to edit its files here.")
 # Why a stored text document outside every work folder is read-only here:
-# a clone takes every version from the workspace it copies, and its mirror
-# carries ``doc`` as one value, so an edit here and one there would meet as
-# last writer wins.
+# a clone takes every version from the workspace it copies, and a share
+# host's workspace a publication writes into holds copies of the publishing
+# server's pages. A mirror carries ``doc`` as one value, so an edit on each
+# side would meet as last writer wins.
 CLONED = "This workspace is a copy of another server's: edit this file there."
+PUBLISHED = "This workspace holds pages published from another server: edit their text files there."
 
 
 class Source(NamedTuple):
@@ -147,7 +149,7 @@ class Source(NamedTuple):
 
     def readonly(self, ws: str, disk: bool, *, decision: file_changes.Decision | None = None) -> str:
         if not self.folder:  # a stored document: no computer keeps it, so no mark rule applies
-            return CLONED if elsewhere.cloned(ws) else ""
+            return CLONED if elsewhere.cloned(ws) else PUBLISHED if elsewhere.published_into(ws) else ""
         if disk:
             marks.check_keeper(self.mark)
             if self.doc["at"] != "store" or not (self.mark and self.mark["keeper"]):

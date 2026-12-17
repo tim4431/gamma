@@ -771,7 +771,7 @@ Press **?** in the file toolbar for a walkthrough. **Show me** points to the sav
 #### Why is the file read-only?
 
 - **Check the file toolbar.** If it says **Reading**, choose **Editing** or **Reviewing** there. The mode in the page header controls notes and highlights separately.
-- **Check where you opened it.** Share links, guest accounts and offline copies are read-only in the code editor: edit an offline copy's file on the server it copies. A file you opened from your computer outside a synced folder is read-only too, since Gamma never writes it. In a synced folder, open the tracked file in the desktop app on the computer that syncs the folder. If that folder is paused, resume it and press **Retry**.
+- **Check where you opened it.** Share links, guest accounts and offline copies are read-only in the code editor: edit an offline copy's file on the server it copies. On Gamma Cloud, the workspace your published pages go to shows its text files read-only: edit a published file in the Gamma that published it. A file you opened from your computer outside a synced folder is read-only too, since Gamma never writes it. In a synced folder, open the tracked file in the desktop app on the computer that syncs the folder. If that folder is paused, resume it and press **Retry**.
 - **Editing in a browser on another server?** On the computer that syncs the folder, enable **Choose files… → Edits made online**. Workspace editors can then save on the server even while that computer is off. **Saved** means the server has the edit. It reaches the directory at the [next sync](#synced-folders-and-files).
 - **Check the file itself.** Gamma can edit UTF-8 text up to 1 MiB with at most 10,000 characters per line. Download cloud placeholders to the computer first.
 

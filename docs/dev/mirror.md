@@ -1250,7 +1250,10 @@ workspace there:
 
 From then on the page is an ordinary mirrored page: edits here go there at
 the next round, edits made through an edit share come back, conflicts are
-the usual rows. The pages inside it go with it (the filter's reach, "The
+the usual rows. Its text file, an upload's, is edited here alone: the
+share host's code view shows every stored text document of the workspace
+a publication writes into read-only (`text_editor.PUBLISHED`, "Limits and
+next steps"). The pages inside it go with it (the filter's reach, "The
 page filter"), keeping their `parent_page`, and its share there reaches
 them (`ShareScope.allows_page`), so the share link opens them too; a
 sub-page made in it later goes over at the next round (one made inside it
@@ -1544,8 +1547,9 @@ pages, folders and labels to send to Zotero
   pages change; a Force pull after a Sync takes them all at once, since
   it reads every page's tree (`_adopt_page`).
 - A text file saved in the code view travels as a replaced document: its
-  `doc` as one value and the new upload by hash. A full clone therefore
-  shows its stored text documents read-only
+  `doc` as one value and the new upload by hash. A full clone and the
+  share host's workspace a publication writes into therefore show their
+  stored text documents read-only
   ([documents.md](documents.md#viewers) "Editing a text file"): an edit
   on each side would be last writer wins, with no conflict row. Editing
   them there needs a conflict row for a `doc` that changed on both sides.

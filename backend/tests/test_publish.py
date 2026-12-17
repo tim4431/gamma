@@ -14,12 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 from fractional_indexing import generate_key_between
 
-from conftest import account_of, login, make_folder, make_user, workspace_of
+from conftest import account_of, doc_props, login, make_folder, make_page, make_user, workspace_of
 from test_cloud_auth import ISSUER, FakeAccountServer
 
-from gamma import cloud_auth, cloud_sync, publish, sync_engine, workspaces
+from gamma import cloud_auth, cloud_sync, publish, storage, sync_engine, text_editor, workspaces
 from gamma.db import connect_users_db, ws_uploads_dir
+from gamma.documents.model import stored_name
 from gamma.integrations import create_token, resolve_token
+from gamma.storage import content_digest
 
 PDF = b"%PDF-1.4 publish test\n" + b"p" * 1500
 HOST = "http://testserver"
@@ -385,6 +387,29 @@ def test_publish_end_to_end(publishing, monkeypatch):
     r = local.post(f"/api/pages/{page['id']}/publish", json={"audience": "users"})
     assert r.status_code == 200, r.text
     assert r.json()["share"]["token"] == again["share"]["token"] and r.json()["share"]["audience"] == "users"
+
+
+def test_a_published_text_file_is_edited_where_it_was_published(publishing):
+    """The share host's copy of a published upload is read-only: the mirror
+    carries ``doc`` as one value, so a save on each side between two rounds
+    would keep one of them and lose the other without a trace."""
+    local, local_ws = linked(publishing, "pb_tex")
+    host = bound(login("pb_tex", "pw"), workspace_of("pb_tex"))
+    data = b"line one\nline two\n"
+    stem = content_digest(data)
+    storage.put_upload(local_ws, stored_name(stem, ".tex"), data)
+    page = make_page(local, "pub.tex", properties=doc_props(stem, name="pub.tex", format="text", ext=".tex",
+                                                             size=len(data)))["id"]
+    assert local.post(f"/api/pages/{page}/publish").status_code == 200
+    url = f"/api/pages/{page}/text"
+    assert host.get(url).json() == {"text": data.decode(), "hash": stem, "editable": False,
+                                    "reason": text_editor.PUBLISHED}
+    assert host.put(url, json={"hash": stem, "text": "edited there\n"}).status_code == 403
+    assert local.get(url).json()["editable"] is True
+    r = local.put(url, json={"hash": stem, "text": "line one\nline two, edited here\n"})
+    assert r.status_code == 200, r.text
+    sync(local_ws)
+    assert host.get(url).json()["text"] == "line one\nline two, edited here\n"
 
 
 def test_publish_needs_a_cloud_identity_and_a_home_of_its_own(publishing, monkeypatch):
