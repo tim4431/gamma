@@ -10,6 +10,7 @@ export default {
   keywords: T("code view, text editor, text file, source file, LaTeX, main.tex, BibTeX, Python, upload, synced folder, read-only, read only, Editing, Reviewing, Reading, track changes, suggestions, diff, line by line, autosave, Save now, Ctrl+S, changed elsewhere, compare, conflict, unsaved edits, restore draft, recovery"),
   needs: [
     { text: T("You need workspace edit access. Open a text file you uploaded, or a tracked file in a synced folder.") },
+    { text: T("An account of your own, not a guest's"), fact: "!guest" },
     { text: T("In a synced folder, use the desktop app on the computer that syncs it. For another server, enable Choose files → Edits made online.") },
   ],
   parts: [
