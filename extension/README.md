@@ -47,10 +47,12 @@ Edge and other Chromium browsers load it the same way. Firefox needs a
 
 ## Use
 
-- In options, enter an address and **Connect** to remember it. Each saved
-  server has its own row: click the address to switch or **×** to forget it.
-  Click the server name in the popup's footer for the same switcher, including
-  when signed out or offline. The current server has a checkmark; removing it
+- In Options, enter an address and click **Connect** to remember it. Use
+  **Rename** on any saved server to give it a name. Press **Enter** or leave
+  the field to save, or **Esc** to cancel. Clear the field to use the address again.
+  Click the name at the bottom of the popup to see each server's name and
+  address, even when signed out or offline. Click a row to switch or **×**
+  to forget the address and name. The current server has a checkmark. Removing it
   disconnects the Connector until you choose another address. Switching or
   removing an address does not sign out of its browser session. Saving
   defaults remain shared across servers, except the default folder: each
