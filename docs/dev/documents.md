@@ -1209,7 +1209,7 @@ place, onPlace, reportRef, regions, scale}`):
 | `readOnly`, `hidden`, `phone`, `preview` | the workspace's, `pdfHidden`, `isPhone`; `preview` a tab group's pane (presses only) |
 | `review` | App passes `fileReview` for the code view. It is `decide` for an editor, `draw` on a file set to Reading and null for viewers and share links. The page's notes and annotations use their own `readOnly` and review state. |
 | `onFileFlush`, `onStatus` | `flushFile` (null where the file is not writable) and `setStatus`: the code view's own Editing / Reviewing / Reading switcher (`editor/ReviewMode.jsx` `FileMode`) lands the file's typing before a switch and says why one did not happen |
-| `writable` | An editor can open a text session on a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
+| `writable` | An editor (not a guest) can open a text session on a stored text document or a work folder's file. The file GET must authorize and return complete text with `editable: true`. Typing also requires `review` to be `decide`. |
 | `scale: {value, onZoomTo, onEffectiveScale}` | `pdfScale`, `zoomTo`, `setPdfEffScale`: the picture's zoom is the PDF's state, so the strip's buttons and the pill work unchanged |
 | `place`, `onPlace`, `reportRef` | where the page's pane last stood (`tabScrollRef`, the code view's `{line}`, the picture's `{top, left, scale}`), read once as the pane mounts; `onPlace` writes it back, and `captureScrollPos` calls `reportRef` before leaving a pane that is not the PDF's, as `navEntry` does for Back (below). A closed pane (`hidden`: still mounted, `display: none`, which drops the scroll) reports where it last stood in view, keeps its box and so its fit, and is put back there as it opens |
 | `regions`, `anchors`, `flashId`, `regionMode` | `highlights` and `anchors`, which are the document's (`pageHighlights` / `commentAnchors` with `positionKeyOf(doc)` and `fileHash(doc)`: a PDF's highlights, a picture's regions or a text file's ranges, so the jumps, the margin, the chat and the comment cleanup take a region or a range with no branch); `flashingId`; `areaSelectMode` off a share |
@@ -1673,8 +1673,10 @@ mark's rules:
   an autosave must not fail at random: the lookups by file
   (`page_for_file`) answer the older page.
 - **The version a save replaced** is kept an hour (`upload_gc.retain`,
-  `SHORT_S`), and not at all while another page shows it. Gamma keeps no
-  history of the document: the editor's undo, a Reject in Reviewing and
+  `SHORT_S`). While another page still shows it (a duplicated page's
+  original), the hour does not apply: it stays that page's file, and keeps
+  the usual 30 days once that page lets it go. Gamma keeps no history of
+  the document: the editor's undo, a Reject in Reviewing and
   the backups bring earlier text back.
 - **Each save costs** a reference scan of the workspace for the outgoing
   file (`upload_gc.retain`: about 40 ms of an 80 ms save in a workspace
