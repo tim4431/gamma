@@ -1952,7 +1952,10 @@ control uses that choice.
   Lines and columns start at one and columns count Unicode code points.
   The frame takes no extra row for a tab group's preview.
 - **Notices.** `FileNotices.jsx` explains a delay or refusal, offers
-  Retry where possible and warns when a local recovery copy failed.
+  Retry where possible and warns when a local recovery copy failed. A
+  clash with another version names it as the comparison does (`CLASH`):
+  a change on disk for a file read in place, another save for a stored
+  file (`stored`, `doc.at` `store`), a save that may not have finished.
   A recovered draft can be compared, restored or discarded. Discard
   asks for confirmation and focuses **Keep**. Download exports the
   current buffer as UTF-8 with LF breaks when edits are pending or the
@@ -1960,8 +1963,9 @@ control uses that choice.
   original bytes.
 - **Compare.** `FileComparison.jsx` docks below the editor and presents
   one differing range at a time. The other side is named for what it is:
-  *On disk* for a file read in place, *Server's copy* for a file stored
-  for a folder another computer keeps (`doc.at` `store`), *Earlier draft*
+  *On disk* for a file read in place, *Server's copy* for a stored file
+  (`doc.at` `store`: an upload, or a file of a folder another computer
+  keeps), *Earlier draft*
   for a draft (`OTHER`: its tag, its choice and its download). Each side
   shows the line numbers and marks the differing text. A long line opens
   around its first change, with a control to expand it. Each range needs

@@ -21,16 +21,25 @@ function NoticeRow({ tone, icon, title, body, actions, role, className, ...rest 
   );
 }
 
+// A clash's words by what the other version is (FileComparison's OTHER): a
+// save that may not have landed, the file on disk (one read in place), or
+// another save of a stored file (an upload, or a file of a folder another
+// computer keeps).
+const CLASH = {
+  unknown: () => t("A save may not have finished. Saving is paused until you compare."),
+  disk: () => t("This file changed on disk. Saving is paused. Your edits are kept."),
+  server: () => t("Another save changed this file. Saving is paused. Your edits are kept."),
+};
+
 function ConflictNotice({ conflict, compareId }) {
   if (!conflict) return null;
-  const kind = conflict.kind || "disk";
   return (
     <NoticeRow
       className="ec-notice--conflict"
       tone="warning"
       icon="warning"
       role="alert"
-      body={kind === "unknown" ? t("A save may not have finished. Saving is paused until you compare.") : t("This file changed on disk. Saving is paused. Your edits are kept.")}
+      body={CLASH[conflict.kind]()}
       actions={conflict.onToggleCompare ? (
         <TextButton
           variant="outline"
@@ -185,9 +194,10 @@ function RecoveryOffer({ offer }) {
   );
 }
 
-/** Stacks the rows in priority order. Renders nothing when all are empty. */
+/** Stacks the rows in priority order. Renders nothing when all are empty.
+ * `stored`: the file is the server's (`doc.at` "store"), not one read on disk. */
 
-export function FileNotices({ source, comparison, onDownload }) {
+export function FileNotices({ source, comparison, onDownload, stored }) {
   const { session, saving, live, editable, pending, load } = source;
   const { note, status, phase, reason, composing, draftFailed, restore } = saving || {};
   const readError = phase === "error";
@@ -208,7 +218,8 @@ export function FileNotices({ source, comparison, onDownload }) {
   } : null;
   const storageWarning = draftFailed ? { onDownload } : null;
   const conflict = editable && saving.conflict ? {
-    kind: saving.conflict.sent ? "unknown" : "disk", compareOpen: comparison.open, onToggleCompare: comparison.toggle,
+    kind: saving.conflict.sent ? "unknown" : stored ? "server" : "disk", compareOpen: comparison.open,
+    onToggleCompare: comparison.toggle,
   } : null;
   const recoveryOffer = editable && !conflict && restore && !comparison.open ? {
     savedAt: restore.at,

@@ -214,7 +214,7 @@ export default function TextFileBar({ doc, fileUrl, source, view, updates, wrap,
 
         {reviewControls ? <div className="ec-header__review">{reviewControls}</div> : null}
       </div>
-      <FileNotices source={source} comparison={comparison} onDownload={onDownload} />
+      <FileNotices source={source} comparison={comparison} onDownload={onDownload} stored={doc.at === "store"} />
     </>
   );
 }
