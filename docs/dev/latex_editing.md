@@ -3,7 +3,11 @@
 These aids apply inside `$...$` and `$$...$$` in notes, editable embedded
 notes and a comment's field ([comments.md](comments.md) "The composer"),
 which share `editor/useMathUi.js`. Ordinary prose and fenced code retain
-their usual typing behavior.
+their usual typing behavior. Formulas drawn in place, and the rule that
+shows their source ([Selecting and copying
+formulas](#selecting-and-copying-formulas)), apply to a `.tex` or `.md`
+file in the code view too ([Live rendering in the code
+view](#live-rendering-in-the-code-view)); the typing aids do not.
 
 `BlockCmEditor.jsx` auto-pairs `$`: the first press inserts `$|$` (the bar is
 the caret), and a second press inside that freshly created pair makes `$$|$$`.
@@ -97,8 +101,8 @@ suites check: `dollar` the conversion, `paste` the caret positions where a
 paste stays as copied.
 
 Where code is, the keys, a paste, the editor's marks and formulas and the chat
-read one way: `shared/lib/mdCode.js` (`codeFences`, `codeSpans`, `codeTest`,
-`mapProse`), with `paste_math._fences`, `_code_spans`, `_code_test` and
+read one way: `shared/lib/mdCode.js` (`codeFences`, `codeSpans`, `codeRanges`,
+`codeTest`, `mapProse`), with `paste_math._fences`, `_code_spans`, `_code_test` and
 `map_prose` its backend twins. `tests/shared/codefences.json` holds the cases both suites
 check, and `tests/mdCode.test.mjs` holds the reading to the renderer's own
 parser, on those cases and on random notes.
@@ -240,15 +244,21 @@ not underlined, so a half-typed `\fo` or the open tail of `\frac{a}{` waits
 until the caret moves on. The message is the mark's hover title. Only raw
 spans are checked: a span the caret has left renders as a widget, which
 shows KaTeX's own red error text. Unmatched brackets keep their own mark
-from the bracket-pair pass.
+from the bracket-pair pass, which skips a `%` comment to its line's end as
+KaTeX does (`\%` is a character).
 
 Implementation: `editor/latexInput.js` contains delimiter edits and the shared
 `escapedAt` check. `editor/latexLint.js` (pure) turns KaTeX's parse error
-into the underline range and applies the caret rule. `editor/BlockCmEditor.jsx`
-applies delimiter edits as atomic CodeMirror transactions and draws the
-underlines in its decoration field. `editor/latexCompletion.js`
-(pure, node-testable) holds the command catalog, the matching tiers, snippet
-insertion, the math span under the caret and Tab navigation;
+into the underline range and applies the caret rule; `latexErrors(tex,
+display, macros)` parses with a macro table when given one.
+`editor/BlockCmEditor.jsx` applies delimiter edits as atomic CodeMirror
+transactions, and the live renderer (`editor/liveRender.js`) draws the
+underlines in its structure field, on the source KaTeX draws: a `.tex`
+file's environment is parsed under the name it is drawn as (`tex`), its
+offsets mapped onto the file by `texAt`, an error on the name landing on
+the formula's own edge. `editor/latexCompletion.js` (pure, node-testable) holds the command
+catalog, the matching tiers, snippet insertion, the math span under the
+caret and Tab navigation;
 `editor/LatexEditor.jsx` re-exports it and holds the preview and popup
 components with their placement (`useCaretAnchored`, also used by the "/"
 menu). `editor/BlockTree.jsx` computes the preview's docked anchor from the
@@ -281,16 +291,215 @@ from the view (below) asks for its faces only as it comes near, with
 nothing added to the page, so the same check also runs on its
 `contentvisibilityautostatechange`.
 
+## The LaTeX language
+
+`editor/liveTex.js` is LaTeX source as the live renderer's language
+(`texLive`: `{structure, prose, widgets}`, the contract in `liveRender.js`'s
+header). It is pure and imports no CodeMirror.
+
+`texStructure(text)` is one pass of a TeX tokenizer over the whole text,
+about 1 ms for a 5,000-line paper. It tells comments, control words and
+control symbols apart, so `\$`, `\%` and the `\\` of `\\[2pt]` open nothing,
+and `%` starts a comment inside a formula too (KaTeX reads it the same
+way). It counts brace depth: a `$` in a group deeper than its formula's
+opener, as in `\text{if $x>0$}`, neither opens nor closes, and the `}`
+that closes the group a formula opened in ends that formula, as TeX does
+("Extra }, or forgotten $"), so the array package's `>{$}c<{$}` pairs no
+`$` across its braces. Math is `$…$`,
+`$$…$$`, `\(…\)`, `\[…\]` and the environments `equation`, `align`,
+`gather`, `multline`, `flalign`, `alignat` and `eqnarray` (each also
+starred), `displaymath` and `math`. A blank line ends any formula still
+open, since TeX allows no `\par` in math. So an opener being typed is
+reported open (`open(pos)`) up to its paragraph's end, and nothing past the
+next blank line pairs anew. An `\end` that matches no open environment
+closes nothing.
+
+Nothing is read in a zone: the preamble (everything up to the first
+`\begin{document}` outside a comment or zone; a file with none, such as an
+`\input` chapter, has no preamble), the `verbatim`, `Verbatim`,
+`lstlisting`, `minted`, `comment` and `filecontents` environments (an
+unclosed one runs to the end, as LaTeX reads it), `\verb` and `\lstinline`
+(with no closing delimiter on their line they are no zone, as TeX reports
+an error there), the argument of `\url` and the address of `\href`. The
+zones, the formulas, an unclosed formula's paragraph and every macro
+definition's extent are the structure's claims.
+
+KaTeX draws a numbered environment starred: it numbers by a CSS counter
+across the page, which would count only the formulas on screen.
+`multline` is drawn as `gather*`, `flalign` as `align*` and `eqnarray` as
+`darray{rcl}`, which KaTeX has in their place (`darray` sets its cells in
+display style, as `eqnarray` does); `displaymath` and `math` are their
+body (`katexSource`). The body is not changed, so an offset into it
+maps onto the file (`texAt`), and a lint error lands on the file's text.
+
+The file's own macro definitions are collected from anywhere in it, the
+preamble included, and apply to every formula: `\newcommand`,
+`\renewcommand` and `\providecommand` (and starred), `\def` and `\gdef`
+with plain `#1`…`#9` parameters, `\let` and `\DeclareMathOperator` (and
+starred, as `\operatorname*`). A definition's parts may stand apart as TeX
+reads them: blanks and one line break between them (`\newcommand{\norm}[1]`
+with its body on the next line), and a space after a `\def`'s name
+(`\def\RR {…}`, `\def\sq #1{…}`); a blank line, `\par`, ends it. KaTeX
+builds the table (`macroTable`): each
+definition is a `\gdef` with its parameters spelled out, read in a call of
+its own. The declared argument count holds (`\newcommand{\ignore}[1]{}`
+takes its argument and draws nothing), a KaTeX built-in such as `\R` can
+be redefined, and a definition KaTeX cannot read leaves the others. A definition with an optional argument, a `\def` with
+delimited parameters and a definition in another file are not read: their
+uses draw as KaTeX's red error. A base table comes first, for what papers
+write inside math, or inside the macros they use there, that KaTeX lacks:
+`\label` (nothing), `\eqref` and `\ref` (`(??)` and `??`, as LaTeX prints
+a reference it cannot resolve: a key such as `eq:energy_cons` fails as
+text on its `_`), `\qedhere` and
+`\displaybreak` (nothing), `\intertext` and `\mbox` (text), `\ensuremath`
+(its argument) and `\xspace` (nothing). The table is one object per set of
+definitions, memoized by its key, so an edit outside the definitions keeps
+it. Its tokens lose their place in the definition's source: an error
+inside an expansion has no position, so the lint underlines nothing rather
+than a character of the formula at the definition's offset.
+
+`texProse(structure, from, to, claimed)` reads the lines from…to outside
+the claims and the comments. Its groups step over the claims (a formula
+inside `\textbf{…}`) and stop at a blank line.
+
+- `\textbf`, `\textit`, `\emph`, `\underline`, `\texttt` and `\sout` are
+  marks with the command and its braces hidden. They nest, and one may
+  span lines of its paragraph.
+- `\part`, `\chapter` and `\section` are the notes' H1 line, `\subsection`
+  H2 and `\subsubsection` H3, when the command starts its line and its
+  group closes on it. `\paragraph` and `\subparagraph` run into their text,
+  so their group is a bold mark.
+- `\item` is a bullet in `itemize`, `description` or no list. In
+  `enumerate` it is the label the class draws by depth: `1.`, `(a)`, `i.`,
+  `A.` in article, report and book (and in a file with no
+  `\documentclass`, such as an `\input` chapter), `(1)`, `(a)`, `(i)`,
+  `(A)` in amsart, amsbook and amsproc, and `1)`, `a)`, `i)`, `A)` in
+  IEEEtran. Any other class, an enumerate with an option, or a file that
+  sets `enumi`…`enumiv` (or enumitem's `\setlist[enumerate]`) keeps
+  `\item` as written in tabular figures. So does an `\item` in a list
+  environment the scanner does not know (paralist's `compactitem`,
+  enumitem's `enumerate*`, `\begin{list}`), and the enumerate around it
+  counts on past it. `\item[label]` stays as written and counts no number,
+  its `[` on the next line too.
+- `\href{url}{words}` shows its words link-styled, `\url{…}` its address.
+
+## Live rendering in the code view
+
+The code view (`documents/viewers/TextViewer.jsx`) draws a `.tex` or
+`.ltx` file with the live renderer and the LaTeX language, and a `.md`
+file with the notes' Markdown, the note-only kinds left out. The profile
+says which (`documents/editorProfiles.js` `render`: `latex`, `markdown`,
+or null for every other language and for a `.sty` or `.cls` file, which is
+macro code). It is the notes' renderer: the same reveal rule, press, drag,
+double-click, delete guard and raw-math aids, and the same looks, which
+`app.css` hangs from the editor's `cmLive` class. The code view's own
+adjustments are in `viewers.css`, written with child combinators so a
+comment's field portaled into the view keeps the notes' looks. Raw math,
+`\texttt` and a raw fence keep the code's size. With Wrap off a display
+formula starts at its line's indentation and scrolls with the code: the
+notes' centred rule would centre it across the file's longest line, out
+of view.
+
+A `.tex` file draws what [The LaTeX language](#the-latex-language) reads:
+the formulas, the text commands, the headings, the list items and the
+links. The preamble, the verbatim-like zones, comments, `\cite`, `\ref`,
+`\footnote`, figures, tables, accents, `~` and `--` stay as written. A
+display formula is one widget, its source's lines one visual line, and
+the gutter shows its first line's number. KaTeX draws no equation numbers:
+the environments are drawn starred, since KaTeX numbers by a CSS counter
+across the page, which would count only the formulas CodeMirror has drawn.
+The file's own macros go to KaTeX; the notes have none. A macro defined in
+another file draws as KaTeX's red source.
+
+A `.md` file draws the notes' Markdown: headings, quotes and callouts,
+task boxes, bullets and numbers, rules, the inline marks, a link's words,
+math under the notes' `$` rules and fenced code as highlighted cards. What
+needs a note's context stays source: `[[page links]]`, `![[embeds]]`,
+`@mentions`, web-link chips, tables and pictures (a work folder's picture
+paths are relative to the file).
+
+Rendering is on each time a file's view opens. The bar's **Render math and
+formatting** button (`TextFileBar.jsx`) turns it off for that view, as
+Wrap is kept: local state, nothing stored. Off is the plain source. The
+button shows only for a file the renderer has a language for, and only
+for a file of at most 2 MiB (`LIVE_MAX`): its size where the view knows
+it, else the text read, a head read alone being of a longer file (the
+head is 2 MiB). A larger file opens as plain source, its head and all of
+it after **Show all**, which reaches 16 MiB. The renderer itself draws no
+text past 2,097,152 characters, since each caret move builds every
+formula's decoration again. A read-only file (a viewer,
+a file set to Reading, a share, a preview) is drawn too. A press reveals
+the source, so the TeX can be read and copied. A `.md` task box is
+disabled there: CodeMirror's `readOnly` does not stop a dispatch, so the
+widget checks it.
+
+A file opens with no caret placed. CodeMirror's default selection at the
+text's start reveals nothing until a press, a key, Find or focus places a
+caret (`liveRender.js` `caretPlaced`), so a chapter whose first line is a
+`\section`, or a `.md` file's first `#` heading, opens drawn. A note's
+editor places its caret as it opens, at the press.
+
+A blank line ends any formula still open, as TeX allows no `\par` in math.
+A `$` or a `\begin{align}` being typed draws its paragraph as raw math and
+pairs nothing past it.
+
+The code view adds its own reasons to show source (`revealSource`
+providers, asked before the selection's rule):
+
+- A hunk, saved or typed in Reviewing (`pendingDiff.js` `hunkReveal`):
+  every construct that its lines, its head, its struck rows or its marks
+  touch, read from `diffField`'s extents and decorations and the typing's
+  set. The typing's set has no extents, so what it draws on a construct's
+  lines counts: the line typed on shows its source from the first key,
+  not from the save that turns the typing into a saved hunk. A replaced
+  range hides every other decoration inside it, and what went is TeX. So
+  what came is marked in the source and what went stands struck where it
+  went. A hunk kept from another version still reveals; an
+  unplaced one draws nowhere and reveals nothing.
+- A range (`textMarks.js` `highlightReveal`): a construct that a range's
+  mark meets with an end inside it or at its edge, where CodeMirror cannot
+  draw the mark around a widget, and one holding a lost range's tag. A
+  range that covers a formula past both its edges washes around the drawn
+  formula, as a selection does: the live renderer comes before the ranges
+  in TextViewer's extensions, so their marks wrap its widgets. A line cue
+  reveals nothing.
+- A line link's mark (`TextViewer.jsx` `lineMarkReveal`): a construct
+  holding a marked line's start, so a marked line is never folded into a
+  display formula.
+
+Find adds none. Its typing and its steps select the current match, and the
+selection rule shows the construct holding it. A line the range reader cut
+at 10,000 characters adds none either: a construct cut there is unclosed,
+so already raw, and the blank-line rule keeps the damage to its paragraph.
+
+The copy, the chat's selection and a new range take the source text.
+CodeMirror copies the state's text, and `TextTip` and `spanOf` read
+offsets through `posAtDOM`, which maps a point inside a widget to the
+widget's start: a touch selection that ends inside a drawn formula leaves
+that formula out.
+
+A display formula off screen stands at its source's line count times the
+line height (`MathWidget.estimatedHeight`), so a jump far down a file (a
+line link, a hunk, Find) lands near where the measure puts it once drawn.
+
+The notes' typing aids (the `$` and bracket pairing, `\command` completion,
+the preview) are not in the code view. They read `$` math alone and would
+need the language's rule for open math. Completion is the follow-up.
+
 ## How formulas are drawn
 
 One renderer draws every formula: a note's rendered view, a chat reply, a
 comment, a text box, the backlinks, the editor's in-place widget, the
 composer's chips, the preview and the `\command` popup.
-`shared/lib/mathRender.js` `formula(tex, display)` is KaTeX's
+`shared/lib/mathRender.js` `formula(tex, display, macros)` is KaTeX's
 `renderToString` with one set of options (`throwOnError: false`,
 `strict: "ignore"`, HTML and MathML), kept in one cache of the formulas drawn
 most recently (6 M characters of HTML, a formula read again moving to the
-newest end). Anything KaTeX throws, a parse error or a `RangeError` from
+newest end). `macros` is optional: a `.tex` file's macro table
+(`{table, key}`, [The LaTeX language](#the-latex-language)). KaTeX gets a
+copy of the table, since a `\gdef` in a formula writes into the table it is
+given, and the table's key prefixes the formula's cache key. The notes have
+no macros. Anything KaTeX throws, a parse error or a `RangeError` from
 nesting too deep, draws as KaTeX's error look: the source in red, the reason
 in its tooltip. So the view drawn again when the editor closes, a page
 switched back to and a block moved to another parent typeset nothing again.
@@ -368,13 +577,17 @@ with the same pixels. A popup drawn inside one of these boxes is portaled
 Validation (from `frontend`):
 
 ```sh
-node --test tests/latexInput.test.mjs tests/latexCompletion.test.mjs tests/latexLint.test.mjs tests/pasteMath.test.mjs tests/mdCode.test.mjs
+node --test tests/latexInput.test.mjs tests/latexCompletion.test.mjs tests/latexLint.test.mjs tests/pasteMath.test.mjs tests/mdCode.test.mjs tests/liveTex.test.mjs tests/liveRender.test.mjs
 npm run e2e:latex
+npm run e2e:hunks
 ```
 
 The browser regression (`tests/e2e/latexEditor.mjs`) bundles the real note
 editor with esbuild over an in-memory fixture; it needs installed Playwright
 Chromium, but no backend or AI provider, and is not part of `npm run e2e`.
+`tests/e2e/hunkLayout.mjs` does the same for the code view's drawing of a
+`.tex` file: a display environment's gutter, a hunk in it and with Wrap
+off. The `viewers` group of `npm run e2e` drives it in the app.
 
 The delimiter pairing follows Overleaf's scalable-delimiter matching, the
 argument snippets and Tab-out navigation Obsidian's LaTeX Suite, the fuzzy
@@ -410,7 +623,7 @@ formula and wraps), and the selection snaps over whole formulas, since a
 pointer over a widget maps to one of its edges. Ctrl+A keeps every formula
 drawn and the note its height.
 
-A press on a formula (`formulaPress` in `BlockCmEditor.jsx`) holds it drawn
+A press on a formula (`formulaPress` in `liveRender.js`) holds it drawn
 (`mathHoldField`), the caret at its start. Released without moving
 `DRAG_MIN`, it puts the caret just inside and shows the source, as a click
 always did; a drag selects from the edge it leaves, forward from the start

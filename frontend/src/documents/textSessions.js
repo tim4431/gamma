@@ -11,7 +11,7 @@
 // Keeping a local draft is independent of publishing. A pending session
 // survives its last view so that navigation, blocked writes and review
 // decisions all use the same document. See docs/dev/documents.md,
-// “Editing a work folder's text file”.
+// “Editing a text file”.
 import { useSyncExternalStore } from "react";
 import { ChangeSet, Transaction } from "@codemirror/state";
 import { redo as redoCmd, redoDepth, undo as undoCmd, undoDepth } from "@codemirror/commands";

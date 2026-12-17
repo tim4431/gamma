@@ -18,7 +18,7 @@ import { revealDelta } from "../ink/zoomWindow.js";
 import { KEEP_MARGIN, RENDER_MARGIN, cropPage, forgetPixels, installPageRaster, keepPixels, showsKept, takePixels } from "./pageRaster.js";
 import { installScrollSnap } from "./scrollSnap.js";
 import { ACROSS, FALLBACK_H, FALLBACK_W, PAGE_GAP, crossStart, pageAt, pageStartAt } from "./pageLayout.js";
-import { selectionParagraphs, textRuns } from "./pdfTranslate";
+import { CJK, selectionParagraphs, textRuns } from "./pdfTranslate";
 import { knownScan, pageText } from "./pageText.js";
 import * as ocrState from "./ocrState.js";
 import * as translateState from "./translateState.js";
@@ -1091,12 +1091,10 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
   const numericScale = parseFloat(pdfScaleValue);
   const isFitWidth = isNaN(numericScale);
   const scale = isFitWidth ? fitWidthScale : numericScale;
-  // The scale for the code inside a page that needs it as a number (the
-  // raster, the text layer, the translation): the pages take none as a prop,
-  // they size with SCALE_VAR on the zoom layer. Set after the anchor effect
-  // below, so what it starts sees the anchored scroll.
+  // The raster needs the scale as a number. The pages themselves size with
+  // SCALE_VAR on the zoom layer. Set after the anchor effect below so the
+  // raster sees the anchored scroll.
   const [pageScale] = useState(() => createPageScale(scale));
-  useEffect(() => () => pageScale.dispose(), [pageScale]);
   // A zoom from elsewhere (the buttons, fit-width, a new document) is what the
   // next gesture compounds on; sync() ignores it while a dispatch is in flight.
   useEffect(() => { viewerZoomRef.current?.sync(scale); }, [scale]);
@@ -2665,6 +2663,42 @@ function OutlineNode({ item, depth, onDest, onUrl }) {
   );
 }
 
+// Even at the same size, canvas and CSS can round a CJK advance differently
+// (pdf.js writes the span's font size to two decimals). That error adds up
+// across the line. Fit horizontal CJK spans to the PDF's widths once, with
+// the layout reads batched together. Measure against the page so a pinch or
+// zoom in progress cancels out. Other pages need no layout read here.
+function fitCjkSpans(wrap, pageWidth, items, spans) {
+  const runs = [];
+  for (const [i, span] of spans.entries()) {
+    const item = items[i];
+    if (!CJK.test(item.str) || item.dir !== "ltr" || item.transform[1] || item.transform[0] <= 0 || !(item.width > 0)) continue;
+    // In a line of Chinese, a Latin face's narrow quotes move the words
+    // between them even when the ends fit. Leave mixed Latin runs alone.
+    if (/[‘’“”—…·]/.test(item.str) && !/[ -~]/.test(item.str)) {
+      span.style.fontFamily = "var(--font-cjk)";
+      span.style.fontVariantEastAsian = "full-width";
+    }
+    runs.push([span, item.width]);
+  }
+  function fit() {
+    const scale = wrap.getBoundingClientRect().width / pageWidth;
+    if (!scale) return false;
+    const fixes = [];
+    for (const [span, target] of runs) {
+      const width = span.getBoundingClientRect().width / scale;
+      if (width > 0 && Math.abs(width - target) > 0.05) fixes.push([span, target / width]);
+    }
+    for (const [span, ratio] of fixes) span.style.transform += ` scaleX(${ratio})`;
+    return true;
+  }
+  if (!runs.length || fit()) return;
+  // A citation can keep the page mounted while the PDF pane is hidden.
+  const back = new ResizeObserver(() => { if (fit()) back.disconnect(); });
+  back.observe(wrap);
+  return back;
+}
+
 // marginLeft: the page's left edge beside its comment margin, or null for
 // none (centred, with the badge and the popover); pageTop: the page's top,
 // px from the first page's top, where its margin's column goes on from the
@@ -2688,7 +2722,6 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   const detailRef = useRef(null);
   const rasterRef = useRef(null);
   const textRef = useRef(null);
-  const textScaleRef = useRef(0); // the scale the text layer's spans were last measured at
   // The highlight made last, when it is on this page: the highlights tip
   // and Show me point at it (guide/recent.js).
   const recentHl = useRecentIn("highlight", highlights);
@@ -2712,13 +2745,6 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
   const ghostDrawn = overlays && !!reviewGhost;
   useEffect(() => { if (ghostDrawn) onReview?.drawn?.(); }, [ghostDrawn, reviewGhost, onReview]);
   const [links, setLinks] = useState([]); // link annotations, rects at scale 1
-  // The settled zoom (pdf/pageScale.js), heard inside the look-ahead only:
-  // there the text layer is re-measured at it and a translation laid out at
-  // it, once the zoom stops. A live change is no new snapshot, so a wheel
-  // train does not render the page at all. Away from the view nothing here
-  // needs it; the page reads it afresh when it comes back.
-  const restOf = useCallback((fn) => (renderVisible ? zoom.subscribe(fn) : () => {}), [zoom, renderVisible]);
-  const rest = useSyncExternalStore(restOf, zoom.rest);
   const onPaintedRef = useRef(onPainted);
   onPaintedRef.current = onPainted;
   // Translation entry for this page (from pdf/translateState.js) — display
@@ -2843,6 +2869,7 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
     if (!page || paintedPage !== page) return;
     let cancelled = false;
     let layer = null;
+    let pendingFit;
     // Built once the scroller rests. Measuring and laying out a page's spans
     // takes the main thread for a frame or two, which a wheel glide (JS-driven,
     // shared/lib/smoothWheel.js) spends standing still; during a fast scroll
@@ -2863,14 +2890,19 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         // highlights, selections and search marks with it. An empty lang
         // resolves differently on a canvas and on an element, so "en".
         textL.lang = tc.lang || "en";
-        const measuredAt = zoom.get();
-        layer = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport: page.getViewport({ scale: measuredAt }) });
+        // TextLayer measures at viewport.scale * devicePixelRatio. Match
+        // the spans' CSS layout at scale 1, even on a high-DPI screen.
+        // Measuring again at the viewer zoom moves the end of a Chinese
+        // line by several characters (#208). CSS alone scales the layer.
+        const viewport = page.getViewport({ scale: 1 / (window.devicePixelRatio || 1) });
+        layer = new pdfjsLib.TextLayer({ textContentSource: tc, container: textL, viewport });
         textL.style.setProperty(SCALE_VAR, "inherit");
         textL.style.transform = `scale(var(${SCALE_VAR}))`;
         await layer.render();
         if (cancelled) return;
-        textScaleRef.current = measuredAt;
-        setTextReady({ page, layer, boxes: textRuns(tc.items.filter((it) => typeof it.str === "string"), vpBase.transform) });
+        const items = tc.items.filter((it) => typeof it.str === "string");
+        pendingFit = fitCjkSpans(wrapRef.current, vpBase.width, items, layer.textDivs);
+        setTextReady({ page, layer, boxes: textRuns(items, vpBase.transform) });
 
         // Link annotations (in-PDF references + external URLs), stored at
         // scale 1 and placed in JSX as fractions of the box.
@@ -2890,20 +2922,8 @@ const PdfPage = React.memo(function PdfPage({ citation, pageNumber, pdfDoc, zoom
         if (!cancelled) console.error("PdfPage render error:", e);
       }
     });
-    return () => { cancelled = true; rested(); layer?.cancel(); };
+    return () => { cancelled = true; rested(); pendingFit?.disconnect(); layer?.cancel(); };
   }, [page, paintedPage, far, textRev]);
-
-  // Once a zoom settles (`rest`) the spans are re-measured at the new size,
-  // which is what pdf.js's own viewer does in place of a rebuild: the
-  // selection and the spans survive. Not while a zoom
-  // still runs (a layer built mid-train measured at the live scale): the
-  // settled value is on its way, and with it this effect.
-  useEffect(() => {
-    const layer = textReady?.page === page ? textReady.layer : null;
-    if (!layer || !renderVisible || textScaleRef.current === rest || rest !== zoom.get()) return;
-    layer.update({ viewport: page.getViewport({ scale: rest }) });
-    textScaleRef.current = rest;
-  }, [page, zoom, rest, renderVisible, textReady]);
 
   // The page at scale 1: pdf.js's measure once it has loaded, else the
   // viewer's (from the manifest skeleton, exact too, or measured), else

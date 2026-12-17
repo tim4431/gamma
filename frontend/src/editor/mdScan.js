@@ -1,7 +1,7 @@
 // The source scanners for a note's math, images and tables, shared by the
 // rendered view (BlockTree's mdPreprocess, the tools in MdTools.jsx, the
 // object frame in MdObject.jsx) and the block editor's live rendering
-// (BlockCmEditor.jsx), so all of them agree on which construct is "the nth
+// (liveMarkdown.js), so all of them agree on which construct is "the nth
 // one". Pure: no DOM, no React.
 import { escapedAt } from "./latexInput.js";
 import { scanImageSyntax } from "./mdMarks.js";
@@ -52,8 +52,9 @@ const fenceSpans = (content) => codeFences(content).map((f) => ({ from: f.from, 
 // inline code), sorted: mdPreprocess rewrites only outside them, and the
 // image scan skips them, so the nth scanned image is the nth rendered one.
 // Code is mdCode's, what a paste reads as code too ("``a`b``" one span).
-export function protectedSpans(content) {
-  const spans = [...scanMathSpans(content).map((s) => ({ from: s.from, to: s.to })), ...fenceSpans(content)];
+// `math` is the content's scanMathSpans, when the caller has them.
+export function protectedSpans(content, math = scanMathSpans(content)) {
+  const spans = [...math.map((s) => ({ from: s.from, to: s.to })), ...fenceSpans(content)];
   for (const [from, to] of codeSpans(content)) spans.push({ from, to });
   return spans.sort((a, b) => a.from - b.from);
 }

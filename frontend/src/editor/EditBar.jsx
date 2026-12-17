@@ -47,10 +47,13 @@ const GROUPS = [
 const TRANSIENT = new Set(["block.nextSlot"]);
 
 // The room the bar takes at the bottom of the visual viewport while it
-// shows, else 0: the editor's scroll margin keeps the caret above it, and
-// caret-anchored popups stay clear of it.
+// shows, else 0: caret-anchored popups stay clear of it. Its top edge in
+// client coordinates, else null: the editor's covered margin
+// (EditorView.coveredMargins) keeps the caret above it.
 let barSpace = 0;
+let barTop = null;
 export const editBarSpace = () => barSpace;
+export const editBarTop = () => barTop;
 
 // The gap between the bar and what it sits on, as the tool strip floats
 // over the page.
@@ -70,6 +73,7 @@ function measure(el) {
   const floor = tabs?.height ? Math.min(bottom, tabs.top) : bottom;
   const top = Math.round(floor - el.offsetHeight - GAP);
   barSpace = Math.max(0, bottom - top);
+  barTop = top;
   return { top, edge: !tabs?.height && bottom >= window.innerHeight - 1 };
 }
 
@@ -121,6 +125,7 @@ function useBarPlace(ref) {
       for (const [target, type] of targets) target?.removeEventListener(type, follow);
       cancelAnimationFrame(frame);
       barSpace = 0;
+      barTop = null;
     };
   }, [ref]);
   return place;

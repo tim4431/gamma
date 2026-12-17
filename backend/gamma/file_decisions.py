@@ -1,7 +1,7 @@
-"""Reject, Undo and Redo of a row of a work folder's text file
-(``revert``): the decisions on the journal of gamma/file_changes.py,
-which gamma/agent_changes.py ``undo`` and ``reopen`` hand a file's row.
-See docs/dev/ai.md "Reviewing changes" and docs/dev/synced_folders.md.
+"""Reject, Undo and Redo of a row of a page's text file (``revert``):
+the decisions on the journal of gamma/file_changes.py, which
+gamma/agent_changes.py ``undo`` and ``reopen`` hand a file's row. See
+docs/dev/ai.md "Reviewing changes" and docs/dev/synced_folders.md.
 
 Reject (of an open row) and Undo (of a kept one) put a hunk's ``before``
 back in the file, Redo its ``after``, at the one place its lines stand
@@ -10,12 +10,14 @@ replace under the journal's lock of the vault (which a turn's copy takes
 too, so no decision writes while an agent works), the bytes it replaced
 kept in the vault's history (``_revert_local``). For a file stored on
 this server, the new version and the decision commit in one transaction,
-through the editor's save (``text_editor.store_text``). A stored file
-still needs a keeper. With online editing off, only a disk or conflict
-change can be redone. Reopening an Accept checks the hunk against the
-file and its other open rows (``_accepted``). Reopening a Reject reverses
-the exact splice it wrote while those bytes still stand, else goes by
-Redo. Both leave the suggestion open.
+through the editor's save (``text_editor.store_text``). A work folder's
+stored file still needs a keeper, and with online editing off only a
+disk or conflict change can be redone; a stored document outside every
+work folder has no keeper, and a clone keeps it read-only. Reopening an
+Accept checks the hunk against the file and its other open rows
+(``_accepted``). Reopening a Reject reverses the exact splice it wrote
+while those bytes still stand, else goes by Redo. Both leave the
+suggestion open.
 
 A decision's record and its journal entry (``file_changes.Decision``) are
 the journal's, since the editor's stored save writes them in its
@@ -108,7 +110,7 @@ def revert(ws: str, change: dict, *, redo: bool = False, reader: str = "", open_
         with connect_pages_db(ws) as conn:
             source = text_editor.Source.read(conn, page_id)
         if source is None:
-            raise Refused(VAULT_REFUSED, "This page no longer holds a synced text file.")
+            raise Refused(VAULT_REFUSED, "This page no longer holds a text file Gamma edits.")
         local = file_changes.vault(ws, page_id) if source.doc["at"] == "path" else None
         with (file_changes.lock(local[0]["id"]) if local else nullcontext()), agent_changes.decision_lock(ws):
             with connect_pages_db(ws) as conn:

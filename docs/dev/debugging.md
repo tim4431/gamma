@@ -1101,9 +1101,21 @@ a time (`--test-concurrency=1`):
 - `search.perf.mjs`: a PDF page's search text (`runChars`,
   `normalizeChars`). The viewer's query loop and the scroll tracker are
   inline in their components and are not timed.
-- `fixtures.mjs` builds the seeded data: the page, the drawing and a PDF
-  page's text runs. `measure.mjs` has `measure` and `budget`, which
-  `tests/perfMeasure.test.mjs` checks under `npm test`.
+- `liveRender.perf.mjs`: the live renderer (`editor/liveRender.js`) on a
+  5,000-line Markdown file. The prose of 60 lines on screen is timed
+  alone, as the view plugin reads it on every update, and so are a key
+  and a caret move into a formula: the structure field built again on an
+  `EditorState` (the key reading the structure first), then that prose.
+  A caret move keeps the structure, and the text's code, around which the
+  formula being written at the caret is sought, is read once per text:
+  the warmups pay it. Each first checks what it drew: the window's prose is the whole text's
+  there, and the caret's formula alone shows its source. The view's own
+  update is not timed. On a 5,000-line LaTeX paper (`editor/liveTex.js`)
+  it times `texStructure` alone, and a key with the structure, its
+  decorations and the prose on screen.
+- `fixtures.mjs` builds the seeded data: the page, the drawing, a PDF
+  page's text runs, the Markdown file and the LaTeX paper. `measure.mjs` has `measure` and
+  `budget`, which `tests/perfMeasure.test.mjs` checks under `npm test`.
 
 The server's cases are `backend/tests/test_perf.py`: the subtree read of a
 page of the same shape, in-process and through the API; `commit_ops` of 20

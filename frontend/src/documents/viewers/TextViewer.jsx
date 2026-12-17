@@ -4,6 +4,9 @@
 // changes, line links and annotations. The session owns every write.
 // useCodeReview draws the file's suggestions and the typing as one.
 // The language grammar loads on demand and plain text works without it.
+// A .tex or .md file's math and formatting are drawn as it reads, with the
+// notes' live renderer (editor/liveRender.js), until its bar's button turns
+// that off.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
@@ -17,9 +20,9 @@ import { HLJS_CLASSES } from "./hljsTags.js";
 import { useTextSource } from "./useTextSource.js";
 import { placeMark } from "./textMark.js";
 import { rangeOf } from "./textAnchors.js";
-import { MARGIN_W, highlightField, highlightOfEvent, highlightPlaces, inCode, setHighlights } from "./textMarks.js";
+import { MARGIN_W, highlightField, highlightOfEvent, highlightPlaces, highlightReveal, inCode, setHighlights } from "./textMarks.js";
 import { diffField } from "./textDiff.js";
-import { pendingDiff } from "./pendingDiff.js";
+import { hunkReveal, pendingDiff } from "./pendingDiff.js";
 import { changesBetween, fileHistory, receiveText, sessionEdit } from "./textEdit.js";
 import TextFileBar, { FilePosition } from "./TextFileBar.jsx";
 import { useFileComparison } from "./FileComparison.jsx";
@@ -30,6 +33,9 @@ import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
 import { editorProfile } from "../editorProfiles.js";
+import { LIVE_MAX, liveRender, revealSource } from "../../editor/liveRender.js";
+import { markdownLive } from "../../editor/liveMarkdown.js";
+import { texLive } from "../../editor/liveTex.js";
 import { useMarkTools } from "../../pdf/MarkTools.jsx";
 import { textSpan } from "../../shared/model/blockModel.js";
 import { selectionTint } from "../../shared/model/markStyle.js";
@@ -73,6 +79,20 @@ const lineMarkField = StateField.define({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
+// A construct drawn live that holds a marked line's start shows its
+// source, so a marked line is never folded into a formula's drawing.
+const lineMarkReveal = {
+  keep(state, from, to) {
+    let hit = false;
+    state.field(lineMarkField).between(from, to, () => { hit = true; return false; });
+    return hit;
+  },
+  changed: (a, b) => a.field(lineMarkField) !== b.field(lineMarkField),
+};
+// The languages a profile's `render` names (editorProfiles.js), drawn by
+// the live renderer: a .tex file's LaTeX, a .md file's Markdown without
+// what only a note draws.
+const RENDERERS = { latex: texLive, markdown: markdownLive() };
 // The text read-only, or editable: the default keys and Tab to indent, and
 // the editor's own Undo (a `beforeinput` CodeMirror's history would take)
 // sent the app's way. CodeMirror's history (its Undo and Redo come through
@@ -159,11 +179,11 @@ function markWords(got, mark, count, whole) {
 // "decide", "draw" on a file set to Reading, none for a viewer): decided
 // here only with "decide" and not in a preview, else their buttons say who
 // made them. `writable`: the reader may edit the file here (App's: an
-// editor of the workspace, a work folder's text file), once the server's
-// read says it can be edited (documents/textSessions.js) and while `review`
-// is "decide" (the file not set to Reading: a Reading file keeps its
-// session and view read-only, so its history and selection survive the
-// switch), not in a preview. `onFileFlush(pageId, mode)` and
+// editor of the workspace, a work folder's text file or a stored text
+// document), once the server's read says it can be edited
+// (documents/textSessions.js) and while `review` is "decide" (the file not
+// set to Reading: a Reading file keeps its session and view read-only, so
+// its history and selection survive the switch), not in a preview. `onFileFlush(pageId, mode)` and
 // `onStatus(text)`: the file's own mode switcher in the bar
 // (editor/ReviewMode.jsx FileMode), drawn with them, not in a preview.
 export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,
@@ -180,6 +200,12 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   const wrapsFirst = phone || profile.prose;
   const [wrap, setWrap] = useState(wrapsFirst);
   useEffect(() => { setWrap(wrapsFirst); }, [wrapsFirst]);
+  // Its math and formatting drawn as it reads, for a language the live
+  // renderer has (`render`), on each time the view opens until the bar's
+  // button turns it off, as Wrap is kept: nothing stored.
+  const renderAs = profile.render;
+  const [rendered, setRendered] = useState(!!renderAs);
+  useEffect(() => { setRendered(!!renderAs); }, [renderAs]);
   const keepLine = useRef(place?.line || 0); // the line to show once the text is in
   const standRef = useRef(place?.line || 0); // the top line as it last stood in view
   const hiddenRef = useRef(hidden);
@@ -190,7 +216,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     if (v && !hiddenRef.current) standRef.current = topLine(v);
     return standRef.current;
   };
-  const compartments = useMemo(() => ({ lang: new Compartment(), wrap: new Compartment(), edit: new Compartment() }), []);
+  const compartments = useMemo(() => ({ lang: new Compartment(), wrap: new Compartment(), edit: new Compartment(), live: new Compartment() }), []);
   const textScale = useTextScale();
   // What CodeMirror itself still says: a match announced to a screen reader
   // ("Current match. … on line 4."), a control character's title.
@@ -212,6 +238,14 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
 
   const textRef = useRef("");
   textRef.current = live ? session.doc() : load.text ?? "";
+  // The language drawn live, null for none: none either for a file past
+  // LIVE_MAX, where the renderer draws nothing and the bar has no button.
+  // Its size counts where it is known, else what is read of it: a head
+  // read alone is of a file longer than the head (HEAD_BYTES, LIVE_MAX).
+  const fileLength = source.size ?? (whole ? textRef.current.length : Infinity);
+  const renderer = renderAs && Math.max(fileLength, textRef.current.length) <= LIVE_MAX ? RENDERERS[renderAs] : null;
+  const drawLive = rendered ? renderer : null; // what the view draws, as the bar's button says
+  const drawnLive = useRef(null); // what it was made or last set to draw
   const [cm, setCm] = useState(null); // the view, for the layers drawn over it
   const updates = useMemo(() => new Set(), []); // what hears the view's updates (TextOverlay)
   const typingRef = useRef(null); // what the typing's drawing reads (useCodeReview.jsx)
@@ -246,6 +280,10 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
           fileHistory,
           compartments.edit.of(READ_ONLY),
           EditorState.phrases.of(phrases),
+          // before the ranges and the hunks: a range's mark past a drawn
+          // formula's both ends is drawn around it
+          compartments.live.of(drawLive ? liveRender(drawLive) : []),
+          revealSource.of(hunkReveal), revealSource.of(highlightReveal), revealSource.of(lineMarkReveal),
           highlightField,
           diffField,
           pendingDiff(() => typingRef.current?.()),
@@ -255,6 +293,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       }),
     });
     viewRef.current = view;
+    drawnLive.current = drawLive;
     setCm(view);
     textScale.ref(view.dom); // the whole editor: the text, Find's row and the comment column's band
     if (keepLine.current > 1) showLine(view, keepLine.current);
@@ -313,6 +352,16 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   useEffect(() => {
     viewRef.current?.dispatch({ effects: compartments.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
   }, [wrap, ready, compartments]);
+  // Drawn live or as plain source, as the bar's button says: the top line
+  // stays where it stood.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || drawnLive.current === drawLive) return;
+    drawnLive.current = drawLive;
+    const top = hiddenRef.current ? 0 : topLine(view);
+    view.dispatch({ effects: compartments.live.reconfigure(drawLive ? liveRender(drawLive) : []) });
+    if (top > 1) showLine(view, top);
+  }, [drawLive, cm, compartments]);
 
   // The ranges drawn (textMarks.js): again as they, the active card or the
   // flash change; a new text or the typing moves them with their text. One
@@ -518,6 +567,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
     <div className={`docTextView ec-root${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style} onKeyDown={findInFile}
       data-page-id={pageId || undefined}>
       <TextFileBar doc={doc} fileUrl={fileUrl} source={source} view={cm} updates={updates} wrap={wrap} onWrap={() => setWrap(!wrap)}
+        rendered={renderer ? rendered : null} onRendered={() => setRendered(!rendered)}
         findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} nav={nav}
         onDecided={backToText} onFileFlush={preview ? null : onFileFlush} onStatus={onStatus} />
       {ready ? (

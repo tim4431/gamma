@@ -10,7 +10,8 @@
 // coming back drawn where it was left (from a notes page with the scrollbar
 // taking room, and between two papers read at different zooms), and the
 // share view opening a large document by ranges with the token on every
-// request, and a CID font drawn from the CMaps the build ships.
+// request, a CID font drawn from the CMaps the build ships, and selection
+// on a line of Chinese at two zooms.
 import { MAC, launchBrowser } from "../harness.mjs";
 
 export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, until, assert, assertNoProblems, openPage }) {
@@ -570,6 +571,52 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assertNoProblems(p); // a HEAD, a manifest or a range without the token would have logged a 401/403
     await c.close();
     return stat.text();
+  });
+
+  // The PDF places each Chinese character one em after the last. At these
+  // sizes (#208) rounding each advance up or down in the browser moved the
+  // selection by two characters towards the end of a line. Trimming the
+  // space between adjacent punctuation moves the middle even if the ends fit.
+  await step("pdf load: Chinese selections line up at punctuation and the end of a line before and after a zoom", async () => {
+    const sizes = [10.394, 10.694, 8.497];
+    const text = "中文".repeat(10) + "），" + "中文".repeat(11);
+    const pdf = makePdf([{ runs: sizes.map((size, i) => ({ x: 72, y: 700 - 24 * i, size, font: "F8", text })) }]);
+    const up = await account.upload("/api/uploads", pdf, "chinese.pdf", "application/pdf");
+    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Chinese text" } });
+    const c = await account.context(browser, { deviceScaleFactor: 2 });
+    try {
+      const p = await openPage(c, `${server.base}/?page=${created.id}&ws=${account.ws}`);
+      const one = p.locator('[data-page="1"]');
+      const lines = one.locator(".textLayer span").filter({ hasText: text });
+      await lines.last().waitFor();
+      const check = async () => {
+        const bounds = await lines.evaluateAll((spans, starts) => spans.map((span) => {
+          const page = span.closest("[data-page]").getBoundingClientRect();
+          const range = document.createRange();
+          return starts.map((start) => {
+            range.setStart(span.firstChild, start);
+            range.setEnd(span.firstChild, start + 2);
+            const rect = range.getBoundingClientRect();
+            return [start, (rect.left - page.left) * 612 / page.width, (rect.right - page.left) * 612 / page.width];
+          });
+        }), [text.indexOf("）"), text.length - 2]);
+        assert(bounds.length === sizes.length, `all three lines selectable: ${bounds.length}`);
+        for (const [i, pairs] of bounds.entries()) {
+          for (const [start, left, right] of pairs) {
+            const x = 72 + start * sizes[i];
+            assert(Math.abs(left - x) < 1 && Math.abs(right - (x + 2 * sizes[i])) < 1,
+              `${sizes[i]} pt: ${text.slice(start, start + 2)} at ${left}–${right}, expected ${x}–${x + 2 * sizes[i]}`);
+          }
+        }
+      };
+      await check();
+      const pixels = () => one.locator(".pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])").evaluate((cv) => cv.width);
+      const before = await pixels();
+      await p.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await until(async () => (await pixels()) > before, { what: "the page redrawn at the new zoom" });
+      await check();
+      assertNoProblems(p);
+    } finally { await c.close(); }
   });
 
   // pdf.js's data files, which the build ships under assets/pdfjs-<version>/ (vite.config.js, pdfjsData): a CID

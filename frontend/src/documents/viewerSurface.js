@@ -37,10 +37,10 @@ export function replaceAccept(doc) {
 // commentMargin, marginRef, scrollRef, captureRef}; `review` how the
 // suggestions of the page's file show (App's: "decide", "draw" on a file set
 // to Reading, null for a viewer or a share link), which the code view draws
-// the changes to its file by; `writable` the code view may edit its file
-// (TextViewer.jsx); `moveMode` a highlight
-// waits to be moved to the next selection (App's moveHighlightId, the
-// PDF's moveMode); `mark` a line link's target on this
+// the changes to its file by; `writable` the code view may edit its file, a
+// work folder's or a stored text document (TextViewer.jsx); `moveMode` a
+// highlight waits to be moved to the next selection (App's moveHighlightId,
+// the PDF's moveMode); `mark` a line link's target on this
 // page ({kind: "line", line, to, quote}, or `scrollOnly` for Back's return
 // to a line), or a jump to a hunk of its file ({kind: "hunk", change}),
 // which the viewer ends with onMarkDone; `handlers`: HANDLERS'

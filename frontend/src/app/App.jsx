@@ -9680,10 +9680,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }
   // The Save command and the viewer use the same permission: an editor of
   // the workspace on a work folder's text file, on whichever server keeps it
-  // (in place on this computer's, stored on another's); the session's read
-  // (GET /api/pages/<id>/text) says the rest: a paused vault, a folder whose
-  // computer has not allowed online edits, a file past the editor's limits.
-  const fileWritable = !!fileReview && !!workFolderOf(focusedBlock) && doc?.format === "text";
+  // (in place on this computer's, stored on another's), or on a stored text
+  // document (an upload; never a guest's, whom the text API refuses); the
+  // session's read (GET /api/pages/<id>/text) says the rest: a paused vault,
+  // a folder whose computer has not allowed online edits, a clone, a file
+  // past the editor's limits.
+  const fileWritable = !!fileReview && doc?.format === "text"
+    && (!!workFolderOf(focusedBlock) || (doc.at === "store" && !authUser?.is_guest));
   bindingsRef.current = keybindings;
   appCmdRef.current = {
     shareMode, homeMode, readOnly, hasPage: !!focusedBlockId, hasPdf: !!pdfUrl && !homeMode, hasDoc: !!doc && !homeMode, commentsOn,
@@ -10853,8 +10856,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // its position key), a line link's mark on this page, and App's
   // handlers; null handlers leave a control out (no region drag nor
   // selection tip when read-only, no Ask AI on a share, Show in folder on
-  // the desktop alone). The code view edits a work folder's text file for
-  // an editor of the workspace (`fileWritable`); read-only while the file is
+  // the desktop alone). The code view edits a text file for an editor of
+  // the workspace (`fileWritable`); read-only while the file is
   // set to Reading (`review` "draw"), which its own switcher in the code
   // view's bar sets (`onFileFlush`), apart from the notes'.
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
@@ -10886,7 +10889,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     onAskRegion: shareMode ? null : (position) => addChatPicture(regionPicture("area", focusedBlockId, 1, regionBox(position))),
     onReveal: IS_DESKTOP && focusedFile ? () => askShell("reveal-on-disk", { page: focusedBlockId }) : null,
     // the file's own Editing / Reviewing / Reading switcher, for an editor
-    // of a work folder's text file (where the file's mode takes effect)
+    // of a text file (where the file's mode takes effect)
     onFileFlush: fileWritable ? flushFile : null,
     onStatus: setStatus,
   });

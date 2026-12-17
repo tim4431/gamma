@@ -305,6 +305,16 @@ def copy_document(doc: dict) -> dict:
                     size=doc.get("size"), copy=True)
 
 
+def text_version(old, new) -> bool:
+    """Whether the stored doc ``new`` is a version of the stored text
+    document ``old`` that the text editor saved: the same document, the
+    page's own (``copy`` dropped), with only its hash and size new
+    (gamma/text_editor.py ``store_text``)."""
+    own = {k: v for k, v in old.items() if k != "copy"} if isinstance(old, dict) else {}
+    return (own.get("format") == "text" and own.get("at") == "store" and isinstance(new, dict)
+            and new == {**own, "hash": new.get("hash"), "size": new.get("size")})
+
+
 def document_title(name: str, url: str, hash: str) -> str:
     """The automatic title of a page given a document: its file name, else
     the name its address suggests, else its hash."""

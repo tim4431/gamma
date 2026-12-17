@@ -1,4 +1,4 @@
-"""Changes to a work folder's text files, by line. The journal
+"""Changes to a page's text file, by line. The journal
 (gamma/file_changes.py), Gamma's text editor (gamma/text_editor.py) and
 the decisions (gamma/file_decisions.py) compare two versions of a file as
 runs of changed lines (``hunks``). Each record holds the lines before and

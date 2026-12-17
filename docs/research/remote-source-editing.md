@@ -23,7 +23,9 @@ server", "A round", "Conflicts"), [dev/ai.md](../dev/ai.md#reviewing-changes)
 desktop/docs/architecture.md (the creation flow and the overlay). It
 reverses decision 3 of [file-explorer.md](file-explorer.md) (files other
 than notes read-only in Gamma) for text files, and the one shared mode of
-[file-review.md](file-review.md).
+[file-review.md](file-review.md). Since 2026-12-16 the same API edits a
+text document stored outside every work folder, such as an upload
+([dev/documents.md](../dev/documents.md#viewers) "Editing a text file").
 
 ## The answer in short
 

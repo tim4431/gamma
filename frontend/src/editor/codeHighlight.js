@@ -1,9 +1,9 @@
-// Fenced ``` code as shown: a highlight.js wrapper (lib/common — the ~37
-// mainstream languages) that falls back to escaped plain text for unknown or
-// missing languages, and the code card's copy button (shared by the editor
-// widget and the rendered view). The fence scanner is fences.js.
+// Fenced ``` code as shown: the highlighter (highlighter.js: highlight.js's
+// lib/common and its LaTeX, escaped plain text for unknown or missing
+// languages) and the code card's copy button (shared by the editor widget
+// and the rendered view). The fence scanner is fences.js.
 //
-// highlight.js loads on first use, a chunk of its own off the first screen
+// The highlighter loads on first use, a chunk of its own off the first screen
 // (docs/dev/frontend-refactor.md "Lazy boundaries"), as Mermaid and the
 // citation engine do: a fence that names a language asks for it, shows as
 // plain text meanwhile (the unknown language's fallback) and colours in
@@ -13,37 +13,29 @@
 // A failed load is not kept: the next fence asks again.
 import { useSyncExternalStore } from "react";
 import { escapeHtml } from "../shared/lib/format.js";
-import { copyText } from "../shared/lib/utils";
+import { copyText } from "../shared/lib/clipboard.js";
 
-let hljs = null;
+let highlightFence = null;
 let pending = null;
 const listeners = new Set();
 export function loadCodeHighlight() {
-  pending ||= import("highlight.js/lib/common").then((m) => {
-    hljs = m.default;
+  pending ||= import("./highlighter.js").then((m) => {
+    highlightFence = m.highlightFence;
     for (const listener of listeners) listener();
-    return hljs;
   }, (err) => { pending = null; throw err; });
   return pending;
 }
 export const preloadCodeHighlight = () => { loadCodeHighlight().catch(() => {}); };
-export const codeHighlightReady = () => hljs !== null;
+export const codeHighlightReady = () => highlightFence !== null;
 const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 // Whether the highlighter is in, for a memo that should colour once it is.
 export const useCodeHighlightReady = () => useSyncExternalStore(subscribe, codeHighlightReady);
 
-// HTML for a code string: hljs token spans when the language is known,
-// escaped plain text otherwise (no auto-detection — wrong guesses look
-// worse than no colors, and Obsidian/GitHub behave the same way), and
+// HTML for a code string (highlighter.js highlightFence), escaped plain text
 // while the highlighter is still on its way.
 export function highlightCode(code, lang) {
-  const language = (lang || "").split(/\s/)[0].toLowerCase();
-  if (language && !hljs) preloadCodeHighlight();
-  if (language && hljs?.getLanguage(language)) {
-    try {
-      return hljs.highlight(code, { language, ignoreIllegals: true }).value;
-    } catch (_) { /* fall through to plain */ }
-  }
+  if (highlightFence) return highlightFence(code, lang);
+  if (lang) preloadCodeHighlight();
   return escapeHtml(code);
 }
 

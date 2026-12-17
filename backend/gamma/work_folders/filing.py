@@ -41,7 +41,7 @@ the two to the same answers.
 
 from . import marks
 from .library import STAMPS, follows, work_folder_of
-from ..documents.model import page_document
+from ..documents.model import page_document, text_version
 
 WRITERS = ("person", "vault", "mirror")
 
@@ -119,14 +119,14 @@ def _shape(tree: marks.Tree, after: dict, touched: dict, target_is_file: bool) -
 
 def _document(before: dict, patch: dict, writer: str, text_save: bool, require_base: bool) -> None:
     """Only the text writer can pass R2, and only with new bytes of the
-    same document. No batch can change a version open for online editing
-    without the comparison the attachment or text route made. A mirror
-    token also cannot change a kept version with online editing off."""
+    same stored text document, a work folder's or not: the page's own
+    version, so a duplicated page's loses ``copy``. No batch can change a
+    version open for online editing without the comparison the attachment
+    or text route made. A mirror token also cannot change a kept version
+    with online editing off."""
     w = work_folder_of(before)
     if text_save:
-        old, new = before.get("doc"), patch["doc"]
-        if not (w and isinstance(old, dict) and old.get("format") == "text" and old.get("at") == "store"
-                and isinstance(new, dict) and new == {**old, "hash": new.get("hash"), "size": new.get("size")}):
+        if not text_version(before.get("doc"), patch["doc"]):
             raise Refused("document")
         return
     if w and writer == "person":

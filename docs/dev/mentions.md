@@ -139,12 +139,12 @@ share it:
 
 The rendered view's `mdPreprocess` (BlockTree.jsx) turns each mention,
 outside math and code, into a `mention:` link (`mentionMarkdown`), which
-BlockMarkdown draws as `MentionChip`. The editor's `buildInlineDecos`
-(BlockCmEditor.jsx) replaces a mention with `MentionChipWidget`. It claims
-the range before the inline marks, so a username's `_` never reads as
-emphasis. As with a `[[ref]]`, a caret touching the chip shows the source,
-and a press on it puts the caret after the `@`. To change a date, edit its
-text; there is no date picker.
+BlockMarkdown draws as `MentionChip`. The editor's live Markdown
+(liveMarkdown.js) replaces a mention with `MentionChipWidget`
+(noteWidgets.js). It claims the range before the inline marks, so a
+username's `_` never reads as emphasis. As with a `[[ref]]`, a caret
+touching the chip shows the source, and a press on it puts the caret after
+the `@`. To change a date, edit its text; there is no date picker.
 
 App provides two contexts (`MentionMenu.jsx`). `MentionContext` holds who
 can be mentioned, `{me, people, known}`. It changes rarely, and the rows and

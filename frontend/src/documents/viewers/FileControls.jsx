@@ -5,13 +5,13 @@ import { EditorView } from "@codemirror/view";
 import { ariaShortcut, chordFromEvent, chordLabel, normalizeChord } from "../../shared/lib/hotkeys.js";
 import { localeTag } from "../../shared/i18n/i18n.js";
 import { AlertCircleIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, DownloadIcon, HistoryIcon,
-  LockIcon, RefreshIcon, SearchIcon, SplitColumnsIcon, WrapTextIcon, XIcon } from "../../shared/ui/Icons";
+  LockIcon, RefreshIcon, SearchIcon, SplitColumnsIcon, TypeIcon, WrapTextIcon, XIcon } from "../../shared/ui/Icons";
 
 const icons = {
   find: SearchIcon, wrap: WrapTextIcon, download: DownloadIcon, close: XIcon, chevronUp: ChevronUpIcon,
   chevronDown: ChevronDownIcon, warning: AlertCircleIcon, error: AlertCircleIcon, check: CheckIcon,
   history: HistoryIcon, compare: SplitColumnsIcon, lock: LockIcon, retry: RefreshIcon, ring: CircleIcon,
-  spinner: RefreshIcon,
+  spinner: RefreshIcon, render: TypeIcon,
 };
 const glyphs = { matchCase: "Aa", wholeWord: "ab", regex: ".*" };
 

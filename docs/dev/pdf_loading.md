@@ -384,13 +384,10 @@ and measurements behind it are in
   up with `inherit` (`app.css`), as its translation layer does. Highlights,
   badges, link boxes and find marks are percentages of the box. So a wheel
   train, a pinch's commit or a pane drag at fit-width re-renders the viewer
-  and none of its pages. What needs the scale as a number reads the
-  viewer's store (`pdf/pageScale.js`). The raster gets the live value from
-  `get()` and keeps its own settle. A page reads the settled value,
-  `rest()`, through `useSyncExternalStore`, subscribed only inside the
-  look-ahead. A live change is no new snapshot, so the page renders once
-  per zoom, once it rests, and a page away from the view renders not at
-  all.
+  and none of its pages. The raster reads the live value from the viewer's
+  store (`pdf/pageScale.js`) and keeps its own redraw timer. The new base
+  bitmap tells the page when it lands, so a translation can refresh its
+  formula crops.
 - **What still renders per zoom frame.** The pages of a document in
   comment-margin mode, whose card column sits at an offset worked out in px
   (`marginLeft`, `pageTop`, `marginScale`). An ink layer that redraws on a
@@ -412,15 +409,30 @@ and measurements behind it are in
   and `--viewer-scale: inherit` on it inline, which also overrides
   pdf_viewer.css's rotation transforms. React never writes the layer's size
   or transform. Until it is built, the layer is pdf.js's `inset: 0` and
-  fills the box, and an empty layer restyles nothing on a zoom. After a
-  zoom settles (`rest()`) `TextLayer.update` re-measures the spans at the
-  new size. A text selection
-  and the citation marks survive a zoom. Only a page far from the view
+  fills the box, and an empty layer restyles nothing on a zoom. A text
+  selection and the citation marks survive a zoom. Only a page far from the view
   drops it. A second observer with `FAR_MARGIN` (four viewport lengths each
   way, down and across; pdf.js's own viewer keeps about ten pages) empties the layer, takes
   off what the build set on it, and forgets the paint, and the next paint
   builds it again. A book read
   through would otherwise leave every page's spans in the DOM.
+- **Text widths.** pdf.js measures a span on a canvas at the viewport
+  scale times the device pixel ratio. Its viewport here takes the inverse
+  pixel ratio, so it measures at the same size as the span, once. Measuring
+  again at the viewer zoom moved the selection two characters along a line
+  of Chinese (#208). The browser can round each advance to a whole pixel
+  and pdf.js rounds the span's font size to two decimals. `fitCjkSpans`
+  reads the widths of horizontal CJK spans together after layout and
+  corrects any still off by more than 0.05 pt to the PDF's width. A
+  cited page can finish loading with the PDF pane hidden. Its fit waits
+  for the page to have a width again. The spans and the measuring canvas
+  keep the full spacing of adjacent punctuation (`text-spacing-trim:
+  space-all`). In a Chinese run without ASCII, quotes and dashes take
+  their full width from a CJK face when available. A narrow Latin quote
+  would shift the characters inside the line even with both ends in place.
+  The `pdf-load` browser group checks adjacent punctuation and the final
+  two characters of three lines at two zooms on a screen with a device
+  pixel ratio of 2.
 - **One renderer.** Every raster goes through `renderRegion`: the base, the
   detail canvas, the highlight capture (`captureRef`) and the area-note
   snapshot (`cropPage`). The last two are drawn from the document, not copied

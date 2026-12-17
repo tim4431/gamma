@@ -1,4 +1,4 @@
-// How a suggestion to a work folder's text file is drawn, the account's
+// How a suggestion to a text file is drawn, the account's
 // choice (app/prefDefs.js fileDiffLayout; docs/dev/documents.md "An
 // agent's changes to the file"): "inline" marks what changed in the text,
 // as Overleaf and Word track changes; "unified" puts the lines that went
