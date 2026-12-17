@@ -13,15 +13,17 @@ import { escapedAt } from "./latexInput.js";
 const _cache = new Map();
 
 // [{from, to, message}] in offsets of `tex` (empty when it parses).
-export function latexErrors(tex, display) {
+// `macros`: the macro table the formula is drawn with ({table, key},
+// editor/liveTex.js macroTable), or null.
+export function latexErrors(tex, display, macros = null) {
   const src = escapedAt(tex, tex.length) ? tex.slice(0, -1) : tex;
   if (!src.trim()) return [];
-  const key = (display ? "D:" : "I:") + src;
+  const key = (macros ? `${macros.key}\u0000` : "") + (display ? "D:" : "I:") + src;
   let errors = _cache.get(key);
   if (errors === undefined) {
     errors = [];
     try {
-      katex.__parse(src, { displayMode: !!display, throwOnError: true, strict: false });
+      katex.__parse(src, { displayMode: !!display, throwOnError: true, strict: false, ...(macros ? { macros: { ...macros.table } } : {}) });
     } catch (e) {
       if (typeof e?.position === "number") {
         let from = Math.max(0, Math.min(e.position, src.length));

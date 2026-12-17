@@ -1,7 +1,7 @@
 // The timing budgets' fixtures (docs/dev/debugging.md "Performance
 // budgets"), seeded so every run times the same data: an annotated page of
 // 1,000 blocks, a drawing of 500 strokes, a PDF page's text runs, a long
-// Markdown file. The ink benches (tests/bench/) draw the same drawing.
+// Markdown file and a long LaTeX paper. The ink benches (tests/bench/) draw the same drawing.
 import { register } from "node:module";
 import { generateNKeysBetween } from "fractional-indexing";
 import { seedPositions } from "../../src/shared/model/blockOps.js";
@@ -171,5 +171,35 @@ export function markdownFile(rnd = rng(11), lines = 5000) {
     else out.push(sentence(), "", "---");
     out.push("");
   }
+  return out.join("\n");
+}
+
+// A LaTeX paper of `lines` lines: a preamble with macros, then sections
+// of paragraphs whose sentences hold inline formulas and text commands,
+// equation and align environments, itemize lists and comments.
+export function texFile(rnd = rng(13), lines = 5000) {
+  const out = ["\\documentclass{article}", "\\newcommand{\\R}{\\mathbb{R}}", "\\DeclareMathOperator{\\tr}{tr}", "\\begin{document}"];
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const sentence = () => {
+    const parts = [words(rnd, 4 + Math.floor(rnd() * 6))];
+    for (let k = Math.floor(rnd() * 3); k > 0; k--) {
+      parts.push(pick([
+        `$x_{${Math.floor(rnd() * 9)}} + \\alpha$`, `\\(\\R^n\\)`, `\\textbf{${words(rnd, 2)}}`, `\\emph{${words(rnd, 2)}}`,
+        `\\cite{a${Math.floor(rnd() * 99)}}`,
+      ]), words(rnd, 1 + Math.floor(rnd() * 4)));
+    }
+    return parts.join(" ") + ".";
+  };
+  while (out.length < lines) {
+    const kind = rnd();
+    if (kind < 0.05) out.push(`\\section{${words(rnd, 3)}}`);
+    else if (kind < 0.5) for (let k = 1 + Math.floor(rnd() * 5); k > 0; k--) out.push(sentence());
+    else if (kind < 0.65) out.push("\\begin{equation}", `  \\int_0^1 f(x)\\,dx = \\tr A \\label{eq:${out.length}}`, "\\end{equation}");
+    else if (kind < 0.75) out.push("\\begin{align}", "  a &= b \\\\", "  c &= d", "\\end{align}");
+    else if (kind < 0.85) out.push("\\begin{itemize}", `  \\item ${sentence()}`, `  \\item ${sentence()}`, "\\end{itemize}");
+    else out.push(`${sentence()} % a comment with $x$`);
+    out.push("");
+  }
+  out.push("\\end{document}");
   return out.join("\n");
 }

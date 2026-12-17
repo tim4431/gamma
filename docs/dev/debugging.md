@@ -1108,9 +1108,11 @@ a time (`--test-concurrency=1`):
   `EditorState` (the key reading the structure first), then that prose.
   Each first checks what it drew: the window's prose is the whole text's
   there, and the caret's formula alone shows its source. The view's own
-  update is not timed.
+  update is not timed. On a 5,000-line LaTeX paper (`editor/liveTex.js`)
+  it times `texStructure` alone, and a key with the structure, its
+  decorations and the prose on screen.
 - `fixtures.mjs` builds the seeded data: the page, the drawing, a PDF
-  page's text runs and the Markdown file. `measure.mjs` has `measure` and
+  page's text runs, the Markdown file and the LaTeX paper. `measure.mjs` has `measure` and
   `budget`, which `tests/perfMeasure.test.mjs` checks under `npm test`.
 
 The server's cases are `backend/tests/test_perf.py`: the subtree read of a

@@ -3,14 +3,16 @@
 // (docs/dev/debugging.md "Performance budgets"): the prose of the paragraphs
 // on screen, which its view plugin reads on every update, and a key and a
 // caret move, each building the structure field's decorations again (the
-// key reading the structure again first) and reading that prose.
+// key reading the structure again first) and reading that prose. Then a
+// 5,000-line LaTeX paper (src/editor/liveTex.js): its structure, and a key.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdownLive } from "../../src/editor/liveMarkdown.js";
 import { liveRender, proseDecos, proseWindows } from "../../src/editor/liveRender.js";
-import { markdownFile } from "./fixtures.mjs";
+import { texLive, texStructure } from "../../src/editor/liveTex.js";
+import { markdownFile, texFile } from "./fixtures.mjs";
 import { budget, measure } from "./measure.mjs";
 
 const text = markdownFile();
@@ -65,4 +67,27 @@ test("a caret move into a formula of a 5,000-line Markdown file: the structure's
   };
   assert.equal(formulas(move()), formulas(base) - 1, "the formula at the caret shows its source");
   budget(t, await measure(move), 17);
+});
+
+const paper = texFile();
+
+test("the structure of a 5,000-line LaTeX paper", async (t) => {
+  const st = texStructure(paper);
+  assert.ok(st.pieces.length > 1000 && st.items.length > 200);
+  assert.ok(st.pieces.some((p) => p.env === "align") && Object.hasOwn(st.macros.table, "\\tr"));
+  budget(t, await measure(() => texStructure(paper)), 8);
+});
+
+test("a key in the middle of a 5,000-line LaTeX paper: the structure, its decorations and the prose on screen", async (t) => {
+  const state = EditorState.create({ doc: paper, extensions: liveRender(texLive) });
+  const view = [{ from: state.doc.line(2500).from, to: state.doc.line(2560).to }];
+  const at = state.doc.line(2530).to;
+  const key = () => {
+    const next = state.update({ changes: { from: at, insert: "x" }, selection: { anchor: at + 1 }, userEvent: "input.type" }).state;
+    return proseDecos(next, proseWindows(next, view)) && next;
+  };
+  assert.ok(formulas(state) > 1000);
+  assert.equal(formulas(key()), formulas(state), "every formula drawn again");
+  assert.ok(marks(proseDecos(state, proseWindows(state, view))).length > 20);
+  budget(t, await measure(key), 10);
 });

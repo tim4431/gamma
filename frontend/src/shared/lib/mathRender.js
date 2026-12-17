@@ -30,10 +30,12 @@ const OPTIONS = { throwOnError: false, strict: "ignore" };
 // (`inner`), so the element React makes is KaTeX's own `.katex`,
 // `.katex-display` or `.katex-error`. `height`: a display formula's height
 // in em of the text around it, worked out from the string (displayHeight).
-function render(tex, display) {
+// `macros` is a macro table ({table, key}), given to KaTeX as a copy: a
+// \gdef in the formula writes into the table it is given.
+function render(tex, display, macros) {
   let html;
   try {
-    html = katex.renderToString(tex, { ...OPTIONS, displayMode: display });
+    html = katex.renderToString(tex, { ...OPTIONS, displayMode: display, ...(macros ? { macros: { ...macros.table } } : {}) });
   } catch (err) {
     // KaTeX answers a parse error with its error span (throwOnError false);
     // anything else it throws (an internal error) gets the same look
@@ -142,22 +144,24 @@ export const skipsFormulasAway = () => typeof CSS !== "undefined"
   && CSS.supports("content-visibility", "auto") && CSS.supports("overflow-anchor", "auto")
   && !/AppleWebKit(?!.*Chrome\/)/.test(navigator.userAgent);
 
-// The cache: the formulas drawn most recently, by their source and mode, up
-// to CACHE_CHARS of HTML in all (a long conversation's 629 formulas are
-// 1.5 MB). A formula read again moves to the newest end.
+// The cache: the formulas drawn most recently, by their source, mode and
+// macro table, up to CACHE_CHARS of HTML in all (a long conversation's 629
+// formulas are 1.5 MB). A formula read again moves to the newest end.
 const CACHE_CHARS = 6_000_000;
 const cache = new Map();
 let cachedChars = 0;
 
-export function formula(tex, display = false) {
-  const key = (display ? "D" : "I") + tex;
+// `macros`: the macro table a .tex file's formulas are drawn with
+// ({table, key}: editor/liveTex.js macroTable), or null for none.
+export function formula(tex, display = false, macros = null) {
+  const key = (macros ? `${macros.key}\u0000` : "") + (display ? "D" : "I") + tex;
   let entry = cache.get(key);
   if (entry) {
     cache.delete(key);
     cache.set(key, entry);
     return entry;
   }
-  entry = render(tex, !!display);
+  entry = render(tex, !!display, macros);
   cache.set(key, entry);
   cachedChars += entry.html.length;
   while (cachedChars > CACHE_CHARS && cache.size > 1) {
@@ -170,7 +174,7 @@ export function formula(tex, display = false) {
 
 // KaTeX's whole string for a formula, or null for one only an internal
 // KaTeX error answers.
-export const formulaHtml = (tex, display = false) => formula(tex, display).html;
+export const formulaHtml = (tex, display = false, macros = null) => formula(tex, display, macros).html;
 
 // The rehype step that takes rehype-katex's place: each formula remark-math
 // read (`code.math-inline`, `pre > code.math-display`, a ```math fence)
