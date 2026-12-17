@@ -40,9 +40,14 @@ test("a comment opens and closes nothing, inside a formula too", () => {
   assert.deepEqual(sources("\\begin{align}\n a % \\end{align}\n\\end{align}"), ["\\begin{align}\n a % \\end{align}\n\\end{align}"]);
 });
 
-test("a $ in a group deeper than its formula's opener neither opens nor closes", () => {
+test("a $ in a group deeper than its formula's opener neither opens nor closes, and the group a formula opened in ends it", () => {
   assert.deepEqual(sources(tex`$a \text{ if $b$ } c$ then $d$`), ["$a \\text{ if $b$ } c$", "$d$"]);
   assert.deepEqual(sources(tex`\[ x \mbox{for $y$} \] $z$`), ["\\[ x \\mbox{for $y$} \\]", "$z$"]);
+  // array's math columns: each $ is cut off by its group's }, as TeX ends
+  // a formula there, so no two pair across the braces
+  for (const spec of [tex`\begin{tabular}{>{$}c<{$} r}`, tex`\newcolumntype{C}{>{$}c<{$}}`, tex`\begin{array}{>{$}l<{$}|>{$}r<{$}}`]) {
+    assert.deepEqual(sources(`${spec} a & b \\end{tabular} $x$`), ["$x$"], spec);
+  }
 });
 
 test("a blank line ends a formula still open, which is reported open, and the next paragraph pairs as written", () => {
@@ -138,8 +143,34 @@ test("the file's macro definitions draw its formulas, each read by KaTeX with it
   // the base table: what papers write in math, or in its macros, that KaTeX lacks
   drawsAs(macros, "x \\label{eq:a} \\qedhere", "x");
   drawsAs(texStructure(tex`\newcommand{\N}{\ensuremath{\mathbb{N}}\xspace}`).macros, "\\N^2", "\\mathbb{N}^2");
-  drawsAs(macros, "\\eqref{eq:a} \\ref{b}", "(\\text{eq:a}) \\text{b}");
+  // a reference as LaTeX prints one it cannot resolve, whatever its key
+  drawsAs(macros, "\\eqref{eq:a} \\ref{b}", "(\\text{??}) \\text{??}");
+  assert.deepEqual(latexErrors("a \\overset{\\eqref{eq:energy_cons}}{=} b, \\text{by }\\ref{thm:main_result} \\ref{x^2}", true, macros), []);
   assert.deepEqual(latexErrors("\\mbox{if } x \\displaybreak \\intertext{so}", true, macros), []);
+});
+
+test("a definition's parts may stand apart as TeX reads them: a space after a \\def's name, one line break between parts", () => {
+  const { macros, claimed } = texStructure(tex`\def\RR {\mathbb{R}}
+\def\sq #1{#1^2}
+\newcommand{\norm}[1]
+  {\lVert #1 \rVert}
+\newcommand{\ip}
+  [2]{\langle #1, #2 \rangle}
+\DeclareMathOperator{\Tr}
+  {Tr}
+\def\cc
+{\mathbb{C}}
+\let\to
+  \mapsto
+\newcommand{\gone}
+
+{x}`);
+  drawsAs(macros, "\\RR \\sq{y}", "\\mathbb{R} y^2");
+  drawsAs(macros, "\\norm{x} \\ip{a}{b}", "\\lVert x \\rVert \\langle a, b \\rangle");
+  drawsAs(macros, "\\Tr A \\cc \\to", "\\operatorname{Tr} A \\mathbb{C} \\mapsto");
+  // a blank line is \par: nothing past it is the definition's
+  assert.equal(latexErrors("\\gone", false, macros)[0].message, "Undefined control sequence: \\gone");
+  assert.equal(claimed.length, 7, "each definition's whole extent is claimed, its body included");
 });
 
 test("the macro table is the same object while the definitions are, and a formula's own \\gdef does not reach it", () => {
@@ -165,7 +196,7 @@ test("KaTeX draws an environment starred or as its nearest kin, and a lint error
   assert.equal(source("\\begin{align}a&=b\\end{align}"), "\\begin{align*}a&=b\\end{align*}");
   assert.equal(source("\\begin{multline}a\\\\b\\end{multline}"), "\\begin{gather*}a\\\\b\\end{gather*}");
   assert.equal(source("\\begin{flalign*}a&b\\end{flalign*}"), "\\begin{align*}a&b\\end{align*}");
-  assert.equal(source("\\begin{eqnarray}a&=&b\\end{eqnarray}"), "\\begin{array}{rcl}a&=&b\\end{array}");
+  assert.equal(source("\\begin{eqnarray}a&=&b\\end{eqnarray}"), "\\begin{darray}{rcl}a&=&b\\end{darray}");
   assert.equal(source("\\begin{displaymath}x\\end{displaymath}"), "x");
   assert.equal(source("\\[ y \\]"), " y ");
   const text = "Text.\n\\begin{equation}\n  a = \\undefined + b \\label{eq:x}\n\\end{equation}";
@@ -223,6 +254,30 @@ test("an \\item is a bullet, an enumerate's label by depth, or as written where 
     ["mark cmListNum: \\item", "marker label 1.: \\item"], "an option sets that enumerate's own labels");
   assert.deepEqual(prose("\\renewcommand{\\labelenumi}{(\\arabic{enumi})}\n\\begin{enumerate}\\item a\\end{enumerate}"),
     ["mark cmListNum: \\item"]);
+  // a list the scanner does not know keeps its items as written, and its
+  // enumerate counts on past them; an \item[label] counts no number, its
+  // [ on the next line too, as LaTeX looks past one line break for it
+  assert.deepEqual(prose(tex`\begin{enumerate}
+\item first
+\begin{compactitem}\item x \item y\end{compactitem}
+\begin{itemize*}\item w\end{itemize*}
+\item second
+\item
+[z] labelled
+\item third
+\end{enumerate}`).map((p) => p.split(":")[0]),
+  ["marker label 1.", "mark cmListNum", "mark cmListNum", "mark cmListNum", "marker label 2.", "marker label 3."]);
+});
+
+test("an enumerate's labels are its class's: the standard classes', the AMS classes', IEEEtran's, and as written for another class", () => {
+  const labels = (head) => prose(`${head}\n\\begin{document}\\begin{enumerate}\\item a \\begin{enumerate}\\item b \\item c `
+    + "\\begin{enumerate}\\item d \\item e \\begin{enumerate}\\item f\\end{enumerate}\\end{enumerate}\\end{enumerate}\\end{enumerate}\\end{document}")
+    .map((p) => p.split(":")[0].replace(/^marker label |^mark /, ""));
+  assert.deepEqual(labels("\\documentclass[12pt]{article}"), ["1.", "(a)", "(b)", "i.", "ii.", "A."]);
+  assert.deepEqual(labels("% \\documentclass{amsart}\n\\documentclass{amsart}"), ["(1)", "(a)", "(b)", "(i)", "(ii)", "(A)"]);
+  assert.deepEqual(labels("\\documentclass[conference]{IEEEtran}"), ["1)", "a)", "b)", "i)", "ii)", "A)"]);
+  assert.deepEqual(labels("\\documentclass{memoir}"), Array(6).fill("cmListNum"));
+  assert.deepEqual(labels("\\section{An \\input chapter, no class}"), ["1.", "(a)", "(b)", "i.", "ii.", "A."]);
 });
 
 test("\\href shows its words and \\url its address, link-styled", () => {

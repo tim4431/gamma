@@ -8,13 +8,14 @@
 //   It tells comments, control words and control symbols apart (so \$, \%
 //   and the \\ of \\[2pt] open nothing) and counts brace depth. Math is $…$,
 //   $$…$$, \(…\), \[…\] and the math environments; a $ inside a group deeper
-//   than its opener's (\text{if $x>0$}) neither opens nor closes. A blank
+//   than its opener's (\text{if $x>0$}) neither opens nor closes, and the }
+//   closing the group a formula opened in ends it (>{$}c<{$}). A blank
 //   line ends any math still open, as TeX allows no \par in math, so an
 //   opener being typed pairs nothing past its paragraph. Nothing is read in
 //   the zones: the preamble (before \begin{document}, when there is one),
 //   verbatim-like environments, \verb and \lstinline, the argument of \url
-//   and the address of \href. It collects the macro definitions and the
-//   list items.
+//   and the address of \href. It collects the macro definitions, the list
+//   items and the labels the \documentclass gives an enumerate.
 // - texProse(structure, from, to, claimed) reads the text commands of the
 //   lines from…to outside the claims and the comments: \textbf, \textit,
 //   \emph, \underline, \texttt and \sout as marks, the sectioning commands
@@ -27,22 +28,27 @@
 // character, so an offset k into the body of `tex` is texAt + k in the
 // file (katexSource); and `macros`, the file's table ({table, key}) to draw
 // `tex` with. A marker piece of widget "label" draws `label` in \item's
-// place (1., (a), i., A.).
+// place (1., (a), i., A. in the standard classes: ENUM_LABELS).
 import katex from "katex";
 
 // The math environments, each to what KaTeX draws it as: numbered ones
 // starred (KaTeX numbers by a CSS counter across the page, which would count
-// only the formulas drawn), the ones KaTeX lacks as their nearest kin, and
-// displaymath and math as their body ("").
+// only the formulas drawn), the ones KaTeX lacks as their nearest kin
+// (eqnarray as darray, the array whose cells are in display style, as
+// eqnarray's are), and displaymath and math as their body ("").
 const MATH_ENVS = {
   equation: "equation*", "equation*": "equation*", align: "align*", "align*": "align*",
   gather: "gather*", "gather*": "gather*", multline: "gather*", "multline*": "gather*",
   flalign: "align*", "flalign*": "align*", alignat: "alignat*", "alignat*": "alignat*",
-  eqnarray: "array", "eqnarray*": "array", displaymath: "", math: "",
+  eqnarray: "darray", "eqnarray*": "darray", displaymath: "", math: "",
 };
 const VERBATIM = new Set(["verbatim", "verbatim*", "Verbatim", "Verbatim*", "lstlisting", "minted", "comment",
   "filecontents", "filecontents*"]);
 const LISTS = new Set(["itemize", "enumerate", "description"]);
+// Another environment whose \item it holds (paralist's compactitem,
+// enumitem's enumerate*, \begin{list}): its items stay as written, and an
+// enumerate around it does not count them.
+const OTHER_LIST = /enum|item|desc|list/i;
 const DEFINERS = new Set(["newcommand", "renewcommand", "providecommand", "DeclareMathOperator", "def", "gdef", "let",
   "newenvironment", "renewenvironment"]);
 
@@ -61,6 +67,13 @@ function blankAfter(text, nl) {
 const skipBlanks = (text, i) => {
   while (isBlank(text.charCodeAt(i))) i++;
   return i;
+};
+// Past the blanks at i and one line break no blank line follows, which
+// TeX reads as a space too: what may stand between a command's arguments
+// (a blank line is \par).
+const skipSpace = (text, i) => {
+  i = skipBlanks(text, i);
+  return text.charCodeAt(i) === 10 && !blankAfter(text, i) ? skipBlanks(text, i + 1) : i;
 };
 
 // The index past the group opening at i ({…}), or -1: none there, or it
@@ -110,7 +123,10 @@ function inlineCodeEnd(text, i, lst) {
 // def null for one the table skips (an optional argument, delimited
 // parameters, an environment) but whose extent is still claimed; or null
 // when it is none. def is {kind, name, n, body, star} or, for \let,
-// {kind, name, target}.
+// {kind, name, target}. Its parts may stand apart as TeX reads them: past
+// blanks and one line break (skipSpace), as after the name of a \def
+// (`\def\RR {…}`), but for a \def's parameters and its body, where a
+// space is a delimiter.
 function definitionAt(text, name, i, j) {
   const csAt = (k) => {
     if (text.charCodeAt(k) !== 92) return null;
@@ -120,17 +136,17 @@ function definitionAt(text, name, i, j) {
     return m > k + 1 ? { cs: text.slice(k, m), end: m } : null;
   };
   if (name === "let") {
-    const a = csAt(skipBlanks(text, j));
+    const a = csAt(skipSpace(text, j));
     if (!a) return null;
-    let k = skipBlanks(text, a.end);
-    if (text[k] === "=") k = skipBlanks(text, k + 1);
+    let k = skipSpace(text, a.end);
+    if (text[k] === "=") k = skipSpace(text, k + 1);
     const b = csAt(k);
     return b ? { end: b.end, def: { kind: "let", name: a.cs, target: b.cs } } : null;
   }
   if (name === "def" || name === "gdef") {
-    const a = csAt(skipBlanks(text, j));
+    const a = csAt(skipSpace(text, j));
     if (!a || !/^\\[A-Za-z]+$/.test(a.cs)) return null;
-    let k = a.end, n = 0;
+    let k = skipSpace(text, a.end), n = 0;
     while (text[k] === "#" && text[k + 1] === String(n + 1)) { n++; k += 2; }
     if (text[k] === "{") {
       const end = groupEnd(text, k);
@@ -141,10 +157,9 @@ function definitionAt(text, name, i, j) {
     const end = open < 0 || open > lineEnd(text, k) ? -1 : groupEnd(text, open);
     return end < 0 ? null : { end, def: null };
   }
-  let k = j;
+  let k = skipSpace(text, j);
   const star = text[k] === "*";
-  if (star) k++;
-  k = skipBlanks(text, k);
+  if (star) k = skipSpace(text, k + 1);
   let cs;
   if (text[k] === "{") {
     const end = groupEnd(text, k);
@@ -159,11 +174,11 @@ function definitionAt(text, name, i, j) {
   }
   const environment = name.endsWith("environment");
   if (environment ? !/^[A-Za-z@*]+$/.test(cs) : !/^\\[A-Za-z@]+$/.test(cs)) return null;
-  k = skipBlanks(text, k);
+  k = skipSpace(text, k);
   let n = 0, optional = false;
   if (name !== "DeclareMathOperator") {
     const count = /^\[\s*(\d)\s*\]/.exec(text.slice(k, k + 8));
-    if (count) { n = Number(count[1]); k = skipBlanks(text, k + count[0].length); }
+    if (count) { n = Number(count[1]); k = skipSpace(text, k + count[0].length); }
     if (text[k] === "[") {
       optional = true;
       let depth = 0;
@@ -173,14 +188,14 @@ function definitionAt(text, name, i, j) {
         else if (text[k] === "]" && depth === 0) break;
         else if (text[k] === "\n" && blankAfter(text, k)) return null;
       }
-      k = skipBlanks(text, k + 1);
+      k = skipSpace(text, k + 1);
     }
   }
   let end = groupEnd(text, k);
   if (end < 0) return null;
   const body = text.slice(k + 1, end - 1);
   if (environment) {
-    end = groupEnd(text, skipBlanks(text, end));
+    end = groupEnd(text, skipSpace(text, end));
     return end < 0 ? null : { end, def: null };
   }
   return { end, def: optional ? null : { kind: name, name: cs, n, body, star } };
@@ -193,9 +208,9 @@ const OWN_ENUM_LABELS = /enum(?:i{1,3}|iv)(?![A-Za-z])|\\setlist\s*\[[^\]]*enume
 export function texStructure(text) {
   const n = text.length;
   const pieces = [], claimed = [], opens = [], items = [], defs = [];
-  const lists = []; // open list environments: {kind, count, own}
+  const lists = []; // open list environments: {name, kind, count, own}
   let o = null; // the open math: {from, kind, env, body, depth}
-  let depth = 0, documentSeen = false;
+  let depth = 0, documentSeen = false, documentClass = null;
 
   const display = (m) => m.kind === "$$" || m.kind === "\\[" || (m.kind === "env" && m.env !== "math");
   const close = (to, innerTo) => {
@@ -249,12 +264,13 @@ export function texStructure(text) {
         o = { from: i, kind: "env", env: env.name, body: env.end, depth };
         return env.end;
       }
-      if (LISTS.has(env.name)) {
+      const kind = LISTS.has(env.name) ? env.name : OTHER_LIST.test(env.name) ? "other" : null;
+      if (kind) {
         if (name === "begin") {
-          const own = env.name === "enumerate" && /^[ \t]*\n?[ \t]*\[/.test(text.slice(env.end, env.end + 80));
-          lists.push({ kind: env.name, count: 0, own });
+          const own = kind === "enumerate" && /^[ \t]*\n?[ \t]*\[/.test(text.slice(env.end, env.end + 80));
+          lists.push({ name: env.name, kind, count: 0, own });
         } else {
-          const at = lists.findLastIndex((l) => l.kind === env.name);
+          const at = lists.findLastIndex((l) => l.name === env.name);
           if (at >= 0) lists.length = at;
         }
       }
@@ -274,9 +290,17 @@ export function texStructure(text) {
       if (found.def) defs.push(found.def);
       return found.end;
     }
+    if (name === "documentclass" && documentClass == null) {
+      let k = skipSpace(text, j);
+      if (text[k] === "[") k = skipSpace(text, text.indexOf("]", k) + 1 || k);
+      const end = groupEnd(text, k);
+      if (end > 0) documentClass = text.slice(k + 1, end - 1).trim();
+      return j;
+    }
     if (name === "item") {
-      // \item[label] stays as written, and an enumerate does not count it
-      if (text[skipBlanks(text, j)] === "[") return j;
+      // \item[label] stays as written (its [ may be on the next line), and
+      // an enumerate does not count it
+      if (text[skipSpace(text, j)] === "[") return j;
       const top = lists[lists.length - 1];
       const enumerate = top?.kind === "enumerate";
       if (enumerate) top.count++;
@@ -297,7 +321,15 @@ export function texStructure(text) {
       continue;
     }
     if (c === 123) { depth++; i++; continue; }
-    if (c === 125) { depth--; i++; continue; }
+    if (c === 125) {
+      // a group closing that the formula opened in ends it, as TeX
+      // ("Extra }, or forgotten $"): array's >{$}c<{$} pairs no $ across
+      // its braces
+      depth--;
+      if (o && depth < o.depth) endOpen(i);
+      i++;
+      continue;
+    }
     if (c === 36) {
       const len = text.charCodeAt(i + 1) === 36 ? 2 : 1;
       if (!o) {
@@ -329,12 +361,14 @@ export function texStructure(text) {
   }
   if (o) endOpen(n);
 
-  if (OWN_ENUM_LABELS.test(text)) for (const item of items) if (item.kind === "enumerate") item.own = true;
+  // the labels the class draws (none told: its items as written), or the file's own
+  const enumLabels = documentClass == null ? ENUM_LABELS.standard : ENUM_LABELS[CLASS_LABELS[documentClass]] || null;
+  if (!enumLabels || OWN_ENUM_LABELS.test(text)) for (const item of items) if (item.kind === "enumerate") item.own = true;
   const macros = macroTable(defs);
   for (const p of pieces) Object.assign(p, katexSource(text, p), { macros });
   for (const p of opens) Object.assign(p, katexSource(text, p), { macros });
   const open = (pos) => opens.find((p) => p.from < pos && pos <= p.to) || null;
-  return { text, pieces, claimed, open, items, macros };
+  return { text, pieces, claimed, open, items, macros, enumLabels };
 }
 
 // The source KaTeX draws a math piece from: its body, wrapped in what its
@@ -345,18 +379,19 @@ export function katexSource(text, piece) {
   const body = text.slice(piece.inner[0], piece.inner[1]);
   const env = piece.env ? MATH_ENVS[piece.env] : "";
   if (!env) return { tex: body, texAt: piece.inner[0] };
-  const begin = env === "array" ? "\\begin{array}{rcl}" : `\\begin{${env}}`;
+  const begin = env === "darray" ? "\\begin{darray}{rcl}" : `\\begin{${env}}`;
   return { tex: `${begin}${body}\\end{${env}}`, texAt: piece.inner[0] - begin.length };
 }
 
 // What every .tex file's formulas are drawn with, before its own macros:
 // the commands papers use inside math, or in the macros they use there,
-// that KaTeX lacks (\label, \eqref and \ref placeholders, \qedhere,
-// \intertext, \mbox, \displaybreak, \ensuremath, \xspace).
+// that KaTeX lacks (\label, \qedhere, \intertext, \mbox, \displaybreak,
+// \ensuremath, \xspace), and \eqref and \ref as LaTeX prints a reference
+// it cannot resolve, (??) and ??: a key in text would fail on its _ or ^.
 const BASE = [
   { kind: "newcommand", name: "\\label", n: 1, body: "" },
-  { kind: "newcommand", name: "\\eqref", n: 1, body: "(\\text{#1})" },
-  { kind: "newcommand", name: "\\ref", n: 1, body: "\\text{#1}" },
+  { kind: "newcommand", name: "\\eqref", n: 1, body: "(\\text{??})" },
+  { kind: "newcommand", name: "\\ref", n: 1, body: "\\text{??}" },
   { kind: "newcommand", name: "\\qedhere", n: 0, body: "" },
   { kind: "newcommand", name: "\\intertext", n: 1, body: "\\text{#1}" },
   { kind: "newcommand", name: "\\mbox", n: 1, body: "\\text{#1}" },
@@ -426,20 +461,32 @@ const MARKS = {
 };
 const HEADINGS = { part: 1, chapter: 1, section: 1, subsection: 2, subsubsection: 3, paragraph: 0, subparagraph: 0 };
 
-// The label LaTeX's default enumerate draws for the nth item at `depth`
-// (1., (a), i., A.), or null past what it draws.
+// The labels an enumerate draws by depth, `#` its counter (1, a, i, A):
+// the standard classes' (article, report, book, and a file with no
+// \documentclass, such as an \input chapter, read as one of theirs), the
+// AMS classes' and IEEEtran's (amsart.cls, IEEEtran.cls). Any other class
+// may draw its own, so its items stay as written.
+const ENUM_LABELS = {
+  standard: ["#.", "(#)", "#.", "#."],
+  ams: ["(#)", "(#)", "(#)", "(#)"],
+  ieee: ["#)", "#)", "#)", "#)"],
+};
+const CLASS_LABELS = { article: "standard", report: "standard", book: "standard", amsart: "ams", amsbook: "ams", amsproc: "ams", IEEEtran: "ieee" };
+
+// The label of the nth item at `depth` in `labels` (ENUM_LABELS'), or null
+// past what LaTeX draws.
 const ROMAN = [["m", 1000], ["cm", 900], ["d", 500], ["cd", 400], ["c", 100], ["xc", 90], ["l", 50], ["xl", 40], ["x", 10], ["ix", 9], ["v", 5], ["iv", 4], ["i", 1]];
-function enumLabel(depth, n) {
+function enumLabel(labels, depth, n) {
   const letter = n >= 1 && n <= 26 ? String.fromCharCode(96 + n) : null;
-  if (depth === 1) return `${n}.`;
-  if (depth === 2) return letter && `(${letter})`;
-  if (depth === 3) {
-    let rest = n, out = "";
-    for (const [s, v] of ROMAN) for (; rest >= v; rest -= v) out += s;
-    return `${out}.`;
-  }
-  if (depth === 4) return letter && `${letter.toUpperCase()}.`;
-  return null;
+  let counter = null;
+  if (depth === 1) counter = String(n);
+  else if (depth === 2) counter = letter;
+  else if (depth === 3) {
+    let rest = n;
+    counter = "";
+    for (const [s, v] of ROMAN) for (; rest >= v; rest -= v) counter += s;
+  } else if (depth === 4) counter = letter && letter.toUpperCase();
+  return counter ? labels[depth - 1].replace("#", counter) : null;
 }
 
 // The index of the first of `sorted` (by `from`, or by end for claims)
@@ -547,8 +594,8 @@ export function texProse(st, from, to, claimed) {
   const { items } = st;
   for (let k = firstFrom(items, from); k < items.length && items[k].to <= to; k++) {
     const item = items[k];
-    const label = item.kind === "enumerate" && !item.own ? enumLabel(item.depth, item.n) : null;
-    if (item.kind !== "enumerate") pieces.push({ type: "marker", widget: "bullet", from: item.from, to: item.to, reveal: "inside" });
+    const label = item.kind === "enumerate" && !item.own ? enumLabel(st.enumLabels, item.depth, item.n) : null;
+    if (item.kind !== "enumerate" && item.kind !== "other") pieces.push({ type: "marker", widget: "bullet", from: item.from, to: item.to, reveal: "inside" });
     else if (label) pieces.push({ type: "marker", widget: "label", label, from: item.from, to: item.to, reveal: "inside" });
     else pieces.push({ type: "mark", from: item.from, to: item.to, open: 0, close: 0, cls: "cmListNum", reveal: null });
   }
