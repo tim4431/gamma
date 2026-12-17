@@ -7,6 +7,7 @@
 // lab files and refuses executables. Then documents of any format
 // (docs/dev/documents.md "Writing a document"): a PNG, a .tex and a .bin
 // dropped on the library are pages showing them, one page per stored file;
+// the .tex is its editor's to type in and save, another tab following;
 // the paperclip's Upload a file… on a note page; a .json chip's Add to
 // library; a dropped directory brings its files and leaves its .git out,
 // as one batch with its dialog, and one past a hundred files asks first and
@@ -483,6 +484,32 @@ export async function fileScenarios({ server, browser, alice, makePdf, step, unt
       assertEq(owners.length, 1, "one page per stored file");
     }
     assertNoProblems(page);
+    await ctx.close();
+  });
+
+  await step("files: a .tex dropped on the library is its editor's to type in: Saved, the stored file is the new text, and another tab follows", async () => {
+    ctx = await account.context(browser);
+    page = await openPage(ctx, `${server.base}/?ws=${account.ws}`);
+    const bytes = Buffer.from("\\documentclass{article}\n\\begin{document}Draft\\end{document}\n");
+    const id = await dropOnLibrary(page, { name: "draft.tex", type: "", bytes });
+    const before = (await account.api(`/api/blocks/${id}`)).properties.doc;
+    const content = page.locator(".docTextView .cm-content[contenteditable='true']");
+    await content.waitFor({ timeout: 20000 });
+    const other = await openPage(ctx, `${server.base}/?page=${id}&ws=${account.ws}`);
+    const otherText = other.locator(".docTextView .cm-content");
+    await otherText.waitFor({ timeout: 20000 });
+    await content.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("% edited in Gamma");
+    await until(async () => (await page.locator(".docTextSave").innerText()) === "Saved", { timeout: 15000, what: "the edit saved" });
+    const after = (await account.api(`/api/blocks/${id}`)).properties.doc;
+    assert(after.hash !== before.hash, "a new stored version");
+    assertEq(JSON.stringify([after.name, after.at, after.ext, after.format]), JSON.stringify(["draft.tex", "store", ".tex", "text"]), "the same document");
+    const text = await account.api(`/api/pages/${id}/text`);
+    assert(text.text.endsWith("% edited in Gamma") && text.editable === true, `the stored text: ${JSON.stringify(text)}`);
+    await until(async () => (await otherText.innerText()).includes("% edited in Gamma"), { timeout: 15000, what: "the other tab follows the new version" });
+    assertNoProblems(page);
+    assertNoProblems(other);
     await ctx.close();
   });
 

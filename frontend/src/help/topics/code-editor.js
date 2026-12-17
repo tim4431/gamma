@@ -7,15 +7,15 @@ export default {
   id: "code-editor",
   group: "files",
   ...TITLES["code-editor"],
-  keywords: T("code view, text editor, text file, source file, LaTeX, main.tex, BibTeX, Python, synced folder, read-only, read only, Editing, Reviewing, Reading, track changes, suggestions, diff, line by line, autosave, Save now, Ctrl+S, changed elsewhere, compare, conflict, unsaved edits, restore draft, recovery"),
+  keywords: T("code view, text editor, text file, source file, LaTeX, main.tex, BibTeX, Python, upload, synced folder, read-only, read only, Editing, Reviewing, Reading, track changes, suggestions, diff, line by line, autosave, Save now, Ctrl+S, changed elsewhere, compare, conflict, unsaved edits, restore draft, recovery"),
   needs: [
-    { text: T("You need workspace edit access. Open a tracked file in a synced folder. Uploads are read-only.") },
-    { text: T("Use the desktop app on the computer that syncs the folder. For another server, enable Choose files → Edits made online.") },
+    { text: T("You need workspace edit access. Open a text file you uploaded, or a tracked file in a synced folder.") },
+    { text: T("In a synced folder, use the desktop app on the computer that syncs it. For another server, enable Choose files → Edits made online.") },
   ],
   parts: [
     { clip: "code-save", title: T("Edit and save a file"),
       steps: [
-        { beat: 0, text: T("Use {key:app.quickOpen} to open a tracked file like `main.tex`") },
+        { beat: 0, text: T("Use {key:app.quickOpen} to open a text file like `main.tex`") },
         { beat: 1, text: T("Choose **Editing** in the file toolbar and type. The page header controls notes and highlights.") },
         { beat: 2, text: T("Pause to autosave or press {key:app.saveTextFile} to **Save now**") },
         { beat: 3, text: T("Wait for **Saved** before highlighting or quoting lines in chat") },

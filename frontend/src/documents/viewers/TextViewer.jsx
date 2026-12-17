@@ -159,11 +159,11 @@ function markWords(got, mark, count, whole) {
 // "decide", "draw" on a file set to Reading, none for a viewer): decided
 // here only with "decide" and not in a preview, else their buttons say who
 // made them. `writable`: the reader may edit the file here (App's: an
-// editor of the workspace, a work folder's text file), once the server's
-// read says it can be edited (documents/textSessions.js) and while `review`
-// is "decide" (the file not set to Reading: a Reading file keeps its
-// session and view read-only, so its history and selection survive the
-// switch), not in a preview. `onFileFlush(pageId, mode)` and
+// editor of the workspace, a work folder's text file or a stored text
+// document), once the server's read says it can be edited
+// (documents/textSessions.js) and while `review` is "decide" (the file not
+// set to Reading: a Reading file keeps its session and view read-only, so
+// its history and selection survive the switch), not in a preview. `onFileFlush(pageId, mode)` and
 // `onStatus(text)`: the file's own mode switcher in the bar
 // (editor/ReviewMode.jsx FileMode), drawn with them, not in a preview.
 export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, hidden = false, place = null, onPlace = null,

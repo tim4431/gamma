@@ -433,11 +433,11 @@ More: [Synced folders and files](user_guide.md#synced-folders-and-files)
 
 <img alt="Open main.tex, type a section heading and use Save now to save it" src="clips/code-save.svg" width="480" height="300">
 
-Edit a synced file, review suggestions and resolve conflicts.
+Edit a text file, review suggestions and resolve conflicts.
 
 **Edit and save a file**
 
-1. Use <kbd>Ctrl+P</kbd> to open a tracked file like `main.tex`
+1. Use <kbd>Ctrl+P</kbd> to open a text file like `main.tex`
 2. Choose **Editing** in the file toolbar and type. The page header controls notes and highlights.
 3. Pause to autosave or press <kbd>Ctrl+S</kbd> to **Save now**
 4. Wait for **Saved** before highlighting or quoting lines in chat

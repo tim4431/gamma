@@ -14,7 +14,7 @@ One module per API area. Mounted under `/api` in `gamma/app.py`.
 | `admin.py`    | `/api/admin/*`, `/api/jobs/server-backup` | accounts and invitations to this server by e-mail, server settings, shared AI providers, every workspace, server backups, the bucket and its copies, the network proxy, the database check, the server log |
 | `blocks.py`   | `/api/blocks/*`, `/block-search`    | the block tree (CRUD, children, subtree, backlinks, by-doc), block search |
 | `pages.py`    | `/api/pages`, `/pages/by-docs`, `/pages/from-file`, `/pages/{id}/attachment` | page-first endpoints: create a page (also from a stored Markdown file), attach/detach its document (`replace_attachment`, which a Zotero link calls too; no person's PDF on a page whose PDF a Zotero link still brings), which pages carry which PDFs |
-| `page_text.py` | `/api/pages/{id}/text` | read or save a work folder's text file by content hash, in place or stored on this server (gamma/text_editor.py) |
+| `page_text.py` | `/api/pages/{id}/text` | read or save a page's text file by content hash: a work folder's, in place or stored on this server, or a stored text document (gamma/text_editor.py) |
 | `trash.py`    | `/api/trash`, `/trash/{id}/restore` | Recently deleted: list, restore, delete for good, empty |
 | `uploads.py`  | `/api/uploads/*`, `/upload-image`, `/upload-file`, `/pdf-info/{doc_id}`, `/quota` | PDF / image / any-file upload + serving (content-addressed; executables refused); a PDF's upload in parts (`/uploads/parts`, gamma/upload_parts.py); a PDF's manifest (gamma/pdf_meta.py); the storage limits |
 | `ink.py`      | `/api/upload-ink`                   | handwriting uploads: one `gamma-ink` file per ink group, stored like any upload |

@@ -1,12 +1,16 @@
-"""Gamma's text editor: a work folder's text file read (``read_text``)
-and saved whole against the version it read (``write_text``), for
+"""Gamma's text editor: a page's text file read (``read_text``) and
+saved whole against the version it read (``write_text``), for
 gamma/routers/page_text.py (``GET``/``PUT /api/pages/{id}/text``). The
-file is read in place in a work folder of this server, or stored on this
-server for a folder another computer keeps (``Source.read``): one API for
-both. The server decides whether a file is editable and says why not:
-the keeper, online editing or a workspace a clone or a Zotero link keeps
-in step (``Source.readonly``), the account's Reading of the file
-(gamma/page_reading.py, surface ``file``), a file or a text the editor
+file is one of three kinds (``Source.read``), behind one API: a work
+folder's file read in place in a work folder of this server, a work
+folder's file stored on this server for a folder another computer keeps,
+or a text document stored in the workspace's uploads outside every work
+folder (an upload, a detached folder's file, a duplicated page's). The
+server decides whether a file is editable and says why not: for a work
+folder's file the keeper, online editing or a workspace a clone or a
+Zotero link keeps in step, for a stored document a clone
+(``Source.readonly``); the account's Reading of the file
+(gamma/page_reading.py, surface ``file``); a file or a text the editor
 does not edit (NotEditable).
 
 A person's save keeps the file's byte-order mark and line ends
@@ -50,7 +54,7 @@ from .storage import content_digest
 from .work_folders import elsewhere, marks, paths
 from .work_folders.library import work_folder_of
 
-# Why a work folder's text file is not edited in Gamma (400 ``reason``),
+# Why a text file is not edited in Gamma (400 ``reason``),
 # beside ``file_changes.TOO_LARGE`` (past ``file_changes.FILE_MAX``). The file
 # is not UTF-8 text, has a line past ``file_hunks.LINE_MAX`` code points or
 # a NUL, is a cloud placeholder, or the suggestion a Reviewing save would
@@ -128,6 +132,11 @@ def saving_text(ws: str, page_id: str):
 
 ONLINE_OFF = ("Update Gamma on the computer that keeps this folder, or turn on editing there, "
               "to edit its files here.")
+# Why a stored text document outside every work folder is read-only here:
+# a clone takes every version from the workspace it copies, and its mirror
+# carries ``doc`` as one value, so an edit here and one there would meet as
+# last writer wins.
+CLONED = "This workspace is a copy of another server's: edit this file there."
 
 
 class Source(NamedTuple):
@@ -137,6 +146,8 @@ class Source(NamedTuple):
     path: str
 
     def readonly(self, ws: str, disk: bool, *, decision: file_changes.Decision | None = None) -> str:
+        if not self.folder:  # a stored document: no computer keeps it, so no mark rule applies
+            return CLONED if elsewhere.cloned(ws) else ""
         if disk:
             marks.check_keeper(self.mark)
             if self.doc["at"] != "store" or not (self.mark and self.mark["keeper"]):
@@ -151,14 +162,20 @@ class Source(NamedTuple):
 
     @classmethod
     def read(cls, conn, page_id: str) -> "Source | None":
-        """Only a live work-folder page whose document is text. Use the
-        document's recorded format even for a name with no extension."""
-        row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ? AND parent_id = 'root' "
-                           "AND work_folder IS NOT NULL", (page_id,)).fetchone()
+        """A live page whose document is text: a work folder's file, or a
+        document stored in the workspace's uploads outside every work
+        folder (``folder`` "", ``path`` the document's name, which only the
+        journal's rows show). None for any other page, an Opened file and
+        a document at an address among them. Use the document's recorded
+        format even for a name with no extension."""
+        row = conn.execute("SELECT properties FROM unified_blocks WHERE id = ? AND parent_id = 'root'",
+                           (page_id,)).fetchone()
         props = load_props(row[0]) if row else {}
         folder, doc = work_folder_of(props), page_document(props)
-        if not folder or not doc or doc["format"] != "text":
+        if not doc or doc["format"] != "text":
             return None
+        if not folder:
+            return cls("", doc, None, doc["name"] or f"file{doc['ext']}") if doc["at"] == "store" else None
         if doc["at"] == "path" and config.folder_links_enabled():
             return cls(folder, doc, None, "")
         if doc["at"] not in ("store", "listed"):
@@ -191,7 +208,7 @@ def read_text(ws: str, page_id: str, *, disk: bool = False) -> dict | None:
             raise Refused("", "A save is still in progress. Try again in a moment.", 503)
     with connect_pages_db(ws) as conn:
         source = Source.read(conn, page_id)
-    if source is None:
+    if source is None or (disk and not source.folder):  # a vault's 404 on a stored document, as write_text's
         return None
     reason = source.readonly(ws, disk)
     if source.doc["at"] == "path":
@@ -255,13 +272,15 @@ def _save_plan(ws: str, page_id: str, path: str, old: Text, new: Text, by: Autho
 
 def write_text(ws: str, page_id: str, text: str | bytes, base: str, *, account: str, by: Author,
                batch_id: str = "") -> dict | None:
-    """Save a work folder's text against one exact version. Prepare the
-    stored bytes before taking either the page or the decision lock."""
+    """Save a page's text file against one exact version. Prepare the
+    stored bytes before taking either the page or the decision lock. A
+    vault's save of a stored document is None, as for a page with no text
+    file: a released vault reads that answer as one file's problem."""
     disk = by.source != agent_changes.PERSON
     with saving_text(ws, page_id) as page_lock:
         with connect_pages_db(ws) as conn:
             source = Source.read(conn, page_id)
-            if source is None:
+            if source is None or (disk and not source.folder):
                 return None
             reason = source.readonly(ws, disk)
             if reason:
@@ -298,7 +317,9 @@ def store_text(ws: str, page_id: str, source: Source, old: Text, written: bytes,
     def check(conn):
         live = Source.read(conn, page_id)
         if not live or live.folder != source.folder:
-            raise Refused(file_changes.VAULT_REFUSED, "This file is no longer in the synced folder.")
+            raise Refused(file_changes.VAULT_REFUSED, "This file is no longer in the synced folder." if source.folder
+                          else "This file is in a synced folder now." if live
+                          else "This page no longer holds a text file Gamma edits.")
         reason = live.readonly(ws, disk, decision=decision)
         if reason or not folder_links.may_edit(ws, account):
             raise Refused("", reason or "You can no longer edit this workspace.", 403)
@@ -345,12 +366,12 @@ def store_text(ws: str, page_id: str, source: Source, old: Text, written: bytes,
     finally:
         if staged:  # a lost comparison must not leave a month's worth of failed autosaves
             try:
-                upload_gc.retain(ws, staged, keep_s=3600)
+                upload_gc.retain(ws, staged, keep_s=upload_gc.SHORT_S)
             except Exception as e:
                 log.warning(f"[uploads] {page_id}: could not shorten the life of {staged}: {e}")
     if not noop and by is not None:
         agent_changes.nudge(by.account, ws, page_id)
-    if not disk and digest != old.hash:
+    if not disk and digest != old.hash and source.folder:
         registry.files_changed(ws, source.folder)
     return {"hash": digest, "noop": noop}
 

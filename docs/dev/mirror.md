@@ -1543,6 +1543,12 @@ pages, folders and labels to send to Zotero
 - A clone made before the times travelled takes the origin's as its
   pages change; a Force pull after a Sync takes them all at once, since
   it reads every page's tree (`_adopt_page`).
+- A text file saved in the code view travels as a replaced document: its
+  `doc` as one value and the new upload by hash. A full clone therefore
+  shows its stored text documents read-only
+  ([documents.md](documents.md#viewers) "Editing a text file"): an edit
+  on each side would be last writer wins, with no conflict row. Editing
+  them there needs a conflict row for a `doc` that changed on both sides.
 - Comments do not travel, nor do publications or the share host carry
   them: each server keeps its own threads ([comments.md](comments.md)).
   A comment's author is an account id of its server, which the other side

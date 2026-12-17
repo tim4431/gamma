@@ -1921,7 +1921,7 @@ on the right, Files first on the left, which is empty by default).
 
 A text document opens in one CodeMirror view
 (`documents/viewers/TextViewer.jsx`). It can display an ordinary file,
-preview a tab or [edit a local work folder's text file](documents.md#viewers).
+preview a tab or [edit a text file](documents.md#viewers).
 The view keeps its selection and scroll position while file access
 resolves. `useTextSource` chooses the document and revision. Every
 control uses that choice.

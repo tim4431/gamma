@@ -59,7 +59,10 @@ follows; the design below is written to these.
 3. **Files other than notes are read-only in Gamma** to begin with. The
    disk and the agents write them. (Revised on 2026-12-06 for one case: a
    Reject, Undo or Redo of an agent's change to a text file puts that
-   change's lines back on disk, [file-review.md](file-review.md).)
+   change's lines back on disk, [file-review.md](file-review.md). Revised
+   on 2026-12-16: a text document stored in the workspace's uploads is
+   edited in the code view too, [dev/documents.md](../dev/documents.md#viewers)
+   "Editing a text file".)
 4. **Gamma is a feedback window, not a copy of the repository.** Building
    figures, running simulations and compiling LaTeX happen in the local
    environment. Usually only part of a directory is tracked.
