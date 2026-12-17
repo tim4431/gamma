@@ -1463,9 +1463,9 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
 
       // On a row's first line, level with its text: the "+", then the ⋮⋮, then
       // the row. They stay in the row's height, so over neither the next row
-      // nor their own text, and the row is no scroller to CodeMirror. A press
-      // reaches all of the "+", clear of the sash's margin at the pane's edge
-      // and of the guide line of the row above.
+      // nor their own text. A press reaches all of the "+", clear of the
+      // sash's margin at the pane's edge and of the guide line of the row
+      // above.
       const handlesOf = (id) => p2.evaluate((id) => {
         const wrap = document.querySelector(`.sortableBlockWrap[data-block-id="${id}"]`);
         const box = (selector) => { const r = wrap.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
