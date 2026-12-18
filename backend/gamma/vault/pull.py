@@ -249,8 +249,8 @@ def _tombstones(rnd, page_ids: set) -> None:
     under a free name) or went for good (the file with it, once the trash
     has held it long enough and another page that reads a PDF of it in
     place has it stored: ``_sweep``, ``spare``)."""
-    for tomb in store.tombstones(rnd.id):
-        if tomb["pending"] or (rnd.only and tomb["page_id"] != rnd.only):
+    for tomb in store.tombstones(rnd.id, page_ids=page_ids if rnd.only else None):
+        if tomb["pending"]:
             continue
         if tomb["page_id"] in page_ids:
             rnd._each(tomb["was"], _restore_file, rnd, tomb)
@@ -316,6 +316,10 @@ def _restore_file(rnd, tomb: dict) -> None:
     if not rnd._tracked(tomb["was"]):
         rnd._not_tracked(tomb["was"], tomb["page_id"])
         return
+    if rnd.only:
+        # A file page may have loaded just its own rows. A restore must
+        # respect even other pages' paths temporarily missing on disk.
+        rnd.rows = _Rows(store.files(rnd.id))
     target = rnd._free(tomb["was"])
     store.put(rnd.id, tomb["path"], pending={"op": "restore", "token": _token(), "path": target})
     disk.move(rnd.root, tomb["path"], target)
@@ -332,9 +336,9 @@ def _kept_by(rnd, page_id: str, tomb_path: str) -> bool:
     file is tracked and there, which this round reads back."""
     if rnd.rows.of(page_id):
         return True
-    return any(t["page_id"] == page_id and t["path"] != tomb_path and store.in_place(t)
+    return any(t["path"] != tomb_path and store.in_place(t)
                and rnd._tracked(t["was"]) and rnd._there(t["was"])
-               for t in store.tombstones(rnd.id))
+               for t in store.tombstones(rnd.id, page_ids=[page_id]))
 
 
 # --- pull: one page ---------------------------------------------------------------------------

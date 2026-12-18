@@ -1520,7 +1520,7 @@ class _ChatTurn:
             link = folder_links.get_link(self.link_id)
             if link is None or link["status"].get(folder_links.PAUSED) or folder_links.choosing(link):
                 return
-            folder_links.run_in_background(self.link_id, direction="push", wake=True)
+            folder_links.run_in_background(self.link_id, direction="push", wake="sync")
         except Exception as e:  # noqa: BLE001 — the next round pushes it
             log.warning(f"[agents] pushing what {self.turn_id} of vault {self.link_id} changed: {e}")
 

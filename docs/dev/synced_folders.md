@@ -163,20 +163,24 @@ A round is one pass that brings the directory and the folder level.
 ```mermaid
 flowchart LR
   accTitle: What starts a round and what it does
-  accDescr: A timer, a page just edited in Gamma, a wake from the server, or Sync now starts a round. The round opens, pushes the disk's changes to Gamma, pulls Gamma's changes to disk, and saves its state.
-  t1["Every 30 s"] --> open
-  t2["Every 2 s, for pages<br/>just edited in Gamma"] --> open
-  t3["A wake from the server"] --> open
-  t4["Sync now"] --> open
-  open["Open<br/>check the keeper,<br/>finish a crashed round,<br/>scan the disk"] --> push["Push<br/>disk to Gamma"]
+  accDescr: A regular round checks the folder, recovers pending writes, scans, pushes and pulls. A local page edit can skip the scan. For online edits the host checks the change feed and pulls just the affected files when their disk copies are unchanged.
+  t1["Timer or Sync now"] --> scan
+  t2["Local page edit"] --> push
+  t3["Online edit"] --> check{"Feed covers only tracked<br/>files unchanged on disk?"}
+  check -->|Yes| pull
+  check -->|No| scan
+  scan["Recover pending writes<br/>and scan the disk"] --> push["Push<br/>disk to Gamma"]
   push --> pull["Pull<br/>Gamma to disk"]
   pull --> done["Done<br/>save state and status"]
 ```
 
-- **When.** A folder on this computer's server gets a whole round every
-  30 s, and a quick one every 2 s for pages just edited. A folder on
-  another server gets a whole round when its change feed moved (asked at
-  most every 60 s) or a wake arrives, and otherwise a push-only round.
+- **When.** The computer checks the disk every 30 s and checks recently
+  edited local pages every 2 s. It polls another server's change feed
+  every 60 s. A new change there calls for a whole round.
+- **Online edits.** A wake prompts an immediate feed check. If every change
+  is to an existing source file whose disk copy still matches, the host
+  can pull just those files. A local edit, move or pending write sends the
+  batch through a whole round.
 - **One at a time.** One round runs per link. A request made during a round
   joins the next one.
 - **Push first.** Push sends everything: changes, merges, deletions. Pull
@@ -451,7 +455,8 @@ sequenceDiagram
   H->>S: long poll, up to 25 s
   P->>S: save main.tex
   S-->>H: wake: files changed in this folder
-  H->>S: a round: read, merge, write
+  H->>S: check changes since the last cursor
+  H->>S: pull changed files or run a whole round
   Note over H,S: If the channel is down,<br/>the 60-second feed poll finds the change
 ```
 

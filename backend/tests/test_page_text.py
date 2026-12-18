@@ -81,6 +81,15 @@ def _log(who, page):
     return who.get(f"/api/pages/{page}/ops").json()["batches"]
 
 
+def test_plain_save_without_suggestions_skips_the_line_diff(lab, keeper, monkeypatch):
+    page = _file(lab, keeper)
+    monkeypatch.setattr(file_hunks, "folded", lambda *a, **kw: pytest.fail("unexpected diff"))
+    _write(lab.owner, page, "online\n")
+    _write(keeper, page, "disk\n", review="off")
+    assert _read(lab.owner, page)["text"] == "disk\n"
+    assert not _open(lab.owner, page)
+
+
 def test_only_the_keeper_can_name_a_text_saves_log_batch(lab, keeper):
     page = _file(lab, keeper)
     _write(keeper, page, "disk\n", token="save-1")

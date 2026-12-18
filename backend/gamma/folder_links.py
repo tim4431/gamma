@@ -121,6 +121,7 @@ import time
 import uuid
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import InvalidToken
@@ -3016,11 +3017,14 @@ def _together(kept: dict | None, asked: dict) -> dict:
     """Two requests for a round as the one that runs: a force or a
     confirmation either asked for stays (the later force when both name one),
     and two directions are both. An automatic wake must never broaden a
-    manual request, which can run even after a pause."""
+    manual request, which can run even after a pause. Only a batch made
+    entirely of file edits can skip the scan."""
     if kept is None:
         return asked
     if kept.get("wake") != asked.get("wake"):
-        return kept if asked.get("wake") else asked
+        if not kept.get("wake") or not asked.get("wake"):
+            return kept if asked.get("wake") else asked
+        asked = {**asked, "wake": "sync"}
     return {**asked, "force": asked["force"] or kept["force"],
             "direction": kept["direction"] if kept["direction"] == asked["direction"] else "both",
             "confirm": kept["confirm"] or asked["confirm"],
@@ -3066,7 +3070,8 @@ def forced(link: dict, force: str) -> dict:
     return {**link, "push": PUSH_ALL} if force == "push" else link
 
 
-def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool, retry_refused: bool) -> dict:
+def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool, retry_refused: bool,
+                 file_wake: bool = False) -> dict:
     """A vault's round (``vault.sync.sync``), its progress in the status while
     it runs (``_progress_writer``), refused first by ``check_vault`` as it
     stands now; a folder kept before is taken onto the engine first
@@ -3132,8 +3137,14 @@ def _vault_round(link: dict, started: float, *, force: str, direction: str, conf
                        str(getattr(e, "detail", "") or e), gamma_sync.status_fields(e))
     # kept in the state at the upgrade's commit point: a round that died after it, or failed, loses none of it
     upgraded = link["state"].get(vault_upgrade.UPGRADED) or link["status"].get("upgraded_at")
-    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm,
+    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm, file_wake=file_wake,
                              retry_refused=retry_refused, progress=_progress_writer(link))
+    if result.incremental:
+        # A file edit cannot tell us about the rest of the folder. Preserve
+        # its last scan and annotation status until the next scheduled pass.
+        status = {**link["status"], "running": False}
+        _write_status(link["id"], status, cursor=result.cursor, state=result.state)
+        return status
     ask = direction != "push" and not result.state.get(LET_GO_THERE)
     status = {**result.status, "started_at": started, "folder_path": _folder_names(link, ask=ask)}
     if upgraded:
@@ -3226,7 +3237,7 @@ def _file_round(link: dict, started: float) -> dict:
 
 
 def run_in_background(link_id: str, *, force: str = "", direction: str = "both", confirm: bool = False,
-                      retry_refused: bool = False, wake: bool = False) -> None:
+                      retry_refused: bool = False, wake: Literal["sync", "files"] | None = None) -> None:
     """A round of the link in a thread of its own, marked ``running`` before
     this returns (the lock taken here and let go by the round), so Sync
     now's answer already says so and the client follows ``running`` down
@@ -3234,11 +3245,14 @@ def run_in_background(link_id: str, *, force: str = "", direction: str = "both",
     for while the lock is held is kept for after (``_take``), the link
     reading ``running`` until that round ends (``_row``); no such link,
     nothing. A remote work folder's automatic rounds (from the channel,
-    the tick or the agent) pass ``wake`` so a pause while waiting cancels them."""
+    the tick or the agent) pass ``wake`` so a pause while waiting cancels them.
+    Only the channel's online edits pass ``wake="files"``."""
     asked = {"force": force, "direction": direction, "confirm": confirm, "retry_refused": retry_refused}
-    link, started = _take(link_id, {**asked, "wake": True} if wake else asked)
+    link, started = _take(link_id, {**asked, "wake": wake} if wake else asked)
     if started is None:
         return
+    if wake == "files":
+        asked["file_wake"] = True
     try:
         threading.Thread(target=_held, args=(link_id, link, started, asked), daemon=True,
                          name=f"folder-link-{link_id[:8]}").start()
@@ -3354,7 +3368,7 @@ def _tick_once() -> None:
             continue
         direction = due(link)
         if direction and link["remote_url"] and work_vault(link):
-            run_in_background(link["id"], direction=direction, wake=True)
+            run_in_background(link["id"], direction=direction, wake="sync")
         elif direction and link["remote_url"]:
             run_in_background(link["id"], direction=direction)
         elif direction:

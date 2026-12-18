@@ -47,7 +47,7 @@ def _push(rnd) -> bool:
     """The disk's changes into Gamma; False when the guard held the round."""
     if rnd.only:
         for path, row in list(rnd.rows.items()):
-            if row["page_id"] == rnd.only:
+            if row["page_id"] == rnd.only and rnd._tracked(path):
                 rnd._each(path, _push_one, rnd, path)
         return True
     plan = _classify(rnd)

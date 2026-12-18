@@ -39,6 +39,19 @@ def test_a_base_reads_back_as_written(own_vaults_db):
     assert own_vaults_db.is_file()
 
 
+def test_lookup_by_page_separates_links_live_files_and_tombstones(own_vaults_db):
+    base("old.md", page_id="old")
+    store.bury_in_place(LINK, "old.md")
+    base("a.md", page_id="a")
+    base("b.md", page_id="b")
+    base("c.md", page_id="c")
+    store.put("another link", "copy.md", kind="notes", page_id="a")
+    assert set(store.files(LINK, page_ids=iter(["a", "b", "old"]))) == {"a.md", "b.md"}
+    assert store.files(LINK, page_ids=[]) == {}
+    assert store.tombstones(LINK, page_ids=["a"]) == []
+    assert [t["was"] for t in store.tombstones(LINK, page_ids=["old"])] == ["old.md"]
+
+
 # --- the journal ----------------------------------------------------------------
 
 def test_a_new_files_pending_is_its_row_until_promoted(own_vaults_db):

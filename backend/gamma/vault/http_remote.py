@@ -4,11 +4,10 @@ gamma/vault/sync.py reads and writes Gamma through, ``HttpRemote``, in place
 of ``local_remote.LocalRemote``'s reads and writes in-process. It speaks to that
 server with the link's token (``gamma_sync.Server``), through the routes the
 browser uses: the listing of the vault's folder (``GET
-/api/blocks/root/children?within=<folder>``: its pages, whether the library
-lists them or not, with their filing, the folder and label trees) and the
-change feed (``GET /api/sync/changes``: each page's seq, and the cursor the
-tick asks it about), a page's own block for its aliases (once a seq), its
-subtree, a block, a stored file; ops (``POST /api/pages/{id}/ops``, client
+/api/blocks/root/children?within=<folder>&vault=1``: the pages, their
+filing, aliases and seqs, the folder and label trees and the feed cursor
+the tick asks about), a page's subtree, a block, a stored file; ops
+(``POST /api/pages/{id}/ops``, client
 ``disk``, each batch named), a page made (``POST /api/pages``, then its
 blocks, ``PUT /api/blocks/{id}/children``), the folder and label trees' ops,
 the trash and a restore, uploads and the attachment replaced, each request
@@ -193,6 +192,14 @@ def _filed(pages: list, inside: set | None, parents: dict) -> list:
     return with_sub_pages(None, filed, parents)
 
 
+def _info(summary: dict, seq: int, folders: list, **fields) -> Info:
+    """Read the same document and work-folder stamps in both listings."""
+    props = summary.get("properties") or {}
+    view = page_document(props)
+    return Info(summary["id"], summary.get("content") or "Untitled", seq, folders, own_hash(view),
+                **info_stamps(props), **doc_info(view), **fields)
+
+
 class HttpRemote:
     """The workspace ``link["workspace_id"]`` of the server ``server`` (with
     the link's token), the vault's folder ``link["folder_id"]`` in it: the
@@ -206,7 +213,7 @@ class HttpRemote:
         self.touched = set()
         self.server.workspace = self.ws
         self._who = who  # creating the link or replacing its token already asked whoami
-        self._format_ok = False  # the server's pages have this one's shape: asked once (``_check_format``)
+        self._vault_listing = None  # support for seqs and aliases, unknown until the format check
         self._listed = None     # the listing, until this remote writes
         self._tree = None       # the folder tree alone, read for the mark while no listing is, until a write
         self._sent = set()      # the files this remote uploaded
@@ -233,15 +240,19 @@ class HttpRemote:
         remote reads or writes anything else, so neither side reads what the
         other wrote, and the vault waits until both run releases that agree.
         A feed that names no format is taken as it is. Asked once."""
-        if self._format_ok:
-            return
-        status, feed = self._asked("GET", "/api/sync/changes?limit=1")
+        if self._vault_listing is None:
+            self._feed("limit=1")
+
+    def _feed(self, query: str) -> dict:
+        """A file wake can use its first feed read for the format check too."""
+        status, feed = self._asked("GET", f"/api/sync/changes?{query}")
         if not 200 <= status < 300:
             raise _refusal(status, feed, "/api/sync/changes")
         there, here = feed.get("format"), migrations.workspace_format()
         if isinstance(there, int) and there != here:
             raise Refused(str(FormatMismatch(here, there)))
-        self._format_ok = True
+        self._vault_listing = feed.get("vault_listing") == 1
+        return feed
 
     def _asked(self, method: str, path: str, obj=None) -> tuple[int, dict]:
         """``_ask`` without the format's check. Each request names the vault's
@@ -316,41 +327,77 @@ class HttpRemote:
             raise folder_links.NotKeeper()
         return self._who.get("source_files") == 1 and bool(self._who.get("token_id"))
 
+    def recent_changes(self, since: str) -> tuple[int, dict] | None:
+        """One batch after a known cursor. A reset, deletion or larger
+        backlog needs a full listing before the cursor can move."""
+        feed = self._feed(f"since={_q(since)}&limit={MAX_SUMMARIES}")
+        if feed.get("since") != since or feed.get("more") or feed.get("deleted"):
+            return None
+        cursor = int(feed["cursor"])
+        if cursor < int(since):
+            return None
+        return cursor, {p["id"]: int(p["seq"]) for p in feed["pages"]}
+
+    def changed_files(self, seqs: dict) -> dict[str, Info]:
+        """Fetch just the changed file pages. Check their filing against
+        the same tree and vault exclusions as a full listing."""
+        if not seqs:
+            return {}
+        tree = self.work_tree()
+        excluded, _ = left_out(self.link, tree.subtree)
+        outside = set().union(*(tree.subtree(f) for f in excluded))
+        pages = {}
+        for pid, summary in self.summaries(seqs).items():
+            props = summary.get("properties") or {}
+            folders = filing(props, FOLDERS)
+            if (summary.get("parent") or work_folder_of(props) != self.folder or not folders
+                    or tree.work_of(folders[0]) != self.folder or outside.intersection(folders)):
+                continue
+            pages[pid] = _info(summary, seqs[pid], folders)
+        return pages
+
+    def _legacy_feed(self) -> tuple[dict, int]:
+        """On older servers read the feed *before* the listing, so its
+        cursor never passes a change the listing did not see."""
+        seqs, since = {}, ""
+        while True:
+            feed = self._call("GET", f"/api/sync/changes?since={_q(since)}&limit={FEED_LIMIT}")
+            seqs.update({p["id"]: int(p.get("seq") or 0) for p in feed.get("pages") or ()})
+            for gone in feed.get("deleted") or ():
+                seqs.pop(gone["id"], None)
+            was, since = since, str(feed.get("cursor") or since)
+            if not feed.get("more"):
+                return seqs, int(since) if since.isdigit() else 0
+            if since == was:
+                raise Unreachable("the other server's change feed says there is more but does not move")
+
     def _listing(self) -> dict:
-        """The feed's seqs and cursor (read first), then the library listing
-        of the vault's folder's pages, whether the library lists them or not
-        (``within``; a server that does not know the parameter lists the
-        library, which ``_filed`` reads the same): ``{seqs, cursor, pages
-        (summaries, in library order), folders (``_tree``), tree (the folder
-        tree as the work-folder rules read it), labels ({id: name}),
-        labels_seq}``. A feed that says there is more but does not move its
-        cursor (a cache that ignores the query) is ``Unreachable``, never a
-        loop holding the link."""
+        """Read the folder's pages and trees with their seqs and cursor
+        in one snapshot. The format check tells us whether the server
+        supports this or needs a separate feed read."""
         if self._listed is None:
-            seqs, since = {}, ""
-            while True:
-                feed = self._call("GET", f"/api/sync/changes?since={_q(since)}&limit={FEED_LIMIT}")
-                seqs.update({p["id"]: int(p.get("seq") or 0) for p in feed.get("pages") or ()})
-                for gone in feed.get("deleted") or ():
-                    seqs.pop(gone["id"], None)
-                was, since = since, str(feed.get("cursor") or since)
-                if not feed.get("more"):
-                    break
-                if since == was:
-                    raise Unreachable("the other server's change feed says there is more but does not move")
-            within = "" if self.folder == ROOT else f"?within={_q(self.folder)}"
-            root = self._call("GET", f"/api/blocks/root/children{within}")
+            self._check_format()
+            params = {} if self.folder == ROOT else {"within": self.folder}
+            path = "/api/blocks/root/children"
+            if self._vault_listing:
+                root = self._call("GET", path + "?" + urllib.parse.urlencode({**params, "vault": 1}))
+                cursor = int(root["cursor"])
+                seqs = {p["id"]: int(p["seq"]) for p in root["children"]}
+            else:
+                seqs, cursor = self._legacy_feed()
+                root = self._call("GET", path + ("?" + urllib.parse.urlencode(params) if params else ""))
             labels = root.get(LABELS) or {}
-            self._listed = {"seqs": seqs, "cursor": int(since) if since.isdigit() else 0,
+            self._listed = {"seqs": seqs, "cursor": cursor,
                             "pages": root.get("children") or [], "folders": _tree(root.get(FOLDERS) or {}),
                             "tree": marks.Tree.of(_tree_rows(root.get(FOLDERS) or {})),
                             "labels": {i: name for i, (_p, name) in _tree(labels).items()},
                             "labels_seq": int(labels.get("seq") or 0)}
         return self._listed
 
-    def _aliases_of(self, page_id: str, seq: int) -> list:
-        """The page's aliases, which the listing does not carry: its own block,
-        read once a seq."""
+    def _aliases_of(self, page_id: str, seq: int, props: dict) -> list:
+        """Only an older server needs a separate read per page and seq."""
+        if self._vault_listing:
+            return [a for a in props.get("aliases") or () if isinstance(a, str)]
         key = (self.server.url, self.ws, page_id)
         if key not in _aliases or _aliases[key][0] != seq:
             _state, block = self._block(page_id)
@@ -391,11 +438,9 @@ class HttpRemote:
             if work_folder_of(props) not in ("", self.folder):
                 continue
             top_props = summaries.get(top_of(parents, pid), {}).get("properties")
-            view = page_document(props)
-            pages[pid] = Info(pid, summaries[pid].get("content") or "Untitled", seq, filing(top_props, FOLDERS),
-                              own_hash(view), False,
-                              [names[i] for i in filing(props, LABELS) if i in names], self._aliases_of(pid, seq),
-                              parents.get(pid, ""), **info_stamps(props), **doc_info(view))
+            pages[pid] = _info(summaries[pid], seq, filing(top_props, FOLDERS),
+                               labels=[names[i] for i in filing(props, LABELS) if i in names],
+                               aliases=self._aliases_of(pid, seq, props), parent=parents.get(pid, ""))
         below = {f: entry for f, entry in folders.items() if (inside is None or f in inside) and f != top}
         return Layout(pages, below, listed["cursor"], listed["labels_seq"], shared, self.mark())
 

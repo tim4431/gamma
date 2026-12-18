@@ -83,25 +83,17 @@ SELECTION = "selection"    # the state's key of the hash of the .gammaignore a w
 
 # --- the whole round -------------------------------------------------------------------
 
-def run(rnd) -> dict:
-    """The round ``rnd``, opened (``_open``), pushed, then pulled, each where
-    it runs; → its status."""
+def run(rnd, *, file_wake: bool = False) -> dict:
+    """Check the folder before any round. An online edit may need just
+    a few files. Otherwise reconcile the disk before pulling."""
     started = time.time()
     try:
+        rnd.marker = disk.check_marker(rnd.root, rnd.state.get("vault") or "")
+        _same_place(rnd)
+        changes = rnd.remote.recent_changes(rnd.link["cursor"]) if file_wake else None
         _open(rnd)
-        if rnd.pushing and not push._push(rnd):
-            return _done(rnd, started)
-        if rnd.force == "pull" and rnd.scan is not None:
-            push._follow_moves(rnd)
-        elif not rnd.pushing and rnd.scan is not None:
-            push._report_kept(rnd)
-        if rnd.pulling:
-            pull._pull(rnd)
-        if rnd.scan is not None and rnd.state.get("placing"):
-            rnd._find_highlights_again()
-        if (rnd.disk_wins and rnd.pushing and rnd.pulling and not rnd.only and not rnd.retry
-                and not rnd.counts["waiting"] and not _claim_unsettled(rnd)):
-            rnd.state.pop(folder_links.DISK_WINS, None)
+        if changes is None or not _pull_edits(rnd, *changes):
+            _sync_files(rnd)
     except sources.AgentWorking:
         # Leave the feed cursor where it is until the turn's final snapshot.
         rnd.counts["waiting"] += 1
@@ -117,6 +109,70 @@ def run(rnd) -> dict:
     finally:
         rnd.remote.tell()
     return _done(rnd, started)
+
+
+def _sync_files(rnd) -> None:
+    _load_files(rnd)
+    if rnd.pushing and not push._push(rnd):
+        return
+    if rnd.force == "pull" and rnd.scan is not None:
+        push._follow_moves(rnd)
+    elif not rnd.pushing and rnd.scan is not None:
+        push._report_kept(rnd)
+    if rnd.pulling:
+        pull._pull(rnd)
+    if rnd.scan is not None and rnd.state.get("placing"):
+        rnd._find_highlights_again()
+    if (rnd.disk_wins and rnd.pushing and rnd.pulling and not rnd.only and not rnd.retry
+            and not rnd.counts["waiting"] and not _claim_unsettled(rnd)):
+        rnd.state.pop(folder_links.DISK_WINS, None)
+
+
+def _file_rows(link_id: str, page_ids) -> _Rows | None:
+    """Only an existing file page has no dependencies on other rows.
+    Notes and PDFs may need sibling paths for links, pairing or restores."""
+    rows = store.files(link_id, page_ids=page_ids)
+    if len(rows) != len(page_ids) or {row["page_id"] for row in rows.values()} != set(page_ids):
+        return None
+    if any(row["kind"] != kinds.FILE.name for row in rows.values()):
+        return None
+    return _Rows(rows)
+
+
+def _pull_edits(rnd, cursor: int, seqs: dict) -> bool:
+    """Take a complete batch of online edits to existing source files.
+    Validate the entire batch before writing. Unknown pages, local moves
+    and unfinished work need the scan and the normal push/merge path."""
+    if (not rnd.source_files or rnd.disk_wins or not rnd.state.get(folder_links.SOURCE_BASES)
+            or rnd.rules.hash != rnd.link["state"].get(SELECTION) or store.pending(rnd.id)):
+        return False
+    rows = _file_rows(rnd.id, seqs)
+    if rows is None:
+        return False
+    rnd.rows = rows
+    for path, row in rows.items():
+        if not row["hash"] or row["problem"] or row["missing_since"] or not rnd._tracked(path):
+            return False
+        found = rnd._stat(path)
+        if not found or found.placeholder or not disk.same_stat(row, found):
+            return False
+    if not disk.unambiguous(rnd.root, rows):
+        return False
+    files = rnd.remote.changed_files(seqs)
+    for path, row in rows.items():
+        info = files.get(row["page_id"])
+        if (not info or info.at != "store" or info.format != "text" or not info.doc_id
+                or info.file_name != path.rsplit("/", 1)[-1] or not sources.named(info, info.file_name)
+                or info.folders[0] != (row["folder"] or rnd.link["folder_id"])):
+            return False
+    for path, row in rows.items():
+        info = files[row["page_id"]]
+        rnd._each(path, kinds.FILE.pull, rnd, info, rows.of(info.id), row["folder"])
+    # The normal pull hashes disk bytes and checks them again at the
+    # rename. Leave a failed batch visible to the next feed read.
+    if not rnd.retry and not rnd.kept and not rnd.counts["waiting"]:
+        rnd.cursor = cursor
+    return True
 
 
 def _claim_unsettled(rnd) -> bool:
@@ -143,20 +199,8 @@ def _done(rnd, started: float) -> dict:
 
 
 def _open(rnd) -> None:
-    """The marker, the mark of the vault's folder (a work folder's whole
-    round writes it again where it is not the link's, after a restore or
-    a mirror's merge, but one of another server whose mark is gone there
-    stops, ``folder_links.MARK_GONE``: that server let go of it, which
-    its state keeps (``folder_links.LET_GO_THERE``), so a mark another
-    vault writes on that folder later is never taken for its own; a vault
-    that does not push everything, of another server's work folder,
-    keeps a kept folder's round), what the vault
-    tracks (``_read_rules``), the journal settled (it may move files),
-    then the scan, which a work folder's round holds to its cap
-    (``_capped``); one page's round reads no scan."""
-    vault_id = rnd.state.get("vault") or ""
-    rnd.marker = disk.check_marker(rnd.root, vault_id)
-    _same_place(rnd)
+    """Check the folder's mark, keeper and selection. A missing remote
+    mark means the server detached the folder. Never reclaim it."""
     rnd.work = rnd.remote.mark() if rnd.link.get("push") == folder_links.PUSH_ALL else None
     if rnd.work and rnd.link["remote_url"]:
         if rnd.work["keeper"] and rnd.work["keeper"] == rnd.state.get(folder_links.HANDOVER):
@@ -187,13 +231,20 @@ def _open(rnd) -> None:
     rnd.rules = _read_rules(rnd)
     if rnd.source_files and pages._agent_at_work(rnd):
         raise sources.AgentWorking
+
+
+def _load_files(rnd) -> None:
+    """Recovery may move files, so finish it before scanning the directory."""
     journal._recover(rnd)
     if not rnd.only:
-        rnd.scan = disk.scan(rnd.root, vault_id, rnd.rules, work=bool(rnd.work))
+        rnd.scan = disk.scan(rnd.root, rnd.state.get("vault") or "", rnd.rules, work=bool(rnd.work))
         _capped(rnd)
         disk.clean_temps(rnd.root, rnd.scan.temps)
         journal._recover_moved(rnd)
-    rnd.rows = _Rows(store.files(rnd.id))
+    # An unfinished move can involve files outside the requested page.
+    scoped = rnd.only and rnd.work and not rnd.link["remote_url"] and not rnd.refiles
+    rows = _file_rows(rnd.id, [rnd.only]) if scoped else None
+    rnd.rows = rows if rows is not None else _Rows(store.files(rnd.id))
     if rnd.source_files and rnd.scan is not None:
         sources.seed(rnd)
     for path, old, token in rnd.refiles:
@@ -298,16 +349,20 @@ class Result:
     status: dict
     state: dict
     cursor: str | None
+    incremental: bool = False
 
 
 def sync(link: dict, *, direction: str = "both", force: str = "", confirm: bool = False,
-         retry_refused: bool = False, remote=None, progress=None) -> Result:
-    """A whole round of the vault ``link``, telling ``progress`` how far it is
-    (``Round._report``)."""
+         retry_refused: bool = False, remote=None, progress=None, file_wake: bool = False) -> Result:
+    """Only a healthy remote keeper can handle a file wake without a scan."""
     rnd = Round(link, remote or remote_for(link), direction=direction, force=force, confirm=confirm,
                 retry_refused=retry_refused, progress=progress)
-    status = run(rnd)
-    return Result(status, rnd.state, None if rnd.cursor is None else str(rnd.cursor))
+    quick = (file_wake and rnd.pushing and rnd.pulling and not confirm and not retry_refused
+             and link["remote_url"] and link["cursor"] and folder_links.work_vault(link)
+             and not rnd.retry and not link["status"].get("last_error") and not link["status"].get("held"))
+    status = run(rnd, file_wake=quick)
+    return Result(status, rnd.state, None if rnd.cursor is None else str(rnd.cursor),
+                  incremental=rnd.scan is None and rnd.cursor is not None)
 
 
 def sync_page(link: dict, page_id: str, *, remote=None) -> Result:

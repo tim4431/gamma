@@ -769,6 +769,7 @@ VAULTS_SCHEMA = [
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
+    "CREATE INDEX IF NOT EXISTS idx_vault_files_pending ON vault_files(link_id) WHERE pending IS NOT NULL",
     """CREATE TABLE IF NOT EXISTS vault_bases (
         link_id TEXT NOT NULL,
         page_id TEXT NOT NULL,

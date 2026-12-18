@@ -1684,10 +1684,13 @@ app counts and confirms first, and only the vault's maker may ask.
   `ops.commit_listeners` entry marks it and does nothing else, and a
   vault's own writes and the folder and label trees mark nothing), and a
   page open in a window (`collab.open_pages`) whose file's stat moved since
-  its row and since its last look. A page's round has no scan: it pushes
-  the page's own files when their stat moved and pulls the page, removes
-  nothing, makes or moves nothing in a directory the disk changed since the
-  last scan (`_steady`, by its file id), and keeps no state. A mark stays
+  its row and since its last look. For an existing source file the host
+  reads only that page's rows by the page index. Notes and papers still
+  need the other paths for links and pairing. A page's round skips the
+  scan, pushes the page's still-tracked files when their stat moved,
+  then pulls the page. It skips removals and leaves no state. It only
+  creates or moves files in directories whose file IDs still match the
+  last scan (`_steady`). A mark stays
   until a round covered its page: a vault whose round runs leaves it for
   the next tick, as does a file still being written. The same tick then
   writes the annotation files of the work folders and of the pages a vault
@@ -2112,21 +2115,24 @@ vault on this PC with no clone: the link on this computer's host server
 names that server (`remote_url`), a token of it (`token`, sealed with the
 data directory's key like the mirrors' tokens) and the token's id
 (`token_id`, for whoever revokes it there), and `workspace_id` is the
-workspace there. Its rounds are the same engine's through `HttpRemote`,
-which speaks to that server with the token through the routes the browser
-uses: the change feed for each page's seq and the cursor, the listing of
-the vault's folder (`GET /api/blocks/root/children?within=<folder>`: its
-pages whether the library lists them or not, their filing and the folder
-and label trees; a server that knows no `within` lists the library, read
-the same), a page's subtree, a block, a stored file; ops for the folder
-and label trees, a page made (`POST /api/pages`, then `PUT
-/api/blocks/{id}/children`), the trash and a restore, uploads and the
-attachment replaced, each of these API requests naming the vault's op
-client in `X-Gamma-Client` so that the work-folder rule there reads the
-writes of routes with no client in their body as the vault's (a file's
-upload and download go without it); and one route of its
-own, a page's plan (`POST /api/pages/{id}/plan`, `ops.commit_plan`). A
-token that may read pulls; pushing takes one that may write, of an editor.
+workspace there. `HttpRemote` checks the workspace format on the first
+change feed read. If it sees `vault_listing: 1`, it requests
+`GET /api/blocks/root/children?within=<folder>&vault=1`. One snapshot
+contains the folder and label trees, the folder's pages including files
+outside the library, their filing, aliases, op-log seqs and the feed
+cursor. On older servers the host reads the feed before the listing
+and looks up aliases on each page once per seq.
+
+The host uses the same token to read a page's subtree, a block or a
+stored file. A read token suffices for pull. Push requires an editor's
+write token. The host uses ops for the folder and label trees, creates
+pages with `POST /api/pages` followed by `PUT /api/blocks/{id}/children`,
+and submits page plans through `POST /api/pages/{id}/plan`
+(`ops.commit_plan`). It also trashes and restores pages and replaces
+attachments. The `X-Gamma-Client` header identifies the vault to the
+work-folder rule on routes without a client in their request body.
+File uploads and downloads omit the header.
+
 A vault of another server is a work folder only when it was made one of
 a new or an empty folder there ([work_folders.md](work_folders.md) "Work folders
 of another server": it writes the mark through its token, and that server
@@ -2163,6 +2169,18 @@ on this computer, whether it is online, and which assistants are here
 automatic round only for vaults of that folder, checking
 pause, file selection and the keeper when the link's lock is its own.
 The 60 second feed poll still catches a missed wake.
+
+An edit wake reads one batch after the link's cursor. If it covers
+only known source files, `vault.sync._pull_edits` checks their paths,
+disk stats and current page summaries. It checks sibling names for case
+clashes only along those paths. The usual file pull verifies the bytes,
+journals the replacement and keeps history. A successful batch advances
+the cursor and leaves the last scan and annotation status intact.
+
+If a change needs a merge, a page is missing or unrelated, the batch
+is incomplete, or the journal needs recovery, the host runs a whole
+round. A tick or manual request queued with the wake retains its usual
+scope. An interrupted install leaves the cursor in place.
 
 What differs from a vault of this server:
 

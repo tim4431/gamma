@@ -210,6 +210,17 @@ def test_a_hot_round_pushes_an_open_tex_pages_change(work):
     v.quiet()
 
 
+def test_a_hot_round_does_not_push_a_file_left_out_since_the_scan(work):
+    v = work()
+    v.write("main.tex", "one\n", age=10)
+    v.sync()
+    page = v.page_of("main.tex")
+    v.write(".gammaignore", "/main.tex\n")
+    v.write("main.tex", "private\n", age=5)
+    assert v.sync_page(page)["counts"]["sent"] == 0
+    assert v.doc(page)["hash"] == _digest(b"one\n")
+
+
 # --- moves -------------------------------------------------------------------------------------
 
 def test_a_move_refiles_and_retitles_and_a_new_name_settles_the_document_again(work):
@@ -435,7 +446,8 @@ def test_a_notes_link_to_a_work_folders_file_is_a_mention_of_its_page(work):
     v.quiet()
 
 
-def test_a_file_new_in_the_round_is_its_upload_until_the_note_changes(work):
+@pytest.mark.parametrize("hot", [False, True])
+def test_a_file_new_in_the_round_is_its_upload_until_the_note_changes(work, hot):
     """A file with no row yet when the note is read has no page to mention:
     read in place, its upload's address; the note read again, its page's
     mention."""
@@ -449,7 +461,8 @@ def test_a_file_new_in_the_round_is_its_upload_until_the_note_changes(work):
     note = v.page_of("N.md")
     assert v.texts(note) == [f"see [data.csv](/api/uploads/{name})"]
     v.write("N.md", "see [[data.csv]] again\n", age=3)
-    v.sync()
+    status = v.sync_page(note) if hot else v.sync()
+    assert not status["last_error"] and not status["kept"]
     assert v.texts(note) == [f"see [[{v.page_of('data.csv')}]] again"]
     v.quiet()
 
