@@ -314,6 +314,43 @@ def test_overlap_survives_interruption_then_reject_keeps_the_clean_edits(owner, 
     assert not _open(owner, page) and len(pushes) == 2
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_reject_between_conflict_saves_survives_a_retry(owner, project, monkeypatch, interrupt):
+    key, page, path = project
+    owner.patch(f"/api/folder-links/{key}", json={"external_review": "always"}).raise_for_status()
+    online = ONLINE.replace(b"middle", b"theirs")
+    _write(owner, page, online.decode())
+    _put(path, LOCAL.replace(b"middle", b"ours"))
+    send = HttpRemote.put_text
+    saved = []
+
+    def reject_first(self, page_id, base, data, *, conflict=False, token=""):
+        assert token
+        digest = send(self, page_id, base, data, conflict=conflict, token=token)
+        saved.append((data, conflict))
+        if len(saved) == 1:
+            change, = _open(owner, page)
+            assert change["source"] == "external"
+            _decide(owner, change["id"], "undo")
+            if interrupt:
+                raise Unreachable("lost first reply")
+        return digest
+
+    monkeypatch.setattr(HttpRemote, "put_text", reject_first)
+    if interrupt:
+        assert "lost first reply" in _sync(owner, key)["last_error"]
+    assert not _sync(owner, key)["last_error"]
+    proposed = ONLINE.replace(b"middle", b"ours")
+    _agreed(owner, *project, proposed)
+    assert saved == [(BOTH.replace(b"middle", b"theirs"), False), (proposed, True)]
+    change, = _open(owner, page)
+    assert change["source"] == "conflict"
+    _decide(owner, change["id"], "undo")
+    _sync(owner, key)
+    _agreed(owner, *project, online)
+    assert not _open(owner, page)
+
+
 @pytest.mark.parametrize("after", ["open", "reject", "revert", "reject_overlap"])
 def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, project, far, monkeypatch, after):
     key, page, path = project
@@ -331,14 +368,14 @@ def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, proje
         answer = send(method, url, headers, body)
         if method == "PUT" and url.endswith("/text"):
             calls.append(json.loads(body))
-            if calls[-1]["token"]:   # The overlap's first PUT gets through.
+            if not overlap or calls[-1]["conflict"]:
                 raise gamma_sync.Unreachable("lost answer")
         return answer
 
     _put(path, LOCAL.replace(b"middle", b"ours") if overlap else LOCAL)
     monkeypatch.setattr(gamma_sync, "default_open", lose)
     _sync(owner, key)
-    assert store.source_base(store.get(key, NAME)) == BASE
+    assert store.source_base(store.get(key, NAME)) == (LOCAL if overlap else BASE)
     changes = _open(owner, page)
     assert len(changes) == (0 if after == "revert" else 1)
     if after == "revert":
@@ -978,7 +1015,7 @@ def test_refused_conflict_save_does_not_retry_on_its_own_first_put(owner, projec
     url = f"/api/pages/{page}/text"
     rules.append(lambda m, p, b: (507, b'{"detail":"full quota"}')
                  if p == url and m == "PUT" and json.loads(b)["conflict"] else None)
-    _refused_once(key, "full quota")
+    _refused_once(key, "full quota", base=LOCAL)
     assert log.count(("PUT", url)) == 2
     assert _read(owner, page)["text"] == BOTH.replace(b"middle", b"theirs").decode()
     rules.clear()
@@ -1294,3 +1331,41 @@ def test_compare_and_swap_rereads_once(owner, project, monkeypatch, races):
         assert path.read_bytes() == LOCAL
         assert not _sync(owner, key)["last_error"]
     _agreed(owner, *project, str(races).encode() + BOTH)
+
+
+@pytest.mark.parametrize("lookup", ["log", "document"])
+def test_failed_confirmation_preserves_the_conflict_token_after_reject(owner, project, faulty, monkeypatch, lookup):
+    key, page, path = project
+    _, rules, log = faulty
+    save = ("PUT", f"/api/pages/{page}/text")
+    _write(owner, page, ONLINE.replace(b"middle", b"theirs").decode())
+    _put(path, LOCAL.replace(b"middle", b"ours"))
+    send = gamma_sync.default_open
+
+    def lose(method, url, headers, body=None):
+        answer = send(method, url, headers, body)
+        if (method, url) == save and json.loads(body)["conflict"]:
+            raise gamma_sync.Unreachable("lost reply")
+        return answer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(gamma_sync, "default_open", lose)
+        assert "lost reply" in _sync(owner, key)["last_error"]
+    pending = store.get(key, NAME)["pending"]
+    assert pending["token"]
+    change, = _open(owner, page)
+    _decide(owner, change["id"], "undo")
+
+    def busy(method, url, body):
+        if url.startswith(f"/api/pages/{page}/ops?"):
+            return (429, b'{"detail":"busy"}') if lookup == "log" else (410, b'{}')
+        if lookup == "document" and url == f"/api/blocks/{page}":
+            return 429, b'{"detail":"busy"}'
+
+    rules.append(busy)
+    assert "busy" in _sync(owner, key)["last_error"]
+    assert store.get(key, NAME)["pending"] == pending
+    rules.clear()
+    assert not _sync(owner, key)["last_error"]
+    _agreed(owner, *project, BOTH.replace(b"middle", b"theirs"))
+    assert log.count(save) == 2 and not _open(owner, page)

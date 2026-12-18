@@ -566,13 +566,12 @@ the resolver can show what each side changed. A `dropped` row's text is the
 removed block with what was under it as an indented list; its `base` names
 the block it was under. Sync never blocks on one: the person looks at the
 list and, for a merge, can put back "mine" or "theirs". That is an ordinary
-edit that the next round pushes, written from the text the conflict
-recorded as its `base`, so words typed into the block since the merge are
-kept over the chosen version rather than lost. The text is written into
-the page the block is in *now* (it may have moved since) and only then is
-the conflict marked resolved; a write the block refuses answers 409 and
-leaves the conflict open. Every other kind is only acknowledged:
-resolving it writes nothing.
+edit that the next round pushes. The recorded `result` anchors the chosen
+change, preserving later independent edits. The block can move to another
+page. Its edit and the decision commit together on the current page.
+An overlapping rewrite, a missing block or a second choice for a closed
+conflict returns 409 and leaves the current text intact. Other kinds of
+conflict only need acknowledgement.
 
 Pull-only mirrors (a read token, or a viewer's, or the *Receive only*
 direction) apply the remote's changes and never push; local edits stay

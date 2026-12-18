@@ -1832,7 +1832,7 @@ another page still carries or shows it. A run that cannot start reports
 
 ## Conflicts
 
-**Stored text.** `vault.text_merge.merge3` merges identical changes once.
+**Stored text.** `vault.text_merge.plan_merge` merges identical changes once.
 Otherwise two changes need a whole unchanged line between them. The
 keeper first saves the merge with Gamma's lines at each clash. That
 save uses the folder's external review rule. It then saves the same
@@ -1842,22 +1842,29 @@ pull writes them to disk. Accept keeps the file's. Neither choice
 undoes independent changes. Without a matching base every difference
 is a clash. No conflict markers go into the file.
 
-Before the save that carries all the disk edits, the keeper journals a
-batch token, the page seq read before either save (`at`), the bytes read
-from disk and the hash sent (`sent`). Once
-the save answers, the disk bytes become the base. Installing the merge
-is an ordinary pull from there. If the install fails, a later Reject
-or online edit still reaches disk. A push-only round defers a merge
-needing an install to the next whole round.
+Repeated lines can make one replacement look like separate insertions
+and deletions. The merge groups those edits when their possible positions
+touch. If retrying the first save would change the conflict choices,
+the keeper offers the original versions in one save.
+
+Before each save the keeper journals a batch token, the page seq read
+before either save (`at`), the hash sent (`sent`) and the next base.
+The first save advances the base by the disk edits it delivered.
+The disk still has unsent changes, so recovery checks its hash again.
+This lets a reviewer reject an independent edit between saves without
+a retry proposing it again. The final save advances the base to the
+bytes read from disk. Installing the merge is an ordinary pull from
+there. If the install fails, a later Reject or online edit still reaches
+disk. A push-only round defers a merge needing an install to the next
+whole round.
 
 After a lost answer, `HttpRemote.landed` looks for the token in every
 batch after `at` (zero for older entries). The first batch may be the
 first save of an overlap. If the log no longer covers that interval or
 the reply would exceed the catch-up limit, the round compares the current document
 hash with `sent`. A confirmed save advances the base as above. Otherwise
-the old base stands. An overlap's first save carries only the independent
-disk edits and has no journal entry. An interruption before the second
-save can therefore repeat an independent edit rejected in the meantime.
+the previous base stands. A temporary error checking the log or document
+stops the round and preserves the pending token for the next attempt.
 
 For other files, including secrets, build output, an oversized merge
 or a clash the journal cannot represent, the disk wins. The keeper
@@ -1886,7 +1893,11 @@ Zotero's reads, counts and deletes leave them out. `GET
 /{id}/conflicts?page=` lists the open ones; `POST /{id}/conflicts/{cid}`
 `{choice: keep | mine | theirs}` resolves one as the vault's maker: `mine`
 writes Gamma's text back into the block, which the next pull writes to the
-file, `theirs` the file's, `keep` only marks it seen. A force writes its
+file, `theirs` the file's, `keep` only marks it seen. The block edit and
+decision commit together. Later edits outside the disputed text survive.
+A competing decision, a missing block or an overlapping rewrite returns
+409 without changing the block. The page refreshes its conflict list
+after each attempt. A force writes its
 rows resolved, a record of what it replaced. A vault of another server
 cannot write that server's table: Gamma's side of a clash goes to this
 computer's vault history instead ("A vault on another server").

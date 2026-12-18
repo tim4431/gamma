@@ -2812,6 +2812,13 @@ def _vault_pages(link_id: str) -> set:
                                            (link_id,))}
 
 
+def _vault_has_page(link_id: str, page_id: str) -> bool:
+    """Include files in the vault's trash, as in ``_vault_pages``."""
+    with connect_vaults_db() as conn:
+        return bool(page_id and conn.execute("SELECT 1 FROM vault_files WHERE page_id = ? AND link_id = ? LIMIT 1",
+                                             (page_id, link_id)).fetchone())
+
+
 def conflicts(link: dict, page_id: str = "") -> list[dict]:
     """The open clashes the vault's files won (``sync_engine.VAULT_KINDS``),
     on its pages, one page's with ``page_id``: never a mirror's or a Zotero
@@ -2820,8 +2827,11 @@ def conflicts(link: dict, page_id: str = "") -> list[dict]:
 
     if not engine(link) or link["remote_url"]:
         return []
-    pages = _vault_pages(link["id"])
-    return [c for c in list_conflicts(link["workspace_id"], page_id=page_id, kinds=VAULT_KINDS) if c["page_id"] in pages]
+    if page_id:
+        if not _vault_has_page(link["id"], page_id):
+            return []
+        return list_conflicts(link["workspace_id"], page_id=page_id, kinds=VAULT_KINDS)
+    return list_conflicts(link["workspace_id"], pages=_vault_pages(link["id"]), kinds=VAULT_KINDS)
 
 
 def resolve(link: dict, conflict_id: int, choice: str) -> dict | None:
@@ -2835,7 +2845,7 @@ def resolve(link: dict, conflict_id: int, choice: str) -> dict | None:
         return None
     with connect_pages_db(link["workspace_id"]) as conn:
         row = conn.execute("SELECT page_id, kind FROM sync_conflicts WHERE id = ?", (conflict_id,)).fetchone()
-    if not row or row[1] not in VAULT_KINDS or row[0] not in _vault_pages(link["id"]):
+    if not row or row[1] not in VAULT_KINDS or not _vault_has_page(link["id"], row[0]):
         return None
     return resolve_conflict(link["workspace_id"], conflict_id, choice, actor=link["created_by"], kinds=VAULT_KINDS)
 

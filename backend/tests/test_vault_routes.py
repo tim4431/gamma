@@ -478,6 +478,64 @@ def _clash(owner, disk, name):
     return link, page, _find(link, page, "A slow red fox leaps across a cat")
 
 
+def test_conflicts_are_limited_inside_each_vault(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Scoped")
+    url = f"/api/folder-links/{link['id']}/conflicts"
+    with connect_pages_db(link["workspace_id"]) as conn:
+        conn.executemany("INSERT INTO sync_conflicts (page_id, block_id, kind, at) VALUES (?, ?, 'file_won', '')",
+                         [("other", f"outside{i}") for i in range(500)])
+    listed = owner.get(url).json()["conflicts"]
+    assert [c["block_id"] for c in listed] == [block]
+    monkeypatch.setattr(folder_links, "_vault_pages", lambda _: pytest.fail("unexpected whole-vault read"))
+    assert owner.get(url, params={"page": page}).json()["conflicts"] == listed
+    owner.post(f"{url}/{listed[0]['id']}", json={"choice": "keep"}).raise_for_status()
+
+
+def test_a_stale_choice_cannot_overwrite_a_decision_from_another_tab(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Two tabs")
+    conflict, = folder_links.conflicts(link, page)
+    url = f"/api/folder-links/{link['id']}/conflicts/{conflict['id']}"
+    choose = sync_engine._chosen_text
+
+    def another_tab(*args):
+        text = choose(*args)
+        owner.post(url, json={"choice": "keep"}).raise_for_status()
+        return text
+
+    monkeypatch.setattr(sync_engine, "_chosen_text", another_tab)
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert not folder_links.conflicts(link, page)
+    _edit(link, page, block, "new words")
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert _texts(link, page) == ["new words"]
+
+
+def test_refused_resolution_leaves_both_the_block_and_decision_intact(owner, disk, monkeypatch):
+    link, page, block = _clash(owner, disk, "Refused choice")
+    conflict, = folder_links.conflicts(link, page)
+    url = f"/api/folder-links/{link['id']}/conflicts/{conflict['id']}"
+    apply = sync_engine.apply_batches
+
+    def fail_after_edit(*args, **kwargs):
+        apply(*args, **kwargs)
+        raise sync_engine.OpError(409, "failed after the edit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_engine, "apply_batches", fail_after_edit)
+        response = owner.post(url, json={"choice": "mine"})
+        assert response.status_code == 409 and "failed after the edit" in response.text
+    assert _texts(link, page) == [conflict["theirs"]]
+    assert folder_links.conflicts(link, page) == [conflict]
+    _edit(link, page, block, "a later rewrite of the same words")
+    assert owner.post(url, json={"choice": "mine"}).status_code == 409
+    assert _texts(link, page) == ["a later rewrite of the same words"]
+    assert folder_links.conflicts(link, page) == [conflict]
+    _edit(link, page, block, conflict["theirs"] + "!")
+    owner.post(url, json={"choice": "mine"}).raise_for_status()
+    assert _texts(link, page) == [conflict["mine"] + "!"]
+    assert not folder_links.conflicts(link, page)
+
+
 def test_a_vaults_conflicts_and_a_mirrors_are_kept_apart(owner, disk):
     link, page, block = _clash(owner, disk, "Clash")
     ws = link["workspace_id"]

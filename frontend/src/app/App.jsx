@@ -5000,12 +5000,15 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const [pillHeld, setPillHeld] = useState(null);
   const syncKind = pillLink(workspace, pillHeld);
   const mirrorWs = syncKind ? workspace.id : "";
+  const mergeRead = useRef(0);
   const loadMerges = useCallback(async () => {
+    const request = ++mergeRead.current;
     if ((!mirrorWs && !vaultConflicts) || !focusedBlockId || !authUser?.user) { setMerges(null); return; }
     const page = `/conflicts?page=${encodeURIComponent(focusedBlockId)}`;
     const read = (path) => apiJson(`${API}${path}`).then((d) => d.conflicts || [], () => []);
     const [linked, filed] = await Promise.all([mirrorWs ? read(linkPath(syncKind, mirrorWs, page)) : [],
       vaultConflicts && vaultConflictCount ? read(`${vaultConflicts}${page}`) : []]);
+    if (request !== mergeRead.current) return; // a newer refresh or a page switch superseded this read
     const map = new Map();
     for (const c of [...linked, ...filed]) if (!map.has(c.block_id)) map.set(c.block_id, c);
     setMerges(map.size ? map : null);
@@ -5044,15 +5047,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const mergeNav = (id) => ({ index: mergeOrder.indexOf(id) + 1, total: mergeOrder.length, onStep: (delta) => stepMerge(id, delta) });
   async function resolveMerge(conflict, choice) {
     const base = isVaultConflict(conflict) ? vaultConflicts : linkPath(syncKind, mirrorWs, "");
-    await apiJson(`${API}${base}/conflicts/${conflict.id}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice }),
-    });
-    if (isVaultConflict(conflict)) vault.refresh();
+    try {
+      await apiJson(`${API}${base}/conflicts/${conflict.id}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice }),
+      });
+    } catch (err) {
+      setStatus(err.message);
+      return;
+    } finally {
+      // Another tab may have resolved it, or the response may have been lost.
+      if (isVaultConflict(conflict)) vault.refresh();
+      window.dispatchEvent(new CustomEvent("gamma:mirror"));
+    }
+    if (focusedBlockIdRef.current !== focusedBlockId) return;
     // on to the next conflict down the page (the one above when it was the last), else done
     const rest = mergeOrder.filter((id) => id !== conflict.block_id);
     const i = Math.max(0, mergeOrder.indexOf(conflict.block_id));
     showMerge(rest.length ? rest[Math.min(i, rest.length - 1)] : null);
-    window.dispatchEvent(new CustomEvent("gamma:mirror"));
   }
   // Jump to a block on this page or another — the sync popover's lists and
   // Settings' merges (the "gamma:jump" event) land on the block itself.

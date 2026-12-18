@@ -41,7 +41,7 @@ What a vault over HTTP does otherwise than one of this server:
   version's before the attachment is replaced, and pictures a note links are
   uploads there too. A file listed without its bytes (past the keep limit)
   is a page there with no file. A keeper sends eligible text by conditional
-  PUT /text. Its final save names a log batch. While the server still
+  PUT /text. Each save names a log batch. While the server still
   serves the log since the round's read, a later round can tell that
   the disk edits landed even after someone rejected them.
 - **Not seen from here**: the carets in that server's rooms (a shape op may

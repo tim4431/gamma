@@ -253,9 +253,9 @@ server keeps it for 30 days.
 
 ### The merge
 
-`merge3` follows git's rule: two edits stay apart only when an unchanged
-line lies between them. Without a base, every difference is a clash; the
-round never guesses.
+Two edits stay apart only when an unchanged line lies between them.
+Repeated lines can make the position ambiguous. The merge keeps those
+changes together. Without a base, every difference is a clash.
 
 ```mermaid
 flowchart LR
@@ -275,6 +275,10 @@ flowchart LR
 - **Why two saves.** Save 2's "before" is exactly what Reject should put
   back: Gamma's lines, with the disk's other edits still in place. So
   neither Accept nor Reject undoes unrelated work.
+- **After an interruption.** The computer records each save separately.
+  If someone rejects an edit between saves, a retry respects that decision.
+  When repeated lines make a two-step merge unsafe to retry, the computer
+  offers the two original versions for review.
 - **Why a suggestion.** Conflict markers break a LaTeX build, and a
   conflicted copy is a file nobody opens. Gamma already has Accept, Reject
   and Undo.
@@ -496,7 +500,7 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/folder_links.py` | Links: creation, checks, scheduling, state, token handover |
 | `backend/gamma/vault/sync.py` | A round: open, push, pull, done |
 | `backend/gamma/vault/sources.py` | Source files on another server: the decision, merges, conflicts, ticking again |
-| `backend/gamma/vault/text_merge.py` | `merge3` |
+| `backend/gamma/vault/text_merge.py` | `plan_merge` and `merge3` |
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |

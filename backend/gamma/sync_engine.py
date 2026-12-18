@@ -100,9 +100,9 @@ from .blocks_store import (FOLDERS, LABELS, PARENT_PAGE, TRASH, TREES, create_pa
 from .db import connect_pages_db, connect_users_db, page_now
 from .documents import formats
 from .logbuf import log
-from .ops import (INK_KEYS, MAX_OPS, PLACED_KEYS, SYNC_CLIENT, OpError, _went_with, commit_ops, kept_out_of,
-                  latest_seq, order_key_error, placed_again, props_patch, restore_inside, restore_page, trash_page,
-                  went_inside)
+from .ops import (INK_KEYS, MAX_OPS, PLACED_KEYS, SYNC_CLIENT, OpError, _went_with, after_commits, apply_batches,
+                  commit_ops, kept_out_of, latest_seq, order_key_error, placed_again, props_patch, restore_inside,
+                  restore_page, trash_page, went_inside)
 from .publisher_sessions import seal, unseal
 from .routers.sync import changes as local_changes
 from .storage import find_upload_file, matches_name, put_upload
@@ -1047,49 +1047,82 @@ def _kinds_sql(kinds) -> tuple[str, list]:
     return f"kind IN ({', '.join('?' * len(kinds))})", list(kinds)
 
 
-def list_conflicts(ws: str, *, resolved: bool = False, page_id: str = "", kinds=None) -> list[dict]:
+def list_conflicts(ws: str, *, resolved: bool = False, page_id: str = "", kinds=None, pages=None) -> list[dict]:
     """The decisions to look at (or the looked-at ones), newest first, one
     page's only when ``page_id`` is given. ``kinds``: only those (a synced
     vault reads ``VAULT_KINDS``); by default every kind but a vault's, which
-    is what the mirror's and Zotero's routes read."""
+    is what the mirror's and Zotero's routes read. Restrict a vault to its
+    pages before applying the limit, even in a busy workspace."""
     where, args = _kinds_sql(kinds)
+    if page_id:
+        where += " AND c.page_id = ?"
+        args.append(page_id)
+    if pages is not None:
+        where += " AND c.page_id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(list(pages)))
     with connect_pages_db(ws) as conn:
         rows = conn.execute(
             "SELECT c.id, c.page_id, c.block_id, c.kind, c.mine, c.theirs, c.result, c.at, c.resolved, "
             "(SELECT content FROM unified_blocks WHERE id = c.page_id), c.base FROM sync_conflicts c "
-            f"WHERE c.resolved = ? AND (? = '' OR c.page_id = ?) AND c.{where} ORDER BY c.id DESC LIMIT 500",
-            (1 if resolved else 0, page_id, page_id, *args)).fetchall()
+            f"WHERE c.resolved = ? AND c.{where} ORDER BY c.id DESC LIMIT 500",
+            (int(resolved), *args)).fetchall()
     return [dict(zip(("id", "page_id", "block_id", "kind", "mine", "theirs", "result", "at", "resolved",
                       "page_title", "base"), r)) for r in rows]
 
 
+def _chosen_text(result: str, chosen: str, current: str) -> str:
+    """Apply the choice once, keeping independent edits made since sync."""
+    if current == result:
+        return chosen
+    if current == chosen or chosen == result or textmerge.contains(result, chosen, current):
+        return current
+    # A resolution replaces words or phrases. Character-level alignment
+    # can strand later punctuation inside the replacement.
+    merged, clean = textmerge.merge(result, chosen, current, semantic=True)
+    if not clean or not result:
+        raise OpError(409, "The block changed in the same place. Review the current text before resolving it.")
+    return merged
+
+
 def resolve_conflict(ws: str, conflict_id: int, choice: str, *, actor: str = ACTOR, kinds=None) -> dict | None:
-    """``keep`` marks it seen; ``mine`` / ``theirs`` write that text into the
-    block (a normal local edit, pushed by the next round), as ``actor``: the
-    mirror's, or for a synced vault's ``file_won`` the account that made the
-    vault, whose next pull writes it to the file. ``kinds`` as for
-    ``list_conflicts``: a row of another kind is no row here (None)."""
+    """Commit the chosen text and the decision together. A stale choice
+    must never write again, even after a retry from another tab."""
     if choice not in ("keep", "mine", "theirs"):
         raise ValueError("choice must be keep, mine or theirs")
     where, args = _kinds_sql(kinds)
     with connect_pages_db(ws) as conn:
-        row = conn.execute(f"SELECT page_id, block_id, kind, mine, theirs, result FROM sync_conflicts WHERE id = ? AND {where}",
-                           (conflict_id, *args)).fetchone()
+        row = conn.execute(
+            "SELECT c.block_id, c.kind, c.mine, c.theirs, c.result, c.resolved, b.content "
+            "FROM sync_conflicts c LEFT JOIN unified_blocks b ON b.id = c.block_id "
+            f"WHERE c.id = ? AND c.{where}", (conflict_id, *args)).fetchone()
         if not row:
             return None
-        page_id, block_id, kind, mine, theirs, result = row
-        # the block's page now: it may have moved to another page since the conflict was recorded
-        home = page_root_id(conn, block_id) if choice != "keep" and kind in ("merged", "diverged", "file_won") else None
-    if home:
-        # written as an edit from the text the conflict recorded: whatever was
-        # typed into the block since is merged over the chosen version, not lost
-        op = {"op": "set", "id": block_id, "content": mine if choice == "mine" else theirs}
-        if result:
-            op["base"] = result
-        commit_ops(ws, home, [op], actor=actor)  # an OpError leaves the conflict open
-    with connect_pages_db(ws) as conn:
-        conn.execute("UPDATE sync_conflicts SET resolved = 1 WHERE id = ?", (conflict_id,))
+        block_id, kind, mine, theirs, result, resolved, current = row
+        write = choice != "keep" and kind in ("merged", "diverged", "file_won")
+        if write:
+            # Diff before taking the workspace lock. Check that observation
+            # again in the transaction, including moves to another page.
+            if resolved:
+                raise OpError(409, "This conflict has already been resolved.")
+            if current is None:
+                raise OpError(409, "The block no longer exists.")
+            content = _chosen_text(result, mine if choice == "mine" else theirs, current)
+        write_lock(conn)
+        changed = conn.execute("UPDATE sync_conflicts SET resolved = 1 WHERE id = ? AND resolved = 0",
+                               (conflict_id,)).rowcount
+        batches = []
+        if write:
+            if not changed:
+                raise OpError(409, "This conflict has already been resolved.")
+            home = page_root_id(conn, block_id)
+            if not home or not conn.execute("SELECT 1 FROM unified_blocks WHERE id = ? AND content = ?",
+                                            (block_id, current)).fetchone():
+                raise OpError(409, "The block changed while resolving this conflict.")
+            if content != current:
+                op = {"op": "set", "id": block_id, "content": content}
+                batches = apply_batches(conn, [(home, [op])], actor=actor)
         conn.commit()
+        after_commits(ws, conn, batches)
     return {"id": conflict_id, "resolved": True}
 
 
