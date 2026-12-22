@@ -11,8 +11,8 @@
 // taking room, and between two papers read at different zooms), and the
 // share view opening a large document by ranges with the token on every
 // request, a CID font drawn from the CMaps the build ships, and selection
-// on a line of Chinese at two zooms.
-import { MAC, launchBrowser } from "../harness.mjs";
+// along lines of Chinese and English on a 125% screen at two zooms.
+import { MAC, embeddedWidth, launchBrowser } from "../harness.mjs";
 
 export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, until, assert, assertNoProblems, openPage }) {
   const PAGES = 300;
@@ -573,50 +573,68 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     return stat.text();
   });
 
-  // The PDF places each Chinese character one em after the last. At these
-  // sizes (#208) rounding each advance up or down in the browser moved the
-  // selection by two characters towards the end of a line. Trimming the
-  // space between adjacent punctuation moves the middle even if the ends fit.
-  await step("pdf load: Chinese selections line up at punctuation and the end of a line before and after a zoom", async () => {
-    const sizes = [10.394, 10.694, 8.497];
-    const text = "中文".repeat(10) + "），" + "中文".repeat(11);
-    const pdf = makePdf([{ runs: sizes.map((size, i) => ({ x: 72, y: 700 - 24 * i, size, font: "F8", text })) }]);
-    const up = await account.upload("/api/uploads", pdf, "chinese.pdf", "application/pdf");
-    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Chinese text" } });
-    const c = await account.context(browser, { deviceScaleFactor: 2 });
+  // pdf.js stretches each run of characters to the PDF's width from a canvas
+  // measure, and the browser lays the span out at the device size: the two round,
+  // hint and kern differently, and the error adds up along a line, moving a
+  // selection characters off its glyphs (#208: two characters on a line of
+  // Chinese, then on English ones at 125%). Trimming the space between
+  // adjacent punctuation moves the middle even if the ends fit. A real
+  // screen's ratio (launchBrowser's pixelRatio): emulation lays the text out
+  // at the CSS size and hides the difference.
+  await step("pdf load: Chinese and English selections line up at punctuation and the end of a line at 125% before and after a zoom", async () => {
+    const chinese = "中文".repeat(10) + "），" + "中文".repeat(11);
+    const english = "DARABIHA, N. & THEVENIN, D. 2021b A lattice Boltzmann model for reactive mixtures. Phil. Trans. R. Soc. A 379,";
+    // Each line and where its character k starts, PDF points from the
+    // page's left: a full em each in Chinese, Liberation Sans's advances in
+    // English (font F6, embedded).
+    const lines = [
+      ...[10.394, 10.694, 8.497].map((size) => ({ text: chinese, size, font: "F8", at: (k) => 72 + k * size, starts: [chinese.indexOf("）"), chinese.length - 2] })),
+      ...[9.963, 8.966].map((size) => ({ text: english, size, font: "F6", at: (k) => 72 + embeddedWidth(english.slice(0, k), size), starts: [english.length - 2] })),
+    ];
+    const pdf = makePdf([{ runs: lines.map(({ text, size, font }, i) => ({ x: 72, y: 700 - 24 * i, size, font, text })) }]);
+    const up = await account.upload("/api/uploads", pdf, "selection.pdf", "application/pdf");
+    const created = await account.api(`/api/blocks/by-doc/${up.doc_id}`, { method: "POST", body: { default_title: "Chinese and English text" } });
+    const shown = await launchBrowser({ pixelRatio: 1.25 });
+    let c = null;
     try {
+      c = await account.context(shown);
       const p = await openPage(c, `${server.base}/?page=${created.id}&ws=${account.ws}`);
       const one = p.locator('[data-page="1"]');
-      const lines = one.locator(".textLayer span").filter({ hasText: text });
-      await lines.last().waitFor();
-      const check = async () => {
-        const bounds = await lines.evaluateAll((spans, starts) => spans.map((span) => {
-          const page = span.closest("[data-page]").getBoundingClientRect();
-          const range = document.createRange();
-          return starts.map((start) => {
-            range.setStart(span.firstChild, start);
-            range.setEnd(span.firstChild, start + 2);
-            const rect = range.getBoundingClientRect();
-            return [start, (rect.left - page.left) * 612 / page.width, (rect.right - page.left) * 612 / page.width];
-          });
-        }), [text.indexOf("）"), text.length - 2]);
-        assert(bounds.length === sizes.length, `all three lines selectable: ${bounds.length}`);
-        for (const [i, pairs] of bounds.entries()) {
+      const spans = (text) => one.locator(".textLayer span").filter({ hasText: text });
+      await spans(english).last().waitFor();
+      const check = async (when) => {
+        const found = [];
+        for (const text of [chinese, english]) {
+          found.push(...await spans(text).evaluateAll((els, starts) => els.map((span) => {
+            const page = span.closest("[data-page]").getBoundingClientRect();
+            const range = document.createRange();
+            return starts.map((start) => {
+              range.setStart(span.firstChild, start);
+              range.setEnd(span.firstChild, start + 2);
+              const rect = range.getBoundingClientRect();
+              return [start, (rect.left - page.left) * 612 / page.width, (rect.right - page.left) * 612 / page.width];
+            });
+          }), lines.find((l) => l.text === text).starts));
+        }
+        assert(found.length === lines.length, `${when}: all ${lines.length} lines selectable: ${found.length}`);
+        for (const [i, pairs] of found.entries()) {
+          const { text, size, at } = lines[i];
           for (const [start, left, right] of pairs) {
-            const x = 72 + start * sizes[i];
-            assert(Math.abs(left - x) < 1 && Math.abs(right - (x + 2 * sizes[i])) < 1,
-              `${sizes[i]} pt: ${text.slice(start, start + 2)} at ${left}–${right}, expected ${x}–${x + 2 * sizes[i]}`);
+            const [x, end] = [at(start), at(start + 2)];
+            assert(Math.abs(left - x) < 1 && Math.abs(right - end) < 1,
+              `${when}, ${size} pt: ${text.slice(start, start + 2)} at ${left.toFixed(2)}–${right.toFixed(2)}, expected ${x.toFixed(2)}–${end.toFixed(2)}`);
           }
         }
       };
-      await check();
+      assert(await p.evaluate(() => Math.abs(devicePixelRatio - 1.25) < 0.01), "the screen at 125%");
+      await check("at 125%");
       const pixels = () => one.locator(".pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])").evaluate((cv) => cv.width);
       const before = await pixels();
       await p.getByRole("button", { name: "Zoom in", exact: true }).click();
       await until(async () => (await pixels()) > before, { what: "the page redrawn at the new zoom" });
-      await check();
+      await check("zoomed in");
       assertNoProblems(p);
-    } finally { await c.close(); }
+    } finally { await c?.close(); await shown.close(); }
   });
 
   // pdf.js's data files, which the build ships under assets/pdfjs-<version>/ (vite.config.js, pdfjsData): a CID

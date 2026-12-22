@@ -358,12 +358,15 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
   // The spans must not inherit the interface language: pdf.js measures them
   // in the PDF's language, and a Chinese <html lang> resolves the generic
   // font families to CJK fonts — spans (and every highlight made from a
-  // selection) came out wider than the glyphs they cover.
+  // selection) came out wider than the glyphs they cover. The fit after
+  // layout puts a span's ends back, so compare the width of its text before
+  // any scaleX (offsetWidth): in a CJK face the characters inside it would
+  // still be off their glyphs.
   await step("pdf: the text layer's geometry does not follow the interface language", async () => {
     const line = "Quantum entanglement in Rydberg arrays";
     const measure = (p) => p.evaluate((line) => {
       const span = [...document.querySelectorAll('[data-page="1"] .textLayer span')].find((s) => s.textContent === line);
-      return span && span.getBoundingClientRect().width / span.closest("[data-page]").getBoundingClientRect().width;
+      return span?.offsetWidth;
     }, line);
     const english = await until(() => measure(page), { what: "the English span" });
     const zhCtx = await account.context(browser, { locale: "zh-CN" });
@@ -372,7 +375,7 @@ export async function pdfScenarios({ server, browser, alice, makePdf, step, unti
       await waitForPdf(zh, 1);
       assertEq(await zh.evaluate(() => document.documentElement.lang), "zh-CN", "the interface is Chinese");
       const chinese = await until(() => measure(zh), { what: "the Chinese-interface span" });
-      assert(Math.abs(chinese / english - 1) < 0.01, `span width ${chinese.toFixed(4)} under zh-CN vs ${english.toFixed(4)} under en`);
+      assert(Math.abs(chinese / english - 1) < 0.01, `the span's text ${chinese} px wide under zh-CN vs ${english} px under en`);
       assertNoProblems(zh);
     } finally { await zhCtx.close(); }
   });

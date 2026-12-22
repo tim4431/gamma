@@ -1237,6 +1237,16 @@ A context without `hasTouch` reports no touch points whatever the host has
 digitizer through, and a Remote Desktop session from a touch device brings
 the client's ten points, which turn on the touch-only controls and guide
 steps.
+
+A context's `deviceScaleFactor` only emulates a pixel ratio. Chromium then
+lays text out at the CSS size, where on a real high-DPI screen it (and
+Firefox) lays text out at the device size. A step that depends on how wide
+text comes out, such as the PDF text layer's, launches its own browser with
+`launchBrowser({ pixelRatio })`. That gives Chromium a real ratio
+(`--force-device-scale-factor`, with a 1280 × 860 window in place of
+Playwright's viewport, which would set the ratio back to 1) and the other
+engines the emulation. CDP's `Emulation.setDeviceMetricsOverride` changes
+`devicePixelRatio` without laying the text out again.
 #### WebKit and Firefox
 
 `GAMMA_E2E_BROWSER=webkit` or `GAMMA_E2E_BROWSER=firefox` (after

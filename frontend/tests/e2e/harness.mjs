@@ -306,24 +306,42 @@ export class Account {
 // installed once with `npx playwright install <name>`). `scrollbars`:
 // Chromium shows its scrollbars, which then take room in their scroller as
 // on Windows, Linux and a Mac with a mouse. Playwright hides them by
-// default.
-export async function launchBrowser({ scrollbars = false } = {}) {
+// default. `pixelRatio`: every context at that device pixel ratio. Chromium
+// gets it as a real screen's (`--force-device-scale-factor`, with a
+// 1280 × 860 window in place of Playwright's viewport, which would set the
+// ratio back to 1): a context's deviceScaleFactor only emulates it, and
+// lays text out at the CSS size where a real screen lays it out at the
+// device size. Other engines take the emulation. A context then takes no
+// deviceScaleFactor or isMobile of its own.
+export async function launchBrowser({ scrollbars = false, pixelRatio = 0 } = {}) {
   const headless = { headless: !flags.headed };
   if (process.env.GAMMA_E2E_BROWSER === "webkit") {
     console.log(`  ${WEBKIT_TOUCH_NOTE}`);
-    return english(await webkit.launch(headless));
+    return atRatio(english(await webkit.launch(headless)), pixelRatio);
   }
-  if (process.env.GAMMA_E2E_BROWSER === "firefox") return english(await firefox.launch(headless));
-  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : headless;
+  if (process.env.GAMMA_E2E_BROWSER === "firefox") return atRatio(english(await firefox.launch(headless)), pixelRatio);
+  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : { ...headless };
+  if (pixelRatio) opts.args = [`--force-device-scale-factor=${pixelRatio}`, "--window-size=1280,860"];
   try {
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   } catch (e) {
     if (!/Executable doesn't exist/.test(String(e.message))) throw e;
     console.log("  (downloading Playwright's Chromium once)");
     execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["playwright", "install", "chromium-headless-shell"],
       { cwd: path.join(ROOT, "frontend"), stdio: "inherit", shell: process.platform === "win32" });
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   }
+}
+
+function atRatio(browser, pixelRatio) {
+  if (!pixelRatio) return browser;
+  const newContext = browser.newContext.bind(browser);
+  const real = browser.browserType().name() === "chromium";
+  browser.newContext = (options = {}) => {
+    if ("deviceScaleFactor" in options || "isMobile" in options) throw new Error(`a browser at pixel ratio ${pixelRatio} takes no deviceScaleFactor or isMobile per context`);
+    return newContext(real ? { ...options, viewport: null } : { ...options, deviceScaleFactor: pixelRatio });
+  };
+  return browser;
 }
 
 // The suite selects by English text, and the interface follows the

@@ -416,23 +416,35 @@ and measurements behind it are in
   off what the build set on it, and forgets the paint, and the next paint
   builds it again. A book read
   through would otherwise leave every page's spans in the DOM.
-- **Text widths.** pdf.js measures a span on a canvas at the viewport
-  scale times the device pixel ratio. Its viewport here takes the inverse
-  pixel ratio, so it measures at the same size as the span, once. Measuring
-  again at the viewer zoom moved the selection two characters along a line
-  of Chinese (#208). The browser can round each advance to a whole pixel
-  and pdf.js rounds the span's font size to two decimals. `fitCjkSpans`
-  reads the widths of horizontal CJK spans together after layout and
-  corrects any still off by more than 0.05 pt to the PDF's width. A
-  cited page can finish loading with the PDF pane hidden. Its fit waits
-  for the page to have a width again. The spans and the measuring canvas
-  keep the full spacing of adjacent punctuation (`text-spacing-trim:
+- **Text widths.** pdf.js stretches each span of two or more characters,
+  or one drawn stretched, to the PDF's width (`scaleX`). It takes the width
+  from a canvas measure at the viewport scale times the device pixel
+  ratio. The layer is built at scale 1, so it measures at the span's font
+  size times the ratio. That is the size Chromium and Firefox lay
+  text out at on a high-DPI screen (WebKit uses the CSS size). It measures
+  once: re-measuring at the viewer zoom moved the selection two characters
+  along a line of Chinese (#208), and measuring at the CSS size moved it
+  along English lines at 125%. Hinting, whole-pixel advances and kerning
+  still separate the canvas from the layout, by several percent on some
+  Windows screens. So `fitSpans` reads the horizontal spans pdf.js
+  stretches, in any script, together after layout, and corrects any still
+  off by more than 0.05 pt to the PDF's width. A lone character's
+  error cannot add up along a line. At another pixel ratio (another
+  screen, the desktop app's View zoom) the browser lays the text out again
+  and the spans are fitted again. A cited page can finish loading with the
+  PDF pane hidden. Its fit waits for the page to have a width again. The
+  fit puts a span's ends in place, but inside it the system font's
+  advances still differ from the PDF's own. The spans and the measuring
+  canvas keep the full spacing of adjacent punctuation (`text-spacing-trim:
   space-all`). In a Chinese run without ASCII, quotes and dashes take
   their full width from a CJK face when available. A narrow Latin quote
   would shift the characters inside the line even with both ends in place.
   The `pdf-load` browser group checks adjacent punctuation and the final
-  two characters of three lines at two zooms on a screen with a device
-  pixel ratio of 2.
+  two characters of Chinese and English lines at two zooms. It runs in a
+  Chromium at a real pixel ratio of 1.25, since the emulated one hides the
+  difference ([debugging.md](debugging.md#browser-end-to-end-suite)). The
+  measurements behind this are in
+  [research/pdf-text-widths.md](../research/pdf-text-widths.md).
 - **One renderer.** Every raster goes through `renderRegion`: the base, the
   detail canvas, the highlight capture (`captureRef`) and the area-note
   snapshot (`cropPage`). The last two are drawn from the document, not copied
