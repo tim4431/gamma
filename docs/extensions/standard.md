@@ -125,7 +125,7 @@ the first command.
 ```sh
 stage="$(mktemp -d)"
 git clone --no-checkout https://github.com/tim4431/gamma-daily-arxiv.git "$stage/daily-arxiv"
-git -C "$stage/daily-arxiv" checkout --detach 3267b693ef1c0c7d7f848cda51fcf7cc631a9a2a
+git -C "$stage/daily-arxiv" checkout --detach 63ee216ca45546fdc4009df05b97d19f3ea01e9b
 venv/bin/python -m gamma.extensions check "$stage/daily-arxiv"
 ```
 
@@ -161,7 +161,9 @@ actions = {"increment": increment}
 
 Run the conversion and its marker in the same action. Gamma commits
 staged storage writes together on success. Browser-only packages can
-use `gamma.storage.update({ set, delete })` for a single atomic write.
+use `gamma.storage.update({ set, delete }, before)` for a single atomic
+write. Capture `before` with `await gamma.getState()` before reading
+the data. See [concurrency and retries](../dev/extensions.md#storage).
 Test a fresh account, every supported old shape, reopening converted
 data, interrupted conversion and an unknown newer shape. Design remote
 side effects to tolerate a retry.
@@ -210,6 +212,18 @@ repository and release history to [official.json](official.json) and a
 row to the [official list](README.md#official-extensions). Keep historical
 entries so operators of older servers can select a compatible release.
 The index is maintained in Gamma. A package cannot declare itself official.
+
+Each key in the index is the stable package id. Its object contains
+`name`, an HTTPS `repository` and a `releases` array. Each release has the
+manifest's `version` and `apiVersion`, plus the complete 40-character Git
+`commit`. Use one entry per version. Before merging a new release, confirm
+the commit is published, check its manifest against the index and compare
+any bundled files with that commit. A Git branch can move after review.
+
+The backend test suite runs Python `unittest` discovery in each bundled
+folder with top-level `test_*.py` files. Keep those tests offline and
+independent of the host. The package should also explain how to run them
+in its own repository.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
 tests/test_extensions.py -q`. Run the package's own tests and the

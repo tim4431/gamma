@@ -15,16 +15,16 @@
 .dailyArxiv h3 { font-size: var(--fs-lg); line-height: 1.35; font-weight: 600; }
 .dailyArxiv a { color: inherit; text-decoration: none; }
 .dailyArxiv a:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
-.dailyArxiv .daSubtitle { color: var(--text-secondary); margin-top: 6px; }
+.dailyArxiv .daSubtitle { color: var(--text-secondary); margin-top: var(--space-3); }
 .dailyArxiv :is(.daScroll, .daPreferences) { min-height: 0; flex: 1 1 auto; }
-.dailyArxiv .daScroll { padding: 24px var(--edge); overflow: auto; overscroll-behavior: contain; }
+.dailyArxiv .daScroll { padding: var(--space-7) var(--edge); overflow: auto; overscroll-behavior: contain; }
 .dailyArxiv :is(footer, .daToolbar, .daActions, .daOverview, .daSearch, .daSwitch, .daTags, .daDate, .daLink) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 .dailyArxiv footer {
-  padding: 12px var(--edge);
+  padding: var(--space-5) var(--edge);
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-page);
   font-size: var(--fs-xs);
@@ -38,7 +38,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-field);
-  padding: 9px 12px;
+  padding: 9px var(--space-5);
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -47,20 +47,20 @@
 .dailyArxiv :is(.daField input:focus, .daSearch:focus-within, .daDate:focus-within) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .dailyArxiv .daPreferences { display: flex; flex-direction: column; }
 .dailyArxiv .daPreferences footer { justify-content: flex-end; }
-.dailyArxiv .daField { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; min-width: 0; }
+.dailyArxiv .daField { display: flex; flex-direction: column; gap: var(--space-3); margin-top: 20px; min-width: 0; }
 .dailyArxiv :is(.daField, .daSwitch) > span:first-of-type { font-weight: 600; }
 .dailyArxiv small { font-size: var(--fs-xs); color: var(--text-secondary); }
 .dailyArxiv .daPair, .dailyArxiv .daTimes { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .dailyArxiv .daTimes { grid-template-columns: auto 1fr; }
-.dailyArxiv .daDelivery { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-subtle); }
-.dailyArxiv .daSwitch { cursor: pointer; margin-bottom: 6px; font-size: var(--fs-md); }
+.dailyArxiv .daDelivery { margin-top: var(--space-7); padding-top: 20px; border-top: 1px solid var(--border-subtle); }
+.dailyArxiv .daSwitch { cursor: pointer; margin-bottom: var(--space-3); font-size: var(--fs-md); }
 .dailyArxiv .daSwitch .switch { margin-inline-start: auto; }
 .dailyArxiv .daSwitch svg { color: var(--accent-text); }
-.dailyArxiv .daWorking { padding: 12px var(--edge); color: var(--accent-text); background: var(--accent-bg); }
-.dailyArxiv .daToolbar { border-bottom: 1px solid var(--border-subtle); padding: 12px var(--edge); flex-wrap: wrap; }
+.dailyArxiv .daWorking { padding: var(--space-5) var(--edge); color: var(--accent-text); background: var(--accent-bg); }
+.dailyArxiv .daToolbar { border-bottom: 1px solid var(--border-subtle); padding: var(--space-5) var(--edge); flex-wrap: wrap; }
 .dailyArxiv .daDate { position: relative; margin-inline-end: auto; font-weight: 500; border-radius: var(--radius-xs); }
 .dailyArxiv .daDate select { opacity: 0; cursor: pointer; position: absolute; inset: 0; width: 100%; height: 100%; }
-.dailyArxiv .daOverview { justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; }
+.dailyArxiv .daOverview { justify-content: space-between; margin-bottom: var(--space-6); flex-wrap: wrap; }
 .dailyArxiv .daSearch {
   min-width: 0;
   border-radius: var(--radius-md);
@@ -70,24 +70,24 @@
   padding-inline: 10px;
 }
 .dailyArxiv .daSearch input { padding: 7px 0; font-size: var(--fs-sm); width: 12em; outline: 0; border: none; background: none; }
-.dailyArxiv .daNote { font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: 12px; }
+.dailyArxiv .daNote { font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: var(--space-5); }
 .dailyArxiv .daPaper {
   display: grid;
   grid-template-columns: 2em minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-5);
   border-top: 1px solid var(--border-subtle);
   padding-block: 20px;
   overflow-wrap: anywhere;
 }
-.dailyArxiv .daNumber { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); padding-top: 2px; }
-.dailyArxiv .daTags { flex-wrap: wrap; margin-bottom: 6px; font-size: var(--fs-xs); gap: 6px; color: var(--text-secondary); }
-.dailyArxiv .daReason { padding: 2px 7px; border-radius: var(--radius-xs); color: var(--accent-text); background: var(--accent-bg); }
-.dailyArxiv .daAuthors { margin-block: 6px 12px; color: var(--text-secondary); }
-.dailyArxiv .daActions { flex-wrap: wrap; gap: 8px 16px; }
+.dailyArxiv .daNumber { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); padding-top: var(--space-1); }
+.dailyArxiv .daTags { flex-wrap: wrap; margin-bottom: var(--space-3); font-size: var(--fs-xs); gap: var(--space-3); color: var(--text-secondary); }
+.dailyArxiv .daReason { padding: var(--space-1) 7px; border-radius: var(--radius-xs); color: var(--accent-text); background: var(--accent-bg); }
+.dailyArxiv .daAuthors { margin-block: var(--space-3) var(--space-5); color: var(--text-secondary); }
+.dailyArxiv .daActions { flex-wrap: wrap; gap: var(--space-4) var(--space-6); }
 .dailyArxiv .daLink {
   color: var(--text-secondary);
   cursor: pointer;
-  gap: 4px;
+  gap: var(--space-2);
   border: 0;
   background: transparent;
   font: inherit;
@@ -97,14 +97,14 @@
   min-height: var(--ctl-btn-sm);
   display: inline-flex;
 }
-.dailyArxiv .daAuthors .daLink { padding-inline-start: 6px; min-height: 0; color: var(--accent-text); }
+.dailyArxiv .daAuthors .daLink { padding-inline-start: var(--space-3); min-height: 0; color: var(--accent-text); }
 .dailyArxiv .daLink:hover { color: var(--accent-text); }
 .dailyArxiv .daLink[aria-expanded=true] svg { transform: rotate(180deg); }
-.dailyArxiv .daAbstract { margin-top: 12px; line-height: var(--lh-read); color: var(--text-secondary); font-size: var(--fs-md); }
-.dailyArxiv .daEmpty { text-align: center; color: var(--text-secondary); padding: 48px 12px; }
-.dailyArxiv .daEmpty h3 { margin-block: 12px 6px; color: var(--text-primary); }
+.dailyArxiv .daAbstract { margin-top: var(--space-5); line-height: var(--lh-read); color: var(--text-secondary); font-size: var(--fs-md); }
+.dailyArxiv .daEmpty { text-align: center; color: var(--text-secondary); padding: 48px var(--space-5); }
+.dailyArxiv .daEmpty h3 { margin-block: var(--space-5) var(--space-3); color: var(--text-primary); }
 @container (max-width: 520px) {
-  .dailyArxiv .daScroll { padding-block: 16px; }
+  .dailyArxiv .daScroll { padding-block: var(--space-6); }
   .dailyArxiv .daPair { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .dailyArxiv .daTimes { gap: 10px; }
   .dailyArxiv .daDate { width: 100%; min-height: var(--ctl-btn); }
@@ -114,7 +114,7 @@
   .dailyArxiv .daSearch { width: 100%; }
   .dailyArxiv .daSearch input { width: 100%; }
   .dailyArxiv :is(.daField, .daSearch) input { font-size: 16px; }
-  .dailyArxiv .daActions { gap: 8px; }
-  .dailyArxiv .daOverview { gap: 12px; }
-  .dailyArxiv footer { flex-wrap: wrap; padding-block: 8px; }
+  .dailyArxiv .daActions { gap: var(--space-4); }
+  .dailyArxiv .daOverview { gap: var(--space-5); }
+  .dailyArxiv footer { flex-wrap: wrap; padding-block: var(--space-4); }
 }

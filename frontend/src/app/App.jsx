@@ -2576,6 +2576,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const documentTabs = useMemo(() => pageTabs(openTabs), [openTabs]);
   const extensions = useExtensions(!shareMode && !authUser?.is_guest ? authUser?.user : "", {
     workspaceId: wsId, pageId: focusedBlockId, canEdit: lib.organize, tabs: openTabs, layout,
+    onJob: (job) => tasks.adopt(job),
+    onActivateTab: (id) => {
+      const group = groupOf(tabLayoutRef.current, id);
+      if (group) activateTabGroup(group.id, id);
+    },
     onStatus: setStatus, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
     onMissing: () => openSettingsPane("extensions"), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
@@ -7615,6 +7620,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     if (ownPane) viewerReport.current?.();
     return {
       blockId: focusedBlockId || null,
+      extensionTab: extensions.tab || null,
       folder: folderFilter,
       top: scroller ? scroller.scrollTop : null,
       left: scroller ? scroller.scrollLeft : null,
@@ -7644,6 +7650,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (entry.place) tabScrollRef.current[entry.blockId] = entry.place;
       const openedUrl = await openBlock(entry.blockId);
       restorePdfScroll(entry, entry.blockId, openedUrl);
+    } else if (entry.extensionTab && extensions.byKey.has(entry.extensionTab)) {
+      const view = extensions.byKey.get(entry.extensionTab);
+      extensions.open(view.item.id, undefined, view.id);
     } else {
       goHome();
       if (entry.folder) openFolder(entry.folder);
@@ -13363,6 +13372,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const shareHasButton = hasButton("share") && (sharesPage || !isPhone);
   const syncs = !!authUser?.user && !!syncKind;
   const phoneMainActive = phonePanel === null || (phonePanel === "notes" && centerNotes);
+  const phoneExtension = extensions.byKey.get(extensions.tab);
+  const phoneMainTitle = phoneExtension?.title || (homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord);
+  const PhoneMainIcon = phoneExtension ? extensionIcon(phoneExtension.item)
+    : homeMode ? HomeIcon : centerNotes ? FileTextIcon : notebook ? NotebookIcon : FileIcon;
   // An item's row in the account menu while it is off the bar (the View
   // menu's rows are the menu's last group, below).
   const barMenuRow = {
@@ -14763,9 +14776,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   onClick={() => setNotebookView(focusedBlockId, on)} />
               ))
             ) : shareMode || !homeMode ? (
-              <PhoneTab active={phoneMainActive} onClick={() => setPhonePanel(null)}
-                label={homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord}
-                icon={homeMode ? HomeIcon : centerNotes ? FileTextIcon : notebook ? NotebookIcon : FileIcon} />
+              <PhoneTab active={phoneMainActive} icon={PhoneMainIcon} label={phoneMainTitle} onClick={() => setPhonePanel(null)} />
             ) : null}
             {!centerNotes && !hasSheets ? (
               <PhoneTab active={phonePanel === "notes"} icon={FileTextIcon} label={t("Notes")}
@@ -15113,7 +15124,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         showTips={suggestTours} setShowTips={setSuggestTours} version={authUser?.build?.version}
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
-      {extensions.enabled.length ? <LazyBoundary><ExtensionWindow host={extensions} /></LazyBoundary> : null}
+      {extensions.enabled.length ? <LazyBoundary><ExtensionWindow host={extensions} tasks={tasks} /></LazyBoundary> : null}
       {settingsMounted ? <LazyBoundary><SettingsDialog
         extensions={extensions}
         activePane={settingsOpen}

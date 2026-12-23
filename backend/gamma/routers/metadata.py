@@ -728,7 +728,10 @@ def _arxiv_entry_meta(entry, arxiv_id: str = "", detail: bool = False) -> dict |
 
 
 def _arxiv_request(url: str) -> bytes:
-    # This registry shares one request limit across its host names.
+    # Offline lookups consume no slot. The request itself rechecks the
+    # setting after the wait, in case an operator turned it off meanwhile.
+    if not server_options.get("metadata_lookup"):
+        raise OSError(LOOKUPS_OFF)
     with request_slot(url, min_interval=3, rate_group="arxiv.org"):
         return _http_get(url)
 

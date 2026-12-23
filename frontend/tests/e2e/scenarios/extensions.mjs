@@ -11,15 +11,18 @@ function installVisits(root) {
     id: "example.listener", name: "Page listener", version: "1.0.0", apiVersion: 2, activate: true,
   }));
   fs.writeFileSync(path.join(listener, "ui.js"), `
+    let activations = 0;
     export function activate(gamma) {
       const stop = gamma.events.on("page.opened", ({ id }) => { document.body.dataset.lastPage = id; });
-      return () => { stop(); delete document.body.dataset.lastPage; };
+      document.body.dataset.listenerReady = String(++activations);
+      return () => { stop(); delete document.body.dataset.lastPage; delete document.body.dataset.listenerReady; };
     }
   `);
   const dir = path.join(root, "visits");
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, "gamma.json"), JSON.stringify({
     id: "example.visits", name: "Visits", version: "1.0.0", apiVersion: 2, activate: true,
+    views: [{ id: "log", location: "tab" }],
     commands: [{ id: "create", title: "Create a test page" }],
     actions: [{ id: "title" }, { id: "visit" }],
   }));
@@ -28,6 +31,9 @@ function installVisits(root) {
       const stop = gamma.events.on("page.opened", ({ id }) => gamma.backend.call("visit", { id }));
       document.body.dataset.visitsActive = "true";
       return () => { stop(); delete document.body.dataset.visitsActive; };
+    }
+    export default function Log({ React }) {
+      return React.createElement("p", null, "Visit log");
     }
     export const commands = {
       async create(gamma) {
@@ -55,15 +61,24 @@ function installCounter(root) {
     id: "example.totals", name: "Totals", version: "1.0.0", apiVersion: 2,
     actions: [
       { id: "read", title: "Read total" },
+      { id: "hold", title: "Wait for stop", background: true },
       { id: "record", title: "Record total", background: true, schedule: true },
       { id: "archive", title: "Archive total", background: true, schedule: true },
     ],
   }));
   fs.writeFileSync(path.join(dir, "server.py"), `
+import threading
+
+def hold(ctx, args):
+    pause = threading.Event()
+    for _ in range(300):
+        ctx.progress()
+        pause.wait(0.1)
+
 def record(ctx, args):
     ctx.storage['total'] = ctx.storage.get('total', 0) + 1
 
-actions = {'record': record, 'read': lambda ctx, args: ctx.storage.get('total', 0),
+actions = {'hold': hold, 'record': record, 'read': lambda ctx, args: ctx.storage.get('total', 0),
            'archive': lambda ctx, args: ctx.storage.clear()}
 `);
 }
@@ -131,7 +146,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await dialog.getByLabel(/Followed authors/).fill("Ada Stone");
         assertEq(await dialog.getByRole("checkbox", { name: "Daily Inbox reminder" }).isChecked(), false);
         await action("Find papers").click();
-        await dialog.getByText("2 papers", { exact: true }).waitFor();
+        await until(async () => await dialog.getByRole("article").count() === 2, { what: "both results rendered" });
         const first = dialog.getByRole("article").first();
         await first.getByText("Ada Stone", { exact: true }).waitFor();
         await first.getByRole("button", { name: "Abstract" }).click();
@@ -142,6 +157,17 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await dialog.getByRole("searchbox").fill("cavities");
         assertEq(await dialog.getByRole("article").count(), 1);
         await action("Preferences").click();
+        await dialog.getByLabel(/arXiv categories/).fill("cs.LG");
+        const endpoint = "/api/extensions/daily-arxiv";
+        const previous = await user.api(endpoint);
+        await user.api(endpoint, { method: "PUT", body: {
+          revision: previous.revision, enabled: true, settings: { ...previous.settings, categories: ["cs.RO"] },
+        } });
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await action("Reload preferences").waitFor();
+        assertEq(await dialog.getByLabel(/arXiv categories/).inputValue(), "cs.LG", "unsaved draft remains visible");
+        await action("Reload preferences").click();
+        assertEq(await dialog.getByLabel(/arXiv categories/).inputValue(), "cs.RO", "explicit reload takes the other edit");
         await dialog.getByLabel(/arXiv categories/).fill("cs.AI");
         await action("Save and refresh").click();
         await dialog.getByText("Feed temporarily unavailable.").waitFor();
@@ -153,7 +179,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.setViewportSize({ width: 390, height: 820 });
         await page.locator('.phoneActions [data-guide="header.account"]').click();
         await page.getByRole("menuitem", { name: "Daily arXiv", exact: true }).click();
-        await dialog.getByText("2 papers", { exact: true }).waitFor();
+        await until(async () => await dialog.getByRole("article").count() === 2, { what: "both results rendered" });
+        await page.locator('.phoneTab.active[aria-label="Daily arXiv"]').waitFor();
         assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), "compact view fits");
         await page.setViewportSize({ width: 1280, height: 860 });
         await openSettings();
@@ -205,11 +232,18 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await page.getByRole("menuitem", { name: "Page properties" }).count(), 0);
         await page.getByRole("menuitem", { name: "Split right" }).click();
         await until(async () => await page.locator(".tabGroup.framed").count() === 2, { what: "split extension tab" });
-        assertEq(await view.getByRole("searchbox").inputValue(), "tweezers");
+        const libraryTab = page.locator('.tabGroup.framed .tabStrip .tab[title="3105.01234.pdf"]');
+        await libraryTab.click();
+        await page.locator(".tabGroup:not(.live) .extensionView").waitFor();
+        const filter = view.getByRole("searchbox");
+        await filter.click();
+        await page.locator('.tabGroup.live .tab[title="Daily arXiv"]').waitFor();
+        assertEq(await filter.inputValue(), "tweezers");
+        assert(await filter.evaluate((el) => document.activeElement === el), "activating a split preserves input focus");
         await until(async () => (await reader.api("/api/prefs/open-tabs")).value?.length === 1, { what: "only the page is synced" });
         assert(!(await reader.api("/api/prefs/open-tabs")).value[0].id.startsWith("ext:"), "no extension in page sync");
         await page.reload();
-        await view.getByText("2 papers", { exact: true }).waitFor();
+        await until(async () => await view.getByRole("article").count() === 2, { what: "the restored reading list" });
         assertEq(await page.locator(".tabGroup.framed").count(), 2, "both panes restore");
         await view.getByLabel("Edition").selectOption("2031-05-12");
         await until(async () => await view.getByLabel("Edition").inputValue() === "2031-05-12", { what: "older edition" });
@@ -217,10 +251,15 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.locator('.inboxRow[data-kind="extension"] .inboxMain').first().click();
         await until(async () => await view.getByLabel("Edition").inputValue() === "2031-05-13", { what: "open link in existing view" });
         assertEq(await tab.count(), 1);
+        await runCommand(page, "Close tab");
+        await tab.waitFor({ state: "detached" });
+        await page.locator('.tabStrip .tab.active[title="3105.01234.pdf"]').waitFor();
         assertNoProblems(page, ["GET " + new URL(response.url()).pathname + " -> 404"]);
       } finally { await ctx.close(); }
     });
     await step("extensions: UI-only package shares storage across a dock, dialog and palette command", async () => {
+      await server.manage("create-user", "ext-counter", "reader-password");
+      const user = await new Account(server, "ext-counter", "reader-password").login();
       const ctx = await user.context(browser);
       const endpoint = "/api/extensions/example.reading-count";
       try {
@@ -248,7 +287,10 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await launch.click();
         await dock.getByText("2 pages read").waitFor();
         await page.goto(server.base + "/?extensions=off");
-        await page.locator('[data-guide="header.account"]').waitFor();
+        await page.locator('[data-guide="header.account"]').click();
+        await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+        await settingsPane(page, "Extensions");
+        await page.getByText("Extensions are off for this tab.").waitFor();
         assertEq(await launch.count(), 0, "safe start skips loaded packages");
         assertEq((await user.api(endpoint + "/storage?name=count")).value, 2);
         assertNoProblems(page);
@@ -263,8 +305,9 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await account.api("/api/extensions/example.listener", { method: "PUT", body: { enabled: true, revision: "" } });
         await account.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
         const page = await openPage(ctx, server.base);
-        await page.locator('body[data-visits-active]').waitFor();
-        await page.locator('.extensionButton[data-extension="example.visits"]').waitFor();
+        await page.locator('body[data-visits-active][data-listener-ready="1"]').waitFor();
+        await page.locator('.extensionButton[data-extension="example.visits"]').click();
+        await page.getByText("Visit log", { exact: true }).waitFor();
         assertEq(await page.locator('.extensionButton[data-extension="example.listener"]').count(), 0);
         await runCommand(page, "Create a test page");
         await page.locator('.tabStrip .tab[title="A new page"]').waitFor();
@@ -274,13 +317,24 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assert(id && (await entries())[0].key === "visited/" + id, "event carries the real page id");
         await until(async () => await page.locator("body").getAttribute("data-last-page") === id,
           { what: "activation hook receives an event without any launcher" });
+        await page.locator('[data-guide="header.back"]').click();
+        await page.getByText("Visit log", { exact: true }).waitFor();
+        await page.locator('.tabStrip .tab[title="A new page"]').click();
+        await page.locator('.tabStrip .tab.active[title="A new page"]').waitFor();
         await page.locator('[data-guide="header.account"]').click();
         await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
         await settingsPane(page, "Extensions");
         await page.getByRole("checkbox", { name: "Enable Visits" }).click();
         await page.locator("body[data-visits-active]").waitFor({ state: "detached" });
-        await page.getByRole("checkbox", { name: "Enable Page listener" }).click();
+        // A second browser disables a listener while this tab stays focused.
+        const listener = "/api/extensions/example.listener";
+        const { revision } = await account.api(listener);
+        await account.api(listener, { method: "PUT", body: { enabled: false, revision } });
         await page.locator("body[data-last-page]").waitFor({ state: "detached" });
+        const enable = page.getByRole("checkbox", { name: "Enable Page listener" });
+        assertEq(await enable.isChecked(), false);
+        await enable.click();
+        await page.locator('body[data-listener-ready="1"]').waitFor(); // a fresh module, with fresh globals
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
@@ -297,26 +351,32 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const input = (name) => dialog.getByRole("textbox", { name, exact: true });
         const launch = page.locator('.extensionButton[data-extension="example.totals"]');
         await launch.click();
+        await input("Record total").waitFor();
         assertEq(await input("Read total").count(), 0);
         await button("Record total").click();
-        await until(async () => (await account.api(endpoint + "/storage?name=total")).value === 1, { what: "manual run" });
         await button("Read total").click();
         await dialog.getByText("1", { exact: true }).waitFor();
         await input("Time zone").fill("America/Los_Angeles");
         await input("Record total").fill("0 8 * * 1-5");
         await button("Save").click();
         await dialog.getByText("Saved", { exact: true }).waitFor();
-        const updated = await account.api(endpoint);
-        assertEq(updated.zone, "America/Los_Angeles");
-        assertEq(Object.keys(updated.schedules).join(), "record");
-        await page.keyboard.press("Escape");
-        await dialog.waitFor({ state: "hidden" });
+        await page.reload();
         await launch.click();
+        assertEq(await input("Time zone").inputValue(), "America/Los_Angeles");
         assertEq(await input("Record total").inputValue(), "0 8 * * 1-5");
         await input("Record total").clear();
         await button("Save").click();
         await dialog.getByText("Saved", { exact: true }).waitFor();
-        assertEq(Object.keys((await account.api(endpoint)).schedules).length, 0);
+        await page.reload();
+        await launch.click();
+        assertEq(await input("Record total").inputValue(), "");
+        await button("Wait for stop").click();
+        await dialog.getByText("Running…").waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Background tasks", exact: true }).click();
+        const task = page.locator(".taskRow", { hasText: "Totals · Wait for stop" });
+        await task.getByRole("button", { name: /Stop/ }).click({ timeout: 5000 });
+        await page.locator(".taskRow.cancelled", { hasText: "Wait for stop" }).waitFor();
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

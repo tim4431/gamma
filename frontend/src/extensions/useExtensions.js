@@ -2,6 +2,8 @@
 // scoped to this browser's workspace. No extension handle is a page id.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiJson, jsonInit } from "../shared/lib/utils";
+import { onWake } from "../shared/lib/wake.js";
+import { sameJson } from "../shared/model/blockModel.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";
@@ -20,7 +22,7 @@ export function useExtensions(owner, options) {
   const [navigation, navigate] = useState({});
   const [beforePreset, rememberLayout] = useState(null);
   const pending = useRef(0);
-  const saving = useRef(0);
+  const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
   const current = catalog.owner === owner && scope ? catalog : empty;
   const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
   const launchers = useMemo(() => enabled.filter(hasLauncher), [enabled]);
@@ -31,12 +33,18 @@ export function useExtensions(owner, options) {
   const slots = useMemo(() => new Map(), [scope]);
 
   async function request(path = "", init) {
-    if (!init && saving.current) return;
+    if (writes.count) {
+      // Concurrent saves can finish out of order. Reconcile once they settle.
+      writes.refresh = true;
+      if (!init) return;
+    }
     const sequence = ++pending.current;
-    if (init) saving.current++;
+    if (init) writes.count++;
     try {
       const { extensions } = await apiJson(base + path, init);
-      if (pending.current === sequence) setCatalog({ owner, items: extensions });
+      if (pending.current === sequence) setCatalog((prev) => (
+        prev.owner === owner && !prev.error && sameJson(prev.items, extensions) ? prev : { owner, items: extensions }
+      ));
       return extensions;
     } catch (error) {
       if (pending.current === sequence) {
@@ -44,7 +52,10 @@ export function useExtensions(owner, options) {
       }
       throw error;
     } finally {
-      if (init) saving.current--;
+      if (init && !--writes.count && writes.refresh) {
+        writes.refresh = false;
+        actions.reload();
+      }
     }
   }
 
@@ -52,6 +63,8 @@ export function useExtensions(owner, options) {
     reload: () => request().catch(() => {}),
     context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
     status: options.onStatus,
+    adopt: options.onJob,
+    activateTab: options.onActivateTab,
     applyLayout: (slots) => {
       rememberLayout((old) => old?.scope === scope && old.pageId === pageId ? old : { scope, pageId, layout });
       options.onLayout(slots);
@@ -115,9 +128,21 @@ export function useExtensions(owner, options) {
     setCatalog(empty);
     if (!owner || disabled) return undefined;
     actions.reload();
-    window.addEventListener("focus", actions.reload);
-    return () => { window.removeEventListener("focus", actions.reload); pending.current++; };
+    const stop = onWake(actions.reload);
+    window.addEventListener("gamma:extensions", actions.reload);
+    return () => {
+      stop();
+      window.removeEventListener("gamma:extensions", actions.reload);
+      pending.current++;
+    };
   }, [owner, actions.reload]);
+
+  // A window without a live page socket can still be running listeners.
+  useEffect(() => {
+    if (!enabled.length) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) actions.reload(); }, 60000);
+    return () => clearInterval(timer);
+  }, [enabled.length, actions.reload]);
 
   useEffect(() => {
     showDialog("");

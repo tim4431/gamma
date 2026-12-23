@@ -1,6 +1,7 @@
 """Named actions share a commit path across requests, jobs and optional schedules."""
 
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -10,6 +11,11 @@ from .. import collab, inbox, jobs, registry_http
 from ..db import connect_users_db
 from ..logbuf import log
 from . import schedules, store
+
+# Only the time of a blocked tick is kept. Its owner and actions are
+# checked against the database again as soon as the busy job finishes.
+_dispatch = threading.Lock()
+_deferred = {}
 
 
 def _check_target(target):
@@ -50,10 +56,15 @@ def _publish(extension, account, ctx, trigger):
         # Recheck under the write lock. Disabling, reconfiguring, clearing
         # data or removing the account wins over a late completion.
         conn.execute("BEGIN IMMEDIATE")
-        current = conn.execute("SELECT 1 FROM extension_accounts WHERE user_id = ? AND extension_id = ? "
-                               "AND revision = ? AND enabled", (*account.identity, account.revision)).fetchone()
+        current = conn.execute("SELECT storage_version FROM extension_accounts WHERE user_id = ? "
+                               "AND extension_id = ? AND revision = ? AND enabled",
+                               (*account.identity, account.revision)).fetchone()
         if not current or (trigger and not schedules.finish(conn, account, *trigger)):
             raise jobs.Cancelled()
+        # A notification or timer completion can depend on a read even
+        # when this action stages no changes to storage.
+        if current[0] != account.storage_version:
+            raise store.Conflict()
         ctx.storage.commit(conn)
         conn.executemany("DELETE FROM inbox_items WHERE user_id = ? AND kind = 'extension' AND block_id = ? "
                          "AND thread_id = ?", [(*account.identity, target) for target in ctx._dismissed])
@@ -70,7 +81,7 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None):
     if not current.enabled or current.revision != account.revision:
         raise jobs.Cancelled()
     ctx = Context(current.local(at or datetime.now(timezone.utc)), json.loads(current.settings),
-                  store.Storage(current), bool(trigger), job.progress if job else lambda **kwargs: None)
+                  store.Storage(current), bool(trigger), job.progress if job else jobs.no_progress)
     result = extension.server.actions[name](ctx, args)
     if job:
         job.progress(stoppable=False)
@@ -98,22 +109,34 @@ def start(extension, account, action, args, *, trigger=None, at=None):
             with connect_users_db() as conn:
                 schedules.finish(conn, account, *trigger)
 
-    try:
-        return jobs.start(store.KIND, owner=account.owner, key=account.key,
-                          title=f"{extension.manifest['name']} · {action['title']}",
-                          params={"extension": account.key, "revision": account.revision, "scheduled": bool(trigger),
-                                  "action": name, "hasArgs": bool(args)}, run=run, ended=ended)
-    except jobs.Busy as exc:
-        # Two button presses for the same empty invocation can share a job.
-        # Never silently substitute one call's arguments for another's.
-        previous = exc.job["params"]
-        if not trigger and (args or previous.get("hasArgs") or previous.get("action") != name
-                            or previous.get("revision") != account.revision):
-            raise HTTPException(409, "Another action is running. Try again shortly.") from exc
-        return exc.job
+        with _dispatch:
+            missed = _deferred.pop(started["id"], None)
+        if missed:
+            tick({account.key: extension}, missed, only=account.identity)
+
+    # Register a blocked tick before the other worker can finish its
+    # end hook. The hook runs outside the job lock and may queue new work.
+    with _dispatch:
+        try:
+            started = jobs.start(
+                store.KIND, owner=account.owner, key=account.key, run=run, ended=ended,
+                title=f"{extension.manifest['name']} · {action['title']}",
+                params={"extension": account.key, "revision": account.revision, "scheduled": bool(trigger),
+                        "action": name, "hasArgs": bool(args)})
+            return started
+        except jobs.Busy as exc:
+            previous = exc.job["params"]
+            if trigger:
+                # Preserve a blocked minute even if the next tick is
+                # already in a new local day.
+                _deferred.setdefault(exc.job["id"], at)
+            elif (args or previous.get("hasArgs") or previous.get("scheduled")
+                  or previous.get("action") != name or previous.get("revision") != account.revision):
+                raise HTTPException(409, "Another action is running. Try again shortly.") from exc
+            return exc.job
 
 
-def tick(extensions, at=None):
+def tick(extensions, at=None, *, only=None):
     """Only packages that opted into a trigger participate. The oldest
     last run has priority when several actions of one package are due."""
     if not extensions:
@@ -121,11 +144,12 @@ def tick(extensions, at=None):
     at = at or datetime.now(timezone.utc)
     columns = store.FIELDS.split(", ")
     account_fields = ", ".join("a." + column for column in columns)
+    match = "AND a.user_id = ? AND a.extension_id = ? " if only else ""
     with connect_users_db() as conn:
         rows = conn.execute(f"SELECT {account_fields}, {schedules.FIELDS} FROM extension_schedules "
                             "JOIN extension_accounts a USING(user_id, extension_id) "
                             "WHERE enabled AND user_id IN (SELECT id FROM users WHERE is_guest = 0) "
-                            "ORDER BY last, action").fetchall()
+                            f"{match}ORDER BY last, action", only or ()).fetchall()
     for row in rows:
         account = store.Account(*row[:len(columns)])
         timer = schedules.Trigger(*row[len(columns):])

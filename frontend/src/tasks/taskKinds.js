@@ -31,6 +31,10 @@ const ocrLeft = (p, now, hidden = 0) => (p?.phase === "recognizing" && Number.is
 // `quiet`: a failure that does not dot the tray button (a paper without
 // findable metadata is routine).
 export const TASK_KINDS = {
+  extension: {
+    icon: "activity", open: "settings:extensions",
+    title: ({ title }) => title || t("Extensions"),
+  },
   export: {
     icon: "export", open: "export",
     title: ({ params }) => t("Export “{name}” as {format}", {

@@ -43,6 +43,20 @@ def package_id(value):
     return value
 
 
+_FIELDS = {
+    "views": {"location"},
+    "commands": set(),
+    "actions": {"background", "schedule"},
+    "layouts": {"left", "right", "bottom"},
+}
+
+
+def _known_fields(value, names):
+    unknown = value.keys() - names
+    if unknown:
+        raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))
+
+
 def _contributions(meta, kind):
     entries = meta.get(kind, [])
     if not isinstance(entries, list):
@@ -51,6 +65,7 @@ def _contributions(meta, kind):
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
             raise ValueError(f"expected a {kind} entry with a string id")
+        _known_fields(entry, {"id", "title"} | _FIELDS[kind])
         name = entry["id"]
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9._-]{0,63}", name) or name in ids:
             raise ValueError(f"invalid or duplicate {kind} id")
@@ -100,8 +115,13 @@ def inspect_package(folder: Path) -> Package:
     info = {"id": key, "name": meta["name"], "version": meta["version"], "apiVersion": meta.get("apiVersion")}
     if not supports(info["apiVersion"]):
         raise Incompatible(info)
-    contributions = {kind: list(_contributions(meta, kind))
-                     for kind in ("views", "actions", "commands", "layouts")}
+    _known_fields(meta, {"$schema", "id", "name", "version", "apiVersion", "activate", "icon", "description", *_FIELDS})
+    for field in ("$schema", "description"):
+        if not isinstance(meta.get(field, ""), str):
+            raise ValueError(f"expected a string for {field}")
+    if meta.get("icon", "grid") not in ("grid", "book"):
+        raise ValueError("expected a grid or book icon")
+    contributions = {kind: list(_contributions(meta, kind)) for kind in _FIELDS}
     activate = meta.get("activate", False)
     if type(activate) is not bool or not (any(contributions.values()) or activate):
         raise ValueError("expected a view, action, command, layout or activation hook")
@@ -120,6 +140,6 @@ def inspect_package(folder: Path) -> Package:
         if not server.is_file() and folder.parent == BUILTIN:
             server = folder / "server.pyc"
         digest.update(server.read_bytes())
-    manifest = {**info, "description": str(meta.get("description", "")), "icon": str(meta.get("icon", "")),
+    manifest = {**info, "description": meta.get("description", ""), "icon": meta.get("icon", "grid"),
                 "css": "ui.css" in assets, "activate": activate, "build": digest.hexdigest()[:16], **contributions}
     return Package(manifest, assets, server)

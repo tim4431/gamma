@@ -2,8 +2,9 @@
 export const commands = {
   async increment(gamma) {
     // Keep counts from the first version, which used settings.
-    const count = (await gamma.storage.get("count")) ?? (await gamma.getState()).settings.count ?? 0;
-    await gamma.storage.set("count", count + 1);
+    const before = await gamma.getState();
+    const count = (await gamma.storage.get("count")) ?? before.settings.count ?? 0;
+    await gamma.storage.set("count", count + 1, before);
   },
 };
 

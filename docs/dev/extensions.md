@@ -109,7 +109,7 @@ caret and the minimum compatible version in that major, such as
 Contribution ids are unique within their kind and
 start with a letter, followed by letters, digits, dots, underscores or
 hyphens, up to 64 characters. `description` is optional. `icon` can be
-`book` or the default `grid`. Invalid packages are logged and skipped.
+`book` or the default `grid`. Unknown fields are errors in API 2. Invalid packages are logged and skipped.
 The first valid compatible folder for an id wins. Keep one installed
 revision per id. Incompatible packages appear in Settings with the
 required and available API versions. Discovery skips them before loading
@@ -186,10 +186,10 @@ across the package's views and commands in the current workspace.
 | API | Contract |
 |---|---|
 | `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. |
-| `gamma.configure({ settings, zone, schedules })` | Each field is optional. A supplied settings object or schedule map replaces the previous one. Await completion before invoking an action with the new settings. |
+| `gamma.configure({ settings, zone, schedules }, expected?)` | Each field is optional. Pass the state at the start of an edit as `expected` to check its revision. A supplied settings object or schedule map replaces the previous one. Await completion before invoking an action with the new settings. |
 | `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job}` for background work. A rejected request throws. |
 | `gamma.storage.list()`, `get(key)` | List `{key, updated}` records in key order or read a value. A missing key yields `undefined`. Watch `state.storageVersion` to refresh data. |
-| `gamma.storage.set(key, value)`, `delete(key)`, `update({set, delete})` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
+| `gamma.storage.set(key, value, expected?)`, `delete(key, expected?)`, `update({set, delete}, expected?)` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
 | `gamma.views.open(id, target?)` | Open this package's named view. Use the component's `close()` to close the current view. |
 | `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
 | `gamma.layouts.apply(id)` | Apply a declared dock preset. |
@@ -199,9 +199,19 @@ across the package's views and commands in the current workspace.
 | `gamma.showMessage(text)` | Show an ordinary status message. |
 
 Browser code loads on demand unless the package declares `"activate": true`.
+One client shares a module across its views and commands. A new account,
+workspace or activation gets a fresh module. Keep per-view state in the
+component. Save anything that should survive a restart in storage.
 An activation hook can return a cleanup function, including asynchronously.
 It is scoped to the enabled client in one workspace. Read the active page
 from `gamma.workspace.pageId` for initial state.
+
+Return a cleanup function for every listener, timer or external subscription
+you start. Gamma disposes the client on disable, sign-out and workspace
+changes. An [account event](collab.md) tells other windows to re-read the
+catalog. Visible windows with active packages also check once a minute
+and windows check again on focus. The server enforces activation on
+requests even when a browser has missed an update.
 
 ```js
 export function activate(gamma) {
@@ -272,8 +282,28 @@ writable package filesystem. Keep credentials out of preferences and code.
 An action stages its writes. Success commits storage, Inbox changes and any
 schedule advancement together. Errors leave the previous data intact.
 A settings change invalidates pending invocations. A concurrent storage
-write invalidates a stale write without changing settings or schedules.
+write also invalidates a stale action that only sends a notification.
 Reload and recompute from current values after a conflict.
+
+For a browser operation that depends on an earlier read, capture the
+original state first and pass it to the write. The state is scoped to the
+current package and account. A later poll can refresh the shared client
+while a dialog still holds a draft.
+
+```js
+const before = await gamma.getState()
+const count = (await gamma.storage.get("count")) ?? 0
+await gamma.storage.set("count", count + 1, before)
+```
+
+Storage checks both `before.revision` and `before.storageVersion`.
+For a settings form, keep `before` from when editing began and call
+`await gamma.configure({ settings }, before)`. This checks the configuration
+revision alone. Without an explicit state the client uses its current
+snapshot. A stale request returns HTTP 409. Preserve the draft, show the
+conflict and let the user reload before saving. A successful action
+remains successful if the subsequent read fails. Retry the read to avoid
+repeating side effects.
 
 ### Jobs and recovery
 
@@ -282,7 +312,12 @@ operation. Its job details contain the action name and status. Store any
 durable output explicitly through `ctx.storage`. A package can use
 multiple independent actions in the same minute without overwriting an
 earlier result. One background job can run per account and package.
-Identical empty calls can share a job. A conflicting job returns 409.
+Two manual calls with empty arguments to the same action and revision
+can share a job. A manual call that conflicts with a scheduled run or
+another action returns 409. The [task tray](tasks.md) shows background
+actions and lets the user stop them. When a due action finds the package
+busy, Gamma checks the blocked time again as the active job ends. This
+lets simultaneous triggers run in sequence, including at the end of a day.
 
 Only background actions marked `"schedule": true` can be scheduled. Each
 can have its own trigger. Set `schedules` to a map of action ids to
@@ -319,7 +354,7 @@ links have no access. Writes supply the current configuration `revision`
 | `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone` or `schedules`. Returns the catalog. |
 | `GET /api/extensions/{id}` | Settings, time zone, schedules, storage version and job status. |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |
-| `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}` or `{job}`. |
+| `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}` or `{job, task}` for the host. The browser API exposes the job id as `{job}`. |
 | `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |
 | `PATCH /api/extensions/{id}/storage` | Atomically update `{revision, version, set, delete}`. Use the latest `storageVersion` as `version`. |
 | `DELETE /api/extensions/{id}` | Clear a disabled or missing package's data. |

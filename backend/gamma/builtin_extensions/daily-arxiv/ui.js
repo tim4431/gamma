@@ -3,12 +3,15 @@
 const words = (value) => value.split(/[,，\n]/).map((v) => v.trim()).filter(Boolean);
 const fields = ["categories", "topics", "authors", "exclude"];
 
-function preferences({ React, icons, state, save, busy, text, onCancel, onDone }) {
+function preferences({ React, icons, state, save, busy, text, onReload, onCancel, onDone }) {
   const h = React.createElement;
-  const [draft, edit] = React.useState(() => ({
+  const current = () => ({
+    revision: state.revision,
     ...Object.fromEntries(fields.map((key) => [key, state.settings[key].join(", ")])),
     notify: !!state.daily, daily: state.daily || "08:00", zone: state.zone,
-  }));
+  });
+  const [draft, edit] = React.useState(current);
+  const changed = draft.revision !== state.revision;
   const set = (key, value) => edit((prev) => ({ ...prev, [key]: value }));
   const input = (key, label, placeholder, hint) => h("label", { className: "daField" },
     h("span", null, label),
@@ -17,8 +20,9 @@ function preferences({ React, icons, state, save, busy, text, onCancel, onDone }
     hint && h("small", null, hint));
   const submit = async (event) => {
     event.preventDefault();
+    if (changed || busy) return;
     const settings = Object.fromEntries(fields.map((key) => [key, words(draft[key])]));
-    if (await save({ settings, zone: draft.zone.trim(), daily: draft.notify ? draft.daily : "" })) onDone();
+    if (await save({ settings, zone: draft.zone.trim(), daily: draft.notify ? draft.daily : "", revision: draft.revision })) onDone();
   };
 
   return h("form", { className: "daPreferences", onSubmit: submit },
@@ -51,7 +55,10 @@ function preferences({ React, icons, state, save, busy, text, onCancel, onDone }
           input("zone", text("Time zone", "时区"), "America/Los_Angeles")))),
     h("footer", null,
       onCancel && h("button", { className: "uiBtn", type: "button", disabled: busy, onClick: onCancel }, text("Cancel", "取消")),
-      h("button", { className: "uiBtn primary", disabled: busy, type: "submit" },
+      changed && !busy && h("span", { role: "alert" }, text("Preferences changed elsewhere.", "偏好设置已在别处更改。")),
+      changed && !busy ? h("button", { key: "reload", className: "uiBtn", type: "button", onClick: () => { edit(current()); onReload(); } },
+        text("Reload preferences", "重新加载偏好设置"))
+      : h("button", { className: "uiBtn primary", disabled: busy, type: "submit" },
         h(icons.Search, null), state.edition ? text("Save and refresh", "保存并刷新") : text("Find papers", "查找论文"))));
 }
 
@@ -166,19 +173,21 @@ export default function DailyArxiv({ React, gamma, state, busy, navigation, loca
   async function refresh(config) {
     setPending(true);
     setError("");
+    let saved = false;
     try {
       if (config) {
-        const { settings, daily, zone } = config;
+        const { settings, daily, zone, revision } = config;
         const [hour, minute] = daily.split(":").map(Number);
         const schedules = daily ? { refresh: [minute, hour, "*", "*", "*"].join(" ") } : {};
-        await gamma.configure({ settings, zone, schedules });
+        await gamma.configure({ settings, zone, schedules }, { revision });
+        saved = true;
       }
       await gamma.backend.call("refresh");
       select("");
       return true;
     } catch (err) {
       setError(err.message);
-      return false;
+      return saved;
     } finally {
       setPending(false);
     }
@@ -189,7 +198,7 @@ export default function DailyArxiv({ React, gamma, state, busy, navigation, loca
   const props = { React, icons, locale, text, busy: waiting, state: { ...state, daily, ...history } };
   let view;
   if (editing || (!history?.edition && !state.running && history)) {
-    view = h(preferences, { ...props, save: refresh, onDone: () => edit(false),
+    view = h(preferences, { ...props, save: refresh, onReload: () => setError(""), onDone: () => edit(false),
       onCancel: history?.edition ? () => edit(false) : null });
   } else if (history?.edition) {
     view = h(readingList, { ...props, edit: () => edit(true), run: () => refresh(),

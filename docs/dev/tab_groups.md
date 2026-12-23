@@ -311,7 +311,11 @@ A [package view](extensions.md#views-and-placement) with location `tab`
 gets a local handle `ext:<package>:<view>`. It participates in the same
 strip and split model as a page. `shownTabId` covers both kinds.
 `focusedBlockId` always names a real page or is empty. Activating a view
-flushes the previous page and sets the local extension tab. The session
+flushes the previous page and sets the local extension tab. A press on
+a secondary extension pane activates its group without remounting the
+view. On a phone, the main tab uses the view title and extension icon.
+Back can return to that view after a command creates a library page.
+The session
 records that handle separately. A tab split beside a page gets a view slot
 where a page would get a `PagePane`. Both slots receive the same live React
 portal, so moving a view leaves its component mounted.

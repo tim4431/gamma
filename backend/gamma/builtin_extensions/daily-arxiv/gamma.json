@@ -2,7 +2,7 @@
   "id": "daily-arxiv",
   "name": "Daily arXiv",
   "description": "Follow authors and topics across arXiv. Read a fresh shortlist in Gamma and save papers to your library.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 2,
   "icon": "book",
   "views": [{ "id": "feed", "location": "tab" }],

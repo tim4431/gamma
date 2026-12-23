@@ -95,10 +95,14 @@ def test_operator_directory_and_broken_packages(tmp_path, monkeypatch):
     install(tmp_path, "invalid", {"layouts": [{"id": "wide", "bottom": ["chat"], "left": ["chat"]}]})
     install(tmp_path, "broken", {"actions": [{"id": "build"}]}, **{"server.py": "raise ValueError('broken')"})
     install(tmp_path, "missing", {"actions": [{"id": "build"}]}, **{"server.py": "actions = {}"})
-    install(tmp_path, "bad", {"actions": [{"id": "build", "schedule": True}]})
+    install(tmp_path, "bad", {"actions": [{"id": "build", "schedule": True}]},
+            **{"server.py": "actions = {'build': lambda ctx, args: None}"})
+    install(tmp_path, "zzdup", {"id": "writer", "actions": [{"id": "echo"}]},
+            **{"server.py": "from pathlib import Path\nPath(__file__).with_name('executed').touch()"})
     install(tmp_path, "newer", {"apiVersion": 9, "views": [{"id": "main"}]}, **{"ui.js": "ignored"})
-    install(tmp_path, "bad-id", {"id": "../x", "views": [{"id": "main"}]})
+    install(tmp_path, "bad-id", {"id": "../x", "views": [{"id": "main"}]}, **{"ui.js": "export default () => null"})
     registry = extensions.discover()
+    assert not (tmp_path / "zzdup" / "executed").exists()
     assert set(registry.incompatible) == {"newer"}
     found = registry.installed
     assert set(found) == {"writer", "viewer", "arrange"}
@@ -134,6 +138,7 @@ def test_incompatible_update_never_executes_or_loses_account_data(client, tmp_pa
     restored = user.get(URL).json()
     assert restored["settings"] == {"base": 7} and restored["schedules"] == {"report": "0 8 * * *"}
     assert user.get(URL + "/storage?name=value").json()["value"] == 12
+    configure(user, schedules={})
 
 
 def test_account_scope_settings_and_assets(anon, guest):
@@ -204,6 +209,38 @@ def _schedule(package, owner, at=NOW, daily="08:00", zone="UTC"):
 
 def _latest(owner):
     return jobs.wait(jobs.latest(owner, store.KIND, KEY)["id"])
+
+
+def test_scheduled_notification_rejects_manual_overlap_and_retries_a_stale_read(package, monkeypatch):
+    user, owner = account("ext_notice_race")
+    _schedule(package, owner)
+    revision = listing(user)["revision"]
+    started, proceed = threading.Event(), threading.Event()
+
+    def notify(ctx, args):
+        assert ctx.scheduled
+        ctx.notify(ctx.storage.get("label", "old"))
+        started.set()
+        assert proceed.wait(10)
+
+    monkeypatch.setitem(package.server.actions, "build", notify)
+    due = NOW + timedelta(hours=1)
+    runner.tick({KEY: package}, due)
+    try:
+        assert started.wait(5)
+        manual = user.post(URL + "/actions/build", json={"revision": revision})
+        write = user.patch(URL + "/storage", json={"revision": revision, "version": 0, "set": {"label": "new"}})
+        assert write.status_code == 200
+    finally:
+        proceed.set()
+    job = _latest(owner)
+    assert manual.status_code == 409
+    assert job["state"] == "failed" and "data changed" in job["error"]
+    assert not inbox(user)
+    runner.tick({KEY: package}, due + timedelta(minutes=15))
+    assert _latest(owner)["state"] == "done"
+    assert [item["snippet"] for item in inbox(user)] == [f"{KEY} · new"]
+    configure(user, schedules={})
 
 
 def test_schedule_publish_history_inbox_and_clear(package, monkeypatch):
@@ -462,7 +499,8 @@ def test_quota_rollback_and_independent_package_storage(client, package, monkeyp
     user, owner = account("ext_quota")
     revision = configure(user)
     install(tmp_path, "local", {"views": [{"id": "test"}]}, **{"ui.js": "export default () => null"})
-    other = extensions._read(tmp_path / "local")
+    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(tmp_path))
+    other = extensions.discover().installed["local"]
     monkeypatch.setitem(client.app.state.extensions.installed, "local", other)
     store.save(other, store.get(owner, "local"), enabled=True)
     monkeypatch.setattr(store, "MAX_KEYS", 1)
@@ -474,6 +512,36 @@ def test_quota_rollback_and_independent_package_storage(client, package, monkeyp
     assert user.patch(URL + "/storage", json=write).status_code == 200
     assert user.get(BASE + "/local/storage?name=key").json() == {}
     assert user.get(URL + "/storage?name=key").json() == {"value": "kept"}
+
+def test_simultaneous_actions_drain_at_midnight_even_after_failure(package, monkeypatch):
+    user, owner = account("ext_midnight")
+    due = NOW.replace(hour=23, minute=59)
+    timers = {"build": "* * * * *", "report": "59 23 * * *"}
+    store.save(package, store.get(owner, KEY), enabled=True, at=NOW, schedules=timers)
+    release = threading.Event()
+    fired = []
+
+    def fail(ctx, args):
+        assert release.wait(10)
+        raise ValueError("No service")
+
+    def report(ctx, args):
+        fired.append(ctx.now)
+
+    monkeypatch.setitem(package.server.actions, "build", fail)
+    monkeypatch.setitem(package.server.actions, "report", report)
+    try:
+        runner.tick({KEY: package}, due)
+        first = jobs.latest(owner, store.KIND, KEY)
+        runner.tick({KEY: package}, due + timedelta(minutes=1))
+    finally:
+        release.set()
+    assert jobs.wait(first["id"])["state"] == "failed"
+    # The next day has begun. The first worker hands off the original slot.
+    assert _latest(owner)["state"] == "done"
+    assert fired == [due]
+    configure(user, schedules={})
+
 
 def test_two_independent_cron_actions_with_multiple_results_on_one_day(package, monkeypatch):
     user, owner = account("ext_timers")

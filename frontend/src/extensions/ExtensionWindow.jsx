@@ -10,6 +10,7 @@ import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { backdropPress } from "../shared/ui/press.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { Field } from "../settings/DialogKit";
+import { useJobEnd } from "../tasks/useTasks";
 import { extensionIcon } from "./ExtensionButton";
 
 const icons = { Book: BookIcon, Calendar: CalendarIcon, Check: CheckIcon, ChevronDown: ChevronDownIcon,
@@ -167,8 +168,10 @@ function PlacedView({ client, host, view }) {
   const dialog = view.location === "dialog";
   const content = <Contents client={client} host={host} view={view} visible={dialog || visible} close={close} />;
   if (dialog) return <Dialog view={view} close={close}>{content}</Dialog>;
+  const activate = view.location === "tab" && host.tab !== view.key ? () => host.activateTab(view.key) : undefined;
   return createPortal(
     <div className="extensionView" data-extension={view.item.id} data-extension-view={view.id}
+      onPointerDownCapture={activate} onFocusCapture={activate}
       role="region" aria-label={view.title}>{content}</div>, slot.element);
 }
 
@@ -203,17 +206,24 @@ function Runtime({ client, host }) {
   }, [client, host.pageId]);
 
   useEffect(() => {
-    if (open && !client.snapshot().pending) client.reload();
+    const previous = client.snapshot();
+    if (!previous.pending && (open || previous.state)) client.reload();
   }, [client, open, revision]);
   useEffect(() => {
     if (!open || !state || pending || error) return undefined;
-    const timer = setTimeout(client.reload, state.running ? 850 : 60000);
+    // The shared job listing signals completions. A slow read catches
+    // another device's writes and jobs missed while this tab was asleep.
+    const timer = setTimeout(client.reload, state.running ? 5000 : 60000);
     return () => clearTimeout(timer);
   }, [client, open, state, pending, error]);
   return views.map((view) => <PlacedView key={view.key} view={view} client={client} host={host} />);
 }
 
-export default function ExtensionWindows({ host }) {
+export default function ExtensionWindows({ host, tasks }) {
+  useJobEnd(tasks, ["extension"], (job) => {
+    const client = host.installed.find(({ item }) => item.id === job.params.extension);
+    if (client && !client.snapshot().pending) client.reload();
+  });
   return host.installed.map((client) => (
     <Runtime key={host.scope + ":" + client.item.id + ":" + client.item.build} host={host} client={client} />
   ));

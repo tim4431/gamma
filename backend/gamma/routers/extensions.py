@@ -103,7 +103,7 @@ def invoke(key: str, name: str, payload: Invocation, request: Request):
         store.encoded(payload.args, store.MAX_VALUE)
         if action["background"]:
             job = runner.start(extension, account, action, payload.args)
-            return {"job": job["id"]}
+            return {"job": job["id"], "task": job}
         return {"result": runner.invoke(extension, account, name, payload.args)}
     except jobs.Cancelled as exc:
         raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.") from exc
@@ -136,10 +136,10 @@ class Write(Revision):
 def write(key: str, payload: Write, request: Request):
     _, account = _installed(request, key)
     _check(account, payload.revision)
-    if payload.version != account.storage_version:
-        raise HTTPException(409, "Extension data changed. Reload the extension and try again.")
     storage = store.Storage(account)
     try:
+        if payload.version != account.storage_version:
+            raise store.Conflict()
         for name, value in payload.set.items():
             storage[name] = value
         for name in payload.delete:

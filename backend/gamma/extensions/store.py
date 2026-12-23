@@ -19,6 +19,7 @@ MAX_VALUE = 1024 * 1024
 MAX_TOTAL = 32 * MAX_VALUE
 MAX_KEYS = 512
 KIND = "extension"
+NUDGE = {"t": "extensions"}
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
             conn.execute("UPDATE inbox_items SET archived_at = ? WHERE user_id = ? AND kind = 'extension' "
                          "AND block_id = ? AND archived_at IS NULL", (page_now(), *old.identity))
     _stop(old)
+    collab.publish_account(old.owner, NUDGE)
     if not enabled:
         collab.publish_account(old.owner, inbox.NUDGE)
 
@@ -135,6 +137,7 @@ def forget(account):
         conn.execute("DELETE FROM inbox_items WHERE user_id = ? AND kind = 'extension' AND block_id = ?",
                      account.identity)
     _stop(account)
+    collab.publish_account(account.owner, NUDGE)
     collab.publish_account(account.owner, inbox.NUDGE)
 
 
@@ -168,6 +171,9 @@ def entries(account):
 
 class Conflict(ValueError):
     """Another invocation changed the data before this write committed."""
+
+    def __init__(self):
+        super().__init__("Extension data changed. Reload the extension and try again.")
 
 
 class Storage(MutableMapping):
@@ -224,7 +230,7 @@ class Storage(MutableMapping):
             "WHERE user_id = ? AND extension_id = ? AND enabled AND revision = ? AND storage_version = ?",
             (*old.identity, old.revision, old.storage_version))
         if not changed.rowcount:
-            raise Conflict("Extension data changed. Reload the extension and try again.")
+            raise Conflict()
         conn.executemany("DELETE FROM extension_storage WHERE user_id = ? AND extension_id = ? AND key = ?",
                          [(*old.identity, key) for key in self.removed])
         updated = page_now()

@@ -18,7 +18,7 @@ Listing a package here gives it no extra permissions.
 
 | Extension | What it adds | Current package | Extension API | Source |
 |---|---|---|---|---|
-| **[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)** | A reading-list tab, a manual refresh action and an optional daily Inbox reminder | [0.2.0](https://github.com/tim4431/gamma-daily-arxiv/commit/3267b693ef1c0c7d7f848cda51fcf7cc631a9a2a) · bundled | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+| **[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)** | A reading-list tab, a manual refresh action and an optional daily Inbox reminder | [0.2.1](https://github.com/tim4431/gamma-daily-arxiv/commit/63ee216ca45546fdc4009df05b97d19f3ea01e9b) · bundled | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
 
 For a server still on API 1, the index also records
 [Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).

@@ -17,6 +17,12 @@ or split it beside an open document.
 Use version 0.2 with Gamma extension API 2. For a server still using API 1,
 pin this repository to commit `0c95daa` until you upgrade the server.
 
+Version 0.2.1 keeps the existing data format. When another browser changes
+your preferences, **Reload preferences** replaces your draft with the saved
+settings. Copy any unsaved edits you want to keep before reloading. For a
+rollback to 0.2.0, stop Gamma, restore that revision, restart the server
+and reload the browser. Do not clear the account's data.
+
 To install from GitHub, clone this repository into a dedicated directory
 on the Gamma server. Review the code before starting the server.
 

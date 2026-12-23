@@ -20,7 +20,7 @@ cd backend
 venv/bin/python -m gamma.extensions check ../examples/gamma-extension
 ```
 
-The [quickstart](../../docs/extensions/README.md) includes a disposable test server.
+See `docs/extensions/README.md` in the Gamma checkout for a disposable test server.
 
 ## Make your own
 
@@ -38,7 +38,9 @@ The [quickstart](../../docs/extensions/README.md) includes a disposable test ser
 4. Keep the package id stable between releases. `gamma.storage` belongs to
    this package and the signed-in account. Settings and storage live
    outside the checkout. Other open views can refresh when
-   `state.storageVersion` changes.
+   `state.storageVersion` changes. The increment command saves against
+   the state it read before counting. Another browser's update can
+   produce a conflict. Refresh the value before trying again.
 
 If a feature needs a new general capability, improve the shared API while
 building the extension. Keep domain-specific decisions in your package.
@@ -51,9 +53,10 @@ Use a new numeric `version` for each release. Keep `apiVersion` at `2`
 while all required services are available in API 2.0.0. If a future
 service needs API 2.3.0, require `"^2.3.0"` or check whether the service
 exists and provide a fallback. Follow the
-[release standard](../../docs/extensions/standard.md) for data upgrades
-and rollback. The [manifest schema](../../docs/extensions/gamma.schema.json)
-can provide field completion in your editor.
+release standard in Gamma’s `docs/extensions/standard.md` for data upgrades
+and rollback. Copy `docs/extensions/gamma.schema.json` from the same
+checkout into this folder and add `"$schema": "./gamma.schema.json"` to
+`gamma.json` for editor completion.
 
 ## Optional Python actions
 

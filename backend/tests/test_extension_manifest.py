@@ -1,6 +1,8 @@
 """An author can validate a package and pick a release offline."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -74,6 +76,21 @@ def test_editor_schema_accepts_packages_and_rejects_a_schedule_without_a_job():
     validator.validate(sample)
 
 
+@pytest.mark.parametrize("override", [
+    {"description": ["text"]}, {"icon": "unknown"}, {"activte": True},
+    {"views": [{"id": "tools", "locaton": "tab"}]},
+])
+def test_editor_and_loader_both_flag_manifest_typos(tmp_path, override):
+    manifest = {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": 2,
+                "views": [{"id": "tools"}], **override}
+    schema = json.loads((ROOT / "docs/extensions/gamma.schema.json").read_bytes())
+    assert not Draft7Validator(schema).is_valid(manifest)
+    (tmp_path / "gamma.json").write_text(json.dumps(manifest))
+    (tmp_path / "ui.js").write_text("export default () => null")
+    with pytest.raises(ValueError):
+        inspect_package(tmp_path)
+
+
 def test_official_index_selects_the_bundled_releases():
     index = json.loads((ROOT / "docs/extensions/official.json").read_bytes())
     bundled = {p.parent.name for p in BUILTIN.glob("*/gamma.json")}
@@ -86,3 +103,9 @@ def test_official_index_selects_the_bundled_releases():
         assert entry["name"] == manifest["name"]
         for field in ("id", "version", "apiVersion"):
             assert selected[field] == manifest[field]
+
+
+@pytest.mark.parametrize("folder", sorted({p.parent for p in BUILTIN.glob("*/test_*.py")}), ids=lambda p: p.name)
+def test_bundled_package_offline_suite(folder):
+    # Each standalone repository can import its own server module by name.
+    subprocess.run([sys.executable, "-m", "unittest", "discover"], cwd=folder, check=True)

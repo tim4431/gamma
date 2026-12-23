@@ -40,8 +40,7 @@ class Extension:
         return result
 
 
-def _read(folder: Path) -> Extension:
-    package = inspect_package(folder)
+def _load(folder: Path, package) -> Extension:
     manifest = package.manifest
     server = None
     if package.server:
@@ -81,11 +80,12 @@ def discover() -> Registry:
         if folder.name.startswith(".") or not (folder / "gamma.json").is_file():
             continue
         try:
-            extension = _read(folder)
-            if extension.id in found.installed:
-                raise ValueError(f"duplicate extension id {extension.id}")
-            found.installed[extension.id] = extension
-            found.incompatible.pop(extension.id, None)
+            package = inspect_package(folder)
+            key = package.manifest["id"]
+            if key in found.installed:
+                raise ValueError(f"duplicate extension id {key}")
+            found.installed[key] = _load(folder, package)
+            found.incompatible.pop(key, None)
         except Incompatible as exc:
             if exc.info["id"] not in found.installed:
                 found.incompatible.setdefault(exc.info["id"], exc.info)

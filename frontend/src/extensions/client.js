@@ -1,6 +1,7 @@
 // One API instance per enabled package and workspace. All of its views,
 // commands and activation hook observe the same state and storage version.
 import { API, apiJson, jsonInit } from "../shared/lib/utils";
+import { makeId } from "../shared/model/blockModel.js";
 import { t } from "../shared/i18n/i18n.js";
 
 export const base = API + "/extensions";
@@ -8,7 +9,10 @@ export const base = API + "/extensions";
 export function createClient(item, host) {
   const scope = host.context().scope;
   const url = base + "/" + item.id;
-  const asset = (file) => url + "/assets/" + file + "?build=" + item.build;
+  // ES modules are cached by URL for the lifetime of the browser tab.
+  // A fresh client must never inherit a previous account's module globals.
+  const instance = makeId();
+  const asset = (file) => url + "/assets/" + file + "?build=" + item.build + "&instance=" + instance;
   const listeners = new Set();
   const events = new Map();
   let snapshot = { state: null, pending: false, error: "" };
@@ -22,11 +26,19 @@ export function createClient(item, host) {
   function current() {
     if (disposed || scope !== host.context().scope) throw new Error(t("This extension is no longer active."));
   }
+  async function request(path = "", init) {
+    current();
+    try { return await apiJson(url + path, init); }
+    catch (error) {
+      if (!disposed && (error.status === 403 || error.status === 404)) host.reload();
+      throw error;
+    }
+  }
   function load() {
     current();
     // An overlapping catalog refresh or poll can supersede this read.
     // Every caller waits for the winning revision before issuing writes.
-    const read = apiJson(url).then((state) => {
+    const read = request().then((state) => {
       current();
       if (read !== latestRead) return latestRead;
       update({ state, error: "" });
@@ -40,7 +52,7 @@ export function createClient(item, host) {
     return read;
   }
   const reload = () => !disposed && load().catch(() => {});
-  const stateNow = () => snapshot.state || load();
+  const stateNow = () => snapshot.state && !snapshot.error ? snapshot.state : load();
 
   // An action may change settings, storage, or job status. Await fresh
   // state before the next sequential call, even from a headless command.
@@ -53,7 +65,9 @@ export function createClient(item, host) {
       const state = await stateNow();
       current();
       const result = await operation(state);
-      await load();
+      // A failed refresh must not make the caller repeat an action that
+      // already committed. The view reports the read error separately.
+      await reload();
       return result;
     } catch (error) {
       if (error.status === 409) await reload();
@@ -62,9 +76,10 @@ export function createClient(item, host) {
       if (!--pending) update({ pending: false });
     }
   }
-  const write = (changes) => change((state) => apiJson(url + "/storage", jsonInit("PATCH", {
-    revision: state.revision, version: state.storageVersion, ...changes,
-  })));
+  const write = ({ set, delete: remove }, expected) => change((state) => {
+    const { revision, storageVersion } = expected || state;
+    return request("/storage", jsonInit("PATCH", { revision, version: storageVersion, set, delete: remove }));
+  });
   function module() {
     current();
     if (!modulePromise) modulePromise = import(/* @vite-ignore */ asset("ui.js"));
@@ -81,26 +96,27 @@ export function createClient(item, host) {
   const gamma = {
     id: item.id,
     getState: async () => load(),
-    configure: (changes) => change(async (state) => {
-      await host.save({ ...item, revision: state.revision }, { ...changes, enabled: true });
+    configure: (changes, expected) => change(async (state) => {
+      await host.save({ ...item, revision: (expected || state).revision }, { ...changes, enabled: true });
     }),
     storage: {
       async list() {
         current();
-        return (await apiJson(url + "/storage")).entries;
+        return (await request("/storage")).entries;
       },
       async get(name) {
         current();
-        return (await apiJson(url + "/storage?name=" + encodeURIComponent(name))).value;
+        return (await request("/storage?name=" + encodeURIComponent(name))).value;
       },
-      set: (name, value) => write({ set: { [name]: value } }),
-      delete: (name) => write({ delete: [name] }),
+      set: (name, value, expected) => write({ set: { [name]: value } }, expected),
+      delete: (name, expected) => write({ delete: [name] }, expected),
       update: write,
     },
     backend: {
       call: (name, args = {}) => change(async (state) => {
         const action = check(item.actions, name);
-        const answer = await apiJson(url + "/actions/" + name, jsonInit("POST", { revision: state.revision, args }));
+        const answer = await request("/actions/" + name, jsonInit("POST", { revision: state.revision, args }));
+        if (action.background && answer.task && !disposed && scope === host.context().scope) host.adopt(answer.task);
         return action.background ? { job: answer.job } : answer.result;
       }),
     },
