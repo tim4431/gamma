@@ -236,6 +236,7 @@ import { useInkZoom } from "../ink/useInkZoom.js";
 import { useStripKeys } from "../ink/useStripKeys.js";
 import { usePencil } from "../ink/usePencil.js";
 import { useIsPhone } from "./useIsPhone.js";
+import { PhoneTab } from "./PhoneTab";
 import { useShellBar } from "./useShellBar.js";
 import { inkCommandContext } from "../ink/inkCommands.js";
 import { NotebookViewer, PaperMenu, readPlace, showPlace } from "../notebook/NotebookViewer";
@@ -14751,60 +14752,28 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         <div className="phoneBottomBar">
           <div className={`phoneTabBar ${shareMode ? "" : "hasActions"}`}>
             {!shareMode ? (
-              <button
-                className={`phoneTab ${homeMode && phoneMainActive ? "active" : ""}`}
-                // Over the library, a covering panel just closes; otherwise
-                // this is the Home button (pressHome).
-                onClick={() => { if (!homeMode || phoneMainActive) pressHome(); setPhonePanel(null); }}
-                data-guide="header.home"
-                title={t("Library")}
-                aria-label={t("Library")}
-              >
-                <HomeIcon size={16} />
-                <span>{t("Library")}</span>
-              </button>
+              // Over the library, a covering panel just closes.
+              <PhoneTab active={homeMode && phoneMainActive} icon={HomeIcon} label={t("Library")} data-guide="header.home"
+                onClick={() => { if (!homeMode || phoneMainActive) pressHome(); setPhonePanel(null); }} />
             ) : null}
             {hasSheets ? (
-              // A page with sheets: the bar switches between its two views.
+              // A page with sheets switches between two views.
               [[true, NotebookIcon, t("Notebook")], [false, FileTextIcon, t("Notes")]].map(([on, Icon, label]) => (
-                <button key={label} className={`phoneTab ${notebook === on && !phonePanel ? "active" : ""}`}
-                  onClick={() => setNotebookView(focusedBlockId, on)} title={label} aria-label={label}>
-                  <Icon size={16} />
-                  <span>{label}</span>
-                </button>
+                <PhoneTab key={label} active={notebook === on && !phonePanel} icon={Icon} label={label}
+                  onClick={() => setNotebookView(focusedBlockId, on)} />
               ))
             ) : shareMode || !homeMode ? (
-              <button
-                className={`phoneTab ${phoneMainActive ? "active" : ""}`}
-                onClick={() => setPhonePanel(null)}
-                title={homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord}
-                aria-label={homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord}
-              >
-                {homeMode ? <HomeIcon size={16} /> : centerNotes ? <FileTextIcon size={16} /> : notebook ? <NotebookIcon size={16} /> : <FileIcon size={16} />}
-                <span>{homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord}</span>
-              </button>
+              <PhoneTab active={phoneMainActive} onClick={() => setPhonePanel(null)}
+                label={homeMode ? t("Library") : centerNotes ? t("Notes") : paneWord}
+                icon={homeMode ? HomeIcon : centerNotes ? FileTextIcon : notebook ? NotebookIcon : FileIcon} />
             ) : null}
             {!centerNotes && !hasSheets ? (
-              <button
-                className={`phoneTab ${phonePanel === "notes" ? "active" : ""}`}
-                onClick={() => { setNotesVisible(true); setPhonePanel((p) => (p === "notes" ? null : "notes")); }}
-                title={t("Notes")}
-                aria-label={t("Notes")}
-              >
-                <FileTextIcon size={16} />
-                <span>{t("Notes")}</span>
-              </button>
+              <PhoneTab active={phonePanel === "notes"} icon={FileTextIcon} label={t("Notes")}
+                onClick={() => { setNotesVisible(true); setPhonePanel((p) => (p === "notes" ? null : "notes")); }} />
             ) : null}
             {(!shareMode || focusedBlockId) ? (
-              <button
-                className={`phoneTab ${phonePanel === "chat" ? "active" : ""}`}
-                onClick={() => setPhonePanel((p) => (p === "chat" ? null : "chat"))}
-                title={t("AI chat")}
-                aria-label={t("AI chat")}
-              >
-                <SparklesIcon size={16} />
-                <span>{t("Chat")}</span>
-              </button>
+              <PhoneTab active={phonePanel === "chat"} icon={SparklesIcon} label={t("Chat")} title={t("AI chat")}
+                onClick={() => setPhonePanel((p) => (p === "chat" ? null : "chat"))} />
             ) : null}
           </div>
           {/* keeps the .topbar class so every ".topbar X" style still applies */}
