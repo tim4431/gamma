@@ -26,7 +26,7 @@ async function serveDirectory(ctx, folder) {
     const url = new URL(route.request().url());
     if (url.pathname === "/site.js") return route.fulfill({ path: path.join(ROOT, "sites/site/site.js") });
     const body = pages.get(url.pathname + "index.html");
-    return body ? route.fulfill({ contentType: "text/html", body }) : route.fulfill({ status: 404 });
+    return body ? route.fulfill({ contentType: "text/html; charset=utf-8", body }) : route.fulfill({ status: 404 });
   });
 }
 

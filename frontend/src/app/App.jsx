@@ -14532,6 +14532,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <Panel id="slot-main" order={1} minSize={20} className="dockSlot">
       <TabGroups layout={tabLayout} liveId={shownGroupId} single={isPhone} tabsOf={groupTabs} activeTabId={tabPick || shownTabId}
         liveBar={paneLiveBar}
+        inlineView={extensions.tab ? extensionSlot(extensions.tab) : null}
         onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
@@ -14569,7 +14570,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
           </div>
         ) : null}
-        {extensions.tab ? extensionSlot(extensions.tab) : <>
+        {!extensions.tab && <>
         <div className={`viewerWrap ${centerNotes ? "pdfHidden" : ""}${inkZoom && pdfUrl ? " inkZoomOpen" : ""}`} ref={viewerWrapRef} data-guide="pdf.pane"
           style={inkZoom && pdfUrl ? { "--ink-zoom-h": `${appPrefs.inkZoomHeight}px` } : undefined}>
           {docView.shown ? (
