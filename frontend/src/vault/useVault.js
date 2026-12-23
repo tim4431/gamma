@@ -160,13 +160,14 @@ const WATCH_MS = 60_000;
 const WATCH_EVERY_MS = 1000;
 
 // askShell, then what it changes read again (`read()`, a promise) until it
-// differs from what `current()` held before the ask, or a minute passed:
+// differs from what `current()` held before the ask, or the wait ends
+// (a minute by default, longer for an external sign-in):
 // {done, stop}, `done` resolving to the changed answer, or null when
 // nothing changed (the person cancelled the shell's question) or `stop()`
 // ended the watch first.
-export function askShellWatching(type, fields, read, current) {
+export function askShellWatching(type, fields, read, current, waitMs = WATCH_MS) {
   const before = JSON.stringify(current());
-  const until = Date.now() + WATCH_MS;
+  const until = Date.now() + waitMs;
   askShell(type, fields);
   let stop = () => {};
   const done = new Promise((resolve) => {

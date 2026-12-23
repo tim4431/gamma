@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_agents import ARGV, script_agent, use_fakes
+from fake_agents import ARGV, script_agent, turns_in, use_fakes
 from gamma import config, local_agents, version
 from gamma.local_agents import catalog, codex, procs
 
@@ -76,8 +76,8 @@ def test_local_agents_setting(monkeypatch, value, setting):
 # --- finding them -------------------------------------------------------------------
 
 def test_the_known_agents():
-    assert list(catalog.AGENTS) == ["codex", "claude"]
-    assert [catalog.label(n) for n in catalog.AGENTS] == ["Codex", "Claude Code"]
+    assert list(catalog.AGENTS) == ["codex", "claude", "antigravity"]
+    assert [catalog.label(n) for n in catalog.AGENTS] == ["Codex", "Claude Code", "Antigravity"]
     assert catalog.label("other") == "other"
     assert catalog.AGENTS["codex"].status == ("login", "status")
     assert catalog.AGENTS["claude"].status == ("auth", "status")
@@ -139,21 +139,46 @@ def test_the_fallbacks_are_the_installers_places():
 
 # --- asking them --------------------------------------------------------------------
 
-def test_probe_both_ready(monkeypatch):
+def test_probe_all_ready(monkeypatch):
     answers = catalog.probes()
     assert [(a["name"], a["label"], a["found"], a["ready"], a["problem"]) for a in answers] == [
-        ("codex", "Codex", True, True, ""), ("claude", "Claude Code", True, True, "")]
-    assert answers[0]["version"] == "codex-cli 0.0.0-fake" and answers[1]["version"] == "2.1.0 (Claude Code)"
+        ("codex", "Codex", True, True, ""), ("claude", "Claude Code", True, True, ""),
+        ("antigravity", "Antigravity", True, True, "")]
+    assert [a["version"] for a in answers] == ["codex-cli 0.0.0-fake", "2.1.0 (Claude Code)", "1.6.2"]
     assert all(a["at"] > 0 for a in answers)
 
 
 def test_probe_not_signed_in(monkeypatch, tmp_path):
     script_agent(monkeypatch, tmp_path / "agent.log", fail="not_signed_in")
-    codex_answer, claude_answer = catalog.probes(fresh=True)
+    codex_answer, claude_answer, antigravity_answer = catalog.probes(fresh=True)
     assert codex_answer["found"] and not codex_answer["ready"]
     assert codex_answer["problem"] == "Codex is not signed in on this computer: run `codex login` in a terminal."
     assert claude_answer["problem"] == ("Claude Code is not signed in on this computer: run `claude` in a "
                                         "terminal and sign in.")
+    assert antigravity_answer["problem"] == "Sign in to Antigravity with Google in Settings → AI → Local agents on this computer."
+    assert catalog.code("antigravity", antigravity_answer) == "signed_out"
+    assert not turns_in(tmp_path / "agent.log")
+
+
+def test_probe_an_antigravity_too_old_for_gamma(monkeypatch, tmp_path):
+    script_agent(monkeypatch, tmp_path / "agent.log", version="1.5.9")
+    answer = catalog.probe("antigravity", fresh=True)
+    assert answer["found"] and not answer["ready"] and answer["version"] == "1.5.9"
+    assert answer["problem"] == "Gamma needs Antigravity 1.5.28 or newer: run `agy update` in a terminal."
+    script_agent(monkeypatch, tmp_path / "agent.log", version="1.10.0")
+    assert catalog.probe("antigravity", fresh=True)["ready"]
+
+
+def test_antigravity_s_models_are_its_slugs_without_their_efforts(monkeypatch, tmp_path):
+    script_agent(monkeypatch, tmp_path / "agent.log")
+    models = catalog.probe("antigravity", fresh=True)["models"]
+    assert [(m["id"], m["label"], m["efforts"], m["effort"], m["default"]) for m in models] == [
+        ("gemini-helium", "Gemini Helium", ["low", "high", "xhigh"], "high", True),
+        ("gemini-4-hydrogen", "Gemini Hydrogen", ["low", "medium"], "medium", False),
+        ("open-model", "Open Model", [], None, False)]
+    script_agent(monkeypatch, tmp_path / "agent.log", listing="Could not reach the server.\n")
+    answer = catalog.probe("antigravity", fresh=True)
+    assert answer["ready"] and answer["models"] == []
 
 
 def test_probe_reads_claude_s_status_as_json_or_text(monkeypatch):

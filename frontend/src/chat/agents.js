@@ -10,7 +10,7 @@
 //   {id, kind: "gamma" | "computer", name, label, where, models, efforts,
 //    ready, problem, owner, ...}
 // `id` what the chat's routes name: Gamma AI's "gamma", this computer's
-// agent by its name ("codex", "claude"), another computer's by its id,
+// agent by its name ("codex", "claude", "antigravity"), another computer's by its id,
 // `agentId` a computer's agent's id as every agent has one
 // (gamma/agents.py: "computer:<computer>:<name>", what a comment sent to it
 // names; "" while it is not known),
@@ -29,14 +29,16 @@
 import { listed } from "../collaboration/authors.js";
 import { T, t } from "../shared/i18n/i18n.js";
 import { modelLabel } from "./modelPrefs.js";
-import { readComputers } from "../vault/vaultState.js";
+import { agentLabel, readComputers } from "../vault/vaultState.js";
 
 export const GAMMA = "gamma";
-const LABELS = { codex: T("Codex"), claude: T("Claude Code") };
+export { agentLabel };
 
-// An agent's name as people read it: the label it came with, else Gamma's
-// own for it, else its name.
-export const agentLabel = (name, label = "") => String(label || (LABELS[name] ? t(LABELS[name]) : name) || "");
+// The local catalog's setup prompts, translated by stateOf below.
+export const AGENT_WORDING = [
+  T("Antigravity is not on this computer."),
+  T("Sign in to Antigravity with Google in Settings → AI → Local agents on this computer."),
+];
 
 // The model a computer's agent runs unless another is picked: its default,
 // else its first; null for none.
@@ -73,7 +75,8 @@ export function gammaAgent(aiInfo, models = []) {
 
 // An agent this computer runs, as GET /api/local-agents lists it (`found`:
 // {id, name, label, found, version, ready, problem, code, models, enabled,
-// runs, mine, lent: {by} | null, people}).
+// runs, mine, lent: {by} | null, lends, people}), `lends` whether its owner
+// may let another person use it.
 export function localAgent(found) {
   const label = agentLabel(found.name, found.label);
   const models = Array.isArray(found.models) ? found.models : [];
@@ -84,7 +87,7 @@ export function localAgent(found) {
     code: found.code || "", version: String(found.version || ""), found: found.found,
     enabled: !!found.enabled, runs: found.runs === "ask" ? "ask" : "never", remote: false,
     ...(found.mine && found.permissions ? { permissions: found.permissions } : {}),
-    people: found.mine && Array.isArray(found.people) ? found.people : [],
+    lends: found.lends !== false, people: found.mine && Array.isArray(found.people) ? found.people : [],
   };
 }
 
@@ -159,7 +162,7 @@ export function agentSections(listing, desktop) {
     directories: here && (desktop || !!listing.dirs?.length),
     people: servers && (listing.agents || []).some((found) => {
       const agent = localAgent(found);
-      return agent.enabled && agent.mine;
+      return agent.enabled && agent.mine && agent.lends;
     }),
   };
 }

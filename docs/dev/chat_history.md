@@ -5,8 +5,8 @@ library root, the active conversation of each, and the archive of earlier
 ones; and how one is exported with its pictures. The chat request itself is
 in [ai.md](ai.md).
 
-A conversation with a computer's agent (Codex or Claude Code,
-[local_agents.md](local_agents.md) "The chat's computer side") keeps
+A conversation with a computer's agent
+([local_agents.md](local_agents.md) "The chat's computer side") keeps
 nothing here: its conversations use the same buckets (a page, a folder,
 `home`) but are the account's alone, in their own private table
 (`computer_chats`, with where each one's agent works), written by the

@@ -205,6 +205,9 @@ test("hostCaps: the platform's words and the gestures a host forwards", () => {
 test("Local agents is a pane of its own: its entries open it, and Models keeps the AI services alone", () => {
   const all = Object.keys(PANE_FILES);
   assert.deepEqual(searchSettings("codex", all).slice(0, 1).map((r) => `${r.pane}/${r.label}`), ["agents/Local agents"]);
+  assert.equal(searchSettings("antigravity", all)[0]?.label, "Local agents");
+  assert.equal(searchSettings("Gemini subscription", all)[0]?.label, "Local agents");
+  assert.equal(searchSettings("Google Gemini", all.filter((pane) => pane !== "agents"))[0]?.label, "Connections");
   // where the rail does not offer it, Codex leads to Integrations, its terminal's way into the library,
   // the pane first, then its section that sets Codex up
   const codex = searchSettings("codex", all.filter((pane) => pane !== "agents")).map((r) => `${r.pane}/${r.label}`);

@@ -60,6 +60,7 @@ from .. import collab, workspaces
 from ..blocks_store import folder_chain, page_in_folder, page_top
 from ..db import connect_pages_db, connect_users_db, page_now
 from ..folder_sync import ROOT
+from ..local_agents import catalog
 from ..logbuf import log
 from ..work_folders.marks import Tree
 
@@ -74,7 +75,7 @@ MAX_EFFORTS = 8        # efforts one model announces
 MAX_PEOPLE = 50        # people one assistant names (local_agents.store.MAX_PEOPLE)
 MAX_DIRS = 50          # directories one announce offers (local_agents.store.MAX_DIRS)
 MAX_DIR_NAME = 80      # characters of an offered directory's name (local_agents.store.MAX_DIR_NAME)
-AGENTS = ("codex", "claude")                     # the catalog's, in its order
+AGENTS = tuple(catalog.AGENTS)
 RUNS = ("never", "ask")                          # what an assistant may run (local_agents.store.RUNS)
 CODES = ("", "missing", "signed_out", "not_ready", "checking")   # an assistant's problem, as a code
 NUDGE = {"t": "computer"}
@@ -251,7 +252,7 @@ def normalise(body) -> dict:
                       "version": _text(agent.get("version"), "version"),
                       "code": code if code in CODES else "not_ready", "models": _models(agent.get("models")),
                       "enabled": on, "runs": agent.get("runs") if on and agent.get("runs") in RUNS else "never",
-                      "people": _people_of(agent.get("people")) if on else []})
+                      "people": _people_of(agent.get("people")) if on and catalog.AGENTS[agent["name"]].lends else []})
     dirs = _dirs_of(body.get("dirs"))
     return {"computer": {"id": computer_id, "name": name.strip()}, "app": _text(body.get("app"), "app"),
             "vaults": kept, "assistants": there, "asks": bool(_flag(body.get("asks"), "asks")),
@@ -493,6 +494,8 @@ def _people(assistants: list, agent: str | None = None) -> set[str]:
     """The people the computer's agent ``agent`` (else its first agent on,
     ``_agent``) serves beside its owner, as announced."""
     agent = agent or _agent(assistants)
+    if agent not in AGENTS or not catalog.AGENTS[agent].lends:
+        return set()
     said = next((a for a in assistants if isinstance(a, dict) and a.get("name") == agent and a.get("enabled")), {})
     people = said.get("people")
     return {p for p in people if isinstance(p, str)} if isinstance(people, list) else set()
@@ -800,8 +803,6 @@ def seat_of(ws: str, bucket: str, user_id: str, computer_id: str = "", agent: st
 # channel (gamma/routers/computers.py), and their messages are written here.
 
 def _label(agent: str) -> str:
-    from ..local_agents import catalog  # local: the agents' package is loaded where an agent is named
-
     return catalog.label(agent)
 
 

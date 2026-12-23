@@ -68,7 +68,7 @@ export function ToolsPane({ value, connections = null }) {
       ) : null}
       <ToolAccess enabled={value.agentEnabled} perms={value.agentPerms} setPerms={value.setAgentPerms} />
       {nav?.has("agents") ? (
-        <Row icon={BotIcon} label={t("Local agents")} hint={t("Codex and Claude Code on your computers")}>
+        <Row icon={BotIcon} label={t("Local agents")} hint={t("Codex, Claude Code and Antigravity on your computers")}>
           <button type="button" className="uiBtn sm" onClick={() => nav.go("agents")}>{t("Manage agents…")}</button>
         </Row>
       ) : null}

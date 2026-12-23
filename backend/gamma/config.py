@@ -23,6 +23,8 @@ WORKSPACES_DIR = DATA_DIR / "workspaces"
 # and no offered directory works in: agents/<ws>/<conversation id>/, made at
 # its first turn and removed with it (gamma/local_agents/chats.py).
 AGENTS_DIR = DATA_DIR / "agents"
+# Isolated Antigravity CLI settings, sessions and launch directories.
+ANTIGRAVITY_DIR = DATA_DIR / "antigravity"
 # Snapshots and backup state: the migration runner's pre-upgrade copies
 # (gamma/backups.py), workspace snapshots and their scheduled tasks
 # (gamma/ws_backup.py, gamma/backup_schedule.py), the off-site copies'
@@ -388,5 +390,4 @@ AI_BASE_URLS = {
     "anthropic": "https://api.anthropic.com",
     "openai": "https://api.openai.com",
     "chatgpt": "https://chatgpt.com/backend-api/codex",
-    "gemini-signin": "https://cloudcode-pa.googleapis.com/v1internal",
 }

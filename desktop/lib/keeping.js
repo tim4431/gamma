@@ -269,7 +269,7 @@ function linkAsksSaid(remote, on) {
 
 // The agents of this computer, by name, in the server's catalog's order
 // (gamma/local_agents/catalog.py).
-const AGENT_LABELS = { codex: 'Codex', claude: 'Claude Code' };
+const AGENT_LABELS = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity' };
 
 // A vault of a workspace its maker is no longer in, as its row says it.
 function awayState(item) {
@@ -583,10 +583,17 @@ function goOnAsk(item) {
 
 // What each agent may do in a directory it works in, as the question
 // before turning one on says it: Codex runs commands in its sandbox; Claude
-// Code gets no shell (docs/dev/local_agents.md "Trust").
+// Code and Antigravity run none (docs/dev/local_agents.md "Trust").
 const AGENT_DOES = {
   codex: 'it edits files in the directory it works in and runs commands in its sandbox, without network',
   claude: 'it edits files in the directory it works in and runs no commands',
+  antigravity: 'it edits files in the directory it works in and runs no commands',
+};
+
+// What a person should know of an agent's vendor before turning it on, a
+// paragraph of its own in that question; an agent with nothing to add has none.
+const AGENT_NOTES = {
+  antigravity: "Antigravity uses your Google account's allowance. You can’t lend it to co-authors. Each turn includes up to 400 file names from the working folder. Google may review prompts from personal accounts to improve its products. Check your data settings in Antigravity before sharing sensitive material.",
 };
 
 // --- plain http and an address that moves ------------------------------------
@@ -633,14 +640,14 @@ function moveSaid(from, to, moved = {}) {
 // The question before agent `name` is turned on for this computer, the
 // computer's decision (lib/thisComputer.js setAgent): what it does in your chats on
 // this computer (in a synced folder's directory, a directory offered to it
-// or one of its own), and what a server this computer is shown on can then
-// do with it: `{ message, detail, buttons }`, button 0 turning it
-// on.
+// or one of its own), what a server this computer is shown on can then do
+// with it, and its AGENT_NOTES: `{ message, detail, buttons }`, button 0
+// turning it on.
 function agentAsk(name) {
   const label = AGENT_LABELS[name] || name;
   return { message: `Turn on ${label} on this computer?`,
     detail: `${label} will work for you in your chats on this computer, in a synced folder's directory for a page in one, else in a directory you offer it, else in an empty directory of its own: ${AGENT_DOES[name] || 'it edits files in the directory it works in'}. ` +
-      `It talks with you in the chat and answers the comments you send it. On a server this computer is shown on, whoever can sign in there as you, and whoever runs it, can send work to ${label} here: ${label} reads your files, and its answers are stored on that server.`,
+      `It talks with you in the chat and answers the comments you send it. On a server this computer is shown on, whoever can sign in there as you, and whoever runs it, can send work to ${label} here: ${label} reads your files, and its answers are stored on that server.${AGENT_NOTES[name] ? `\n\n${AGENT_NOTES[name]}` : ''}`,
     buttons: [`Turn on ${label}`, 'Cancel'] };
 }
 
@@ -652,10 +659,11 @@ function agentSaid(name, on) {
 }
 
 // What each agent may ask for when it may ask (docs/dev/local_agents.md):
-// Codex to go past its sandbox, Claude Code to run a command at all.
+// Codex to go past its sandbox, the others to run a command at all.
 const AGENT_ASKS = {
   codex: 'to run a command with the network or to change files outside the directory it works in',
   claude: 'to run a command, such as your build',
+  antigravity: 'to run a command, such as your build',
 };
 
 // The question before agent `name` may ask to run what its confinement
@@ -682,6 +690,8 @@ function runsSaid(name, runs) {
 // signed-in CLI (docs/research/agents-as-participants.md "A co-author's
 // use and the vendors' terms"): both forbid making a personal plan's
 // account available to anyone else; an API key's use is billed to its owner.
+// An agent that serves its owner alone (`lends` false) has no entry:
+// lib/thisComputer.js agentPerson refuses it before this question.
 const AGENT_TERMS = {
   codex: "OpenAI's terms for ChatGPT plans say you may not make your account available to anyone else",
   claude: "Anthropic's terms for Claude plans say you may not make your account available to anyone else",

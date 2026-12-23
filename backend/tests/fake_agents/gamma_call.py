@@ -1,6 +1,7 @@
-"""What the stand-ins share of Gamma's tools (fake_codex.py, fake_claude.py),
-standard library only: one ``tools/call`` to Gamma's ``/mcp`` with a bearer
-token, as the stateless JSON transport takes it, through no proxy."""
+"""What the stand-ins share of Gamma's tools (fake_codex.py, fake_claude.py,
+fake_antigravity.py), standard library only: one ``tools/call`` to Gamma's
+``/mcp`` with a bearer token, as the stateless JSON transport takes it,
+through no proxy."""
 
 import json
 import urllib.error

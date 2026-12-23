@@ -55,7 +55,7 @@ _live: set = set()
 _live_lock = threading.Lock()
 
 
-def child_env() -> dict:
+def child_env(*, drop: tuple[str, ...] = ()) -> dict:
     """The environment an agent runs in: this server's minus every GAMMA_*
     variable (the shell secret, the data directory: the server's, never the
     agent's) and minus the parent's agent-session variables, with
@@ -63,7 +63,7 @@ def child_env() -> dict:
     (``net_proxy.agent_env``). A frozen Linux build gives back the library
     path its bootloader replaced (or none), so the CLI loads the system's."""
     env = {name: value for name, value in os.environ.items()
-           if name.upper() not in _DROP and not name.upper().startswith(_DROP_PREFIXES)}
+           if name.upper() not in _DROP and name.upper() not in drop and not name.upper().startswith(_DROP_PREFIXES)}
     env["NO_COLOR"] = "1"
     if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
         original = env.pop("LD_LIBRARY_PATH_ORIG", None)
@@ -278,13 +278,16 @@ def spawn(argv: list[str], *, cwd: str, env: dict | None = None, whole: bool = F
     return child
 
 
-def run_quick(argv: list[str], *, timeout: float, cwd: str | None = None) -> tuple[int, str]:
+def run_quick(argv: list[str], *, timeout: float, cwd: str | None = None,
+              env: dict | None = None) -> tuple[int, str]:
     """Run a short command (``--version``, a status) to its end:
     ``(returncode, stdout + stderr)``, decoded as UTF-8; ``(-1, "timed
     out")`` past ``timeout`` seconds (the tree killed), ``(-1, reason)``
-    when it cannot start. Never raises."""
+    when it cannot start. The caller may supply the complete child
+    environment, as for spawn(whole=True). Never raises."""
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(argv, cwd=cwd, env=child_env() if env is None else env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, **_popen_flags())
     except (OSError, ValueError) as e:
         return -1, str(e)

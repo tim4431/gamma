@@ -12,42 +12,28 @@ import { T, t } from "../shared/i18n/i18n.js";
 // the dialog's cards' (`card`, only what the group's caption does not say).
 const SERVICE_TILES = {
   chatgpt: { label: t("ChatGPT"), hint: t("Sign in with your subscription. No API key."), card: t("GPT models") },
-  "gemini-signin": { label: t("Gemini"), hint: t("Sign in with your Google account. No API key."),
-    card: t("Gemini Code Assist licenses") },
   anthropic: { label: t("Anthropic"), hint: t("Claude models, with an API key"), card: t("Claude models") },
   openai: { label: t("OpenAI API"), hint: t("GPT models, with an API key"), card: t("GPT models") },
 };
 
 // Each sign-in protocol's own words: the connect dialog's sign-in step and
-// a signed-in connection's row. `paste` is what a sign-in made in a browser
-// on another machine hands back: ChatGPT's redirect address, which fails
-// to load ("address"), or the code Google's page shows ("code").
+// a signed-in connection's row.
 const SIGN_INS = {
   chatgpt: {
     title: t("Sign in with ChatGPT"), billed: t("No API key — usage is billed to your ChatGPT subscription."),
     open: t("Open ChatGPT sign-in"), reopen: t("Re-open ChatGPT sign-in"), plan: t("ChatGPT subscription"),
     unstarted: t("Open ChatGPT sign-in first."), unfinished: t("Finish the sign-in first, or paste the address it ended on."),
-    paste: "address",
-  },
-  "gemini-signin": {
-    title: t("Sign in with Google"), billed: t("No API key — usage counts against your organization's Gemini Code Assist license."),
-    open: t("Open Google sign-in"), reopen: t("Re-open Google sign-in"), plan: t("Google account"),
-    unstarted: t("Open Google sign-in first."), unfinished: t("Finish the sign-in first, or paste the code Google shows."),
-    paste: "code",
   },
 };
 // A sign-in this browser has no words for yet reads as ChatGPT's.
 export const signInWords = (protocol) => SIGN_INS[protocol] || SIGN_INS.chatgpt;
 
-// What a sign-in hands back, as copied: the address its redirect ended on
-// with its code (ChatGPT's localhost:1455/auth/callback, a loopback
-// /oauth2callback), of the sign-in `state` when one is given, or the code
-// Google's page shows ("4/0A…").
+// A sign-in's redirect address with its code, as copied from the address bar
+// (localhost:1455/auth/callback), of the sign-in `state` when one is given.
 export function signInAddress(text, state = "") {
-  if (/^4\/[\w-]{10,}$/.test(text)) return true;
   try {
     const url = new URL(text);
-    return /\/(auth\/callback|oauth2callback)$/.test(url.pathname) && !!url.searchParams.get("code")
+    return url.pathname.endsWith("/auth/callback") && !!url.searchParams.get("code")
       && (!state || url.searchParams.get("state") === state);
   } catch {
     return false;
@@ -58,12 +44,9 @@ export function signInAddress(text, state = "") {
 // ({value, label, hint}): each protocol the server offers (sign-in first,
 // then the API-key ones in the server's order), then "Other service" for
 // the named services and a custom endpoint, which opens the connect dialog
-// on its first preset. A tile's value is a protocol id or "other". A
-// protocol with a caution note (the Gemini sign-in's terms) is no first
-// step to offer: it stays in the connect dialog, its note under its card.
+// on its first preset. A tile's value is a protocol id or "other".
 export function aiServiceTiles(info) {
-  const protocols = [...(info?.protocols || [])].filter((p) => !p.note)
-    .sort((a, b) => Number(b.auth === "oauth") - Number(a.auth === "oauth"));
+  const protocols = [...(info?.protocols || [])].sort((a, b) => Number(b.auth === "oauth") - Number(a.auth === "oauth"));
   const tiles = protocols.map((p) => ({
     value: p.id,
     label: SERVICE_TILES[p.id]?.label || p.label,

@@ -20,7 +20,7 @@ os.environ["GAMMA_SYNC_INTERVAL"] = "0"  # mirror rounds run only when a test as
 for var in ("GAMMA_STATIC_DIR", "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
             "GAMMA_AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GAMMA_AI_MODELS", "GAMMA_AI_MODEL",
             "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER", "GAMMA_SHELL_SECRET",
-            "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
+            "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_AGENT_ANTIGRAVITY", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
     os.environ.pop(var, None)
 # Nor a developer's off-site bucket: a test server's startup round must never
 # copy into it (gamma/offsite.py reads these at every round). Nor a Zotero
@@ -460,6 +460,7 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "VAULTS_DB", tmp_path / "vaults.db")
     monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")
     monkeypatch.setattr(config, "AGENTS_DIR", tmp_path / "agents")
+    monkeypatch.setattr(config, "ANTIGRAVITY_DIR", tmp_path / "antigravity")
     monkeypatch.setattr(config, "BACKUPS_DIR", tmp_path / "backups")
     monkeypatch.setattr(db_mod, "USERS_DB", tmp_path / "users.db")
     monkeypatch.setattr(db_mod, "VAULTS_DB", tmp_path / "vaults.db")

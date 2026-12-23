@@ -2708,6 +2708,42 @@ def test_v75_direct_upgrade_keeps_reading_on_live_and_trashed_text_files(with_re
     assert pages.execute(read).fetchall() == before
 
 
+def test_v76_removes_only_gemini_signins(data_dir):
+    """Shared tokens are sealed strings. The upgrade never needs to decrypt
+    them or to rewrite an unaffected connection list."""
+    connect_users_db().close()
+    key = {"id": "GemKey_1", "protocol": "openai", "api_key": "AIza-test-key",
+           "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "models": "gemini-x"}
+    signin = {"id": "GemSign1", "protocol": "gemini-signin", "oauth": {"refresh_token": "old-secret"}}
+    other = {"id": "GptSign1", "protocol": "chatgpt", "oauth": {"refresh_token": "keep"}}
+    shared = {"providers": [{**signin, "id": "server:GemSign2", "oauth": "sealed-secret"},
+                            {**other, "id": "server:GptSign2", "oauth": "sealed-keep"}],
+              "allowance": {"accounts": 123, "guests": 10}}
+    picks = '{"chat": "GemSign1:gemini-x"}'
+    untouched = '{"providers":  [{"protocol":"openai"}]}'
+    broken = "{invalid gemini-signin"
+    with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
+        conn.executemany("INSERT INTO user_prefs VALUES (?, '', ?, ?, ?)", [
+            ("a", "ai-settings", json.dumps({"providers": [key, signin, other]}), OLD),
+            ("a", "ai-models", picks, OLD), ("b", "ai-settings", untouched, OLD),
+            ("c", "ai-settings", broken, OLD), ("d", "ai-settings", json.dumps({"providers": [signin]}), OLD)])
+        conn.execute("INSERT INTO settings VALUES ('ai_providers', ?, ?)", (json.dumps(shared), OLD))
+        conn.execute("PRAGMA user_version = 75")
+        conn.commit()
+
+    assert migrations.ensure_current()["applied"] == _after(75)
+    with closing(sqlite3.connect(str(config.USERS_DB))) as conn:
+        values = {(user, pref): val for user, pref, val in conn.execute("SELECT user_id, key, value FROM user_prefs")}
+        assert json.loads(values["a", "ai-settings"]) == {"providers": [key, other]}
+        assert values["a", "ai-models"] == picks and values["b", "ai-settings"] == untouched
+        assert values["c", "ai-settings"] == broken
+        assert json.loads(values["d", "ai-settings"]) == {"providers": []}
+        stored = conn.execute("SELECT value FROM settings WHERE key = 'ai_providers'").fetchone()[0]
+        assert json.loads(stored) == {**shared, "providers": shared["providers"][1:]}
+        migrations._v76_gemini_signin(conn)
+        assert conn.total_changes == 0
+
+
 def test_v58_says_how_each_send_was_made():
     """``feedback_requests`` gains ``via`` ('' on every Send so far, which no
     agent on this computer takes); a rerun and a copy without the table

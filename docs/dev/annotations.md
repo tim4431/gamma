@@ -984,7 +984,7 @@ it (`entries.link_of`).
 ## The seam
 
 On the desktop app's own server Gamma itself can be the connector: the
-vault's maker turns on Codex or Claude Code for a work folder in the sync
+vault's maker turns on an agent (Codex, say) for a work folder in the sync
 panel (or for the library), and from then on a comment the maker sends to
 the agent (the composer's Send to tick, or `@codex`) is a turn of its
 thread's conversation, worked by the agent in the vault's directory and
