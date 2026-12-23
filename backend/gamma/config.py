@@ -30,6 +30,8 @@ ANTIGRAVITY_DIR = DATA_DIR / "antigravity"
 # (gamma/ws_backup.py, gamma/backup_schedule.py), the off-site copies'
 # state (gamma/offsite.py).
 BACKUPS_DIR = DATA_DIR / "backups"
+# Admin-installed, server-wide code. Never a workspace directory.
+EXTENSION_PACKAGES = DATA_DIR / "extension-packages"
 
 # Built frontend (vite dist/). When set and the directory exists, the backend
 # serves it as an SPA — no separate static file server or reverse proxy needed.
@@ -46,6 +48,12 @@ def desktop_server() -> bool:
     """A server started on the user's computer by the desktop app.
     Disk support alone says nothing about where the server runs."""
     return _env_on("GAMMA_DESKTOP_SERVER") and not hosted()
+
+
+def extension_install_enabled() -> bool:
+    """Self-hosted operators must explicitly delegate code installation
+    to server admins. On the desktop the user runs their own server."""
+    return _env_on("GAMMA_EXTENSION_INSTALL", "1" if desktop_server() else "0")
 
 
 def folder_links_enabled() -> bool:

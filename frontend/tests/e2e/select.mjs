@@ -204,6 +204,9 @@ export const RULES = [
   ["backend/gamma/extensions/**", ["extensions"]],
   ["backend/gamma/routers/extensions.py", ["extensions"]],
   ["backend/tests/extensions_e2e.py", ["extensions"]],
+  ["sites/extensions.mjs", ["extensions"]],
+  ["sites/site/site.js", ["extensions"]],
+  ["frontend/src/shared/lib/usePanelHistory.js", ["extensions", "help"]],
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)
@@ -446,6 +449,7 @@ export const RULES = [
   // (https: a vault of a NAS over https, what is in its way named in its status)
   ["backend/gamma/vault/http_remote.py", ["vaults", "work-folders", "viewers", "explorer", "text-anchors", "remote-work", "https"]],
   ["backend/gamma/vault/**", ["vaults", "work-folders", "viewers", "explorer", "text-anchors", "remote-work"]],
+  ["backend/gamma/filenames.py", ["extensions", "vaults", "work-folders", "remote-work"]],
   // the annotations of a page or a folder: the reader, the pictures, the SyncTeX map, the files and the routes
   // (viewers: a region of a picture and a thread on a picture's page as entries with their pictures)
   // (local-agents: a thread a turn of an agent on this computer is told of and answers)

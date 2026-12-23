@@ -951,11 +951,28 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 
 ## In-app extensions
 
-Sign in and open **Settings → Extensions**. Your server operator chooses
-which packages to install. Enable a tool you trust, then choose **Open**
-if it has a launcher. The first launcher has a button on the top bar.
+Sign in and choose **Extensions…** from your account menu, or
+**Settings → Extensions → Browse extensions**. Search for a tool, select
+it and review **What it adds**. Try `@installed` to see the tools on
+your server or `@enabled` to see yours. The command palette also has
+**Browse extension marketplace**.
+
+Choose **Enable and open** for a tool you trust. The first launcher has a button on the top bar.
 Find the others in the account menu, or use **More** on a phone. Tools
 that only listen for events can run without a button.
+
+The [public directory](https://gammapdf.com/extensions/) lists official
+extensions. **Open in your Gamma** takes you to a listing on the server
+you enter. This leaves the extension off until you choose to enable it.
+
+**To install from GitHub**, a server admin can choose **Add from GitHub…**,
+paste a public repository and optionally specify a branch, tag or commit.
+Choose **Check extension**, inspect the linked source, then **Install on
+server**. Python extensions have access to all data on the server.
+**Refresh catalog** checks for new official listings. Updates need an
+explicit review. **Uninstall…** removes the code for everyone while
+keeping their stored data. For setup and recovery see the
+[server instructions](../dev/extensions.md#install-from-the-marketplace).
 
 **Incompatible version** means the installed package needs a different
 extension API. Settings shows both versions. Ask the server operator to
@@ -1137,7 +1154,7 @@ Account menu → **Settings**, or **Ctrl+,**; the card with your name at the top
 | Citations | Your citation style and its language, what Copy bibliography gives, the styles you added |
 | Language & translation | Interface language, what translates and into what, its effort and speed, the selection translator, the glossary |
 | Keyboard | Every shortcut, rebindable: filter them, press keys to find what they do, or show only the ones you changed or that clash |
-| [Extensions](#in-app-extensions) | Enable and open installed tools or clear their private data |
+| [Extensions](#in-app-extensions) | Browse the marketplace, enable a tool or clear its private data |
 | AI → Local agents, Models, Usage, Chat, Tools & permissions, Integrations | The agents on your computers (where there are any), the model for each task and the connections, tokens and estimated spend, defaults, agent permissions, assistants |
 | Workspaces, Backups, Maintenance | Every workspace in one list (personal, shared, clones and Zotero links; administrators see every shared one and make them there), your Zotero account, snapshots, the papers' metadata, text and index health, and for administrators the OCR of scanned PDFs |
 | Users, Server (administrators) | Accounts (search, people, admins, guests, one editor each), who waits to join (invitations by e-mail, requests to join), Gamma Cloud sign-in, guests, reports; public URL, online services, network proxy, server backups, the log |

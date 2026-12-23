@@ -6,14 +6,21 @@ browser view or command and `server.py` for a server action. A schedule
 is optional.
 
 [First tab](#build-your-first-tab) · [Working starter](../../examples/gamma-extension/)
+· [Publish on GitHub](#publish-on-github)
 · [API reference](../dev/extensions.md#author-a-package)
 · [Compatibility and release standard](standard.md)
 · [Official extensions](#official-extensions)
 
 ## Official extensions
 
+Open **Extensions…** from the account menu or visit the
+[public directory](https://gammapdf.com/extensions/). Search for a name,
+repository owner, contribution or `@id:daily-arxiv`. The filters
+`@installed`, `@enabled`, `@disabled`, `@official` and `@updates` combine
+with text. The same row represents an installed package and its listing.
+
 Gamma maintainers review the source and pin each official release in the
-[release index](official.json). Installation is an operator decision.
+[release index](../../backend/gamma/builtin_extensions/official.json). Installation is an operator decision.
 Listing a package here gives it no extra permissions.
 
 | Extension | What it adds | Current package | Extension API | Source |
@@ -119,6 +126,45 @@ while testing. The directory in `GAMMA_EXTENSIONS_DIR` replaces the bundled
 directory. Unset it to return to the bundled packages. See
 [install, update and recover](../dev/extensions.md#install-update-and-recover)
 for shared installations.
+
+## Publish on GitHub
+
+1. Make the package directory the root of its own public repository.
+   Commit `gamma.json`, the ready-to-run entry files it needs and a README
+   with setup, data usage, dependencies and license. A private repository
+   can be checked out by the operator instead.
+2. Check the package and run its tests. If you use a bundler, commit its
+   output at the entry paths. Gamma runs no build, package manager or
+   dependency installer. The server needs any Python dependencies in its
+   own environment.
+3. Follow the [release checklist](standard.md#release-checklist). Tag the
+   tested commit, for example `v1.0.0`. Share the repository URL, version
+   and full Git commit. You can publish a Gamma package independently of
+   the official directory.
+4. Try **Extensions → Add from GitHub** on a
+   [test server that permits installation](../dev/extensions.md#install-from-the-marketplace).
+   Paste `owner/repo`, check your tag, review the commit and install.
+   Confirm it starts disabled. Enable it, test your contributions, then
+   test updating from a previous version and uninstalling.
+
+Gamma accepts a GitHub source archive up to 8 MiB, 512 entries including
+directories and 32 MiB unpacked. Keep `gamma.json` within 128 KiB. Use
+portable names and regular files. Symlinks, compiled Python caches and
+case-colliding paths are rejected.
+
+### Link to a package
+
+For a known server, a link such as
+`https://gamma.example.org/?extension=owner%2Frepo&ref=v1.0.0` prefills
+the GitHub dialog. Encode the repository and ref as separate URL search
+parameters. An official listing can use `/?extension=daily-arxiv`.
+Opening either link requires sign-in. Only an explicit check contacts
+GitHub. Installation and account activation take separate actions.
+
+For a public README with no known server, link to the repository or the
+official page at `https://gammapdf.com/extensions/<id>/`. A visitor can
+enter their server address there. Desktop users can search the same id
+inside Gamma. See the [listing process](standard.md#add-an-official-extension).
 
 ## Choose a starting point
 

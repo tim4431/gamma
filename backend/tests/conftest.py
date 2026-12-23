@@ -17,7 +17,8 @@ from testrun import own_folder, pytest_configure, pytest_enter_pdb, pytest_leave
 # Must happen BEFORE importing gamma — config reads the environment at import.
 os.environ["GAMMA_DATA_DIR"] = own_folder("gamma-test-")
 os.environ["GAMMA_SYNC_INTERVAL"] = "0"  # mirror rounds run only when a test asks
-for var in ("GAMMA_STATIC_DIR", "GAMMA_EXTENSIONS_DIR", "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
+for var in ("GAMMA_STATIC_DIR", "GAMMA_EXTENSIONS_DIR", "GAMMA_EXTENSION_INSTALL",
+            "GAMMA_AI_ANTHROPIC_API_KEY", "GAMMA_AI_OPENAI_API_KEY",
             "GAMMA_AI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GAMMA_AI_MODELS", "GAMMA_AI_MODEL",
             "GAMMA_ADMIN_USER", "GAMMA_ADMIN_PASSWORD", "GAMMA_FOLDER_LINKS", "GAMMA_DESKTOP_SERVER", "GAMMA_SHELL_SECRET",
             "GAMMA_AGENT_CODEX", "GAMMA_AGENT_CLAUDE", "GAMMA_AGENT_ANTIGRAVITY", "GAMMA_LOCAL_AGENTS", "GAMMA_AGENT_RUN_TIMEOUT"):
@@ -456,6 +457,7 @@ def data_dir(tmp_path, monkeypatch):
     from gamma import config
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "EXTENSION_PACKAGES", tmp_path / "extension-packages")
     monkeypatch.setattr(config, "USERS_DB", tmp_path / "users.db")
     monkeypatch.setattr(config, "VAULTS_DB", tmp_path / "vaults.db")
     monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "workspaces")

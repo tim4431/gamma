@@ -92,7 +92,7 @@ def test_editor_and_loader_both_flag_manifest_typos(tmp_path, override):
 
 
 def test_official_index_selects_the_bundled_releases():
-    index = json.loads((ROOT / "docs/extensions/official.json").read_bytes())
+    index = json.loads((BUILTIN / "official.json").read_bytes())
     bundled = {p.parent.name for p in BUILTIN.glob("*/gamma.json")}
     assert bundled <= index.keys()
     for key, entry in index.items():

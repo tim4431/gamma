@@ -180,6 +180,14 @@ class GitHub:
             raise Problem(INVALID, 502)
         return data["id"], data["default_branch"]
 
+    def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
+        """Resolve a branch or tag once. Download only that commit."""
+        name = branch_name(ref or "HEAD")
+        sha = oid(self._json("/commits/" + quote(name, safe="")).get("sha"))
+        if re.fullmatch("[0-9a-fA-F]{40}", ref) and sha != ref.lower():
+            raise Problem(INVALID, 502)
+        return sha, _request(f"{self.base}/zipball/{sha}", self._token, limit=limit)
+
     def head(self, branch: str) -> str:
         ref = self._json("/git/ref/heads/" + quote(branch_name(branch)))
         if ref.get("ref") != "refs/heads/" + branch or not isinstance(ref.get("object"), dict):

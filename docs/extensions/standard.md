@@ -1,7 +1,7 @@
 # Gamma extension compatibility and release standard
 
 **Current extension API 2.0.0** · [Quickstart](README.md) ·
-[API reference](../dev/extensions.md) · [Release index](official.json)
+[API reference](../dev/extensions.md) · [Release index](../../backend/gamma/builtin_extensions/official.json)
 
 This standard applies to official, community and personal extensions.
 The goal is for a maintainer to update Gamma independently of an extension,
@@ -105,8 +105,8 @@ preserves data but requires updated extension code.
 Run the following commands from `backend/` in a Gamma checkout.
 
 ```sh
-venv/bin/python -m gamma.extensions resolve ../docs/extensions/official.json daily-arxiv
-venv/bin/python -m gamma.extensions resolve ../docs/extensions/official.json daily-arxiv --api 1.0.0
+venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv
+venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv --api 1.0.0
 ```
 
 The first command targets this checkout's extension API. The second looks
@@ -177,10 +177,12 @@ side effects to tolerate a retry.
 2. Test the candidate against a disposable copy. Check old settings,
    actions, schedules and the previous version's ability to read the
    resulting data. Keep the previous checkout outside the discovery root.
-3. Stop the server, replace the package folder, restart and reload the
+3. For a managed install, use **Check for updates…** or **Update…** and
+   inspect the source comparison before accepting. For an operator
+   folder, stop the server, replace the package, restart and reload the
    browser. Leave only one directory per id. Check Settings and run a
    representative action.
-4. If the update fails, stop the server and restore the previous revision
+4. If the update fails, restore the previous revision
    only if it can read the current data. Otherwise apply a tested reverse
    migration or recover the affected data from backup. A whole-server
    restore can overwrite other accounts' newer work. Gamma does not
@@ -208,17 +210,31 @@ side effects to tolerate a retry.
 Gamma maintainers review the package and its tests. For a bundled package,
 place the reviewed files under `backend/gamma/builtin_extensions/<id>/`
 and verify they match the pinned repository revision. Add the name,
-repository and release history to [official.json](official.json) and a
+repository and release history to [official.json](../../backend/gamma/builtin_extensions/official.json) and a
 row to the [official list](README.md#official-extensions). Keep historical
 entries so operators of older servers can select a compatible release.
 The index is maintained in Gamma. A package cannot declare itself official.
 
 Each key in the index is the stable package id. Its object contains
-`name`, an HTTPS `repository` and a `releases` array. Each release has the
+`name`, an HTTPS GitHub `repository` and a `releases` array. Each release has the
 manifest's `version` and `apiVersion`, plus the complete 40-character Git
 `commit`. Use one entry per version. Before merging a new release, confirm
 the commit is published, check its manifest against the index and compare
 any bundled files with that commit. A Git branch can move after review.
+
+For a package listed without bundling it, include the reviewed
+`gamma.json` object as `manifest` beside `releases`. For a bundled
+package omit it. Gamma and the website read the bundled manifest directly.
+The [directory build](../../sites/README.md#extension-directory) generates
+one listing page per id and attaches these manifests to the public index.
+Run `node build.mjs --strict` from `sites/` with its dependencies installed.
+Include these checks in the release review.
+
+- The published commit matches the version, entry files and API requirement.
+- Both the website and Gamma show the intended name, description and
+  contributions. An older supported host selects its own compatible commit.
+- No existing version changes repository or commit. Release corrections use
+  a new version. Admins refresh metadata and review each code update separately.
 
 The backend test suite runs Python `unittest` discovery in each bundled
 folder with top-level `test_*.py` files. Keep those tests offline and
@@ -226,6 +242,6 @@ independent of the host. The package should also explain how to run them
 in its own repository.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
-tests/test_extensions.py -q`. Run the package's own tests and the
+tests/test_extension_market.py tests/test_extensions.py -q`. Run the package's own tests and the
 [extension browser scenarios](../../frontend/tests/e2e/scenarios/extensions.mjs)
 before merging.

@@ -316,6 +316,13 @@ with a faked feed and real acks.
 
 ## The Settings dialog
 
+**Extensions** is a personal list of installed tools. **Browse extensions**
+and **Details** pass the unsaved-edits guard before leaving Settings for
+the [marketplace](extensions.md#install-from-the-marketplace). The account
+menu and `app.extensions` command open the same explorer. Its list and
+detail share a dialog on wide screens, and use separate history steps in
+a narrow one. The host checks installation permissions on the server.
+
 One dialog, one sidebar
 ([SettingsDialog.jsx](../../frontend/src/settings/SettingsDialog.jsx), which
 holds the rail, the search results and the cloud sync status; each pane is a

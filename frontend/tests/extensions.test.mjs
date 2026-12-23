@@ -52,3 +52,35 @@ test("layout presets move requested windows once, leaving all other windows on t
   assert.deepEqual(applyPreset(next, preset), next);
   assert.deepEqual(current.right, ["comments", "notes"]);
 });
+
+test("marketplace merges local copies without endorsing forks or repeating installed rows", async () => {
+  const { matches, packages } = await import("../src/extensions/market.js");
+  const current = { version: "0.10.0", apiVersion: 2, commit: "b".repeat(40) };
+  const older = { ...current, version: "0.9.0", commit: "a".repeat(40) };
+  const listing = { id: "example", name: "Toolkit", ...current, repository: "Maker/Toolkit", releases: [current, older] };
+  const local = { id: listing.id, name: listing.name, ...older, enabled: true, commands: [{ title: "Count words" }] };
+  const source = { kind: "github", repository: "maker/toolkit", commit: older.commit };
+  const [item, duplicate] = packages([{ ...local, source }], [listing]);
+  assert.equal(duplicate, undefined);
+  assert(item.official && matches(item, "@enabled @id:example count Maker") && matches(item, "@updates"));
+  assert(matches({ ...item, name: "Résumé" }, "@enabled resume words"));
+  assert(!matches(item, "@disabled words"));
+  assert.equal(item.update.commit, current.commit);
+  for (const fork of [{ ...source, repository: "other/toolkit" }, { ...source, commit: "c".repeat(40) }, { kind: "folder" }]) {
+    const [unverified] = packages([{ ...local, source: fork }], [listing]);
+    assert.equal(unverified.official, false);
+  }
+  const [missing] = packages([{ id: listing.id, missing: true, revision: "saved" }], [listing]);
+  assert.equal(missing.revision, "saved");
+  assert.equal(missing.name, "Toolkit");
+  assert(!matches(missing, "@installed") && matches(missing, "@official"));
+});
+
+test("repository field accepts a public project or explicit GitHub tree URL", async () => {
+  const { githubInput } = await import("../src/extensions/market.js");
+  assert.deepEqual(githubInput("user/repo"), { repository: "user/repo", ref: "" });
+  assert.deepEqual(githubInput("https://github.com/user/repo.git/"), { repository: "user/repo", ref: "" });
+  assert.deepEqual(githubInput("https://github.com/user/repo/tree/fix%2Fthing"), { repository: "user/repo", ref: "fix/thing" });
+  assert.equal(githubInput("https://elsewhere.com/user/project"), null);
+  assert.equal(githubInput("https://github.com/user/repo/tree/%zz"), null);
+});

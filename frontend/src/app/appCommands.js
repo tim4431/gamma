@@ -115,6 +115,7 @@ export const APP_COMMANDS = [
   // alone: a browser keeps it for its own tab, so there it starts unbound.
   cmd("app.closeTab", t("Close tab"), GROUP_NAVIGATION, IS_DESKTOP ? "Mod-w" : null, (c) => { c.closeTab(); }, { when: (c) => (c.hasTab ?? c.hasPage) && !c.shareMode }),
   cmd("app.settings", t("Open settings"), GROUP_NAVIGATION, "Mod-,", (c) => { c.openSettings(); }, { when: (c) => !c.shareMode }),
+  cmd("app.extensions", t("Browse extension marketplace"), GROUP_NAVIGATION, null, (c) => { c.openExtensions(); }, { when: (c) => !!c.openExtensions }),
   // Help (help/helpBus.js key): closed, it opens with its search focused;
   // open with the focus elsewhere, the focus goes into it; with the focus in
   // it, it closes. F1 and ⌘? as the platforms have them; over a dialog too

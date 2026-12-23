@@ -6,6 +6,7 @@
 //  - the front page's headline word, typed, rendered and handwritten in turn
 //  - the front page's clips: a still until one comes near, then the animation
 //  - copy buttons on code blocks
+//  - filter the extension directory and open a listing on a chosen server
 //  - on the front page, the latest release (version, per-OS asset links) and the
 //    star count (api.github.com; every element keeps a working fallback link)
 //  - on the pricing page, "Coming soon" for a plan Gamma Cloud does not sell
@@ -16,6 +17,47 @@
   const REPO = 'tim4431/Gamma';
   const STORE = 'https://apps.microsoft.com/detail/9N8WGWR2J2MV';
   const TESTFLIGHT = 'https://testflight.apple.com/join/nTmSHDx6';
+
+  const search = document.querySelector('[data-extension-search]');
+  if (search) {
+    search.hidden = false;
+    const rows = [...document.querySelectorAll('[data-listing]')];
+    search.addEventListener('input', () => {
+      const text = search.value.trim().toLowerCase();
+      for (const row of rows) row.hidden = !row.textContent.toLowerCase().includes(text);
+      document.querySelector('[data-no-results]').hidden = rows.some(row => !row.hidden);
+    });
+  }
+
+  // The directory never learns the server address. Navigate only after
+  // the visitor enters it, with the reviewed extension id as the sole hint.
+  const open = document.querySelector('[data-open-extension]');
+  if (open) {
+    open.hidden = false;
+    const handoff = document.getElementById('handoff');
+    const input = document.getElementById('server');
+    const error = document.getElementById('server-error');
+    open.addEventListener('click', () => {
+      handoff.hidden = !handoff.hidden;
+      open.setAttribute('aria-expanded', String(!handoff.hidden));
+      if (!handoff.hidden) input.focus();
+    });
+    function visit() {
+      let url;
+      try { url = new URL(input.value.trim()); } catch { /* show the address hint */ }
+      if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+        error.textContent = 'Enter a full http or https address without a username or password.';
+        input.focus();
+        return;
+      }
+      const target = new URL(url.origin);
+      target.searchParams.set('extension', open.dataset.openExtension);
+      location.assign(target.href);
+    }
+    handoff.querySelector('[data-visit]').addEventListener('click', visit);
+    input.addEventListener('input', () => { error.textContent = ''; });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) visit(); });
+  }
 
   // Menu
   const menu = document.querySelector('.top__menu');

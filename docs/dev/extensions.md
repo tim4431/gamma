@@ -4,8 +4,10 @@
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
 
-The server discovers trusted package folders at startup. Each signed-in
-person chooses which packages to enable in **Settings → Extensions**. Use
+Choose **Extensions…** in the account menu, **Browse extensions** in
+**Settings → Extensions**, or **Browse extension marketplace** in the
+command palette. The marketplace joins installed packages and the
+official directory by id. Each person decides which packages to enable. Use
 **Open** there, the top bar button for the first available launcher, or the
 account menu for the others. The compact layout lists packages under
 **More**. The command palette lists views, commands and layout presets.
@@ -46,6 +48,84 @@ a shared capability when a second, unrelated use can be explained.
 
 ## Install, update and recover
 
+### Install from the marketplace
+
+The direct-download desktop app lets its local server admin install
+extensions. On a self-hosted instance, set `GAMMA_EXTENSION_INSTALL=1`
+on the server process and restart to grant that power to **all server
+admins**. In Docker, set the variable on the Gamma service and recreate
+that container. Leave it unset if admins should only manage accounts.
+Hosted and demo servers and the servers embedded in mobile and store
+builds refuse GitHub installations. A web or mobile client connected to
+a different server sees the capabilities of that server.
+
+1. In **Extensions…**, select an official listing and choose **Install…**,
+   or use **Add from GitHub…**. Paste `owner/repo` or a public GitHub
+   repository URL. A branch, tag or commit is optional. A GitHub
+   `/tree/` link fills both fields. The package must be at the repository root.
+2. **Check extension** resolves the reference once, downloads that exact
+   commit and inspects the manifest and entry files. Inspect the linked
+   source. The review lasts ten minutes and belongs to the requesting
+   account. The server retains at most four unconfirmed reviews.
+3. **Install on server** uses the checked bytes. Python module code runs
+   immediately on install and again at startup. It has the server process's
+   access to files, credentials and every account's data. JavaScript runs
+   in the signed-in app after activation. Install only trusted code.
+4. Choose **Enable and open** or turn on the account switch. Installing
+   never activates the package for a new user. Listeners without a
+   launcher show **Enable**.
+
+**Check for updates…** lets an admin review another revision from the
+same repository. The preview includes a comparison link. Updates replace
+the code for everyone, refresh views and keep activations. An incompatible
+manifest, failed import or stale review leaves the previous release in
+place. Import-time side effects cannot be undone. Use the previous commit
+to roll back only when the [data format allows it](../extensions/standard.md#migrate-package-data).
+Bundled packages update with Gamma. The marketplace never overwrites
+operator folders or changes the source repository of a managed installation.
+
+### Server files and permissions
+
+| Location | Contents |
+|---|---|
+| `backend/gamma/builtin_extensions/` | Shipped packages and [release pins](../../backend/gamma/builtin_extensions/official.json) |
+| `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
+| `GAMMA_DATA_DIR/extension-packages/catalog.json` | Last accepted manual refresh of the public catalog |
+| `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
+| `GAMMA_DATA_DIR/users.db` | [Per-account data](#storage), including settings, triggers and private storage |
+
+Keep the managed directory writable only by the server and its operator,
+outside any workspace, upload or synced folder. Use a single Gamma process
+per data directory because the running registry and review tickets live in
+that process. The server commits the active revision and the affected
+account changes in one transaction before switching the running code.
+If the transaction fails, Gamma keeps the previous release.
+
+Back up the managed directory with the database to preserve the code.
+Restoring the database alone keeps the installation records and account
+data. For a missing revision, restore the corresponding trusted code folder
+and restart, or uninstall the unavailable entry and review a fresh install.
+Gamma never downloads code automatically during recovery.
+
+The marketplace uses `GET /api/extensions/market/catalog` for account
+sessions. Its `POST` operations (`refresh`, `preview`, `install`, `remove`)
+require a server admin session, the matching `X-Gamma-User` header and an
+eligible server. Guests, share links and integration tokens cannot manage
+extensions. The existing per-account endpoints still handle activation,
+settings, storage and actions. Clients include the displayed `build` and
+account `revision` in configuration requests. If a server update changed
+the build before the first activation, HTTP 409 asks the client to reload
+and review the new version. Older clients can omit `build`.
+
+**Refresh catalog** reads [the public index](https://gammapdf.com/extensions/official.json)
+on demand. It sends no list of installed packages. Gamma validates the
+release pins and chooses the highest compatible version. An incomplete
+refresh or a changed pin leaves the last accepted catalog in place.
+This operation never downloads executable packages.
+See the [website build](../../sites/README.md#extension-directory).
+
+### Operator folders
+
 Install code once per server. Each immediate child of `GAMMA_EXTENSIONS_DIR`
 can be a Git checkout containing `gamma.json`. If the variable is unset,
 Gamma uses its [bundled directory](../../backend/gamma/builtin_extensions/).
@@ -65,20 +145,21 @@ is one example. Keep a single copy per package id.
 Set the environment variable on the actual server process. Restart Gamma
 after changing installed code and reload the browser. In Docker, mount the
 directory read-only, for example at `/opt/gamma-extensions`, and set the
-variable to the container path. Keep code outside the data directory,
-uploads and synced folders. Pin reviewed revisions in shared installations.
+variable to the container path. Keep operator checkouts outside the data
+directory, uploads and synced folders. Pin reviewed revisions. This path
+can also host code from private repositories. Managed GitHub installs
+are discovered separately. A folder wins a duplicate id.
 
-These are trusted extensions. Python runs in the server process, including
-top-level module code during discovery. JavaScript runs in the signed-in
-app. The web catalog enables installed code. It cannot upload code. Review
-a package before installing it.
+### Recovery
 
 | Operation | Effect |
 |---|---|
 | Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences and storage. |
 | Clear data | After disabling or removing a package, deletes preferences, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
+| Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
+| Start with `GAMMA_EXTENSION_INSTALL=0` | Skips managed GitHub code and blocks new installations. Bundled or operator folders still load. |
 | Start with `GAMMA_EXTENSIONS_DIR=""` | Disables discovery and scheduled invocations on the server. |
 
 ## Author a package
@@ -113,8 +194,8 @@ hyphens, up to 64 characters. `description` is optional. `icon` can be
 The first valid compatible folder for an id wins. Keep one installed
 revision per id. Incompatible packages appear in Settings with the
 required and available API versions. Discovery skips them before loading
-executable code. Entry point bytes and the manifest determine the build
-id used for browser assets. From `backend/`, run
+executable code. A managed installation uses its full commit as the build
+id for browser assets. A folder uses the entry point bytes and manifest. From `backend/`, run
 `venv/bin/python -m gamma.extensions check ../examples/gamma-extension`
 to use the same manifest reader without executing package code.
 

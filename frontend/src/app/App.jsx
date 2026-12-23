@@ -411,6 +411,7 @@ const CommentsPanel = lazySurface(() => import("../comments/CommentsPanel"));
 // pointer or the focus reaches the bell.
 const InboxPanel = lazySurface(() => import("../inbox/InboxPanel"));
 const ExtensionWindow = lazySurface(() => import("../extensions/ExtensionWindow"));
+const ExtensionMarket = lazySurface(() => import("../extensions/ExtensionMarket"));
 // The background tasks panel (tasks/TasksPanel.jsx; its button and badge
 // are TasksTray.jsx's), fetched when the pointer or focus reaches its
 // button or its row in the account menu.
@@ -2582,7 +2583,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (group) activateTabGroup(group.id, id);
     },
     onStatus: setStatus, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
-    onMissing: () => openSettingsPane("extensions"), confirm: (box) => setConfirmBox(box),
+    ready: wsReady, onBrowse: () => setOpenPopover(null), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
       setOpenPopover(null);
       setPhonePanel(isPhone && view.location === "dock" ? view.key : null);
@@ -9862,6 +9863,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       files.toggle();
     },
     openSettings: (pane) => { if (pane) openSettingsPane(pane); else openSettingsHome(); },
+    openExtensions: !shareMode && authUser?.user && !authUser.is_guest ? extensions.browse : null,
     exportAs,
     downloadPdf: () => exportRawPdf(),
     importDialog: () => { setOpenPopover(null); setImportOpen(true); },
@@ -13736,6 +13738,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             >{t("Workspaces…")}</MenuItem>
           ) : null}
           <MenuDivider />
+          {!authUser.is_guest && <CommandMenuItem id="app.extensions" ctx={appCmdRef.current}
+            bindings={keybindings} label={t("Extensions…")} />}
           <MenuItem icon={SettingsIcon} onClick={() => (notices.firstPane ? openSettingsPane(notices.firstPane) : openSettingsHome())}
             trailing={notices.tone ? <span className={`noticeDot inline ${dotTone(notices.tone)}`} aria-hidden="true" /> : null}>
             {t("Settings…")}
@@ -14528,6 +14532,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <Panel id="slot-main" order={1} minSize={20} className="dockSlot">
       <TabGroups layout={tabLayout} liveId={shownGroupId} single={isPhone} tabsOf={groupTabs} activeTabId={tabPick || shownTabId}
         liveBar={paneLiveBar}
+        inlineView={extensions.tab ? extensionSlot(extensions.tab) : null}
         onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
@@ -14565,7 +14570,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
           </div>
         ) : null}
-        {extensions.tab ? extensionSlot(extensions.tab) : <>
+        {!extensions.tab && <>
         <div className={`viewerWrap ${centerNotes ? "pdfHidden" : ""}${inkZoom && pdfUrl ? " inkZoomOpen" : ""}`} ref={viewerWrapRef} data-guide="pdf.pane"
           style={inkZoom && pdfUrl ? { "--ink-zoom-h": `${appPrefs.inkZoomHeight}px` } : undefined}>
           {docView.shown ? (
@@ -15125,6 +15130,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
       {extensions.enabled.length ? <LazyBoundary><ExtensionWindow host={extensions} tasks={tasks} /></LazyBoundary> : null}
+      {extensions.market ? <LazyBoundary><ExtensionMarket host={extensions} /></LazyBoundary> : null}
       {settingsMounted ? <LazyBoundary><SettingsDialog
         extensions={extensions}
         activePane={settingsOpen}

@@ -1,8 +1,8 @@
 # gammapdf.com: build sites/dist from the page sources, the README artwork
 # and demos, the app's Inter font, the compose file the front page shows, and
 # the documents under docs/ rendered as pages, and deploy it
-# as a Cloudflare Worker (static assets only). The site depends on no app
-# code, so it has its own check and its own deploy, independent of
+# as a Cloudflare Worker (static assets only). The directory reads the
+# extension release index and manifests as data. Checks run independently of
 # check.yml / docker.yml:
 #
 # - a pull request touching the site or anything it copies or renders runs
@@ -22,6 +22,7 @@ on:
     branches: [main]
     paths:
       - "sites/**"
+      - "backend/gamma/builtin_extensions/**/*.json"
       - "docs/**"
       - "desktop/ui/fonts/**"
       - "frontend/public/media/icons/favicon.svg"
@@ -34,6 +35,7 @@ on:
     branches: [main]
     paths:
       - "sites/**"
+      - "backend/gamma/builtin_extensions/**/*.json"
       - "docs/**"
       - "desktop/ui/fonts/**"
       - "frontend/public/media/icons/favicon.svg"
@@ -65,7 +67,7 @@ jobs:
       - name: Pages assembled
         working-directory: sites
         run: |
-          for f in index.html 404.html pricing.html privacy/index.html terms/index.html delete-account/index.html docs/index.html docs/help/index.html docs/design/index.html sitemap.xml _redirects _headers media/favicon.svg media/inter.woff2 media/clips/highlight-note.svg; do
+          for f in index.html 404.html pricing.html extensions/index.html extensions/official.json privacy/index.html terms/index.html delete-account/index.html docs/index.html docs/help/index.html docs/design/index.html sitemap.xml _redirects _headers media/favicon.svg media/inter.woff2 media/clips/highlight-note.svg; do
             test -s "dist/$f" || { echo "::error::dist/$f is missing"; exit 1; }
           done
           if grep -rl '<!--#' dist --include='*.html'; then

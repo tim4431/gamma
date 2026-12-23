@@ -1,12 +1,11 @@
-"""API v2. Discover trusted folders once at server startup.
-
-Installation is a filesystem operation by the operator. Never load executable
-files from account storage, workspace content or an API-supplied path.
+"""API v2. Operator folders take precedence over managed GitHub installs.
+Never load code from account storage, workspace content or a supplied path.
 """
 
 import importlib.util
 import os
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -21,9 +20,15 @@ class Extension:
     manifest: dict
     assets: dict[str, bytes]
     server: ModuleType | None
+    retired: threading.Event = field(default_factory=threading.Event, compare=False)
 
     def action(self, name):
         return next((action for action in self.manifest["actions"] if action["id"] == name), None)
+
+    def retire(self):
+        self.retired.set()
+        if self.server:
+            _unload(self.server.__name__)
 
     def schedule_action(self, requested):
         choices = [a["id"] for a in self.manifest["actions"] if a["schedule"]]
@@ -40,8 +45,11 @@ class Extension:
         return result
 
 
-def _load(folder: Path, package) -> Extension:
+def load(folder: Path, package, *, commit="") -> Extension:
     manifest = package.manifest
+    if commit:
+        # Changes in relative imports count even when the entry files match.
+        manifest = {**manifest, "build": commit}
     server = None
     if package.server:
         name = "_gamma_extension_" + manifest["build"]
@@ -54,15 +62,32 @@ def _load(folder: Path, package) -> Extension:
             if not isinstance(actions, dict) or any(not callable(actions.get(a["id"])) for a in manifest["actions"]):
                 raise ValueError("server.py must export an actions dictionary with every declared action")
         except BaseException:
-            sys.modules.pop(name, None)
+            _unload(name)
             raise
     return Extension(manifest["id"], manifest, package.assets, server)
+
+
+def _unload(name):
+    for key in tuple(sys.modules):
+        if key == name or key.startswith(name + "."):
+            sys.modules.pop(key, None)
 
 
 @dataclass
 class Registry:
     installed: dict[str, Extension] = field(default_factory=dict)
     incompatible: dict[str, dict] = field(default_factory=dict)
+    sources: dict[str, dict] = field(default_factory=dict)
+    lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
+    previews: dict = field(default_factory=dict, repr=False)
+    listings: dict = field(default_factory=dict)
+
+    def retire(self, key):
+        old = self.installed.pop(key, None)
+        if old:
+            old.retire()
+        self.incompatible.pop(key, None)
+        self.sources.pop(key, None)
 
 
 def discover() -> Registry:
@@ -75,7 +100,7 @@ def discover() -> Registry:
     except OSError as exc:
         if "GAMMA_EXTENSIONS_DIR" in os.environ:
             log.warning("[extensions] cannot list the extensions folder: %s", exc)
-        return found
+        folders = []
     for folder in folders:
         if folder.name.startswith(".") or not (folder / "gamma.json").is_file():
             continue
@@ -84,7 +109,8 @@ def discover() -> Registry:
             key = package.manifest["id"]
             if key in found.installed:
                 raise ValueError(f"duplicate extension id {key}")
-            found.installed[key] = _load(folder, package)
+            found.installed[key] = load(folder, package)
+            found.sources[key] = {"kind": "bundled" if folder.parent == BUILTIN else "folder"}
             found.incompatible.pop(key, None)
         except Incompatible as exc:
             if exc.info["id"] not in found.installed:
@@ -92,4 +118,8 @@ def discover() -> Registry:
             log.warning("[extensions] %s", exc)
         except (Exception, SystemExit):
             log.exception("[extensions] failed to load %s", folder.name)
+    from .. import config
+    from . import market
+    if config.USERS_DB.is_file() and market.access() == "manage":
+        market.restore(found)
     return found

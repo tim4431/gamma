@@ -1,6 +1,6 @@
 # gammapdf.com
 
-The product website: the front page, the pricing page, and the
+The product website: the front page, the pricing page, the extension directory and the
 repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
@@ -27,6 +27,7 @@ sites/
                    page.html wraps a Markdown page on its own (the privacy policy, the terms),
                    doc.html one with the documentation sidebar
   build.mjs        assembles dist/ (see below)
+  extensions.mjs  generates the public directory, detail pages and JSON release index
   src/index.js     the Worker: sends www and plain http to https://gammapdf.com,
                    serves everything else from the assets binding
   wrangler.jsonc   the Worker config, custom domains gammapdf.com + www
@@ -126,7 +127,7 @@ sites/
    link to the file on GitHub, so a document can point at code. Each page
    ends with a link to its source file;
 
-4. writes `sitemap.xml` from every page in `dist/`, then checks that each
+4. builds the [extension directory](#extension-directory), writes `sitemap.xml` from every page in `dist/`, then checks that each
    internal link, picture and clip (`src`, `srcset`, `data-clip`) lands on a
    page or a file and each anchor on an id in it.
    `node build.mjs --strict` (what CI runs) fails on a broken one; a plain
@@ -200,6 +201,29 @@ if npm reports pending install scripts, run `npm approve-scripts` for
 static file server over `dist/` shows the site (serve `index.html` for a
 directory URL, as the Worker's `auto-trailing-slash` handling does).
 
+## Extension directory
+
+[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/builtin_extensions/official.json)
+and the reviewed manifests during the build. It never imports extension
+code. The site publishes three resources.
+
+| Path | Contents |
+|---|---|
+| `/extensions/` | Official listings, GitHub installation instructions and links for authors |
+| `/extensions/<id>/` | Description, contributions, compatibility, source and releases for one extension |
+| `/extensions/official.json` | Release pins with a `manifest` per package for Gamma's manual catalog refresh |
+
+The directory and detail pages work without JavaScript. With JavaScript,
+**Open in your Gamma** accepts an HTTP or HTTPS server address and opens
+`/?extension=<id>` at that origin. Only the browser sees the input. It
+rejects embedded credentials, drops paths, queries and fragments, and
+never stores the address. Test with a local server and confirm the linked
+package stays disabled. The directory adds a search box above eight entries.
+
+To publish, follow the [release checklist](../docs/extensions/standard.md#add-an-official-extension)
+and run `node build.mjs --strict`. The site workflow watches extension JSON
+even when there are no other website changes.
+
 ## Deploy
 
 Manually, from a machine that is logged in (`npx wrangler login` once):
@@ -209,7 +233,7 @@ cd sites
 npm run deploy     # build + wrangler deploy
 ```
 
-From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`,
+From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, JSON under `backend/gamma/builtin_extensions/`,
 `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
 expanded, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`
