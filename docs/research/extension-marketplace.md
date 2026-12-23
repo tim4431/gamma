@@ -1,7 +1,9 @@
 # A general extension system for Gamma
 
 December 2026 · Design research against `7fb62741`. The current implementation
-is documented in [In-app extensions](../dev/extensions.md). The broader
+is documented in [In-app extensions](../dev/extensions.md). The
+[developer guide](../extensions/README.md) and [release standard](../extensions/standard.md)
+cover installation, compatible versions and official releases. The broader
 editor and community APIs below remain proposals.
 
 ## What ships in the development tree

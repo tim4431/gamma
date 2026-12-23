@@ -73,7 +73,7 @@ actions = {'build': lambda ctx, args: None, 'report': lambda ctx, args: None, 'a
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
     packages = extensions.discover()
     monkeypatch.setattr(client.app.state, "extensions", packages)
-    return packages[KEY]
+    return packages.installed[KEY]
 
 
 def install(tmp_path, name, manifest, **files):
@@ -98,12 +98,42 @@ def test_operator_directory_and_broken_packages(tmp_path, monkeypatch):
     install(tmp_path, "bad", {"actions": [{"id": "build", "schedule": True}]})
     install(tmp_path, "newer", {"apiVersion": 9, "views": [{"id": "main"}]}, **{"ui.js": "ignored"})
     install(tmp_path, "bad-id", {"id": "../x", "views": [{"id": "main"}]})
-    found = extensions.discover()
+    registry = extensions.discover()
+    assert set(registry.incompatible) == {"newer"}
+    found = registry.installed
     assert set(found) == {"writer", "viewer", "arrange"}
     assert list(found["viewer"].assets) == ["ui.js"]
     assert found["writer"].server.actions["echo"](None, {"test": True}) == {"test": True}
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", "")
-    assert not extensions.discover()
+    assert extensions.discover() == extensions.Registry()
+
+
+def test_incompatible_update_never_executes_or_loses_account_data(client, tmp_path, monkeypatch):
+    user, owner = account("ext_compat")
+    revision = configure(user, settings={"base": 7}, schedules={"report": "0 8 * * *"})
+    assert user.patch(URL + "/storage", json={
+        "revision": revision, "version": 0, "set": {"value": 12},
+    }).status_code == 200
+    root = tmp_path / "upgrade"
+    root.mkdir()
+    install(root, KEY, {"apiVersion": "^99.0.0", "actions": [{"id": "run"}]},
+            **{"server.py": "from pathlib import Path\nPath(__file__).with_name('executed').touch()"})
+    current = client.app.state.extensions
+    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
+    monkeypatch.setattr(client.app.state, "extensions", extensions.discover())
+    rejected = listing(user)
+    assert rejected["incompatible"] and not rejected["enabled"]
+    assert rejected["apiVersion"] == "^99.0.0" and rejected["hostApiVersion"]
+    assert not (root / KEY / "executed").exists()
+    assert user.get(URL).status_code == 404
+    assert user.post(URL + "/actions/run", json={"revision": revision}).status_code == 404
+    runner.tick(client.app.state.extensions.installed, NOW + timedelta(days=1, hours=2))
+    assert jobs.latest(owner, store.KIND, KEY) is None
+    monkeypatch.setattr(client.app.state, "extensions", current)
+    assert listing(user)["enabled"] and listing(user)["revision"] == revision
+    restored = user.get(URL).json()
+    assert restored["settings"] == {"base": 7} and restored["schedules"] == {"report": "0 8 * * *"}
+    assert user.get(URL + "/storage?name=value").json()["value"] == 12
 
 
 def test_account_scope_settings_and_assets(anon, guest):
@@ -433,7 +463,7 @@ def test_quota_rollback_and_independent_package_storage(client, package, monkeyp
     revision = configure(user)
     install(tmp_path, "local", {"views": [{"id": "test"}]}, **{"ui.js": "export default () => null"})
     other = extensions._read(tmp_path / "local")
-    monkeypatch.setitem(client.app.state.extensions, "local", other)
+    monkeypatch.setitem(client.app.state.extensions.installed, "local", other)
     store.save(other, store.get(owner, "local"), enabled=True)
     monkeypatch.setattr(store, "MAX_KEYS", 1)
     write = {"version": 0, "revision": revision, "set": {"key": "kept", "another": 2}}

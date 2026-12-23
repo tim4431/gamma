@@ -21,7 +21,7 @@ def _owner(request):
 
 def _installed(request, key, *, active=True):
     owner = _owner(request)
-    extension = request.app.state.extensions.get(key)
+    extension = request.app.state.extensions.installed.get(key)
     if not extension:
         raise HTTPException(404, "This extension is not installed on this server.")
     account = store.get(owner, key)
@@ -82,7 +82,7 @@ def configure(key: str, payload: Configuration, request: Request):
 def forget(key: str, payload: Revision, request: Request):
     account = store.get(_owner(request), key)
     _check(account, payload.revision)
-    if account.enabled and key in request.app.state.extensions:
+    if account.enabled and key in request.app.state.extensions.installed:
         raise HTTPException(409, "Disable the extension before clearing its data.")
     store.forget(account)
     return {"extensions": store.catalog(account.owner, request.app.state.extensions)}

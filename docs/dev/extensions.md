@@ -1,5 +1,9 @@
 # In-app extensions
 
+**Extension API 2.0.0** · [Developer quickstart and official packages](../extensions/README.md)
+· [Compatibility and release standard](../extensions/standard.md)
+· [Manifest schema](../extensions/gamma.schema.json)
+
 The server discovers trusted package folders at startup. Each signed-in
 person chooses which packages to enable in **Settings → Extensions**. Use
 **Open** there, the top bar button for the first available launcher, or the
@@ -99,18 +103,26 @@ action. A layout-only package needs only the manifest.
 
 Use a stable lowercase id of 2–64 characters, starting with a letter and
 ending with a letter or digit. Hyphens and single dots are allowed inside.
-Versions use `x.y.z`. Contribution ids are unique within their kind and
+Versions use `x.y.z`. For `apiVersion`, use `2` for baseline API 2 or a
+caret and the minimum compatible version in that major, such as
+`"^2.0.0"`. See the [compatibility table](../extensions/standard.md#declare-compatibility).
+Contribution ids are unique within their kind and
 start with a letter, followed by letters, digits, dots, underscores or
 hyphens, up to 64 characters. `description` is optional. `icon` can be
 `book` or the default `grid`. Invalid packages are logged and skipped.
-The first valid folder for an id wins. Entry point bytes and the manifest
-determine the build id used for browser assets.
+The first valid compatible folder for an id wins. Keep one installed
+revision per id. Incompatible packages appear in Settings with the
+required and available API versions. Discovery skips them before loading
+executable code. Entry point bytes and the manifest determine the build
+id used for browser assets. From `backend/`, run
+`venv/bin/python -m gamma.extensions check ../examples/gamma-extension`
+to use the same manifest reader without executing package code.
 
 | Field | What it contributes |
 |---|---|
 | `views` | An array of `{id, title?, location?}`. The first is the launcher destination. |
-| `commands` | An array of `{id, title}` implemented by the named exports in the `commands` object of `ui.js`. |
-| `layouts` | An array of `{id, title, left?, right?, bottom?}` dock arrangements. |
+| `commands` | An array of `{id, title?}` implemented by the named exports in the `commands` object of `ui.js`. |
+| `layouts` | An array of `{id, title?, left?, right?, bottom?}` dock arrangements. |
 | `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
 | `actions` | An array of `{id, title?, background?, schedule?}` backed by the `actions` dictionary in `server.py`. |
 
@@ -207,11 +219,13 @@ private state in the invocation context. Only declared names are callable.
 
 ```python
 def add(ctx, args):
-    return args["a"] + args["b"]
+    total = args["a"] + args["b"]
+    ctx.storage["total"] = total
+    return total
 
 
 def snapshot(ctx, args):
-    ctx.storage["latest"] = {"total": ctx.settings.get("total", 0)}
+    ctx.storage["latest"] = {"total": ctx.storage.get("total", 0)}
     if ctx.scheduled:
         ctx.notify("Total saved", target="latest")
 
@@ -244,9 +258,10 @@ and JSON data in `GAMMA_DATA_DIR/users.db`, keyed by immutable account and
 package ids. `extension_accounts` holds activation, settings, the time zone
 and revisions. `extension_schedules` holds only configured action triggers.
 `extension_storage` holds arbitrary keys and their values and timestamps.
-Account deletion removes all three. Workspace
-backups and mirrors exclude them. The ordinary server backup includes them.
-Keep a separate record of the package versions you installed.
+Account deletion removes all three.
+Workspace backups and mirrors exclude them. The ordinary server backup includes them.
+Keep a separate record of installed versions. Use a package-owned
+[format marker](../extensions/standard.md#migrate-package-data) when data changes.
 
 Settings are limited to 32 KiB. Each storage key has 1–256 characters.
 An account can store 512 values per package with a total of 32 MiB and
@@ -300,7 +315,7 @@ links have no access. Writes supply the current configuration `revision`
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/extensions` | Manifest summaries and this account's activation state. |
+| `GET /api/extensions` | Manifest summaries and this account's activation state. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
 | `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone` or `schedules`. Returns the catalog. |
 | `GET /api/extensions/{id}` | Settings, time zone, schedules, storage version and job status. |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |
@@ -311,8 +326,8 @@ links have no access. Writes supply the current configuration `revision`
 
 ## Upgrade from API 1
 
-Update external checkouts to API 2 alongside the server. Older manifests
-are skipped and their data remains available for the upgraded package.
+Update external checkouts to API 2 alongside the server. API 1 packages
+appear as incompatible. Their data remains available after an upgrade.
 Keep the same id. Replace the single view flag with `views`, and replace
 `run(ctx)` with named handlers in `actions`. Choose explicit storage keys,
 retention and notification rules. Migration 78 preserves preferences,

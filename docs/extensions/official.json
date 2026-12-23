@@ -1,0 +1,18 @@
+{
+  "daily-arxiv": {
+    "name": "Daily arXiv",
+    "repository": "https://github.com/tim4431/gamma-daily-arxiv",
+    "releases": [
+      {
+        "version": "0.2.0",
+        "apiVersion": 2,
+        "commit": "3267b693ef1c0c7d7f848cda51fcf7cc631a9a2a"
+      },
+      {
+        "version": "0.1.0",
+        "apiVersion": 1,
+        "commit": "0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c"
+      }
+    ]
+  }
+}

@@ -286,7 +286,7 @@ async def every(seconds, fn, failed: str):
 @asynccontextmanager
 async def account_tasks(app):
     async with every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
-            every(60, lambda: extension_runner.tick(app.state.extensions), "[extensions] round failed"):
+            every(60, lambda: extension_runner.tick(app.state.extensions.installed), "[extensions] round failed"):
         yield
 
 

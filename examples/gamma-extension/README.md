@@ -13,6 +13,15 @@ server and enable **Reading count** in **Settings → Extensions**. Choose
 Try **Count a finished page** and **Reading layout** in the command
 palette. Reload and reopen the dock to check the saved count.
 
+From a Gamma checkout, check this package without running its code.
+
+```sh
+cd backend
+venv/bin/python -m gamma.extensions check ../examples/gamma-extension
+```
+
+The [quickstart](../../docs/extensions/README.md) includes a disposable test server.
+
 ## Make your own
 
 1. Copy this directory to a new repository. Change the package `id`, name
@@ -35,6 +44,16 @@ If a feature needs a new general capability, improve the shared API while
 building the extension. Keep domain-specific decisions in your package.
 Verify the shared behavior with a different use case and document it in
 Gamma's `docs/dev/extensions.md`.
+
+## Version a release
+
+Use a new numeric `version` for each release. Keep `apiVersion` at `2`
+while all required services are available in API 2.0.0. If a future
+service needs API 2.3.0, require `"^2.3.0"` or check whether the service
+exists and provide a fallback. Follow the
+[release standard](../../docs/extensions/standard.md) for data upgrades
+and rollback. The [manifest schema](../../docs/extensions/gamma.schema.json)
+can provide field completion in your editor.
 
 ## Optional Python actions
 

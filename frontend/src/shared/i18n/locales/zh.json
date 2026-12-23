@@ -3818,6 +3818,8 @@
   "No labels yet — add one from a page’s label field.": "还没有标签——在页面的标签栏中添加一个。",
   "No line matches “{query}”.": "没有与“{query}”匹配的行。",
   "No lines": "此处为空",
+  "Incompatible version": "版本不兼容",
+  "Requires extension API {required}. This server provides {available}.": "需要扩展 API {required}，当前服务器提供的是 {available}。",
   "No longer installed": "已卸载",
   "No matches.": "没有匹配。",
   "No matching commands.": "没有匹配的命令。",

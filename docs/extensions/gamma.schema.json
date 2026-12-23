@@ -1,0 +1,110 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Gamma extension manifest (API 2)",
+  "description": "One package per directory. Run gamma.extensions check to verify compatibility and entry files.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "apiVersion"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "description": "Stable storage and contribution namespace. Use a publisher prefix.",
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9.-]{0,62}[a-z0-9]$"
+    },
+    "name": { "$ref": "#/definitions/title" },
+    "version": {
+      "description": "Release of this package.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"
+    },
+    "apiVersion": {
+      "description": "Required extension API. Use 2 for baseline API 2, or a caret and the minimum stable version in one major.",
+      "oneOf": [
+        { "type": "integer", "minimum": 1 },
+        { "type": "string", "pattern": "^\\^[1-9][0-9]*(\\.(0|[1-9][0-9]*)){2}$" }
+      ],
+      "examples": [2, "^2.0.0"]
+    },
+    "description": { "type": "string" },
+    "icon": { "enum": ["grid", "book"], "default": "grid" },
+    "activate": {
+      "description": "Run the activate export of ui.js even if no view opens.",
+      "type": "boolean",
+      "default": false
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/definitions/localId" },
+          "title": { "$ref": "#/definitions/title" },
+          "location": { "enum": ["tab", "dock", "dialog"], "default": "tab" }
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/definitions/localId" },
+          "title": { "$ref": "#/definitions/title" }
+        }
+      }
+    },
+    "layouts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/definitions/localId" },
+          "title": { "$ref": "#/definitions/title" },
+          "left": { "$ref": "#/definitions/slot" },
+          "right": { "$ref": "#/definitions/slot" },
+          "bottom": { "$ref": "#/definitions/slot" }
+        },
+        "anyOf": [
+          { "required": ["left"], "properties": { "left": { "minItems": 1 } } },
+          { "required": ["right"], "properties": { "right": { "minItems": 1 } } },
+          { "required": ["bottom"], "properties": { "bottom": { "minItems": 1 } } }
+        ]
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/definitions/localId" },
+          "title": { "$ref": "#/definitions/title" },
+          "background": { "type": "boolean", "default": false },
+          "schedule": { "type": "boolean", "default": false }
+        },
+        "if": { "required": ["schedule"], "properties": { "schedule": { "const": true } } },
+        "then": { "required": ["background"], "properties": { "background": { "const": true } } }
+      }
+    }
+  },
+  "anyOf": [
+    { "required": ["activate"], "properties": { "activate": { "const": true } } },
+    { "required": ["views"], "properties": { "views": { "minItems": 1 } } },
+    { "required": ["commands"], "properties": { "commands": { "minItems": 1 } } },
+    { "required": ["layouts"], "properties": { "layouts": { "minItems": 1 } } },
+    { "required": ["actions"], "properties": { "actions": { "minItems": 1 } } }
+  ],
+  "definitions": {
+    "title": { "type": "string", "pattern": "\\S" },
+    "localId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9._-]{0,63}$" },
+    "slot": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+  }
+}

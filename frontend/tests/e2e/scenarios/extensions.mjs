@@ -89,6 +89,11 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     fs.cpSync(path.join(ROOT, "examples/gamma-extension"), path.join(root, "counter"), { recursive: true });
     installVisits(root);
     installCounter(root);
+    const future = path.join(root, "future");
+    fs.mkdirSync(future);
+    fs.writeFileSync(path.join(future, "gamma.json"), JSON.stringify({
+      id: "example.future", name: "Future tool", version: "1.0.0", apiVersion: "^99.0.0", activate: true,
+    }));
     await server.start();
     await server.manage("create-user", "ext-reader", "reader-password");
     const user = await new Account(server, "ext-reader", "reader-password").login();
@@ -115,6 +120,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await openSettings();
         await page.getByRole("searchbox", { name: "Search settings" }).fill("extensions");
         await page.locator(".settingsSearchResult").filter({ has: page.getByText("Extensions", { exact: true }) }).click();
+        await page.getByText(/Requires extension API \^99\.0\.0/).waitFor();
+        assertEq(await page.getByRole("checkbox", { name: "Enable Future tool" }).count(), 0);
         assertEq(await toggle.isChecked(), false);
         await toggle.click();
         await until(() => toggle.isChecked(), { what: "enabled on the server" });

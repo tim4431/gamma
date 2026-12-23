@@ -38,11 +38,11 @@ def two_editions():
 
     with connect_users_db() as db:
         owner = account_id(db, "ext-digest")
-    package = app.state.extensions["daily-arxiv"]
+    package = app.state.extensions.installed["daily-arxiv"]
     morning = datetime(2031, 5, 12, 7, tzinfo=timezone.utc)
     store.save(package, store.get(owner, package.id), enabled=True, schedules={"refresh": "0 8 * * *"}, at=morning,
                settings={"authors": ["Ada Stone"], "topics": ["quantum"]})
     for day, prefix in enumerate((b"3105.", b"3106.")):
         registry_http.fetch_metadata = lambda url, **opts: feed(url).replace(b"2605.", prefix)
-        runner.tick(app.state.extensions, morning + timedelta(days=day, hours=2))
+        runner.tick(app.state.extensions.installed, morning + timedelta(days=day, hours=2))
         assert jobs.wait(jobs.latest(owner, store.KIND, package.id)["id"])["state"] == "done"

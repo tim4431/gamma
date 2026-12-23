@@ -26,7 +26,10 @@ export default function ExtensionSettings({ host, onClose }) {
           {!host.items.length && !host.loading && !host.error ? <Empty>{t("No extensions are installed on this server.")}</Empty> : null}
           {host.items.map((item) => (
             <Section key={item.id} title={item.name} tag={item.version ? <span className="reportModalHint"> · v{item.version}</span> : null}>
-              {item.missing ? <Row label={t("No longer installed")} /> : (
+              {item.incompatible ? (
+                <Row label={t("Incompatible version")} hint={t("Requires extension API {required}. This server provides {available}.",
+                  { required: item.apiVersion, available: item.hostApiVersion })} />
+              ) : item.missing ? <Row label={t("No longer installed")} /> : (
                 <Toggle icon={extensionIcon(item)} label={t("Enable {name}", { name: item.name })} checked={item.enabled}
                   hint={item.description} disabled={busy} onChange={(enabled) => toggle(item, enabled)} />
               )}

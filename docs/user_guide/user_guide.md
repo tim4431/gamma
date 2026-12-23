@@ -957,6 +957,10 @@ if it has a launcher. The first launcher has a button on the top bar.
 Find the others in the account menu, or use **More** on a phone. Tools
 that only listen for events can run without a button.
 
+**Incompatible version** means the installed package needs a different
+extension API. Settings shows both versions. Ask the server operator to
+install a compatible release. Your saved settings and data stay in place.
+
 - **Tabs** open beside your pages. Try **Split right** to keep a tool
   next to your notes. Switching tabs keeps the tool open. Its tab stays
   on this device.

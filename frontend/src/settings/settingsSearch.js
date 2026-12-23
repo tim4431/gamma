@@ -215,7 +215,7 @@ const entries = [
   e("tools", t("Read long papers with a helper"), t("Replies"), t("A second pass reads the document and hands back a cited answer"), "delegate subagent read_paper long document tokens"),
   e("tools", t("Tool rounds"), t("Replies"), t("How many times one reply may call tools"), "advanced tool requests limits round-trips"),
   e("tools", t("Unlimited rounds"), t("Replies"), t("Runs until the reply is done or you stop it"), "advanced tool rounds limit unlimited no limit changes continue", t("Tool rounds")),
-  e("extensions", t("Extensions"), null, t("Manage extensions installed on this server"), "extensions plugins daily arxiv papers"),
+  e("extensions", t("Extensions"), null, t("Manage extensions installed on this server"), "extensions plugins add-ons tools layouts commands schedules"),
   e("integrations", t("Integrations"), null, t("Let Claude Code, Codex or any MCP assistant work in your library"), "external assistants Codex Claude Code DeepSeek Harness dsh plugins MCP tokens read-only edit view role permissions revoke connections workspaces access setup command"),
   e("integrations", t("Connect an assistant"), null, t("Setup commands for Claude Code, Codex and DeepSeek Harness, or the MCP URL"),
     "setup command install plugin terminal MCP server URL sign-in OAuth dsh connect remove uninstall"),

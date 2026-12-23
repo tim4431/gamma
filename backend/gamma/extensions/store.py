@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from .. import collab, inbox, jobs
 from ..db import connect_users_db, page_now
 from . import Extension, schedules as timers
+from .manifest import API_VERSION
 
 FIELDS = "user_id, extension_id, revision, enabled, settings, zone, storage_version"
 MAX_VALUE = 1024 * 1024
@@ -59,15 +60,19 @@ def get(owner, key):
     return Account(*row) if row else Account(owner, key)
 
 
-def catalog(owner, extensions):
+def catalog(owner, registry):
     with connect_users_db() as conn:
         rows = conn.execute("SELECT extension_id, revision, enabled FROM extension_accounts WHERE user_id = ?",
                             (owner,)).fetchall()
     saved = {key: (revision, bool(enabled)) for key, revision, enabled in rows}
     items = []
-    for key, extension in extensions.items():
+    for key, extension in registry.installed.items():
         revision, enabled = saved.pop(key, ("", False))
         items.append({**extension.manifest, "revision": revision, "enabled": enabled})
+    for key, info in registry.incompatible.items():
+        revision, _ = saved.pop(key, ("", False))
+        items.append({**info, "revision": revision, "enabled": False, "incompatible": True,
+                      "hostApiVersion": API_VERSION})
     for key, (revision, _) in saved.items():
         items.append({"id": key, "name": key, "revision": revision, "enabled": False, "missing": True})
     return items
