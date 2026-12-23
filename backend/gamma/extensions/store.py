@@ -62,6 +62,12 @@ def get(owner, key):
 
 
 def catalog(owner, registry):
+    with registry.lock:
+        return [{**item, "source": registry.sources[item["id"]]} if item["id"] in registry.sources else item
+                for item in _items(owner, registry)]
+
+
+def _items(owner, registry):
     with connect_users_db() as conn:
         rows = conn.execute("SELECT extension_id, revision, enabled FROM extension_accounts WHERE user_id = ?",
                             (owner,)).fetchall()
@@ -77,6 +83,26 @@ def catalog(owner, registry):
     for key, (revision, _) in saved.items():
         items.append({"id": key, "name": key, "revision": revision, "enabled": False, "missing": True})
     return items
+
+
+def package_changed(key, *, updating, publish):
+    """Invalidate running actions as the install pointer changes. Only an
+    in-place update keeps activations. Removing never deletes private data."""
+    with connect_users_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = [Account(*row) for row in conn.execute(
+            f"SELECT {FIELDS} FROM extension_accounts WHERE extension_id = ?", (key,))]
+        conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))) "
+                     "WHERE extension_id = ?", (updating, key))
+        if not updating:
+            conn.execute("UPDATE inbox_items SET archived_at = ? WHERE kind = 'extension' AND block_id = ? "
+                         "AND archived_at IS NULL", (page_now(), key))
+        publish()
+    for account in previous:
+        _stop(account)
+        collab.publish_account(account.owner, NUDGE)
+        if not updating:
+            collab.publish_account(account.owner, inbox.NUDGE)
 
 
 def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None, at=None):

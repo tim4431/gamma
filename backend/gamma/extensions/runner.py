@@ -78,7 +78,7 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None):
     """No job is needed for an interactive request. Arguments and return
     values are private to this call, never copied into the jobs listing."""
     current = store.get(*account.identity)
-    if not current.enabled or current.revision != account.revision:
+    if extension.retired.is_set() or not current.enabled or current.revision != account.revision:
         raise jobs.Cancelled()
     ctx = Context(current.local(at or datetime.now(timezone.utc)), json.loads(current.settings),
                   store.Storage(current), bool(trigger), job.progress if job else jobs.no_progress)
@@ -154,7 +154,7 @@ def tick(extensions, at=None, *, only=None):
         account = store.Account(*row[:len(columns)])
         timer = schedules.Trigger(*row[len(columns):])
         extension = extensions.get(account.key)
-        if not extension:
+        if not extension or extension.retired.is_set():
             continue
         action = extension.action(extension.schedule_action(timer.action))
         if not action:
