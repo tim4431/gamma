@@ -8,6 +8,12 @@ editor and community APIs below remain proposals.
 
 ## What ships in the development tree
 
+The [marketplace](../dev/extensions.md#install-from-the-marketplace)
+combines a searchable explorer, a public directory on gammapdf.com and
+explicit GitHub installs by server admins. An operator can delegate
+installation of trusted code. The broader community distribution and
+isolation mechanisms described below are design proposals.
+
 The [API 2 guide](../dev/extensions.md) is authoritative for package authors.
 It covers tab, dock and dialog views, commands, page events, dock layout
 presets, named actions, optional cron triggers and private key/value storage.
