@@ -856,8 +856,8 @@ export default function ChatDock({
   // History's "Codex sessions in paper": the sessions the picked agent's
   // CLI keeps of the directory it works in on its computer, this one or
   // another of the reader's (asked there over its channel), started in a
-  // terminal or an editor (computerChat.js sessionsDir; none for a
-  // co-author's agent or a conversation shown in place of the bucket's
+  // terminal or an editor (computerChat.js sessionsDir; none for an
+  // agent that keeps none a terminal opens, a co-author's agent or a conversation shown in place of the bucket's
   // own), read again each time History opens and on the caption's refresh,
   // since they change outside Gamma, and never while it is closed
   // (`sessionsList`: {key, sessions, error, away, reading}, `sessions` null

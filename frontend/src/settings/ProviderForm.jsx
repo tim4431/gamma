@@ -25,32 +25,27 @@ import { MorphText } from "../shared/ui/MotionWidgets";
 import { T, t, tn } from "../shared/i18n/i18n.js";
 import "./modelsPane.css";
 
-// Step 2 for a sign-in (ChatGPT, Gemini), in the protocol's own words
+// Step 2 for a sign-in (ChatGPT), in the protocol's own words
 // (aiServices.js SIGN_INS). When this browser shares the server's machine,
 // the server catches the redirect and the form only waits. Anywhere else
-// ChatGPT ends on localhost:1455 (Codex CLI's registered redirect), a page
-// that fails to load, and Google on its own page showing a code: either is
-// pasted here, which connects at once, or ChatGPT's device code is entered
-// at OpenAI instead while the form waits. `fields` are the protocol's own
-// (the server's `signin_fields`): the Gemini sign-in's Google Cloud project
-// comes first, since what is pasted connects at once.
-function SignInStep({ form, setForm, busy, start, connect, fields = [] }) {
+// the sign-in ends on localhost:1455 (Codex CLI's registered redirect), a
+// page that fails to load: its address is pasted here, which connects at
+// once, or the device code is entered at OpenAI instead while the form waits.
+function SignInStep({ form, setForm, busy, start, connect }) {
   const words = signInWords(form.protocol);
   const started = !!form.oauthState;
   // Until the start answers, where the page runs predicts what it will say.
   const local = started ? !!form.oauthLocal : onThisMachine();
   const device = form.oauthDevice;
-  const code = words.paste === "code";
   const waiting = started && (local || device) && !form.oauthWaitError ? (
     <div className="aiKeyCheck" role="status"><span className="transferSpin inline" /> {t("Waiting for the sign-in…")}</div>
   ) : null;
   const where = (device?.verification_url || "").replace(/^https?:\/\//, "");
   const paste = (
-    <Field label={code && !local ? t("Authorization code") : t("Callback URL")}
-      hint={code && !local ? t("The code Google shows once you allow it") : t("The full address the sign-in ended on")}>
+    <Field label={t("Callback URL")} hint={t("The full address the sign-in ended on")}>
       <input
         className="aiKeyInput" type="text" spellCheck={false}
-        placeholder={code && !local ? "4/0A…" : code ? "http://127.0.0.1:…/oauth2callback?code=…" : "http://localhost:1455/auth/callback?code=…"}
+        placeholder="http://localhost:1455/auth/callback?code=…"
         value={form.oauthCallback || ""}
         onChange={(event) => setForm((f) => ({ ...f, oauthCallback: event.target.value }))}
         onPaste={(event) => {
@@ -64,21 +59,9 @@ function SignInStep({ form, setForm, busy, start, connect, fields = [] }) {
     </Field>
   );
   return <>
-    {fields.includes("project") ? (
-      <Field label={t("Google Cloud project")}
-        hint={t("Only for Gemini Code Assist Standard or Enterprise: your organization's project ID. Individual accounts can't sign in here.")}>
-        <input
-          className="aiKeyInput" type="text" spellCheck={false} autoComplete="off" placeholder="my-project-123"
-          value={form.oauthProject || ""}
-          onChange={(event) => setForm((f) => ({ ...f, oauthProject: event.target.value }))}
-        />
-      </Field>
-    ) : null}
     <ol className="oauthInstructions">
       <li>{t("Open the sign-in below and log in.")}</li>
-      {local ? <li>{t("Gamma connects as soon as you are done. There is nothing to copy.")}</li> : code ? (
-        <li>{t("Google then shows a code. Copy it and paste it below. Gamma connects right away.")}</li>
-      ) : <>
+      {local ? <li>{t("Gamma connects as soon as you are done. There is nothing to copy.")}</li> : <>
         <li>{t("It ends on a page that cannot load (“localhost refused to connect”). That is expected.")}</li>
         <li>{t("Copy that page's address and paste it below. Gamma connects right away.")}</li>
       </>}
@@ -127,7 +110,7 @@ export function ServiceTiles({ sections, value, onPick }) {
   const [query, setQuery] = React.useState("");
   const cards = sections.flatMap((section) => section.cards);
   const matches = (item) => matchesWords(query, ...[item.label, item.vendor, cardHint(item), billingLabel(item.billing),
-    ...item.plans.map((plan) => plan.label)].filter(Boolean).map((text) => t(text)));
+    ...item.plans.flatMap((plan) => [plan.label, plan.note])].filter(Boolean).map((text) => t(text)));
   const shown = sections.map((section) => ({ ...section, cards: section.cards.filter(matches) })).filter((section) => section.cards.length);
   return (
     <div className="aiConnServices">
@@ -169,7 +152,7 @@ function StepSummary({ glyph, children, action, onAction }) {
 // API key — the provider's own placeholder and "Get a key at …" link
 // (key_placeholder / key_url from the adapter or the service preset),
 // checked live by the debounced model fetch; optional for a local preset
-// and a custom endpoint — or a sign-in (ChatGPT, Gemini); 3 the models, a
+// and a custom endpoint — or a sign-in (ChatGPT); 3 the models, a
 // searchable checklist of the live list with what the catalogs know of each,
 // the list's first one picked when nothing is, and any name added by hand
 // (a saved one the list lacks stays listed), with the name, test model and
@@ -213,8 +196,7 @@ export function ProviderForm({ value, onCancel }) {
   const sections = serviceSections(aiKeysInfo, { only: offered });
   const card = cardOf(sections, service);
   const [changing, setChanging] = React.useState(false);
-  // A preset's note, else the protocol's own (the Gemini sign-in's terms).
-  const note = preset?.note ? t(preset.note) : !preset && service !== "custom" && protocol?.note ? t(protocol.note) : null;
+  const note = preset?.note ? t(preset.note) : null;
   const choose = (next) => {
     const named = services.find((item) => item.id === next);
     const reset = { service: next, models: "", test_model: "", billing: "" };
@@ -315,7 +297,7 @@ export function ProviderForm({ value, onCancel }) {
           </StepSummary>
         ) : oauth ? (
           <SignInStep form={aiKeysForm} setForm={setAiKeysForm} busy={aiKeysBusy}
-            start={startSignIn} connect={connectSignIn} fields={protocol?.signin_fields || []} />
+            start={startSignIn} connect={connectSignIn} />
         ) : (
           <>
             <Field label={t("API key")} hint={editing ? t("Leave empty to keep the current one")

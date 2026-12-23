@@ -56,10 +56,9 @@ def _no_process(monkeypatch) -> list[str]:
 
 
 def _known_ready():
-    """Both agents asked once (the stand-ins, signed in): what the read
+    """Every agent asked once (the stand-ins, signed in): what the read
     paths show from then on, for ``PROBE_TTL_S``."""
-    assert catalog.probe("codex", fresh=True)["ready"]
-    assert catalog.probe("claude", fresh=True)["ready"]
+    assert all(answer["ready"] for answer in catalog.probes(fresh=True))
 
 
 def _patch(c, link_id, status=200, headers=None, **body):
@@ -309,6 +308,14 @@ def test_a_turn_shows_on_the_links_its_detail_to_who_may_act(lab, disk, monkeypa
 
 # --- the agents on this computer ----------------------------------------------------------
 
+def test_antigravity_serves_its_owner_alone(lab, disk):
+    store.set_agent("antigravity", True, by=lab.user)
+    person = {"server": "", "workspace_id": lab.ws, "account": account_of(EDITOR)}
+    r = lab.owner.post("/api/local-agents/antigravity/people", json=person, headers=SHELL)
+    assert r.status_code == 400 and "its terms let no one share a plan" in r.json()["detail"]
+    assert not store.people("antigravity")
+
+
 def test_the_agents_on_this_computer(lab, disk, monkeypatch):
     monkeypatch.setattr(local_agents_api, "_fresh_at", 0.0)
     script = fresh_client()
@@ -327,15 +334,16 @@ def test_the_agents_on_this_computer(lab, disk, monkeypatch):
     agents = r.json()["agents"]
     assert [(a["name"], a["label"], a["found"], a["ready"], a["problem"], a["code"], a["enabled"], a["runs"],
              a["mine"]) for a in agents] == [("codex", "Codex", True, True, "", "", False, "never", False),
-                                             ("claude", "Claude Code", True, True, "", "", True, "ask", True)]
+                                             ("claude", "Claude Code", True, True, "", "", True, "ask", True),
+                                             ("antigravity", "Antigravity", True, True, "", "", False, "never", False)]
     assert r.json()["here"] is True and r.json()["computer"] and r.json()["dirs"] == [] and not calls
 
     # fresh: asked anew, at most once every ten seconds on this server
     script_agent(monkeypatch, disk.log, fail="not_signed_in")
     fresh = lab.owner.get("/api/local-agents", params={"fresh": 1}).json()["agents"]
-    assert [a["problem"] for a in fresh] == [catalog.NOT_SIGNED_IN["codex"], catalog.NOT_SIGNED_IN["claude"]]
-    assert [a["code"] for a in fresh] == ["signed_out", "signed_out"]
-    assert [a["enabled"] for a in fresh] == [False, True]
+    assert [a["problem"] for a in fresh] == [catalog.NOT_SIGNED_IN[name] for name in catalog.AGENTS]
+    assert [a["code"] for a in fresh] == ["signed_out"] * 3
+    assert [a["enabled"] for a in fresh] == [False, True, False]
     asked = len(calls)
     assert asked >= 4
     again = lab.owner.get("/api/local-agents", params={"fresh": 1}).json()["agents"]
@@ -347,3 +355,38 @@ def test_the_agents_on_this_computer(lab, disk, monkeypatch):
     assert r.status_code == 200 and r.json() == {"here": False, "computer": "", "agents": [], "dirs": []}
     r = lab.owner.patch("/api/local-agents/codex", json={"enabled": False})
     assert r.status_code == 404 and r.json()["detail"] == "Agents run on the desktop app's own server."
+
+
+def test_google_login_is_a_desktop_action_that_grants_no_access(lab, disk, monkeypatch):
+    from fake_agents import requests_in
+
+    path = "/api/local-agents/antigravity/login"
+    marker = disk.tmp / "cli-signed-in"
+    script_agent(monkeypatch, disk.log, fail="not_signed_in", login=str(marker))
+    monkeypatch.delenv("GAMMA_SHELL_SECRET", raising=False)
+    assert lab.owner.post(path, headers=SHELL).status_code == 403
+    monkeypatch.setenv("GAMMA_SHELL_SECRET", "the-secret")
+    assert lab.owner.post(path).status_code == 403
+    assert catalog.code("antigravity", catalog.probe("antigravity")) == "signed_out"
+    assert not marker.exists() and not requests_in(disk.log)
+
+    result = lab.owner.post(path, headers=SHELL)
+    assert result.status_code == 200, result.text
+    assert marker.exists() and result.json()["ready"] and result.json()["models"]
+    assert not result.json()["enabled"] and not store.enabled_agents()
+    assert catalog.cached("antigravity")["ready"]
+    # A stale click doesn't prompt again. No access to another owner's account.
+    assert lab.owner.post(path, headers=SHELL).status_code == 200
+    store.set_agent("antigravity", True, by=lab.user)
+    assert lab.editor.post(path, headers=SHELL).status_code == 403
+    assert [m["params"] for m in requests_in(disk.log)] == [{"methodId": "oauth-personal"}]
+
+
+def test_cancelled_google_login_does_not_leak_cli_output(lab, disk, monkeypatch):
+    monkeypatch.setenv("GAMMA_SHELL_SECRET", "the-secret")
+    script_agent(monkeypatch, disk.log, fail="not_signed_in")
+    with local_agents_api._signing_in:
+        assert lab.owner.post("/api/local-agents/antigravity/login", headers=SHELL).status_code == 409
+    result = lab.owner.post("/api/local-agents/antigravity/login", headers=SHELL)
+    assert result.status_code == 400 and "Sign in with Google" in result.text and "sensitive" not in result.text
+    assert not catalog.cached("antigravity")["ready"] and not store.enabled_agents()

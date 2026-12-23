@@ -304,6 +304,7 @@ offers an ask only to an app that takes it (`shellTakes` in
 | `copy-file {ws, page}` (the library page menu's *Copy PDF*, *Copy file*) | `shell:copy-file-from-page` | `copyFileFromPage`: the page's `properties.doc` read from the open server, local or remote, its file fetched with the window's session from `/api/uploads/<hash><ext>` into a `gamma-copy-*` directory of the system's temporary one, named after the page (the copy before it removed), and put on the clipboard as a file (`lib/fileClipboard.js`: macOS `public.file-url`, Windows CF_HDROP through Windows PowerShell's `Set-Clipboard -LiteralPath`, the path in the environment, Linux `text/uri-list`); under the test harness only recorded (`copiedFile`) |
 | `continue-in-terminal {ws, page}` (the chat's computer side, *Continue in a terminal*) | `shell:terminal-from-page` | `terminalFromPage` |
 | `add-synced-folder {ws}` (the library's *Add* menu, *Add a synced folder…*; no second id) | `shell:add-synced-folder-from-page` (its own handler: `fromPage` with the workspace id only) | `addSyncedFolder(ws)` |
+| `sign-in-agent {ws, agent}` (Settings → AI → Local agents, *Sign in with Google*) | `shell:sign-in-agent-from-page` | `signInAgentFromPage` |
 | `set-agent {ws, agent, enabled}` (Settings → AI: an agent of this computer turned on or off) | `shell:set-agent-from-page` | `setAgentFromPage` → `setAgent` |
 | `set-agent-runs {ws, agent, ask}` (Settings → AI: what it may run, `ask` or not) | `shell:agent-runs-from-page` | `agentRunsFromPage` → `setAgentRuns` |
 | `agent-dirs {ws, dir}` (Settings → AI: a directory offered to the agents, `dir` "new" or the one moved) | `shell:agent-dirs-from-page` | `agentDirsFromPage` → `agentDirs` |
@@ -317,13 +318,24 @@ server on this computer (a remote's page is refused with why), and the
 page names no path and no answer: the shell asks its own question and acts
 with its own session on that server, whose account then owns an agent it
 turns on ([docs/dev/local_agents.md](../../docs/dev/local_agents.md) "Who
-turns it on", "The desktop app"). `setAgent(serverId, name, on)` reads
+turns it on", "The desktop app").
+
+`signInAgentFromPage` checks the local server's listing for a signed-out
+Antigravity that is off or belongs to the current account. The shell asks
+for confirmation with *Cancel* selected. Only then does it send
+`POST /api/local-agents/antigravity/login` with the shell's word and no
+body. The installed CLI handles Google sign-in. The page watches the
+agent's readiness and never receives Google credentials. Turning the
+agent on remains a separate decision.
+
+`setAgent(serverId, name, on)` reads
 `GET /api/local-agents` first (an agent on already, or off, is left as it
 is); turning one on asks (`keeping.agentAsk`: *Turn on Codex on this
 computer?*, what it does in the synced folders this computer keeps, and
 that on a server this computer is shown on whoever can sign in there as
-the person, and whoever runs it, can send work to it, buttons *Turn on
-Codex* and *Cancel*), then `PATCH /api/local-agents/<name> {enabled: true}`
+the person, and whoever runs it, can send work to it, then what
+`AGENT_NOTES` holds for that agent, such as Google's data use and personal
+allowance for Antigravity, buttons *Turn on Codex* and *Cancel*), then `PATCH /api/local-agents/<name> {enabled: true}`
 with the shell's word while the bar reads *Checking Codex…* (the server
 asks the agent afresh and refuses one not ready with why), and a notice
 says what came of it (`keeping.agentSaid`: "Codex is on: it talks with you
@@ -351,7 +363,9 @@ what they can then do, and one sentence of consent: their turns run on the
 owner's sign-in, the vendor's terms for personal plans forbid making the
 account available to anyone else, and the owner answers for the account's
 terms), then `POST /api/local-agents/<name>/people` with the shell's word
-(`keeping.personSaid`). Taking a person off is the page's, with its
+(`keeping.personSaid`). An agent the server lists with `lends: false`
+(Antigravity) works for its owner alone: `agentPerson` refuses it before
+asking. Taking a person off is the page's, with its
 session. A page ask carries further ids after its flag (`PAGE_ASKS`' rest,
 each checked as the first one is).
 
@@ -833,8 +847,8 @@ of another server, say their rule as their tooltip (the state's
 library* (`setLibrary`, `PATCH {library}`): whether the files it finds from
 now on are library documents too; the files it holds keep theirs. On a
 server that runs agents, the vault's maker (`item.mine`) reads under the
-switches where the agents are set: *Codex and Claude Code work in this
-folder once they are turned on in Gamma's Settings → AI → Local agents.* (`AGENTS_SET`):
+switches where the agents are set: *The agents turned on in Gamma's
+Settings → AI → Local agents work in this folder.* (`AGENTS_SET`):
 the agents are the computer's, set from Gamma's page ("A page's asks"
 above). Its everyday actions follow as a bar of round buttons
 (`.vaultBar`: *Sync now*, *Pull now*, *Push now*, *Pause* or *Resume*, and

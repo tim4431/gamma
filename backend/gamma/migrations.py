@@ -2481,6 +2481,32 @@ def _v75_file_modes_workspace(ws: str, pages: sqlite3.Connection, data) -> None:
                       "WHERE b.parent_id IN ('root', 'trash') AND json_extract(b.properties, '$.doc.format') = 'text'")
 
 
+def _v76_gemini_signin(conn: sqlite3.Connection) -> None:
+    """Remove retired Google sign-ins from personal and shared connections.
+    Only the protocol is needed, even when the tokens are sealed. Keep API
+    keys, model choices (a removed model reads as missing) and usage history.
+    Unreadable and unchanged settings stay untouched on every run."""
+    def cleaned(raw):
+        value = _json_or_none(raw)
+        entries = value.get("providers") if isinstance(value, dict) else None
+        if not isinstance(entries, list):
+            return None
+        kept = [e for e in entries if not (isinstance(e, dict) and e.get("protocol") == "gemini-signin")]
+        return json.dumps({**value, "providers": kept}) if len(kept) != len(entries) else None
+
+    if "user_id" in _columns(conn, "user_prefs"):
+        rows = conn.execute("SELECT user_id, value FROM user_prefs WHERE workspace_id = '' AND key = 'ai-settings'")
+        for user_id, raw in rows.fetchall():
+            if updated := cleaned(raw):
+                conn.execute("UPDATE user_prefs SET value = ? WHERE user_id = ? AND workspace_id = '' "
+                             "AND key = 'ai-settings'", (updated, user_id))
+    if _columns(conn, "settings"):
+        row = conn.execute("SELECT value FROM settings WHERE key = 'ai_providers'").fetchone()
+        if row and (updated := cleaned(row[0])):
+            conn.execute("UPDATE settings SET value = ? WHERE key = 'ai_providers'", (updated,))
+    conn.commit()
+
+
 def _v71_entry_lists(conn: sqlite3.Connection) -> tuple[dict, dict]:
     """``(own, shared)``: every account's own AI provider entries as
     ``{account id: {entry id: entry}}`` (its ``ai-settings`` pref) and the
@@ -2787,6 +2813,7 @@ STEPS = [
     (70, "integration_deletes", _v70_integration_deletes),
     (71, "ai_models", _v71_ai_models),
     (75, "file_modes", _v75_file_modes),
+    (76, "gemini_signin", _v76_gemini_signin),
 ]
 
 # The workspace parts of the steps from version 34 on: (version, name,

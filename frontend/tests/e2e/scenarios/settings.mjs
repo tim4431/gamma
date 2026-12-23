@@ -820,75 +820,22 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  // The Gemini sign-in (docs/dev/ai.md "The Gemini sign-in"): its card says
-  // Google serves it only to organizations' licenses now and that its terms
-  // forbid it; the license's Google Cloud project is typed first, and from a
-  // browser on another machine Google ends on a page showing a code, which
-  // connects once pasted, with the project. Google's side is faked as
-  // ChatGPT's is above.
-  await step("settings: the Gemini sign-in warns of Google's terms, and the code Google shows connects once pasted, with the organization's project", async () => {
+  await step("settings: Gemini uses an AI Studio key and directs Google AI subscribers to Antigravity", async () => {
     const { ctx, page } = await setup();
     try {
-      await page.evaluate(() => {
-        window.open = (url) => { window.testSignInUrl = url; return null; };
-      });
-      let waits = 0;
-      await page.route("**/api/ai/oauth/gemini-signin/start", (route) => route.fulfill({ json: {
-        auth_url: "https://accounts.google.com/o/oauth2/v2/auth?state=g-state", state: "g-state", local: false, device: null } }));
-      await page.route("**/api/ai/oauth/gemini-signin/status", (route) => { waits++; return route.fulfill({ json: { ready: false, error: "" } }); });
-      // The server's side: refused as an individual account without the
-      // project (gemini_oauth.RETIRED's words), connected with it.
-      const completes = [];
-      await page.route("**/api/ai/oauth/gemini-signin/complete", async (route) => {
-        const body = route.request().postDataJSON();
-        completes.push(body);
-        if (!body.project) {
-          await route.fulfill({ status: 400, json: { detail: "Gemini setup failed: Google says this account can't use Gemini here: "
-            + "This client is no longer supported for Gemini Code Assist for individuals. Google retired this sign-in for "
-            + "individual accounts (free, Google AI Pro and Ultra) in June 2026." } });
-          return;
-        }
-        const info = await user.api("/api/ai/settings");
-        info.providers.push({ id: "gemini-test", protocol: "gemini-signin", name: "Gemini", models: "gemini-test-pro",
-          oauth_connected: true, quota: true, service: "gemini-signin", billing: "subscription" });
-        await route.fulfill({ json: info });
-      });
-      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: { models: ["gemini-test-pro", "gemini-test-flash"] } }));
-      // The faked sign-in's plan, which the pane reads by itself once it is listed.
-      await page.route("**/api/ai/providers/gemini-test/usage", (route) => route.fulfill({ json: { available: false, auth: false,
-        reason: "The provider returned no usage windows." } }));
       await openSettings(page);
       await nav(page, "Models").click();
       await page.getByRole("button", { name: "Add connection", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Connect an AI service", exact: true });
-      await dialog.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "Gemini", exact: true }).click();
-      await dialog.getByText(/^Since June 2026 Google serves this sign-in only to Gemini Code Assist Standard and Enterprise.*Google's terms forbid/).waitFor();
-      await dialog.getByText("Sign in with Google", { exact: true }).waitFor();
-      await dialog.getByRole("button", { name: "Open Google sign-in", exact: true }).click();
-      await until(() => page.evaluate(() => !!window.testSignInUrl));
-      const code = dialog.getByRole("textbox", { name: /Authorization code/ });
-      await code.waitFor();
-      // Pasting Google's code connects: no Connect click, no waiting on the server.
-      await code.evaluate((input, text) => {
-        input.focus();
-        const data = new DataTransfer();
-        data.setData("text/plain", text);
-        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-      }, "4/0AfakeGoogleCode12345");
-      // Refused without the project: Google's words and the way left; the
-      // project typed then connects the same sign-in with Connect.
-      await dialog.getByText(/Google retired this sign-in for individual accounts/).waitFor();
-      await dialog.getByRole("textbox", { name: /Google Cloud project/ }).fill("acme-gemini-01");
-      await dialog.getByRole("button", { name: "Connect", exact: true }).click();
-      // A sign-in just made: the dialog goes on connecting, now on its models,
-      // the sign-in folded into a line.
-      const edit = dialog;
-      await edit.getByPlaceholder("Search 2 models", { exact: true }).waitFor();
-      await until(() => edit.locator(".aiConnSummary").last().innerText().then((text) => text.includes("Signed in")), { what: "the sign-in in a line" });
-      assertEq(completes.map((c) => [c.callback, c.project || ""]).join(" | "),
-        "4/0AfakeGoogleCode12345, | 4/0AfakeGoogleCode12345,acme-gemini-01", "the same sign-in tried again with the project");
-      assertEq(waits, 0, "nothing to wait for: the code comes from the person");
-      assertNoProblems(page, [/^POST \/api\/ai\/oauth\/gemini-signin\/complete -> 400$/]);
+      const subs = dialog.getByRole("group", { name: "Sign in or subscription", exact: true });
+      await subs.waitFor();
+      assertEq(await subs.getByRole("button", { name: /Gemini/ }).count(), 0, "no Google subscription OAuth provider");
+      await dialog.getByRole("searchbox", { name: "Search services", exact: true }).fill("Google AI plan");
+      await dialog.getByRole("group", { name: "API key", exact: true }).getByRole("button", { name: "Gemini", exact: true }).click();
+      await dialog.getByText(/Settings → AI → Local agents.*Sign in with Google and turn on Antigravity.*separate billing/).waitFor();
+      await dialog.getByRole("link", { name: "Get a key at aistudio.google.com/apikey" }).waitFor();
+      assertEq(await dialog.getByRole("button", { name: /Google sign-in/ }).count(), 0);
+      assertNoProblems(page);
     } finally { await ctx.close(); }
   });
 

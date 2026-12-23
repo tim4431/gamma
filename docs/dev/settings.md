@@ -1020,8 +1020,8 @@ AI:
   [SettingsAgents.jsx](../../frontend/src/settings/SettingsAgents.jsx)):
   the agents on the account's computers, the ones the chat's picker and the
   comment fields list beside Gamma AI ([local_agents.md](local_agents.md)
-  "The client"); Gamma AI's model is Models', and how Codex or Claude Code
-  reads the library from its terminal is Integrations'. The rail offers the
+  "The client"); Gamma AI's model is Models', and how an assistant such as
+  Codex or Claude Code reads the library from its terminal is Integrations'. The rail offers the
   pane only where a section of it would show (`chat/agents.js`
   `showsLocalAgents`, over the two reads the sections draw): this
   computer's agents, on the desktop app's own server (`GET
@@ -1048,11 +1048,19 @@ AI:
   the pane opens), a section **This computer: TIM-PC** (its chip in the
   pane's index says the short "This computer", `chip.short`): each agent found,
   its version and whether it is signed in (its problem, by its code, else
-  this computer's own sentence), its switch (SettingsKit's `Toggle`), and once it is on and the
+  this computer's own sentence). On a desktop with Antigravity missing,
+  its row links to the official CLI installer. When signed out, **Sign in
+  with Google** asks the shell to confirm and start ACP authentication.
+  A browser names the computer where the user can sign in. A desktop app
+  without the `sign-in-agent` capability shows an update hint.
+  The page watches for a change in readiness. Login leaves the switch
+  unchanged. Each agent has its switch (SettingsKit's `Toggle`), and once it is on and the
   account's, its own rows nested under the switch (`.setSubRows`, a
   layout-only indent by the icon's column): **What Codex may run**
-  (*Sandbox only* or *Ask first*, with *No commands* as Claude Code's
-  limited option), **Gamma tools for Codex** and the people it lets use it.
+  (*Sandbox only* or *Ask first*, with *No commands* as Claude Code's and
+  Antigravity's limited option), **Gamma tools for Codex** and the people it
+  lets use it (no such row for an agent whose `lends` is false,
+  Antigravity: [local_agents.md](local_agents.md#a-co-authors-turn)).
   **Customize** opens the same [tool presets and individual permissions](local_agents.md#tool-permissions-for-a-local-chat)
   as Chat settings. **Tools & permissions → Manage agents…** leads here
   whenever the Local agents pane is available. Co-authors appear in
@@ -1220,9 +1228,9 @@ AI:
     the account's own (both forms' state is `useProviderEditor`, here over
     `/api/admin/ai-providers`, which `PANE_READS.ai` reads for an admin; the
     account's list is over `/api/ai/providers` in App). An entry is an
-    API-key service or a sign-in (ChatGPT, Gemini) made with the account
-    form's steps (`/api/admin/ai-providers/<protocol>/*`; [ai.md](ai.md)
-    "How a sign-in reaches the server", "The Gemini sign-in"); the dialog
+    API-key service or a ChatGPT sign-in made with the account form's steps
+    (`/api/admin/ai-providers/chatgpt/*`; [ai.md](ai.md)
+    "How a sign-in reaches the server"); the dialog
     is titled "Connect a shared AI service" ("Edit shared connection" for
     an entry) and tests a new entry once it is saved. Its last step, **Who
     may use it**, is the shared form's own: three `IconChoices` tiles —

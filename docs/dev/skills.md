@@ -6,8 +6,8 @@ mentions `/name`, at its start or anywhere further on, runs it: the
 instructions go to the model ahead of the message, and what follows the
 name is what the skill works on. One message runs several, as Codex has it.
 Gamma AI's library agent may also load a skill itself, from a list of names
-and descriptions, through the `load_skill` tool. A computer's agent (Codex
-or Claude Code, [local_agents.md](local_agents.md)) runs a skill from "/" as
+and descriptions, through the `load_skill` tool. A computer's agent (Codex,
+Claude Code or Antigravity, [local_agents.md](local_agents.md)) runs a skill from "/" as
 well. The format is the Agent Skills `SKILL.md`; why Gamma took it, and what
 it took from Claude Code and Codex, is in
 [the research note](../research/chat-skills.md).
@@ -610,8 +610,9 @@ mention and the skills it stores and posts.
 ## Left out
 
 - **The agents' own skills.** Codex's skill list and Claude Code's skills
-  are not offered: a Codex turn Gamma runs has its plugins off, and Claude
-  Code runs under a `--tools` list without `Skill`
+  are not offered: a Codex turn Gamma runs has its plugins off, Claude
+  Code runs under a `--tools` list without `Skill`, and Antigravity on
+  Gamma's own profile, which holds none of the person's
   ([local_agents.md](local_agents.md#trust)). They would be another
   catalog source, and mean revisiting that trust section.
 - **A computer's agent loading a skill itself** (an MCP `load_skill` on

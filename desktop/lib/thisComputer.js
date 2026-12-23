@@ -158,12 +158,12 @@ async function agentsOf(serverId) {
 
 // The agent `name` of that listing, null for one the server did not list.
 async function agentOn(serverId, name) {
-  if (!Object.prototype.hasOwnProperty.call(keeping.AGENT_LABELS, name)) throw new Error(`An agent is codex or claude, not ${name}`);
+  if (!Object.prototype.hasOwnProperty.call(keeping.AGENT_LABELS, name)) throw new Error(`Gamma knows no agent named ${name}`);
   const at = await agentsOf(serverId);
   return { ...at, found: at.agents.find((a) => a.name === name) || null };
 }
 
-// `name` ('codex' or 'claude') turned on (`on`) or off for this computer,
+// `name` (a name of keeping.AGENT_LABELS) turned on (`on`) or off for this computer,
 // where it works for the account in its chats here (in a synced folder's
 // directory, one offered to it or one of its own), and for a server this
 // computer is shown on. Turning one on is the
@@ -204,7 +204,7 @@ async function setAgent(serverId, name, on, confirmed) {
 }
 
 // What an agent of this computer may run beyond its confinement: 'ask', it
-// may ask (Codex to go past its sandbox, Claude Code to run a command): in
+// may ask (Codex to go past its sandbox, the others to run a command): in
 // the account's chats of the host, wherever the agent works, and, for a turn
 // started on another server this computer is shown on, in the bar of this
 // window alone (lib/agentAskBar.js); or 'never'.
@@ -240,7 +240,7 @@ async function agentDirs(serverId, dirId) {
   const was = dirs.find((d) => d.id === dirId);
   if (dirId !== 'new' && !was) throw new Error('That directory is no longer offered to the agents.');
   const picked = await ctx.pickDirectory(was ? `Move “${was.name}”` : 'Offer a directory to the agents',
-    'Choose a directory on this computer. Codex and Claude Code can then work in it from a chat whose page is in no synced folder.',
+    'Choose a directory on this computer. The agents turned on in Gamma can then work in it from a chat whose page is in no synced folder.',
     was ? path.dirname(was.path) : undefined);
   if (!picked) return null;
   const entries = was ? dirs.map((d) => (d.id === dirId ? { id: d.id, path: picked, name: d.name } : d))
@@ -262,11 +262,13 @@ async function agentDirs(serverId, dirId) {
 // asks, Cancel the default (`confirmed` answers in tests), with the one
 // sentence of consent (keeping.personAsk: the owner answers for the
 // account's terms), and the POST carries the shell's word. Taking a person
-// off asks nothing: the page does it with its session. → false when they
-// were named already, null when cancelled.
+// off asks nothing: the page does it with its session. An agent whose terms
+// let no one share a plan (`lends` false) is refused before any question.
+// → false when they were named already, null when cancelled.
 async function agentPerson(serverId, name, placeId, account, confirmed) {
   const { origin, api, found } = await agentOn(serverId, name);
   if (!found || !found.enabled || !found.mine) throw new Error(`Turn ${keeping.AGENT_LABELS[name]} on first.`);
+  if (found.lends === false) throw new Error(`${keeping.AGENT_LABELS[name]} works for you alone: its terms let no one share a plan.`);
   const listed = await api(origin, '/api/local-agents/people');
   const place = (listed.places || []).find((p) => p.workspace_id === placeId && (p.people || []).some((x) => x.id === account));
   if (!place) throw new Error('That person does not edit a workspace you share with them.');
@@ -285,7 +287,7 @@ async function agentPerson(serverId, name, placeId, account, confirmed) {
 }
 
 // Settings → AI's asks about the agents of this computer (preload.js
-// PAGE_ASKS `set-agent`, `set-agent-runs`, `agent-dirs`, `agent-person`, and
+// PAGE_ASKS `sign-in-agent`, `set-agent`, `set-agent-runs`, `agent-dirs`, `agent-person`, and
 // below, `add-server`, `remove-server`, `link-asks`):
 // only on a page of a server on this computer, the shell then asking its
 // own question.
@@ -297,6 +299,39 @@ const setAgentFromPage = async (wsId, name, on) => setAgent(pageAgents(), name, 
 const agentRunsFromPage = async (wsId, name, asks) => setAgentRuns(pageAgents(), name, asks ? 'ask' : 'never');
 const agentDirsFromPage = async (wsId, dirId) => agentDirs(pageAgents(), dirId);
 const agentPersonFromPage = async (wsId, name, _flag, placeId, account) => agentPerson(pageAgents(), name, placeId, account);
+
+// The only supported interactive login is Antigravity's. The agent on
+// this computer opens Google's page and keeps the credentials itself.
+// Never take a URL, command, credentials or confirmation from the page.
+async function signInAgentFromPage(_wsId, name) {
+  const serverId = pageAgents();
+  if (name !== 'antigravity') throw new Error('Only Antigravity can sign in here.');
+  const { origin, api, found } = await agentOn(serverId, name);
+  if (!found || found.code !== 'signed_out' || (found.enabled && !found.mine)) {
+    throw new Error('Antigravity is unavailable for sign-in. Check Local agents in Settings.');
+  }
+  const choice = await ctx.ask({
+    type: 'question', message: 'Sign in to Antigravity with Google?',
+    detail: 'Antigravity CLI will open Google in your browser and keep your sign-in on this computer. '
+      + (found.enabled ? 'Your Antigravity chats will use this Google account.' : 'You can turn on Antigravity separately in Local agents.'),
+    buttons: ['Sign in with Google', 'Cancel'], defaultId: 1, cancelId: 1,
+  }, 1);
+  if (choice !== 0) return null;
+  ctx.busy = 'Finish signing in to Antigravity in your browser…';
+  ctx.pushState();
+  try {
+    const entry = await api(origin, '/api/local-agents/antigravity/login', {
+      method: 'POST', headers: ctx.shellWord(origin),
+    });
+    if (!entry.ready) throw new Error(entry.problem || 'Choose Sign in with Google again in Local agents.');
+    ctx.showNotice(entry.enabled ? 'Signed in to Antigravity.' : 'Signed in. Turn on Antigravity in Local agents to chat with Gemini.');
+    return true;
+  } finally {
+    ctx.busy = null;
+    ctx.pushState();
+    ctx.refreshKeeping().catch(() => {});
+  }
+}
 
 // Settings → AI → Local agents' Other servers using these agents, on local server
 // `serverId` (step 4.1 of docs/research/agents-as-participants-plan.md): a
@@ -667,6 +702,7 @@ module.exports = {
   setAgentRuns,
   agentDirs,
   agentPerson,
+  signInAgentFromPage,
   setAgentFromPage,
   agentRunsFromPage,
   agentDirsFromPage,

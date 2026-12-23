@@ -193,6 +193,7 @@ test('turning on an agent of this computer is asked with what it does here and w
     ' It talks with you in the chat and answers the comments you send it. On a server this computer is shown on, whoever can sign in there as you, and whoever runs it, can send work to Codex here: Codex reads your files, and its answers are stored on that server.');
   assert.deepEqual(codex.buttons, ['Turn on Codex', 'Cancel']);
   assert.match(keeping.agentAsk('claude').detail, /^Claude Code will work for you .*: it edits files in the directory it works in and runs no commands\. /);
+  assert.match(keeping.agentAsk('antigravity').detail, /runs no commands[\s\S]*can’t lend it to co-authors[\s\S]*400 file names[\s\S]*Google may review/);
   assert.equal(keeping.agentSaid('codex', true), 'Codex is on: it talks with you in the chat and answers the comments you send it.');
   assert.equal(keeping.agentSaid('claude', true), 'Claude Code is on: it talks with you in the chat and answers the comments you send it.');
   assert.equal(keeping.agentSaid('codex', false), 'Codex is off on this computer.');

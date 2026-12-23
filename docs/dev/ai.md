@@ -8,7 +8,7 @@ loop runs, and what the user controls. The tools themselves are catalogued in
 `gamma/ai_roles.py` (the model each task uses),
 `gamma/ai_protocols/` (one adapter per wire), `gamma/ai_client.py`,
 `gamma/ai_catalog.py`, `gamma/ai_context.py`, `gamma/ai_tools/`,
-`gamma/chatgpt_oauth.py`, `gamma/gemini_oauth.py`, `gamma/routers/ai.py`,
+`gamma/chatgpt_oauth.py`, `gamma/routers/ai.py`,
 `gamma/routers/agent_changes.py` (an agent's or a person's changes
 accepted, rejected and undone), `gamma/change_tracking.py` (a person's
 changes as suggestions), `gamma/page_reading.py` and
@@ -152,12 +152,13 @@ gpt-/o-family filter on its model listing. Compatible servers get
 embedding/audio/image models). Anthropic subscription sign-in is
 deliberately absent: Anthropic's terms forbid third-party apps from routing
 requests through Free/Pro/Max plan credentials, so Claude is reached with a
-Console API key. Google's terms forbid the same for Gemini CLI's sign-in,
-and Google has suspended accounts for it; since June 2026 Google also
-serves that sign-in only to organizations' Gemini Code Assist licenses. It
-is still offered, at the developer's request, for those licenses, with the
-warning on its card ("The Gemini sign-in" below); the supported way is the
-Gemini API key preset.
+Console API key. The Gemini preset uses an AI Studio key. Eligible Google
+AI Pro and Ultra subscribers may claim monthly credits for a paid key.
+The preset also explains how to chat using the subscriber's Antigravity
+allowance. [Antigravity](local_agents.md#antigravity) runs on their own
+computer and manages Google authentication. [Subscription options and
+limits](../research/gemini-subscription.md) explains why Gamma keeps these
+two billing paths separate.
 
 The Connections section also exposes `POST /api/ai/providers/{id}/usage`,
 for any connection with a quota reader (`ai_protocols.quota_reader`: a
@@ -465,8 +466,8 @@ The connect dialog's first step shows every way to connect as a tile with
 its logo, in three groups (`serviceSections` in `settings/aiServices.js`,
 pure, `tests/aiServices.test.mjs`), with a search box over them:
 
-- "Sign in or subscription": the sign-in protocols (ChatGPT, Gemini), then
-  the presets billed as a subscription;
+- "Sign in or subscription": the sign-in protocol (ChatGPT), then the
+  presets billed as a subscription;
 - "API key": the key protocols (Anthropic, OpenAI API), then the
   pay-per-token presets;
 - "On your computer or network": the local presets, then "Custom
@@ -482,12 +483,9 @@ name and, under it, what tells it apart from its group's other tiles
 the billing word the group's caption says), every tile one height and as
 many to a row as fit (two in the dialog, one on a phone); each group's
 caption has its icon (a subscription's sparkles, a key, a computer). A preset's
-`note`, or a protocol's (`Protocol.note`, sent with the protocols: the
-Gemini sign-in's terms warning), is a line under its tile's plans. The
-chat's setup card keeps its own tiles (`aiServiceTiles` in
-`settings/aiServices.js`: the protocols without a note, then Other), so
-the Gemini sign-in is offered only in the dialog, under its warning. All
-presets ride the `openai` wire. The branches for OpenAI's
+`note` is a line under its tile's plans. The chat's setup card keeps its
+own tiles (`aiServiceTiles` in `settings/aiServices.js`: the protocols,
+then Other). All presets ride the `openai` wire. The branches for OpenAI's
 and Anthropic's own endpoints (`is_openai_platform`,
 `is_anthropic_platform`) never apply to them.
 
@@ -507,7 +505,8 @@ A coding-plan subscription is an API key the vendor's console makes for
 its plan, pointed at the plan's own endpoint, so it is an ordinary key
 entry, billed as a subscription (Kimi Code, the Qwen and GLM Coding Plans).
 Alibaba's terms allow the Qwen Coding Plan only inside coding tools; the
-preset's `note` says so under the plan. OpenCode's Console translates
+preset's `note` says so under the plan, as Gemini's says how a Google plan
+is used. OpenCode's Console translates
 between wire formats, so Chat Completions reaches every text model it
 serves: Zen bills credits per token and lists its models publicly with
 their prices; Go is a monthly subscription with 5-hour, weekly and monthly
@@ -565,7 +564,7 @@ the brand has one (Claude's for Anthropic, Gemini, DeepSeek, Kimi, Qwen),
 the mono one elsewhere (OpenAI's for the API and the ChatGPT sign-in,
 Z.ai's for GLM, OpenRouter, OpenCode, Groq, Ollama). `serviceMark` picks
 a mark by the service's vendor, its id up to the first `-` (`kimi-code`
-is Kimi's, `qwen-coding-cn` Qwen's, `gemini-signin` Gemini's), and `chatgpt` wears OpenAI's. A
+is Kimi's, `qwen-coding-cn` Qwen's), and `chatgpt` wears OpenAI's. A
 custom endpoint, and an id with no mark, draws the globe (the chip draws
 nothing). A mono mark takes the colour of the text around it; a colour
 fill is lifted a quarter of the way toward the ink on a dark scheme
@@ -633,14 +632,14 @@ branches on a protocol id. Routes, the chat loop, `ai_settings` and
 
 | Concern | Adapter member |
 |---|---|
-| what the form offers | `label`, `base_url` (env default, `config.AI_BASE_URLS`), `auth` (`"key"` / `"oauth"` + the `oauth` module: the sign-in's `begin` / `status` / `redeem` and its token refresh), `entry_name` (a new sign-in entry's name), `entry`, `key_placeholder` / `key_url` (the key field's hint and "Get a key at" link, for the provider's own endpoint), `note` (a sentence under its card in the connect dialog) |
+| what the form offers | `label`, `base_url` (env default, `config.AI_BASE_URLS`), `auth` (`"key"` / `"oauth"` + the `oauth` module: the sign-in's `begin` / `status` / `redeem` and its token refresh), `entry_name` (a new sign-in entry's name), `entry`, `key_placeholder` / `key_url` (the key field's hint and "Get a key at" link, for the provider's own endpoint) |
 | the chat call | `tool_wire(conf)` (the wire a call with tools goes over: this one, or a sibling, as OpenAI's Responses API is for an entry on OpenAI's own platform), `wire(conf, tools)` (`tool_wire` when the call carries tools, else this one), `request(...)`, `reply_text`, `stop_reason` (a whole reply's), `read_reply`, `streams_only` |
 | speed tiers | `speeds` (canonical name → the value this wire sends), `speed_value(speed)`, `speed_tiers(conf)` (what an entry may be asked for when its own listing names none) |
-| the stream | `events` (one loop in the base) over `sse` (one event per `data:` line; the Gemini wire's joins an event's lines, `sse_events`), `stream_event` / `stream_end`, with `("reasoning", …)` before the tool calls where the wire reports thinking; a stream without a single event raises `NotAnAIStream` |
+| the stream | `events` (one loop in the base) over `sse_json` (one event per `data:` line), `stream_event` / `stream_end`, with `("reasoning", …)` before the tool calls where the wire reports thinking; a stream without a single event raises `NotAnAIStream` |
 | token counts | `usage(raw)` → `{input, output, cache_read, cache_write}` |
 | models | `models_request`, `models(data, conf)` → `[{id, context_window, efforts, speeds, images, price}]` (`listed_window` / `listed_efforts` / `listed_speeds` / `listed_images` / `listed_price` read whatever the listing carries; `price` None when it names none, False for one that varies with something no call reports), `catalog_hints` |
 | credential check | `ping_request` (default: the model listing) |
-| quota | `has_account_usage`, `account_usage_request`, `account_usage`, `refusal(status)`: the protocol's own quota (the ChatGPT and Gemini sign-ins). A preset's reader in `ai_protocols/quota.py` answers the same three; `ai_protocols.quota_reader(conf)` picks one ("Other services") |
+| quota | `has_account_usage`, `account_usage_request`, `account_usage`, `refusal(status)`: the protocol's own quota (the ChatGPT sign-in). A preset's reader in `ai_protocols/quota.py` answers the same three; `ai_protocols.quota_reader(conf)` picks one ("Other services") |
 | attachments, dictation | `native_pdf`, `transcription` (a rank), `transcription_request`, `transcript` |
 | hosted web search | `hosted_web_search(conf, site)`: the provider's own search tool as the tools entry to send, limited to one domain when `site` is given (Anthropic's `allowed_domains`, the Responses wires' `filters.allowed_domains`), or None; asked of `tool_wire(conf)`, the wire a call with tools goes over. A tool spec with a `hosted` entry goes out as that entry. A stream that used it yields `("web_searched", {"error"})` as each search runs (the provider's error code when one failed, else "") and `("web_sources", [{url, title, date?}])` for the pages it found, `date` the provider's own date of a page (Anthropic's `page_age`). `search_web`'s AI engine runs it ([ai_tools.md](ai_tools.md) "search_web") |
 
@@ -649,13 +648,11 @@ OpenAI and every compatible server), `responses.py` (the Responses API that
 OpenAI's platform and the ChatGPT backend both speak; `openai-responses` is
 the variant an OpenAI entry switches to for tool calls, never an entry's own
 protocol), `chatgpt.py` (the Codex backend: its listing, quota and client
-version), `gemini.py` (Google's Code Assist backend, Gemini's
-generateContent wrapped: "The Gemini sign-in"). `quota.py` holds the quota readers a preset names (OpenCode
-Go's). `ai_client.py` is the transport (open, read, stream, errors);
+version). `quota.py` holds the quota readers a preset names (OpenCode Go's). `ai_client.py` is the transport (open, read, stream, errors);
 `ai_catalog.py` fetches and caches listings, context windows and prices
 (`fetch_json` is the one fetch every listing, quota and ping goes through).
-The sign-in flows themselves (`chatgpt_oauth.py`, `gemini_oauth.py`) are
-provider-specific by nature; their routes are one set,
+The sign-in flow itself (`chatgpt_oauth.py`) is provider-specific by nature;
+the routes are one set for any sign-in protocol,
 `/api/ai/oauth/<protocol>/start|status|complete` (`routers/ai.py`
 `signin_flow`: the protocol's `oauth` module, a 404 for any other).
 
@@ -673,7 +670,7 @@ Models › Shared with everyone, `/api/admin/ai-providers*`), so the members of 
 not each need a key. A shared entry has an account entry's shape (`id, name,
 protocol, api_key, base_url, models, test_model, created_at`, plus `oauth`
 for a sign-in) and an `access`, who may use it (below). It holds an API
-key, or a sign-in (ChatGPT, Gemini) the admin makes from the same form:
+key, or a ChatGPT sign-in the admin makes from the same form:
 `POST /api/admin/ai-providers/<protocol>/start`, `status` and `complete`, the
 account flow's `begin_signin` / `redeem_signin` with the
 state bound to `("server", <admin>)`, so neither flow's state redeems on
@@ -910,8 +907,7 @@ of three endings:
   from loopback (the desktop app's own server, a localhost install; a
   reverse proxy on the same host passes only the second test), the server
   listens on `127.0.0.1:1455` for the redirect and exchanges its code. The
-  listener (`gamma/oauth_callback.py`, the Gemini sign-in's too) takes the
-  port only while such a sign-in waits and never with
+  listener (`gamma/oauth_callback.py`) takes the port only while such a sign-in waits and never with
   `SO_REUSEADDR` on Windows, so Codex CLI's own login or another Gamma
   server holding the port makes it fall back to the other two.
 - **Device code.** Otherwise `start` also asks OpenAI for a one-time code
@@ -933,135 +929,6 @@ the Connect button, and in Chromium the address is also picked up from the
 clipboard when the tab regains focus (the browser asks once). Both are
 unofficial OpenAI endpoints, like the rest of this flow, so they may need
 maintenance.
-
-### The Gemini sign-in
-
-The protocol `gemini-signin` signs in with a Google account through
-Gemini CLI's OAuth client and calls Google's Code Assist backend, which is
-what Gemini CLI does. Calls count against the account's Gemini Code Assist
-license. **Since 2026-06-18 Google serves this client only to Gemini Code
-Assist Standard and Enterprise**, an organization's license on a Google
-Cloud project. Individual accounts (free, Google AI Pro and Ultra) are
-refused at setup with "This client is no longer supported for Gemini Code
-Assist for individuals", and Google points them to Antigravity. **Google's
-terms also forbid this client in third-party software, and accounts have
-been suspended for it** ([research note](../research/gemini-signin.md)).
-The developer asked for it anyway, for an organization's license, so it
-ships with both warnings in the protocol's `note`, shown under its card in
-the connect dialog, and it is never one of the chat setup card's tiles.
-Antigravity's sign-in is not offered: posing as that client is what got
-accounts banned. The supported way to reach Gemini is the `gemini` API key
-preset. The sign-in flow is `gamma/gemini_oauth.py`, and the wire is
-`gamma/ai_protocols/gemini.py`.
-
-**The sign-in.** It uses the routes every sign-in uses
-(`/api/ai/oauth/gemini-signin/start|status|complete`, and
-`/api/admin/ai-providers/gemini-signin/*` for a shared entry), with the same
-pending-state rules as ChatGPT's: in memory, 15 minutes, bound to its
-owner. One difference: the sign-in ends only once setup succeeds (below).
-The step's first field is the license's **Google Cloud project**, the
-protocol's one `signin_fields` entry. `complete` takes it as `project`, and
-the route passes it to the flow's `redeem` (`routers/ai.py`
-`signin_fields`), so no route branches on the protocol. The OAuth calls are `gamma/cloud_oauth.py`'s, the
-helpers the Drive backup's Google sign-in uses: an authorization URL with
-PKCE, `access_type=offline` and `prompt=consent` (so a refresh token
-always comes back), and the code traded with the client's secret, which
-Google doesn't treat as secret for a desktop client. A grant without the
-`cloud-platform` scope is refused. Google gives a desktop client no device
-codes, so a sign-in ends in one of two ways:
-
-- **Caught.** On this machine (`_same_machine`, as for ChatGPT), a listener
-  on a free loopback port takes the redirect to
-  `http://127.0.0.1:<port>/oauth2callback`. Google lets a desktop client
-  use any loopback port, so nothing else can hold it. The listener closes
-  once no local sign-in waits.
-- **Pasted.** Anywhere else the redirect is
-  `https://codeassist.google.com/authcode`, Google's page that shows the
-  code. The form asks for an "Authorization code" and connects as soon as
-  one is pasted (`signInAddress` in `settings/aiServices.js` knows the
-  `4/0A…` shape, and the clipboard is read on focus as for ChatGPT).
-
-**Setup.** The code is traded first, and the tokens wait in the pending
-sign-in (`tokens`). Then `setup` finds the account's Code Assist project
-as Gemini CLI's `setup.ts` does with `GOOGLE_CLOUD_PROJECT` set:
-`loadCodeAssist` names the project typed (`cloudaicompanionProject`, and
-`duetProject` in its metadata) and answers the project and plan of an
-account that is set up. A license that leaves the project out runs on the
-one typed. Otherwise the default tier is onboarded with `onboardUser`, a
-long-running operation polled (`GET operations/…`) for up to 60 s: on the
-typed project for a tier that needs the user's own
-(`userDefinedCloudaicompanionProject`), with none for a tier on Google's
-own project. The project id is stored as the sign-in's `account_id`, the
-field the runtime conf carries, and the plan name as `plan`. A project
-must be an ID (`my-project-123`), not the project number, which Code
-Assist refuses. Google may refuse in other ways, and each becomes the
-sign-in's error:
-
-- "verify this account first: open <link>" (`VALIDATION_REQUIRED`);
-- the ineligible tiers' own reasons. Without a project, `RETIRED` follows
-  them: individual accounts were retired in June 2026, so enter the
-  organization's project, or use a Gemini API key;
-- a tier that needs its project when none was typed.
-
-A failed setup leaves the sign-in waiting with its tokens. The user types
-the project, and Connect (or a paste again) tries setup once more without
-a second Google sign-in or a second trade of the one-shot code. The form
-marks a sign-in the server holds as `oauthReady`, and `busy` keeps two
-redeems from trading one code. The e-mail comes from the userinfo
-endpoint. These calls, and the token calls, go through
-`gamma/cloud_http.py`.
-
-**Tokens.** Google doesn't rotate refresh tokens. `refresh` makes one try,
-because it runs in front of a chat request (`cloud_oauth.refresh`'s
-`attempts`). A grant Google refuses (`invalid_grant`, a refused client)
-ends the sign-in. Any other failure raises
-`chatgpt_oauth.RefreshUnavailable`, and `ai_settings`' backoff and
-renewal treat it exactly as ChatGPT's.
-
-**The wire.** `POST {base}:streamGenerateContent?alt=sse` (base
-`https://cloudcode-pa.googleapis.com/v1internal`), always streamed
-(`streams_only`), with the body `{model, project, user_prompt_id,
-request}`. `request` holds Gemini's own fields:
-
-- `contents`: user turns carry their PDFs and pictures as `inlineData`,
-  and the text last; an empty text part is left out, because Gemini
-  refuses one. An assistant turn is a `model` turn of text and
-  `functionCall` parts. A tool result is a `functionResponse`, named after
-  its call, with `{output}`, and its pictures follow it. Turns of one role
-  in a row merge into one (tool results, then the next user message).
-- `systemInstruction`, and `tools` as `functionDeclarations` with
-  `parametersJsonSchema` (JSON Schema as written, not Gemini's OpenAPI
-  subset). There is no hosted search on this wire.
-- `generationConfig`: thinking counts toward Gemini's output cap, so
-  `maxOutputTokens` is the reply's cap plus the effort's `thinkingBudget`
-  (`none`/`minimal` 128, `low` 1024, `medium` 8192, `high` 24576), or
-  plus 24576 for the model's own dynamic thinking, at most 65536.
-  `includeThoughts` is on.
-- `session_id`: the chat's cache key.
-
-The answer's events wrap Gemini's (`{response: {candidates,
-usageMetadata}}`), and an event may span several `data:` lines
-(`sse_events`). Thought parts become the turn's `reasoning`
-(`thought`). Function calls arrive whole, and each signed call's
-`thoughtSignature` is kept on the same `reasoning` under
-`thought_signatures` by call id. That dict is not text, so it stays within
-the reply (`reasoning_text`) and is echoed on the round that replays the
-turn. Gemini 3 refuses the next round without it. A turn replayed without
-signatures sends Google's documented stand-in,
-`skip_thought_signature_validator`, on its first call. `MAX_TOKENS`
-reads as a cut-off reply, and a `promptFeedback.blockReason` as an error.
-Usage: `input` is `promptTokenCount` (which includes the cached part)
-plus tool-use prompt tokens, `output` is the candidates' tokens plus the
-thoughts', and `cache_read` is `cachedContentTokenCount`.
-
-**Models and quota.** The backend lists no models. The account's quota,
-`POST {base}:retrieveUserQuota` with `{project}`, has one bucket per model
-it may use (`modelId`, `remainingFraction`, `resetTime`). The listing is
-those model ids (`models_request` asks the quota), the Usage tile shows
-one bar per bucket, and the free credential check (`ping_request`) asks
-it too. models.dev's `google` listing supplies the context windows. Every
-call names the protocol's own endpoint and sends the user agent `Gamma`;
-it doesn't claim to be Gemini CLI.
 
 ## Chat endpoint
 
@@ -1599,9 +1466,9 @@ model's window when the window fit shrank the budget (`budget` below
 ### The picker
 
 The chat talks to one agent at a time: Gamma AI, and the agents of the
-account's computers (`chat/agents.js` `chatAgents`: Codex and Claude Code
-this computer runs that the account turned on in Settings → AI → Local
-agents, and each agent on of each of the account's other computers shown
+account's computers (`chat/agents.js` `chatAgents`: those this computer
+runs, Codex, Claude Code and Antigravity, that the account turned on in
+Settings → AI → Local agents, and each agent on of each of the account's other computers shown
 to the server, "Codex on TIM-PC", one entry per computer, those that keep
 the page's work folder first, an offline one's listed offline). With more
 than one, the chat window's header leads its buttons with the agent
@@ -1874,10 +1741,11 @@ Dictation's send button uses that default when the transcript arrives.
   before) leaves it queued at the front, and the steer request a reply
   that already ended answers 404: it goes as the next message, or waits in
   a paused queue.
-- **A computer's agent** (Codex CLI, Claude Code; on this computer or on
-  another one the chat reaches) is steered the same way through its
-  driver: Codex's own `turn/steer`, which it takes at once, and Claude
-  Code's streaming input, which it reads after its running tool calls
+- **A computer's agent** (Codex CLI, Claude Code, Antigravity; on this
+  computer or on another one the chat reaches) is steered the same way
+  through its driver: Codex's own `turn/steer` and a second prompt to
+  Antigravity, which they take at once, and Claude Code's streaming input,
+  which it reads after its running tool calls
   ([local_agents.md](local_agents.md) "The drivers"). Steer goes to the
   turn while its agent works (not one waiting for its directory); the row
   reads "Steering…" until the turn's message names it in `steers`, and the
@@ -2320,7 +2188,7 @@ available here), and `run_agent_tool` refuses a changing tool called anyway.
 ### Permissions and knobs (Settings → AI → Tools & permissions)
 
 The **Assistant tools** switch (`gamma-ai-agent-enabled`, default on)
-governs tool use in every Gamma AI chat. Codex and Claude Code have
+governs tool use in every Gamma AI chat. The agents on a computer have
 [separate permissions](local_agents.md#tool-permissions-for-a-local-chat)
 in the same picker. The Gamma AI chat header's settings popover has the
 same switch in the same words (the settings kit's `Toggle`, over the kind's
@@ -2967,6 +2835,8 @@ Who keeps it:
   `tool_result` says it took the list (held by its `tool_use` id: a
   refused list keeps the plan before), and never a step. A session opened
   from a terminal carries no plan.
+- **Antigravity**: update_steps, one of the tools its agent names: the plan
+  once the call completed, never a step.
 
 A computer's driver gives the plan as a `{"type": "plan"}` event with each
 step's words as the agent wrote them. The runner puts each step's line

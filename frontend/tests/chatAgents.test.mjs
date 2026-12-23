@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  GAMMA, agentChoice, agentKind, agentPeople, asksNewChat, authorLabel, chatAgents, computerAgents, farAgents, gammaAgent, isYou,
+  GAMMA, agentChoice, agentKind, agentPeople, agentSections, asksNewChat, authorLabel, chatAgents, computerAgents, farAgents, gammaAgent, isYou,
   localAgent, madeBy, commentAgents, namedAuthors, newChatQuestion, pickAgent, setViewer, showsLocalAgents, stampLabel,
 } from "../src/chat/agents.js";
 import { blockAgent } from "../src/shared/model/blockModel.js";
@@ -218,6 +218,9 @@ test("an agent another account lends: offered to the person it serves as theirs 
   assert.deepEqual(chatAgents({ local: listing(found({ mine: false, lent: null })) }).map((a) => a.id), [GAMMA], "another's, not lent");
   const mine = localAgent(found({ people: [{ agent: "codex", server: "", workspace_id: "w1", account: "u_bob", username: "bob" }] }));
   assert.deepEqual([mine.lentBy, mine.people.length], ["", 1]);
+  assert.deepEqual([mine.lends, localAgent(found({ lends: false })).lends], [true, false], "one whose terms forbid it is its owner's alone");
+  const peopleRead = (lends) => agentSections(listing(found({ lends })), true).people;
+  assert.deepEqual([peopleRead(true), peopleRead(false)], [true, false], "with no one to name, the workspaces' people are not read");
   // another account's computer that serves this one, its agent alone
   const [far] = farAgents([pc({ lent_by: "alice", assistants: [{ ...codexThere, runs: "never" }] })]);
   assert.deepEqual([far.owner, far.lentBy, far.where], [true, "alice", "TIM-PC"]);

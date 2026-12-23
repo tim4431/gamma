@@ -13,7 +13,7 @@
 //   library, its file put on the clipboard (`copy-file`), its computer chat
 //   continued in a terminal, *Add a synced folder…* in its library menu
 //   (`add-synced-folder`, the workspace only), and Settings → AI's agents of
-//   this computer: one turned on or off (`set-agent`, `enabled`), let ask
+//   this computer: one signed in (`sign-in-agent`), turned on or off (`set-agent`, `enabled`), let ask
 //   or not (`set-agent-runs`, `ask`), a directory offered to them
 //   (`agent-dirs`: `dir` "new", or the one moved), a person who may use one
 //   (`agent-person`: `place` the workspace, `person` the account), and the
@@ -21,7 +21,7 @@
 //   or a link handed a new token), one removed (`remove-server`), one let
 //   answer what the agents ask or not (`link-asks`, `asks`). The shell checks each
 //   and asks the user for the directory, the file or the server, its own
-//   question before an agent is turned on or let ask, or a server let
+//   question before an agent is signed in, turned on or let ask, or a server let
 //   answer its asks, or its own server for the terminal's command. Gamma
 //   stays a black box. The asks the shell takes are named on the page's
 //   root (`data-gamma-shell-asks`), so its menus offer only those.
@@ -121,6 +121,7 @@ if (process.isMainFrame && shellPages.includes(pageUrl.href)) {
     'copy-file': ['shell:copy-file-from-page', 'page'],
     'continue-in-terminal': ['shell:terminal-from-page', 'page'],
     'add-synced-folder': ['shell:add-synced-folder-from-page', ''],
+    'sign-in-agent': ['shell:sign-in-agent-from-page', 'agent'],
     'set-agent': ['shell:set-agent-from-page', 'agent', 'enabled'],
     'set-agent-runs': ['shell:agent-runs-from-page', 'agent', 'ask'],
     'agent-dirs': ['shell:agent-dirs-from-page', 'dir'],

@@ -390,7 +390,7 @@ export const RULES = [
   ["backend/tessdata/**", ["scan-layer"]],
   // the 20,000 files the explorer group's quick open searches
   ["backend/tests/seed_work_folder.py", ["explorer"]],
-  // the stand-ins for Codex and Claude Code the local agents scenario's server starts
+  // the stand-ins for the agents' CLIs the local agents scenario's server starts
   ["backend/tests/fake_agents/**", ["local-agents", "remote-chat", "remote-asks"]],
   ["backend/tests/**", []],
   ["backend/gamma/ai_protocols/**", [...CHAT, "settings"]],

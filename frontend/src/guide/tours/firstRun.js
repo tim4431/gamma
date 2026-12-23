@@ -39,7 +39,7 @@ const WELCOME = {
     { media: "ink-pen", topic: T("Writing"), title: T("Write on the page"),
       line: T("Turn on the pen to circle, underline or sketch in the margin. Every drawing is kept as a note.") },
     { media: "agent-chat", topic: T("Agents"), title: T("Agents and synced folders"),
-      line: T("In the desktop app, keep a folder in step with your disk, and let Codex or Claude Code work on its files from the chat.") },
+      line: T("In the desktop app, keep a folder in step with your disk, and let Codex, Claude Code or Antigravity work on its files from the chat.") },
   ],
   next: T("Open the Welcome page"),
   help: T("Browse Help"),

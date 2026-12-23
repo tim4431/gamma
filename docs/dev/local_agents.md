@@ -2,7 +2,8 @@
 
 On the desktop app's own server, the one that keeps synced vaults, Gamma
 itself can be the connector that [annotations.md](annotations.md) "The seam"
-leaves to the owner. An account turns on Codex CLI or Claude Code for this
+leaves to the owner. An account turns on Codex CLI, Claude Code or
+Antigravity CLI (Google's `agy`) for this
 computer (Settings → AI → Local agents, through the desktop shell: "Who turns it on"), and
 owns it from then on. The owner talks to the agent in two places: the chat
 window's second side ("The chat's computer side"), and a comment sent to the
@@ -12,9 +13,11 @@ the thread, the next one sent there resuming the agent's session. A turn
 runs the agent in the directory its conversation works in (a synced
 folder's, one the computer offers, one of its own), with Gamma's tools, and
 shows what the agent is doing as it goes. The owner may name co-authors who
-use the agent too, on the files of a synced folder ("A co-author's turn").
+use the agent too, on the files of a synced folder ("A co-author's turn"),
+where the agent's terms let it be shared (`catalog.Agent.lends`: not
+Antigravity).
 
-The design and the survey of both CLIs are the research notes
+The design and the survey of Codex and Claude Code are the research notes
 [agent-collab.md](../research/agent-collab.md) and
 [agents-as-participants-plan.md](../research/agents-as-participants-plan.md).
 Backend: the package `gamma/local_agents/` and
@@ -27,7 +30,8 @@ Backend: the package `gamma/local_agents/` and
 | `__init__.py` | `enabled()`, whether this server runs agents ("Who turns it on") |
 | `catalog.py` | the known agents, where each is on this computer, whether it is ready ("Finding the agents") |
 | `procs.py` | running a CLI: its environment, no console window, a process tree that dies with the turn or the server ("Processes") |
-| `events.py`, `codex.py`, `claude.py` | the drivers: one turn of an agent as a stream of plain events ("The drivers") |
+| `events.py`, `codex.py`, `claude.py`, `antigravity.py` | the drivers: one turn of an agent as a stream of plain events ("The drivers") |
+| `rpc.py` | JSON-RPC over a CLI's stdin and stdout, what the drivers of Codex and Antigravity share ("The drivers") |
 | `permissions.py` | Gamma tool rules and conversation grants for a local chat, checked when listing and calling tools |
 | `tools.py` | Gamma's tools for a turn: this server's `/mcp` as the agent reaches it, the turn's token ("Gamma's tools") |
 | `prompt.py` | what the agent is told ("The prompts") |
@@ -50,15 +54,17 @@ import. `tools.py`, which the session middleware imports, imports
 
 **An agent** is the UI's word for whatever writes through an integration
 token or runs on this computer for Gamma ([i18n.md](i18n.md) glossary).
-**An agent's name** is `codex` or `claude`, its **label** `Codex` or
-`Claude Code`. **The computer's agents** are those turned on here, each
+**An agent's name** is `codex`, `claude` or `antigravity`, its **label**
+`Codex`, `Claude Code` or `Antigravity`. **The computer's agents** are those
+turned on here, each
 **owned** by the account that turned it on (`set_by`): its turns and the
 comments sent to it use it, and those of the people it lets use it
 (**co-authors**, "A co-author's turn"), nobody else's. **The agent picked**
 is the one the chat's picker shows for a bucket (`chat/agents.js`, "The
 client"): a chat turn names it (`agent`) and a conversation keeps the one
 it began with. **An account's agent** is the first of its agents in the
-catalog's order, Codex then Claude Code (`store.agent_for`): the one a turn
+catalog's order, Codex, Claude Code, Antigravity (`store.agent_for`): the one
+a turn
 that names none runs with, and on a vault the one the links and a page's
 chip show (the vault maker's). **A turn** is one message to the agent and
 the agent's work on it, its answer the agent's message. **The maker** is
@@ -138,20 +144,37 @@ through all of these.
 
 ## Finding the agents
 
-`catalog.AGENTS` holds the two, in the order the panel offers them:
+`catalog.AGENTS` holds the three, in the order the panel offers them:
 
 | Name | Label | Executable | Status command | npm script |
 |---|---|---|---|---|
 | `codex` | Codex | `codex` | `codex login status` | `@openai/codex/bin/codex.js` |
 | `claude` | Claude Code | `claude` | `claude auth status` | `@anthropic-ai/claude-code/cli.js` |
+| `antigravity` | Antigravity | `agy` | `agy acp` → `session/list` | none: npm does not install it |
+
+Three more fields of an `Agent` say where they differ:
+
+- `resume`: what a terminal gives the CLI before a session's id to go on
+  with it (`resume`, `--resume`), empty for Antigravity, whose sessions are
+  in Gamma's own profile of it, which `agy` in a terminal does not read.
+  `catalog.keeps_sessions(name)` is whether it has one: no *Continue in a
+  terminal* and no sessions started elsewhere without it.
+- `min_version`: the oldest release Gamma starts, 1.5.28 for Antigravity.
+  Before 1.5.26 `agy` kept an MCP server's headers, the turn's token among
+  them, in the conversation it saves; before 1.5.28 it resumed a
+  conversation another process had open.
+- `lends`: whether its owner may let another person use it ("A co-author's
+  turn"), false for Antigravity.
 
 - **`command(name)`**, the argv prefix that starts it, or None. In order:
-  `GAMMA_AGENT_CODEX` / `GAMMA_AGENT_CLAUDE` (a JSON list, an argv prefix,
-  or a plain path); `shutil.which(exe)`; then `FALLBACKS[name]`, the places
+  `GAMMA_AGENT_CODEX`, `GAMMA_AGENT_CLAUDE` or `GAMMA_AGENT_ANTIGRAVITY`
+  (a JSON list, an argv prefix, or a plain path); `shutil.which(exe)`; then
+  `FALLBACKS[name]`, the places
   the installers use, since an app opened from the Dock or the Start menu
   has no login shell's PATH: on Windows
-  `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` and
-  `%USERPROFILE%\.local\bin\claude.exe`; elsewhere `~/.local/bin/<exe>`,
+  `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe`,
+  `%USERPROFILE%\.local\bin\claude.exe` and
+  `%LOCALAPPDATA%\agy\bin\agy.exe`; elsewhere `~/.local/bin/<exe>`,
   `/opt/homebrew/bin/<exe>`, `/usr/local/bin/<exe>`,
   `~/.npm-global/bin/<exe>`. A Windows `.cmd` or `.bat` (an npm shim) is
   started as `[node, <shim dir>/node_modules/<npm script>]`, `node` the
@@ -160,18 +183,23 @@ through all of these.
   problem "Codex is installed through npm in a way Gamma cannot start:
   install the standalone Codex."
 - **`probe(name, fresh=False)`** → `{name, label, found, version, ready,
-  problem, at}`. It runs `<cmd> --version` and the status command through
+  problem, at}`. It runs `<cmd> --version` and the non-ACP status commands through
   `procs.run_quick` (15 s each, `PROBE_TIMEOUT_S`), which use no model.
   `version` is the first line of the output. Codex is ready when the
   status exits 0 and says "logged in" (not "not logged in"); Claude Code
   when the status's JSON says `loggedIn: true` (else exit 0 and "login
-  method" in the text). Codex on Windows also needs its sandbox:
+  method" in the text); Antigravity when the ACP request succeeds. An agent whose
+  version is below its `min_version` is not ready, its status not asked.
+  Codex on Windows also needs its sandbox:
   `codex.sandbox_ready(argv)` asks a short-lived app-server
   `windowsSandbox/readiness` (a Codex too old to know the request is let
   through). `problem` is one English sentence, "" when ready: "Codex is not
   on this computer.", "Codex is not signed in on this computer: run `codex
   login` in a terminal.", "Claude Code is not signed in on this computer:
-  run `claude` in a terminal and sign in.", "Codex's Windows sandbox is not
+  run `claude` in a terminal and sign in.", "Sign in to Antigravity with
+  Google in Settings → AI → Local agents on this computer.", "Gamma needs
+  Antigravity 1.5.28 or newer: run `agy update` in a terminal.", "Codex's
+  Windows sandbox is not
   set up on this computer: open Codex once in a terminal and finish its
   setup.", "Codex did not answer `codex --version`." The answer is kept
   `PROBE_TTL_S` (600 s); one lock per agent, so callers at the same time
@@ -183,7 +211,7 @@ through all of these.
   ago or never ("Its model, its typing…"), one background re-probe (a
   daemon thread, one per agent at a time). With nothing kept yet it answers `found: null, ready: null`,
   "still checking". A listing and a page's chip read this.
-- **`probes(fresh)`** is both, in order.
+- **`probes(fresh)`** is every agent, in order.
 
 ## The queue and the turn
 
@@ -212,9 +240,13 @@ this section describes.
   starts. Then `events.start(agent, argv=catalog.command(agent), cwd=<the
   directory>, prompt=<the prompt>, images=<the pictures' absolute paths>,
   session=<the one to resume, or "">, ...)`, its pid recorded. A resumed
-  turn that ends badly before any step, not stopped and not past its
-  deadline, is started once more afresh (Claude Code has no fallback of its
-  own; Codex falls back to a new thread itself), unless Gamma's tools did
+  turn can start afresh with the earlier messages if resumption fails
+  before any step and before the CLI announces a session. This also
+  covers a replacement thread Codex opens itself. Once the CLI reports
+  either session, Gamma never replays the prompt on a model error.
+  For Antigravity only ACP error `-32002` on resume
+  qualifies. Authentication, quota and network errors keep the old
+  session. Nor is it started again when Gamma's tools did
   not start for it (the done's `gamma_down`, `events.GammaDown`: afresh
   would fail alike, and replace the session; `_ChatTurn._resume_refused`) or
   another process holds the session (the done's `busy`,
@@ -307,8 +339,8 @@ and how: in a vault, change the sources there, a comment without a
 `source` found by its `quote` and a `was` the text a range of a text file
 was commented on before the file changed under it; Codex is told to
 rebuild with the project's own build (latexmk, make, a script), its
-commands running in a sandbox with no network, Claude Code that it cannot
-run commands and the owner's own build picks up its changes (with asking
+commands running in a sandbox with no network, the others that they cannot
+run commands and the owner's own build picks up their changes (with asking
 on, that each command is asked of the owner first); never edit anything
 under `.gamma/`. In a work folder of this server, `prompt._reviewed`
 names the mode for Markdown notes and the mode for source files. If
@@ -338,6 +370,11 @@ block, rendered at the claim from the account's catalog by the skill's id
 text without the instructions. The earlier messages a fresh session is
 given write such a message as its text, the mentions in it
 ([skills.md](skills.md#a-computers-agent)).
+
+An agent that is not started in the directory it works in (Antigravity) is
+given `prompt.build_place` before the prompt: the directory's path and the
+names of its files, data in a JSON block ("Antigravity" under "The
+drivers").
 
 ## A comment sent to an agent
 
@@ -487,9 +524,13 @@ with the chat's picker, the comment field's *Send to* tick or `@codex`, on
 the files of a synced folder alone. Their use is the owner's subscription:
 the desktop app's question before a person is named says what that person
 can do and ends with the one sentence of consent the vendors' terms ask for
-(both forbid making a personal plan's account available to anyone else:
+(OpenAI's and Anthropic's forbid making a personal plan's account
+available to anyone else:
 [the research note](../research/agents-as-participants.md) "A co-author's
-use and the vendors' terms").
+use and the vendors' terms"). An agent whose `lends` is false serves its
+owner alone: Google's terms for Antigravity forbid sharing a plan, so
+naming a person for it is refused (400 "Antigravity works for you alone:
+its terms let no one share a plan.") and it never has people to announce.
 
 - **Naming them.** vaults.db `agent_people` ("What this computer keeps"):
   per agent, a person of a workspace by the account's id there, on this
@@ -610,7 +651,7 @@ research note and step 4.2 of
   turns there"); this computer takes them only where the address's origin
   is the one its channel speaks to that server at, its path `/mcp`
   (`HttpChatHome.gamma`), and the token reaches the agent's process alone,
-  in `events.TOKEN_ENV`, as a local turn's ("Gamma's tools"). An address
+  as a local turn's ("Gamma's tools"). An address
   at another origin is never given the token: the turn runs without the
   tools and its message says why first (`home.FAR_TOOLS`, the turn's
   `preface`). That server deletes the token at the turn's end; this
@@ -806,7 +847,8 @@ directory* while the conversation has no turn ("The strip"). Only they see
 their conversations; for anyone
 else the chat is as it is. Where its owner lets it, the agent may ask on a
 card to go beyond its confinement ("Asking in the chat"); else Codex keeps
-its sandbox and Claude Code its file tools. Its model, the reply as it is
+its sandbox, Claude Code and Antigravity their file tools. Its model, the
+reply as it is
 typed, a terminal, the passages' source lines and Background tasks are
 below ("Its model, its typing, a terminal, the sources, Background
 tasks"); a turn's changes to a work folder's files are reviewed as
@@ -906,7 +948,7 @@ turn's card ("The client").
      as one rect, in a work folder kept here only, null without one), all
      inside one JSON block (the selections are the document's text: data);
      where it works and how ("The prompts"): in a vault, change the sources
-     here (Codex may rebuild in its sandbox, Claude Code runs no commands;
+     here (Codex may rebuild in its sandbox, the others run no commands;
      never `.gamma/`); in an offered directory, by its name, with the
      build's line; in one of its own, that it holds none of the owner's
      files; and always plain prose, `file:line`, ask what is the owner's to
@@ -934,10 +976,11 @@ turn's card ("The client").
      run in that directory as it is now. A new session in a conversation
      with earlier turns takes their last six messages along ("Earlier in
      this conversation (you may not remember it)"; no tool reads a computer
-     agent's conversation) and the message reads `fresh`; so does a resume Codex answered with another thread, and a
-     Claude Code resume that fails before any step, which starts once more
-     afresh (not one whose Gamma's tools did not start, nor one another
-     process holds: it fails once, and the conversation keeps its session).
+     agent's conversation) and the message reads `fresh`; so does a resume
+     Codex answered with another thread, and a resume the agent refused,
+     which starts once more afresh ("The queue and the turn" says which
+     failures count as one; after any other the conversation keeps its
+     session).
      The earlier messages never include those read from a CLI's session
      (`from_session`, "Sessions started elsewhere"): that history is the
      CLI's own.
@@ -957,14 +1000,17 @@ turn's card ("The client").
   when not the directory (`cwd`, Codex's), and once it ends its `output`
   (as a terminal leaves it, `events.plain`: no escapes, a line a `\r`
   rewrote as it read last; absent where none was said, `""` for a command
-  that printed nothing), `exit` (Codex's `exitCode`) and `ms` (Codex's
-  `durationMs`; Claude Code's timed by its driver from the call, or from
-  the person's allow in an ask turn); an edit's `diff` (rows of `+`, `-`,
+  that printed nothing), `exit` (Codex's `exitCode`, Antigravity's `exit_code`)
+  and `ms` (Codex's `durationMs`; the others' timed by their drivers from
+  the call, or from the person's allow in an ask turn); an edit's `diff`
+  (rows of `+`, `-`,
   ` ` and `@@`, no file header: Codex's change's hunks, `codex.change_diff`;
-  Claude Code's Edit and MultiEdit as `events.region_diff` of their old
+  Claude Code's Edit and MultiEdit, and Antigravity's edits, as
+  `events.region_diff` of their old
   and new text, three lines of context around each change), `added` and
   `removed` counted on the whole diff, or `whole` for a Write's or a
-  notebook cell's text, uncounted (what it replaced is not in the input);
+  notebook cell's text, uncounted (what it replaced is not in the input;
+  an Antigravity write of a file it does not say the old text of too);
   a search's `query` (Claude Code's Grep and Glob pattern); what a command
   that only explored did (`explored`, its agent's parse, "The drivers"),
   each path as a read step's (relative inside the directory, else
@@ -1108,7 +1154,13 @@ turn's card ("The client").
   `config/read` for the user's `service_tier`), Claude Code's
   `initialize` on a
   `claude -p --input-format stream-json … --restricted --strict-mcp-config`
-  closed before any message. Shape: `[{id, label, efforts, effort (the
+  closed before any message, Antigravity's `agy models`, which starts no
+  conversation (`antigravity.models`): its lines are `slug<TAB>Label
+  (Effort)`, and the slugs that differ in their effort alone
+  (`gemini-helium-high`, `gemini-helium-low`) are one model, its own
+  effort the one listed first, the first line's model the default; a slug
+  whose label names no effort it ends in is a model without efforts. Shape:
+  `[{id, label, efforts, effort (the
   default), default, speeds, speed (the default)}]` in `GET
   /api/local-agents` and the chat's `computer.models`; none listed leaves
   the agent ready with `models: []`.
@@ -1117,7 +1169,8 @@ turn's card ("The client").
   it, none for a model with no other. Codex lists `serviceTiers`
   (`priority` is its fast one, an older Codex's `additionalSpeedTiers`
   says `fast`; `ultrafast` is not offered); Claude Code offers standard
-  and fast for a model with `supportsFastMode`. A model's `speed` is the
+  and fast for a model with `supportsFastMode`; Antigravity has none. A
+  model's `speed` is the
   one a turn runs at when none is chosen: Codex's `defaultServiceTier`,
   else the config's `service_tier` (a config.toml that sets `priority`
   runs every turn at Fast), else standard; Claude Code's
@@ -1134,7 +1187,8 @@ turn's card ("The client").
   `default` entry), `--effort` and the `fastMode` setting (`true` for
   fast, `false` for standard) in its one `--settings`, beside a turn
   with ask's rule, which `--restricted` would not read from the person's
-  settings. The agent's message records them. The composer's model chip
+  settings, Antigravity as `session/set_config_option` (`model`, then
+  `thought_level`). The agent's message records them. The composer's model chip
   (`chat/ModelChip.jsx`, Gamma AI's) lists the agent's models in its
   panel, the model's efforts on the slider, which stands on the model's own
   where the agent says it and none is picked, and the Fast button where the
@@ -1145,7 +1199,8 @@ turn's card ("The client").
   (`stream=True`): Codex keeps
   `item/agentMessage/delta`, Claude Code runs with
   `--include-partial-messages` and reads `stream_event` `text_delta`s of
-  the main thread. Both yield `{type: "delta", text}`; the runner grows the
+  the main thread, Antigravity sends `agent_message_chunk`s. All yield
+  `{type: "delta", text}`; the runner grows the
   message's live paragraph, written at most every `CHAT_EVERY_S`, and the
   whole `text` event that follows replaces it (no text twice).
 - **Continue in a terminal and Show in Explorer** are the strip's `⋯` menu.
@@ -1153,12 +1208,15 @@ turn's card ("The client").
   `revealLabel`) asks the shell `reveal-on-disk` as the vault chip does.
   Continue in a terminal (offered when the strip's `session` is true: the
   conversation has a session of the account's agent, in its directory as it
-  is now, and no turn is to end) asks the shell `continue-in-terminal`
+  is now, the agent keeps sessions a terminal opens
+  (`catalog.keeps_sessions`: not Antigravity), and no turn is to end) asks
+  the shell `continue-in-terminal`
   with the page's id alone; the shell asks its server `GET
   /api/local-agents/chat/terminal?bucket=` (`{cwd, argv, agent, label}`,
   `cwd` the directory the conversation works in:
-  the agent's command line plus `resume <thread>` for Codex or `--resume
-  <session>` for Claude Code, the session checked against the drivers'
+  the agent's command line plus its `resume` words and the session's id,
+  `resume <thread>` for Codex or `--resume <session>` for Claude Code, the
+  session checked against the drivers'
   pattern; 404 without one, 409 while a turn runs, since two writers on
   one session are unsafe) and opens a terminal there ([desktop
   architecture](../../desktop/docs/architecture.md) "The page's asks").
@@ -1211,7 +1269,10 @@ The other direction of *Continue in a terminal* (step 5 of
 check C4): a session the person started in a terminal or an editor, with
 the same CLI in the directory the chat's agent works in, is continued in
 Gamma. `gamma/local_agents/sessions.py` reads the CLIs' own stores; it runs
-no turn and uses no model.
+no turn and uses no model. An agent that keeps no sessions a terminal
+shares (`catalog.keeps_sessions`: Antigravity) has none of this: its
+listing and opening are 404, here and for another computer's agent, and
+the chat's `computer.sessions` is false, so History has no such section.
 
 - **Which directory.** The one the chat's picker names, by its id, never a
   path (`chats.place_named`): a work folder's (W) whose vault here the
@@ -1335,7 +1396,8 @@ no turn and uses no model.
   age stands in one column.
 - **History** (`ChatDock`, `ChatHistoryPop`'s `section`): while a
   computer's agent is picked (this computer's or another's of the
-  reader's; never a co-author's) and its directory has an id, the popover
+  reader's; never a co-author's) that keeps sessions
+  (`computer.sessions`) and its directory has an id, the popover
   reads `GET /api/local-agents/sessions` each time it opens and lists them
   below the conversations under a caption naming the CLI and the directory
   (`computerChat.sessionsWords`: *Codex sessions in paper*, with *on
@@ -1363,8 +1425,9 @@ check C4: both stores read as above, a held Codex thread refused with
 
 An agent of a chat turn may ask the person to let it do what its
 confinement keeps from it: Codex to step outside its sandbox (a command
-with the network, a write outside the folder), Claude Code to run a command
-at all (the build). The person answers on a card in the chat (a thread's
+with the network, a write outside the folder), Claude Code and Antigravity
+to run a command at all (the build). The person answers on a card in the chat
+(a thread's
 turn's in its conversation, the thread's *Open in chat*); an agent its
 owner has not let ask behaves as without it.
 
@@ -1382,7 +1445,8 @@ owner has not let ask behaves as without it.
 - **The asks.** A driver started with `ask` yields `{type: "ask", id, kind:
   command | files | tool, step, command?, cwd?, host?, paths?, diff?,
   diff_cut?, reason?, tool?, background?, grant_root?}` (`id` the driver's
-  key: Codex's JSON-RPC id, Claude Code's `request_id`; `step` the tool
+  key: Codex's and Antigravity's JSON-RPC id, Claude Code's `request_id`;
+  `step` the tool
   event it belongs to; `host` the network host a Codex command reaches,
   its own field, the reason as Codex gave it; `diff_cut` when the diff was
   cut to `MAX_DIFF`; `background` a Claude Code call asked to run in the
@@ -1428,12 +1492,12 @@ owner has not let ask behaves as without it.
   conversation's grants (`computer.grants`, `store.grants_of`), which the
   composer's chip shows; `DELETE /api/local-agents/chat/grants/{id}` takes
   them all back (`store.forget_grants`), and each command asks again.
-- **Sandbox only** (Codex) or **No commands** (Claude Code) declines
+- **Sandbox only** (Codex) or **No commands** (the others) declines
   pending requests from the CLI and prevents further ones in the running
   turn. Gamma tool approvals are independent.
 - **Never asked, declined by Gamma**: a change to a protected part of the
-  folder (`.git`, `.codex`, `.claude`, `.vscode`, `.husky`, `.idea`, a
-  top-level dotfile such as `.gitconfig`), by either agent; a Codex
+  folder ("Trust") that reaches Gamma; any file outside the folder
+  Antigravity asks for; a Codex
   approval that is not a new command (`writeStdin`, input to a terminal it
   already runs); a Codex file change with a `grantRoot` (writes below a
   root for the rest of the session: "Gamma allows file changes one at a
@@ -1442,18 +1506,23 @@ owner has not let ask behaves as without it.
   (`MAX_DECLINES`: "The owner declined three asks in a row: …"; an allow
   sets the count back, Gamma's own declines leave it). A decline that is
   Gamma's reaches the agent as Gamma's ("Gamma declined that: …" for
-  Codex, "Gamma declined: …" for Claude Code), the person's as the owner's.
+  Codex, "Gamma declined: …" for Claude Code, "Gamma declined `run_command`
+  of …" for Antigravity), the person's as the owner's.
 - **Claude Code's allowed call** runs with its input cut to `command`,
   `description` and `timeout` (`claude.ALLOWED_INPUT`; the timeout a whole
   number): never `run_in_background`, so an allowed command stays in the
   foreground, where Stop and the turn's end reach it.
-- **Unanswered** for `ASK_TIMEOUT_S` (600 s), an ask is declined by Gamma
-  with "No answer within 10 minutes."; a Stop, a pause, the agent turned off and
+- **Unanswered** command approvals expire after `ASK_TIMEOUT_S` (600 s).
+  [Gamma tool approvals](#tool-permissions-for-a-local-chat) can expire sooner.
+  A Stop, a pause, the agent turned off and
   Gamma closing take the cards out of the message at once and decline what
-  waits (Codex `cancel`, Claude Code a denial, then its interrupt).
-- **The prompt** (`prompt.build_chat`) tells Claude Code, when asking is
-  on, that it may run commands (its build) with Bash, each asked of the
-  owner first, and Codex that a command needing more than its sandbox asks
+  waits (Codex `cancel`, Antigravity `cancelled`, Claude Code a
+  denial, then each its interrupt).
+- **The prompt** (`prompt.build_chat`) tells Claude Code and Antigravity,
+  when asking is on, that they may run commands (their build) with Bash and
+  `run_command`, each asked of the owner first (Antigravity to start one
+  with `cd` to the folder, since it does not start there), and Codex that a
+  command needing more than its sandbox asks
   the owner.
 
 What each driver does with `ask` is in its section below. Checked against
@@ -1572,7 +1641,7 @@ asks: nothing it sends draws, words or answers the card.
 ## Tool permissions for a local chat
 
 In **Chat settings** or **Settings → AI → Local agents → Gamma tools for
-Codex** (or **Claude Code**), the owner can choose **Off**, **Read library**,
+Codex** (or another agent's), the owner can choose **Off**, **Read library**,
 **Ask before changes** or **Allow all**. **Each tool** uses the same
 Allow, Ask and Off menus as Gamma AI. The six permissions are `list`,
 `read`, `block_read`, `view`, `search` and `comment`. They start at Allow
@@ -1591,8 +1660,11 @@ access, or the context sent with the message.
   A call spanning multiple permissions can only be approved once.
 - Ask shows the shared approval card in chat, with a preview for changes.
   `runner.tool_turn` matches the token to the active turn. The MCP request
-  waits for that card under the turn's normal timeout and stop handling.
-  The server checks the active turn and tool again before proceeding.
+  waits for that card for up to 600 seconds. A driver can cap that wait
+  with `mcp_approval_s`. The card's `expires_at`, the watchdog and the
+  answer handler use the same interval. A late answer returns 409 and
+  cannot grant permission, even if the card is still visible. The server
+  checks the active turn and tool again before proceeding.
 - **Allow in this chat** adds a grant for this permission and conversation.
   **Ask again** revokes the chat's tool and command grants. **Always allow**
   changes just this permission for this agent. Changing a permission clears
@@ -1644,8 +1716,11 @@ and the owner can delete it; notes it changes only through the turn's asks.
   (`events.TOKEN_ENV`) of that one process's environment (`procs.spawn`
   adds a driver's variables after `child_env` dropped every `GAMMA_*` of
   the server's), the address in its config; never the token on a command
-  line, in a prompt, in a file, a log or a stored turn. The drivers' part
-  is under Codex and Claude Code below.
+  line, in a prompt, in a file, a log or a stored turn. A driver whose
+  `token_in_env` is off (Antigravity's) hands the token over on the CLI's
+  stdin instead, and the environment has none; its steps mask it all the
+  same (`Turn.secrets`). The drivers' part is under each agent's name
+  below.
 - **The prompt** of a turn names the tools that answer for what the
   conversation is about and keeps Gamma's text data ("The chat's computer
   side", step 3); the turn mints the token before it.
@@ -1673,7 +1748,7 @@ and the owner can delete it; notes it changes only through the turn's asks.
   takes no other host), and the turn runs without tools. This computer
   takes them only where the address's origin is the channel's
   (`HttpChatHome.gamma`, else the message says why), and hands the token
-  to the agent as a local turn's: `events.TOKEN_ENV` of its process alone.
+  to the agent as a local turn's.
   A restart of that server's desktop app deletes every turn token there
   (`integrations.drop_turns`), a far turn's with them: its next call is
   refused.
@@ -1689,7 +1764,7 @@ while it works, "Steer" under "The chat's computer side"; whether it was
 written, False once the turn ends or before it can take one).
 `gamma` is `events.Gamma(url, token)`, Gamma's tools for the turn, or
 None; `title` a new Codex thread's name (a chat turn's conversation's
-title; Claude Code takes none). `events()` gives plain dicts:
+title; the others take none). `events()` gives plain dicts:
 
 | type | fields |
 |---|---|
@@ -1697,16 +1772,17 @@ title; Claude Code takes none). `events()` gives plain dicts:
 | `text` | `text`, a whole message the agent wrote |
 | `tool` | `id`, `kind` (`read`, `edit`, `run`, `search`, `gamma`, `other`), `title` (one line: `Read sections/intro.tex`, `Run latexmk -pdf main.tex`, `Read Gamma: read_page`), `status` (`started`, `completed`, `failed`), `path` (read, edit: relative to the directory with `/` when inside it, else absolute), `command` and `cwd` (run: the folder it runs in, relative, where the agent says it), `output` (a run's, whole, `events.plain`, at its end; absent for none said), `exit` and `ms` (a run's exit code and time, where known), `explored` (a run that only reads, lists and searches as its agent parsed it: `[{kind, path?, query?}]`, kinds of `events.EXPLORED`, at most `MAX_EXPLORED`, "What a step keeps"), `diff` with `added` and `removed`, or with `whole` (edit: the rows it changes, "What a step keeps"), `query` (search: its pattern), `tool` (gamma: the tool's name); texts whole, which the runner masks before it cuts them |
 | `steered` | `id`: the agent took in the message steered under that id (`steer`) and works with it from here |
-| `plan` | `plan`: the agent's plan as it stands now, whole, `[{text, status}]` (Codex's update_plan, Claude Code's TodoWrite; [ai.md](ai.md#the-plan)); each step's words as the agent wrote them, which the runner masks before it cuts them |
-| `output` | `id`, `text`: the next piece of what the command of the step `id` prints while it runs, as it came (escapes and all), in a turn with `stream` of an agent in `events.LIVE_OUTPUT` (Codex's outputDelta; Claude Code's stream gives a command's output at its end alone); the step's end still carries its output whole |
+| `plan` | `plan`: the agent's plan as it stands now, whole, `[{text, status}]` (Codex's update_plan, Claude Code's TodoWrite, Antigravity's update_steps; [ai.md](ai.md#the-plan)); each step's words as the agent wrote them, which the runner masks before it cuts them |
+| `output` | `id`, `text`: the next piece of what the command of the step `id` prints while it runs, as it came (escapes and all), in a turn with `stream` of an agent in `events.LIVE_OUTPUT` (Codex's outputDelta; the others give a command's output at its end alone); the step's end still carries its output whole |
 | `done` | `ok`, `text` (the last message), `error` ("" when ok), `stopped`, `usage`, `gamma_down` (Gamma's tools did not start or connect: `events.GammaDown`) |
 
 Every turn ends with exactly one `done`: at its end, on `stop()`, on a
 crash, a malformed stream, a broken pipe, or `TURN_IDLE_S` (600 s) without
 a line ("Codex said nothing for 10 minutes."). The thread reading
 `events()` does all the work: `stop()` sets a flag it sees within 0.2 s;
-it asks the agent to stop where it can (Codex's `turn/interrupt`, then
-5 s to end) and kills it otherwise. A turn ended by a stop gives
+it asks the agent to stop where it can (Codex's `turn/interrupt`,
+Antigravity's `session/cancel`, then 5 s to end) and kills it otherwise. A
+turn ended by a stop gives
 `done(ok=False, stopped=True, error="")`. A turn that ends on its own, or
 whose output ends, closes the CLI's stdin and gives it 5 s to exit (Codex
 saves its thread and runs the user's turn-end hook), then kills its tree;
@@ -1718,19 +1794,26 @@ a JSON-RPC error; Claude Code's `result`) over stderr's last line, which is
 used only when it is no timestamped log line, then "Codex stopped
 unexpectedly (exit N)." The stderr tail (8 KB) stays for the run's row.
 
-Only the user's own settings shape the agent, its `AGENTS.md` or
-`CLAUDE.md`, its models, its hooks, except that a turn gets **no MCP
+`rpc.RpcTurn` is the part Codex's and Antigravity's drivers share, JSON-RPC
+with one object per line: one loop reads every message in every phase,
+since notifications and the agent's own requests can come before the
+response a request waits for. `_request` gives each to the driver's
+`_dispatch`, which keeps the events it makes of it for `_run` to give;
+`envelope` is what every message carries beside its own (ACP's `"jsonrpc":
+"2.0"`, Codex's nothing).
+
+Only the user's own settings shape Codex and Claude Code, their
+`AGENTS.md` or `CLAUDE.md`, their models, their hooks (Antigravity runs on
+Gamma's settings of it, below), except that a turn gets **no MCP
 server but Gamma's and no web tools**: with approvals off nothing would
 ask before such a tool ran. Codex's plugins bring servers of their own, so
 a Codex turn runs without its plugins (their skills and hooks too).
 
 ### Codex
 
-`codex app-server` on stdin and stdout: JSON-RPC, one object per line, no
-`"jsonrpc"` key (the protocol of codex-cli 0.167.0's generated schema). One
-loop dispatches every message in every phase, since notifications and the
-server's requests come before the response a request waits for; requests
-carry increasing ids and wait 30 s (`initialize`, `config/read`, the
+`codex app-server` on stdin and stdout: JSON-RPC (`rpc.py`) with no
+`"jsonrpc"` key (the protocol of codex-cli 0.167.0's generated schema).
+Requests carry increasing ids and wait 30 s (`initialize`, `config/read`, the
 sandbox check) or 120 s (`thread/start`, `thread/resume`, `turn/start`).
 
 1. `argv + ["app-server"]` in the turn's directory.
@@ -1975,6 +2058,110 @@ place (a value a parent session set is none of the child's, `procs._DROP`).
   response; `keep_alive`, `control_response` and `stream_event` lines are
   read and passed over.
 
+### Antigravity
+
+`agy acp --gemini-dir <profile> --agent gamma`: the Agent Client Protocol,
+JSON-RPC 2.0 on stdin and stdout (`rpc.py`, `antigravity_acp.py`).
+Google's terms let another program be the window of the person's own
+unmodified Antigravity this way: it signs in by itself, Gamma never reads
+its tokens, and its own instructions and tools stay. The terms, the other
+ways to use a Google plan and what the CLI was seen to do are the research
+note [gemini-subscription.md](../research/gemini-subscription.md).
+
+- **Sign-in.** Readiness uses `initialize` and `session/list` in a temporary
+  directory with the same `--gemini-dir` as chat. Only a confirmed
+  `sign-in-agent` request from the desktop can start `authenticate` with
+  `methodId: "oauth-personal"`. The CLI opens the browser and owns the
+  credentials. The login route waits up to 180 s for authentication and
+  checks readiness in a new process. No Google credentials, CLI output
+  or sign-in URLs cross the local API. `agy models` has no profile flag,
+  so its child process gets the profile's parent as its home. Gamma
+  removes Gemini API key and endpoint overrides from both processes.
+- **Where it starts.** Never in the work folder: `agy` starts the MCP
+  servers a folder's `.agents/mcp_config.json` names as soon as a session
+  begins there, asking nobody, and writes the files of the folder it starts
+  in unasked. It starts in an empty directory of Gamma's,
+  `<data>/antigravity/start/<hash of the work folder's path>/`
+  (`start_dir`: the same one each time, since a session goes on where it
+  began), emptied before every turn and holding a bare `.git`, since the
+  search for `.agents` climbs to a repository's root.
+- **Its settings** are Gamma's, in `<data>/antigravity/.gemini/`
+  (`profile_dir`, given as `--gemini-dir`; `prepare` writes them at every
+  turn): `antigravity-cli/settings.json` with `ask` for every
+  `read_file`, `write_file` and `command` and `allow` for Gamma's tools
+  alone, and the custom agent every turn runs as,
+  `config/agents/gamma/agent.md`, with the tools `read_file`, `write_file`,
+  `edit_file`, `update_steps` and `run_command` (`TOOLS`). It is one agent
+  for every turn because a session keeps the tools it began with: resumed
+  with another agent, it still has the first one's. None of the person's
+  own rules, hooks, plugins or MCP servers is read. The CLI can use a shared OS
+  keyring or profile-specific storage.
+- **Gamma's tools.** `agy` says nothing of an MCP server that does not
+  connect, so with `gamma` the driver first asks `/mcp` itself
+  (`initialize` with the turn's token, through the network proxy as `agy`
+  goes, 10 s); no answer or
+  a refusal fails the turn ("Gamma's tools did not start for Antigravity:
+  …", `events.GammaDown`). The server then goes in the session's
+  `mcpServers`, the token in its `Authorization` header (which `agy` keeps
+  out of the conversation it saves), named in
+  `_meta.antigravity.eagerMcpServers`.
+- **The session**: `initialize` (no file system and no terminal offered),
+  then `session/new` or `session/resume`. Error `-32000` means sign-in is
+  required. The model and effort are set with `session/set_config_option`.
+- **The prompt** is one `session/prompt`: where the folder is and the names
+  of its files (`prompt.build_place`, `files_in`: at most `MAX_FILES`, 400,
+  the ones nearest the top first, no hidden one and none in `node_modules`,
+  `__pycache__` or `venv`), in place of the listing a turn without commands
+  cannot make, with the advice to read an `AGENTS.md` or a `GEMINI.md` at
+  its top; the pictures as image blocks (6 at most, 20 MiB each and 30 MiB total; another is
+  left to its path); then the turn's prompt.
+- **Lines**: `session/update` notifications. `agent_message_chunk` →
+  `delta`, and `text` once the message is whole (another `messageId`, a
+  tool, the prompt's end); `tool_call` and `tool_call_update` → a step at
+  its start and at its end: `read_file` read, `write_file` and `edit_file`
+  edit (its diff from the old and new text the ended call carries, else
+  from its input), `run_command` run (its output and exit code at its end),
+  `mcp_gamma_turn_<tool>` `gamma`, anything else `other`; `update_steps` →
+  `plan` once it took it, no step.
+- **What it may do.** Every access comes as `session/request_permission`
+  and Gamma answers it (`_permission`), once each time, never for good. A
+  read or a write inside the folder goes ahead. Declined: a path that is
+  not absolute (`agy` would read it from its own directory), one outside
+  the folder (a link followed), a write to a protected file ("Trust") and
+  any other tool; the session's own notes beside its conversation in the
+  profile are let through. A `run_command` is an ask in a turn with `ask`
+  (its `cwd` the directory `agy` starts in), declined in any other ("you
+  cannot run commands here").
+- **Its links.** It names a file in its answer by address,
+  `[main.tex](file:///home/me/paper/main.tex#L2)`. `runner._file_links`
+  writes such a link of any agent's reply as code, the path below the
+  folder and the line (`main.tex:2`), after the link's words where they do
+  not name the file, since a browser opens no such address.
+- **A decline** ends agy's prompt at once, with nothing said. So the driver
+  sends what was declined and why as the next prompt ("The owner declined
+  `run_command` of "make": <note> Do not try it again: go on without it,
+  and say what you could not do."), once per turn. A second
+  decline ends the turn.
+- **A steer** is one more `session/prompt` while one is under way: `agy`
+  ends the first at once and answers both under the second, so the response
+  to a prompt with another waiting is the `steered` event, and the last
+  one's ends the turn. With no prompt under way a steer is refused.
+- **`stop()`** answers what waits `cancelled`, sends `session/cancel` and
+  gives it the grace period; with no prompt under way it is killed, so
+  that none is sent after a stop.
+- **The end** is the last response's `stopReason`: `end_turn` is ok where
+  it wrote or did something. With neither, the turn fails ("Antigravity
+  ended its turn without an answer. Its quota may be used up …"), and so
+  does an answer that is `agy`'s own error (it starts with `⚠` and the
+  response counts no tokens). `refusal` is "Antigravity's quota is used up
+  for now …", any other reason "Antigravity ended its turn early (…)."
+- **What stays.** The profile keeps `agy`'s conversations, the words of
+  each among them. One goes with its conversation of Gamma's
+  (`chats.delete` → `antigravity.forget`, unless another conversation goes
+  on in the same session), and at start `antigravity.sweep` deletes those
+  no row of `agent_conversations` names, and the directories turns started
+  in.
+
 ## Processes
 
 `procs.py` starts every CLI (`spawn` for a turn, `run_quick` for a probe):
@@ -1994,8 +2181,8 @@ place (a value a parent session set is none of the child's, `procs._DROP`).
   settings such as `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_OAUTH_TOKEN` or
   `CLAUDE_CODE_GIT_BASH_PATH`. `NO_COLOR=1`. A driver's own variables are
   added after (`spawn`'s `env`): Claude Code's `ASK_ENV`, and the turn's
-  token in `GAMMA_AGENT_MCP_TOKEN` ("Gamma's tools"), the one `GAMMA_*`
-  name an agent sees.
+  token in `GAMMA_AGENT_MCP_TOKEN` where its driver hands it over so
+  ("Gamma's tools"), the one `GAMMA_*` name an agent sees.
   A frozen Linux build gives back the library path its bootloader replaced
   (`LD_LIBRARY_PATH_ORIG`) or drops it.
 - **Windows**: `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (no console
@@ -2026,7 +2213,9 @@ place (a value a parent session set is none of the child's, `procs._DROP`).
 `runner.recover()` when `enabled()`, in a `try` that logs (the agents never
 stop the server). The vaults' agents of before become the computer's, once
 (`store.carry_over`). Every turn's token a stopped server left is deleted
-(`integrations.drop_turns`: no turn runs yet). The agents' rows of vaults
+(`integrations.drop_turns`: no turn runs yet), and so is what Antigravity
+kept of conversations that are gone (`antigravity.sweep`). The agents' rows
+of vaults
 that are gone are forgotten (`store.forget_links`). Then, in a daemon
 thread, the turns it left open (`store.open_turns`, `agent_turns` with no
 `ended_at`) fail, their message too when it still reads queued or running
@@ -2047,7 +2236,7 @@ short connection):
 
 | Table | Columns |
 |---|---|
-| `computer_agents` | `agent` (the key: `codex`, `claude`), `enabled`, `runs` (`never` or `ask`; `never` while it is off), `set_by` (the account that turned it on, which owns it), `set_at`; a row stays when it is turned off. Turned on again while on, it keeps its owner and `set_at` |
+| `computer_agents` | `agent` (the key, a name of `catalog.AGENTS`), `enabled`, `runs` (`never` or `ask`; `never` while it is off), `set_by` (the account that turned it on, which owns it), `set_at`; a row stays when it is turned off. Turned on again while on, it keeps its owner and `set_at` |
 | `agent_dirs` | `id` (the key), `path` (a directory as `folder_links.clean_path` gives it), `name` (the directory's own when none is given), `added_at`: the directories offered to the agents beyond the vaults, in the order last given |
 | `agent_conversations` | `conversation_id` (the key), `link_id` (its vault's, "" outside one), `agent`, `session`, `cwd`, `at`: the session a chat conversation's turns resume ("The chat's computer side"), a session started elsewhere's once it is opened ("Sessions started elsewhere") |
 | `agent_turns` | `id` (the turn), `ws`, `link_id` ("" outside a vault), `conversation_id`, `page_id` (the conversation's bucket), `agent`, `state` (queued, running, then done, failed or stopped), `started_at`, `ended_at`, `error` (this computer's record: the agent's whole error and its stderr tail, never shown to members), `pid`: a turn's run, a chat's or a thread's |
@@ -2068,7 +2257,8 @@ anyone while off, off and narrowed by its owner alone), `dirs()` and
 ws, agent)` (the agents another account lends the account, and whether it
 may use one), `conversation_of`, `ran_conversation` (a chat
 conversation's session, in place of the one it had), `bound` (the
-conversation each of a CLI's sessions is bound to), `forget_conversation`
+conversation each of a CLI's sessions is bound to), `sessions_of(agent)`
+(the sessions its conversations go on in), `forget_conversation`
 (a conversation deleted), `add_turn`, `turn_running`, `end_turn`,
 `get_turn` and `open_turns` (a turn's row; `claimed_of` the row of a
 turn of another server's page this computer claimed, by which this
@@ -2083,23 +2273,29 @@ fails it and its message (`recover`). Nothing of this travels:
 the workspace's members see the conversation's messages and the replies,
 and nothing of the turn's row.
 
+Beside vaults.db, `<data>/agents/` holds the conversations' own
+directories ("The chat's computer side"), and `<data>/antigravity/`
+Gamma's profile of Antigravity with its conversations and the directories
+its turns start in ("Antigravity" under "The drivers").
+
 ## The routes
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/api/local-agents?fresh=0\|1` | `{here, computer, agents: [{id, name, label, found, version, ready, problem, code, models, at, enabled, runs, mine, permissions?, lent, people}], dirs: [{id, path, name, added_at}]}` (`here` whether this server runs agents, an agent's `id` its id as every agent has one, `agents.here`, which a comment sent to it names, `computer` this computer's name as its channels announce it; `code` how the agent stands as a code, `catalog.code`: `checking`, `missing`, `signed_out`, `not_ready` or `""`, which the client words; `models`: "Its model, its typing…"; `enabled` whether it is on for this computer, `runs` what it may run, `never` or `ask`, `mine` whether the session's account turned it on: the one who may turn it off or narrow it, `permissions` the Gamma tool rules visible only to that account, `lent` `{by}` where another account's agent serves the session's account in its workspace, else null; `people` the people it serves, for its owner alone, `store.people`'s rows; `dirs` the directories offered beyond the vaults), Codex then Claude Code, from `catalog.cached`; `fresh=1` probes both anew, at most once every 10 s on this server (sooner, the kept answers). A signed-in account's session (`require_personal_user_id`; no token, no guest); when not `enabled()`, `{here: false, computer: "", agents: [], dirs: []}`, so every window asks it without an error (`gamma/routers/local_agents.py`) |
+| GET | `/api/local-agents?fresh=0\|1` | `{here, computer, agents: [{id, name, label, found, version, ready, problem, code, models, at, enabled, runs, mine, permissions?, lent, lends, people}], dirs: [{id, path, name, added_at}]}` (`here` whether this server runs agents, an agent's `id` its id as every agent has one, `agents.here`, which a comment sent to it names, `computer` this computer's name as its channels announce it; `code` how the agent stands as a code, `catalog.code`: `checking`, `missing`, `signed_out`, `not_ready` or `""`, which the client words; `models`: "Its model, its typing…"; `enabled` whether it is on for this computer, `runs` what it may run, `never` or `ask`, `mine` whether the session's account turned it on: the one who may turn it off or narrow it, `permissions` the Gamma tool rules visible only to that account, `lent` `{by}` where another account's agent serves the session's account in its workspace, else null; `lends` whether its owner may name people it serves (`catalog.Agent.lends`: false for Antigravity); `people` the people it serves, for its owner alone, `store.people`'s rows; `dirs` the directories offered beyond the vaults), in the catalog's order, from `catalog.cached`; `fresh=1` probes each anew, at most once every 10 s on this server (sooner, the kept answers). A signed-in account's session (`require_personal_user_id`; no token, no guest); when not `enabled()`, `{here: false, computer: "", agents: [], dirs: []}`, so every window asks it without an error (`gamma/routers/local_agents.py`) |
 | GET | `/api/local-agents/people` | `{places: [{server, workspace_id, name, origin, people: [{id, username, role}], error}]}`: whom the session's account may let use an agent it turned on ("A co-author's turn"): the workspaces of this server it edits with others (`server` ""), then each of its channels' workspaces, asked there (`channel.members`, `GET /api/computers/people`; `origin` that server's, `error` why it did not answer); the editors and owners of each, the account left out. 404 where agents do not run |
-| POST | `/api/local-agents/{agent}/people` | `{server, workspace_id, account}` → `{people}`: the person may use the agent from now on (`store.name_person`). The shell's word (403 "Only the desktop app may let another person use an agent on this computer."), the agent's owner (403, 404 for an agent Gamma does not know), a person who edits that workspace beside the owner (400; on another server, as that server lists them: 404 for a server no channel of the account names, 502 for one that does not answer), at most 50 (400) |
+| POST | `/api/local-agents/{agent}/people` | `{server, workspace_id, account}` → `{people}`: the person may use the agent from now on (`store.name_person`). The shell's word (403 "Only the desktop app may let another person use an agent on this computer."), the agent's owner (403, 404 for an agent Gamma does not know), an agent that `lends` (400 "Antigravity works for you alone: its terms let no one share a plan."), a person who edits that workspace beside the owner (400; on another server, as that server lists them: 404 for a server no channel of the account names, 502 for one that does not answer), at most 50 (400) |
 | DELETE | `/api/local-agents/{agent}/people?server=&workspace_id=&account=` | → `{people}`: the person may no longer use it; their turns of it running here stop (`runner.stop_person`). The agent's owner, else the shell's word never unchecked (`shell_strict`, 403); 404 for an agent that is off |
+| POST | `/api/local-agents/antigravity/login` | Desktop shell only. No body. The local CLI opens Google sign-in. Returns the refreshed agent entry without turning it on. Rejects a missing shell secret or a different owner (403) and concurrent login (409). |
 | PATCH | `/api/local-agents/{agent}` | `{enabled?, runs?}` or `{permissions: {key: state, …}}` → the agent as the listing says it. The latter changes only the named permissions for the enabled agent's owner (403 otherwise, 400 for unknown keys or states or a mixed patch). The gate, in order: `enabled()` (404 "Agents run on the desktop app's own server."), a session, an agent Gamma knows (404 "Gamma knows no agent named …"), a known `runs` (400 "What an agent may run is never or ask."); turning it on: the shell's word (`shell.from_shell`, 403 "Only the desktop app may turn on an agent on this computer.") and `catalog.probe(name, fresh=True)` ready (400 with its problem), or, while it is on, its owner (409 "Codex was turned on by another account on this computer."); turning it off: its owner, or the shell's word never unchecked (`shell.shell_strict`, 403 "Only the account that turned on Codex, or the desktop app, may turn it off."), which turns it off whoever owns it; `runs`: the agent on after this PATCH's `enabled` (400 "Turn Codex on first."), its owner (403), and for `ask` the shell's word (403 "Only the desktop app may let an agent ask to run commands on this computer."). Turned on, its account owns it (`store.set_agent`); turned off, its turns stop (`runner.stop_agent`); either tells the work folders' open pages and the channels (`folder_links.agents_changed`); set back to `never`, its turns' CLI asks are declined (`runner.runs_never`) |
 | PUT | `/api/local-agents/dirs` | `[{id?, path, name}]` → `{dirs}`: the directories offered to the agents beyond the vaults, replaced whole (`store.set_dirs`: an `id` offered keeps its row and `added_at`, one left out goes, a name left empty is the directory's own). An entry that names a path not offered under its id takes the shell's word (403 "Only the desktop app itself may name a path on this computer."), and must be a directory here (400) that a vault could have (`folder_links.clean_path`, 400 with its refusal); any change takes an account with an agent on here, else the shell's word (403 "Only an account with an agent on this computer, or the desktop app, may change the directories it offers."). 400 for a new path inside or around a vault here (a directory vault, or a file vault's own file: "… is inside or around the synced folder …") or another entry of the list ("… is inside or around …, also offered."), for more than 50, or a path or an id given twice; 404 where agents do not run |
 | GET | `/api/folder-links` | each link's `agent`: `{name, label, ready, problem, running: {detail} \| null}` for a work folder, of the agent that works there (`local_agents.info.listing`: the one at work there now, else the vault maker's first agent on), else null (one store query for the whole listing, readiness from `catalog.cached`, nothing run). `PATCH /api/folder-links/{id}` sets no agent, the agents being the computer's; a pause, a relink and a delete stop the vault's turn. A member who cannot act on the vault (`_acts`) reads `running.detail` as "" (it may name files) |
 | GET | `/api/folder-links/page/{page_id}` | the page's `vault` gains the same `agent` (`folder_links.page_vault`), on a server that runs agents only, and `mine` (whether this account made the vault) on every server. Turning an agent on or off tells each open page of every work folder here `{t: "vault"}` (`folder_links.agents_changed`, `_tell_open_pages`, from `collab.open_pages()`), so its chip and the comments' @ menu read it again |
 | POST, PATCH | `/api/pages/{id}/comments`, `/api/comments/{id}` | a comment sent to an agent (`to`, or its `@name`) is a turn of its thread too, answered as `turn` ("A comment sent to an agent") |
-| GET | `/api/local-agents/chat?bucket=&version=&agent=&thread=&conversation=` | the chat's computer side ("The chat's computer side") of a bucket (a page's id, a folder's or `home`), an account with an agent on here, a co-author an agent here serves (a synced folder's file or folder alone), or the vault's maker on its work folder: `{computer, conversation}`, `computer` the strip (`{agent, label, ready, problem, models, folder, paused, turn, session, folder_id, dir, grants, tool_grants, lent}`, `agent` the one picked (`agent`, while the account turned it on or its owner lends it) or else the account's first (`store.agent_for`, else the first lent), null for none, `session` whether a terminal can continue the conversation (never a co-author's), `ready` and `problem` from `catalog.cached`, `turn` `runner.chat_state` or null, `folder`, `folder_id` and `paused` the work folder's ("", null and false outside one), `dir` where the agent works (`{kind: "vault", name, path}`, the path for the vault's maker alone; `{kind: "offered", id, name}`; null for a directory of its own), `tool_grants` the Gamma permission keys allowed in this conversation, `grants` the commands allowed in the conversation in that directory, `[{command, cwd, host}]` (none for a co-author's), `lent` `{by}` for an agent another account lends, else null) and `conversation` the bucket's active one (`{id, title, agent, thread_id, messages, version}`, null for none, and for one of another agent than `agent`), or with `thread` the account's conversation of that comment thread on the bucket, else a co-author's there with the account's agent ("A comment sent to an agent", "A co-author's turn"), or with `conversation` a co-author's chat conversation of the bucket with the account's agent (`chats.lent_one`; null for any other), a co-author's carrying `person`, their username; with `version` the stored one, `{computer, same: true}` |
-| POST | `/api/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, dir?, skills?, expected_conversation?}` → 202 `{conversation, turn: {id, state}}`, `agent` the one picked (left out, the account's first, `store.agent_for`; another computer's turn runs that computer's), `dir` where the conversation works outside a work folder kept here (an offered directory's id, or `""` for one of its own; left out, the active conversation's): another `agent` or a `dir` other than the active conversation's starts a new one (`chats.begin`); `skill` the skill the message runs (`{id, name, args}`, [skills.md](skills.md#a-computers-agent)), 400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}` (`skills.SkillGone`) for one the account's catalog does not hold; 400 for no text and no skill, past 20,000 characters, a malformed `id`, a `dir` no offered directory has, or a model or effort the agent did not list; 409 while a turn of the conversation is queued or running ("Codex is still working on the last message…", named by that turn's agent), while the account has no agent on here ("Turn on Codex or Claude Code in Settings → AI → Local agents first.") or not the one picked ("Turn on Claude Code in Settings → AI first."), for a folder paused or choosing its files, for an agent known not to be ready (its problem), and for a skill turn on another computer that did not announce `skills` ("Update Gamma on TIM-PC to run skills there."); 403 when the account is no editor or writes are refused. A repeated `id` (the person's message's) answers the turn it made. A follow-up includes `expected_conversation`. Under the write lock `chats.begin` returns 409 if that conversation can no longer be continued, including after another tab switches chats |
+| GET | `/api/local-agents/chat?bucket=&version=&agent=&thread=&conversation=` | the chat's computer side ("The chat's computer side") of a bucket (a page's id, a folder's or `home`), an account with an agent on here, a co-author an agent here serves (a synced folder's file or folder alone), or the vault's maker on its work folder: `{computer, conversation}`, `computer` the strip (`{agent, label, ready, problem, models, folder, paused, turn, session, sessions, folder_id, dir, grants, tool_grants, lent}`, `agent` the one picked (`agent`, while the account turned it on or its owner lends it) or else the account's first (`store.agent_for`, else the first lent), null for none, `session` whether a terminal can continue the conversation (never a co-author's), `sessions` whether the agent keeps sessions a terminal opens (`catalog.keeps_sessions`; said of another computer's agent too), so whether History lists the directory's, `ready` and `problem` from `catalog.cached`, `turn` `runner.chat_state` or null, `folder`, `folder_id` and `paused` the work folder's ("", null and false outside one), `dir` where the agent works (`{kind: "vault", name, path}`, the path for the vault's maker alone; `{kind: "offered", id, name}`; null for a directory of its own), `tool_grants` the Gamma permission keys allowed in this conversation, `grants` the commands allowed in the conversation in that directory, `[{command, cwd, host}]` (none for a co-author's), `lent` `{by}` for an agent another account lends, else null) and `conversation` the bucket's active one (`{id, title, agent, thread_id, messages, version}`, null for none, and for one of another agent than `agent`), or with `thread` the account's conversation of that comment thread on the bucket, else a co-author's there with the account's agent ("A comment sent to an agent", "A co-author's turn"), or with `conversation` a co-author's chat conversation of the bucket with the account's agent (`chats.lent_one`; null for any other), a co-author's carrying `person`, their username; with `version` the stored one, `{computer, same: true}` |
+| POST | `/api/local-agents/chat/turns` | `{bucket, text, selections?, id?, agent?, model?, effort?, dir?, skills?, expected_conversation?}` → 202 `{conversation, turn: {id, state}}`, `agent` the one picked (left out, the account's first, `store.agent_for`; another computer's turn runs that computer's), `dir` where the conversation works outside a work folder kept here (an offered directory's id, or `""` for one of its own; left out, the active conversation's): another `agent` or a `dir` other than the active conversation's starts a new one (`chats.begin`); `skill` the skill the message runs (`{id, name, args}`, [skills.md](skills.md#a-computers-agent)), 400 `{detail: "The skill /x was deleted or turned off.", kind: "skill"}` (`skills.SkillGone`) for one the account's catalog does not hold; 400 for no text and no skill, past 20,000 characters, a malformed `id`, a `dir` no offered directory has, or a model or effort the agent did not list; 409 while a turn of the conversation is queued or running ("Codex is still working on the last message…", named by that turn's agent), while the account has no agent on here ("Turn on an agent in Settings → AI → Local agents first.") or not the one picked ("Turn on Claude Code in Settings → AI first."), for a folder paused or choosing its files, for an agent known not to be ready (its problem), and for a skill turn on another computer that did not announce `skills` ("Update Gamma on TIM-PC to run skills there."); 403 when the account is no editor or writes are refused. A repeated `id` (the person's message's) answers the turn it made. A follow-up includes `expected_conversation`. Under the write lock `chats.begin` returns 409 if that conversation can no longer be continued, including after another tab switches chats |
 | POST | `/api/local-agents/chat/turns/{id}/stop` | `{stopped}` (`runner.stop_chat`); the conversation's account's, or its agent's owner's (`chats.readable`) |
-| GET | `/api/local-agents/chat/turns/{id}/output?step=` | `{running: true, output, cut}`: what the command of that step has printed so far while it runs on this computer (`runner.chat_output`, "A running command's output"), which its open detail reads; the conversation's account's or its agent's owner's, checked on the runner's own record of the turn (no conversation read). `{running: false}`, the same whichever is the case, once there is nothing to read: the command or its turn ended, any other account, another computer's turn, a step that is no command, an agent that gives no output as it runs (Claude Code). 403 for a token or the guest, 404 where agents do not run. Nothing is written |
+| GET | `/api/local-agents/chat/turns/{id}/output?step=` | `{running: true, output, cut}`: what the command of that step has printed so far while it runs on this computer (`runner.chat_output`, "A running command's output"), which its open detail reads; the conversation's account's or its agent's owner's, checked on the runner's own record of the turn (no conversation read). `{running: false}`, the same whichever is the case, once there is nothing to read: the command or its turn ended, any other account, another computer's turn, a step that is no command, an agent that gives no output as it runs (one not in `events.LIVE_OUTPUT`). 403 for a token or the guest, 404 where agents do not run. Nothing is written |
 | POST | `/api/local-agents/chat/turns/{id}/steer` | `{id, text, selections?}` → `{steered: true}`: a message steered into the running turn (`runner.steer_chat`; a turn on another computer kept for it, `far_turns.steer_run`, and the computer woken). The conversation's own account alone. 400 for no text, past 20,000 characters or a malformed `id`; 404 for a turn of no conversation of the account's; 409 for one that takes none now ("The agent is not taking messages now: …"): queued, ended, or its agent refused it, and for a body with `skill` ("A message that runs a skill goes as a turn of its own.", which the client then queues) |
 | POST | `/api/local-agents/chat/new` | `{bucket}` → `{conversation: null}`, the active conversation archived whichever its agent; 409 while a turn runs |
 | GET | `/api/local-agents/chat/history?bucket=` | `{conversations: [{id, title, agent, updated_at, turns}], active, lent}`: the archived ones newest first (never a thread's), and the active one as they are listed (`chats.listed`, null for none), whichever its agent, which the chat's History lists while another agent is picked; the account's own on every server, whatever became of its agents (no seat asked); `lent` the chat conversations there, active or archived, of the co-authors the account's agents serve, each with its `person` (`chats.lent_history`), read, stopped, answered and exported, never opened or deleted (404) |
@@ -2109,9 +2305,9 @@ and nothing of the turn's row.
 | POST | `/api/local-agents/chat/turns/{turn}/asks/{ask}` | `{decision: "once" \| "chat" \| "always" \| "deny", note?}` (a note at most 2,000 characters) → `{answered: true}`: the person's answer to a waiting ask ("Asking in the chat"), or in a co-author's turn that person's or the agent's owner's; 400 for another decision, a longer note or an unsupported grant (`always` requires a single Gamma tool permission, `chat` permits that or a command), including in a co-author's turn ("A co-author's turn is allowed once at most."); 404 for no such turn the account reads or ask; 409 when it was answered, withdrawn or declined already, or the turn ended, and for a turn that runs on another computer, on every server ("This is answered on the computer that runs the agent.") |
 | GET | `/api/local-agents/asks?after=&wait=` | the desktop app's alone ("Asking on this computer"): `{version, asks}`, the asks waiting on remote turns of the account's vaults and on co-authors' turns of its agents (each card's `for` the person), oldest first, held up to `wait` s (at most 20) while `version` is `after`; 404 where agents do not run, 403 "Only the desktop app reads what waits for an answer on this computer." without the shell's word or with no secret |
 | POST | `/api/local-agents/asks/{ask}` | the desktop app's alone: `{decision: "once" \| "deny"}` → `{answered: true, version}`, given to the agent before it returns; 403 "Only the desktop app answers on this computer."; 404 "No question on this computer has that id." (another account's too); 400 "On this computer an ask is allowed once or declined."; 409 "{agent} no longer waits for that." or "This turn has ended." |
-| GET | `/api/local-agents/chat/terminal?bucket=` | the desktop shell's alone in practice (Continue in a terminal): `{cwd, argv, agent, label}`, the conversation's session resumed in the directory it works in, with the conversation's agent ("Its model, its typing, a terminal…"); 404 "This conversation has no session to continue.", 409 while a turn runs, when the account no longer has that agent on here or it is not on this computer |
+| GET | `/api/local-agents/chat/terminal?bucket=` | the desktop shell's alone in practice (Continue in a terminal): `{cwd, argv, agent, label}`, the conversation's session resumed in the directory it works in, with the conversation's agent ("Its model, its typing, a terminal…"); 404 "This conversation has no session to continue." (always for an agent that keeps none a terminal opens), 409 while a turn runs, when the account no longer has that agent on here or it is not on this computer |
 | POST | `/api/local-agents/chat/sources` | `{bucket, selections: [{text, page, box}]}` → `{sources: [{file, line, end?} \| null]}`, in order, nulls outside a work folder kept here; 400 past 20 selections |
-| GET | `/api/local-agents/sessions?agent=&dir=` | `{sessions: [{id, title, at, created, source, ours, busy}]}`: the sessions the CLI of `agent` keeps of the directory `dir` names, the most recently used first ("Sessions started elsewhere"; `source` one of `cli`, `vscode`, `exec`, `app`, `gamma`, `other`). The agent's owner alone (404 for a co-author, another account, an agent that is off, a `dir` that is no work folder whose vault the account made here and no offered directory), 403 for a token or the guest, 404 where agents do not run; 409 when Codex is not here or cannot list them. On every server for an agent of another computer of the account's (`agent` its id, `dir` a work folder it keeps or a directory it offers, by id; 404 otherwise, a lent computer's too), asked over its channel, with `away` (`offline`, `older`, `waiting`) and no session while it cannot answer |
+| GET | `/api/local-agents/sessions?agent=&dir=` | `{sessions: [{id, title, at, created, source, ours, busy}]}`: the sessions the CLI of `agent` keeps of the directory `dir` names, the most recently used first ("Sessions started elsewhere"; `source` one of `cli`, `vscode`, `exec`, `app`, `gamma`, `other`). The agent's owner alone (404 for a co-author, another account, an agent that is off or keeps no sessions a terminal opens, a `dir` that is no work folder whose vault the account made here and no offered directory), 403 for a token or the guest, 404 where agents do not run; 409 when Codex is not here or cannot list them. On every server for an agent of another computer of the account's (`agent` its id, `dir` a work folder it keeps or a directory it offers, by id; 404 otherwise, a lent computer's too), asked over its channel, with `away` (`offline`, `older`, `waiting`) and no session while it cannot answer |
 | POST | `/api/local-agents/sessions/open` | `{bucket, agent, dir, session}` → `{conversation}`: the session opened as the bucket's active conversation, bound to it (`chats.adopt`), or the conversation of the account's in that bucket that continues it already. The same gate; 400 when the bucket's agent works in another directory; 404 for no such session of that directory; 409 while another process holds it (with why), while a conversation elsewhere continues it (where), while the bucket's active conversation's turn is to end, when Codex cannot read it; 403 when the account is no editor or writes are refused. For another computer's agent (its id) the same, that computer reading and binding the session; 409 too while it is offline, older ("TIM-PC needs a newer Gamma to open its sessions here.") or not answering within 30 s ("TIM-PC did not answer: try again.") |
 
 The chat routes answer 404 on a server that runs no agents, for no such
@@ -2466,7 +2662,8 @@ The shell's own session acts (`desktop/lib/thisComputer.js` `setAgent`, `setAgen
   computer?", what it does in the person's chats on this computer (in a
   synced folder's directory, a directory offered to it or one of its own),
   and that on a server this computer is shown on whoever can sign in there as
-  the person, and whoever runs it, can send work to it), then `PATCH
+  the person, and whoever runs it, can send work to it; for Antigravity also
+  what Google may do with the account, "Trust"), then `PATCH
   /api/local-agents/{agent}` `{enabled: true}` with the shell's word while
   the bar reads "Checking Codex…"; a notice says what came of it
   (`keeping.agentSaid`). Turning it off asks
@@ -2485,8 +2682,8 @@ The shell's own session acts (`desktop/lib/thisComputer.js` `setAgent`, `setAgen
   shell's word; `keeping.dirSaid`); the page leaves one out or renames it
   itself.
 
-The sync panel sets no agent: a work folder's view says that Codex and
-Claude Code work there once they are turned on in Gamma's Settings → AI →
+The sync panel sets no agent: a work folder's view says that the agents
+work there once they are turned on in Gamma's Settings → AI →
 Agents (`bar.html` `AGENTS_SET`). `lib/keeping.js` `vault()` still gives the item
 `agentLabel` and `agentRunning` from the link's `agent`: while a turn works
 the row reads busy, *Codex is working · Editing main.tex*, its title
@@ -2531,10 +2728,31 @@ are drawn in the bar over the whole window and answered with `POST
   writes and the network, not reads. Claude Code: the file tools inside the
   directory (`--restricted`), edits accepted there only, no write to a
   settings, git or tool-configuration file, no shell, no MCP server but
-  Gamma's, no web tools, no settings file of the folder's. Its environment
+  Gamma's, no web tools, no settings file of the folder's. Antigravity: it
+  reads and writes files inside the directory only, since each access asks
+  and Gamma answers it, and is started outside it, with Gamma's settings
+  alone, so nothing in the folder configures it; no command unless it may
+  ask, no web tools, no MCP server but Gamma's. An agent's environment
   has none of the server's variables; it writes in Gamma through its turn's
   token alone, and Gamma writes a thread's reply from its final message
   when it wrote none. Nothing is started with a bypass flag.
+- **Protected files.** What an agent or an editor runs or obeys the next
+  time something opens the folder: any path with a directory of
+  `events.PROTECTED_DIRS` in it (`.git`, `.gamma`, `.codex`, `.claude`,
+  `.vscode`, `.husky`, `.idea`, `.gemini`, and the four spellings
+  Antigravity reads, `.agents`, `.agent`, `_agents`, `_agent`), and a
+  dotfile at the folder's top such as `.gitconfig` (`events.protected`).
+  The list decides only a change an agent asks Gamma for: every one of
+  Antigravity's, and Codex's that step outside its sandbox. An edit Codex's
+  sandbox or Claude Code's `--restricted` lets through never reaches Gamma,
+  and is held to that CLI's own list.
+- **What Antigravity sends and risks.** Each turn sends Google the names of
+  the folder's files (at most 400, none hidden), beside the message and
+  what it reads. Google may use what a personal account sends to improve
+  its products. The desktop confirmation explains this before activation.
+  Violating Google's terms can lead to suspension of Antigravity access.
+  Those terms let no one share a plan, so it serves its owner alone
+  ("A co-author's turn").
 - **The turn's token** ("Gamma's tools"). The one Gamma credential an agent
   holds: Gamma's read tools on MCP, and its comments, resolves and
   highlights, in the turn's workspace alone, as the turn's owner and signed
@@ -2542,7 +2760,9 @@ are drawn in the bar over the whole window and answered with `POST
   ends and at the next start, and never more than 60 s past its turn's
   deadline (the run's timeout from the agent's start, moved while an ask
   holds the turn). It reaches
-  the agent's process in `GAMMA_AGENT_MCP_TOKEN` alone. Codex's own
+  the agent's process in `GAMMA_AGENT_MCP_TOKEN` alone, or for Antigravity
+  in the message that opens its session, so its commands do not inherit
+  it. Codex's own
   commands do not inherit it (`shell_environment_policy.exclude`, the
   user's own excludes kept beside it). A far turn's token is the other
   server's, minted there at the claim for that turn alone and deleted
@@ -2566,11 +2786,13 @@ are drawn in the bar over the whole window and answered with `POST
   agent ask at the computer, only on a card in its conversation, only what the
   person allows on a card, one exact command at a time: an allowed command
   runs as the person, with their files and the network (Codex outside its
-  sandbox, Claude Code with no sandbox at all), which is what the card and
+  sandbox, Claude Code and Antigravity with no sandbox at all), which is what
+  the card and
   the panel's question say. No answer is ever a rule: no prefix, no
   *always*, nothing written into the agent's settings or the folder. What
-  is left: Claude Code may write a `.latexmkrc` (not a protected file)
-  without asking, and a `latexmk` the person then allows runs it, Perl
+  is left: Claude Code may write a `.latexmkrc` (which its own list does
+  not protect) without asking, and a `latexmk` the person then allows runs
+  it, Perl
   included; a grant of `latexmk` in this chat lets the next turn do so
   unasked. The card shows the command exactly as given for that reason,
   and a chat grant holds for one command in one directory only.
@@ -2624,8 +2846,9 @@ are drawn in the bar over the whole window and answered with `POST
   named as theirs (`is_owner` false), escaped in JSON, under an instruction
   that says they are context; that lowers the risk and does not remove it.
   A note page the work folder pulls as a file is on disk like any source:
-  one named `AGENTS.md` or `CLAUDE.md`, which an editor of the workspace
-  can write, is read by the agent as its own instructions.
+  one named `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, which an editor of the
+  workspace can write, is read by the agent as its own instructions
+  (Antigravity is told to read the first or the last).
   The answers are the way out such a request would take: a member's
   comment that asks for the contents of a file elsewhere on the disk (a
   key, a token) and that Codex follows lands in a reply that member reads,
@@ -2678,9 +2901,8 @@ are drawn in the bar over the whole window and answered with `POST
   characters shows. Claude Code says no exit code. Only the output's last
   4,000 characters and a long turn's newest steps (`MAX_DETAILS`) keep
   theirs, and a turn keeps its first `store.MAX_STEPS` (200) steps, so a
-  201st is not listed. The output of a command that still runs is not
-  shown until it ends (Codex's `outputDelta` is opted out: each delta
-  would be a write of the whole conversation). A move's destination
+  201st is not listed. What a command prints while it runs shows for Codex
+  on this computer alone. A move's destination
   (Codex's `move_path`) is named by no step.
 
 - Sessions started elsewhere: Codex's held lock on macOS and Linux is read as an exclusive `flock`, which check C4 saw
@@ -2711,7 +2933,17 @@ are drawn in the bar over the whole window and answered with `POST
   where it edits (the changed files come from the disk).
 - macOS and Linux: an app opened from the Dock has no login shell's PATH;
   an agent installed elsewhere than `FALLBACKS` (an nvm directory, say) is
-  found only through `GAMMA_AGENT_CODEX` / `GAMMA_AGENT_CLAUDE`.
+  found only through its `GAMMA_AGENT_*` variable.
+- Antigravity gives an MCP call 180 seconds in the CLI version tested.
+  Gamma waits up to 170 seconds for approval of a Gamma tool, leaving
+  ten seconds for the result. A slow tool can still time out after approval.
+  Without commands Antigravity cannot list or search a folder,
+  so past the 400 files a turn names it knows only the paths it reads of.
+  It says nothing of an MCP server that fails to connect, which is why the
+  driver asks `/mcp` first; one that goes away during a turn shows only as
+  calls that fail. A conversation that went some other way than *Delete*
+  (its page or account deleted for good, or deleted on another server)
+  stays in the profile while `agent_conversations` still names its session.
 - The Mac App Store build runs no agents.
 - macOS: a server killed hard (the shell's SIGKILL after its 10 s, a
   crash) leaves its agent running, since macOS has neither a Job object
@@ -2738,8 +2970,8 @@ are drawn in the bar over the whole window and answered with `POST
   page"); their asks are answered on this computer
   ("Asking on this computer"), and the terminal and Show in folder stay on
   this computer's own pages.
-- The chat's computer side: Claude Code builds only where the folder lets
-  it ask; no diff or Revert of what it changed (Gamma writes no file the
+- The chat's computer side: Claude Code and Antigravity build only where
+  they may ask; no diff or Revert of what it changed (Gamma writes no file the
   disk made: a decision first), no *Attach what I see*, no *Open comments
   on this page*, no rename of a conversation in History. A server that
   learned no address of its own from this computer runs its far turns
@@ -2754,30 +2986,37 @@ are drawn in the bar over the whole window and answered with `POST
 
 ## Tests
 
-- `tests/fake_agents/fake_codex.py`, `fake_claude.py`: standard-library
-  stand-ins for the two CLIs (`--version`, the status, `app-server`, `-p`
-  stream-json), scripted by `FAKE_AGENT` (edits, the reply, a delay, a failure mode, `resume` among them, the fake Codex's `sessions` for the threads a terminal left, `distinct` for a session id
+- `tests/fake_agents/fake_codex.py`, `fake_claude.py`,
+  `fake_antigravity.py`: standard-library
+  stand-ins for the CLIs (`--version`, the status, `app-server`, `-p`
+  stream-json, `acp` and `models`), scripted by `FAKE_AGENT` (edits, the
+  reply, a delay, a failure mode, `resume` among them, the fake Codex's
+  `sessions` for the threads a terminal left, `distinct` for a session id
   of its own each, its plan: the fake Codex's `plans` as `turn/plan/updated`, the fake
   Claude Code's `todos` as TodoWrite calls, which it has only with its Tasks tools off,
   the fake Codex's `config` for what `config/read`
   answers, a log of every argv, request and stdin). Each reads
   Gamma's server from the config or the flags it was given and, scripted
   with `gamma`, calls a tool over HTTP with the token from its environment
-  (`gamma_call.py`); the fake Codex's `turns` scripts one chat message's
+  (`gamma_call.py`; the fake Antigravity takes the server and the token from
+  its session's `mcpServers`, and logs a planted `.agents/mcp_config.json`
+  it would have started); the fake Codex's `turns` scripts one chat message's
   turn apart (`$page` in an argument is the page the prompt is about,
   `{gamma}` in its reply what the call read); `fake_agents.serve_mcp` puts this server's `/mcp` on a
   socket of its own for them (`test_local_agents_drivers.py`, the chat's
   turn in `test_local_agents_chat.py`). Tests
-  point `GAMMA_AGENT_CODEX` / `GAMMA_AGENT_CLAUDE` at them, set
+  point `GAMMA_AGENT_CODEX`, `GAMMA_AGENT_CLAUDE` and
+  `GAMMA_AGENT_ANTIGRAVITY` at them, set
   `GAMMA_LOCAL_AGENTS=1`, hide the real CLIs (no PATH, no fallbacks) and
-  call `runner.reset()` around each test; `tests/conftest.py` pops the four
+  call `runner.reset()` around each test; `tests/conftest.py` pops the
   variables. No test leaves a process.
 - `tests/test_local_agents_catalog.py`: `enabled`, finding each agent,
-  the probe and its problems, the cache.
+  the probe and its problems (an Antigravity too old among them),
+  Antigravity's models read from its slugs, the cache.
 - `tests/test_local_agents_procs.py`: the environment, the Job object or
   process group taking a grandchild down, `run_quick`'s timeout,
   `stop_all`.
-- `tests/test_local_agents_drivers.py`: both drivers' events, text and
+- `tests/test_local_agents_drivers.py`: the drivers' events, text and
   flags, a stop ending with `done(stopped=True)` and no process left, a
   crash, garbage lines, silence, the approval answers' shapes, the sandbox
   not ready, an MCP server that starts anyway (also before `thread/start`
@@ -2798,7 +3037,15 @@ are drawn in the bar over the whole window and answered with `POST
   between its start and its end, and none in a turn without `stream`;
   what a command explored (its parse's paths read against its own folder,
   an `unknown` among them or too many none, its end's parse the one it
-  keeps).
+  keeps). Antigravity: the folder and its files named in the prompt, the
+  pictures, the model and the effort; started where no `.agents` of the
+  folder, of a parent or of an earlier turn reaches it; a file outside the
+  folder, through a link, protected or named by no absolute path declined
+  and the turn going on with why, and failed after too many; a command
+  asked, allowed or declined with its note, none in a turn without `ask`;
+  a steer, a stop while it asks, a resume and one refused, its endings
+  each with their reason, the profile's conversations kept and deleted;
+  Gamma read with a token its environment does not hold.
 - `tests/test_local_agents_runner.py`: the store (the computer's agents,
   their owners, what they may run, the grants by directory, the offered
   directories), the carry-over once, the words of a step (tracked names,
@@ -2974,7 +3221,10 @@ are drawn in the bar over the whole window and answered with `POST
   folder of the work folder in its vault, a library folder's conversation
   filed into the library's History with its folder deleted, a
   conversation exported for its owner alone, History's `active` of the
-  agent not picked;
+  agent not picked; Antigravity in the chat (no terminal and no sessions
+  listed, a quota used up keeping its session, a refused resume starting
+  afresh with the earlier messages) and its session deleted with the
+  conversation unless a thread goes on in it;
   `tests/test_workspaces.py` a member who goes taking their conversations.
 - `tests/test_local_agents_routes.py`: `PATCH /api/local-agents/{agent}`'s
   gate in order (the shell's word, ready, the owner, another account's,
@@ -3008,7 +3258,8 @@ are drawn in the bar over the whole window and answered with `POST
   remote's page refused).
 - The browser group `local-agents` (`frontend/tests/e2e/scenarios/localAgents.mjs`,
   `npm run e2e -- --group local-agents`): the stand-ins through
-  `GAMMA_AGENT_CODEX` / `GAMMA_AGENT_CLAUDE` and `FAKE_AGENT`; turning
+  `GAMMA_AGENT_CODEX` / `GAMMA_AGENT_CLAUDE` / `GAMMA_AGENT_ANTIGRAVITY`
+  and `FAKE_AGENT` (Antigravity's with a script of its own); turning
   Codex on, and Settings → AI → Local agents, offered first in the AI
   group on this server, listing it on in a plain browser under "Change
   these in Gamma on …"; `@codex` picked
@@ -3061,4 +3312,6 @@ are drawn in the bar over the whole window and answered with `POST
   caption's refresh reading them again, a terminal's opened with its
   turns, the next message resuming its
   thread (no thread started, nothing of it in the prompt) and the row then
-  *Continued here*; turning it off.
+  *Continued here*; Antigravity answering in the chat, with no row to
+  lend it, no sessions in History and none to continue in a terminal;
+  turning Codex off.
