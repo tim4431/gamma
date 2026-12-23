@@ -16,7 +16,8 @@
 // every outside-press rule leaves alone); Escape clears the search first,
 // then closes Help, and never reaches Settings' or App's own Escape.
 import "./help.css";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePanelHistory } from "../shared/lib/usePanelHistory.js";
+import { useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../shared/i18n/i18n.js";
 import { composing } from "../shared/lib/hotkeys.js";
@@ -147,7 +148,7 @@ function Panel({ state, mode, guide, keybindings, app }) {
     if (body && part) body.scrollTop += part.getBoundingClientRect().top - body.getBoundingClientRect().top;
   }, [state.topic, state.part, state.focus]);
 
-  usePhoneHistory(mode, state.topic);
+  usePanelHistory(mode === "phone", "gammaHelp", state.topic, helpBus.go, helpBus.close);
 
   // Another topic (or home, or What's new): `at` a shortcut to land on, `part` the part to bring into view.
   const go = useCallback((id, at = null, part = null) => {
@@ -216,40 +217,4 @@ function Panel({ state, mode, guide, keybindings, app }) {
       </div>
     </section>
   );
-}
-
-// The phone's panel: home and a topic are history entries over the page's,
-// so Back goes topic → home → closed. Help closed another way takes its
-// entries back off.
-function usePhoneHistory(mode, topic) {
-  const depth = useRef(0);
-  const popping = useRef(false);
-  useEffect(() => {
-    if (mode !== "phone" || typeof window === "undefined") return undefined;
-    window.history.pushState({ gammaHelp: "" }, "");
-    depth.current = 1;
-    if (helpBus.getSnapshot().topic) { window.history.pushState({ gammaHelp: helpBus.getSnapshot().topic }, ""); depth.current = 2; }
-    const onPop = (event) => {
-      const at = event.state?.gammaHelp;
-      popping.current = true;
-      if (typeof at !== "string") { depth.current = 0; helpBus.close(); }
-      else { depth.current = at ? 2 : 1; helpBus.go(at || null); }
-      popping.current = false;
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (depth.current > 0 && typeof window.history.state?.gammaHelp === "string") window.history.go(-depth.current);
-      depth.current = 0;
-    };
-  }, [mode]);
-  const entered = useRef(topic);
-  useEffect(() => {
-    if (mode !== "phone" || entered.current === topic) return;
-    entered.current = topic;
-    if (popping.current || !depth.current) return;
-    if (topic && depth.current === 1) { window.history.pushState({ gammaHelp: topic }, ""); depth.current = 2; }
-    else if (topic) window.history.replaceState({ gammaHelp: topic }, "");
-    else if (depth.current === 2) { depth.current = 1; window.history.back(); }
-  }, [mode, topic]);
 }

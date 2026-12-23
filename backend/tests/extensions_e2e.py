@@ -1,7 +1,40 @@
-"""Isolated browser suite. Only the arXiv transport is replaced."""
+"""Isolated browser suite. Replace remote repositories and paper feeds."""
+
+import io
+import json
+import zipfile
 
 from gamma import registry_http
 from gamma.app import app
+from gamma.extensions import directory
+from gamma.github_sync import remote
+
+TIMER = {"id": "sample.timer", "name": "Reading timer", "description": "Time a reading session.",
+         "version": "1.0.0", "apiVersion": 2, "views": [{"id": "timer"}]}
+TIMER_COMMIT = "b" * 40
+
+
+def listing():
+    return json.dumps({TIMER["id"]: {
+        "name": TIMER["name"], "repository": "https://github.com/sample/reading-timer", "manifest": TIMER,
+        "releases": [{"version": TIMER["version"], "apiVersion": TIMER["apiVersion"], "commit": TIMER_COMMIT}],
+    }}).encode()
+
+
+def github(self, ref, **_):
+    if self.repo != "sample/reading-timer" or ref not in ("v1.0.0", TIMER_COMMIT):
+        raise remote.Problem("Check the public GitHub repository and branch, tag or commit.", 403)
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("timer-123/gamma.json", json.dumps(TIMER))
+        archive.writestr("timer-123/ui.js", """export default function Timer({ React }) {
+          return React.createElement("p", null, "Time your reading");
+        }""")
+    return TIMER_COMMIT, stream.getvalue()
+
+
+remote.GitHub.archive = github
+directory.download = listing
 
 
 def feed(url, **_):

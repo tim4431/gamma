@@ -96,6 +96,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
   if (!wanted("extensions")) return;
   const server = new Server({ application: "extensions_e2e:app", env: {
     PYTHONPATH: path.join(ROOT, "backend", "tests"),
+    GAMMA_EXTENSION_INSTALL: "1",
   } });
   try {
     const root = path.join(server.dir, "extensions");
@@ -112,6 +113,75 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await server.start();
     await server.manage("create-user", "ext-reader", "reader-password");
     const user = await new Account(server, "ext-reader", "reader-password").login();
+    await step("extensions: review a GitHub snapshot, install, open a tab and uninstall", async () => {
+      await server.manage("create-user", "ext-admin", "test-password");
+      await server.manage("set-admin", "ext-admin", "on");
+      const admin = await new Account(server, "ext-admin", "test-password").login();
+      const ctx = await admin.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        let reviews = 0;
+        page.on("request", (r) => { if (r.url().endsWith("/market/preview")) reviews++; });
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        await page.goto(server.base + "/?extension=sample%2Freading-timer&ref=v1.0.0");
+        const input = page.getByPlaceholder("owner/repo or GitHub URL");
+        await input.waitFor();
+        assertEq(await input.inputValue(), "sample/reading-timer");
+        assertEq(reviews, 0, "deep links never contact GitHub");
+        assert(!new URL(page.url()).searchParams.has("extension"));
+        await button("Cancel").click();
+        const search = market.getByRole("searchbox");
+        await search.fill("https://github.com/sample/reading-timer/tree/v1.0.0");
+        await search.press("Enter");
+        await button("Check extension").click();
+        const review = page.getByRole("dialog", { name: "Review extension" });
+        await review.getByText(/bbbbbbbb/).waitFor();
+        assertEq(reviews, 1);
+        await button("Install on server").click();
+        await market.getByRole("heading", { name: "Reading timer" }).waitFor();
+        assertEq(await market.getByRole("checkbox").isChecked(), false);
+        await button("Enable and open").click();
+        await page.getByText("Time your reading").waitFor();
+        await runCommand(page, "Browse extension marketplace");
+        await search.fill("@enabled timer");
+        await search.press("ArrowDown");
+        await button("Uninstall…").click();
+        await button("Uninstall").click();
+        await page.getByText("Time your reading").waitFor({ state: "hidden" });
+        assertEq(reviews, 1, "confirming a release uses the checked bytes");
+        // An official release can enter the catalog independently of Gamma.
+        await button("Refresh catalog").click();
+        await search.fill("@official timer");
+        await market.getByRole("option", { name: /Reading timer/ }).click();
+        assertEq(reviews, 1, "catalog refresh never downloads a package");
+        await button("Install…").click();
+        await review.getByText(/Reviewed by Gamma/).waitFor();
+        await button("Close Review extension").click();
+        assertEq(await page.locator('.extensionButton[data-extension="sample.timer"]').count(), 0);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: compact directory handoff, Back and member search", async () => {
+      const ctx = await user.context(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        const page = await openPage(ctx, server.base + "/?extension=daily-arxiv");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.getByRole("heading", { name: "Daily arXiv" }).waitFor();
+        await market.getByRole("button", { name: "Back to extensions" }).click();
+        const search = market.getByRole("searchbox");
+        await search.fill("find papers");
+        assertEq(await market.getByRole("button", { name: /Add from GitHub/ }).count(), 0);
+        await market.getByRole("option", { name: /Daily arXiv/ }).click();
+        await market.getByRole("button", { name: "Enable and open" }).waitFor();
+        await page.goBack();
+        await search.waitFor();
+        assertEq(await search.inputValue(), "find papers");
+        assertEq(await market.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+        await market.getByRole("button", { name: "Close extensions" }).click();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
     await step("extensions: enable Daily arXiv, read matches, recover from a failed refresh and disable", async () => {
       const ctx = await user.context(browser);
       try {

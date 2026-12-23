@@ -517,7 +517,7 @@ export default function SettingsDialog({
                 inert={searching} aria-hidden={searching || undefined}>
                 <SectionLookContext.Provider value="card">
                   {pane === "appearance" ? <AppearanceSettings value={papers} /> : null}
-                  {pane === "extensions" ? <ExtensionSettings host={extensions} onClose={onClose} /> : null}
+                  {pane === "extensions" ? <ExtensionSettings host={extensions} leave={(go) => guard(() => { onClose(); go(); })} /> : null}
                   {pane === "toolbars" ? <ToolbarSettings value={papers} /> : null}
                   {pane === "reading" ? <ReadingPane value={papers} /> : null}
                   {pane === "handwriting" ? <HandwritingPane value={papers} /> : null}
