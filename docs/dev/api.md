@@ -1436,6 +1436,10 @@ empty list), but `fetch`, which any member may ask for.
 | GET | `/remote-servers/pins` | the shell's word, required: `{pins: [{origin, sha256, subject, issuer, not_before, not_after, pinned_at}]}`; 404 on a hosted server |
 | PUT | `/remote-servers/pins` | the shell's word, required: `{pins: [...]}`, the whole list → `{pins}`, and a vault or channel resting after a certificate failure tries again at once; 400 with words for one that does not do; 404 on a hosted server |
 
+### GitHub folders (`routers/github.py`, prefix `/api/github`)
+
+See [GitHub folders](github_folders.md#reads-edits-and-commits) for the endpoints and guarantees. A signed-in workspace editor can inspect the saved project, download its files and look up citations and labels. Only an owner can connect, change paths or exchange changes with GitHub. Each owner supplies their own credentials. Editing a file uses the usual page text API.
+
 ### Synced vaults and files read where they are (`routers/folder_links.py`, prefix `/api/folder-links`; the desktop app's own server only, 404 elsewhere) — see [synced_vaults.md](synced_vaults.md#the-routes)
 
 **Work folders on another server.** Send the desktop host

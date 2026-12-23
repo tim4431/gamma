@@ -119,7 +119,7 @@ import { useWheelPan } from "../shared/ui/wheelPan";
 import {
   ActivityIcon, AlertCircleIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpDownIcon, ArrowUpIcon, BugIcon, CheckIcon, ClipboardIcon, CloudIcon, CopyIcon, DatabaseIcon, DownloadIcon, ExportIcon,
   ExternalLinkIcon, EyeIcon, EyeOffIcon, FileGlyph, FileIcon, FileTextIcon, FitPageIcon, FitWidthIcon, FolderGlyph, HighlightIcon, SquareCheckIcon,
-  FilePlusIcon, PaperclipIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, HardDriveIcon, HelpCircleIcon, HomeIcon, ImportIcon, IndentIcon, InfoIcon, LabelGlyph, LabelIcon, OutdentIcon,
+  FilePlusIcon, PaperclipIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, BranchIcon, HardDriveIcon, HelpCircleIcon, HomeIcon, ImportIcon, IndentIcon, InfoIcon, LabelGlyph, LabelIcon, OutdentIcon,
   LanguagesIcon, LanguagesOffIcon, LinkIcon, LogOutIcon, MaximizeIcon, MenuIcon, MinimizeIcon, MoreIcon, MoveVerticalIcon, PenIcon, PinIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RefreshIcon, SettingsIcon, SparklesIcon, TextCursorIcon, Trash2Icon, TrashIcon, TypeIcon, UnlinkIcon, UploadIcon,
   ScissorsIcon, ShareIcon, UserIcon, UsersIcon, XIcon, ZoomInIcon, ZoomOutIcon, NotebookIcon, SheetIcon, MicIcon, MessageSquareIcon, BellIcon,
@@ -339,6 +339,7 @@ import { isLibraryPdf, workFolderOf } from "../documents/library.js";
 import { mergeKnown } from "../explorer/knownPages.js";
 import { fileRules, filingTargets, folderRules, refusalText, treeOf, workOf } from "../explorer/workFolders.js";
 import { directoryMoves, filingOf, libraryCopy, listRows, pagesMenu, workCounts } from "../explorer/workFolderActions.js";
+import { useGitHub } from "../github/useGitHub.js";
 import { useWorkFolderActions } from "../explorer/useWorkFolderActions.jsx";
 import FolderTree from "../explorer/FolderTree.jsx";
 import FileKindIcon from "../shared/ui/FileIcon.jsx";
@@ -420,6 +421,7 @@ const FolderPickerDialog = lazySurface(() => import("../vault/FolderPickerDialog
 const TrackDialog = lazySurface(() => import("../explorer/TrackDialog"));
 // Detach of a synced folder (explorer/DetachDialog.jsx), while open.
 const DetachDialog = lazySurface(() => import("../explorer/DetachDialog"));
+const GitHubDialog = lazySurface(() => import("../github/GitHubDialog.jsx"));
 const FolderReviewDialog = lazySurface(() => import("../explorer/FolderReviewDialog"));
 // The Files window (explorer/FilesWindow.jsx): the folders and the work
 // folders' files as a tree, with the View menu.
@@ -1107,7 +1109,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, [shareMode]);
 
   const [inputUrl, setInputUrl] = useState(initialUrl); // current page's source URL (shown in page properties)
-  const [addUrl, setAddUrl] = useState(""); // "+" popover: URL to open
+  const github = useGitHub(workspace, !shareMode && lib.organize && !!authUser?.user && !authUser?.is_guest, authUser?.user);
+  const { addUrl, setAddUrl } = github;
   const [pdfUrl, setPdfUrl] = useState("");
   // The place a link opens its page at: a PDF passage ({kind: "citation"})
   // or a text file's lines ({kind: "line"}, docs/dev/pdf_citations.md "Line
@@ -10294,6 +10297,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const openCrumbs = focusedFile ? fileCrumbs(libTree, workTree, { folders: pageFolders, work: focusedFile })
     : openPlace ? folderCrumbs(openPlace) : [];
   // The folder view's synced folder: who keeps it and how it syncs, for its heading.
+  const githubFile = github.folder(workTree, focusedFile);
+  const githubFolder = github.folder(workTree, workFolder);
   const workKeeper = workFolder ? work.keeperOf(workFolder) : null;
   // The Files window's reads, its first slot and the open page's reveal
   // (explorer/useFilesTree.js), only while it is shown: on a phone as the
@@ -10874,11 +10879,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // view's bar sets (`onFileFlush`), apart from the notes'.
   const { surface: viewerSurface, reportRef: viewerReport } = useViewerSurface({
     doc, fileUrl: documentFileUrl(doc, { asset: assetUrl }), pageId: focusedBlockId, readOnly, hidden: pdfHidden, phone: isPhone,
-    review: fileReview, writable: fileWritable, scale: pdfScale,
+    review: fileReview, writable: fileWritable, scale: pdfScale, githubFolder: githubFile, githubEditor: github.editor,
     mark: (pageTarget?.kind === "line" || pageTarget?.kind === "hunk") && pageTarget.pageId === focusedBlockId ? pageTarget : null,
     regions: highlights, anchors, flashId: flashingId, regionMode: areaSelectMode && !shareMode, moveMode: !!moveHighlightId,
     commentMargin, marginRef: pdfMarginRef, scrollRef: scrollToRef, captureRef: pdfCaptureRef,
   }, {
+    onGitHub: githubFile ? (tab) => github.open(githubFile, tab) : null,
     onZoomTo: zoomTo, onEffectiveScale: setPdfEffScale,
     placeOf: () => tabScrollRef.current[focusedBlockId] || null,
     onPlace: (p) => { if (focusedBlockId) tabScrollRef.current[focusedBlockId] = p; },
@@ -12006,7 +12012,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                         </span>
                       ))}
                       {/* inside a synced folder: who keeps it and how it syncs, and the menu of the directory shown */}
-                      {workKeeper ? <StateTag state={workKeeper} className="keeperTag" /> : null}
+                      {githubFolder ? <button type="button" className="uiBtn sm" onClick={() => github.open(githubFolder)}>
+                        <BranchIcon size={14} />GitHub</button> : null}
+                      {workKeeper && !githubFolder ? <StateTag state={workKeeper} className="keeperTag" /> : null}
                       {workFolder ? <MenuButton className="folderCurrentMenu" open={openTagMenu("folder", folderFilter)} /> : null}
                       {labelFilter ? (
                         <span>
@@ -12097,6 +12105,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 <FolderTree rows={workTreeRows} tree={folderTree} folderId={folderFilter} pageOf={(id) => workRows.get(id)} query={homeQuery}
                   atTop={folderFilter === workFolder} choosing={!!work.linkOf(workFolder)?.choosing} onChoose={lib.organize ? work.chooser(workFolder) : null}
                   keeper={workKeeper?.computer || ""}
+                  untracked={workKeeper?.github ? <>{t("No tracked files here.")} {githubFolder && github.canAdd ?
+                    <button type="button" className="uiBtn sm" onClick={() => github.open(githubFolder, "files")}>{t("Manage files…")}</button> : null}</> : null}
                   onNewPage={newPageAllowed ? () => createPage() : null} listRef={homeListingRef} onBlank={clearSelection}
                   row={{
                     selecting, selectedPages, folderMenu: (id) => openTagMenu("folder", id), pageMenu: openPageMenu, menuPress,
@@ -13392,6 +13402,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                   setOpenPopover(null);
                   // A share link from another Gamma (or this one) brings the
                   // page or folder it shares over; anything else is a paper to fetch.
+                  if (github.repoUrl) { github.add(); return; }
                   const shareLink = parseGammaShareLink(addUrl);
                   if (shareLink) importSharedPage(shareLink);
                   else openPdf(cleanAddInput(addUrl));
@@ -13410,6 +13421,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               <MenuItem icon={FolderIcon} disabled={loading}
                 onClick={() => pickFiles({ directory: true }, (files) => { setOpenPopover(null); uploadFolder([...files]); })}
                 title={t("Upload every file in a folder — subfolders become folders; hidden and temporary files stay out")}>{t("Upload folder…")}</MenuItem>
+            ) : null}
+            {github.canAdd ? (
+              <MenuItem icon={BranchIcon} disabled={loading} onPointerEnter={GitHubDialog.preload}
+                onClick={() => { setOpenPopover(null); github.add(); }}>{t("Add GitHub repository…")}</MenuItem>
             ) : null}
             {shellTakes("add-synced-folder") ? (
               <MenuItem icon={HardDriveIcon} disabled={loading}
@@ -14920,6 +14935,23 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             folders={[{ id: "", name: t("All files") }, ...folderMenuIds.map((id) => ({ id, name: folderPath(libTree, id) }))]} />
         </LazyBoundary>
       ) : null}
+      {github.dialog ? (
+        <LazyBoundary>
+          <GitHubDialog {...github.dialog} onClose={github.close} onOpen={openPage}
+            onChanged={async (project, added) => {
+              await fetchHomeBlocks();
+              refreshQuota();
+              if (added) {
+                if (!homeMode) goHome();
+                openFolder(project.folder);
+              } else {
+                if (project.trashed.length) closeTabs(project.trashed, { refresh: false });
+                const focused = focusedBlockIdRef.current;
+                if (focused && !project.trashed.includes(focused)) loadBlocksForBlock(focused);
+              }
+            }} />
+        </LazyBoundary>
+      ) : null}
       {work.detachDialog ? (
         <LazyBoundary>
           <DetachDialog {...work.detachDialog} />
@@ -15683,6 +15715,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               const [up, down] = [folderNeighbour(libTree, id, -1), folderNeighbour(libTree, id, 1)];
               const stepping = lib.organize && homeMode && homeSort === "manual" && folders.length === 1 && !inWork;
               const choose = folders.length === 1 && lib.organizeIn(id).chooseFiles ? work.chooser(id) : null;
+              const git = folders.length === 1 && github.folder(workTree, lib.workFolder(id));
               const review = folders.length === 1 ? work.reviewOf(id) : null;
               // A synced folder's root: Stop syncing with {computer}…, a
               // danger row, for its vault's maker and the workspace's owner
@@ -15699,6 +15732,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
                 [
                   <MenuItem key="open" icon={FolderOpenIcon} keys={chordLabel("Enter")}
                     onClick={() => { setHomeMenu(null); if (!homeMode) goHome(); openFolder(id); }}>{t("Open")}</MenuItem>,
+                  git && (
+                    <MenuItem key="github" icon={BranchIcon} onPointerEnter={GitHubDialog.preload}
+                      onClick={() => { setHomeMenu(null); github.open(git); }}>{t("GitHub sync…")}</MenuItem>
+                  ),
                   choose && (
                     <MenuItem key="track" icon={SquareCheckIcon} title={t("Choose which files of its directory the synced folder tracks")}
                       onClick={() => { setHomeMenu(null); choose(); }}>{t("Choose files…")}</MenuItem>

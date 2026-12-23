@@ -846,7 +846,6 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                 other = page_for_file(conn, hash, ext or FORMAT_EXT.get(format, ""))
                 if other:
                     raise HeldElsewhere(other[0])
-            had = old_doc is not None
             if text_save:
                 content, moved = page["content"], hash != outgoing
                 own = {k: v for k, v in page["properties"]["doc"].items() if k != "copy"}
@@ -872,24 +871,8 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
                 return {"page": page, "content": page["content"], "props": page["properties"], "results": [],
                         "placed": [], "incoming": incoming, "outgoing": outgoing, "job": None,
                         "relocation": None, "relocation_error": "", "text_not_recognized": False}
-            marks = originals_gone(conn, page_id) if had and moved else []
-            swapped = had and moved and not (outgoing and outgoing == incoming)  # another file, not another address
-            pdfs = is_pdf(old_doc) and format == "pdf"  # the highlights' file is a PDF before and after
-            texts = old_doc is not None and old_doc["format"] == format == "text"  # a text file before and after
-            placed = highlight_relocate.page_highlights(conn, page_id) if swapped and pdfs else []
-            ranges = text_anchors.page_ranges(conn, page_id) if swapped and texts else []
-            stamps = []
-            for bid, p in placed:
-                # the file its rects were measured on, where it names none, and no closest place a lost one kept:
-                # that is a place in the outgoing file (the run finds the new file's)
-                stamped = {k: v for k, v in p["pdf_position"].items() if k != "closest"}
-                if not stamped.get("doc_id"):
-                    stamped["doc_id"] = outgoing or UNSTORED
-                if stamped != p["pdf_position"]:
-                    stamps.append({"op": "set", "id": bid, "props": {"pdf_position": stamped}})
-            batches = [(page_id, [op])]
-            for extra in (marks, stamps):
-                batches += [(page_id, extra[i:i + MAX_OPS]) for i in range(0, len(extra), MAX_OPS)]
+            batches, placed, ranges, changed_text, changed_pdf = attachment_batches(
+                conn, page_id, op, old_doc, moved, incoming, outgoing, format)
             results = apply_batches(conn, batches, actor=actor, client=client, batch_id=batch_id, text_save=text_save,
                                     conditional=base is not None and client == DISK_CLIENT)
             if rows is not None:
@@ -908,24 +891,55 @@ def replace_attachment(ws: str, page_id: str, hash: str, url: str = "", name: st
             upload_gc.retain(ws, replaced, keep_s)
         except Exception as e:  # noqa: BLE001 — a shorter life missed is no failed replacement
             log.warning(f"[uploads] {page_id}: could not shorten the life of {replaced}: {e}")
+    job, relocation, reason = relocate_attachment(owner, ws, page_id, content, after, incoming, outgoing, placed, ranges)
+    if changed_text and settle_files:  # a local vault folds external saves before settling, after promotion
+        file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
+    return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
+            "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,
+            "relocation_error": "" if job or relocation else reason,
+            "text_not_recognized": bool(changed_pdf and outgoing) and _recognition_left(ws, outgoing, incoming)}
+
+
+def attachment_batches(conn, page_id, op, old_doc, moved, incoming, outgoing, format):
+    """Include the existing annotations in the transaction replacing a document.
+    Also used for a GitHub pull that replaces several documents atomically."""
+    had = old_doc is not None
+    marks = originals_gone(conn, page_id) if had and moved else []
+    swapped = had and moved and not (outgoing and outgoing == incoming)  # another file, not another address
+    pdfs = is_pdf(old_doc) and format == "pdf"  # the highlights' file is a PDF before and after
+    texts = old_doc is not None and old_doc["format"] == format == "text"  # a text file before and after
+    placed = highlight_relocate.page_highlights(conn, page_id) if swapped and pdfs else []
+    ranges = text_anchors.page_ranges(conn, page_id) if swapped and texts else []
+    stamps = []
+    for bid, p in placed:
+        # the file its rects were measured on, where it names none, and no closest place a lost one kept:
+        # that is a place in the outgoing file (the run finds the new file's)
+        stamped = {k: v for k, v in p["pdf_position"].items() if k != "closest"}
+        if not stamped.get("doc_id"):
+            stamped["doc_id"] = outgoing or UNSTORED
+        if stamped != p["pdf_position"]:
+            stamps.append({"op": "set", "id": bid, "props": {"pdf_position": stamped}})
+    batches = [(page_id, [op])]
+    for extra in (marks, stamps):
+        batches += [(page_id, extra[i:i + MAX_OPS]) for i in range(0, len(extra), MAX_OPS)]
+    return batches, placed, ranges, swapped and texts, swapped and pdfs
+
+
+def relocate_attachment(owner, ws, page_id, content, after, incoming, outgoing, placed, ranges):
+    """Start the relocation only after the full transaction has committed."""
     job, relocation, reason = None, None, ""
     if placed:
-        job, reason = (_start_relocation(owner, ws, page["id"], content, incoming, outgoing=outgoing)
+        job, reason = (_start_relocation(owner, ws, page_id, content, incoming, outgoing=outgoing)
                        if incoming else (None, NOT_STORED))
     elif ranges:
         if not incoming:
             reason = LISTED
         elif (page_document(after)["size"] or 0) > text_anchors.TEXT_INLINE_BYTES:
-            job, reason = _start_relocation(owner, ws, page["id"], content, incoming, outgoing=outgoing,
+            job, reason = _start_relocation(owner, ws, page_id, content, incoming, outgoing=outgoing,
                                             format="text")
         else:
-            relocation, reason = _relocate_text(owner, ws, page["id"], incoming)
-    if swapped and texts and settle_files:  # a local vault folds external saves before settling, after promotion
-        file_changes.settle(ws, page["id"])  # an agent's suggestions in the file, measured on its new version
-    return {"page": page, "content": content, "props": after, "results": results, "placed": placed,
-            "incoming": incoming, "outgoing": outgoing, "job": job, "relocation": relocation,
-            "relocation_error": "" if job or relocation else reason,
-            "text_not_recognized": bool(swapped and pdfs and outgoing) and _recognition_left(ws, outgoing, incoming)}
+            relocation, reason = _relocate_text(owner, ws, page_id, incoming)
+    return job, relocation, reason
 
 
 def _recognition_left(ws: str, outgoing: str, incoming: str) -> bool:

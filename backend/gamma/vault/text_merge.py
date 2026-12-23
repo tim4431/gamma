@@ -80,6 +80,13 @@ def _runs(a: list[bytes], b: list[bytes]):
     return rewrite
 
 
+def compare_lines(before: bytes, after: bytes):
+    """The lines (including their original endings) and the bounded edit
+    runs between two complete versions, for a per-change decision."""
+    a, b = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    return a, b, list(_runs(a, b))
+
+
 def _edits(base: list[bytes], side: list[bytes]) -> list[_Edit]:
     groups = []
     for i, end, j, last in _runs(base, side):

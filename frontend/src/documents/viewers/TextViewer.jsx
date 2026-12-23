@@ -17,6 +17,7 @@ import { MARGIN_W, highlightPlaces, setHighlights } from "./textMarks.js";
 import TextFileBar, { FilePosition } from "./TextFileBar.jsx";
 import { FLASH_MS, inSight, useFileFocus, useFleeting } from "./FileControls.jsx";
 import { useCodeReview } from "./useCodeReview.jsx";
+import GitHubBar from "../../github/GitHubBar.jsx";
 import TextTip from "./TextTip.jsx";
 import TextOverlay from "./TextOverlay.jsx";
 import { FilePane } from "./FileViews.jsx";
@@ -46,6 +47,7 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
   reportRef = null, mark = null, onMarkDone = null, onReveal = null, readOnly = false, preview = false, review = null, writable = false,
   regions = EMPTY, anchors = EMPTY, flashId = null, commentMargin = null, marginRef = null, onMarginLost = null, scrollRef = null,
   onRegionJump = null, onRegionContext = null, onRegionThread = null, onAnchor = null, onHighlightAction = null,
+  githubFolder = "", githubEditor = null, onGitHub = null,
   onChatSelection = null, onFileFlush = null, onStatus = null, moveMode = false }) {
   const host = useRef(null);
   const viewRef = useRef(null);
@@ -202,9 +204,12 @@ export default function TextViewer({ doc, fileUrl, pageId = "", phone = false, h
       openSearchPanel(cm);
     }
   };
+  const inRepo = githubFolder && !preview;
   const pane = (
-    <div className={`docTextView ec-root${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style} onKeyDown={findInFile}
+    <div className={`docTextView ec-root${inRepo ? " ghEditor" : ""}${beside ? " withMargin" : ""}${tint ? " tinted" : ""}`} style={style} onKeyDown={findInFile}
       data-page-id={pageId || undefined}>
+      {inRepo && <GitHubBar key={githubFolder} folder={githubFolder} session={githubEditor} hidden={hidden}
+        pageId={pageId} view={cm} hash={hash} onSync={onGitHub} />}
       <TextFileBar doc={doc} fileUrl={fileUrl} source={source} view={cm} updates={updates} {...language.controls}
         findOpen={!!findBox} comparison={comparison} review={review} pageId={pageId} decide={decide} nav={nav}
         onDecided={backToText} onFileFlush={preview ? null : onFileFlush} onStatus={onStatus} />

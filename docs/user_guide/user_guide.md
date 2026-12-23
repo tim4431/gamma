@@ -699,6 +699,24 @@ Your library lives on your server. For the train or a lab without Wi-Fi, keep an
 - **The sync button** at the right of the desktop app's title bar shows how your clones, Zotero links, synced folders and files stand, and its panel lists each with *pause* (then *resume*) and *sync*. Pausing a clone detaches it, and resuming merges what both sides did meanwhile. The iPad and Android apps have it at the right of their bar once they keep a clone or a Zotero link; they keep no synced folders. A copy on an iPad or a phone syncs while the app is open.
 - **Keep running in the background**: a switch in the launcher's settings and the tray. Gamma then stays in the tray when the window closes, so clones, Zotero links, synced folders and files keep syncing; *Start at login* starts it there.
 
+### GitHub repositories
+
+In a workspace you own, open **Add → Add GitHub repository…**. You can also paste a GitHub repository URL into **Add** and press Enter. A desktop app or a computer running Git is optional.
+
+1. Enter `owner/repository` or a GitHub.com repository URL. Leave **Branch** empty for the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
+2. Public projects can be read anonymously. For a private repository or to push, [create a fine-grained token](https://github.com/settings/personal-access-tokens/new). Limit it to that repository and give **Contents** read access, or read and write for publishing. Enter the token on a trusted Gamma server over HTTPS. Each workspace owner connects their own token.
+3. Choose **Preview files**. Check the list, the branch and the excluded paths. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
+
+Open a source file and edit it in the [code editor](#code-editor). Changes autosave in Gamma. The folder button in the editor switches files. Choose **Manage files…** to find a file or, as an owner, create, upload, move or delete one. Enter a path such as `chapters/results.tex` to create subfolders. A rename can move a file to a new directory.
+
+**To sync**, click the branch in the editor or **GitHub** in the folder. An up arrow counts saved files with changes. A down arrow means the branch moved. Expand a file to see the difference. When both sides edited the same text, choose **Keep Gamma** or **Take GitHub**. Either choice retains independent changes. If there are several conflicts in a text file, expand it to pick a version for each passage. The buttons below the comparison choose one side for the whole file. Use **Download ZIP** to keep a copy of your saved files before pulling. **Delete file** means that side deleted it. Choose **Pull changes** to apply the result. A pull never publishes your edits.
+
+Review outstanding suggestions and select the files you want to publish. Include both paths for a rename. Enter a commit message and choose **Commit and push**. If GitHub has moved on, check again and pull first. A protected branch may require your usual GitHub review process.
+
+**For LaTeX**, type a citation key, title or label inside `\cite{` or `\ref{`. The editor also suggests paths in `\input{`, `\includegraphics{` and bibliography commands. Use the arrow keys and Tab to accept, or click a suggestion. Escape closes the list.
+
+Choose **Access** in GitHub sync to replace or remove your token. To disconnect the folder, open its menu and choose **Stop syncing…**. You can keep the files as ordinary Gamma pages or remove them. The repository on GitHub stays unchanged.
+
 ### Synced folders and files
 
 <img alt="A library folder and a folder on this computer, kept in step both ways" src="clips/synced-folder.svg" width="640">

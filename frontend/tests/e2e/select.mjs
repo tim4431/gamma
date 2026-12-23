@@ -74,6 +74,7 @@ export const GROUPS = [
   { id: "collab-soak", files: ["collabSoak.mjs"], s: 23 },
   { id: "ink-shapes", files: ["inkShapes.mjs"], s: 23 },
   { id: "folders", files: ["folders.mjs"], s: 23 },
+  { id: "github", files: ["github.mjs"], s: 18 },
   { id: "remote-work", files: ["remoteWork.mjs"], s: 22 },
   { id: "ink-zoom", files: ["inkZoom.mjs"], s: 22 },
   { id: "ink-ai", files: ["inkAi.mjs"], s: 21 },
@@ -316,6 +317,11 @@ export const RULES = [
   // a file's path, its crumbs and a note's relative link (BlockTree's renderer asks isRelativeHref)
   ["frontend/src/explorer/workPaths.js", ["work-folders", "vaults", "explorer", "notes-pdf-share", "sub-pages"]],
   // a work folder's folder view and the tracking dialog; the Files window, its owner and the rows both trees draw
+  ["frontend/src/github/**", ["github"]],
+  ["backend/gamma/github_sync/**", ["github"]],
+  ["backend/gamma/routers/github.py", ["github"]],
+  ["backend/tests/github_e2e.py", ["github"]],
+  ["backend/tests/github_fake.py", ["github"]],
   // remote-work: the tracking dialog of a work folder of another server (what goes there, its secrets, the
   // window handed back), the folder view there and the folder menu's Stop syncing… there; viewers: the folder
   // view's Format column

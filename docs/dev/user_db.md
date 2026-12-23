@@ -157,6 +157,9 @@ All state is SQLite + files on disk under a data directory (env
     network proxy (`proxy`: `{mode, server, username, password, bypass,
     proxy_dns}` as JSON, the password encrypted the same way;
     [network_proxy.md](network_proxy.md));
+  - `github_tokens` — encrypted GitHub credentials, scoped to one account,
+    workspace, folder, repository ID, branch and directory. Created on open.
+    See [GitHub folders](github_folders.md).
   - `publisher_sessions` — encrypted publisher cookie snapshots per
     `(user_id, host)`, each sealed with its account's id, imported by the
     Connector ([extension.md](extension.md));
@@ -567,6 +570,9 @@ All state is SQLite + files on disk under a data directory (env
     moved to another group or put back by an undo keeps its author. It
     only grows. Additive; no mirror or Gamma export carries it (each copy
     fills its own from the files);
+  - `github_repos` — one row per GitHub work folder with repository and
+    branch identity, commit ID, excluded paths and the manifest of Git blob
+    IDs, saved digests and page IDs. Created on open. See [GitHub folders](github_folders.md).
   - `agent_changes` — each change an agent made here (Gamma AI in the
     chat, an MCP connection), and in Reviewing each change a person made
     from their own session, with what drawing it as a suggestion and

@@ -503,6 +503,8 @@ def set_member(ws: str, user_id: str, role: str, by: str) -> bool:
             "INSERT INTO workspace_members (workspace_id, user_id, role, added_by, added_at) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, user_id) DO UPDATE SET role = excluded.role",
             (ws, user_id, role, by, page_now()))
+        if role != "owner":
+            conn.execute("DELETE FROM github_tokens WHERE workspace_id = ? AND owner = ?", (ws, user_id))
         conn.commit()
     if added:
         _tell_invited(ws, user_id, by)
@@ -536,6 +538,7 @@ def remove_member(ws: str, user_id: str) -> None:
             raise ValueError(f"{account_name(conn, user_id) or 'that account'} is not a member of this workspace")
         conn.execute("DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?",
                      (ws, user_id))
+        conn.execute("DELETE FROM github_tokens WHERE workspace_id = ? AND owner = ?", (ws, user_id))
         conn.execute("DELETE FROM user_prefs WHERE workspace_id = ? AND user_id = ?",  # their copies from before step 34
                      (ws, user_id))
         conn.execute("DELETE FROM inbox_items WHERE workspace_id = ? AND user_id = ?", (ws, user_id))
@@ -887,6 +890,7 @@ def _delete_rows(conn, ws: str) -> list[tuple[str, str, str]]:
     conn.execute("DELETE FROM user_prefs WHERE workspace_id = ?", (ws,))
     conn.execute("DELETE FROM reminders_done WHERE workspace_id = ?", (ws,))
     conn.execute("DELETE FROM inbox_items WHERE workspace_id = ?", (ws,))
+    conn.execute("DELETE FROM github_tokens WHERE workspace_id = ?", (ws,))
     conn.execute("DELETE FROM zotero_links WHERE workspace_id = ?", (ws,))  # its link state went with pages.db
     conn.execute("DELETE FROM workspaces WHERE id = ?", (ws,))
     return links
@@ -1014,6 +1018,7 @@ def delete_account_workspaces(user_id: str, *, wait: bool = False) -> list[str]:
         computers = [token_id for token_id, in conn.execute("SELECT token_id FROM computers WHERE user_id = ?", (user_id,))]
         conn.execute("DELETE FROM computers WHERE user_id = ?", (user_id,))  # what its computers announced
         conn.execute("DELETE FROM publisher_sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM github_tokens WHERE owner = ?", (user_id,))
         conn.execute("DELETE FROM zotero_links WHERE owner = ?", (user_id,))  # its Zotero connection goes too
         for ws in deleted:
             links += _delete_rows(conn, ws)

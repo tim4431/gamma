@@ -1078,7 +1078,7 @@ def tree_inserts(conn, parent: str, nodes, gap: tuple | None = None) -> list[dic
 
 
 def folder_inserts(conn, paths, under: str = "", kids=None, *,
-                   into_work: bool = False) -> tuple[list[dict], dict[tuple, str]]:
+                   into_work: bool = False, exact_names: bool = False) -> tuple[list[dict], dict[tuple, str]]:
     """What filing pages under ``paths`` (each a list of names, from the top
     or from the folder ``under``, "" = the top) needs: the ``insert`` ops for the
     ``FOLDERS`` pseudo-page that make every path exist — a folder already
@@ -1089,7 +1089,8 @@ def folder_inserts(conn, paths, under: str = "", kids=None, *,
     ``works``): an import, a clip or the agent filing by name makes a
     library folder beside one of the same name. The vault, filing its
     files in its directories, walks from its work folder with
-    ``into_work``. ``kids``: the tree as ``tree_children`` reads it, from
+    ``into_work``. Git paths need ``exact_names`` for case-only moves.
+    ``kids``: the tree as ``tree_children`` reads it, from
     another server's answer (gamma/vault/http_remote.py), in place of
     ``conn``'s."""
     works: set = set()
@@ -1103,7 +1104,8 @@ def folder_inserts(conn, paths, under: str = "", kids=None, *,
         path = [n.strip() for n in path if n and n.strip()]
         parent = under or FOLDERS
         for name in path:
-            found = named(_passing_by(kids.get(parent, []), works), name)
+            children = _passing_by(kids.get(parent, []), works)
+            found = [c for c in children if c[1] == name] if exact_names else named(children, name)
             if found:
                 parent = found[0][0]
                 continue

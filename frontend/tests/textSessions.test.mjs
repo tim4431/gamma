@@ -1525,3 +1525,16 @@ test("previewing a recoverable draft shows what would change and waits for an ex
   assert.equal(await session.flush(), true);
   assert.equal(h.disk.text, choice.theirs.toString());
 });
+
+test("building or syncing a project flushes only files in that folder", async () => {
+  const h = harness();
+  const one = await opened(h);
+  const two = await opened(h, "unrelated");
+  one.view.type(0, "paper");
+  two.view.type(0, "private");
+  const pages = new Set([PAGE, "another-chapter"]);
+  assert.deepEqual((await flushHeldFiles(false, { pages })).left, []);
+  assert.equal(h.puts().length, 1);
+  assert.equal(one.session.hasPending(), false);
+  assert.equal(two.session.hasPending(), true);
+});

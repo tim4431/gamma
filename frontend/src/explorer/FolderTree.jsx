@@ -63,7 +63,7 @@ function Columns({ cells, title, pin, flag = null }) {
 // onRename(id, text), onRenameCancel(), onPin(ids, pinned) or null,
 // draggable, onDragStart(e, id), flagSlot(b): a file's flags}; a
 // directory's row opens and closes in place.
-export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop, choosing, onChoose, keeper = "", onNewPage, listRef, onBlank,
+export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop, choosing, onChoose, keeper = "", untracked, onNewPage, listRef, onBlank,
   row }) {
   const read = tree.dirs.of(folderId);
   const fileOf = (r) => (r.kind === "file" ? pageOf(r.id) : null);
@@ -108,7 +108,7 @@ export default function FolderTree({ rows, tree, folderId, pageOf, query, atTop,
   const empty = {
     choosing: <>{t("Waiting for the first choice of files.")} {chooseButton}</>,
     nomatch: t("No file here matches “{q}”.", { q: query.trim() }),
-    untracked: chooseButton ? <>{t("Nothing tracked yet.")} {chooseButton}</> : chooseThere,
+    untracked: untracked ?? (chooseButton ? <>{t("Nothing tracked yet.")} {chooseButton}</> : chooseThere),
     none: t("No tracked files here."),
   }[emptyKind({ choosing, query, loaded: read.rows.length, atTop })];
   return (

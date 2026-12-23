@@ -762,6 +762,16 @@ def _check_vault(link: dict, earlier: bool) -> None:
         vault = link["state"].get("vault")
         if vault and any(o["state"].get("vault") == vault for o in others):
             raise LinkError("The directory's vault marker is another vault's: was it copied? Pick another directory.")
+        # A local vault runs without a remote keeper token. Keep it from
+        # claiming a GitHub folder, including an empty one or a subfolder.
+        folder = link.get("folder_id")
+        if folder and folder != folder_sync.ROOT and Path(ws_db_path(link["workspace_id"], "pages.db")).is_file():
+            with connect_pages_db(link["workspace_id"]) as conn:
+                for root, in conn.execute("SELECT folder_id FROM github_repos"):
+                    if folder == root or folder in folder_subtree_ids(conn, root):
+                        raise LinkError("This folder is already synced with GitHub.")
+                    if link["push"] == PUSH_ALL and root in folder_subtree_ids(conn, folder):
+                        raise LinkError("A folder inside this one is synced with GitHub.", fields=PUSHES_ONLY)
         if link["push"] == PUSH_ALL:
             refusal = _kept_elsewhere(link["workspace_id"])
             if refusal:

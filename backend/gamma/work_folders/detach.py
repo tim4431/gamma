@@ -33,7 +33,7 @@ from .. import blocks_store, config  # blocks_store as a module: it imports this
 from ..db import connect_pages_db
 from . import elsewhere, takeover
 from .library import work_folder_of
-from .marks import Tree
+from .marks import GITHUB, Tree
 
 
 def tally(pages: dict) -> dict:
@@ -88,7 +88,8 @@ def plan(ws: str, w: str, user_id: str, owner: bool) -> dict:
     with connect_pages_db(ws) as conn:
         files = {r[0]: blocks_store.load_props(r[1]) for r in conn.execute(
             "SELECT id, properties FROM unified_blocks WHERE work_folder = ? AND +parent_id = 'root'", (w,))}
-    return {"may": True, **tally(files), "bytes": 0,
+        github = (Tree.read(conn).mark(w) or {}).get("keeper") == GITHUB
+    return {"may": True, **tally(files), "bytes": 0, **({"github": True} if github else {}),
             "computer": {"name": mine[0]["name"], "online": mine[0]["online"]} if mine else None}
 
 
@@ -105,6 +106,9 @@ def allowed(ws: str, w: str, user_id: str, owner: bool) -> bool:
     link = _link_of(ws, w)
     if link is not None:
         return link["created_by"] == user_id
+    with connect_pages_db(ws) as conn:
+        if (Tree.read(conn).mark(w) or {}).get("keeper") == GITHUB:
+            return owner
     return owner or (workspaces.at_least(workspaces.role_of(ws, user_id), "editor")
                      and any(c["user_id"] == user_id for c in registry.keepers(ws, w)))
 
@@ -123,6 +127,23 @@ def detach(ws: str, w: str, actor: str, pages: str) -> dict:
     link = _link_of(ws, w)
     if link is not None:
         return folder_links.delete_link(link["id"], pages) or {"ok": True, "kept": 0, "trashed": 0}
+    with connect_pages_db(ws) as conn:
+        github = (Tree.read(conn).mark(w) or {}).get("keeper") == GITHUB
+    if github:
+        from ..db import connect_users_db
+        from ..github_sync import project
+
+        try:
+            with project.syncing(ws, w):
+                project.require_owner(ws, actor)
+                done = takeover.let_go(ws, w, actor, trash_files=pages == "remove")
+                with connect_pages_db(ws) as conn:
+                    conn.execute("DELETE FROM github_repos WHERE folder_id=?", (w,))
+                with connect_users_db() as conn:
+                    project.forget(conn, ws, w)
+                return {"ok": True, **done}
+        except project.Problem as e:
+            raise folder_links.LinkError(str(e)) from e
     keeping = registry.keepers(ws, w)
     done = takeover.let_go(ws, w, actor, trash_files=pages == "remove")
     far_turns.fail_detached(ws, w)

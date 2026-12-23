@@ -384,6 +384,10 @@ inside `\textbf{…}`) and stop at a blank line.
 
 ## Live rendering in the code view
 
+In a [GitHub folder](github_folders.md#editing-support), CodeMirror can also
+complete project references and file paths inside a LaTeX command argument.
+Tab accepts a suggestion. Enter keeps its usual editing behavior.
+
 The code view (`documents/viewers/TextViewer.jsx`) installs the live renderer
 through `useFileLanguage.jsx`. The `render` field in `documents/editorProfiles.js`
 selects `texLive` for `.tex` and `.ltx` and `markdownLive()` for Markdown.

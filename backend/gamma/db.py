@@ -111,6 +111,15 @@ def safe_doc_id(doc_id: str) -> str:
 
 
 USERS_SCHEMA = [
+    # A token belongs to one owner on this server, outside workspace backups.
+    """CREATE TABLE IF NOT EXISTS github_tokens (
+        workspace_id TEXT NOT NULL,
+        folder_id TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        token TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, folder_id, owner)
+    )""",
     # One row per AI call an account made, from the provider's own token
     # report (gamma/ai_usage.py); Settings -> AI sums them. ``billing``: how
     # it was paid for ('' = before step 71 kept it), ``cost``: USD for a call
@@ -1290,6 +1299,18 @@ def copy_chats(src: sqlite3.Connection, dst: sqlite3.Connection, where: str = "1
 
 
 PAGES_SCHEMA = [
+    # A GitHub baseline is installed in the same transaction as its files.
+    """CREATE TABLE IF NOT EXISTS github_repos (
+        folder_id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        repo_id INTEGER NOT NULL,
+        branch TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        head TEXT NOT NULL,
+        manifest TEXT NOT NULL,
+        skipped TEXT NOT NULL,
+        UNIQUE(repo_id, branch, directory)
+    )""",
     # The implicit rowid is the notes index's key (BLOCK_FTS_SCHEMA): never
     # VACUUM a pages.db.
     f"""CREATE TABLE IF NOT EXISTS unified_blocks (

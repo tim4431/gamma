@@ -41,6 +41,7 @@ from .routers import (
     comments as comments_router,
     export,
     folders,
+    github,
     imports,
     inbox as inbox_router,
     integrations,
@@ -437,6 +438,7 @@ def create_app() -> FastAPI:
     app.include_router(links.router)
     app.include_router(clip.router)
     app.include_router(folders.router)
+    app.include_router(github.router)
     app.include_router(collab.router)
     app.include_router(comments_router.router)
     app.include_router(annotations_router.router)

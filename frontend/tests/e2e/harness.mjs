@@ -87,8 +87,8 @@ const baseEnv = () => Object.fromEntries(Object.entries(process.env).filter(([ke
 // and a server context made from that class refuses every handshake.
 const SERVE = "import os, sys, threading, uvicorn; "
   + "threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start(); "
-  + "uvicorn.run('app:app', host='127.0.0.1', port=int(sys.argv[1]), "
-  + "**({'ssl_certfile': sys.argv[2], 'ssl_keyfile': sys.argv[3]} if len(sys.argv) > 3 else {}))";
+  + "uvicorn.run(sys.argv[2], host='127.0.0.1', port=int(sys.argv[1]), "
+  + "**({'ssl_certfile': sys.argv[3], 'ssl_keyfile': sys.argv[4]} if len(sys.argv) > 4 else {}))";
 
 // A failed run's folder is kept to be read; a killed run could not remove its own.
 const KEPT_FOR = 3 * 24 * 60 * 60 * 1000;
@@ -118,8 +118,9 @@ const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles:
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {
-  constructor({ env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
+  constructor({ application = "app:app", env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
     servers.push(this);
+    this.application = application;
     this.env = env;
     this.options = { ...OFFLINE, ...NO_AUTO_OCR, ...options };
     this.serveApp = serveApp;
@@ -177,7 +178,7 @@ export class Server {
     this.port = port || await freePort();
     this.agent = null;
     const log = fs.openSync(this.logPath, "a");
-    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
+    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
       cwd: BACKEND, stdio: ["pipe", log, log],
       env: { ...baseEnv(), GAMMA_DATA_DIR: this.dataDir, ...(this.serveApp ? { GAMMA_STATIC_DIR: dist } : {}), TMPDIR: this.tmpDir, PYTHONIOENCODING: "utf-8", GAMMA_UPDATE_CHECK: "off", ...this.env },
     });

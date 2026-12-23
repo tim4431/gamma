@@ -1,5 +1,7 @@
 # Synced folders: the architecture
 
+For a repository on GitHub.com see [GitHub folders](github_folders.md). They use the same work-folder and text editing rules, with an explicit pull or commit to a branch. This page describes the computer-backed case.
+
 A synced folder keeps a directory on a computer and a folder of a Gamma
 workspace in step. The folder can live on the computer's own Gamma server
 or on another one, such as a NAS. Anyone who edits the workspace can edit a

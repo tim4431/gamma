@@ -17,7 +17,7 @@ import { T, t } from "../shared/i18n/i18n.js";
 import { IS_DESKTOP } from "../shared/lib/connector.js";
 import { API, apiJson } from "../shared/lib/utils";
 import { useStableActions } from "../shared/lib/stableActions.js";
-import { CopyIcon, FolderMinusIcon, FolderPlusIcon } from "../shared/ui/Icons";
+import { BranchIcon, CopyIcon, FolderMinusIcon, FolderPlusIcon } from "../shared/ui/Icons";
 import { MenuItem } from "../shared/ui/Menus";
 import { folderKeeper } from "../vault/vaultState.js";
 import { detachLabel, detachRefusal, detachSaid } from "./detach.js";
@@ -125,7 +125,11 @@ export function useWorkFolderActions({ tree, pages, focusedId, focusedBlock, vau
     apiJson(`${API}/folders/computers`).then((d) => { if (on) setKept(d?.folders || {}); }, () => { if (on) setKept({}); });
     return () => { on = false; };
   }, [listing, signedIn]);
-  const keeperOf = (folderId) => (markOf(tree, folderId) ? folderKeeper(linkOf(folderId), kept[folderId]) : null);
+  const keeperOf = (folderId) => {
+    const mark = markOf(tree, folderId);
+    if (mark?.github) return { label: "GitHub", icon: BranchIcon, github: true };
+    return mark ? folderKeeper(linkOf(folderId), kept[folderId]) : null;
+  };
 
   // Stop syncing (Detach) of a synced folder's root: what GET
   // /api/folders/{id}/detach answered of each one asked (`lookDetach`: each

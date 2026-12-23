@@ -86,6 +86,7 @@ import { localAgentScenarios } from "./scenarios/localAgents.mjs";
 import { computerScenarios } from "./scenarios/computers.mjs";
 import { standbyScenarios } from "./scenarios/standby.mjs";
 import { httpsScenarios } from "./scenarios/https.mjs";
+import { githubScenarios } from "./scenarios/github.mjs";
 import { remoteWorkScenarios } from "./scenarios/remoteWork.mjs";
 import { remoteChatScenarios } from "./scenarios/remoteChat.mjs";
 import { remoteAskScenarios } from "./scenarios/remoteAsks.mjs";
@@ -138,6 +139,7 @@ const RUNNERS = {
   "computers": computerScenarios,
   "standby": standbyScenarios,
   "https": httpsScenarios,
+  "github": githubScenarios,
   "remote-work": remoteWorkScenarios,
   "remote-chat": remoteChatScenarios,
   "remote-asks": remoteAskScenarios,

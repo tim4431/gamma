@@ -99,11 +99,12 @@ export function fileCanSave(pageId) {
 // typing refused as too large to keep as a suggestion (400 "untrackable")
 // once Editing is in place, as that refusal asks (`toEditing`; otherwise
 // such typing is left too).
-export async function flushHeldFiles(toEditing = false, { only = "", except = "" } = {}) {
+export async function flushHeldFiles(toEditing = false, { only = "", except = "", pages = null } = {}) {
   const { account = "", ws = "" } = env.identity() || {};
   const left = [], later = [];
   for (const [key, session] of [...sessions]) {
     if (key !== sessionKey(account, ws, session.pageId) || (only && session.pageId !== only) || session.pageId === except) continue;
+    if (pages && !pages.has(session.pageId)) continue;
     if (!session.hasPending() || !session.getState().editable) continue;
     if ((await session.flush()) && !session.hasPending()) continue;
     if (session.getState().status === "reading") continue; // set to Reading elsewhere: sent once that lifts
