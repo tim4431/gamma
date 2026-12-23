@@ -721,6 +721,13 @@ Only the desktop app's own server answers (`local_agents.enabled`; elsewhere 404
 
 An admin is told of open reports someone else made by the `reports` notice ([settings.md](settings.md) "Notices").
 
+### In-app extensions (`routers/extensions.py`)
+
+The [extension API](extensions.md#http-interface) lists the packages on
+this server at `GET /api/extensions`. The routes under `/api/extensions/{id}`
+serve the enabled package, read and write private settings and key/value
+storage, invoke named actions interactively or as jobs, and clear data. All require a personal account's session.
+
 ### Inbox (`routers/inbox.py`, `gamma/inbox.py`) — see [comments.md](comments.md) "The inbox"
 | Method | Path | Purpose |
 |---|---|---|

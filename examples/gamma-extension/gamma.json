@@ -1,0 +1,24 @@
+{
+  "id": "example.reading-count",
+  "name": "Reading count",
+  "description": "Keep a personal count of pages you have read.",
+  "version": "0.2.0",
+  "apiVersion": 2,
+  "icon": "grid",
+  "views": [
+    { "id": "counter", "location": "dock" },
+    { "id": "summary", "title": "Reading summary", "location": "dialog" }
+  ],
+  "commands": [
+    { "id": "increment", "title": "Count a finished page" }
+  ],
+  "layouts": [
+    {
+      "id": "reading",
+      "title": "Reading layout",
+      "left": ["files", "ext:example.reading-count:counter"],
+      "right": ["notes"],
+      "bottom": ["chat"]
+    }
+  ]
+}

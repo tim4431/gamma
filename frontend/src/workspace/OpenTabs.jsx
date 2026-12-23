@@ -147,6 +147,7 @@ export function OpenTabs({
   };
   const kindIcon = (tab, size) => {
     const kind = kindOf?.(tab.id);
+    if (kind?.icon) return <kind.icon size={size} />;
     return <FileIcon path={kind?.file} format={kind?.format || ""} size={size} />;
   };
   // A press on a chip: its group collapses or opens. Collapsing the group the

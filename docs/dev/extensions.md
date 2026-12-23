@@ -1,0 +1,326 @@
+# In-app extensions
+
+The server discovers trusted package folders at startup. Each signed-in
+person chooses which packages to enable in **Settings → Extensions**. Use
+**Open** there, the top bar button for the first available launcher, or the
+account menu for the others. The compact layout lists packages under
+**More**. The command palette lists views, commands and layout presets.
+
+[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)
+opens a workspace tab and has a Python action. The [starter](../../examples/gamma-extension/README.md)
+runs entirely in the browser and contributes a dock window, dialog,
+command and layout. Both are normal packages. The [Gamma Connector](extension.md)
+is a separate browser add-on. See the [research note](../research/extension-marketplace.md)
+for the marketplace and further editor integration proposals.
+
+## Evolving the host
+
+**Improve the shared extension system whenever building or updating an
+extension reveals a more general design. Do it in the same change.** This
+applies to first-party packages, personal tools and community contributions.
+
+1. Identify the reusable operation behind the feature. For example, a
+   search box needs a named action with arguments. A reminder needs an
+   optional trigger and an Inbox target. A panel needs a place to mount.
+2. Reuse an existing service when it fits. When it does not, extend the
+   shared API at the point that owns the behavior. Keep every independent
+   capability optional. A visual tool can work without Python, a server
+   action without a view, and either without a schedule.
+3. Keep provider URLs, result schemas, ranking, duplicate detection,
+   chronology, retention and notification policy in the package. The host
+   must work when the entire bundled directory is missing. Never branch
+   on a package id or import a package into Gamma's application code.
+4. Demonstrate the improvement with a different use case. Test the shared
+   behavior without the original package installed. Test policy in the
+   package. Include disabling, failure or a stale response where relevant.
+5. Update this guide, the starter or examples and the affected topic docs.
+   Preserve existing data with a numbered migration. Document incompatible
+   API changes and how to upgrade an independently installed checkout.
+
+A single extension's unusual algorithm can stay in that extension. Add
+a shared capability when a second, unrelated use can be explained.
+
+## Install, update and recover
+
+Install code once per server. Each immediate child of `GAMMA_EXTENSIONS_DIR`
+can be a Git checkout containing `gamma.json`. If the variable is unset,
+Gamma uses its [bundled directory](../../backend/gamma/builtin_extensions/).
+An explicit path **replaces** that directory. From the root of a source
+checkout, a development installation with both examples looks like this.
+
+```sh
+export GAMMA_EXTENSIONS_DIR="$HOME/gamma-extensions"
+mkdir -p "$GAMMA_EXTENSIONS_DIR"
+cp -R backend/gamma/builtin_extensions/daily-arxiv "$GAMMA_EXTENSIONS_DIR/"
+cp -R examples/gamma-extension "$GAMMA_EXTENSIONS_DIR/reading-count"
+```
+
+For a separate repository use `git clone "$REPOSITORY_URL" "$GAMMA_EXTENSIONS_DIR/my-extension"`.
+The [standalone Daily arXiv repository](https://github.com/tim4431/gamma-daily-arxiv)
+is one example. Keep a single copy per package id.
+Set the environment variable on the actual server process. Restart Gamma
+after changing installed code and reload the browser. In Docker, mount the
+directory read-only, for example at `/opt/gamma-extensions`, and set the
+variable to the container path. Keep code outside the data directory,
+uploads and synced folders. Pin reviewed revisions in shared installations.
+
+These are trusted extensions. Python runs in the server process, including
+top-level module code during discovery. JavaScript runs in the signed-in
+app. The web catalog enables installed code. It cannot upload code. Review
+a package before installing it.
+
+| Operation | Effect |
+|---|---|
+| Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences and storage. |
+| Clear data | After disabling or removing a package, deletes preferences, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
+| Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
+| Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
+| Start with `GAMMA_EXTENSIONS_DIR=""` | Disables discovery and scheduled invocations on the server. |
+
+## Author a package
+
+API 2 uses one manifest per directory. Only declare the pieces you use.
+This example exposes an interactive calculator and an optional background
+action. A layout-only package needs only the manifest.
+
+```json
+{
+  "id": "example.tools",
+  "name": "Tools",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "views": [{ "id": "calculator", "title": "Calculator", "location": "tab" }],
+  "actions": [
+    { "id": "add", "title": "Add" },
+    { "id": "snapshot", "title": "Save total", "background": true, "schedule": true }
+  ]
+}
+```
+
+Use a stable lowercase id of 2–64 characters, starting with a letter and
+ending with a letter or digit. Hyphens and single dots are allowed inside.
+Versions use `x.y.z`. Contribution ids are unique within their kind and
+start with a letter, followed by letters, digits, dots, underscores or
+hyphens, up to 64 characters. `description` is optional. `icon` can be
+`book` or the default `grid`. Invalid packages are logged and skipped.
+The first valid folder for an id wins. Entry point bytes and the manifest
+determine the build id used for browser assets.
+
+| Field | What it contributes |
+|---|---|
+| `views` | An array of `{id, title?, location?}`. The first is the launcher destination. |
+| `commands` | An array of `{id, title}` implemented by the named exports in the `commands` object of `ui.js`. |
+| `layouts` | An array of `{id, title, left?, right?, bottom?}` dock arrangements. |
+| `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
+| `actions` | An array of `{id, title?, background?, schedule?}` backed by the `actions` dictionary in `server.py`. |
+
+### Views and placement
+
+A view, command or activation hook requires `ui.js`. Optional `ui.css`
+should scope rules to the package's own elements. Use a plain ES module
+or bundle JSX/TypeScript to a single module with React external. Only
+these two assets are served. All views use the default React function
+component. Use `viewId` to choose which body to render. Without a custom
+view, the host offers a dialog with controls for declared actions, commands
+and layouts. A package with only an activation hook runs without any
+launcher, palette entry or dialog. Its switch stays in Settings.
+The default buttons supply empty arguments. A server-only package can
+offer manual actions and optional schedules with just `gamma.json` and
+`server.py`. The dialog provides a time zone and a cron field for each
+schedulable action. A blank field leaves that action manual.
+
+- **Tab** is the default. A launcher focuses an existing tab for the view.
+  Tabs support pinning, reordering, splitting and local session restoration.
+  They never create library pages or enter the synced page list. See
+  [extension tabs](tab_groups.md#extension-tabs).
+- **Dock** uses the same draggable, foldable windows as Chat and Files.
+  The View menu can hide or show a dock. On compact screens it opens as a
+  full-screen panel.
+- **Dialog** has a host title, focus handling, Escape and a close control.
+
+A layout preset lists existing dock ids such as `files`, `notes`, `comments`
+and `chat`. A contributed dock uses `ext:<package>:<view>`. Use each id
+at most once. Unmentioned windows keep their current side. Applying a
+preset changes placement in the current dock layout and leaves visibility
+to the user. Choose **View → Restore previous layout** to undo the preset
+on that page during this session. Layouts are available in View and the
+palette. The compact shell still shows one panel at a time.
+
+### Browser entry point
+
+```js
+export default function Calculator({ React, gamma, busy }) {
+  const [value, setValue] = React.useState("");
+  async function add() {
+    try { setValue(await gamma.backend.call("add", { a: 2, b: 3 })) }
+    catch (error) { setValue(error.message) }
+  }
+  return React.createElement("button", { onClick: add, disabled: busy }, value || "Add 2 and 3")
+}
+```
+
+The component receives the host's `React`, `locale`, `icons`, `viewId`,
+`visible`, `close()`, `navigation`, `state`, `busy` and `gamma`. The
+[view host](../../frontend/src/extensions/ExtensionWindow.jsx) supplies the
+named icons, error boundary and job polling. A hidden tab remains mounted.
+Pause expensive work while hidden and release resources on unmount.
+An Inbox link or `gamma.views.open` can send `navigation.target` to a view
+that is already open. React to the navigation object rather than reading it
+only at mount.
+
+The [client](../../frontend/src/extensions/client.js) shares these services
+across the package's views and commands in the current workspace.
+
+| API | Contract |
+|---|---|
+| `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. |
+| `gamma.configure({ settings, zone, schedules })` | Each field is optional. A supplied settings object or schedule map replaces the previous one. Await completion before invoking an action with the new settings. |
+| `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job}` for background work. A rejected request throws. |
+| `gamma.storage.list()`, `get(key)` | List `{key, updated}` records in key order or read a value. A missing key yields `undefined`. Watch `state.storageVersion` to refresh data. |
+| `gamma.storage.set(key, value)`, `delete(key)`, `update({set, delete})` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
+| `gamma.views.open(id, target?)` | Open this package's named view. Use the component's `close()` to close the current view. |
+| `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
+| `gamma.layouts.apply(id)` | Apply a declared dock preset. |
+| `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. |
+| `gamma.workspace.createPage(title)`, `importPdf(url)` | Use the normal library commands. Both are null when the workspace cannot be edited. |
+| `gamma.events.on(name, handler)` | Subscribe to `page.opened` or `page.closed` events carrying `{id}`. Returns an unsubscribe function. |
+| `gamma.showMessage(text)` | Show an ordinary status message. |
+
+Browser code loads on demand unless the package declares `"activate": true`.
+An activation hook can return a cleanup function, including asynchronously.
+It is scoped to the enabled client in one workspace. Read the active page
+from `gamma.workspace.pageId` for initial state.
+
+```js
+export function activate(gamma) {
+  return gamma.events.on("page.opened", ({ id }) => {
+    gamma.showMessage("Opened " + id)
+  })
+}
+```
+
+### Server entry point
+
+A package with actions supplies `server.py`. The operator installs any
+additional dependencies. The module is shared by all accounts, so keep
+private state in the invocation context. Only declared names are callable.
+
+```python
+def add(ctx, args):
+    return args["a"] + args["b"]
+
+
+def snapshot(ctx, args):
+    ctx.storage["latest"] = {"total": ctx.settings.get("total", 0)}
+    if ctx.scheduled:
+        ctx.notify("Total saved", target="latest")
+
+
+actions = {"add": add, "snapshot": snapshot}
+```
+
+`ctx.settings` is a copy. Optional `validate(settings)` normalizes the
+settings object or raises `ValueError` with a correction. It must accept
+an empty object on initial activation. `ctx.now` is a timezone-aware
+datetime. `ctx.scheduled` identifies a scheduled invocation. `ctx.progress()`
+reports progress and checks for cancellation in a background job.
+
+`ctx.storage` is a mutable mapping. Assign values back after changing them.
+`ctx.notify(message, target="")` creates a private Inbox item. Its opaque
+target is delivered to the package's first view. A target is independent
+of storage and can be empty or up to 256 characters. `ctx.dismiss(target)`
+removes matching items, including ones staged earlier in this invocation.
+Use `ctx.dismiss()` to clear only entries with no target. The package
+chooses when to send and retire them.
+`ctx.fetch_metadata(url, cache_seconds=0, min_interval=0, rate_group=None)`
+fetches bytes from a public registry using Gamma's online services setting,
+network guard and shared cache. Use a common rate group for provider hosts
+sharing a request limit. Never cache private requests or credentials here.
+
+### Storage
+
+Code and data have separate lifetimes. The server keeps private configuration
+and JSON data in `GAMMA_DATA_DIR/users.db`, keyed by immutable account and
+package ids. `extension_accounts` holds activation, settings, the time zone
+and revisions. `extension_schedules` holds only configured action triggers.
+`extension_storage` holds arbitrary keys and their values and timestamps.
+Account deletion removes all three. Workspace
+backups and mirrors exclude them. The ordinary server backup includes them.
+Keep a separate record of the package versions you installed.
+
+Settings are limited to 32 KiB. Each storage key has 1–256 characters.
+An account can store 512 values per package with a total of 32 MiB and
+1 MiB per value. Argument objects and interactive results also have a
+1 MiB limit. This is general JSON storage. It provides no secret vault or
+writable package filesystem. Keep credentials out of preferences and code.
+
+An action stages its writes. Success commits storage, Inbox changes and any
+schedule advancement together. Errors leave the previous data intact.
+A settings change invalidates pending invocations. A concurrent storage
+write invalidates a stale write without changing settings or schedules.
+Reload and recompute from current values after a conflict.
+
+### Jobs and recovery
+
+Actions are interactive by default. Use `"background": true` for a long
+operation. Its job details contain the action name and status. Store any
+durable output explicitly through `ctx.storage`. A package can use
+multiple independent actions in the same minute without overwriting an
+earlier result. One background job can run per account and package.
+Identical empty calls can share a job. A conflicting job returns 409.
+
+Only background actions marked `"schedule": true` can be scheduled. Each
+can have its own trigger. Set `schedules` to a map of action ids to
+five-field numeric cron expressions and `zone` to an IANA time zone.
+The fields are minute, hour, day of month, month and weekday. They accept
+wildcards, comma-separated values, ranges and steps. Sunday is 0 or 7.
+Each trigger invokes its action with empty arguments. The example below
+runs at 08:00 on weekdays. A second call turns off all triggers.
+
+```js
+await gamma.configure({ schedules: { snapshot: "0 8 * * 1-5" }, zone: "America/Los_Angeles" })
+await gamma.configure({ schedules: {} })
+```
+
+The [parser](../../backend/gamma/cron.py) is shared with backups. Each
+feature owns its own limits and clock. The [extension runner](../../backend/gamma/extensions/runner.py)
+checks at startup and every minute. Enabling or changing a trigger waits
+for the next occurrence. A restart catches up the latest missed occurrence
+today. A skipped daylight saving time runs at the first later minute and
+a repeated time runs once. A failed occurrence can retry at 15-minute
+intervals up to three attempts. A newer occurrence supersedes retries.
+Stopping a scheduled job skips that occurrence. Design external side
+effects to tolerate retries after a server crash.
+
+## HTTP interface
+
+Use the signed-in account's session. Guests, bearer tokens and share
+links have no access. Writes supply the current configuration `revision`
+(empty before first activation). Stale writes return 409.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/extensions` | Manifest summaries and this account's activation state. |
+| `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone` or `schedules`. Returns the catalog. |
+| `GET /api/extensions/{id}` | Settings, time zone, schedules, storage version and job status. |
+| `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |
+| `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}` or `{job}`. |
+| `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |
+| `PATCH /api/extensions/{id}/storage` | Atomically update `{revision, version, set, delete}`. Use the latest `storageVersion` as `version`. |
+| `DELETE /api/extensions/{id}` | Clear a disabled or missing package's data. |
+
+## Upgrade from API 1
+
+Update external checkouts to API 2 alongside the server. Older manifests
+are skipped and their data remains available for the upgraded package.
+Keep the same id. Replace the single view flag with `views`, and replace
+`run(ctx)` with named handlers in `actions`. Choose explicit storage keys,
+retention and notification rules. Migration 78 preserves preferences,
+schedules and old result values under their former date strings. Existing
+Inbox targets still refer to those keys. A schedule with no prior action id
+resumes only when the package declares exactly one schedulable action.
+The host no longer builds a deduplication index for an extension.
+
+Run the [host tests](../../backend/tests/test_extensions.py), package
+tests and the [browser scenarios](../../frontend/tests/e2e/scenarios/extensions.mjs)
+with `npm run e2e -- --group extensions` after building the frontend.

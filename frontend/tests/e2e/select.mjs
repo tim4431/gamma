@@ -75,6 +75,7 @@ export const GROUPS = [
   { id: "ink-shapes", files: ["inkShapes.mjs"], s: 23 },
   { id: "folders", files: ["folders.mjs"], s: 23 },
   { id: "github", files: ["github.mjs"], s: 18 },
+  { id: "extensions", files: ["extensions.mjs"], s: 12 },
   { id: "remote-work", files: ["remoteWork.mjs"], s: 22 },
   { id: "ink-zoom", files: ["inkZoom.mjs"], s: 22 },
   { id: "ink-ai", files: ["inkAi.mjs"], s: 21 },
@@ -197,6 +198,12 @@ export const RULES = [
   ["frontend/src/comments/**", ["comments", "collab", "inbox", "work-folders", "local-agents", "text-anchors", "remote-chat"]],
   // the bell, its panel and the jumps (a thread's opens through comments/)
   ["frontend/src/inbox/**", ["inbox", "work-folders"]],
+  ["frontend/src/extensions/**", ["extensions"]],
+  ["backend/gamma/builtin_extensions/**", ["extensions"]],
+  ["examples/gamma-extension/**", ["extensions"]],
+  ["backend/gamma/extensions/**", ["extensions"]],
+  ["backend/gamma/routers/extensions.py", ["extensions"]],
+  ["backend/tests/extensions_e2e.py", ["extensions"]],
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)
@@ -567,6 +574,7 @@ export const RULES = [
   ["backend/gamma/jobs.py", [...EXPORTS, "settings", "notes-pdf-share", "scan-layer"]], // exports, backups, the search indexer, the recognition's lane
   ["backend/gamma/routers/jobs.py", [...EXPORTS, "settings", "remote-chat", "remote-asks"]], // remote-chat: a chat turn on another computer; remote-asks: one that waits there
   ["backend/gamma/backup_schedule.py", ["settings"]],
+  ["backend/gamma/cron.py", ["extensions", "settings"]],
   ["backend/gamma/backups.py", ["settings"]],
   ["backend/gamma/ws_backup.py", ["settings"]],
   ["backend/gamma/routers/backup_tasks.py", ["settings"]],
@@ -583,6 +591,7 @@ export const RULES = [
   ["backend/gamma/join_requests.py", ["cloud-sign-in", "inbox", "settings"]],
   ["backend/gamma/routers/links.py", ["notes-pdf-share", "guide"]],
   ["backend/gamma/routers/metadata.py", ["notes-pdf-share", "guide"]],
+  ["backend/gamma/registry_http.py", ["extensions", "notes-pdf-share", "guide"]],
   ["backend/gamma/translate_engines.py", ["settings", "notes-pdf-share", "translation"]],
   ["backend/gamma/translate_context.py", ["translation", "notes-pdf-share"]],
   ["backend/gamma/translate.py", ["translation", "notes-pdf-share"]],

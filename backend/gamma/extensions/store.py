@@ -1,0 +1,233 @@
+"""Private preferences, optional schedules and versioned key/value storage."""
+
+import json
+import secrets
+from collections.abc import MutableMapping
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import HTTPException
+
+from .. import collab, inbox, jobs
+from ..db import connect_users_db, page_now
+from . import Extension, schedules as timers
+
+FIELDS = "user_id, extension_id, revision, enabled, settings, zone, storage_version"
+MAX_VALUE = 1024 * 1024
+MAX_TOTAL = 32 * MAX_VALUE
+MAX_KEYS = 512
+KIND = "extension"
+
+
+@dataclass(frozen=True)
+class Account:
+    owner: str
+    key: str
+    revision: str = ""
+    enabled: int = 0
+    settings: str = "{}"
+    zone: str = "UTC"
+    storage_version: int = 0
+
+    @property
+    def identity(self):
+        return self.owner, self.key
+
+    def local(self, at):
+        return at.astimezone(zone_for(self.zone))
+
+
+def zone_for(zone):
+    try:
+        return timezone.utc if zone == "UTC" else ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("Enter a time zone such as America/Los_Angeles or UTC.") from exc
+
+
+def encoded(value, limit):
+    raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if len(raw.encode()) > limit:
+        raise ValueError("Extension data exceeds the size limit.")
+    return raw
+
+
+def get(owner, key):
+    with connect_users_db() as conn:
+        row = conn.execute(f"SELECT {FIELDS} FROM extension_accounts WHERE user_id = ? AND extension_id = ?",
+                           (owner, key)).fetchone()
+    return Account(*row) if row else Account(owner, key)
+
+
+def catalog(owner, extensions):
+    with connect_users_db() as conn:
+        rows = conn.execute("SELECT extension_id, revision, enabled FROM extension_accounts WHERE user_id = ?",
+                            (owner,)).fetchall()
+    saved = {key: (revision, bool(enabled)) for key, revision, enabled in rows}
+    items = []
+    for key, extension in extensions.items():
+        revision, enabled = saved.pop(key, ("", False))
+        items.append({**extension.manifest, "revision": revision, "enabled": enabled})
+    for key, (revision, _) in saved.items():
+        items.append({"id": key, "name": key, "revision": revision, "enabled": False, "missing": True})
+    return items
+
+
+def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None, at=None):
+    """Change preferences and invalidate workers using the old revision."""
+    zone = old.zone if zone is None or not enabled else zone
+    local = (at or datetime.now(timezone.utc)).astimezone(zone_for(zone))
+    raw = old.settings
+    if enabled:
+        schedules = timers.validate(extension, schedules, local)
+        values = json.loads(raw) if settings is None else settings
+        raw = encoded(extension.validate(values), 32 * 1024)
+    revision = secrets.token_hex(12)
+    with connect_users_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_guest = 0", (old.owner,)).fetchone():
+            raise HTTPException(403, "This account is unavailable.")
+        if old.revision:
+            changes = conn.execute(
+                "UPDATE extension_accounts SET revision = ?, enabled = ?, settings = ?, zone = ? "
+                "WHERE user_id = ? AND extension_id = ? AND revision = ?",
+                (revision, enabled, raw, zone, *old.identity, old.revision))
+        else:
+            changes = conn.execute(
+                "INSERT OR IGNORE INTO extension_accounts (user_id, extension_id, revision, enabled, settings, zone) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (*old.identity, revision, enabled, raw, zone))
+        if not changes.rowcount:
+            raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.")
+        if enabled:
+            timers.save(conn, old, schedules, local, reset=not old.enabled or zone != old.zone)
+        else:
+            conn.execute("UPDATE inbox_items SET archived_at = ? WHERE user_id = ? AND kind = 'extension' "
+                         "AND block_id = ? AND archived_at IS NULL", (page_now(), *old.identity))
+    _stop(old)
+    if not enabled:
+        collab.publish_account(old.owner, inbox.NUDGE)
+
+
+def _stop(account):
+    # Never acquire the job lock inside a users.db write transaction.
+    job = jobs.latest(account.owner, KIND, account.key)
+    if job and job["state"] in jobs.ACTIVE and job["params"].get("revision") == account.revision:
+        try:
+            jobs.cancel(job["id"])
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+
+
+def forget(account):
+    with connect_users_db() as conn:
+        removed = conn.execute("DELETE FROM extension_accounts WHERE user_id = ? AND extension_id = ? "
+                               "AND revision = ?", (*account.identity, account.revision))
+        if not removed.rowcount:
+            raise HTTPException(409, "Extension settings changed. Reload and try again.")
+        conn.execute("DELETE FROM extension_storage WHERE user_id = ? AND extension_id = ?", account.identity)
+        conn.execute("DELETE FROM extension_schedules WHERE user_id = ? AND extension_id = ?", account.identity)
+        conn.execute("DELETE FROM inbox_items WHERE user_id = ? AND kind = 'extension' AND block_id = ?",
+                     account.identity)
+    _stop(account)
+    collab.publish_account(account.owner, inbox.NUDGE)
+
+
+def view(account, extension):
+    job = jobs.latest(account.owner, KIND, account.key)
+    if job and job["params"].get("revision") != account.revision:
+        job = None
+    if job and job["state"] == "done":
+        # The job may have committed just after the route read the account.
+        # Returning an idle state must include the published storage version.
+        latest = get(*account.identity)
+        if latest.revision == account.revision:
+            account = latest
+    return {"revision": account.revision, "settings": json.loads(account.settings),
+            "zone": account.zone, "schedules": timers.configured(account, extension),
+            "storageVersion": account.storage_version, "running": bool(job and job["state"] in jobs.ACTIVE),
+            "error": job["error"] if job and job["state"] == "failed" else ""}
+
+
+def check_key(key):
+    if not isinstance(key, str) or not key or len(key) > 256 or "\x00" in key:
+        raise ValueError("Use a storage key of 1 to 256 characters.")
+
+
+def entries(account):
+    with connect_users_db() as conn:
+        rows = conn.execute("SELECT key, updated FROM extension_storage WHERE user_id = ? AND extension_id = ? "
+                            "ORDER BY key", account.identity)
+        return [{"key": key, "updated": updated} for key, updated in rows]
+
+
+class Conflict(ValueError):
+    """Another invocation changed the data before this write committed."""
+
+
+class Storage(MutableMapping):
+    """Stage only the writes, without a DB lock across extension code or
+    network I/O. The activation and data versions are compared on commit."""
+
+    def __init__(self, account):
+        self.account = account
+        self.pending = {}
+        self.removed = set()
+
+    def __getitem__(self, key):
+        check_key(key)
+        if key in self.pending:
+            return json.loads(self.pending[key])
+        if key not in self.removed:
+            with connect_users_db() as conn:
+                row = conn.execute("SELECT data FROM extension_storage WHERE user_id = ? AND extension_id = ? "
+                                   "AND key = ?", (*self.account.identity, key)).fetchone()
+                if row:
+                    return json.loads(row[0])
+        raise KeyError(key)
+
+    def __iter__(self):
+        keys = {entry["key"] for entry in entries(self.account)}
+        return iter(sorted((keys | self.pending.keys()) - self.removed))
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+    def __setitem__(self, key, value):
+        check_key(key)
+        self.pending[key] = encoded(value, MAX_VALUE)
+        self.removed.discard(key)
+
+    def __delitem__(self, key):
+        if key not in self:
+            raise KeyError(key)
+        self.discard(key)
+
+    def discard(self, key):
+        check_key(key)
+        self.pending.pop(key, None)
+        self.removed.add(key)
+
+    def commit(self, conn):
+        """Caller holds the write lock. A competing write invalidates the
+        whole change including any Inbox or schedule writes."""
+        old = self.account
+        if not self.pending and not self.removed:
+            return old.storage_version
+        changed = conn.execute(
+            "UPDATE extension_accounts SET storage_version = storage_version + 1 "
+            "WHERE user_id = ? AND extension_id = ? AND enabled AND revision = ? AND storage_version = ?",
+            (*old.identity, old.revision, old.storage_version))
+        if not changed.rowcount:
+            raise Conflict("Extension data changed. Reload the extension and try again.")
+        conn.executemany("DELETE FROM extension_storage WHERE user_id = ? AND extension_id = ? AND key = ?",
+                         [(*old.identity, key) for key in self.removed])
+        updated = page_now()
+        conn.executemany("INSERT OR REPLACE INTO extension_storage (user_id, extension_id, key, updated, data) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         [(*old.identity, key, updated, raw) for key, raw in self.pending.items()])
+        count, total = conn.execute("SELECT COUNT(*), SUM(length(CAST(data AS BLOB))) FROM extension_storage "
+                                    "WHERE user_id = ? AND extension_id = ?", old.identity).fetchone()
+        if count > MAX_KEYS or (total or 0) > MAX_TOTAL:
+            raise ValueError("Extension storage is full.")
+        return old.storage_version + 1

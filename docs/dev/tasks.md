@@ -238,10 +238,11 @@ jobs".
 
 ## The kinds
 
-Each kind starts at `POST /api/jobs/<route>`, in the router of its work.
+Most kinds start at `POST /api/jobs/<route>` in the router of their work.
 
 | Kind | Route | Started from | Result, file |
 |---|---|---|---|
+| `extension` | `POST /api/extensions/{id}/actions/{name}` for a background action | an [extension or optional schedule](extensions.md#jobs-and-recovery) | `{action}`. Arguments stay in memory. Extensions persist private output explicitly in `extension_storage`. |
 | `export` | `export` (`routers/export.py`) | the Export dialog, for a page or a folder, a share view's too | the file; `{pages, skipped}` |
 | `import-preview` | `import-preview` (`routers/imports.py`, an uploaded file; `import-preview/parts` for one in parts; one per review) | the import dialog, once the file is chosen | `{review_id, pages, warnings}`, the counts; the review itself is kept with the staged upload (`GET /import/review/{id}`) |
 | `import` | `import` (`routers/imports.py`) | the import review's Import to library | the import report |

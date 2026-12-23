@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from .. import ai_usage, bibtex_keys, item_types, jobs, meta_fields, server_options, storage, web_page
 from .. import bibtex as bibtex_mod
+from ..registry_http import request_slot
 from ..ai_client import CallRefused, call_ai as _call_ai
 from ..ai_context import ensure_indexed as _ensure_indexed
 from ..ai_context import pdf_excerpt as _pdf_excerpt
@@ -726,9 +727,15 @@ def _arxiv_entry_meta(entry, arxiv_id: str = "", detail: bool = False) -> dict |
     return meta
 
 
+def _arxiv_request(url: str) -> bytes:
+    # This registry shares one request limit across its host names.
+    with request_slot(url, min_interval=3, rate_group="arxiv.org"):
+        return _http_get(url)
+
+
 def _fetch_arxiv(arxiv_id: str) -> dict | None:
     try:
-        raw = _http_get(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}")
+        raw = _arxiv_request(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(arxiv_id)}")
         entry = ET.fromstring(raw).find(f"{_ATOM}entry")
         if entry is None:
             return None
@@ -747,7 +754,7 @@ def _arxiv_query(search: str, rows: int, detail: bool) -> list[dict]:
     url = ("https://export.arxiv.org/api/query?max_results=%d&search_query=" % rows
            + urllib.parse.quote(search))
     try:
-        entries = ET.fromstring(_http_get(url)).findall(f"{_ATOM}entry")
+        entries = ET.fromstring(_arxiv_request(url)).findall(f"{_ATOM}entry")
     except Exception as e:
         log.warning(f"[metadata] arxiv search failed: {e}")
         return []

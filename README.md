@@ -140,6 +140,8 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 ## Connect your research
 
+- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. You can also [write your own extension](./docs/dev/extensions.md).
+
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
 - **Assistants** — the [Gamma plugin for Codex and Claude Code](./plugins/gamma/) lets either assistant search, read and export your papers, notes and highlights, read-only, for a workspace you approve in the browser: *"@Gamma, in the Rydberg arrays paper, how is the blockade radius measured?"* Setup is one command copied from **Settings → AI → Integrations**; any other MCP client connects with the same URL.

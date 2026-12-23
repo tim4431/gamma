@@ -25,6 +25,7 @@ Read papers, keep what you learn. This guide shows each part of Gamma in a short
 | [Offline copies](#offline-copies) | A synced copy on your laptop or iPad |
 | [Code editor](#code-editor) | Edit and review source files, compare versions and recover unsaved work |
 | [Zotero link](#zotero-link) | A workspace in step with a Zotero library, both ways; what travels, PDFs, conflicts |
+| [In-app extensions](#in-app-extensions) | Open a tool in a tab or dock, run its commands and manage its data |
 | [Gamma Connector](#gamma-connector) | Save papers from the browser |
 | [Assistants](#assistants) | Codex, Claude Code, DeepSeek Harness and other MCP clients; the tools they get |
 | [Import and export](#import-and-export) | Zotero, Notability, GoodNotes, Obsidian, Notion, PDF, BibTeX |
@@ -948,6 +949,35 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 - **Annotations** travel on a paper's own PDF only: a second PDF, an EPUB or a web snapshot keeps its annotations in Zotero, and a highlight that runs onto the next page comes in on its first page only.
 - **One link per workspace**: only a personal workspace links, a library links into one workspace of yours, and a clone cannot be linked. *Import → Zotero library* into a linked workspace is refused, since its items arrive by themselves. An offline copy of a linked workspace works as any clone: its edits reach Zotero through the server's link.
 
+## In-app extensions
+
+Sign in and open **Settings → Extensions**. Your server operator chooses
+which packages to install. Enable a tool you trust, then choose **Open**
+if it has a launcher. The first launcher has a button on the top bar.
+Find the others in the account menu, or use **More** on a phone. Tools
+that only listen for events can run without a button.
+
+- **Tabs** open beside your pages. Try **Split right** to keep a tool
+  next to your notes. Switching tabs keeps the tool open. Its tab stays
+  on this device.
+- **Windows and layouts** appear in **View**. Drag or fold a window like
+  Chat. If you try a layout preset, **View → Restore previous layout**
+  takes you back on that page.
+- **Commands** appear in the command palette. Some tools offer actions
+  that run on the server. You can run them by hand or, if the author
+  offers a schedule, choose when they run with Gamma closed. The server
+  must keep running.
+
+For example, [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
+opens a reading list. Enter categories and interests, then choose **Find
+papers**. Turn on **Daily Inbox reminder** for a link to new matches.
+**Add to library** saves a paper to the current workspace.
+
+Your settings and the tool's private data stay with your account on this
+server. Disable the extension to close it and stop its schedules. Choose
+**Clear data** to remove its settings, data and Inbox entries. Pages
+you've added to your library remain there.
+
 ## Gamma Connector
 
 <img alt="Gamma Connector saves the paper open in your browser into a folder in Gamma" src="clips/connector.svg" width="640">
@@ -1103,6 +1133,7 @@ Account menu → **Settings**, or **Ctrl+,**; the card with your name at the top
 | Citations | Your citation style and its language, what Copy bibliography gives, the styles you added |
 | Language & translation | Interface language, what translates and into what, its effort and speed, the selection translator, the glossary |
 | Keyboard | Every shortcut, rebindable: filter them, press keys to find what they do, or show only the ones you changed or that clash |
+| [Extensions](#in-app-extensions) | Enable and open installed tools or clear their private data |
 | AI → Local agents, Models, Usage, Chat, Tools & permissions, Integrations | The agents on your computers (where there are any), the model for each task and the connections, tokens and estimated spend, defaults, agent permissions, assistants |
 | Workspaces, Backups, Maintenance | Every workspace in one list (personal, shared, clones and Zotero links; administrators see every shared one and make them there), your Zotero account, snapshots, the papers' metadata, text and index health, and for administrators the OCR of scanned PDFs |
 | Users, Server (administrators) | Accounts (search, people, admins, guests, one editor each), who waits to join (invitations by e-mail, requests to join), Gamma Cloud sign-in, guests, reports; public URL, online services, network proxy, server backups, the log |

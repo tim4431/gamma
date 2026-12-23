@@ -17,6 +17,7 @@ export const PANE_LABELS = {
   citations: T("Citations"),
   translation: T("Language & translation"),
   keyboard: T("Keyboard"),
+  extensions: T("Extensions"),
   agents: T("Local agents"),
   ai: T("Models"),
   usage: T("Usage"),

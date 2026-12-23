@@ -27,6 +27,7 @@ import { SettingsAgents } from "./SettingsAgents";
 import { ChatPane } from "./SettingsChat";
 import { ToolsPane } from "./SettingsTools";
 import { IntegrationSettings } from "./SettingsIntegrations";
+import ExtensionSettings from "../extensions/ExtensionSettings";
 import { UsersSettings } from "./SettingsUsers";
 import { AccountSettings } from "./SettingsAccount";
 import { WorkspacesSettings } from "./SettingsWorkspace";
@@ -43,7 +44,7 @@ import { CitationSettings } from "./SettingsCitations";
 import {
   ActivityIcon, BookIcon, BotIcon, ChevronLeftIcon, ChevronRightIcon, ContrastIcon, DatabaseIcon, FoldersIcon, HardDriveIcon,
   HelpCircleIcon, KeyboardIcon, LanguagesIcon, LinkIcon, MessageSquareIcon, PanelTopIcon, PenIcon, QuoteMarkIcon, SearchIcon,
-  ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
+  GridIcon, ServerIcon, SlidersIcon, SparklesIcon, UserIcon, UsersIcon, XIcon,
 } from "../shared/ui/Icons";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { helpBus } from "../help/helpBus.js";
@@ -71,6 +72,7 @@ const PREFERENCE_NAV = [
   railItem("citations", QuoteMarkIcon),
   railItem("translation", LanguagesIcon),
   railItem("keyboard", KeyboardIcon),
+  railItem("extensions", GridIcon),
 ];
 const AI_NAV = [
   railItem("agents", BotIcon),
@@ -208,7 +210,7 @@ function useCloudSyncStatus(open, local) {
 // an entry point) opens on it.
 export default function SettingsDialog({
   activePane, onPaneChange, onClose, papers, keyboard, library, ai, prompts,
-  context, users, workspace, backups, server, diagnostics, profileSync, notices,
+  context, users, workspace, backups, server, diagnostics, profileSync, notices, extensions,
 }) {
   const syncState = useCloudSyncStatus(!!activePane, profileSync);
   // What the panes read, kept while the dialog is open (settingsReads.js).
@@ -276,6 +278,7 @@ export default function SettingsDialog({
   const agentsBefore = React.useRef(false);
   if (agentsShown !== null) agentsBefore.current = agentsShown;
   const available = (id) => {
+    if (id === "extensions") return signedIn && !!extensions;
     if (id === "integrations") return !!users && !users.isGuest;
     if (["account", "users"].includes(id)) return !!users && (id !== "users" || users.isAdmin);
     if (["workspaces", "backups"].includes(id)) return !!workspace;
@@ -514,6 +517,7 @@ export default function SettingsDialog({
                 inert={searching} aria-hidden={searching || undefined}>
                 <SectionLookContext.Provider value="card">
                   {pane === "appearance" ? <AppearanceSettings value={papers} /> : null}
+                  {pane === "extensions" ? <ExtensionSettings host={extensions} onClose={onClose} /> : null}
                   {pane === "toolbars" ? <ToolbarSettings value={papers} /> : null}
                   {pane === "reading" ? <ReadingPane value={papers} /> : null}
                   {pane === "handwriting" ? <HandwritingPane value={papers} /> : null}

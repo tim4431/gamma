@@ -51,6 +51,11 @@ documentation with the code.
   [hotkeys](hotkeys.md), [settings](settings.md),
   [UI design](ui-design.md), [i18n](i18n.md), and the
   [source map](../../frontend/src/README.md).
+- **In-app extensions**. When implementing or updating any extension, improve
+  the shared [extension API](extensions.md#evolving-the-host) in the same
+  change whenever it can express the need more generally. Keep provider
+  rules and product choices in the package. Exercise the new capability
+  with an unrelated example and update the API guide and starter as needed.
 - **AI providers:** build per-user configuration through `ai_runtime(user)`
   and resolve a request's model with `ai_roles.resolve_model(rt, requested, role)`;
   protocol-specific behavior belongs in `gamma/ai_protocols/`, and model
@@ -138,6 +143,7 @@ These describe the implementation unless explicitly marked as plans.
 | The Help panel (F1, the account menu, a (?) or a Learn more): its topics, search, the (?) and its hover card, Show me on the real control; the clips (their grammar, the player, the parts library, the tools for drawing and checking one), their docs copies and the generated Help page | [Help](help.md) |
 | The first tour, setup guides, tips, anchors, events and seeded welcome content | [Onboarding](onboarding.md) |
 | Browser connector | [Extension](extension.md) |
+| In-app extensions, views, actions, events, storage and optional schedules | [Extensions](extensions.md) |
 | Electron shell, local servers, packaging, and QA | [Desktop](desktop.md) |
 | The iPad app (a shell over the web app, with a native Pencil layer and a Gamma server of its own on the device), the host contract and chrome pages it shares with the Android app, the home-screen web app, and the touch editing bar | [iPad](ipad.md) |
 | The Android app: the same design in Kotlin, a WebView shell with a native pen layer for any Android stylus and a Gamma server of its own on Chaquopy's Python; its build, tests, release and Google Play listing | [Android](android.md) |

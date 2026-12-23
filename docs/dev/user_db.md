@@ -113,10 +113,13 @@ All state is SQLite + files on disk under a data directory (env
     the account's reminders drops the rows whose reminder is gone, and the
     rest go with their workspace and their account ([mentions.md](mentions.md)
     "Reminders");
+  - `extension_accounts`, `extension_schedules` and `extension_storage` hold each account's
+    [extension configuration and private JSON values](extensions.md#storage).
+    The package code lives outside the data directory.
   - `inbox_items` — each account's Inbox, a row per event that concerns
     it: the recipient (`user_id`), the `kind` (`mention`,
     `comment_mention`, `reply`, `resolved`, `shared`, `invited`,
-    `join_request`), the
+    `join_request`, `extension`), the
     `actor` (an account id; `cloud:<subject>` for a request to join), where it happened (`workspace_id`, `page_id`, `block_id` — a
     folder share's folder —, `thread_id`, `comment_id`, `''` where the kind
     has none), the `share_token` when the recipient reaches the page only

@@ -461,6 +461,14 @@ def forget(ws: str, comment_ids) -> None:
 
 # --- reading -----------------------------------------------------------------------
 
+def extension_item(conn, user_id: str, extension_id: str, target: str, message: str) -> None:
+    """Commit the private entry with its action. The package interprets the
+    target when the owner opens it in any workspace."""
+    conn.execute("INSERT INTO inbox_items (id, user_id, kind, actor, workspace_id, block_id, thread_id, snippet, at) "
+                 "VALUES (?, ?, 'extension', '', '', ?, ?, ?, ?)",
+                 (new_block_id(), user_id, extension_id, target, _snippet(message), page_now()))
+
+
 def unread(user_id: str) -> int:
     """How many of the account's items are unread (and not archived): a
     count on the partial index, what the bell shows."""
@@ -512,7 +520,7 @@ def listing(user_id: str, *, filter: str = "unread", before: str = "", limit: in
         count = _unread(conn, user_id)
     # a title only where the account still gets in: an archived item of a
     # page it lost keeps the snippet of its moment, never the page's name now
-    archived = [(r[0], r[1], r[3], r[4], r[5], r[7], r[8]) for r in rows if r[12]]
+    archived = [(r[0], r[1], r[3], r[4], r[5], r[7], r[8]) for r in rows if r[12] and r[3]]
     for ws in sorted({r[2] for r in archived}):
         try:
             alive |= _entitled(ws, user_id, [r for r in archived if r[2] == ws])
@@ -621,7 +629,8 @@ def _settle(user_id: str) -> set[str]:
     somewhere."""
     with connect_users_db() as conn:
         rows = conn.execute("SELECT id, kind, workspace_id, page_id, block_id, comment_id, share_token, actor "
-                            "FROM inbox_items WHERE user_id = ? AND archived_at IS NULL", (user_id,)).fetchall()
+                            "FROM inbox_items WHERE user_id = ? AND archived_at IS NULL AND kind != 'extension'",
+                            (user_id,)).fetchall()
     by_ws: dict[str, list] = {}
     for r in rows:
         by_ws.setdefault(r[2], []).append(r)

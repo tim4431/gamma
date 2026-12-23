@@ -21,6 +21,7 @@ export default {
         { beat: 0, text: T("Drag a window by its title; a lit box shows where it will dock") },
         { beat: 1, text: T("Drop it there: the window docks and the page makes room") },
         { beat: 2, text: T("Double-click a title to fold the window to a bar; click the bar to open it") },
+        { text: T("Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**") },
       ] },
     { clip: "split-panes", title: T("Two pages side by side"),
       steps: [
