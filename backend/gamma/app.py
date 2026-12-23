@@ -16,6 +16,7 @@ from . import ai_roles, page_reading, reports
 from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, ws_backup, zotero_stream
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
+from .extensions import discover as discover_extensions, runner as extension_runner
 from . import local_agents
 from .local_agents import runner as local_agents_runner
 from .publish import check_config as check_publish_config
@@ -40,6 +41,7 @@ from .routers import (
     collab,
     comments as comments_router,
     export,
+    extensions,
     folders,
     github,
     imports,
@@ -282,6 +284,13 @@ async def every(seconds, fn, failed: str):
 
 
 @asynccontextmanager
+async def account_tasks(app):
+    async with every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
+            every(60, lambda: extension_runner.tick(app.state.extensions.installed), "[extensions] round failed"):
+        yield
+
+
+@asynccontextmanager
 async def zotero_live():
     """While the app runs: Zotero's streaming API (gamma/zotero_stream.py),
     which starts the rounds of Live Zotero links as soon as their library
@@ -328,7 +337,7 @@ def create_app() -> FastAPI:
                 every(comments.SWEEP_INTERVAL_S, comments.sweep, "[comments] sweep failed"), \
                 every(email_invites.SWEEP_INTERVAL_S, email_invites.sweep, "[invites] sweep failed"), \
                 every(reports.SWEEP_INTERVAL_S, reports.tick, "[reports] round failed"), \
-                every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
+                account_tasks(app), \
                 every(ws_backup.STALE_TEMP_S, sweep_temp, "[temp] sweep failed"), \
                 every(jobs.SWEEP_INTERVAL_S, sweep_jobs, "[jobs] sweep failed"), \
                 every(db_maintenance.EVERY_S, db_maintenance.tick, "[db] maintenance failed"), \
@@ -342,6 +351,7 @@ def create_app() -> FastAPI:
                 yield state
 
     app = FastAPI(title="Gamma PDF Annotator", lifespan=lifespan)
+    app.state.extensions = discover_extensions()
 
     @app.exception_handler(migrations.MigrationError)
     async def workspace_not_upgraded(request: Request, exc: migrations.MigrationError):
@@ -415,6 +425,7 @@ def create_app() -> FastAPI:
     app.include_router(prefs.router)
     app.include_router(notices.router)
     app.include_router(inbox_router.router)
+    app.include_router(extensions.router)
     app.include_router(mentions.router)
     app.include_router(integrations.router)
     app.include_router(mcp_oauth_router)

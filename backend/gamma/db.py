@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 76
+SCHEMA_VERSION = 78
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -110,7 +110,40 @@ def safe_doc_id(doc_id: str) -> str:
     return doc_id
 
 
+EXTENSION_SCHEMA_78 = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        storage_version INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_schedules (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        cron TEXT NOT NULL,
+        last TEXT NOT NULL,
+        attempted TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id, action)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_storage (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, key)
+    )""",
+)
+
 USERS_SCHEMA = [
+    *EXTENSION_SCHEMA_78,
     # A token belongs to one owner on this server, outside workspace backups.
     """CREATE TABLE IF NOT EXISTS github_tokens (
         workspace_id TEXT NOT NULL,

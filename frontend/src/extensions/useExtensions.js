@@ -1,0 +1,195 @@
+// Account activation is shared. Open views, their clients and layout are
+// scoped to this browser's workspace. No extension handle is a page id.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { apiJson, jsonInit } from "../shared/lib/utils";
+import { onWake } from "../shared/lib/wake.js";
+import { sameJson } from "../shared/model/blockModel.js";
+import { useStableActions } from "../shared/lib/stableActions.js";
+import { t } from "../shared/i18n/i18n.js";
+import { base, createClient } from "./client";
+import { createSlot, hasLauncher, isExtensionTab, viewsOf } from "./model";
+
+const empty = { items: [], loading: true };
+const disabled = new URLSearchParams(window.location.search).get("extensions") === "off";
+
+export function useExtensions(owner, options) {
+  const { workspaceId, pageId, tabs, layout } = options;
+  const scope = owner && workspaceId && !disabled ? owner + "@" + workspaceId : "";
+  const [catalog, setCatalog] = useState(empty);
+  const [selected, select] = useState({});
+  const [dialog, showDialog] = useState("");
+  const [docks, showDocks] = useState([]);
+  const [navigation, navigate] = useState({});
+  const [beforePreset, rememberLayout] = useState(null);
+  const pending = useRef(0);
+  const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
+  const current = catalog.owner === owner && scope ? catalog : empty;
+  const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
+  const launchers = useMemo(() => enabled.filter(hasLauncher), [enabled]);
+  const views = useMemo(() => enabled.flatMap(viewsOf), [enabled]);
+  const byKey = useMemo(() => new Map(views.map((v) => [v.key, v])), [views]);
+  const tab = scope && selected.scope === scope ? selected.id : "";
+  const clients = useMemo(() => new Map(), [scope]);
+  const slots = useMemo(() => new Map(), [scope]);
+
+  async function request(path = "", init) {
+    if (writes.count) {
+      // Concurrent saves can finish out of order. Reconcile once they settle.
+      writes.refresh = true;
+      if (!init) return;
+    }
+    const sequence = ++pending.current;
+    if (init) writes.count++;
+    try {
+      const { extensions } = await apiJson(base + path, init);
+      if (pending.current === sequence) setCatalog((prev) => (
+        prev.owner === owner && !prev.error && sameJson(prev.items, extensions) ? prev : { owner, items: extensions }
+      ));
+      return extensions;
+    } catch (error) {
+      if (pending.current === sequence) {
+        setCatalog((prev) => ({ ...(prev.owner === owner ? prev : empty), owner, loading: false, error: error.message }));
+      }
+      throw error;
+    } finally {
+      if (init && !--writes.count && writes.refresh) {
+        writes.refresh = false;
+        actions.reload();
+      }
+    }
+  }
+
+  const actions = useStableActions({
+    reload: () => request().catch(() => {}),
+    context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
+    status: options.onStatus,
+    adopt: options.onJob,
+    activateTab: options.onActivateTab,
+    applyLayout: (slots) => {
+      rememberLayout((old) => old?.scope === scope && old.pageId === pageId ? old : { scope, pageId, layout });
+      options.onLayout(slots);
+    },
+    restoreLayout: () => {
+      if (beforePreset?.scope === scope && beforePreset.pageId === pageId) options.onRestoreLayout(beforePreset.layout);
+      rememberLayout(null);
+    },
+    openPage: options.onPage,
+    importPdf: (url) => options.canEdit && options.onImport(url),
+    createPage: (title) => options.canEdit && options.onCreate(title),
+    focusTab: (id) => select({ scope, id }),
+    slot: (id) => {
+      if (!slots.has(id)) slots.set(id, createSlot());
+      return slots.get(id);
+    },
+    close: (key) => {
+      const view = byKey.get(key);
+      if (view?.location === "tab") options.onCloseTabs([key]);
+      else if (view?.location === "dock") {
+        showDocks((old) => old.filter((id) => id !== key));
+        options.onCloseDock(key);
+      } else showDialog("");
+    },
+    open: (id, target, viewId) => {
+      const view = views.find((v) => v.item.id === id && (!viewId || v.id === viewId));
+      if (!view) { options.onMissing(); return; }
+      const { key } = view;
+      options.onLaunch(view);
+      if (target != null) navigate((prev) => ({ ...prev, [key]: { target } }));
+      showDialog(view.location === "dialog" ? key : "");
+      if (view.location === "tab") options.onTab(key, view.title);
+      if (view.location === "dock") showDocks((prev) => prev.includes(key) ? prev : [...prev, key]);
+    },
+    save: (item, changes) => request("/" + item.id, jsonInit("PUT", { revision: item.revision, ...changes })),
+    forget: (item) => options.confirm({
+      title: t("Clear data for {name}?", { name: item.name }),
+      message: t("This permanently deletes your extension settings, stored data and Inbox entries from this server."),
+      confirmLabel: t("Clear data"), danger: true,
+      onConfirm: () => request("/" + item.id, jsonInit("DELETE", { revision: item.revision })).catch(() => {}),
+    }),
+    reconcile: () => {
+      if (current.loading || current.error || !scope) return;
+      const valid = (id, location) => byKey.get(id)?.location === location;
+      const gone = tabs.map((row) => row.id).filter((id) => isExtensionTab(id) && !valid(id, "tab"));
+      if (gone.length) options.onCloseTabs(gone);
+      if (tab && !tabs.some((row) => row.id === tab)) select({});
+      if (dialog && !valid(dialog, "dialog")) showDialog("");
+      for (const id of docks) {
+        if (!valid(id, "dock")) {
+          showDocks((old) => old.filter((key) => key !== id));
+          options.onCloseDock(id);
+        } else if (!Object.values(layout).some((side) => side.includes(id))) {
+          options.placeDock(id);
+        }
+      }
+    },
+  });
+
+  useEffect(() => {
+    setCatalog(empty);
+    if (!owner || disabled) return undefined;
+    actions.reload();
+    const stop = onWake(actions.reload);
+    window.addEventListener("gamma:extensions", actions.reload);
+    return () => {
+      stop();
+      window.removeEventListener("gamma:extensions", actions.reload);
+      pending.current++;
+    };
+  }, [owner, actions.reload]);
+
+  // A window without a live page socket can still be running listeners.
+  useEffect(() => {
+    if (!enabled.length) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) actions.reload(); }, 60000);
+    return () => clearInterval(timer);
+  }, [enabled.length, actions.reload]);
+
+  useEffect(() => {
+    showDialog("");
+    showDocks([]);
+    navigate({});
+    return () => { for (const client of clients.values()) client.dispose(); clients.clear(); };
+  }, [clients]);
+
+  // Keep a client across a settings save, dispose it on disable or update.
+  const installed = useMemo(() => enabled.map((item) => {
+    const key = item.id + "@" + item.build;
+    if (!clients.has(key)) clients.set(key, createClient(item, actions));
+    return clients.get(key);
+  }), [enabled, clients, actions]);
+  useEffect(() => {
+    for (const [key, client] of clients) {
+      if (!installed.includes(client)) { client.dispose(); clients.delete(key); }
+    }
+  }, [clients, installed]);
+  useEffect(() => {
+    actions.reconcile();
+  }, [actions, current, scope, tab, tabs, docks, layout, dialog]);
+
+  const openKeys = new Set([...docks, dialog, ...tabs.map((entry) => entry.id).filter(isExtensionTab)]);
+  useEffect(() => {
+    for (const key of slots.keys()) if (!openKeys.has(key)) slots.delete(key);
+    const stale = Object.keys(navigation).filter((key) => !openKeys.has(key));
+    if (stale.length) navigate((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !stale.includes(key))));
+  }, [slots, tabs, docks, dialog, navigation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function palette() {
+    return installed.flatMap(({ item, gamma }) => {
+      const entry = (kind, contribution, fn) => ({
+        id: "ext:" + item.id + ":" + kind + ":" + contribution.id, group: item.name,
+        label: contribution.title, keyLabel: "", run: () => {
+          Promise.resolve().then(fn).catch((error) => options.onStatus(error.message));
+        },
+      });
+      return [
+        ...viewsOf(item).map((view) => entry("view", view, () => actions.open(item.id, undefined, view.id))),
+        ...item.commands.map((cmd) => entry("command", cmd, () => gamma.commands.execute(cmd.id))),
+        ...item.layouts.map((preset) => entry("layout", preset, () => gamma.layouts.apply(preset.id))),
+      ];
+    });
+  }
+
+  return { ...actions, ...current, enabled, launchers, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+    canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
+    openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };
+}

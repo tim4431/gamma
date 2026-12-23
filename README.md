@@ -140,6 +140,8 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 ## Connect your research
 
+- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your first tab](./docs/extensions/README.md#build-your-first-tab).
+
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
 - **Assistants** — the [Gamma plugin for Codex and Claude Code](./plugins/gamma/) lets either assistant search, read and export your papers, notes and highlights, read-only, for a workspace you approve in the browser: *"@Gamma, in the Rydberg arrays paper, how is the blockade radius measured?"* Setup is one command copied from **Settings → AI → Integrations**; any other MCP client connects with the same URL.
@@ -272,6 +274,7 @@ Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `GAMMA_DATA_DIR` | No | `data/` at the repo root (`/data` in Docker) | Where `users.db` and the per-workspace data live |
+| `GAMMA_EXTENSIONS_DIR` | No | Bundled packages | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#install-update-and-recover). An explicit path replaces the bundled directory. An empty value disables discovery. |
 | `GAMMA_STATIC_DIR` | No | unset (`/app/static` in Docker) | Built frontend to serve as SPA; unset = API only |
 | `GAMMA_PORT` | No | `9001` | Listen port (Docker entrypoint only) |
 | `FORWARDED_ALLOW_IPS` | Behind a reverse proxy | `127.0.0.1` (Docker too) | Addresses of reverse proxies whose `X-Forwarded-For` / `-Proto` headers are believed (uvicorn's setting; comma list, networks allowed, `*` for any — only when nothing but the proxy can reach the port). Rate limits key on the client address this yields: behind a proxy that is not listed, every visitor shares the proxy's |

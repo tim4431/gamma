@@ -211,6 +211,13 @@ def test_search_papers_tool_reports_filters_and_outages(org, three_registries, m
     assert action["kind"] == "websearch"
 
 
+def test_disabled_lookups_do_not_reserve_a_shared_rate_slot(monkeypatch, server_option):
+    server_option("metadata_lookup", False)
+    monkeypatch.setattr(metadata_mod, "request_slot", lambda *a, **kw: pytest.fail("reserved an offline request"))
+    assert metadata_mod._fetch_arxiv("2401.01234") is None
+    assert metadata_mod._arxiv_search("sideband") == []
+
+
 def test_arxiv_search_retries_a_long_query_with_its_longest_words(monkeypatch):
     calls = []
 

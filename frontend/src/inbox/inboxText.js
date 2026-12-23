@@ -37,7 +37,8 @@ export const isFolderShare = (item) => (item.kind === "shared" || item.kind === 
 // reader's language ("Codex on TIM-PC", chat/agents.js agentWords), the
 // account, or the Gamma Cloud username asking to join. `inboxActorTitle`
 // is the row's avatar's title, which names the person an agent wrote for.
-export const inboxActor = (item) => agentWords(item.agent) || (item.kind === "join_request" ? item.snippet : item.actor) || "";
+export const inboxActor = (item) => item.kind === "extension" ? item.snippet.split(" · ")[0]
+  : agentWords(item.agent) || (item.kind === "join_request" ? item.snippet : item.actor) || "";
 export const inboxActorTitle = (item) => agentWords(item.agent, item.actor || t("Someone")) || inboxActor(item);
 
 // What happened, in one sentence.
@@ -45,6 +46,7 @@ export function inboxSentence(item) {
   const who = inboxActor(item) || t("Someone");
   const page = item.page_title || t("Untitled");
   switch (item.kind) {
+    case "extension": return item.snippet;
     case "mention": return t("{who} mentioned you in {page}", { who, page });
     case "comment_mention": return t("{who} mentioned you in a comment on {page}", { who, page });
     case "reply": return t("{who} replied to a comment on {page}", { who, page });
@@ -66,6 +68,7 @@ export function inboxSentence(item) {
 // line of at most `max` characters. A share's, an invitation's and a
 // request's snippet is the name the sentence already says, so they have none.
 export function inboxSnippet(item, max = 140) {
+  if (item.kind === "extension") return "";
   if (item.kind === "shared" || item.kind === "invited" || item.kind === "join_request") return "";
   return anchorSnippet(item.snippet, max);
 }
@@ -103,6 +106,7 @@ export function inboxUrl({ share = "", ws = "", folder = "", page = "", block = 
 // - `{to: "here", pageId, blockId, threadId}`: a page of this workspace,
 //   opened in place (a folder share's item: the folder, `pageId` "").
 export function inboxJump(item, workspaceId, base = "/") {
+  if (item.kind === "extension") return { to: "extension", id: item.block_id, target: item.thread_id };
   if (item.kind === "invited") return { to: "workspace", workspaceId: item.workspace_id };
   const folder = isFolderShare(item);
   if (item.kind === "join_request" && item.workspace_id === workspaceId) {

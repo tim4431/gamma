@@ -105,6 +105,7 @@ export function usePageCollab(opts) {
       // a clone's sync pill (MirrorPopover) marks local edits as not pushed yet
       onQueued: () => window.dispatchEvent(new CustomEvent("gamma:local-edit")),
       onInbox: () => window.dispatchEvent(new CustomEvent("gamma:inbox")),
+      onExtensions: () => window.dispatchEvent(new CustomEvent("gamma:extensions")),
       // the page's suggestions are read again, when something on screen
       // draws it (chat/noteReview.js watch)
       onAiChanges: (pageId) => window.dispatchEvent(new CustomEvent("gamma:ai-changes", { detail: { pageId } })),

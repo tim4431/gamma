@@ -399,6 +399,7 @@ and it would notify again on every edit.
 
 | Kind | When | Who hears | Written by |
 |---|---|---|---|
+| `extension` | an [extension action](extensions.md#server-entry-point) calls `ctx.notify` | the account that enabled it | `inbox.extension_item` in the action transaction. This item has no workspace or actor. Its `block_id` names the package and `thread_id` carries the opaque navigation target. |
 | `mention` | a note gains `@name` | each person newly named | `ops._Batch` keeps the people each text it touches named before the batch and names after it (`mentions.people_in`: person mentions outside code; a `(remind @x)` names no one; an insert's text had none, a deleted block's has none). `mention_changes` diffs them across the whole batch, so a name that moves from one note to another (Enter before `@name`, a join) is no new mention. The result carries `mentions_added` (`[{block_id, users, text}]`), `mentions_moved` and `mentions_dropped` (below), and `ops.after_commit` hands it to `inbox.from_ops` |
 | `comment_mention` | a comment's text gains `@name` (a new comment, a reply, an edit) | each person newly named | `comments.after_write` → `inbox.from_comment` |
 | `reply` | a reply is posted | the authors of the thread's other comments and the people they mention, less those the reply itself mentions | the same |

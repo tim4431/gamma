@@ -2,17 +2,17 @@
 // (docs/dev/tab_groups.md): a tree whose leaves are tab groups and whose
 // inner nodes are splits, left to right ("row") or top to bottom ("col"),
 // the shape VS Code's editor grid and SiYuan's layout tree share
-// (docs/research/tab-groups.md). One group is the live one: its active tab
-// is the page App has open, in the full workbench; every other group shows
-// its active tab as a read view (PagePane.jsx). With one group the tree is
-// that group alone, and the tab strip stays in the topbar as it always was.
+// (docs/research/tab-groups.md). The active tab of the live group uses the
+// full workbench. Other groups show pages as read views (PagePane.jsx).
+// Extension views keep their own live slot in either position. With one
+// group the tree is that group alone and the strip stays in the topbar.
 //
 // A layout is {root, active, seq}: `root` a group {type: "group", id,
 // tabs: [tabId…], active: tabId | null} or a split {type: "split", id, dir:
 // "row" | "col", children: [node…], sizes: [percent…]}; `active` the live
-// group's id; `seq` where the next node id comes from. Tab ids are page
-// ids; a tab is in exactly one group. The tabs themselves (title, pin)
-// stay the synced list App keeps; this is their arrangement in one
+// group's id; `seq` where the next node id comes from. Each page id or local
+// extension handle belongs to one group. App keeps titles and pins
+// separately, syncing only page tabs. This is their arrangement in one
 // browser. Everything here is pure: an operation returns a new layout, or
 // its argument itself when nothing changed, so a caller may compare
 // identities.

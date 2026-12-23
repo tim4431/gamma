@@ -721,10 +721,21 @@ Only the desktop app's own server answers (`local_agents.enabled`; elsewhere 404
 
 An admin is told of open reports someone else made by the `reports` notice ([settings.md](settings.md) "Notices").
 
+### In-app extensions (`routers/extensions.py`)
+
+The [extension API](extensions.md#http-interface) lists the packages on
+this server at `GET /api/extensions`. Each incompatible release has
+`incompatible: true`, its required `apiVersion`, the available
+`hostApiVersion` and `enabled: false`. Only compatible packages can run.
+See [compatibility](../extensions/standard.md#declare-compatibility).
+The routes under `/api/extensions/{id}`
+serve the enabled package, read and write private settings and key/value
+storage, invoke named actions interactively or as jobs, and clear data. All require a personal account's session.
+
 ### Inbox (`routers/inbox.py`, `gamma/inbox.py`) — see [comments.md](comments.md) "The inbox"
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/inbox?filter=unread\|all\|archived&before=<at>&limit=50` | `{items: [{id, kind, actor, workspace_id, workspace_name, page_id, page_title, block_id, thread_id, comment_id, share_token, snippet, at, read_at, archived_at, agent}], unread, more}`: the account's items across every workspace and share, newest first. `kind` is `mention`, `comment_mention`, `reply`, `comment` (a comment on a page the account follows), `resolved`, `shared`, `invited` or `join_request`; `actor` a username (`""` once gone, and for a `join_request`, whose `snippet` is the Gamma Cloud username asking); `agent` the agent whose write made the item, `{id, kind, name, on?, owner?}` named as a comment's agent is (null for a person's), which the client words in the reader's language; `share_token` is set when the account reaches the page only through a share (one that names it, or the one the event came through; the way in as it is now); `page_title` is a folder share's folder name, and `""` once the account can no longer read the page; `all` leaves out the archived ones; `before` is the `at` the last listing ended on, and one moment is never split across two listings (`limit` at most 100). The items that lead nowhere any more (page in Recently deleted or gone, block or comment gone, a note that names the account no more, access lost) are archived first. 400 for another `filter` |
+| GET | `/inbox?filter=unread\|all\|archived&before=<at>&limit=50` | `{items: [{id, kind, actor, workspace_id, workspace_name, page_id, page_title, block_id, thread_id, comment_id, share_token, snippet, at, read_at, archived_at, agent}], unread, more}`: the account's items across every workspace and share, newest first. `kind` is `mention`, `comment_mention`, `reply`, `comment` (a comment on a page the account follows), `resolved`, `shared`, `invited`, `join_request` or `extension` (the package id is `block_id`, its opaque target is `thread_id` and `workspace_id` is empty); `actor` a username (`""` once gone, and for a `join_request`, whose `snippet` is the Gamma Cloud username asking); `agent` the agent whose write made the item, `{id, kind, name, on?, owner?}` named as a comment's agent is (null for a person's), which the client words in the reader's language; `share_token` is set when the account reaches the page only through a share (one that names it, or the one the event came through; the way in as it is now); `page_title` is a folder share's folder name, and `""` once the account can no longer read the page; `all` leaves out the archived ones; `before` is the `at` the last listing ended on, and one moment is never split across two listings (`limit` at most 100). The items that lead nowhere any more (page in Recently deleted or gone, block or comment gone, a note that names the account no more, access lost) are archived first. 400 for another `filter` |
 | GET | `/inbox/unread` | `{unread}`: the count of unread, unarchived items, what the bell shows |
 | POST | `/inbox/mark` | `{ids?: [id] (at most 100), all?: true, read?: bool, archived?: bool}` → `{unread}`: mark the items (or every one) read or unread, archived or back; a stamp already set is kept. 400 without items or a mark |
 

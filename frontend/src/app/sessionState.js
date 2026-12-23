@@ -15,6 +15,7 @@ export function setSessionScope(user, ws) {
 // The fields a save keeps (App saves and restores each one itself).
 const SESSION_FIELDS = [
   "focusedBlockId",
+  "extensionTab",
   "pdfScale",
   "pdfHidden",
   "notesVisible",

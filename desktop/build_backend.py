@@ -67,6 +67,8 @@ def main():
         "--add-data", f"{REPO / 'backend' / 'gamma' / 'zotero_schema.json'}{sep}gamma",
         # The built-in chat skills (gamma/skills.py reads builtin_skills/*/SKILL.md next to the module).
         "--add-data", f"{REPO / 'backend' / 'gamma' / 'builtin_skills'}{sep}gamma/builtin_skills",
+        "--add-data", f"{REPO / 'backend' / 'gamma' / 'builtin_extensions'}{sep}gamma/builtin_extensions",
+        "--collect-all", "tzdata",
         # uvicorn resolves loop/protocol classes from strings at runtime.
         "--collect-all", "uvicorn",
         "--collect-all", "websockets",  # uvicorn loads its websocket protocol lazily

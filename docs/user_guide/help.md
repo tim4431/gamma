@@ -316,9 +316,9 @@ Let Codex, Claude Code or Antigravity on this computer work on your files from G
 
 **Turn an agent on**
 
-1. In **Settings › Local agents**, turn on **Codex**, **Claude Code** or **Antigravity**
-2. The desktop app asks you first: press **Turn on Codex**
-3. **Sandbox only** keeps it in its directory; **Ask first** lets it ask
+1. In **Settings › AI › Local agents**, turn on **Codex**, **Claude Code** or **Antigravity**
+2. Review what the agent can do and confirm in the desktop app
+3. Choose **Ask first** to review commands outside Codex's sandbox or any command from Claude Code or Antigravity
 4. A chat outside any synced folder works in a directory you offer under **Directories**
 
 More: [Agents on your computer](user_guide.md#agents-on-your-computer)
@@ -570,6 +570,7 @@ Dock windows, put pages side by side and group your tabs.
 1. Drag a window by its title; a lit box shows where it will dock
 2. Drop it there: the window docks and the page makes room
 3. Double-click a title to fold the window to a bar; click the bar to open it
+4. Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**
 
 **Two pages side by side**
 

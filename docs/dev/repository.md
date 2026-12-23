@@ -6,6 +6,10 @@ launcher, and desktop release workflows use these locations.
 | Location | Owns |
 |---|---|
 | `backend/gamma/` | FastAPI application, routers, and backend logic |
+| `backend/gamma/extensions/` | The [extension host](extensions.md#evolving-the-host) for package discovery, named actions, schedules and account storage |
+| `backend/gamma/builtin_extensions/` | Standalone [in-app packages](extensions.md) shipped with the server, including Daily arXiv |
+| `docs/extensions/` | [Developer quickstart](../extensions/README.md), compatibility standard, editor schema and official release index |
+| `examples/gamma-extension/` | [Starter repository](../../examples/gamma-extension/README.md) for a UI extension |
 | `backend/tests/` | Backend tests using temporary data directories; `test_perf.py` the server's timing budgets, marked `perf` and run only with `-m perf` ([debugging.md](debugging.md#performance-budgets)) |
 | `frontend/tests/` | `node --test` tests of the pure modules; `e2e/` the Playwright browser suite (`npm run e2e`, [debugging.md](debugging.md)); `perf/` the timing budgets of the pure hot paths (`npm run test:perf`, [debugging.md](debugging.md#performance-budgets)); `bench/` scripts that time a change before and after, against another copy of the modules |
 | `tests/shared/` | JSON cases for rules mirrored between backend and frontend (search normalization, published pages' slugs and page hosts, the ink and text merges, text boxes, pictures, notebook paper, block kinds, item types, colours, share-link names, person colours, the chat's passage budget, what a page carries, a file's format by its name, sibling keys, pasted math, the AI models' task resolution, usage sums and keyless connections, the mirror's tree rules, the line diff a synced folder's merge and the code view share), read by both test suites (the mirror's tree rules and the text merge by the backend's alone, the held pen shape by the node and native suites alone; `test_shared_fixtures.py` checks every other file has a reader on each side) |
