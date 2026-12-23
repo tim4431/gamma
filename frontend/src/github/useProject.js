@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWorkspace } from "../shared/lib/utils.js";
 import { endpoint, github } from "./api.js";
+import { watchBranch } from "./branchChecks.js";
 
-// Editing reads Gamma only. Check the branch tip (two small
-// GitHub requests, including the repository identity) at most once every
-// ten minutes while an owner's editor is visible. No incoming files here.
-const CHECK_MS = 10 * 60 * 1000;
 const PROJECT_MS = 60 * 1000;
 
 export function useProject(folder, session, hash, hidden) {
@@ -34,7 +31,7 @@ export function useProject(folder, session, hash, hidden) {
       setProject(detail);
       if (detail.remote) {
         setIncoming(detail.remote !== detail.head);
-        session.tip = { folder, head: detail.remote, checked: Date.now() };
+        session.tips.set(folder, { head: detail.remote, checked: Date.now() });
       }
     };
     load();
@@ -63,31 +60,18 @@ export function useProject(folder, session, hash, hidden) {
 
   useEffect(() => {
     if (!project?.owner || hidden) return undefined;
-    let live = true;
-    async function check() {
+    let stop;
+    function follow() {
+      stop?.();
       if (document.hidden || getCurrentWorkspace() !== session.ws) return;
-      const tip = session.tip;
-      if (tip?.folder === folder && Date.now() - tip.checked < CHECK_MS) {
-        setIncoming(tip.head !== project.head);
-        return;
-      }
-      try {
-        const { head } = await github(path + "/head", {});
-        if (!live || session.tip !== tip) return;
-        session.tip = { folder, head, checked: Date.now() };
-        setIncoming(head !== project.head);
-      } catch {
-        // The sync dialog reports connection errors when explicitly opened.
-      }
+      stop = watchBranch(session.tips, folder, () => github(path + "/head", {}),
+        (head) => setIncoming(head !== project.head));
     }
-    const initial = setTimeout(check, 1200);
-    const interval = setInterval(check, CHECK_MS);
-    document.addEventListener("visibilitychange", check);
+    follow();
+    document.addEventListener("visibilitychange", follow);
     return () => {
-      live = false;
-      clearTimeout(initial);
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", check);
+      stop?.();
+      document.removeEventListener("visibilitychange", follow);
     };
   }, [folder, hidden, session, path, project?.owner, project?.head]);
 

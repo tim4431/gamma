@@ -27,18 +27,22 @@ from .remote import MAX_FILE, MAX_FILES, MAX_PROJECT, GitHub, Problem, allowed, 
 STALE = "The saved files changed. Check the changes again."
 # Serialize network operations per folder, never a database transaction
 # across a request. Ordinary saves stay live, including during push.
-_locks = [threading.Lock() for _ in range(64)]
+_guard = threading.Lock()
+_active: set[tuple[str, str]] = set()
 
 
 @contextmanager
 def syncing(ws: str, folder: str):
-    lock = _locks[hash((ws, folder)) % len(_locks)]
-    if not lock.acquire(blocking=False):
-        raise Problem("A sync is already running. Try again in a moment.", 409)
+    key = (ws, folder)
+    with _guard:
+        if key in _active:
+            raise Problem("A sync is already running. Try again in a moment.", 409)
+        _active.add(key)
     try:
         yield
     finally:
-        lock.release()
+        with _guard:
+            _active.remove(key)
 
 
 def require_owner(ws: str, account: str):
@@ -101,10 +105,6 @@ class Link:
                           json.dumps(self.manifest), json.dumps(self.skipped)))
         except sqlite3.IntegrityError:
             raise Problem("This branch and directory are already connected in this workspace.", 409) from None
-
-
-def forget(conn, ws, folder):
-    conn.execute("DELETE FROM github_tokens WHERE workspace_id=? AND folder_id=?", (ws, folder))
 
 
 @dataclass
@@ -174,8 +174,8 @@ def read(ws, folder) -> Working:
 
 def _document(path: str, data: bytes) -> dict:
     name = path.split("/")[-1]
-    if not allowed(path) or len(data) > MAX_FILE:
-        raise Problem(f"Unsupported file or size at {path}.")
+    if len(data) > MAX_FILE:
+        raise Problem(f"File exceeds 16 MiB at {path}.", 413)
     ext = formats.stored_extension(name)
     if reason := storage.content_refusal(ext, data[:16]):
         raise Problem(f"{path} is not supported ({reason}).")
@@ -200,9 +200,11 @@ def _directories(conn, folder, paths, actor):
 
 
 def _prune(conn, folder, actor):
-    """Remove empty Git directories, leaving the root and all library filings."""
+    """Keep live filings and the root of any connected repository."""
     tree = marks.Tree.read(conn)
-    empty = tree.subtree(folder) - {folder}
+    empty = tree.subtree(folder)
+    if tree.mark(folder):
+        empty.discard(folder)
     for child, in conn.execute("SELECT DISTINCT f.value FROM unified_blocks b, json_each(b.properties, '$.folders') f "
                                "WHERE b.parent_id='root'"):
         while child in empty:
@@ -228,10 +230,12 @@ def _documents(old, link, updates):
     live = (old.keys() - updates.keys()) | {p for p, data in updates.items() if data is not None}
     check_paths(live, excluded=link.skipped)
     prefix = link.directory + "/" if link.directory else ""
-    if any(not allowed(prefix + path) for path in live):
+    if any(not allowed(path, prefix) for path in live):
         raise Problem("This file path is reserved or was excluded from sync.", 409)
     total = sum(len(updates[p]) if p in updates else old[p].doc["size"] for p in live)
-    if len(live) > MAX_FILES or total > MAX_PROJECT:
+    # Ordinary text saves can grow a project over the limit. Still let
+    # the owner reduce it by removing files one at a time.
+    if len(live) > MAX_FILES or (total > MAX_PROJECT and total >= sum(f.doc["size"] for f in old.values())):
         raise Problem("The working folder exceeds 1,000 files or 64 MiB.", 413)
     for path in updates:
         if path in old and old[path].review:
@@ -274,7 +278,10 @@ def install(ws, actor, before: Working | None, link: Link, updates: dict[str, by
             if path not in docs:
                 if item:
                     if item.props.get("library"):
-                        results += _set(conn, item.id, {k: None for k in STAMPS}, actor)
+                        # Only the first filing belongs to this repository.
+                        patch = dict.fromkeys(STAMPS)
+                        patch["folders"] = item.props["folders"][1:]
+                        results += _set(conn, item.id, patch, actor)
                     else:
                         _, inside = ops.trash_in_transaction(conn, item.id, actor, DISK_CLIENT)
                         gone.extend([item.id, *inside])
@@ -325,3 +332,36 @@ def record_push(ws, before: Working, link: Link) -> Working:
             raise Problem("The folder changed during the push. Check GitHub and pull.", 409)
         link.save(conn)
         return _read(conn, link.folder)
+
+
+def detach(ws, actor, folder, *, trash_files):
+    """Release the mark, files and baseline in one pages.db transaction.
+    Unlike a computer-backed folder, all file changes share this database.
+    Allow recovery even if a missing page prevented an ordinary sync."""
+    with syncing(ws, folder), connect_pages_db(ws) as conn:
+        require_owner(ws, actor)
+        blocks.write_lock(conn)
+        if (marks.Tree.read(conn).mark(folder) or {}).get("keeper") != marks.GITHUB:
+            raise Problem("This GitHub folder is no longer connected on this server.", 404)
+        files = conn.execute("SELECT id, properties FROM unified_blocks WHERE work_folder=? AND +parent_id='root'",
+                             (folder,)).fetchall()
+        batches, gone, memo = [], [], {}
+        for page, raw in files:
+            if trash_files and not blocks.load_props(raw).get("library"):
+                _, inside = ops.trash_in_transaction(conn, page, actor, DISK_CLIENT, memo)
+                gone.extend([page, *inside])
+            else:
+                batches.append((page, [{"op": "set", "id": page, "props": dict.fromkeys(STAMPS), "quiet": True}]))
+        kept = len(batches)
+        batches.append((blocks.FOLDERS, [{"op": "set", "id": folder, "props": {"vault": None}}]))
+        results = ops.apply_batches(conn, batches, actor=actor, client=DISK_CLIENT)
+        results.extend(_prune(conn, folder, actor))
+        conn.execute("DELETE FROM github_repos WHERE folder_id=?", (folder,))
+        # Fail closed across databases. A crash here can require reauthorization,
+        # but can never leave a detached folder with a usable credential.
+        with connect_users_db() as users:
+            users.execute("DELETE FROM github_tokens WHERE workspace_id=? AND folder_id=?", (ws, folder))
+        conn.commit()
+        ops.after_commits(ws, conn, results)
+        ops.after_trash(ws, DISK_CLIENT, gone)
+    return {"ok": True, "kept": kept, "trashed": len(files) - kept}

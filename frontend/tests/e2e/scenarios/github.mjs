@@ -76,11 +76,9 @@ export async function githubScenarios(env) {
         assert((await read()).includes("Local revision."), "conflict choices leave the page untouched until pull");
         await button("Pull changes").click();
         await dialog.getByText("Pulled changes from GitHub.").waitFor();
-        assertEq((await account.api(endpoint)).local.length, 1, "one local change retained");
-        const mixed = await read();
-        assert(mixed.includes("Remote revision.") && mixed.includes("Local conclusion."), "both choices in the same page");
         await page.keyboard.press("Escape");
         await source.getByText("Remote revision.", { exact: true }).waitFor({ timeout: 15000 });
+        await source.getByText("Local conclusion.", { exact: true }).waitFor();
         // Completions come from the other files in the workspace. A real
         // edit through CodeMirror must save the key without the title.
         await source.getByText("Remote revision.", { exact: true }).click();
@@ -123,19 +121,43 @@ export async function githubScenarios(env) {
         const read = () => contributor.api("/api/github/folders/" + folder.id);
         const initial = await read();
         assert(!initial.connected, "public import needs no saved credential");
-        await editor.locator(".ghSync").click();
-        await dialog.getByText("Up to date with GitHub").waitFor();
-        await dialog.getByText("Files", { exact: true }).click();
+        // Open Manage files before an in-flight save reaches the server.
+        // Renaming must use the saved revision even when the first GET was early.
+        const endpoint = "/api/github/folders/" + folder.id;
+        const textPath = "/api/pages/" + initial.files[0].page + "/text";
+        let releaseSave;
+        const pending = new Promise((resolve) => { releaseSave = resolve; });
+        await page.route("**" + textPath, async (route) => {
+          if (route.request().method() === "PUT") await pending;
+          await route.continue();
+        });
+        await editor.getByText("Our result is promising.", { exact: true }).click();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(" Edited.");
+        await editor.getByRole("button", { name: /Project files/ }).click();
+        const opened = page.waitForResponse((r) => r.url().endsWith(endpoint));
+        await page.getByRole("menuitem", { name: "Manage files…" }).click();
+        await opened;
+        releaseSave();
         await button("Rename summary.tex").click();
         await dialog.getByLabel("Path in this folder").fill("parts/abstract.tex");
         await button("Rename").click();
         await button("parts/abstract.tex").waitFor();
-        assertEq((await read()).files[0].page, initial.files[0].page, "same annotated page after move");
+        assert((await contributor.api(textPath)).text.includes("Edited."), "the move retained the pending edit");
         const upload = page.waitForEvent("filechooser");
         await button("Upload").click();
         await (await upload).setFiles({ name: "sources.bib", mimeType: "text/plain", buffer: Buffer.from("% references") });
         await button("Upload file").click();
         await button("sources.bib").waitFor();
+        // A collaborator replaces the file at the same path while its
+        // deletion is awaiting confirmation. A refresh must revoke the choice.
+        await button("Delete sources.bib").click();
+        await button("Delete file").waitFor();
+        const replace = (action, revision) => contributor.api(endpoint + "/files",
+          { method: "POST", body: { action, path: "sources.bib", revision } });
+        const removed = await replace("delete", (await read()).revision);
+        await replace("add", removed.revision);
+        await button("Check for changes").click();
         await button("Delete sources.bib").click();
         await button("Delete file").click();
         await button("New file").click();

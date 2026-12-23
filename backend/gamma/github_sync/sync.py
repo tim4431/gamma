@@ -10,7 +10,7 @@ from .. import blocks_store, storage, text_editor
 from ..vault.text_merge import merge3
 from . import comparison, project
 from .project import Link, Working
-from .remote import (MAX_FILES, MAX_PROJECT, MOVED, GitHub, Problem, Snapshot, allowed, blob_id, branch_name,
+from .remote import (MAX_FILES, MAX_PROJECT, MAX_PUSH, MOVED, GitHub, Problem, Snapshot, allowed, blob_id, branch_name,
                      check_paths)
 
 
@@ -160,7 +160,10 @@ def plan(ws, work: Working, client: GitHub, expected="", *, only=None) -> Plan:
     both = incoming.keys() & work.changed()
     if not both:
         return Plan(snapshot, incoming, {})
-    local = {p: work.files[p].read(ws) for p in both & work.files.keys()}
+    present = both & work.files.keys()
+    if sum(work.files[p].doc["size"] for p in present) > MAX_PROJECT:
+        raise Problem("The files to compare exceed 64 MiB. Reduce the working folder first.", 413)
+    local = {p: work.files[p].read(ws) for p in present}
     other = client.download(snapshot, both & snapshot.files.keys())
     bases = {p: link.manifest[p]["sha"] for p in local.keys() & other.keys()
              if link.manifest[p]["sha"] and local[p] != other[p]}
@@ -208,28 +211,36 @@ def push(ws, actor, work: Working, client: GitHub, message: str, paths: list[str
         raise Problem("Select saved changes to push.", 409)
     if client.head(link.branch) != link.head:
         raise Problem(MOVED, 409)
+    # Check the actual selected commit, including unchanged remote paths,
+    # before loading any bytes. Normal text saves can grow a working copy.
+    selected = set(paths)
+    additions = {p: work.files[p] for p in selected & work.files.keys()}
+    for path, item in additions.items():
+        if item.review:
+            raise Problem(f"Decide the open suggestions in {path} before pushing.", 409)
+    size = sum(item.doc["size"] for item in additions.values())
+    if size > MAX_PUSH:
+        raise Problem("Push at most 16 MiB of changes in one commit.", 413)
+    retained = {p for p, base in link.manifest.items() if base["sha"] and p not in selected}
+    published = retained | additions.keys()
+    if len(published) > MAX_FILES or size + sum(link.manifest[p]["size"] for p in retained) > MAX_PROJECT:
+        raise Problem("This selection would exceed the project limits. Include the matching deletions.", 409)
+    try:
+        check_paths(published, excluded=link.skipped)
+    except Problem:
+        raise Problem("Selected files conflict with other paths. Include the matching deletions.", 409) from None
+
     manifest = dict(link.manifest)
     data = {}
     for path in paths:
-        item = work.files.get(path)
-        if item and item.review:
-            raise Problem(f"Decide the open suggestions in {path} before pushing.", 409)
-        if item:
+        if path in additions:
+            item = additions[path]
             contents = item.read(ws)
             data[path] = contents
             manifest[path] = _base(blob_id(contents), contents, item.id)
         else:
             data[path] = None
             del manifest[path]
-    # Check the actual selected commit, including unchanged remote paths.
-    # A partial rename or replacement may be unsafe without its deletion.
-    published = {p for p, entry in manifest.items() if entry["sha"]}
-    if len(published) > MAX_FILES or sum(manifest[p]["size"] for p in published) > MAX_PROJECT:
-        raise Problem("This selection would exceed the project limits. Include the matching deletions.", 409)
-    try:
-        check_paths(published, excluded=link.skipped)
-    except Problem:
-        raise Problem("Selected files conflict with other paths. Include the matching deletions.", 409) from None
     project.require_owner(ws, actor)
     head = client.push(link.branch, link.head, message, data)
     return project.record_push(ws, work, replace(link, head=head, manifest=manifest))

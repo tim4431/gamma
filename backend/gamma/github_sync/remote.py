@@ -58,8 +58,11 @@ def valid_path(path: str) -> bool:
                     and len(part.encode()) <= 255 for part in parts))
 
 
-def allowed(path: str) -> bool:
-    return (valid_path(path) and not path.casefold().startswith(".github/workflows/")
+def allowed(path: str, prefix: str = "") -> bool:
+    """Both the workspace path and the repository path must be safe."""
+    full = prefix + path
+    return (valid_path(path) and (not prefix or valid_path(full))
+            and not any(p.casefold().startswith(".github/workflows/") for p in (path, full))
             and not is_secret(path) and formats.extension_of(path) not in formats.BLOCKED_EXTENSIONS)
 
 
@@ -206,7 +209,7 @@ class GitHub:
             if not full.startswith(self.prefix):
                 continue
             path = full[len(self.prefix):]
-            if entry.get("mode") != "100644" or entry.get("type") != "blob" or not allowed(full):
+            if entry.get("mode") != "100644" or entry.get("type") != "blob" or not allowed(path, self.prefix):
                 skipped.append(path)
                 continue
             length = entry.get("size")
@@ -275,7 +278,7 @@ class GitHub:
         additions, deletions = [], []
         for path, data in changes.items():
             full = self.prefix + path
-            if not allowed(full):
+            if not allowed(path, self.prefix):
                 raise Problem("This path cannot be published.")
             if data is None:
                 deletions.append({"path": full})

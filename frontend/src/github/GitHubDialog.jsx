@@ -162,9 +162,18 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
     if (folder) run(t("Checking for changes…"), async (signal) => {
       const local = await github(path, undefined, "GET", signal);
       if (signal.aborted || !current()) return;
-      setProject(local);
+      if (local.owner && initialTab === "sync") {
+        setProject(local);
+        await check(local, signal);
+        return;
+      }
+      // Manage files can open while the active page is still saving.
+      // Show the revision after that save before accepting any file action.
       if (!local.owner) setTab("files");
-      else if (initialTab === "sync") await check(local, signal);
+      await saveProject(ws, local.files);
+      if (signal.aborted || !current()) return;
+      const latest = await github(path + "?since=" + local.revision, undefined, "GET", signal);
+      if (!signal.aborted && current()) setProject(latest.unchanged ? local : latest);
     }, { read: true });
     return () => { live.current = false; reading.current?.abort(); };
   }, [folder, path, ws, initialTab]);
@@ -186,9 +195,10 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
       if (!current()) return;
       const updated = action === "push" || action === "pull" ? { ...result, remote: result.head } : result;
       setProject(updated);
-      setNotice(success);
       window.dispatchEvent(new CustomEvent("gamma-github-changed", { detail: updated }));
       if (action !== "token") await changed(result, false);
+      if (!current()) return;
+      setNotice(success);
       if (then) then(result);
     });
   }
@@ -222,7 +232,7 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
             <Changes key={project.revision + project.remote} project={project} busy={!!busy} update={update}
               onAccess={() => setTab("access")} onOpen={open} />}
           {project && tab === "files" &&
-            <ProjectFiles project={project} busy={!!busy} update={update} onOpen={open} />}
+            <ProjectFiles key={project.revision} project={project} busy={!!busy} update={update} onOpen={open} />}
           {project && tab === "access" && project.owner && <>
             <Access token={token} setToken={setToken} connected={project.connected} />
             <div className="ghRow">

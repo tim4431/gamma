@@ -130,18 +130,10 @@ def detach(ws: str, w: str, actor: str, pages: str) -> dict:
     with connect_pages_db(ws) as conn:
         github = (Tree.read(conn).mark(w) or {}).get("keeper") == GITHUB
     if github:
-        from ..db import connect_users_db
         from ..github_sync import project
 
         try:
-            with project.syncing(ws, w):
-                project.require_owner(ws, actor)
-                done = takeover.let_go(ws, w, actor, trash_files=pages == "remove")
-                with connect_pages_db(ws) as conn:
-                    conn.execute("DELETE FROM github_repos WHERE folder_id=?", (w,))
-                with connect_users_db() as conn:
-                    project.forget(conn, ws, w)
-                return {"ok": True, **done}
+            return project.detach(ws, actor, w, trash_files=pages == "remove")
         except project.Problem as e:
             raise folder_links.LinkError(str(e)) from e
     keeping = registry.keepers(ws, w)

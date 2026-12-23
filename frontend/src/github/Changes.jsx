@@ -71,7 +71,7 @@ function Change({ row, project, incoming, onOpen, busy, choice, pick, children }
           <ChevronRightIcon size={14} /><span>{row.path}</span>
         </button>
         <span className="ghKind" data-kind={row.kind}>{kinds[row.kind]}</span>
-        {file?.review && <button className="uiBtn sm" onClick={() => onOpen(file.page)}>{t("Review")}</button>}
+        {file?.review && <button className="uiBtn sm" disabled={busy} onClick={() => onOpen(file.page)}>{t("Review")}</button>}
       </div>
       {shown && <>
         {row.conflict && <div className="reportModalHint">{t("Removed lines show the Gamma choice. Added lines show the GitHub choice.")}</div>}
@@ -123,7 +123,7 @@ export default function Changes({ project, busy, update, onAccess, onOpen }) {
           <span className="reportModalHint">{tn("{n} change", "{n} changes", local.length)}</span>
         </div>
         <div className="ghList">{local.map((row) => (
-          <Change key={row.path} row={row} project={project} onOpen={onOpen}>
+          <Change key={row.path} row={row} project={project} busy={busy} onOpen={onOpen}>
             <input type="checkbox" aria-label={t("Include {path}", { path: row.path })}
               checked={selected.has(row.path)} disabled={busy || !!behind || openReview(row.path)}
               onChange={(e) => {
