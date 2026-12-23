@@ -2,18 +2,40 @@
 
 import json
 import tempfile
-from pathlib import Path
 from http.client import HTTPException
+from pathlib import Path
 
 from .. import config, net_guard
-from ..logbuf import log
 from ..github_sync import remote
+from ..logbuf import log
 from .manifest import (API_VERSION, BUILTIN, Incompatible, NoCompatibleRelease, manifest_info,
                        package_id, resolve)
 
 URL = "https://gammapdf.com/extensions/official.json"
 LIMIT = 2 << 20
 INVALID = (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError, remote.Problem)
+
+
+def _details(key, entry, bundled, release, releases):
+    manifest = entry.get("manifest")
+    if not manifest and bundled:
+        # A distribution can omit a package but keep its release pins.
+        path = BUILTIN / key / "gamma.json"
+        if not path.is_file():
+            return {"id": key, "name": entry["name"]}
+        manifest = json.loads(path.read_bytes())
+    try:
+        info = manifest_info(manifest)
+    except Incompatible as exc:
+        # A new major may add fields this server cannot read.
+        info = exc.info
+    if (info["id"] != key or info["name"] != entry["name"]
+            or not any(all(row[k] == info[k] for k in ("apiVersion", "version")) for row in releases)):
+        raise ValueError("Release and manifest disagree.")
+    if release and release["version"] != info["version"]:
+        # Do not advertise contributions from a different version.
+        return {"id": key, "name": info["name"]}
+    return info
 
 
 def _entries(raw, *, bundled=False):
@@ -28,39 +50,37 @@ def _entries(raw, *, bundled=False):
         except NoCompatibleRelease:
             release = None
         repo = remote.repository(entry["repository"])
-        manifest = entry.get("manifest")
-        if not manifest and bundled:
-            manifest = json.loads((BUILTIN / key / "gamma.json").read_bytes())
-        try:
-            info = manifest_info(manifest)
-        except Incompatible as exc:
-            # A new major may add fields this server cannot read. Keep the
-            # title and link to the last compatible pin, if one exists.
-            info = exc.info
         releases = [{k: row[k] for k in ("version", "apiVersion", "commit")} for row in entry["releases"]]
-        if (info["id"] != key or info["name"] != entry["name"]
-                or not any(all(row[k] == info[k] for k in ("apiVersion", "version")) for row in releases)):
-            raise ValueError("Release and manifest disagree.")
+        info = _details(key, entry, bundled, release, releases)
         if not release:
             release = {"incompatible": True, "hostApiVersion": API_VERSION}
-        elif release["version"] != info["version"]:
-            info = {"id": key, "name": info["name"]}
         entries[key] = {**info, **release, "repository": repo, "releases": releases}
     return entries
 
 
 def shipped():
-    return _entries((BUILTIN / "official.json").read_bytes(), bundled=True)
+    path = BUILTIN / "official.json"
+    if not path.is_file():
+        return {}
+    return _entries(path.read_bytes(), bundled=True)
 
 
-def _merge(data, previous):
-    listings = shipped()
-    for key, candidate in _entries(data).items():
-        prior = previous.get(key) or listings.get(key)
-        if prior and (prior["repository"].lower() != candidate["repository"].lower()
-                      or any(pin not in candidate["releases"] for pin in prior["releases"])):
+def _merge(data, previous=None):
+    bundled = shipped()
+    listings = {**bundled, **_entries(data)}
+    # Reject a truncated catalog too. Otherwise a second refresh could
+    # redefine a previously accepted release after we forgot its pin.
+    for key, prior in (previous or bundled).items():
+        candidate = listings.get(key)
+        if not candidate or prior["repository"].lower() != candidate["repository"].lower():
             raise ValueError("The previous release pins changed.")
-        listings[key] = candidate
+        if any(pin not in candidate["releases"] for pin in prior["releases"]):
+            # An app upgrade can ship a newer set of pins than the offline
+            # cache. Keep that release and any unrelated cached packages.
+            if previous is None and all(pin in prior["releases"] for pin in candidate["releases"]):
+                listings[key] = prior
+            else:
+                raise ValueError("The previous release pins changed.")
     return listings
 
 
@@ -68,7 +88,7 @@ def restore(registry):
     path = config.EXTENSION_PACKAGES / "catalog.json"
     if path.is_file():
         try:
-            registry.listings = _merge(path.read_bytes(), {})
+            registry.listings = _merge(path.read_bytes())
         except INVALID:
             log.warning("[extensions] ignoring an outdated or unreadable catalog")
 

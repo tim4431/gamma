@@ -24,18 +24,8 @@
   background: var(--bg-page);
   border-inline-end: 1px solid var(--border);
 }
-.marketSearch { display: flex; align-items: center; position: relative; margin-inline: var(--layout-inset); }
-.marketSearch > svg { position: absolute; inset-inline-start: var(--space-4); color: var(--text-muted); pointer-events: none; }
-.marketSearch .aiKeyInput {
-  width: 100%;
-  height: var(--ctl-btn);
-  padding: 0 var(--space-8);
-  min-width: 0;
-  background: var(--bg-input);
-  font-size: var(--fs-sm);
-}
-.marketSearch .aiKeyInput::-webkit-search-cancel-button { display: none; }
-.marketSearch .uiClose { position: absolute; inset-inline-end: var(--space-2); }
+.marketAside .marketSearch { flex: none; max-width: none; margin-inline: var(--layout-inset); }
+.marketSearch .aiKeyInput { height: var(--ctl-btn); font-size: var(--fs-sm); }
 .marketAside .segGroup { align-self: center; max-width: calc(100% - 2 * var(--layout-inset)); }
 .marketList { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-4) var(--layout-inset); }
 .marketGroup {
@@ -128,7 +118,7 @@
 }
 .marketHero { display: flex; gap: var(--layout-inset); align-items: center; min-width: 0; }
 .marketHero > div { min-width: 0; overflow-wrap: anywhere; }
-.marketHero h2 { font-size: var(--fs-2xl); font-weight: 650; line-height: 1.25; margin: 0; }
+.marketHero h2 { font-size: var(--fs-2xl); font-weight: 650; line-height: var(--lh-tight); margin: 0; }
 .marketMeta {
   display: flex;
   flex-wrap: wrap;
@@ -140,7 +130,7 @@
   color: var(--text-hint);
 }
 .marketOfficial { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; color: var(--accent-text); }
-.marketDescription { margin: var(--layout-inset) 0 0; color: var(--text-secondary); font-size: var(--fs-body); line-height: 1.55; }
+.marketDescription { margin: var(--layout-inset) 0 0; color: var(--text-secondary); font-size: var(--fs-body); line-height: var(--lh-read); }
 .marketActions:not(:empty), .marketMore, .marketReviewSource {
   display: flex;
   align-items: center;
@@ -170,6 +160,8 @@
 .marketTrust p { margin: var(--space-2) 0 0; }
 .marketModal.compact .marketAside:not([hidden]) { flex: 1; border: 0; }
 .marketModal.compact .marketScroll { padding: var(--layout-inset); padding-bottom: 0; }
+/* Fill any spare height before the sticky action row, even on short listings. */
+.marketModal.compact .marketScroll::after { content: ""; flex: 1; }
 .marketModal.compact .marketActions:not(:empty) {
   order: 1;
   position: sticky;

@@ -12,25 +12,28 @@ from gamma.github_sync import remote
 TIMER = {"id": "sample.timer", "name": "Reading timer", "description": "Time a reading session.",
          "version": "1.0.0", "apiVersion": 2, "views": [{"id": "timer"}]}
 TIMER_COMMIT = "b" * 40
+UPDATED_TIMER = {**TIMER, "version": "1.1.0"}
+UPDATED_COMMIT = "c" * 40
 
 
 def listing():
     return json.dumps({TIMER["id"]: {
-        "name": TIMER["name"], "repository": "https://github.com/sample/reading-timer", "manifest": TIMER,
-        "releases": [{"version": TIMER["version"], "apiVersion": TIMER["apiVersion"], "commit": TIMER_COMMIT}],
+        "name": TIMER["name"], "repository": "https://github.com/sample/reading-timer", "manifest": UPDATED_TIMER,
+        "releases": [{"version": item["version"], "apiVersion": item["apiVersion"], "commit": sha}
+                     for item, sha in [(UPDATED_TIMER, UPDATED_COMMIT), (TIMER, TIMER_COMMIT)]],
     }}).encode()
 
 
 def github(self, ref, **_):
-    if self.repo != "sample/reading-timer" or ref not in ("v1.0.0", TIMER_COMMIT):
+    if self.repo != "sample/reading-timer" or ref not in ("v1.0.0", TIMER_COMMIT, UPDATED_COMMIT):
         raise remote.Problem("Check the public GitHub repository and branch, tag or commit.", 403)
+    updated = ref == UPDATED_COMMIT
+    label = "Start a reading session" if updated else "Time your reading"
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:
-        archive.writestr("timer-123/gamma.json", json.dumps(TIMER))
-        archive.writestr("timer-123/ui.js", """export default function Timer({ React }) {
-          return React.createElement("p", null, "Time your reading");
-        }""")
-    return TIMER_COMMIT, stream.getvalue()
+        archive.writestr("timer-123/gamma.json", json.dumps(UPDATED_TIMER if updated else TIMER))
+        archive.writestr("timer-123/ui.js", f'export default ({{ React }}) => React.createElement("p", null, "{label}");')
+    return UPDATED_COMMIT if updated else TIMER_COMMIT, stream.getvalue()
 
 
 remote.GitHub.archive = github

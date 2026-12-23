@@ -122,6 +122,7 @@ class Revision(BaseModel):
 
 
 class Configuration(Revision):
+    build: str | None = Field(default=None, max_length=64)
     enabled: bool = Field(strict=True)
     settings: dict | None = None
     zone: str | None = Field(default=None, max_length=100)
@@ -133,6 +134,9 @@ def configure(key: str, payload: Configuration, request: Request):
     with request.app.state.extensions.lock:
         extension, account = _installed(request, key, active=False)
         _check(account, payload.revision)
+        # A first activation has no account revision to invalidate on update.
+        if payload.build is not None and payload.build != extension.manifest["build"]:
+            raise HTTPException(409, "This extension changed. Review the new version and try again.")
         try:
             store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
                        zone=payload.zone, schedules=payload.schedules)

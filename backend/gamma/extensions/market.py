@@ -1,7 +1,7 @@
 """Admin-managed packages. Directory packages always belong to the operator.
 
 A review holds bounded bytes in memory, scoped to the reviewing account.
-One atomic pointer per package activates an immutable, fully inspected tree.
+One server setting per package activates an immutable, fully inspected tree.
 """
 
 import json
@@ -35,23 +35,20 @@ def catalog(registry, admin):
             "listings": list(entries.values())}
 
 
-def _record(key):
-    return config.EXTENSION_PACKAGES / f"installed-{package_id(key)}.json"
-
-
 def _folder(key, commit):
     return config.EXTENSION_PACKAGES / "code" / f"pkg-{package_id(key)}-{remote.oid(commit)}"
 
 
 def restore(registry: Registry):
     directory.restore(registry)
-    for path in sorted(config.EXTENSION_PACKAGES.glob("installed-*.json")):
-        key = path.stem.removeprefix("installed-")
+    for key, raw in store.package_sources():
         if key in registry.installed or key in registry.incompatible:
             continue
         try:
-            record = json.loads(path.read_bytes())
+            record = json.loads(raw)
             folder = _folder(key, record["commit"])
+            # Keep the source visible for removal even after a database-only
+            # restore, which doesn't bring along any of the executable files.
             source = {"kind": "github", "repository": remote.repository(record["repository"]),
                       "commit": record["commit"], "ref": record["ref"]}
             registry.sources[key] = source
@@ -64,7 +61,7 @@ def restore(registry: Registry):
         except (Exception, SystemExit):
             if key in registry.sources:
                 registry.incompatible[key] = {"id": key, "name": key, "loadFailed": True}
-            log.exception("[extensions] cannot restore %s", path.name)
+            log.exception("[extensions] cannot restore %s", key)
 
 
 @dataclass
@@ -122,10 +119,7 @@ def install(registry, owner, token):
             raise _stale()
         folder = _folder(key, source["commit"])
         folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        pointer = _record(key)
-        with tempfile.TemporaryDirectory(dir=pointer.parent, prefix=".install-") as temp:
-            pending = Path(temp) / "record.json"
-            pending.write_text(json.dumps(source), encoding="utf-8")
+        with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".install-") as temp:
             tree = Path(temp) / "files"
             tree.mkdir()
             package = archive.inspect_archive(review.raw, tree)
@@ -135,6 +129,7 @@ def install(registry, owner, token):
             if folder.exists():
                 shutil.rmtree(folder)
             tree.replace(folder)
+            candidate = None
             try:
                 try:
                     candidate = load(folder, inspect_package(folder), commit=source["commit"])
@@ -143,14 +138,15 @@ def install(registry, owner, token):
                     raise ValueError("The server module failed to load. Check the server log.") from exc
 
                 def publish():
-                    pending.replace(pointer)
                     registry.retire(key)
                     registry.sources[key] = source
                     registry.installed[key] = candidate
 
-                store.package_changed(key, updating=bool(previous), publish=publish)
+                store.package_changed(key, source=source, updating=bool(previous), publish=publish)
             finally:
                 if registry.sources.get(key) != source:
+                    if candidate:
+                        candidate.retire()
                     shutil.rmtree(folder, ignore_errors=True)
         if previous:
             shutil.rmtree(_folder(key, previous["commit"]), ignore_errors=True)
@@ -162,9 +158,5 @@ def remove(registry, key, commit):
         if not existing or existing["kind"] != "github" or existing["commit"] != commit:
             raise _stale()
 
-        def publish():
-            _record(key).unlink()
-            registry.retire(key)
-
-        store.package_changed(key, updating=False, publish=publish)
+        store.package_changed(key, source=None, updating=False, publish=lambda: registry.retire(key))
         shutil.rmtree(_folder(key, commit), ignore_errors=True)

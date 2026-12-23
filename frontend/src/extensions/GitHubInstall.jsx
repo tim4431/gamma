@@ -33,7 +33,7 @@ function Review({ preview, installed, listing }) {
     </>}
     {state === "taken" && <FormNotice>{t("This extension ID is already in use on this server. Open the installed copy to see its source.")}</FormNotice>}
     {state === "installed" && <p className="reportModalHint">{t("This commit is already installed.")}</p>}
-    {preview.token && <div className="marketTrust">
+    {preview.token && <div className="marketTrust" role="status" data-official={official}>
       <strong>{official ? t("Reviewed by Gamma maintainers at this commit.") : t("Only install code you trust.")}</strong>
       <p>{item.actions.length ? t("Its Python code runs on this server and can access all server data.")
         : t("This extension can change Gamma for people who enable it.")}</p>

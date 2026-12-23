@@ -63,6 +63,8 @@ test("marketplace merges local copies without endorsing forks or repeating insta
   const [item, duplicate] = packages([{ ...local, source }], [listing]);
   assert.equal(duplicate, undefined);
   assert(item.official && matches(item, "@enabled @id:example count Maker") && matches(item, "@updates"));
+  assert(matches({ ...item, name: "Résumé" }, "@enabled resume words"));
+  assert(!matches(item, "@disabled words"));
   assert.equal(item.update.commit, current.commit);
   for (const fork of [{ ...source, repository: "other/toolkit" }, { ...source, commit: "c".repeat(40) }, { kind: "folder" }]) {
     const [unverified] = packages([{ ...local, source: fork }], [listing]);

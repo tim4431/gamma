@@ -90,27 +90,38 @@ operator folders or changes the source repository of a managed installation.
 |---|---|
 | `backend/gamma/builtin_extensions/` | Shipped packages and [release pins](../../backend/gamma/builtin_extensions/official.json) |
 | `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
-| `GAMMA_DATA_DIR/extension-packages/installed-<id>.json` | The active repository, requested ref and exact commit. Replaced atomically after validation |
 | `GAMMA_DATA_DIR/extension-packages/catalog.json` | Last accepted manual refresh of the public catalog |
+| `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
 | `GAMMA_DATA_DIR/users.db` | [Per-account data](#storage), including settings, triggers and private storage |
 
 Keep the managed directory writable only by the server and its operator,
-outside any workspace, upload or synced folder. The database backup
-preserves account data. Keep the repository and commit records separately
-to reinstall code on a new host. Use a single Gamma process per data
-directory, as the running registry and review tickets live in that process.
+outside any workspace, upload or synced folder. Use a single Gamma process
+per data directory because the running registry and review tickets live in
+that process. The server commits the active revision and the affected
+account changes in one transaction before switching the running code.
+If the transaction fails, Gamma keeps the previous release.
+
+Back up the managed directory with the database to preserve the code.
+Restoring the database alone keeps the installation records and account
+data. For a missing revision, restore the corresponding trusted code folder
+and restart, or uninstall the unavailable entry and review a fresh install.
+Gamma never downloads code automatically during recovery.
 
 The marketplace uses `GET /api/extensions/market/catalog` for account
 sessions. Its `POST` operations (`refresh`, `preview`, `install`, `remove`)
 require a server admin session, the matching `X-Gamma-User` header and an
 eligible server. Guests, share links and integration tokens cannot manage
 extensions. The existing per-account endpoints still handle activation,
-settings, storage and actions. Older clients can use installed extensions.
+settings, storage and actions. Clients include the displayed `build` and
+account `revision` in configuration requests. If a server update changed
+the build before the first activation, HTTP 409 asks the client to reload
+and review the new version. Older clients can omit `build`.
 
 **Refresh catalog** reads [the public index](https://gammapdf.com/extensions/official.json)
 on demand. It sends no list of installed packages. Gamma validates the
-release pins and chooses the highest compatible version. A failed refresh
-keeps the last catalog. This operation never downloads executable packages.
+release pins and chooses the highest compatible version. An incomplete
+refresh or a changed pin leaves the last accepted catalog in place.
+This operation never downloads executable packages.
 See the [website build](../../sites/README.md#extension-directory).
 
 ### Operator folders

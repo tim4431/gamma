@@ -1,6 +1,34 @@
 import fs from "node:fs";
 import path from "node:path";
+import { buildExtensions } from "../../../../sites/extensions.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
+
+// Render the public pages with enough listings to exercise directory search.
+// Keep the browser on an intercepted origin until it visits the test server.
+async function serveDirectory(ctx, folder) {
+  const root = path.join(folder, "site");
+  const packages = path.join(root, "backend/gamma/builtin_extensions");
+  fs.mkdirSync(packages, { recursive: true });
+  const index = {};
+  for (let n = 0; n < 9; n++) {
+    const id = n ? "example.tool" + n : "example.listener";
+    const name = n ? "Tool " + n : "Page listener";
+    const release = { version: "1.0.0", apiVersion: 2 };
+    index[id] = { name, repository: "https://github.com/sample/" + id, releases: [{ ...release, commit: "a".repeat(40) }],
+      manifest: { id, name, ...release, activate: true } };
+  }
+  fs.writeFileSync(path.join(packages, "official.json"), JSON.stringify(index));
+  const pages = new Map();
+  buildExtensions({ root, repo: "https://github.com/sample/app", branch: "main", esc: String,
+    template: '<main class="directory">{{content}}</main><script src="/site.js"></script>',
+    write: (key, html) => pages.set("/" + key, html) });
+  await ctx.route("https://directory.test/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/site.js") return route.fulfill({ path: path.join(ROOT, "sites/site/site.js") });
+    const body = pages.get(url.pathname + "index.html");
+    return body ? route.fulfill({ contentType: "text/html", body }) : route.fulfill({ status: 404 });
+  });
+}
 
 // An event and a command can share named server actions with no custom
 // view, schedule, or assumptions about how often results arrive.
@@ -113,17 +141,60 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await server.start();
     await server.manage("create-user", "ext-reader", "reader-password");
     const user = await new Account(server, "ext-reader", "reader-password").login();
-    await step("extensions: review a GitHub snapshot, install, open a tab and uninstall", async () => {
+    await step("extensions: the public directory opens only the chosen listing on a user's server", async () => {
+      const ctx = await user.context(browser);
+      try {
+        await ctx.clearCookies();
+        await serveDirectory(ctx, server.dir);
+        const page = await openPage(ctx, "https://directory.test/extensions/");
+        const search = page.getByRole("searchbox");
+        await search.fill("missing");
+        await page.locator("[data-no-results]").waitFor();
+        await search.fill("LISTENER");
+        assertEq(await page.locator("[data-listing]:visible").count(), 1);
+        await page.getByRole("link", { name: /Page listener/ }).click();
+        await page.getByRole("button", { name: "Open in your Gamma" }).click();
+        const address = page.getByLabel("Your Gamma server address");
+        for (const value of ["file:///tmp", "javascript:void(0)", "https://alice:private@server.invalid"]) {
+          await address.fill(value);
+          await address.press("Enter");
+          await page.getByRole("alert").filter({ hasText: /.+/ }).waitFor();
+          assertEq(new URL(page.url()).origin, "https://directory.test");
+        }
+        await address.fill(server.base + "/some/page?share=discard#fragment");
+        const visit = page.waitForRequest((r) => r.isNavigationRequest());
+        await page.getByRole("button", { name: "Open Gamma", exact: true }).click();
+        assertEq((await visit).url(), server.base + "/?extension=example.listener");
+        await page.getByLabel("Username", { exact: true }).fill("ext-reader");
+        const password = page.getByLabel("Password", { exact: true });
+        await password.fill("reader-password");
+        await password.press("Enter");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.getByRole("heading", { name: "Page listener" }).waitFor();
+        assert(!new URL(page.url()).searchParams.has("extension"));
+        assertEq(await market.getByRole("checkbox").isChecked(), false);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: review a GitHub snapshot, install, update an open tab and uninstall", async () => {
       await server.manage("create-user", "ext-admin", "test-password");
       await server.manage("set-admin", "ext-admin", "on");
       const admin = await new Account(server, "ext-admin", "test-password").login();
       const ctx = await admin.context(browser);
       try {
         const page = await openPage(ctx, server.base);
-        let reviews = 0;
-        page.on("request", (r) => { if (r.url().endsWith("/market/preview")) reviews++; });
+        let reviews = 0, build;
+        page.on("request", (r) => {
+          if (r.url().endsWith("/market/preview")) reviews++;
+          if (r.method() === "PUT" && r.url().endsWith("/api/extensions/sample.timer")) build = r.postDataJSON().build;
+        });
         const market = page.getByRole("dialog", { name: "Extension marketplace" });
         const button = (name) => page.getByRole("button", { name, exact: true });
+        const settings = async () => {
+          await page.locator('[data-guide="header.account"]').click();
+          await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+          await settingsPane(page, "Extensions");
+        };
         await page.goto(server.base + "/?extension=sample%2Freading-timer&ref=v1.0.0");
         const input = page.getByPlaceholder("owner/repo or GitHub URL");
         await input.waitFor();
@@ -137,27 +208,46 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await button("Check extension").click();
         const review = page.getByRole("dialog", { name: "Review extension" });
         await review.getByText(/bbbbbbbb/).waitFor();
+        await review.locator('[role="status"][data-official="false"]').waitFor();
         assertEq(reviews, 1);
         await button("Install on server").click();
         await market.getByRole("heading", { name: "Reading timer" }).waitFor();
         assertEq(await market.getByRole("checkbox").isChecked(), false);
         await button("Enable and open").click();
         await page.getByText("Time your reading").waitFor();
+        assertEq(build, "b".repeat(40), "activation names the build in the review");
+        assertEq(reviews, 1, "confirming a release uses the checked bytes");
         await runCommand(page, "Browse extension marketplace");
         await search.fill("@enabled timer");
         await search.press("ArrowDown");
-        await button("Uninstall…").click();
-        await button("Uninstall").click();
-        await page.getByText("Time your reading").waitFor({ state: "hidden" });
-        assertEq(reviews, 1, "confirming a release uses the checked bytes");
-        // An official release can enter the catalog independently of Gamma.
+        // A newer official release can enter the catalog independently of Gamma.
         await button("Refresh catalog").click();
-        await search.fill("@official timer");
+        await search.fill("@updates timer");
         await market.getByRole("option", { name: /Reading timer/ }).click();
         assertEq(reviews, 1, "catalog refresh never downloads a package");
+        await button("Update…").click();
+        await review.getByRole("link", { name: "Compare changes" }).waitFor();
+        await button("Update on server").click();
+        await market.getByRole("heading", { name: "Reading timer" }).waitFor();
+        await button("Close extensions").click();
+        await page.getByText("Start a reading session").waitFor();
+        assertEq(reviews, 2, "updating uses the reviewed revision");
+        await settings();
+        await page.locator('.setRow[data-setting="Reading timer"]').getByRole("button", { name: "Details" }).click();
+        await market.getByRole("heading", { name: "Reading timer" }).waitFor();
+        await page.getByRole("button", { name: "Close settings" }).waitFor({ state: "hidden" });
+        await button("Uninstall…").click();
+        await button("Uninstall").click();
+        await page.getByText("Start a reading session").waitFor({ state: "hidden" });
+        await button("Close extensions").click();
+        await settings();
+        await button("Browse extensions").click();
+        await search.fill("@official timer");
+        await market.getByRole("option", { name: /Reading timer/ }).click();
         await button("Install…").click();
-        await review.getByText(/Reviewed by Gamma/).waitFor();
+        await review.locator('[role="status"][data-official="true"]').waitFor();
         await button("Close Review extension").click();
+        await button("Install…").waitFor();
         assertEq(await page.locator('.extensionButton[data-extension="sample.timer"]').count(), 0);
         assertNoProblems(page);
       } finally { await ctx.close(); }
@@ -174,6 +264,15 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await market.getByRole("button", { name: /Add from GitHub/ }).count(), 0);
         await market.getByRole("option", { name: /Daily arXiv/ }).click();
         await market.getByRole("button", { name: "Enable and open" }).waitFor();
+        await page.keyboard.press("F1");
+        const help = page.locator(".helpPanel.phone");
+        await help.locator('.helpRow[data-topic="highlights"]').click();
+        await help.locator('.helpTopic[data-topic="highlights"]').waitFor();
+        await page.goBack();
+        await help.locator(".helpHome").waitFor();
+        await page.goBack();
+        await help.waitFor({ state: "detached" });
+        await market.getByRole("heading", { name: "Daily arXiv" }).waitFor();
         await page.goBack();
         await search.waitFor();
         assertEq(await search.inputValue(), "find papers");

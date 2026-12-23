@@ -2,14 +2,15 @@
 
 import io
 import json
+import sqlite3
 import zipfile
-from pathlib import Path
+from contextlib import contextmanager
 
 import pytest
 
-from conftest import account_of, drop_user, login, make_user, workspace_of
+from conftest import account_of, fresh_client, login, make_user, workspace_of
 from gamma import config, extensions, version
-from gamma.extensions import archive, market
+from gamma.extensions import archive, directory, market, store
 from gamma.github_sync import remote
 from gamma.integrations import create_token
 
@@ -42,17 +43,21 @@ def package(marker, *, release="1.0.0", api=2, broken=False, key=KEY):
 
 
 @pytest.fixture
-def admin(client, monkeypatch, tmp_path):
+def admin(client, monkeypatch, data_dir):
     monkeypatch.setenv("GAMMA_EXTENSION_INSTALL", "1")
-    monkeypatch.setattr(config, "EXTENSION_PACKAGES", tmp_path / "managed")
     monkeypatch.setattr(client.app.state, "extensions", extensions.discover())
     make_user(ADMIN, "test-pw", is_admin=True)
     admin = login(ADMIN, "test-pw")
     admin.headers["X-Gamma-User"] = ADMIN
-    try:
-        yield admin
-    finally:
-        drop_user(ADMIN)
+    return admin
+
+
+@pytest.fixture
+def reader(admin):
+    make_user("ext_market_reader", "test-pw")
+    member = login("ext_market_reader", "test-pw")
+    member.headers["X-Gamma-User"] = "ext_market_reader"
+    return member
 
 
 def check(admin, **kwargs):
@@ -67,14 +72,17 @@ def current(client, key=KEY):
     return next(item for item in client.get(BASE).json()["extensions"] if item["id"] == key)
 
 
-def test_only_a_server_admin_session_can_manage(admin, anon, guest, monkeypatch):
-    make_user("ext_market_reader", "test-pw")
-    reader = login("ext_market_reader", "test-pw")
+def test_only_a_server_admin_session_can_manage(admin, anon, reader, monkeypatch):
+    guest = fresh_client()
+    assert guest.post("/api/login-guest").is_success
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: pytest.fail("Unexpected GitHub request"))
+    monkeypatch.setattr(directory, "download", lambda: pytest.fail("Unexpected catalog request"))
     token = create_token(account_of(ADMIN), workspace_of(ADMIN), "market", 90, scope="write")["token"]
     assert admin.get(MARKET + "catalog").json()["access"] == "manage"
     assert reader.get(MARKET + "catalog").json()["access"] == "member"
     for client, status in [(anon, 401), (guest, 403), (reader, 403)]:
         assert check(client).status_code == status
+        assert client.post(MARKET + "refresh").status_code == status
         assert accept(client, {"token": "unused"}).status_code == status
         assert client.post(MARKET + "remove", json={"id": KEY, "commit": SHA}).status_code == status
     assert admin.post(MARKET + "preview?share=x", json={"repository": REPO}).status_code == 403
@@ -147,6 +155,119 @@ def test_preview_install_restart_update_and_remove(admin, tmp_path, monkeypatch)
     assert admin.get(url + "/storage?name=visits").json() == {"value": 2}
 
 
+def test_first_activation_checks_the_build_seen_by_another_account(admin, reader, monkeypatch, tmp_path):
+    sha = SHA
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (sha, package(tmp_path / "seen")))
+    assert accept(admin, check(admin).json()).is_success
+    seen = current(reader)
+    assert seen["revision"] == "" and not seen["enabled"]
+    sha = "b" * 40  # even when the author didn't bump their version
+    assert accept(admin, check(admin).json()).is_success
+    url = BASE + "/" + KEY
+    payload = {"enabled": True, "revision": "", "build": seen["build"]}
+    assert reader.put(url, json=payload).status_code == 409
+    assert not current(reader)["enabled"]
+    payload["build"] = current(reader)["build"]
+    assert reader.put(url, json=payload).is_success
+
+
+@pytest.mark.parametrize("operation", ["install", "update", "remove"])
+def test_commit_failure_keeps_the_active_release_and_account_together(admin, monkeypatch, tmp_path, operation):
+    marker = tmp_path / "seen"
+    sha, body = SHA, package(marker)
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (sha, body))
+    registry = admin.app.state.extensions
+    url = BASE + "/" + KEY
+    if operation != "install":
+        assert accept(admin, check(admin).json()).is_success
+        assert admin.put(url, json={"revision": "", "enabled": True}).is_success
+        old, account = registry.installed[KEY], current(admin)
+    sha, body = "d" * 40, package(marker, release="1.1.0")
+    ticket = check(admin).json()["token"]
+    owner = account_of(ADMIN)
+    connect = store.connect_users_db
+
+    @contextmanager
+    def failed_commit():
+        with connect() as conn:
+            yield conn
+            if conn.in_transaction:
+                raise sqlite3.OperationalError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(store, "connect_users_db", failed_commit)
+        with pytest.raises(sqlite3.OperationalError, match="disk full"):
+            if operation == "remove":
+                market.remove(registry, KEY, SHA)
+            else:
+                market.install(registry, owner, ticket)
+    if operation == "install":
+        assert KEY not in registry.installed and KEY not in extensions.discover().installed
+    else:
+        assert registry.installed[KEY] is old and not old.retired.is_set()
+        assert current(admin) == account
+        assert admin.post(url + "/actions/read", json={"revision": account["revision"]}).json()["result"] == "1.0.0"
+        assert extensions.discover().sources[KEY] == account["source"]
+
+
+def test_directory_works_without_bundled_files(admin, tmp_path, monkeypatch):
+    root = tmp_path / "no-bundles"
+    monkeypatch.setattr(directory, "BUILTIN", root)
+    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
+    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    assert not admin.get(MARKET + "catalog").json()["listings"]
+    entry = {"name": "Palette", "repository": "https://github.com/" + REPO,
+             "releases": [{"version": "1.0.0", "apiVersion": 2, "commit": SHA}]}
+    root.mkdir()
+    (root / "official.json").write_text(json.dumps({KEY: entry}))
+    assert admin.get(MARKET + "catalog").json()["listings"][0]["commit"] == SHA
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    assert accept(admin, check(admin).json()).is_success
+    assert current(admin)["source"]["commit"] == SHA
+
+
+def test_server_upgrade_keeps_unrelated_downloaded_pins(admin, tmp_path, monkeypatch):
+    old = {"version": "1.0.0", "apiVersion": 2, "commit": SHA}
+    new = {**old, "version": "1.1.0", "commit": "b" * 40}
+
+    def entry(key, *releases):
+        return {"name": key, "repository": "https://github.com/author/" + key, "releases": releases,
+                "manifest": {"id": key, "name": key, "apiVersion": 2, "version": releases[0]["version"],
+                             "activate": True}}
+
+    monkeypatch.setattr(directory, "BUILTIN", tmp_path)
+    monkeypatch.setattr(directory, "download", lambda: json.dumps(
+        {KEY: entry(KEY, old), "other": entry("other", old)}).encode())
+    assert admin.post(MARKET + "refresh").is_success
+    (tmp_path / "official.json").write_text(json.dumps({KEY: entry(KEY, new, old)}))
+    upgraded = extensions.discover()
+    assert upgraded.listings[KEY]["version"] == "1.1.0"
+    assert upgraded.listings["other"]["commit"] == SHA
+    monkeypatch.setattr(admin.app.state, "extensions", upgraded)
+    assert admin.post(MARKET + "refresh").status_code == 400
+
+
+def test_managed_install_requires_both_code_and_a_server_record(admin, monkeypatch, tmp_path):
+    marker = tmp_path / "seen"
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(marker)))
+    assert accept(admin, check(admin).json()).is_success
+    assert admin.put(BASE + "/" + KEY, json={"enabled": True, "revision": ""}).is_success
+    marker.unlink()
+    with monkeypatch.context() as m:
+        m.setenv("GAMMA_EXTENSION_INSTALL", "0")
+        assert KEY not in extensions.discover().installed
+    # Restoring only users.db keeps the record available for removal.
+    code, backup = config.EXTENSION_PACKAGES / "code", tmp_path / "saved-code"
+    code.rename(backup)
+    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    assert current(admin)["loadFailed"] and not current(admin)["enabled"]
+    assert admin.post(MARKET + "remove", json={"id": KEY, "commit": SHA}).is_success
+    backup.rename(code)
+    assert KEY not in extensions.discover().installed and not marker.exists()
+    assert accept(admin, check(admin).json()).is_success
+    assert marker.exists() and not current(admin)["enabled"]
+
+
 def test_incompatible_taken_and_untrusted_inputs_never_execute(admin, tmp_path, monkeypatch):
     marker = tmp_path / "imported"
     for bad in ["https://example.com/foo/bar", "author/..", "https://github.com@localhost/owner/project"]:
@@ -156,8 +277,13 @@ def test_incompatible_taken_and_untrusted_inputs_never_execute(admin, tmp_path, 
     body = package(marker, api=9)
     result = check(admin).json()
     assert result["state"] == "incompatible" and "token" not in result
-    bundled = next(iter(admin.app.state.extensions.installed))
-    body = package(marker, key=bundled)
+    operator = tmp_path / "operator"
+    operator.mkdir()
+    (operator / "gamma.json").write_text(json.dumps({"id": "operator.tool", "name": "Palette", "version": "1.0.0",
+                                                    "apiVersion": 2, "layouts": [{"id": "wide", "left": ["notes"]}]}))
+    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(tmp_path))
+    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    body = package(marker, key="operator.tool")
     assert check(admin).json()["state"] == "taken"
     assert check(admin, expectedId="other").status_code == 400
     body = package(marker)
@@ -171,28 +297,36 @@ def test_incompatible_taken_and_untrusted_inputs_never_execute(admin, tmp_path, 
 
 
 def test_archive_rejects_links_traversal_and_collisions(tmp_path):
+    base = {"gamma.json": json.dumps({"id": KEY, "name": "Palette", "version": "1.0.0", "apiVersion": 2,
+                                     "layouts": [{"id": "wide", "left": ["notes"]}]})}
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    good.mkdir()
+    bad.mkdir()
+    assert archive.inspect_archive(snapshot(base), good).manifest["id"] == KEY
+    with pytest.raises(ValueError, match="gamma.json"):
+        archive.inspect_archive(snapshot({"icon": ""}), bad)
     link = zipfile.ZipInfo("author-sample-123/linked")
     link.external_attr = 0o120777 << 16
     for files in [{link: "../escape"}, {"../escape": ""}, {r"..\escape": ""}, {"file:stream": ""},
-                  {"a": "", "A": ""}, {"ui.pyc": ""}, {"a": "", "a/b": ""}, {"icon": ""}]:
+                  {"a": "", "A": ""}, {"ui.pyc": ""}, {"a": "", "a/b": ""}, {"file?.txt": ""},
+                  {"notes/COM1.txt": ""}, {"icon.": ""}, {"bad|name": ""}]:
         with pytest.raises(ValueError):
-            archive.inspect_archive(snapshot(files), tmp_path)
-    assert not list(tmp_path.iterdir())
+            archive.inspect_archive(snapshot({**base, **files}), bad)
+    assert not list(bad.iterdir()) and not (tmp_path / "escape").exists()
 
 
 def test_directory_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, monkeypatch):
-    from gamma.extensions import directory
-
     record = {"name": "Palette", "repository": "https://github.com/" + REPO,
               "manifest": {"name": "Palette", "id": KEY, "version": "3.0.0", "apiVersion": 3,
                            "views": [{"id": "new"}]},
               "releases": [{"version": "3.0.0", "apiVersion": 3, "commit": "c" * 40},
                            {"version": "2.0.0", "apiVersion": 2, "commit": SHA}]}
+    published = {KEY: record}
     calls = []
 
     def fetch(url, **_):
         calls.append(url)
-        response = io.BytesIO(json.dumps({KEY: record}).encode())
+        response = io.BytesIO(json.dumps(published).encode())
         response.geturl = lambda: url
         return response
 
@@ -206,6 +340,13 @@ def test_directory_refresh_preserves_pins_and_selects_compatible_versions_offlin
     assert listings()[KEY]["commit"] == SHA and "views" not in listings()[KEY]
     assert calls == ["https://gammapdf.com/extensions/official.json"]
     assert KEY not in admin.app.state.extensions.installed
+    # Forgetting a pin during a partial refresh would let it be rewritten
+    # on the next one, including after a restart.
+    published = {"sample.other": {**record, "manifest": {**record["manifest"], "id": "sample.other"}}}
+    assert admin.post(MARKET + "refresh").status_code == 400
+    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    assert listings()[KEY]["commit"] == SHA
+    published = {KEY: record}
     record["releases"][-1]["commit"] = "b" * 40
     assert admin.post(MARKET + "refresh").status_code == 400
     assert listings()[KEY]["commit"] == SHA
@@ -222,7 +363,7 @@ def test_directory_refresh_preserves_pins_and_selects_compatible_versions_offlin
 
 def test_install_cannot_replace_a_repository_and_retired_actions_cannot_publish(admin, tmp_path, monkeypatch):
     from gamma import jobs
-    from gamma.extensions import runner, store
+    from gamma.extensions import runner
 
     body = package(tmp_path / "seen")
     monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, body))

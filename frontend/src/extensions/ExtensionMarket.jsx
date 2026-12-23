@@ -4,11 +4,12 @@ import { apiJson, jsonInit } from "../shared/lib/utils";
 import { composing } from "../shared/lib/hotkeys.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { usePanelHistory } from "../shared/lib/usePanelHistory";
-import { ChevronLeftIcon, ChevronRightIcon, GridIcon, PlusIcon, RefreshIcon, SearchIcon, XIcon } from "../shared/ui/Icons";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, GridIcon, PlusIcon, RefreshIcon, XIcon } from "../shared/ui/Icons";
 import { stepList, trapDialogTab } from "../shared/ui/listKeys.js";
 import { backdropPress } from "../shared/ui/press.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { Empty, FormNotice, SectionLookContext, Segmented } from "../settings/SettingsKit";
+import { FilterField } from "../settings/ScrollBox";
 import { base } from "./client";
 import { githubInput, matches, packages } from "./market";
 import GitHubInstall from "./GitHubInstall";
@@ -31,10 +32,16 @@ function useListings(host) {
     });
     return () => controller.abort();
   }, [attempt, reload, host.off]);
+  useEffect(() => {
+    if (!catalog.refreshed) return undefined;
+    const timer = setTimeout(() => setCatalog((prev) => ({ ...prev, refreshed: false })), 2500);
+    return () => clearTimeout(timer);
+  }, [catalog.refreshed]);
   async function refresh() {
-    setCatalog((prev) => ({ ...prev, refreshing: true, error: "" }));
+    setCatalog((prev) => ({ ...prev, refreshing: true, refreshed: false, error: "" }));
     try {
-      setCatalog(await apiJson(base + "/market/refresh", jsonInit("POST", {})));
+      const result = await apiJson(base + "/market/refresh", jsonInit("POST", {}));
+      setCatalog({ ...result, refreshed: true });
     } catch (err) {
       setCatalog((prev) => ({ ...prev, refreshing: false, error: err.message }));
     }
@@ -170,22 +177,18 @@ export default function ExtensionMarket({ host }) {
           </button> : <><GridIcon size={20} />{t("Extensions")}</>}
           {!off && !showing && catalog.access === "manage" &&
             <button className="uiBtn sm ghost marketRefresh" disabled={catalog.refreshing} onClick={refresh}
-              title={t("Refresh the official catalog from gammapdf.com")}>
-              <RefreshIcon size={14} />{catalog.refreshing ? t("Refreshing…") : t("Refresh catalog")}
+              aria-label={t("Refresh catalog")} title={t("Refresh the official catalog from gammapdf.com")}>
+              {catalog.refreshed ? <CheckIcon size={14} /> : <RefreshIcon size={14} />}
+              <span role="status">{catalog.refreshing ? t("Refreshing…") : catalog.refreshed ? t("Catalog refreshed") : t("Refresh catalog")}</span>
             </button>}
           <button type="button" className="uiClose uiCloseLg" aria-label={t("Close extensions")} onClick={closeMarket}><XIcon size={16} /></button>
         </header>
         {off && <FormNotice tone="info">{t("Extensions are off for this tab.")}</FormNotice>}
         <div className="marketBody">
           <aside className="marketAside" hidden={showing}>
-            <div className="marketSearch">
-              <SearchIcon size={16} />
-              <input type="search" className="aiKeyInput" ref={search} data-find value={query} spellCheck={false} autoCapitalize="off"
-                aria-label={t("Search extensions")} placeholder={canAdd ? t("Search or paste a GitHub URL") : t("Search extensions")}
-                onChange={(event) => { setQuery(event.target.value); select(""); }} />
-              {query && <button className="uiClose uiCloseSm" onClick={() => { setQuery(""); search.current.focus(); }}
-                aria-label={t("Clear search")}><XIcon size={14} /></button>}
-            </div>
+            <FilterField className="marketSearch" inputRef={search} data-find value={query} label={t("Search extensions")}
+              placeholder={canAdd ? t("Search or paste a GitHub URL") : undefined}
+              onChange={(value) => { setQuery(value); select(""); }} />
             {all.length > 8 && <Segmented value={filter} onChange={setFilter}
               options={[["", t("All")], ["@installed", t("Installed")], ["@official", t("Official")]]} />}
             {compact && note}

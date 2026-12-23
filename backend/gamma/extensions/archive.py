@@ -1,19 +1,18 @@
 """Public GitHub snapshots. Previewing a package never imports it."""
 
 import io
-import re
 import stat
 import zipfile
 import zlib
 from pathlib import Path
 
+from ..filenames import refusal
 from ..github_sync import remote
 from .manifest import inspect_package
 
 MAX_ARCHIVE = 8 << 20
 MAX_FILES = 512
 MAX_CONTENT = 32 << 20
-_DEVICE = re.compile(r"(?:con|aux|prn|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$", re.I)
 
 
 def download(repository, ref):
@@ -43,7 +42,7 @@ def _extract(archive, folder):
         if (top != root or not remote.valid_path(name) or member.orig_filename != member.filename
                 or file_type not in (0, stat.S_IFDIR if member.is_dir() else stat.S_IFREG)
                 or member.flag_bits & 1 or member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or any(p.endswith(".") or ":" in p or _DEVICE.fullmatch(p) for p in name.split("/"))):
+                or any(refusal(p) for p in name.split("/"))):
             raise ValueError("The package contains an unsafe path, link or unsupported file.")
         if member.is_dir():
             continue

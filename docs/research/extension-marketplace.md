@@ -14,6 +14,13 @@ explicit GitHub installs by server admins. An operator can delegate
 installation of trusted code. The broader community distribution and
 isolation mechanisms described below are design proposals.
 
+Claude Opus 5.6 designed the marketplace around a searchable list and
+detail pane in a separate dialog. Settings retains the short installed
+list. The detail pane separates each person's activation from the server's
+installation and names the reviewed GitHub commit. On a phone, Back returns
+to the previous search. A listing on gammapdf.com opens the same dialog on
+the visitor's server without installing or enabling a package.
+
 The [API 2 guide](../dev/extensions.md) is authoritative for package authors.
 It covers tab, dock and dialog views, commands, page events, dock layout
 presets, named actions, optional cron triggers and private key/value storage.

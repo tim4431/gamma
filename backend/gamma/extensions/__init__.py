@@ -25,6 +25,11 @@ class Extension:
     def action(self, name):
         return next((action for action in self.manifest["actions"] if action["id"] == name), None)
 
+    def retire(self):
+        self.retired.set()
+        if self.server:
+            _unload(self.server.__name__)
+
     def schedule_action(self, requested):
         choices = [a["id"] for a in self.manifest["actions"] if a["schedule"]]
         # An existing schedule from the single-action API has no action id.
@@ -80,9 +85,7 @@ class Registry:
     def retire(self, key):
         old = self.installed.pop(key, None)
         if old:
-            old.retired.set()
-            if old.server:
-                _unload(old.server.__name__)
+            old.retire()
         self.incompatible.pop(key, None)
         self.sources.pop(key, None)
 
@@ -117,6 +120,6 @@ def discover() -> Registry:
             log.exception("[extensions] failed to load %s", folder.name)
     from .. import config
     from . import market
-    if config.EXTENSION_PACKAGES.is_dir() and config.USERS_DB.is_file() and market.access() == "manage":
+    if config.USERS_DB.is_file() and market.access() == "manage":
         market.restore(found)
     return found

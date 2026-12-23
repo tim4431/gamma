@@ -110,7 +110,7 @@ export function useExtensions(owner, options) {
       if (view.location === "tab") options.onTab(key, view.title);
       if (view.location === "dock") showDocks((prev) => prev.includes(key) ? prev : [...prev, key]);
     },
-    save: (item, changes) => request("/" + item.id, jsonInit("PUT", { revision: item.revision, ...changes })),
+    save: (item, changes) => request("/" + item.id, jsonInit("PUT", { revision: item.revision, build: item.build, ...changes })),
     forget: (item) => options.confirm({
       title: t("Clear data for {name}?", { name: item.name }),
       message: t("This permanently deletes your extension settings, stored data and Inbox entries from this server."),

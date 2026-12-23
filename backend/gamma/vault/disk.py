@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import gamma_sync
+from ..filenames import refusal
 from ..obsidian_export import unique_name
 from ..work_folders import ignore_rules
 from . import kinds
@@ -103,8 +104,6 @@ DATALESS = getattr(stat, "SF_DATALESS", 0x40000000)   # macOS: the bytes are in 
 
 _CASE = "differs from another name here only by case"
 _LINK = "is a link, which a vault does not follow"
-_RESERVED_RE = re.compile(r"(?i)(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?")
-_BAD_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _ICLOUD_RE = re.compile(r"\.(.+)\.icloud")
 _ID_RE = re.compile(rb"/ID\s*\[\s*(?:<([0-9A-Fa-f\s]*)>|\(((?:\\.|[^\\)])*)\))", re.S)
 _WORDS_RE = re.compile(r"\w+")
@@ -281,19 +280,6 @@ def marker_file(root: Path) -> str:
 
 
 # --- the scan -------------------------------------------------------------------
-
-def refusal(name: str) -> str:
-    """Why Windows refuses ``name`` as a file or directory name ("" when it
-    takes it): a device name with any extension, a character it reserves, or a
-    dot or space at the end."""
-    if _RESERVED_RE.fullmatch(name.rstrip(" .")):
-        return "is a name Windows keeps for a device"
-    if _BAD_CHARS_RE.search(name):
-        return "holds a character Windows refuses in a name"
-    if name.endswith((" ", ".")):
-        return "ends in a dot or a space, which Windows drops"
-    return ""
-
 
 def temporary(name: str) -> bool:
     """Whether ``name`` is a file being written or an editor's lock: Gamma's

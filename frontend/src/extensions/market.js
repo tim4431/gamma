@@ -1,3 +1,5 @@
+import { matchesWords, queryWords } from "../settings/listFilter.js";
+
 // One row per id. A checkout or a fork never inherits the official badge
 // by picking the same name or id as a release.
 export function reviewed(item, source, listing) {
@@ -28,18 +30,21 @@ export function packages(installed, listings) {
 }
 
 export function matches(item, query) {
-  const haystack = [item.name, item.id, item.repo, item.description,
-    ...["views", "actions", "commands", "layouts"].flatMap((kind) =>
-      (item[kind] || []).flatMap((c) => [c.title, c.id, c.location]))].join(" ").toLowerCase();
-  return query.trim().toLowerCase().split(/\s+/).every((term) => {
+  const words = [];
+  const accepts = queryWords(query).every((term) => {
     if (term === "@installed") return !item.missing;
     if (term === "@enabled") return item.enabled;
     if (term === "@disabled") return !item.missing && !item.enabled;
     if (term === "@updates") return !!item.update;
     if (term === "@official") return item.official;
     if (term.startsWith("@id:")) return item.id === term.slice(4);
-    return haystack.includes(term);
+    words.push(term);
+    return true;
   });
+  if (!accepts || !words.length) return accepts;
+  return matchesWords(words, item.name, item.id, item.repo, item.description,
+    ...["views", "actions", "commands", "layouts"].flatMap((kind) =>
+      (item[kind] || []).flatMap((c) => [c.title, c.id, c.location])));
 }
 
 export function githubInput(text) {
