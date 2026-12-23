@@ -174,12 +174,14 @@ export default function ExtensionMarket({ host }) {
         <header className="extensionHeader reportModalTitle">
           {showing ? <button className="uiBtn sm ghost" onClick={back} aria-label={t("Back to extensions")}>
             <ChevronLeftIcon size={16} />{t("Extensions")}
-          </button> : <><GridIcon size={20} />{t("Extensions")}</>}
+          </button> : <>{!compact && <GridIcon size={20} />}{t("Extensions")}</>}
           {!off && !showing && catalog.access === "manage" &&
-            <button className="uiBtn sm ghost marketRefresh" disabled={catalog.refreshing} onClick={refresh}
-              aria-label={t("Refresh catalog")} title={t("Refresh the official catalog from gammapdf.com")}>
-              {catalog.refreshed ? <CheckIcon size={14} /> : <RefreshIcon size={14} />}
-              <span role="status">{catalog.refreshing ? t("Refreshing…") : catalog.refreshed ? t("Catalog refreshed") : t("Refresh catalog")}</span>
+            <button className={`uiBtn sm ghost marketRefresh${compact ? " iconSq" : ""}`} disabled={catalog.refreshing}
+              onClick={refresh} aria-label={t("Refresh catalog")} title={t("Refresh the official catalog from gammapdf.com")}>
+              {catalog.refreshed ? <CheckIcon size={16} /> : <RefreshIcon size={16} />}
+              <span role="status" className={compact ? "srOnly" : undefined}>
+                {catalog.refreshing ? t("Refreshing…") : catalog.refreshed ? t("Catalog refreshed") : t("Refresh catalog")}
+              </span>
             </button>}
           <button type="button" className="uiClose uiCloseLg" aria-label={t("Close extensions")} onClick={closeMarket}><XIcon size={16} /></button>
         </header>

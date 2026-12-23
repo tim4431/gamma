@@ -249,6 +249,16 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await button("Close Review extension").click();
         await button("Install…").waitFor();
         assertEq(await page.locator('.extensionButton[data-extension="sample.timer"]').count(), 0);
+        // At the largest interface size, admin controls must still leave
+        // the Close button reachable on a small phone.
+        await page.evaluate(() => localStorage.setItem("gamma-ui-scale", "1.6"));
+        await page.setViewportSize({ width: 320, height: 740 });
+        await page.goto(server.base + "/?extension=daily-arxiv");
+        await button("Back to extensions").click();
+        await button("Refresh catalog").waitFor();
+        assert(await button("Close extensions").evaluate((el) => el.getBoundingClientRect().right <= innerWidth),
+          "the admin header fits the screen at 160%");
+        await button("Close extensions").click();
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
