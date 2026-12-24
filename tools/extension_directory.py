@@ -2,9 +2,13 @@
 
 A package is read as data. Nothing here imports or runs its code, so the
 workflow can check a repository anybody submits
-(.github/workflows/extension-directory.yml). The rules for authors:
-docs/extensions/standard.md. Needs Python 3.12 and no packages.
+(.github/workflows/extension-directory.yml). ``try`` gives an author the same
+answer before that, by hand or on every push
+(.github/workflows/check-extension.yml). The rules for authors:
+docs/extensions/publishing.md. Needs Python 3.12 and no packages, and Git
+for ``try``.
 
+    python tools/extension_directory.py try <folder> [--repository owner/repo] [--ref v1.0.0]
     python tools/extension_directory.py check [--against URL_OR_FILE]
     python tools/extension_directory.py add owner/repo --ref v1.0.0
     python tools/extension_directory.py update [id ...]
@@ -20,9 +24,11 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import warnings
 from dataclasses import dataclass
@@ -43,6 +49,7 @@ COMMUNITY = ROOT / "sites" / "community.json"
 OFFICIAL = manifest.BUILTIN / "official.json"
 GITHUB = "https://github.com/"
 FORM = GITHUB + "tim4431/Gamma/issues/new?template=extension_submission.yml"
+FIXES = GITHUB + "tim4431/Gamma/blob/main/docs/extensions/publishing.md#if-the-check-refuses-it"
 MAX_MANIFEST = 16 << 10
 MAX_PYTHON = 1 << 20  # a file; parsing one takes up to a thousand times its size
 MAX_INDEX = 4 << 20
@@ -67,11 +74,14 @@ class Candidate:
     commit: str
     manifest: dict  # gamma.json as published
     info: dict  # the same, normalized
-    server: bool
 
     @property
     def id(self):
         return self.info["id"]
+
+    @property
+    def server(self):
+        return bool(self.info["actions"])
 
     @property
     def tree(self):
@@ -115,13 +125,24 @@ def own_id(key, repository):
     return ""
 
 
-# ---- One package on GitHub ----
+# ---- One package ----
 
 def version_tag(ref):
     try:
         return version(ref.removeprefix("v"))
     except ValueError:
         raise ValueError(f"{ref} is not a version tag. Use a tag such as v1.0.0.") from None
+
+
+def newest_tag(tags):
+    """The newest version tag as (version, tag, commit), or None."""
+    found = []
+    for tag, commit in tags:
+        try:
+            found.append((version_tag(tag), tag, commit))
+        except ValueError:
+            continue
+    return max(found, default=None)
 
 
 def github(name):
@@ -132,20 +153,75 @@ def github(name):
     return git
 
 
-def download(name, ref, commit):
-    git = github(name)
+def missing_tag(repository, ref, tags):
+    try:
+        version_tag(ref)
+        problem = f"{repository} has no tag {ref} among its 100 newest."
+    except ValueError as exc:
+        problem = str(exc)
+    last = newest_tag(tags)
+    return problem + (f" Its newest version tag is {last[1]}." if last else "") + " The default branch was checked instead."
+
+
+def download(name, ref, commit=""):
+    """The repository's name, a commit, its archive, and what is wrong with
+    the tag. Without that tag it is the default branch, so the author reads
+    about everything else in the same answer."""
+    git, problem = github(name), ""
     try:
         about = git._json()
         if about.get("private") is not False:
             raise ValueError(f"{git.repo} is private. The directory lists public repositories.")
-        commit = commit or dict(git.tags()).get(ref)
         if not commit:
-            raise ValueError(f"{git.repo} has no tag {ref} among its 100 newest.")
-        return remote.repository(about["full_name"]), *git.archive(commit, limit=archive.MAX_ARCHIVE)
+            tags = git.tags()
+            commit = dict(tags).get(ref, "")
+            problem = "" if commit else missing_tag(git.repo, ref, tags)
+        return remote.repository(about["full_name"]), *git.archive(commit, limit=archive.MAX_ARCHIVE), problem
     except remote.Problem as exc:
-        if exc.status == 403:
-            raise ValueError(f"GitHub shows no public repository {git.repo} with this version.") from exc
-        raise
+        reason = {403: f"GitHub shows no public repository {git.repo} with this version.",
+                  413: archive.TOO_LARGE}.get(exc.status, str(exc))
+        raise Refused([problem, reason] if problem else [reason]) from exc
+
+
+def snapshot(folder):
+    """The archive GitHub would make of a folder if it were committed as it
+    is now, so without the files .gitignore names. Git builds it in a
+    repository of its own and only reads the folder's."""
+    if not (folder / "gamma.json").is_file():
+        raise ValueError(f"{folder} has no gamma.json at its top.")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_LFS_SKIP_SMUDGE"] = "1"  # GitHub's archive has the pointers too
+    with tempfile.TemporaryDirectory() as tmp:
+        def run(*args, **options):
+            return subprocess.run(["git", *args], cwd=folder, env=env, check=True, capture_output=True, **options).stdout
+
+        def git(*args, **options):
+            return run("--git-dir", tmp, "--work-tree", ".", *args, **options)
+        try:
+            git("init", "--quiet")
+            # The folder's own repository knows which ignored files are
+            # committed all the same, and what only it leaves out.
+            own = run if (folder / ".git").exists() else git
+            names = own("ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0")
+            kept = [name for name in names if name and os.path.lexists(folder / os.fsdecode(name))]
+            git("--literal-pathspecs", "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul", input=b"\0".join(kept))
+            raw = git("archive", "--format=zip", "--prefix=package/", git("write-tree").decode().strip())
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"Git cannot read {folder}: {exc.stderr.decode(errors='replace')}") from exc
+    if len(raw) > archive.MAX_ARCHIVE:
+        raise ValueError(archive.TOO_LARGE)
+    return raw
+
+
+def origin(folder):
+    """The GitHub repository a checkout came from, or an empty string."""
+    if not (folder / ".git").exists():
+        return ""  # a repository around it is not the package's
+    url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=folder, capture_output=True, text=True).stdout
+    try:
+        return remote.repository(url)
+    except remote.Problem:
+        return ""
 
 
 def file_problems(folder):
@@ -168,50 +244,116 @@ def file_problems(folder):
             yield f"{name}{line} is not valid Python."
 
 
-def listing_problems(index, item):
-    """What the directory already says about this id or repository."""
-    for channel, entries in index.items():
+def name_problems(index, item):
+    """Another entry has this id or this repository."""
+    for entries in index.values():
         for key, entry in entries.items():
             same = same_repository(entry, item.repository)
-            if key != item.id:
-                if same:
-                    yield f"This repository is already listed as {key}."
-            elif not same:
+            if key != item.id and same:
+                yield f"This repository is already listed as {key}."
+            elif key == item.id and not same:
                 yield f"The id {key} belongs to {entry['repository']}."
-            elif channel == "official":
-                yield f"{key} is an official extension. Gamma's maintainers list its versions."
-            elif entry.get("withdrawn"):
-                yield f"{key} is withdrawn from the directory: {entry['withdrawn']}"
-            elif version(item.info["version"]) <= version(newest(entry)["version"]):
-                yield f"{key} {newest(entry)['version']} is already listed. Publish a newer version."
 
 
-def examine(index, name, ref, commit=""):
-    """Read one version of a package from GitHub and apply every rule. The
-    commit is the tag's, unless an earlier check settled it."""
-    number = version_tag(ref)
-    repository, commit, raw = download(name, ref, commit)
+def release_problems(index, item):
+    """The package's own entry does not take this version."""
+    for channel, entries in index.items():
+        entry = entries.get(item.id)
+        if not entry or not same_repository(entry, item.repository):
+            continue
+        if channel == "official":
+            yield f"{item.id} is an official extension. Gamma's maintainers list its versions."
+        elif entry.get("withdrawn"):
+            yield f"{item.id} is withdrawn from the directory: {entry['withdrawn']}"
+        elif version(item.info["version"]) <= version(newest(entry)["version"]):
+            yield f"{item.id} {newest(entry)['version']} is already listed. Publish a newer version."
+
+
+def window_problems(index, item):
+    """A layout names windows by package, and a copied package by the old id."""
+    docks = {f"ext:{item.id}:{view['id']}" for view in item.info["views"] if view["location"] == "dock"}
+    others = {key for entries in index.values() for key in entries if key != item.id}
+    for layout in item.info["layouts"]:
+        for window in (window for slot in layout["slots"].values() for window in slot):
+            if window.startswith("ext:") and window not in docks and window.split(":")[1] not in others:
+                yield f"The layout {layout['id']} places {window}, which is no dock window of this package."
+
+
+def inspect(raw, repository="", ref="", commit=""):
+    """Unpack a package and apply every rule about its own files. Returns it,
+    or None when its manifest is not valid, and the problems."""
+    problems = []
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         try:
-            package = archive.inspect_archive(raw, folder)
+            archive.inspect_archive(raw, folder)
         except ValueError as exc:
-            raise ValueError(f"The package is not valid: {exc}") from exc
-        published = json.loads((folder / "gamma.json").read_bytes())
-        problems = list(file_problems(folder))
-    item = Candidate(repository, ref, commit, published, package.manifest, package.server is not None)
-    if version(item.info["version"]) != number:
+            problems.append(f"The package is not valid: {str(exc).removesuffix('.')}.")
+        if any(folder.iterdir()):  # an archive that was refused is not unpacked
+            problems += file_problems(folder)
+        try:  # a missing entry file leaves a manifest to look at
+            published = json.loads((folder / "gamma.json").read_bytes())
+            item = Candidate(repository, ref, commit, published, manifest.manifest_info(published))
+        except (OSError, ValueError, RecursionError):
+            problems[0] += " The other rules are checked once that is corrected."
+            return None, problems
+    if ref and ref.removeprefix("v") != item.info["version"]:
         problems.append(f"The tag is {ref} and gamma.json says {item.info['version']}.")
     if not item.info["description"].strip():
         problems.append("Add a description to gamma.json.")
     if len(dump(published)) > MAX_MANIFEST:
         problems.append("Keep gamma.json within 16 KiB.")
-    if problem := own_id(item.id, repository):
+    if repository and (problem := own_id(item.id, repository)):
         problems.append(problem)
-    problems += listing_problems(index, item)
+    return item, problems
+
+
+def examine(index, name, ref, commit=""):
+    """Read one version of a package from GitHub and apply every rule. The
+    commit is the tag's, unless an earlier check settled it."""
+    repository, commit, raw, problem = download(name, ref, commit)
+    item, problems = inspect(raw, repository, "" if problem else ref, commit)
+    if problem:
+        problems.insert(0, problem)
+    if item:
+        problems += [*window_problems(index, item), *name_problems(index, item), *release_problems(index, item)]
     if problems:
         raise Refused(problems)
     return item
+
+
+def form_url(repository, ref):
+    """The issue form, filled in. The parameters are its field ids."""
+    return FORM + "&" + urllib.parse.urlencode(
+        {"title": "[Extension] " + repository, "repository": GITHUB + repository, "ref": ref})
+
+
+def attempt(folder, name="", ref=""):
+    """What a submission would be told, for a folder on this computer.
+    Without a tag it is no problem that the version is listed already: work
+    on the next one starts there."""
+    index = load()
+    name = remote.repository(name) if name else origin(folder)
+    item, problems = inspect(snapshot(folder), name, ref)
+    unnamed = "The id was not compared with the repository's owner. Name the repository with --repository owner/repo."
+    listed = []
+    if item:
+        problems += window_problems(index, item)
+    if item and name:
+        problems += name_problems(index, item)
+        listed = list(release_problems(index, item))
+    if problems or (ref and listed):
+        raise Refused([*problems, *listed, *([] if name else [unnamed]), f"How to correct it: {FIXES}"])
+    tag = ref or "v" + item.info["version"]
+    print(f"{item.id} {item.info['version']} passes the checks for the extension directory.\n")
+    if not name:
+        print(unnamed)
+    elif listed:
+        print("\n".join(listed))
+    else:
+        if not ref:
+            print(f"Once this state is committed, tag that commit and push the tag:\n\n    git tag {tag}\n    git push origin {tag}\n")
+        print(f"Submit {tag} with this form:\n{form_url(name, tag)}")
 
 
 def add_release(index, item):
@@ -354,14 +496,9 @@ def update(ids):
             continue
         name = entry["repository"].removeprefix(GITHUB)
         try:
-            tags = {}
-            for tag, commit in github(name).tags():
-                try:
-                    tags[version_tag(tag)] = tag, commit
-                except ValueError:
-                    continue
-            if tags and max(tags) > version(newest(entry)["version"]):
-                item = examine(index, name, *tags[max(tags)])
+            last = newest_tag(github(name).tags())
+            if last and last[0] > version(newest(entry)["version"]):
+                item = examine(index, name, *last[1:])
                 changes.append((item, add_release(index, item)))
         except (ValueError, remote.Problem) as exc:
             # One broken repository does not hold the others up.
@@ -450,8 +587,7 @@ def submission(event, out):
         result["problems"] = getattr(exc, "problems", [str(exc)])
         text = ("### This version did not pass the checks\n\n"
                 + "\n".join("- " + plain(problem) for problem in result["problems"])
-                + "\n\nIf the files need a change, publish it as a new version with its own tag. "
-                  f"Editing this issue checks it again. A new submission starts from [this form]({FORM}).\n")
+                + f"\n\n[How to correct it]({FIXES}). Edit this issue, or close and reopen it, to have it checked again.\n")
         marker = {}
     out.mkdir(parents=True, exist_ok=True)
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -478,6 +614,10 @@ def approve(event, comments):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Check and maintain the extension directory.")
     commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("try", help="check a package in a folder before it is submitted")
+    one.add_argument("folder", type=Path)
+    one.add_argument("--repository", default="", metavar="OWNER/REPO", help="where it is published, when its Git remote does not say so")
+    one.add_argument("--ref", default="", help="the version tag it has, such as v1.0.0")
     one = commands.add_parser("check", help="check every listing")
     one.add_argument("--against", default="", metavar="URL_OR_FILE", help="a published index.json that this one may only add to")
     one = commands.add_parser("add", help="list a version of a package on GitHub")
@@ -496,7 +636,9 @@ def main(argv=None):
     one.add_argument("comments", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == "check":
+        if args.command == "try":
+            attempt(args.folder, args.repository, args.ref)
+        elif args.command == "check":
             check(args.against)
         elif args.command == "add":
             index = load()
@@ -511,7 +653,9 @@ def main(argv=None):
         else:
             approve(json.loads(args.event.read_bytes()), json.loads(args.comments.read_bytes()))
     except (ValueError, OSError, remote.Problem) as exc:
-        print("\n".join(getattr(exc, "problems", [str(exc)])), file=sys.stderr)
+        # Each on one line: a runner reads a line that starts with :: as a command.
+        problems = getattr(exc, "problems", [str(exc)])
+        print("\n".join("- " + " ".join(problem.split()) for problem in problems), file=sys.stderr)
         return 1
     return 0
 

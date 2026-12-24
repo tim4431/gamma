@@ -39,7 +39,8 @@ class Incompatible(ValueError):
 
 def package_id(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9.-]{0,62}[a-z0-9]", value) or ".." in value:
-        raise ValueError("invalid extension id")
+        raise ValueError("invalid extension id: use 2 to 64 lower-case letters, digits, hyphens and single dots, "
+                         "with a letter first and a letter or digit last")
     return value
 
 
@@ -134,7 +135,11 @@ def manifest_info(meta):
 
 def inspect_package(folder: Path) -> Package:
     raw = (folder / "gamma.json").read_bytes()
-    info = manifest_info(json.loads(raw))
+    try:
+        meta = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"gamma.json is not valid JSON: {exc}") from exc
+    info = manifest_info(meta)
     digest = hashlib.sha256(raw)
     assets = {}
     if info["views"] or info["commands"] or info["activate"]:

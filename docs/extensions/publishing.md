@@ -1,0 +1,193 @@
+# Publish an extension
+
+Your GitHub repository is the package, and a version is a tag in it. There
+is nothing to upload. Anybody can already install it with **Add from
+GitHub…**. A listing in the [directory](https://gammapdf.com/extensions/)
+also puts it in the marketplace of every Gamma server.
+
+[Build an extension](README.md) · [Starter](../../examples/gamma-extension/)
+· [Compatibility and release standard](standard.md)
+
+| Step | What you do | What you get |
+|---|---|---|
+| [1. Prepare](#1-prepare-the-repository) | Put `gamma.json`, a README and a license at the top of a public repository | |
+| [2. Check](#2-check-it) | Push, with the check from the starter | A green run, or a list of everything that is missing |
+| [3. Tag](#3-tag-and-try-it) | `git tag v1.0.0`, `git push origin v1.0.0` | A run that ends with a link to the filled-in form |
+| [4. Submit](#4-submit-it) | Open the link, tick three boxes and submit | The result as a comment, within a few minutes |
+| [5. Approval](#5-approval) | Nothing | A maintainer reads that commit and lists it |
+| [Later versions](#release-a-new-version) | Raise `version` and push its tag | An update for everyone who has it, once it is approved |
+
+## 1. Prepare the repository
+
+The [starter](../../examples/gamma-extension/) has everything but your name
+and a license. A package that you wrote from scratch needs the following.
+The check applies exactly these rules. It reads the files and never runs
+them.
+
+| What | Rule |
+|---|---|
+| Repository | Public, on GitHub, with `gamma.json` at the top. One package per repository |
+| `gamma.json` | [Valid](../dev/extensions.md#author-a-package) for the current extension API, with a `description`, and at most 16 KiB |
+| `id` | Your GitHub name in lower case, then `-` or `.`, then a name: `your-name.reading-tools`. It does not end in `.json`. An id cannot start with a digit, so a GitHub name that does gets `github.` in front: `github.3d-lab.viewer` |
+| Entry files | `ui.js` for views, commands and `activate`, and `server.py` for actions. Gamma runs no build and installs no dependency, so commit the output of a bundler. Every `.py` file parses and is at most 1 MiB |
+| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts and what the server needs installed |
+| License | A `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
+| Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags |
+| Size | At most 8 MiB as GitHub's archive, 32 MiB unpacked and 512 entries, folders included. No links, compiled Python or names that Windows refuses or that differ only in case |
+| Layouts | A window `ext:<id>:<view>` is a dock view of this package or of another listed one |
+| Not taken | No other listing has the id or the repository, and the version is newer than the listed ones |
+
+**Choose the id before the first version.** It stays the same for good,
+since everybody's settings and stored data belong to it. The `-` or `.` after
+your name is what keeps others from taking it.
+
+**Keep the repository's address once it is listed.** Do not rename or
+transfer it, or rename your account. A listing keeps its repository, and
+servers do not install from one that moved.
+
+## 2. Check it
+
+**On every push.** Add this file as `.github/workflows/check.yml`. The
+starter has it already.
+
+```yaml
+name: check
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    uses: tim4431/Gamma/.github/workflows/check-extension.yml@main
+```
+
+It needs no secret and no setup. The run's summary lists every problem at
+once. Only a mistake in `gamma.json` itself comes first, since the other
+rules read that file. The check always uses the current rules and the
+current directory, so it also says when an id is taken.
+
+**On your computer.** In a checkout of
+[Gamma](https://github.com/tim4431/Gamma), with Python 3.12 and Git:
+
+```sh
+python tools/extension_directory.py try ../my-extension
+```
+
+This checks the folder as it is now, committed or not. A file that
+`.gitignore` names counts as missing unless you committed it anyway, since it
+does not reach GitHub. The owner comes from the folder's `origin`. Before it has one, add
+`--repository your-name/my-extension`.
+
+The check does not try your extension. Test it in a
+[disposable server](README.md#open-it-in-a-disposable-gamma-server) and go
+through the [release checklist](standard.md#release-checklist).
+
+## 3. Tag and try it
+
+Tag the commit that you tested with the version in `gamma.json`.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Then install it once the way others will. On a
+[disposable server without your folder](README.md#open-it-in-a-disposable-gamma-server),
+open **Settings → Extensions → Add from GitHub…**, paste `owner/repo`, enter
+the tag, review the commit and install. It starts disabled. Enable it, try
+each contribution, then try an update from the previous version and
+uninstalling.
+
+## 4. Submit it
+
+Open the link at the end of the tag's run. You can also choose **Publish an
+extension…** in the marketplace, or use
+[gammapdf.com/extensions/publish/](https://gammapdf.com/extensions/publish/).
+All three open the same GitHub issue form with the repository and the tag
+filled in. You need a GitHub account, and the issue is public.
+
+The check reads the repository at that tag and comments on the issue: what
+the package adds, whether it runs code on the server, and the exact commit.
+[If it refuses the version](#if-the-check-refuses-it), the comment lists
+every problem.
+
+## 5. Approval
+
+A maintainer reads the source at the commit in that comment. There is no
+fixed time for it. They may ask something on the issue. An approval is
+announced there with a link to the pull request that lists the version, and
+the issue closes when it is merged. The listing is then on
+[gammapdf.com](https://gammapdf.com/extensions/) in a few minutes. A Gamma
+server fetches the directory when somebody opens the marketplace and its copy
+is over six hours old. An admin's **Check for updates** fetches it at once.
+
+The listing is of that commit. Moving the tag or pushing to a branch
+changes nothing for anybody.
+
+## Release a new version
+
+1. Raise `version` in `gamma.json`. Keep the id, and the ids of your views
+   and commands.
+2. If stored data changes shape, [migrate it](standard.md#migrate-package-data).
+3. Push the commit, then its tag.
+
+That is all. A daily check finds newer version tags of listed packages and
+proposes them to the maintainers. Only the newest tag is looked at. If it does
+not pass, nobody is told except by the check in your own repository, so
+look at its result. Submitting the tag with the form is faster and answers you.
+
+Leave the tag of a listed version where it is. A correction is a new version.
+Servers offer the newest listed version that fits their extension API. An
+installation from a GitHub address that is in no directory follows what it
+was installed from: a branch, or the newest version tag.
+
+## If the check refuses it
+
+Correct everything in the list, then have the new state checked. **If nobody
+uses the version yet**, you can keep its number and move the tag. Close and
+reopen the issue to check it again.
+
+```sh
+git tag -f v1.0.0
+git push -f origin v1.0.0
+```
+
+Otherwise raise the version, push a new tag and edit the tag in the issue,
+which checks it again too. An edit takes back an approval, since it may name
+another version.
+
+| The check says | What to do |
+|---|---|
+| **has no tag … among its 100 newest** | Push the tag: `git push origin v1.0.0`. `git push` alone sends no tags. The rest of the list is about the default branch |
+| **The tag is … and gamma.json says …** | Commit the new `version` first, then tag that commit |
+| **The id must start with the repository owner** | Use the name in your repository's address, in lower case. For an organization that is its name, not yours. Replace the id in `layouts` too |
+| **The id … belongs to …** | Another repository has this id. After a rename or transfer, give the repository its old address back. If you cannot, publish under a new id and have the old one [withdrawn](#withdraw-it) |
+| **The layout … places …** | The window is `ext:<id>:<view>`, with your id and a view whose `location` is `dock`. A layout may also place a window of another listed extension |
+| **The package is not valid: unknown field(s)** | A misspelled field, or one of a newer extension API. The [reference](../dev/extensions.md#author-a-package) lists them, and the [schema](gamma.schema.json) marks them in your editor |
+| **The manifest requires ui.js** (or `server.py`) | The file is not at the top, or `.gitignore` names it. A built file must be committed |
+| **… requires extension API …** | The published Gamma is older than `apiVersion` asks for. Lower it, or wait for that release |
+| **larger than 8 MiB**, or **exceeds 512 entries or 32 MiB unpacked** | Leave `node_modules`, caches and large media out of the repository. Of a build, commit only the entry files |
+| **… is compiled Python** | `git rm -r --cached __pycache__`, add `__pycache__/` to `.gitignore` and commit |
+| **GitHub shows no public repository …** | Check the address, and make the repository public |
+
+## Withdraw it
+
+[Open an issue](https://github.com/tim4431/Gamma/issues) with the reason.
+A withdrawn extension leaves the lists, and servers no longer install or
+update it. A server that has it keeps its copy and shows the reason,
+since Gamma never removes code by itself. The entry stays in the index, so
+its id and its versions cannot be used for something else.
+
+## Link to it
+
+In your README, link to `https://gammapdf.com/extensions/<id>/`. A visitor
+can enter the address of their server there and continue in Gamma.
+
+For a known server, `https://gamma.example.org/?extension=<id>` opens a
+listed extension, and
+`https://gamma.example.org/?extension=owner%2Frepo&ref=v1.0.0` fills in the
+GitHub dialog for any repository. Encode the repository and the ref as
+separate URL parameters. Both links need a signed-in account, and neither
+installs or enables anything by itself.

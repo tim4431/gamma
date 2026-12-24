@@ -8,7 +8,7 @@ launcher, and desktop release workflows use these locations.
 | `backend/gamma/` | FastAPI application, routers, and backend logic |
 | `backend/gamma/extensions/` | The [extension host](extensions.md#evolving-the-host) for package discovery, named actions, schedules and account storage |
 | `backend/gamma/builtin_extensions/` | Standalone [in-app packages](extensions.md) shipped with the server and [official release index](../../backend/gamma/builtin_extensions/official.json) |
-| `docs/extensions/` | [Developer quickstart](../extensions/README.md), compatibility standard and editor schema |
+| `docs/extensions/` | How to [build](../extensions/README.md) and [publish](../extensions/publishing.md) an extension, compatibility standard and editor schema |
 | `examples/gamma-extension/` | [Starter repository](../../examples/gamma-extension/README.md) for a UI extension |
 | `backend/tests/` | Backend tests using temporary data directories; `test_perf.py` the server's timing budgets, marked `perf` and run only with `-m perf` ([debugging.md](debugging.md#performance-budgets)) |
 | `frontend/tests/` | `node --test` tests of the pure modules; `e2e/` the Playwright browser suite (`npm run e2e`, [debugging.md](debugging.md)); `perf/` the timing budgets of the pure hot paths (`npm run test:perf`, [debugging.md](debugging.md#performance-budgets)); `bench/` scripts that time a change before and after, against another copy of the modules |
