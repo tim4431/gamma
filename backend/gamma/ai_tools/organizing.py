@@ -14,8 +14,8 @@ import json
 from collections import Counter
 
 from ..ai_context import paths_text, quoted_paths
-from ..blocks_store import (BLOCK_ID_RE, FOLDERS, PATH_SEP, TRASH, existing_in, folder_chain, folder_inserts,
-                            folder_paths, load_props, page_descendants, page_parent, write_lock)
+from ..blocks_store import (BLOCK_ID_RE, FOLDERS, PATH_SEP, TRASH, existing_in, filing, folder_chain,
+                            folder_inserts, folder_paths, load_props, page_descendants, page_parent, write_lock)
 from ..ops import after_commits, apply_batches
 from ..page_reading import refusal as reading_refusal
 from ..logbuf import log
@@ -550,10 +550,13 @@ def _plan_restore_one(conn, trash: dict, reach, page_id: str, tree: Tree) -> tup
     if not _filed_in(reach, page["folders"]):
         return None, "error: that page was not filed in this chat's folder — restore it from the library root"
     props = load_props(conn.execute("SELECT properties FROM unified_blocks WHERE id = ?", (page_id,)).fetchone()[0])
-    refused = _work_refusal(lambda: work_filing.may_restore(tree, props, "person"))
+    restored = {}
+    refused = _work_refusal(lambda: restored.update(work_filing.may_restore(tree, props, "person")))
     if refused:
         return None, refused
-    return {**page, "page_id": page["id"], "before": page["deleted_at"], "after": page["folders"]}, None
+    # A GitHub folder's file leaves it: it comes back as a library page.
+    folders = filing(restored, FOLDERS) if page["work_folder"] else page["folders"]
+    return {**page, "page_id": page["id"], "before": page["deleted_at"], "folders": folders, "after": folders}, None
 
 
 def _plan_restore_page(conn, scope: dict, args: dict):

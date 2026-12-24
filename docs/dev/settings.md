@@ -1737,9 +1737,22 @@ Library:
   Zotero's streaming API), *Sync after an edit*, the direction and those
   PDF and tag settings, then the forces, Detach /
   Reattach and *Remove link*, stored per link in users.db `zotero_links`
-  ([zotero_sync.md](zotero_sync.md#frontend)). The open conflicts of clones
-  and links raise the `mirror-conflicts` and `zotero-conflicts` notices on
-  this pane.
+  ([zotero_sync.md](zotero_sync.md#frontend)).
+
+  **GitHub** (`GitHubSection` in
+  [GitHubAccount.jsx](../../frontend/src/github/GitHubAccount.jsx)) is the
+  account's **GitHub account** row, the same one the Add GitHub repository
+  dialog and a folder's Access tab show
+  ([github_folders.md](github_folders.md#the-accounts-connection)). Not
+  connected, it offers *Connect*: a menu of *Sign in at GitHub…*, which
+  shows a code ([CodeDialog.jsx](../../frontend/src/settings/CodeDialog.jsx)),
+  and *Use an access token…*, or the token's dialog alone where the server
+  has no GitHub App. Connected, it names the GitHub user, and *Manage*
+  chooses the app's repositories at GitHub, connects again, opens the page
+  at GitHub where Gamma's access can be removed, or disconnects, confirmed.
+
+  The open conflicts of clones and links raise the `mirror-conflicts` and
+  `zotero-conflicts` notices on this pane.
 - **Backups** ([SettingsBackups.jsx](../../frontend/src/settings/SettingsBackups.jsx)):
   what people come for first, then the schedule that fills it, then the
   setup an admin does once. **Saved snapshots** (a `plain` section, its

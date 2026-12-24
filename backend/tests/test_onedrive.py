@@ -36,7 +36,7 @@ def microsoft(client, monkeypatch):
 def _connect(microsoft, folder=None):
     ACCOUNT.start(folder)
     microsoft.approve()
-    ACCOUNT._pending["next_poll_at"] = 0
+    ACCOUNT._pending[0].next_ask_at = 0
     done = ACCOUNT.poll()
     assert done["connected"] and not done["error"], done
     return done
@@ -68,10 +68,10 @@ def test_the_device_flow_connects_with_a_public_client(microsoft):
     shown = ACCOUNT.start()
     assert shown["pending"]["user_code"] == "MS000001"
     assert shown["pending"]["verification_url"] == "https://microsoft.com/devicelogin"
-    ACCOUNT._pending["next_poll_at"] = 0
+    ACCOUNT._pending[0].next_ask_at = 0
     assert ACCOUNT.poll()["pending"]
     microsoft.deny()
-    ACCOUNT._pending["next_poll_at"] = 0
+    ACCOUNT._pending[0].next_ask_at = 0
     assert ACCOUNT.poll()["error"] == "OneDrive access was not allowed."  # Microsoft's authorization_declined
     done = _connect(microsoft)
     # the short scope names Microsoft answers are the scope asked for; the address is the sign-in name
@@ -81,7 +81,7 @@ def test_the_device_flow_connects_with_a_public_client(microsoft):
     microsoft.granted = "User.Read openid"  # a grant without the files
     ACCOUNT.start()
     microsoft.approve()
-    ACCOUNT._pending["next_poll_at"] = 0
+    ACCOUNT._pending[0].next_ask_at = 0
     assert ACCOUNT.poll()["error"] == "OneDrive access was not allowed."
 
 

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { argument, candidates } from "../src/github/completions.js";
 import { watchBranch } from "../src/github/branchChecks.js";
+import { choiceOf, choose } from "../src/github/choices.js";
 import { diffLines } from "../src/github/diff.js";
 
 test("a GitHub patch highlights changed words without dropping context or unpaired lines", () => {
@@ -18,6 +19,16 @@ test("hunk decisions use only headers, even with at signs in the text and an unt
   const rows = diffLines(["--- paper", "+++ paper", "@@ -1,2 +1,2 @@", "-@@ private", "+@@ public", " shared",
     "@@ -3,1 +3,1 @@", "-old", "\\ No newline at end of file", "+new"].join("\n"));
   assert.deepEqual(rows.filter((row) => row.part != null).map(({ part, sign }) => [part, sign]), [[0, "@"], [1, "@"]]);
+});
+
+test("a conflict's choice ends when its own file is saved again, and only then", () => {
+  const project = (main, notes) => ({ files: [{ path: "main.tex", hash: main }, { path: "notes.md", hash: notes }] });
+  let chosen = choose(new Map(), project("m1", "n1"), "main.tex", "remote");
+  chosen = choose(chosen, project("m1", "n1"), "gone.tex", "local"); // deleted here, changed there
+  assert.equal(choiceOf(chosen, project("m1", "n2"), "main.tex"), "remote");
+  assert.equal(choiceOf(chosen, project("m2", "n1"), "main.tex"), undefined);
+  assert.equal(choiceOf(chosen, project("m1", "n1"), "gone.tex"), "local");
+  assert.equal(choiceOf(chosen, project("m1", "n1"), "notes.md"), undefined);
 });
 
 test("project TeX completions are scoped to the open command and the current comma-separated key", () => {

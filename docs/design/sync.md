@@ -183,9 +183,9 @@ train is not sent to your NAS.
 
 ## GitHub
 
-A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) from the browser. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. Owners use their own GitHub credentials to pull and publish.
+A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) from the browser. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. An owner connects their GitHub account once and picks repositories from it, and pulls and publishes as themselves.
 
-The branch button shows the number of changed files. A down arrow signals a new commit. Open the button to compare the saved files with GitHub, review word changes and settle conflicts. A pull applies the reviewed changes together. A push commits the selected changes together and requires GitHub to still have the reviewed branch head.
+The branch button shows the number of changed files. A down arrow signals a new commit. Open the button to compare the saved files with GitHub, review word changes and settle conflicts. A pull applies the reviewed changes together. A push commits the selected changes together and requires GitHub to still have the reviewed branch head. Only the files taking part have to be as they were reviewed, so nobody has to stop writing for a sync.
 
 See [GitHub folders](../dev/github_folders.md) for access rules, limits and details of the sync protocol.
 

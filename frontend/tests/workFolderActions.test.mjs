@@ -124,7 +124,7 @@ test("the library requests, one a page, and what they say", () => {
 
 test("a work folder's folders count the files below them, the library's their pages", () => {
   const { inWork, counts } = workCounts(tree);
-  assert.deepEqual([...inWork].sort(), ["D1", "D1a", "D2", "D3", "D4", "W1", "W2", "W3"]);
+  assert.deepEqual([...inWork].sort(), ["D1", "D1a", "D2", "D3", "D4", "D5", "W1", "W2", "W3", "W4"]);
   assert.deepEqual(Object.fromEntries(counts), { D1: 5, D1a: 2, D2: 1, W1: 10, D4: 5, W3: 5 }, "never a library folder above W3");
 });
 

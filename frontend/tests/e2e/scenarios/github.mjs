@@ -22,6 +22,7 @@ export async function githubScenarios(env) {
         await page.locator('[data-guide="header.add"]').first().click();
         await page.getByText("Add GitHub repository…", { exact: true }).click();
         await dialog.getByLabel("Repository", { exact: true }).fill("https://github.com/lab/paper");
+        await dialog.getByText("Use a token for this repository only", { exact: true }).click();
         await dialog.locator("input[type=password]").fill("github_pat_example");
         await button("Preview files").click();
         await dialog.getByText("sections/summary.tex", { exact: true }).waitFor();
@@ -120,7 +121,7 @@ export async function githubScenarios(env) {
         const folder = (await contributor.api("/api/blocks/folders/subtree")).block.children.find((f) => f.properties?.vault?.keeper === "github");
         const read = () => contributor.api("/api/github/folders/" + folder.id);
         const initial = await read();
-        assert(!initial.connected, "public import needs no saved credential");
+        assertEq(initial.access, "", "public import needs no saved credential");
         // Open Manage files before an in-flight save reaches the server.
         // Renaming must use the saved revision even when the first GET was early.
         const endpoint = "/api/github/folders/" + folder.id;
@@ -153,10 +154,9 @@ export async function githubScenarios(env) {
         // deletion is awaiting confirmation. A refresh must revoke the choice.
         await button("Delete sources.bib").click();
         await button("Delete file").waitFor();
-        const replace = (action, revision) => contributor.api(endpoint + "/files",
-          { method: "POST", body: { action, path: "sources.bib", revision } });
-        const removed = await replace("delete", (await read()).revision);
-        await replace("add", removed.revision);
+        const replace = (action, { base, files }) => contributor.api(endpoint + "/files", { method: "POST",
+          body: { action, path: "sources.bib", base, hashes: Object.fromEntries(files.map((f) => [f.path, f.hash])) } });
+        await replace("add", await replace("delete", await read()));
         await button("Check for changes").click();
         await button("Delete sources.bib").click();
         await button("Delete file").click();
@@ -169,7 +169,7 @@ export async function githubScenarios(env) {
         await text.click();
         await page.keyboard.insertText("Working notes");
         await editor.locator(".ghSync").click();
-        await button("Connect a token to push").waitFor();
+        await button("Connect GitHub to push").waitFor();
         const result = await read();
         assertEq(result.head, initial.head, "no implicit push");
         assertEq(result.files.map((f) => f.path).join(","), "notes.md,parts/abstract.tex", "all saved files");
@@ -197,6 +197,7 @@ export async function githubScenarios(env) {
         await page.getByRole("button", { name: "GitHub", exact: true }).click();
         await dialog.getByText("Up to date with GitHub").waitFor();
         await button("Access").click();
+        await dialog.getByText("Use a token for this repository only", { exact: true }).click();
         await dialog.locator("input[type=password]").fill("github_pat_example");
         await button("Save token").click();
         await dialog.getByText("Token saved.").waitFor();
@@ -212,7 +213,7 @@ export async function githubScenarios(env) {
         await page.keyboard.press("Shift+End");
         await page.keyboard.insertText("print(2)");
         await editor.locator(".ghSync").click();
-        await button("Connect a token to push").waitFor();
+        await button("Connect GitHub to push").waitFor();
         await button("plot.py").click();
         await dialog.locator(".ghDiff").getByText("+print(2)", { exact: true }).waitFor();
         const downloaded = page.waitForEvent("download");
@@ -235,6 +236,72 @@ export async function githubScenarios(env) {
         await dialog.getByLabel("Path in this folder").fill("replacement.py");
         await button("Create file").click();
         await editor.locator(".docTextBar").getByText("replacement.py", { exact: true }).waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("github: sign in once, choose a repository by searching, push with the account, follow a renamed branch and disconnect", async () => {
+      await server.manage("create-user", "author", "author-password");
+      const author = await new Account(server, "author", "author-password").login();
+      const atGitHub = (did) => author.api("/api/e2e/github?did=" + did, { method: "POST" });
+      const ctx = await author.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        const dialog = page.locator(".ghDialog");
+        const button = (name) => dialog.getByRole("button", { name, exact: true });
+        const item = (name) => page.getByRole("menuitem", { name, exact: true });
+        await page.locator('[data-guide="header.add"]').first().click();
+        await page.getByText("Add GitHub repository…", { exact: true }).click();
+        const address = dialog.getByLabel("Repository", { exact: true });
+        await address.fill("lab/typed-before");
+        await button("Connect").click();
+        await item("Sign in at GitHub…").click();
+        const signIn = page.getByRole("dialog", { name: "Connect GitHub", exact: true });
+        const code = signIn.getByRole("textbox", { name: "Your code", exact: true });
+        await code.waitFor();
+        assertEq(await code.inputValue(), "WDJB-MJHT", "the code GitHub gave");
+        await atGitHub("allow");
+        await signIn.waitFor({ state: "detached", timeout: 20000 });
+        assertEq(await address.inputValue(), "lab/typed-before", "an address typed before connecting stays in view");
+        await button("Choose from your repositories").click();
+        // Signed in, but the app may use no repository yet.
+        assertEq(await dialog.getByRole("link", { name: "Choose repositories at GitHub", exact: true }).getAttribute("href"),
+          "https://github.com/apps/gamma-test/installations/new", "where the repositories are chosen");
+        await atGitHub("install");
+        await button("Refresh the list").click();
+        await button("Repository").click();
+        await page.getByRole("combobox", { name: "Search repositories…" }).fill("paper");
+        await page.getByRole("option", { name: /lab\/paper/ }).waitFor();
+        assertEq(await page.getByRole("option").count(), 1, "the search narrows the list");
+        await page.keyboard.press("Enter");
+        await button("Branch").getByText("main", { exact: true }).waitFor();
+        await dialog.getByLabel("Directory", { exact: true }).fill("sections");
+        await button("Preview files").click();
+        await button("Add synced folder").click();
+        await page.locator(".folderTree .fileTreeRow", { hasText: "summary.tex" }).waitFor({ timeout: 15000 });
+        const folder = (await author.api("/api/blocks/folders/subtree")).block.children.find((f) => f.properties?.vault?.keeper === "github");
+        const read = () => author.api("/api/github/folders/" + folder.id);
+        const text = "/api/pages/" + (await read()).files[0].page + "/text";
+        const { hash } = await author.api(text);
+        await author.api(text, { method: "PUT", body: { text: "Pushed with the account.\n", hash } });
+        await page.getByRole("button", { name: "GitHub", exact: true }).click();
+        await dialog.getByLabel("Commit message").fill("Rewrite the summary");
+        await button("Commit and push to main").click();
+        await dialog.getByText("Pushed to main.").waitFor();
+        assertEq((await read()).access, "account", "no token was kept for the folder");
+        await atGitHub("rename");
+        await button("Access").click();
+        await button("Branch").click();
+        await page.getByRole("option", { name: "published" }).click();
+        await button("Follow published").click();
+        await dialog.getByText("Up to date with GitHub").waitFor();
+        assertEq((await read()).branch, "published", "the folder follows the branch's new name");
+        await button("Access").click();
+        await button("Manage").click();
+        await item("Disconnect").click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect", exact: true }).click();
+        await dialog.getByText("Not connected", { exact: true }).waitFor();
+        await dialog.getByText(/^This folder can pull from a public repository/).waitFor();
+        assert(!(await author.api("/api/github/account")).connected, "the account's connection is gone");
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

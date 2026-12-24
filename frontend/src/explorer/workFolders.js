@@ -310,7 +310,7 @@ function restored(tree, props, writer) {
   if (writer === "mirror") return props;
   const w = workFolderOf(asBlock(props));
   const mark = w ? markOf(tree, w) : null;
-  if (w && mark) {
+  if (w && mark && !mark.github) {
     if (writer === "person" && (props.deleted_by_vault || !followsMark(asBlock(props), mark))) throw new Refused("restore");
     return props;
   }
