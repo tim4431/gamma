@@ -104,11 +104,16 @@ const SECTION_ICONS = { signin: SparklesIcon, key: KeyIcon, local: MonitorIcon }
 // Every way to connect as a tile with its logo, in three groups
 // (serviceSections in aiServices.js), searchable past eight: the connect
 // dialog's first step and, before any connection, the Models pane's
-// Connections. `value` is the card picked (none in the pane), `onPick(card)`
-// hears a tile pressed.
+// Connections. `value` is the card picked (none in the pane). Provider
+// cards call `onPick(card)`. A setup shortcut opens its own dialog.
 export function ServiceTiles({ sections, value, onPick }) {
   const [query, setQuery] = React.useState("");
   const cards = sections.flatMap((section) => section.cards);
+  const pick = (id) => {
+    const card = cards.find((item) => item.id === id);
+    if (card.open) card.open();
+    else onPick(card);
+  };
   const matches = (item) => matchesWords(query, ...[item.label, item.vendor, cardHint(item), billingLabel(item.billing),
     ...item.plans.flatMap((plan) => [plan.label, plan.note])].filter(Boolean).map((text) => t(text)));
   const shown = sections.map((section) => ({ ...section, cards: section.cards.filter(matches) })).filter((section) => section.cards.length);
@@ -122,10 +127,10 @@ export function ServiceTiles({ sections, value, onPick }) {
         return (
           <div className="aiServiceGroup" key={section.id}>
             <span className="aiServiceCaption"><Icon size={14} />{t(section.title)}</span>
-            <GlyphChoices label={t(section.title)} value={value} onChange={(id) => onPick(cards.find((item) => item.id === id))}
+            <GlyphChoices label={t(section.title)} value={value} onChange={pick}
               options={section.cards.map((item) => ({
-                value: item.id, label: item.label, hint: cardHint(item), title: cardTitle(item),
-                glyph: <ProviderLogo service={item.plans[0].id} size={20} />,
+                value: item.id, label: item.label, hint: cardHint(item), title: cardTitle(item), opensDialog: !!item.open,
+                glyph: <ProviderLogo service={item.plans[0]?.id || item.id} size={20} />,
               }))} />
           </div>
         );
@@ -160,7 +165,7 @@ function StepSummary({ glyph, children, action, onAction }) {
 // made) opens on its models: the service and the credential are a line
 // each, with Change / Replace key / Sign in again to open them (`open:
 // "credential"` in the form opens the credential at once: a failure's fix).
-export function ProviderForm({ value, onCancel }) {
+export function ProviderForm({ value, onCancel, onGeminiPlan }) {
   const {
     aiKeysForm,
     setAiKeysForm,
@@ -193,7 +198,7 @@ export function ProviderForm({ value, onCancel }) {
   // A saved connection can't turn from sign-in into API key or back (the
   // server refuses it): editing offers only services of the same kind.
   const offered = (protocolId) => !editing || isOauthProto(protocolId) === oauth;
-  const sections = serviceSections(aiKeysInfo, { only: offered });
+  const sections = serviceSections(aiKeysInfo, { only: offered, onGeminiPlan: editing ? null : onGeminiPlan });
   const card = cardOf(sections, service);
   const [changing, setChanging] = React.useState(false);
   const note = preset?.note ? t(preset.note) : null;

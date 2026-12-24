@@ -43,13 +43,15 @@ export function useSettingsDraft(key, dirty, discard, { label, save } = {}) {
 // Compact visual alternatives for a single preference. Previews are decorative;
 // labels, descriptions and the pressed state identify each choice accessibly.
 // An option's `title` is its tooltip when that says more than its hint.
+// An `opensDialog` option opens another setup dialog and has no selected state.
 // `onConfirm(value)`: a double-click or a double tap on a choice picks it and
 // goes on (the import and export dialogs' formats: their Next).
 export function PictureChoices({ label, value, onChange, onConfirm, options, columns = 3 }) {
   return <div className="setPictureChoices" role="group" aria-label={label} style={{ "--picture-columns": columns }}>
-    {options.map(({ value: id, label: name, hint, title, preview }) => (
+    {options.map(({ value: id, label: name, hint, title, preview, opensDialog }) => (
       <button key={String(id)} type="button" className={`uiBtn setPictureChoice${value === id ? " on" : ""}`}
-        aria-label={t(name)} aria-description={t(hint)} title={t(title || hint)} aria-pressed={value === id} onClick={() => onChange(id)}
+        aria-label={t(name)} aria-description={t(hint)} title={t(title || hint)} onClick={() => onChange(id)}
+        {...(opensDialog ? { "aria-haspopup": "dialog" } : { "aria-pressed": value === id })}
         {...doublePress(onConfirm ? () => onConfirm(id) : null)}>
         {preview}
         <span className="setPictureCaption">
