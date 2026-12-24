@@ -1020,8 +1020,9 @@ it. For setup and recovery see the
 
 **To publish your own**, choose **Publish an extension…** and enter its
 GitHub repository and version tag. You finish on GitHub, where the checks
-and a maintainer answer. See the
-[developer guide](../extensions/README.md).
+and a maintainer answer. The [publishing guide](../extensions/publishing.md)
+has every step, with a check to run before you submit. To make one, start
+from the [developer guide](../extensions/README.md).
 
 **Incompatible version** means the installed package needs a different
 extension API. Settings shows both versions. Ask the server operator to

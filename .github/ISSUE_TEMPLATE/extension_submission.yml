@@ -1,8 +1,8 @@
 # Lists an extension, or a new version of a listed one, in the directory
-# (docs/extensions/README.md "Submit it"). Gamma's "Publish an extension…" and
-# gammapdf.com/extensions/publish/ open this form with the fields prefilled
-# from the URL: the query parameter names are these field ids, so keep them
-# stable. tools/extension_directory.py reads the answers under the two labels
+# (docs/extensions/publishing.md "Submit it"). Gamma's "Publish an extension…",
+# gammapdf.com/extensions/publish/ and the check in an author's repository open
+# this form with the fields prefilled from the URL: the query parameter names
+# are these field ids, so keep them stable. tools/extension_directory.py reads the answers under the two labels
 # "Repository" and "Version tag", so change them together.
 name: List an extension
 description: Put an extension, or a new version of it, in the extension directory.
@@ -12,7 +12,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        A check reads the repository at this tag without running it and posts what it found here. Then a maintainer looks at that commit. [How publishing works](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md#publish-an-extension)
+        A check reads the repository at this tag without running it and posts what it found here. Then a maintainer looks at that commit. You can [run the same check first](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md#2-check-it) in your own repository. [How publishing works](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md)
   - type: input
     id: repository
     attributes:

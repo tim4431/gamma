@@ -223,7 +223,7 @@ without them. They are as old as the last deployment.
 
 [tools/extension_directory.py](../tools/extension_directory.py) checks both
 files and writes `community.json`. See the
-[listing rules](../docs/extensions/standard.md#rules-for-a-listing).
+[listing rules](../docs/extensions/publishing.md#1-prepare-the-repository).
 
 The header's **Extensions** link opens the marketplace on desktop and in
 the phone menu. The directory and detail pages remain readable without

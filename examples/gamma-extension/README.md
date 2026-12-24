@@ -4,59 +4,76 @@ This is a working UI-only extension for Gamma API 2. It adds a reading
 counter, a summary dialog, a palette command and a dock layout. It needs
 no build step, Python module or schedule.
 
+[Build an extension](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md)
+· [Publish it](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md)
+· [API reference](https://github.com/tim4431/Gamma/blob/main/docs/dev/extensions.md#author-a-package)
+
+## Make it yours
+
+1. Copy this directory to the top of a new public GitHub repository,
+   with its hidden `.github` and `.gitignore`.
+2. Replace `example.reading-count` with your own id **everywhere**.
+   `gamma.json` has it twice: as the `id`, and in the layout's window
+   `ext:example.reading-count:counter`. The id starts with your GitHub name
+   in lower case, such as `your-name.reading-count`. It never changes after
+   the first version, since settings and stored data belong to it.
+3. Change the name, the description and the version in `gamma.json`.
+4. Add a `LICENSE` file, and write your own README. The marketplace shows it.
+   Say what the extension stores, which services it contacts and what it
+   needs installed.
+
 ## Try it
 
-Place the checkout in a directory of trusted packages and set
-`GAMMA_EXTENSIONS_DIR` on the Gamma server to its parent. Restart the
-server and enable **Reading count** in **Settings → Extensions**. Choose
-**Open**, press **I finished a page** and select **Show summary**.
-Try **Count a finished page** and **Reading layout** in the command
-palette. Reload and reopen the dock to check the saved count.
+The [guide](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md#open-it-in-a-disposable-gamma-server)
+starts a temporary Gamma server with your folder in it. Enable **Reading
+count** in **Settings → Extensions** and choose **Open**. Press **I
+finished a page** and select **Show summary**. Try **Count a finished
+page** and **Reading layout** in the command palette. Reload and reopen the
+dock to check the saved count.
 
-From a Gamma checkout, check this package without running its code.
+## Publish it
+
+`.github/workflows/check.yml` runs the checks of the extension directory on
+every push. It lists everything that is missing. When it is green, tag the
+version that `gamma.json` names.
 
 ```sh
-cd backend
-venv/bin/python -m gamma.extensions check ../examples/gamma-extension
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-See `docs/extensions/README.md` in the Gamma checkout for a disposable test server.
+The summary of that run links to the submission form with your repository
+and tag filled in. For a later version, raise `version` in `gamma.json` and
+push its tag. The [publishing guide](https://github.com/tim4431/Gamma/blob/main/docs/extensions/publishing.md)
+has every step.
 
-## Make your own
+## How it works
 
-1. Copy this directory to a new repository. Change the package `id`, name
-   and description in `gamma.json`. Replace the package id in any dock
-   references such as `ext:example.reading-count:counter`.
-2. Remove the contributions you do not need. A single view needs only
-   `views: [{ "id": "main", "location": "tab" }]` alongside the basic
-   package id, name, version and `apiVersion`. Locations include `tab`,
-   `dock` and `dialog`. The first view opens from the launcher.
-3. Export a React function from `ui.js`. Use the supplied React instance
-   and scope optional CSS rules to your own elements. The example uses
-   `viewId` to switch between components. Its button and palette entry
-   share one command.
-4. Keep the package id stable between releases. `gamma.storage` belongs to
-   this package and the signed-in account. Settings and storage live
-   outside the checkout. Other open views can refresh when
-   `state.storageVersion` changes. The increment command saves against
-   the state it read before counting. Another browser's update can
-   produce a conflict. Refresh the value before trying again.
+- `ui.js` exports a React function and uses the React instance it is given.
+  `viewId` tells its two views apart. Its button and its palette entry share
+  one command. Keep the rules in `ui.css` to your own elements.
+- Remove the contributions you do not need. A single view needs only
+  `views: [{ "id": "main", "location": "tab" }]` beside the id, name, version
+  and `apiVersion`. A location is `tab`, `dock` or `dialog`. The first view
+  opens from the launcher.
+- `gamma.storage` belongs to this package and the signed-in account.
+  Settings and storage live outside the package. Other open views can
+  refresh when `state.storageVersion` changes. The increment command saves
+  against the state it read before counting. Another browser's update can
+  produce a conflict. Refresh the value before trying again.
+- Keep `apiVersion` at `2` while everything you need is in API 2.0.0. If a
+  later service needs API 2.3.0, require `"^2.3.0"`, or check whether the
+  service exists and provide a fallback. The
+  [release standard](https://github.com/tim4431/Gamma/blob/main/docs/extensions/standard.md)
+  covers data upgrades and rollback.
+- For editor completion, copy
+  [gamma.schema.json](https://github.com/tim4431/Gamma/blob/main/docs/extensions/gamma.schema.json)
+  into this folder and add `"$schema": "./gamma.schema.json"` to `gamma.json`.
 
 If a feature needs a new general capability, improve the shared API while
 building the extension. Keep domain-specific decisions in your package.
 Verify the shared behavior with a different use case and document it in
-Gamma's `docs/dev/extensions.md`.
-
-## Version a release
-
-Use a new numeric `version` for each release. Keep `apiVersion` at `2`
-while all required services are available in API 2.0.0. If a future
-service needs API 2.3.0, require `"^2.3.0"` or check whether the service
-exists and provide a fallback. Follow the
-release standard in Gamma’s `docs/extensions/standard.md` for data upgrades
-and rollback. Copy `docs/extensions/gamma.schema.json` from the same
-checkout into this folder and add `"$schema": "./gamma.schema.json"` to
-`gamma.json` for editor completion.
+Gamma's [API reference](https://github.com/tim4431/Gamma/blob/main/docs/dev/extensions.md#evolving-the-host).
 
 ## Optional Python actions
 
@@ -81,4 +98,4 @@ and `"schedule": true` on an action to offer an optional cron field there.
 
 Install only code you trust. Python runs inside the Gamma server and
 JavaScript runs in the signed-in app. Keep credentials out of the
-checkout, settings and ordinary storage.
+repository, settings and ordinary storage.

@@ -14,6 +14,7 @@ MAX_ARCHIVE = 8 << 20
 MAX_FILES = 512
 MAX_CONTENT = 32 << 20
 MAX_MANIFEST = 128 << 10
+TOO_LARGE = "The package is larger than 8 MiB."
 
 
 def download(repository, ref, commit=""):
@@ -27,6 +28,11 @@ def download(repository, ref, commit=""):
     except remote.Problem as exc:
         if exc.status == 403:
             raise ValueError("Check the public GitHub repository and branch, tag or commit.") from exc
+        if exc.status == 409 and (commit or ref):  # without one it is an empty repository
+            raise ValueError(f"GitHub has no branch, tag or commit named {commit or ref} in this repository. "
+                             "Check the name and that it was pushed.") from exc
+        if exc.status == 413:
+            raise ValueError(TOO_LARGE) from exc
         if exc.status == 429:
             raise ValueError("GitHub is limiting requests. Try again later.") from exc
         raise ValueError(str(exc)) from exc
@@ -47,10 +53,12 @@ def _extract(archive, folder):
                 or file_type not in (0, stat.S_IFDIR if member.is_dir() else stat.S_IFREG)
                 or member.flag_bits & 1 or member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
                 or any(refusal(p) for p in name.split("/"))):
-            raise ValueError("The package contains an unsafe path, link or unsupported file.")
+            raise ValueError(f"The package contains an unsafe path, link or unsupported file: {path or name}.")
         if member.is_dir():
             continue
-        if not path or path in paths or path.lower().endswith((".pyc", ".pyo")):
+        if path.lower().endswith((".pyc", ".pyo")):
+            raise ValueError(f"{path} is compiled Python. Remove it from the repository and add __pycache__/ to .gitignore.")
+        if not path or path in paths:
             raise ValueError("Expected unique source files in a single GitHub directory.")
         paths[path] = member
     try:

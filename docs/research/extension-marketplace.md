@@ -487,7 +487,8 @@ Keep third-party Python outside Gamma's FastAPI process.
 ## Later community distribution
 
 The community directory covers steps 1, 3, 4 and most of 6 with plain
-GitHub tools ([release standard](../extensions/standard.md)). Signing,
+GitHub tools ([release standard](../extensions/standard.md)), and authors run
+its check in [their own repository](../extensions/publishing.md#2-check-it). Signing,
 per-account installs and grants remain open. The
 following lifecycle is for the public catalog, illustrated with a
 data-only connector. A local author can skip it. Use the same package

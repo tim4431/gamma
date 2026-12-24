@@ -6,6 +6,7 @@ import html
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -35,7 +36,8 @@ def package(files=(), **meta):
 
 
 class Hub:
-    """repositories: name → {"tags": {tag: commit}, "commits": {commit: archive}}"""
+    """repositories: name → {"tags": {tag: commit}, "commits": {commit: archive}},
+    with the first commit on the default branch"""
 
     def __init__(self, **repository):
         self.repositories = {REPO: {"private": False, "tags": {"v1.0.0": A}, "commits": {A: package()}, **repository}}
@@ -54,7 +56,9 @@ class Hub:
         return list(self.find(git)[1]["tags"].items())
 
     def archive(self, git, ref, *, limit):
-        return ref, self.find(git)[1]["commits"][ref]
+        commits = self.find(git)[1]["commits"]
+        ref = ref or next(iter(commits))
+        return ref, commits[ref]
 
 
 def listing(repository=REPO, key="acme-tools", releases=(("1.0.0", A),), **extra):
@@ -117,6 +121,7 @@ class DirectoryTest(unittest.TestCase):
         taken = listing("other/repo")
         cases = [
             ("not a version tag", {"ref": "main"}, {}, {}),
+            ("gamma.json is not valid JSON", {}, {"files": {"gamma.json": "{'id': 1}"}}, {}),
             ("has no tag v2.0.0", {"ref": "v2.0.0"}, {}, {}),
             ("shows no public repository", {"repository": "acme/missing"}, {}, {}),
             ("is private", {}, {"private": True}, {}),
@@ -147,6 +152,99 @@ class DirectoryTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(problem, err)
                 self.assertEqual(self.listed(), community)
+
+    def test_an_author_reads_every_problem_at_once(self):
+        bad = package({"README.md": None, "LICENSE": None}, id="other-tools", description="")
+        no_entry = package({"ui.js": None, "LICENSE": None}, id="other-tools")
+        no_manifest = package({"LICENSE": None}, icon="star", id="other-tools")
+        for name, files, tags, expected in [
+            ("no such tag", bad, {"v0.9.0": B, "v0.10.0": B, "nightly": C},
+             ["has no tag v1.0.0 among its 100 newest. Its newest version tag is v0.10.0.", "README.md", "LICENSE", "description", "owner: acme-"]),
+            ("another tag than the manifest says", bad, {"v1.0.0": A}, ["README.md", "LICENSE", "description", "owner: acme-"]),
+            ("an entry file is missing", no_entry, {"v1.0.0": A}, ["requires ui.js", "LICENSE", "owner: acme-"]),
+            ("the manifest is not valid", no_manifest, {"v1.0.0": A}, ["icon. The other rules are checked once", "LICENSE"]),
+        ]:
+            with self.subTest(name):
+                self.hub(Hub(tags=tags, commits={A: files}))
+                result, comment = self.submit(issue())
+                self.assertEqual(len(result["problems"]), len(expected), result["problems"])
+                for problem, text in zip(result["problems"], expected):
+                    self.assertIn(text, problem)
+                self.assertIn("#if-the-check-refuses-it", comment)
+
+    def folder(self, raw=None, origin=""):
+        """The same package as an author has it on disk."""
+        folder = Path(tempfile.mkdtemp(dir=self.tmp))
+        with zipfile.ZipFile(io.BytesIO(raw or package())) as archive:
+            for name in archive.namelist():
+                path = folder / name.partition("/")[2]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(name))
+        if origin:
+            for args in (["init", "-q"], ["remote", "add", "origin", origin]):
+                subprocess.run(["git", *args], cwd=folder, check=True)
+        return folder
+
+    def test_an_author_checks_a_folder_before_submitting_it(self):
+        folder = self.folder(origin=f"git@github.com:{REPO}.git")
+        code, out, _ = self.run_tool("try", folder)
+        self.assertEqual(code, 0)
+        self.assertIn("git push origin v1.0.0", out)
+        self.assertIn("&repository=https%3A%2F%2Fgithub.com%2FAcme%2Fgamma-tools&ref=v1.0.0", out)
+        self.assertEqual(list((folder / ".git/objects").glob("??/*")), [], "the author's repository is only read")
+        code, _, err = self.run_tool("try", folder, "--repository", "jane/tools", "--ref", "v1.0.1")
+        self.assertEqual(code, 1)
+        self.assertIn("The tag is v1.0.1", err)
+        self.assertIn("owner: jane-", err)
+
+        # What Git leaves out never reaches GitHub.
+        (folder / ".gitignore").write_text("ui.js\n")
+        self.assertIn("requires ui.js", self.run_tool("try", folder)[2])
+        subprocess.run(["git", "add", "--force", "ui.js"], cwd=folder, check=True)
+        self.assertEqual(self.run_tool("try", folder)[0], 0)
+        (folder / "venv").mkdir()
+        (folder / "venv/cached.pyc").write_text("")
+        self.assertIn("venv/cached.pyc is compiled Python", self.run_tool("try", folder)[2])
+        (folder / ".git/info/exclude").write_text("venv\n")
+        self.assertEqual(self.run_tool("try", folder)[0], 0)
+        # A folder inside another repository does not belong to its owner.
+        inner = self.folder(package(id="somebody.tools")).rename(folder / "nested")
+        code, out, _ = self.run_tool("try", inner)
+        self.assertEqual(code, 0)
+        self.assertIn("--repository owner/repo", out)
+        self.assertIn("no gamma.json", self.run_tool("try", self.tmp)[2])
+
+    def test_a_listed_version_only_stops_its_own_tag(self):
+        self.given(listing())
+        folder = self.folder()
+        code, out, _ = self.run_tool("try", folder, "--repository", REPO)
+        self.assertEqual(code, 0)
+        self.assertIn("1.0.0 is already listed", out)
+        self.assertNotIn("issues/new", out)
+        code, _, err = self.run_tool("try", folder, "--repository", REPO, "--ref", "v1.0.0")
+        self.assertEqual(code, 1)
+        self.assertIn("1.0.0 is already listed", err)
+        self.given(listing(key="acme-first"))
+        self.assertIn("already listed as acme-first", self.run_tool("try", folder, "--repository", REPO)[2])
+
+    def test_a_layout_places_windows_that_exist(self):
+        def layout(*windows):
+            return self.folder(package(views=[{"id": "side", "location": "dock"}, {"id": "main"}],
+                                       layouts=[{"id": "reading", "left": ["files", *windows]}]))
+        self.assertEqual(self.run_tool("try", layout("ext:acme-tools:side", "ext:daily-arxiv:papers"))[0], 0)
+        for window in ("ext:example.reading-count:counter", "ext:acme-tools:sied", "ext:acme-tools:main"):
+            self.assertIn(f"reading places {window}", self.run_tool("try", layout(window))[2])
+
+    def test_the_starter_passes_once_its_readme_is_followed(self):
+        folder = self.tmp / "starter"
+        shutil.copytree(directory.ROOT / "examples/gamma-extension", folder)
+        meta = folder / "gamma.json"
+        meta.write_text(meta.read_text().replace("example.reading-count", "jane.reading-count"))
+        tag = "v" + json.loads(meta.read_text())["version"]
+        (folder / "LICENSE").write_text("MIT")
+        code, out, err = self.run_tool("try", folder, "--repository", "Jane/reading-count", "--ref", tag)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("ref=" + tag, out)
 
     def test_an_official_package_is_not_a_community_one(self):
         official = "tim4431/gamma-daily-arxiv"
