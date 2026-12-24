@@ -13,33 +13,37 @@ from .project import Link, Working
 from .remote import (MAX_FILES, MAX_PROJECT, MAX_PUSH, MOVED, GitHub, Problem, Snapshot, allowed, blob_id, branch_name,
                      check_paths)
 
+NO_FILES = "No supported files were found in this branch and directory."
+
 
 def inspect(repo: str, branch: str, directory: str, token: str):
     client = GitHub(repo, token, directory)
-    identity, default = client.info()
+    identity, default = client.info()  # an old name leads to the repository's new one
     branch = branch_name(branch or default)
     snap = client.snapshot(client.head(branch))
     if not snap.files:
-        raise Problem("No supported files were found in this branch and directory.")
+        raise Problem(NO_FILES)
     return client, identity, branch, snap
 
 
-def connect(ws, actor, *, repo, branch, directory, token, repo_id, head):
+def connect(ws, actor, *, repo, branch, directory, token, repo_id, head, keep=False):
+    """Add a synced folder. ``keep``: the token is for this folder alone and
+    is stored with it, else it is the account's connection."""
     client, identity, branch, snap = inspect(repo, branch, directory, token)
     if identity != repo_id or snap.head != head:
         raise Problem("The repository changed. Preview it again before connecting.", 409)
     link = Link(blocks_store.new_block_id(), client.repo, identity, branch, directory, head, skipped=snap.skipped)
-    data = client.download(snap, set(snap.files))
-    link.manifest = {p: _base(sha, data[p]) for p, sha in snap.files.items()}
+    # A long import can outlast a proxy. Its retry must not run beside it,
+    # nor download again what it finished.
+    with project.syncing(ws, link.scope()):
+        project.refuse_second(ws, link)
+        data = client.download(snap, set(snap.files))
+        link.manifest = {p: _base(sha, data[p]) for p, sha in snap.files.items()}
+        work = project.install(ws, actor, None, link, data)
     # Keep credentials separate from imported content, including in backups.
-    if token:
+    if keep:
         link.authorize(ws, actor, token)
-    try:
-        return project.install(ws, actor, None, link, data)
-    except Exception:
-        if token:
-            link.authorize(ws, actor, "")
-        raise
+    return work
 
 
 def _base(sha: str, data: bytes | None, page=""):
@@ -54,9 +58,10 @@ def _kind(added, removed):
 def status(work: Working):
     link = work.link
     return {"folder": link.folder, "repo": link.repo, "branch": link.branch, "directory": link.directory,
-            "head": link.head, "revision": work.revision(),
+            "head": link.head, "base": link.version(), "revision": work.revision(),
             "skipped": link.skipped, "trashed": work.trashed,
-            "files": [{"path": p, "page": item.id, "size": item.doc["size"], "review": item.review}
+            "files": [{"path": p, "page": item.id, "hash": item.doc["hash"], "size": item.doc["size"],
+                       "review": item.review}
                       for p, item in sorted(work.files.items())],
             "local": [{"path": p, "kind": _kind(not link.manifest[p]["sha"], p not in work.files)}
                       for p in sorted(work.changed())]}
@@ -138,7 +143,8 @@ class Plan:
 
 def plan(ws, work: Working, client: GitHub, expected="", *, only=None) -> Plan:
     link = work.link
-    head = client.head(link.branch)
+    # One file is compared at the commit under review. A pull reads the tip.
+    head = expected if only is not None and expected else client.head(link.branch)
     if expected and head != expected:
         raise Problem(MOVED, 409)
     if head == link.head:
@@ -175,10 +181,20 @@ def plan(ws, work: Working, client: GitHub, expected="", *, only=None) -> Plan:
     return Plan(snapshot, incoming, alternatives, other)
 
 
-def prepare_pull(ws, work: Working, client: GitHub, remote: str, choices: dict):
-    """Resolve every conflict against the reviewed head before writing any files."""
+def check(ws, work: Working, client: GitHub) -> tuple[Working, Plan]:
+    """What a pull would bring, and the name the repository has now."""
+    client.info()
+    if client.repo != work.link.repo:
+        work = project.record(ws, work, replace(work.link, repo=client.repo))
+    return work, plan(ws, work, client)
+
+
+def prepare_pull(ws, work: Working, client: GitHub, remote: str, choices: dict, hashes: dict):
+    """Resolve every conflict against the reviewed head, and the reviewed
+    ``hashes`` of the files it changes, before writing any files."""
     changes = plan(ws, work, client, remote)
     link, snap = work.link, changes.snapshot
+    work.check(link.version(), hashes, changes.incoming)
     if snap.head == link.head:
         return link, {}, {}
     manifest = {p: dict(m) for p, m in link.manifest.items()}
@@ -242,8 +258,39 @@ def push(ws, actor, work: Working, client: GitHub, message: str, paths: list[str
             data[path] = None
             del manifest[path]
     project.require_owner(ws, actor)
-    head = client.push(link.branch, link.head, message, data)
-    return project.record_push(ws, work, replace(link, head=head, manifest=manifest))
+    client.info()  # a commit names the repository, and who can read it goes with its owner
+    if client.repo != link.repo:
+        raise Problem(f"This repository is now {client.repo} on GitHub. Check for changes before pushing.", 409)
+    try:
+        head = client.push(link.branch, link.head, message, data)
+    except Problem as error:
+        head = _landed(client, link, manifest) if error.status == 502 else ""
+        if not head:
+            raise
+    return project.record(ws, work, replace(link, head=head, manifest=manifest))
+
+
+def _landed(client: GitHub, link: Link, manifest: dict) -> str:
+    """The commit of a push whose answer was lost: the branch's new tip, if
+    it holds exactly what was pushed and nothing new among the excluded
+    files, which nobody has seen yet."""
+    try:
+        head = client.head(link.branch)
+        snap = client.snapshot(head) if head != link.head else None
+    except Problem:
+        return ""
+    pushed = {p: base["sha"] for p, base in manifest.items() if base["sha"]}
+    return head if snap and snap.files == pushed and snap.skipped == link.skipped else ""
+
+
+def switch_branch(ws, work: Working, client: GitHub, branch: str):
+    """Follow another branch, for one that was renamed or merged and
+    deleted. Nothing is pulled: the saved baseline stays, and the next check
+    compares the new branch with it. One without the linked directory would
+    only offer to delete every file."""
+    if not client.snapshot(client.head(branch)).files:
+        raise Problem(NO_FILES)
+    return project.record(ws, work, replace(work.link, branch=branch))
 
 
 def diff(ws, work, client, path, remote=""):

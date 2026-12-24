@@ -838,6 +838,18 @@ The races CI has met, and what each needs:
   state after each test (`_mcp_address_forgotten`, `_shell_secret_forgotten`,
   `_reset_ratelimit`); one more gets its own fixture there, not a line in
   the test that met it.
+- **The shared app's own timers.** `client` runs the app for the whole
+  session, and its rounds (extension schedules, sweeps, the cloud checks)
+  went on every minute, in whichever test was running. In a test with a
+  `data_dir` of its own a round opened that test's `users.db` and kept it
+  open, so a restore found it in use, or a new file was read before it had
+  its schema version. The suite's app starts without them (conftest's
+  `_untimed`): a test calls the round it is about.
+- **`monkeypatch.setattr` on `app.state`.** Starlette keeps state outside
+  `__dict__`, so pytest 9.2 deletes the attribute at teardown instead of
+  putting it back, and every later test of the worker fails. A fixture
+  assigns it and restores the original in `finally`
+  (`extension_market_fixtures.py` `admin`).
 - **The same bytes in the shared workspace.** Uploads are content-addressed
   and a pypdf blank page writes the same bytes every time, so a "new"
   document in the `guest` workspace may be one another file measured or
@@ -865,6 +877,23 @@ The races CI has met, and what each needs:
   page under a socket it just opened waits until the socket is live in the
   room (`test_trash_room_messages`'s `_open`: a cursor it sends reaches a
   second tab).
+- **A request sent as its route goes in.** The first `page.route` on a
+  loaded page turns Chromium's interception on, and the call returned
+  before the page's own requests went that way: about one save in fifty on
+  a busy page reached the server past the route, with no `request` or
+  `response` event to show for it. The harness wraps `route` on every page
+  and context (`settleRoutes`) to wait until a request of the page is
+  caught, so a step needs nothing of its own. The other end is the same: a
+  route with `times` takes itself off, and Playwright, with no route left,
+  turns interception off without waiting, taking a route set meanwhile with
+  it (one try in eight, forced). The harness keeps an idle route beside a
+  `times` one (`keepCatching`).
+- **A scroll set right after a finger's pan.** Chromium pans ahead of the
+  page, so a `scrollTop` set before the page has caught up gets the rest
+  of the pan on top: the Toolbars step's tile stood 66 to 98 px off, and
+  the held finger missed it. A step waits until what it presses is
+  `atRest` before it scrolls back and again after, and waits for the lift
+  itself rather than the hold's length.
 - **A browser step's text found in what an earlier step left.** The
   mentions step waited for a reply reading "References received." in a
   conversation that already held one: the wait returned at once, or found
@@ -935,30 +964,6 @@ instead of fixing; the fix removes its entry.
   before it, and in a rerun of `test_mcp.py` and every file after it
   (9,923 passed). Seen on a branch (link-edit) that changes no workspace,
   token or MCP code.
-- **test_standby: a member is known but saves nothing**
-  (`backend/tests/test_standby.py:212`, CI's backend job, 2026-12-09): the
-  `library` fixture's `create_app()` raised `SchemaOutdated` ("the data
-  directory is at schema version 0, this Gamma expects 74") on the test's
-  fresh data directory: its `users.db` had a `users` table but no version.
-  `db._open_users_db` makes a new file's tables (each `CREATE TABLE`
-  autocommits) before it stamps `PRAGMA user_version`, and its connections
-  are per thread, so another thread opening the same new file in that
-  window reads tables at version 0. Which thread opened it here (one of the
-  app's startup workers, or one a test before it in the file left running)
-  is not known. The same job passed in the two runs before it and this
-  machine's runs; seen on the merge of December 9 (flags, the agent's work
-  view), which changes neither `db.py` nor the standby page.
-- **viewers: compare two conflicts in a short narrow window, including an
-  emoji after column 900** (`frontend/tests/e2e/scenarios/viewers.mjs:949`,
-  this machine, 2026-12-15): the Compare button never came, and the
-  screenshot showed "Saved". The step's route writes the disk version
-  before letting the first PUT through, yet the server log has that PUT
-  answered 200, with no 409 and no other text PUT. `text_editor.write_text`
-  reads the file and compares digests on every PUT, with no cache, so the
-  server seems to have read the bytes from before the write. Seen in one
-  six-worker full run on a branch (review-instant) that changes neither
-  the server nor the test. The viewers group passed three times alone,
-  and two full runs passed it.
 
 ### What a run leaves behind
 

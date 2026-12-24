@@ -60,14 +60,15 @@
 .tabGroup:not(.live) .tabGroupHead .tab.active { color: var(--text-muted); }
 .tabGroup:not(.live) .tabGroupHead .tab.active .tabTitle { opacity: 0.75; }
 .tabGroupBody { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-/* The live group's body holds only the slot the host is laid over. The
-   host is placed on it by TabGroups (left, top, width, height), clips what
+/* The live group's body is the slot the host is laid over. The host
+   is placed on it by TabGroups (left, top, width, height), clips what
    it holds at the group's edge as the group's body clips a view, and
    stacks under a drag's drop layers, which have a z-index of their own.
    The page in it sized itself to
    the window (app.css .main); here it fills the host. */
-.tabLiveSlot { flex: 1; min-width: 0; min-height: 0; }
 .tabLiveHost { position: absolute; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+/* Inline views keep the pointer. An interactive status pill opts back in. */
+.tabLiveHost.overlayOnly { pointer-events: none; }
 .tabLiveHost > .main { flex: 1; min-width: 0; height: auto !important; }
 /* While a tab is dragged, each group's body is covered by a layer that reads
    where it would land; the zone it names is drawn over the half it would

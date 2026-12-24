@@ -1353,6 +1353,14 @@ def _mark_from_annotation(obj, subtype, pnum, pw, ph, contents, glyphs):
             "quote": quote, "color": color, "position": position, **({"style": style} if style else {})}
 
 
+def _in_github_folder(ws: str, doc_id: str) -> bool:
+    """Whether a GitHub folder holds this file: what its sync compares and
+    publishes is the exact bytes, so nothing may rewrite them."""
+    with connect_pages_db(ws) as conn:
+        return conn.execute("SELECT 1 FROM unified_blocks WHERE doc_id = ? AND parent_id = 'root' AND work_folder IN "
+                            "(SELECT folder_id FROM github_repos)", (doc_id,)).fetchone() is not None
+
+
 def _strip_embedded_annotations(ws: str, name: str, pdf_path, keep=frozenset()) -> tuple[int, set]:
     """Rewrite the stored PDF without the annotations the import turns into
     blocks (``_extract_pdf_annotations``, folded replies included), with
@@ -1565,8 +1573,9 @@ def import_embedded_annotations(ws: str, block_id: str, name: str, pdf_path, str
 
     # Strip AFTER the blocks are committed: if the rewrite fails the file is
     # untouched and the import still stands; a re-run can strip again. Only a
-    # file stored here is ever rewritten: a linked one is a person's own.
-    strip = strip and stored_exists(ws, name)
+    # file stored here is ever rewritten: a linked one is a person's own, and
+    # a GitHub folder's is the repository's.
+    strip = strip and stored_exists(ws, name) and not _in_github_folder(ws, Path(name).stem)
     stripped, gone = 0, set()
     if strip:
         try:

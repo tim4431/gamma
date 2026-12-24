@@ -13,7 +13,9 @@
       {"id": "D3", "parent": "W2"},
       {"id": "H", "parent": null},
       {"id": "W3", "parent": "H", "vault": {"pull": true, "library": true}},
-      {"id": "D4", "parent": "W3"}
+      {"id": "D4", "parent": "W3"},
+      {"id": "W4", "parent": null, "vault": {"pull": false, "library": false, "edit": true, "keeper": "github"}},
+      {"id": "D5", "parent": "W4"}
     ],
     "released": [
       {"id": "L1", "parent": null},
@@ -308,6 +310,9 @@
      "props": {"work_folder": "W1", "file_name": "main.pdf", "folders": ["D1"], "doc": {"format": "pdf", "name": "main.pdf", "hash": "p1", "ext": ".pdf", "at": "path"}}, "allowed": false, "kind": "restore"},
     {"name": "a person restores a note of a work folder that does not pull", "tree": "main", "writer": "person",
      "props": {"work_folder": "W2", "file_name": "a.md", "folders": ["D3"]}, "allowed": false, "kind": "restore"},
+    {"name": "a person restores a file a GitHub pull trashed: a library page", "tree": "main", "writer": "person",
+     "props": {"work_folder": "W4", "file_name": "a.tex", "folders": ["D5", "L1"], "deleted_by_vault": true, "doc": {"format": "text", "name": "a.tex", "hash": "t1", "ext": ".tex", "at": "store"}},
+     "allowed": true, "result": {"folders": ["L1"], "deleted_by_vault": true, "doc": {"format": "text", "name": "a.tex", "hash": "t1", "ext": ".tex", "at": "store"}}},
     {"name": "the vault restores a file's PDF it trashed", "tree": "main", "writer": "vault",
      "props": {"work_folder": "W1", "file_name": "main.pdf", "folders": ["D1"], "deleted_by_vault": true, "doc": {"format": "pdf", "name": "main.pdf", "hash": "p1", "ext": ".pdf", "at": "path"}}, "allowed": true},
     {"name": "a person restores a file whose work folder is gone: a library page", "tree": "main", "writer": "person",

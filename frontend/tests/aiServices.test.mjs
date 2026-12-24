@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { aiServiceTiles, formService, keyOptional, serviceSections, signInAddress } from "../src/settings/aiServices.js";
+import { aiServiceTiles, cardOf, formService, keyOptional, serviceSections, signInAddress } from "../src/settings/aiServices.js";
 
 const KEYLESS = JSON.parse(readFileSync(new URL("../../tests/shared/ai_models.json", import.meta.url), "utf8")).keyless;
 
@@ -35,6 +35,18 @@ test("services group by how they connect, a vendor's plans of one kind on one ca
   const billing = Object.fromEntries(serviceSections(INFO).flatMap((s) => s.cards).map((c) => [c.label, c.billing]));
   assert.deepEqual([billing.ChatGPT, billing["Kimi Code"], billing.Kimi, billing.Ollama, billing["Custom endpoint"]],
     ["subscription", "subscription", "api", "local", ""]);
+});
+
+test("the personal Gemini subscription shortcut leaves the Gemini API key as the only provider plan", () => {
+  const info = { ...INFO, services: [preset("gemini", "Gemini", "Gemini", "API key")] };
+  const onGeminiPlan = () => {};
+  const sections = serviceSections(info, { onGeminiPlan });
+  const shortcut = sections.find((s) => s.id === "signin").cards.find((card) => card.open === onGeminiPlan);
+  assert.equal(shortcut.label, "Gemini subscription");
+  assert.deepEqual(shortcut.plans, []);
+  assert.equal(cardOf(sections, shortcut.id), null);
+  assert.equal(cardOf(sections, "gemini").billing, "api");
+  assert.ok(!serviceSections(info).flatMap((s) => s.cards).some((card) => card.id === shortcut.id));
 });
 
 test("editing a saved connection offers only services of its own kind", () => {

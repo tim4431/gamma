@@ -59,7 +59,7 @@ export function detachText(plan, name) {
     ].filter(Boolean).join(" "),
     remove: leaving ? tn("{n} file goes to Recently deleted.", "{n} files go to Recently deleted.", leaving)
       : t("No file goes to Recently deleted: every one is in your library."),
-    disk: plan?.github ? t("The GitHub repository stays unchanged. The saved token is removed from this server.") : computer ? t("The directory on {computer} stays as it is: only Gamma's own .gamma folder goes.", { computer })
+    disk: plan?.github ? t("The GitHub repository stays unchanged. A token saved for this folder is removed from this server.") : computer ? t("The directory on {computer} stays as it is: only Gamma's own .gamma folder goes.", { computer })
       : t("The directory on the computer stays as it is: only Gamma's own .gamma folder goes."),
     offline: computer && plan.computer.online === false
       ? t("{computer} is offline: it stops syncing the folder when it is next online.", { computer }) : "",

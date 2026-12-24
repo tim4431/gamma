@@ -1,38 +1,20 @@
 # Build a Gamma extension
 
-A Gamma extension is a directory with a `gamma.json` manifest. It can be
-a Git repository. A layout needs only the manifest. Add `ui.js` for a
-browser view or command and `server.py` for a server action. A schedule
-is optional.
+A Gamma extension is a directory with a `gamma.json` manifest, and usually
+a public GitHub repository. A layout needs only the manifest. Add `ui.js`
+for a browser view or command and `server.py` for a server action. A
+schedule is optional.
 
-[First tab](#build-your-first-tab) · [Working starter](../../examples/gamma-extension/)
-· [API reference](../dev/extensions.md#author-a-package)
-· [Compatibility and release standard](standard.md)
-· [Official extensions](#official-extensions)
-
-## Official extensions
-
-Gamma maintainers review the source and pin each official release in the
-[release index](official.json). Installation is an operator decision.
-Listing a package here gives it no extra permissions.
-
-| Extension | What it adds | Current package | Extension API | Source |
-|---|---|---|---|---|
-| **[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)** | A reading-list tab, a manual refresh action and an optional daily Inbox reminder | [0.2.1](https://github.com/tim4431/gamma-daily-arxiv/commit/63ee216ca45546fdc4009df05b97d19f3ea01e9b) · bundled | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
-
-For a server still on API 1, the index also records
-[Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).
-Use the [release lookup](standard.md#choose-a-compatible-release) to find
-a compatible commit. The [Reading count starter](../../examples/gamma-extension/README.md)
-is a teaching example. The [Gamma Connector](../dev/extension.md) runs
-in a browser as a separate add-on.
+| You want to… | Read |
+|---|---|
+| Build your first extension | This page, or copy the [starter](../../examples/gamma-extension/) |
+| **Publish it in the marketplace** | [Publish an extension](publishing.md) |
+| Look up a manifest field or a service | [API reference](../dev/extensions.md#author-a-package) |
+| Know which Gamma versions it works with, or change stored data | [Compatibility and release standard](standard.md) |
+| Install extensions on a server | [Install, update and recover](../dev/extensions.md#install-update-and-recover) |
+| Review a submission | [The directory](standard.md#the-directory), for Gamma's maintainers |
 
 ## Build your first tab
-
-Start with a Gamma source checkout and Python 3.12. The commands below
-use a POSIX shell from the repository root. On Windows the backend
-interpreter is `venv\Scripts\python.exe`. See [local setup](../dev/debugging.md)
-for the backend environment and frontend dependencies.
 
 Create a directory named `hello` containing these two files.
 
@@ -60,34 +42,42 @@ export default function Welcome({ React, gamma, close }) {
 }
 ```
 
-Use your own stable package id before publishing. Keep the supplied React
+An id that you publish starts with your GitHub name, as in
+`your-name.hello`, and stays the same for good. Keep the supplied React
 instance. This example uses plain JavaScript, so no extension build is needed.
 
-### Check it offline
-
-With `hello/` at the repository root, run these commands.
-
-```sh
-cd backend
-venv/bin/python -m gamma.extensions check ../hello
-cd ..
-```
-
-The checker reads the manifest and required entry files. It reports
-the package id, release and supported extension API or exits nonzero
-with an error. It runs no extension code and opens no Gamma database.
-Use the [JSON Schema](gamma.schema.json) for editor completion. The
-checker also verifies unique ids, layout placement and API compatibility.
-For local completion, copy the schema beside your manifest and add
-`"$schema": "./gamma.schema.json"` to `gamma.json`. A schema checks the
-shape of the manifest. The CLI verifies it against this checkout's API.
+For completion in your editor, copy the [JSON Schema](gamma.schema.json)
+beside your manifest and add `"$schema": "./gamma.schema.json"` to
+`gamma.json`. The schema checks the shape of the manifest. Gamma also
+checks unique ids, layout placement, the entry files and the extension API.
+The [publishing check](publishing.md#2-check-it) does all of that without
+running your code, on GitHub or on your computer. It also asks for what a
+listing needs: a README, a license and a description.
 
 ### Open it in a disposable Gamma server
 
-Use a temporary data directory for development. Python modules in the
-package directory run during discovery, even before anyone enables them.
-Install only code you trust. Keep the directory outside your library,
-uploads and synced folders.
+Try an extension on a server of its own, never on the one with your
+library. Python modules in the package directory run as soon as the server
+starts, even before anyone enables them.
+
+**With Docker**, from the folder that contains `hello`. Everything is gone
+when the container stops.
+
+```sh
+docker run --rm -p 127.0.0.1:9107:9001 \
+  -v "$PWD/hello:/extensions/hello:ro" \
+  -e GAMMA_EXTENSIONS_DIR=/extensions -e GAMMA_EXTENSION_INSTALL=1 \
+  -e GAMMA_ADMIN_USER=reader ghcr.io/tim4431/gamma:latest
+```
+
+To try a version that you have tagged, run the same command without the
+`-v` line and use **Add from GitHub…**. A mounted folder with the same id
+blocks the installation.
+
+**From a source checkout**, with `hello/` at the root of the repository
+and the backend and frontend [set up](../dev/debugging.md). This is the
+way to try an extension with changes to Gamma itself. The commands use a
+POSIX shell. On Windows the interpreter is `venv\Scripts\python.exe`.
 
 ```sh
 (
@@ -107,15 +97,17 @@ venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 9107
 ```
 
 Visit `http://127.0.0.1:9107` and sign in as `reader` with the temporary
-password printed on the first start. Choose **Settings → Extensions →
-Enable Hello Gamma → Open**. A tab should show your
-workspace id. Click the launcher again to focus that tab. Close it,
-disable the extension and confirm the launcher disappears.
+password printed on the first start. In **Settings → Extensions**, enable
+**Hello Gamma** and choose **Open**. A tab should show your workspace id.
+The account menu can reopen the tab. Turn on **Show on the top bar** to
+add a button, then right-click it to change how it looks and behaves.
+Hide it and verify that the tab stays open. Disable the extension and
+confirm the tab closes.
 
-Press Ctrl+C to stop. To try a different placement, change `location` to
-`"dock"` or `"dialog"` in your original `hello/gamma.json`. Run the block
-again for a fresh server and account. Keep the temporary folder only
-while testing. The directory in `GAMMA_EXTENSIONS_DIR` replaces the bundled
+Press Ctrl+C to stop. The server reads a package once, when it starts, so
+run the command again after an edit, for a fresh server and account. To try
+a different placement, change `location` to `"dock"` or `"dialog"` in
+`hello/gamma.json`. The directory in `GAMMA_EXTENSIONS_DIR` replaces the bundled
 directory. Unset it to return to the bundled packages. See
 [install, update and recover](../dev/extensions.md#install-update-and-recover)
 for shared installations.
@@ -136,13 +128,41 @@ for shared installations.
 
 | Symptom | Check |
 |---|---|
-| No entry in Settings | Sign in with a personal account. Check the server's package directory and startup log. Each package must be an immediate child. Run the offline checker. |
+| No entry in Settings | Sign in with a personal account. Check the server's package directory and startup log. Each package must be an immediate child. Run the [manifest check](../dev/extensions.md#author-a-package). |
 | **Incompatible version** | Compare the required API with the server's API. Select a [compatible release](standard.md#choose-a-compatible-release). Existing data remains available when the right package returns. |
-| Enabled but no button | A listener-only package has no launcher. The first launcher gets the top bar. See the account menu, **More** on phones or **Open** in Settings. |
+| Enabled but no button | Turn on **Show on the top bar** in Settings. You can also launch from the account menu or **More** on phones. Listener-only packages have no launcher. |
 | An edit seems to do nothing | Check which copy the server loaded. Restart the server and reload the browser after editing the installed copy. |
 | A stale write returns 409 | Read current settings and data again. Recompute the change before retrying. |
 | A broken view interferes with startup | Open Gamma with `?extensions=off` in that browser. For server-side recovery start with `GAMMA_EXTENSIONS_DIR=""`. |
 
-Before publishing, follow the [release checklist](standard.md#release-checklist).
 When an extension exposes a reusable need, [improve the shared system in
 the same change](../dev/extensions.md#evolving-the-host).
+
+## Official extensions
+
+Open **Extensions…** from the account menu or visit the
+[public directory](https://gammapdf.com/extensions/). Search for a name,
+repository owner, contribution or `@id:daily-arxiv`. The filters
+`@installed`, `@enabled`, `@disabled`, `@official`, `@community` and
+`@updates` combine with text. The same row represents an installed
+package and its listing.
+
+The directory has two parts. Gamma maintainers review the source of
+**official** extensions and pin each release in the
+[release index](../../backend/gamma/builtin_extensions/official.json).
+**Community** extensions are what [others publish](publishing.md). A check
+reads their files and a maintainer approves the listing, which is no audit
+of the code ([sites/community.json](../../sites/community.json)). Installation
+is an operator decision either way, and a listing gives a package no
+extra permissions.
+
+| Extension | What it adds | Current package | Extension API | Source |
+|---|---|---|---|---|
+| **[Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)** | A reading-list tab, a manual refresh action and an optional daily Inbox reminder | [0.2.1](https://github.com/tim4431/gamma-daily-arxiv/commit/63ee216ca45546fdc4009df05b97d19f3ea01e9b) · bundled | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+
+For a server still on API 1, the index also records
+[Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).
+Use the [release lookup](standard.md#choose-a-compatible-release) to find
+a compatible commit. The [Reading count starter](../../examples/gamma-extension/README.md)
+is a teaching example. The [Gamma Connector](../dev/extension.md) runs
+in a browser as a separate add-on.

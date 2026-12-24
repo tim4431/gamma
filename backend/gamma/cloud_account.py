@@ -66,7 +66,7 @@ from cryptography.fernet import InvalidToken
 
 from . import cloud_http, cloud_oauth, config, gdrive, onedrive
 from .backup_store import Store, check_key
-from .cloud_http import CloudConfigError, CloudError, CloudUnreachable
+from .cloud_http import CloudConfigError, CloudError
 from .logbuf import log
 from .publisher_sessions import seal, unseal
 from .server_settings import _peek_raw, _set_raw
@@ -139,9 +139,8 @@ class CloudAccount:
         self.name = cloud.name
         self._lock = threading.Lock()        # the saved connection and the sign-ins under way
         self._token_lock = threading.Lock()  # one renewal at a time
-        # The device flow in progress: {device_code, user_code, verification_url,
-        # expires_at, interval, next_poll_at, folder, oauth}; None between connections.
-        self._pending: dict | None = None
+        # The sign-in by code in progress and the folder it is for; None between connections.
+        self._pending: tuple[cloud_oauth.DeviceSignIn, str] | None = None
         self._last_error = ""  # why the last connection did not complete, which ``status`` shows
         # Sign-ins on the service's page under way: state → {verifier, redirect_uri, folder, oauth, expires_at}.
         self._browser: dict[str, dict] = {}
@@ -376,20 +375,16 @@ class CloudAccount:
         service."""
         conn = self._saved()
         with self._lock:
-            pending = self._pending
-            if pending and pending["expires_at"] <= time.time():
-                self._end("The code expired before it was entered: connect again.")
-                pending = None
+            if self._pending and self._pending[0].expired:
+                self._end(cloud_oauth.CODE_EXPIRED)
+            pending = self._pending[0].view() if self._pending else None
             error = self._last_error
         connected = bool(conn.get("refresh_token"))
         return {"available": self.oauth_client() is not None or self.browser_client() is not None,
                 "connected": connected, "email": str(conn.get("email") or ""), "name": str(conn.get("name") or ""),
                 "folder": str(conn.get("folder", self.cloud.default_folder)), "connected_at": conn.get("connected_at"),
                 "problem": self._problem(conn) if connected else "",
-                "pending": {"user_code": pending["user_code"], "verification_url": pending["verification_url"],
-                            "expires_at": _iso(pending["expires_at"]), "interval": pending["interval"]}
-                if pending else None,
-                "error": error, "revokes": self.cloud.service.revoke_url is not None}
+                "pending": pending, "error": error, "revokes": self.cloud.service.revoke_url is not None}
 
     def _end(self, error: str = "") -> None:
         """End the device flow in progress (with ``_lock`` held), keeping why
@@ -405,12 +400,10 @@ class CloudAccount:
         oauth = self.oauth_client()
         if oauth is None:
             raise CloudConfigError(self.no_app)
-        code = cloud_oauth.start_device_flow(self.cloud.service, oauth)
-        now = time.time()
+        sign_in = cloud_oauth.DeviceSignIn(self.cloud.service, oauth)
         with self._lock:
             self._end()
-            self._pending = {**code, "folder": folder, "oauth": oauth, "expires_at": now + code["expires_in"],
-                             "next_poll_at": now + code["interval"]}
+            self._pending = sign_in, folder
         return self.status()
 
     def cancel(self) -> dict:
@@ -466,34 +459,19 @@ class CloudAccount:
         return problem
 
     def poll(self) -> dict:
-        """Ask the service once whether the code was entered, unless the
-        interval it gave has not passed or another request is asking (then
-        nothing is asked). No answer, or a 5xx, waits for the next
-        interval. On a yes the connection is saved, replacing any; on a no,
-        or a code that expired, the flow ends with the reason in
-        ``status``'s ``error``. The new ``status``."""
+        """Ask the service once whether the code was entered
+        (``DeviceSignIn.ask``). On a yes the connection is saved, replacing
+        any; on a no, or a code that expired, the flow ends with the reason
+        in ``status``'s ``error``. The new ``status``."""
         with self._lock:
             pending = self._pending
-            due = pending is not None and time.time() >= pending["next_poll_at"]
-            if due:
-                pending["next_poll_at"] = float("inf")  # this request asks; another waits for its answer
-        if not due:
+        answer = pending[0].ask() if pending else {"state": "pending"}
+        if answer["state"] == "pending":
             return self.status()
-        try:
-            answer = cloud_oauth.poll_device_flow(self.cloud.service, pending["oauth"], pending["device_code"])
-        except CloudUnreachable:
-            answer = {"state": "pending"}
-        except (CloudError, CloudConfigError) as e:
-            answer = {"state": "failed", "error": str(e)}
-        state = answer["state"]
-        if state in ("pending", "slow_down"):
-            with self._lock:
-                pending["interval"] += 5 if state == "slow_down" else 0
-                pending["next_poll_at"] = time.time() + pending["interval"]
-            return self.status()
-        error = self._connect(answer, pending["folder"], pending["oauth"]) if state == "done" else {
-            "denied": f"{self.name} access was not allowed.",
-            "expired": "The code expired before it was entered: connect again."}.get(state) or answer.get("error", "")
+        if answer["state"] == "done":
+            error = self._connect(answer, pending[1], pending[0].oauth)
+        else:
+            error = answer.get("error") or f"{self.name} access was not allowed."
         with self._lock:
             if self._pending is pending:  # not replaced by a new connection meanwhile
                 self._end(error)

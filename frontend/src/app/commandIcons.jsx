@@ -15,7 +15,7 @@ import {
   MarkdownIcon, MergeIcon, MessageSquareIcon, OutdentIcon, OutlineIcon, PaperclipIcon, PaperIcon, PencilIcon, PlusIcon, QuoteMarkIcon,
   RectSelectIcon, RedoIcon, ScissorsIcon, SearchIcon, SettingsIcon, SigmaIcon, SlashIcon, SparklesIcon, SplitColumnsIcon, SquareCheckIcon,
   StrikethroughIcon, TerminalIcon, TextCursorIcon, TextQuoteIcon, TextSearchIcon, Trash2Icon, UnderlineIcon, UndoIcon, UsersIcon, XIcon,
-  ZapIcon,
+  GridIcon, ZapIcon,
 } from "../shared/ui/Icons";
 
 const COMMAND_ICONS = {
@@ -37,6 +37,7 @@ const COMMAND_ICONS = {
   "app.splitRight": SplitColumnsIcon,
   "app.joinGroups": MergeIcon,
   "app.settings": SettingsIcon,
+  "app.extensions": GridIcon,
   "app.help": HelpCircleIcon, // as the account menu's Help
   "app.keyboardSettings": KeyboardIcon,
   "app.workspaces": UsersIcon,

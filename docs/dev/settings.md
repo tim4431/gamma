@@ -25,7 +25,10 @@ through App.jsx. Pick `account` unless the value only makes sense on this
 device or names something that exists only on this server.
 
 The profile syncs through `useProfileSync` in prefs.js. On sign-in the
-server copy wins; an account without one is seeded from this browser.
+server copy wins. An account without one starts with this browser's
+preferences. For choices that require each person's opt-in, set
+`cacheByAccount` on the preference. Only the owner who last saved that
+value can start from it. The owner stays in the local cache.
 The first screen does not wait for it: `/api/session` carries the
 profile's `theme` and `language`, which `main.jsx` puts on as the session
 lands (`app/boot.js`), so a browser new to the account draws in its theme
@@ -315,6 +318,30 @@ next poll. The browser flow is the last step of `e2e/scenarios/settings.mjs`,
 with a faked feed and real acks.
 
 ## The Settings dialog
+
+**Extensions** lists the installed tools, one row each: version and
+developer, description, then its buttons (**Update…**, open, show on the
+top bar, options, details, uninstall) and its switch. A narrow pane keeps
+the switch beside the name and puts the buttons under the words. The pane
+and the [marketplace](extensions.md#install-from-the-marketplace) read the
+same hook, [useMarket.js](../../frontend/src/extensions/useMarket.js), and
+open the same dialogs over themselves
+([MarketParts.jsx](../../frontend/src/extensions/MarketParts.jsx)): the
+install review, **Update all…** and **Publish an extension…**. **Browse
+extensions**, **Options** and **Details** pass the unsaved-edits guard
+before leaving Settings for the marketplace. The account menu and
+`app.extensions` command open the same explorer. Its list and
+detail share a dialog on wide screens, and use separate history steps in
+a narrow one. The host checks installation permissions on the server.
+
+**Show on the top bar** is independent of activation. Each enabled
+launcher remains in the account menu or **More**. In the account profile,
+`extensionButtons` keeps ordered package ids, visibility, label, preferred
+view and repeat-click behavior. Keep this list separate from `topbar`,
+whose editor and reset cover built-in items. Use `cacheByAccount` so a
+second reader cannot inherit a button. Retain the preferences of a
+missing package because it may be available on another server. See
+[views and placement](extensions.md#views-and-placement).
 
 One dialog, one sidebar
 ([SettingsDialog.jsx](../../frontend/src/settings/SettingsDialog.jsx), which
@@ -1186,6 +1213,12 @@ AI:
     tokens) or Off, its hint naming the connections the tasks use ("Checks
     ChatGPT, Work key", `connectionsInUse`), one `/api/ai/health` each.
     "+ Add connection" sits on the section's rule.
+    - **Gemini subscription** opens the Antigravity controls from Local agents
+      on the desktop app's own server. Other windows show setup instructions.
+      Both the first connection screen and the personal Add connection dialog
+      offer this shortcut. Opening it preserves the current draft and never
+      submits a provider. Shared connections and edits omit the shortcut.
+      The chat hint appears once the agent is ready and enabled for this account.
   - **What each task uses**, once a connection exists: Chat, Metadata &
     citations and Handwriting. **Chat** is the chat models
     (`ChatModels.jsx`, [ai.md](ai.md#models-for-each-task)): the row, its
@@ -1718,9 +1751,22 @@ Library:
   Zotero's streaming API), *Sync after an edit*, the direction and those
   PDF and tag settings, then the forces, Detach /
   Reattach and *Remove link*, stored per link in users.db `zotero_links`
-  ([zotero_sync.md](zotero_sync.md#frontend)). The open conflicts of clones
-  and links raise the `mirror-conflicts` and `zotero-conflicts` notices on
-  this pane.
+  ([zotero_sync.md](zotero_sync.md#frontend)).
+
+  **GitHub** (`GitHubSection` in
+  [GitHubAccount.jsx](../../frontend/src/github/GitHubAccount.jsx)) is the
+  account's **GitHub account** row, the same one the Add GitHub repository
+  dialog and a folder's Access tab show
+  ([github_folders.md](github_folders.md#the-accounts-connection)). Not
+  connected, it offers *Connect*: a menu of *Sign in at GitHub…*, which
+  shows a code ([CodeDialog.jsx](../../frontend/src/settings/CodeDialog.jsx)),
+  and *Use an access token…*, or the token's dialog alone where the server
+  has no GitHub App. Connected, it names the GitHub user, and *Manage*
+  chooses the app's repositories at GitHub, connects again, opens the page
+  at GitHub where Gamma's access can be removed, or disconnects, confirmed.
+
+  The open conflicts of clones and links raise the `mirror-conflicts` and
+  `zotero-conflicts` notices on this pane.
 - **Backups** ([SettingsBackups.jsx](../../frontend/src/settings/SettingsBackups.jsx)):
   what people come for first, then the schedule that fills it, then the
   setup an admin does once. **Saved snapshots** (a `plain` section, its
@@ -2093,11 +2139,14 @@ Administration (admins only):
   under the text with Confirm beside it (`.setUrlRow`, serverPane.css).
   **Online services** (`SettingsServerOptions.jsx` `OnlineServices`): the
   switches **Paper lookups**, `metadata_lookup`, **AI model catalog**,
-  `model_catalog`, and **Citation style repository**, `citation_styles`,
+  `model_catalog`, **Citation style repository**, `citation_styles`,
   whether Settings → Citations searches and fetches styles in the CSL
   repository at zotero.org, a dependent style's parent included; off, a
   style's own `.csl` file can still be added,
-  [citations.md](citations.md#settings--citations-and-the-style-store);
+  [citations.md](citations.md#settings--citations-and-the-style-store),
+  and **Extension directory**, `extension_directory`, whether the list of
+  extensions is read from gammapdf.com, and their READMEs and updates from
+  GitHub ([extensions.md](extensions.md#the-directory));
   then the **Zotero app**
   ([SettingsZoteroApp.jsx](../../frontend/src/settings/SettingsZoteroApp.jsx)
   `useZoteroApp`: this server's own Zotero app, its key in the hint once

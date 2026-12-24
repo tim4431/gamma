@@ -1248,13 +1248,14 @@ the snapshot from Sep 23, 3:00 AM PDT", the date as the row shows it).
 ### The status pill
 
 App's `setStatus(msg)` logs a message (Settings → Diagnostics) and posts
-it to the floating pill: one ending in "…" is in progress and spins,
-anything else is final and fades after a second. It rises into place
-when it comes, and a new message morphs out of the one it replaces
-(`MorphText`, [Motion](#motion)); an error, which wraps to be read in
-full, shows at once. `setStatus(msg, action)`
-with an `action` `{label, run}` puts its button on the pill
-(`.statusPill.interactive`), which then stays 8 seconds to be pressed.
+it to the floating pill. A message ending in "…" shows a spinner. A
+final message fades after a second. The pill rises into place and a
+new message morphs out of the one it replaces (`MorphText`,
+[Motion](#motion)). An error wraps to show its full text at once.
+`setStatus(msg, action)` with an `action` of `{label, run}` adds a button
+to the pill (`.statusPill.interactive`). The pill fades in without
+moving, so Undo or Retry stays under the pointer from the first frame.
+The action stays available for 8 seconds.
 Each source posts to a channel of its own (`postPill(channel, entry)`),
 and the pill shows one entry: an error first, then a final message, then
 any other, the newest first among equals. An entry with `question: true`
@@ -2260,7 +2261,8 @@ rest at none, so nothing a surface holds is positioned against it.
 | Dialogs (`DialogOverlay`) and the lightbox | the backdrop fades in over `--dur-base` while the dialog or picture grows from its middle over `--dur-slow` | together, over `--dur-base` |
 | Tips and the citation preview | fade in where they stand over `--dur-base` | at once |
 | The PDF selection popup, a note's selection toolbar and the caret's popups ("/", `[[`, `@`, LaTeX) | fade in over `--dur-fast`, so typing never waits on one | at once |
-| Toasts: the reminder cards, the status pill | rise `--move-md` into place through `--blur-swap` over `--dur-long` | sink back out over `--dur-slow` (the cards; the pill fades) |
+| Reminder cards and status pills without an action | rise `--move-md` into place through `--blur-swap` over `--dur-long` | cards sink back out over `--dur-slow` and the pill fades |
+| Status pills with an action | fade in over `--dur-base` with a stationary button | fade out |
 
 React takes a closed surface out of the page at once. `useLeave(kind)`
 (`shared/ui/leave.js`), the callback ref on its root, puts a still copy

@@ -1,6 +1,6 @@
 # Editing a GitHub project in Gamma
 
-Surveyed 2026-12-17. See [GitHub folders](../dev/github_folders.md) for the implementation and [the user guide](../user_guide/user_guide.md#github-repositories) for the controls.
+Surveyed 2026-12-17, account connection 2026-12-23. See [GitHub folders](../dev/github_folders.md) for the implementation and [the user guide](../user_guide/user_guide.md#github-repositories) for the controls.
 
 ## Who should own a save?
 
@@ -38,6 +38,26 @@ A download of the saved sources lets the author keep a copy of the working proje
 
 [Overleaf's citation search](https://docs.overleaf.com/citing-and-references/adding-citations-and-references) draws on project bibliographies. Gamma's document outline already reads BibTeX entry keys and short titles. [CodeMirror completion sources](https://codemirror.net/examples/autocompletion/) can request these asynchronously and filter the answers as the user types. Limit completion to recognized arguments, such as the current key in `\cite{one, tw`. Fetch the index only for references and use the local file list for paths. This works offline from GitHub and leaves prose and general code editing alone.
 
+## Connecting an account
+
+Added 2026-12-23. The first version asked for a token for each repository. A person with several projects made several tokens, and had to know each repository's address.
+
+| Way to connect | Benefit | Cost for Gamma |
+|---|---|---|
+| A token per repository | Smallest reach, no registration | Made and pasted again for every project, and nothing to choose from |
+| One token for the account | Nothing to register, works on any server | The person makes it at GitHub and renews it when it expires |
+| An OAuth app | Familiar sign-in | Its [`repo` scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) covers every repository the person can reach, and the web flow needs a secret and a registered address |
+| A GitHub App with the web flow | The person picks repositories, short-lived tokens | Needs a client secret, and each self-hosted server's own callback address |
+| A GitHub App with the [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) | The same, with no secret and no callback, so one public app serves every server | The person types a code, and [installs the app](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party) as a second step |
+
+The last one is what Gamma signs in with, and the token for the account is the other choice. Findings that shaped it:
+
+- Signing in and installing are separate. A person who only entered the code has a working token that lists no repositories, so the dialog has to say that a step is left.
+- [User access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) last eight hours and their refresh tokens six months. A refresh ends both old ones, so the new pair must be saved together.
+- Ending a grant through the API takes the client secret. A client without one can only forget its tokens and link to the person's GitHub settings.
+- An outside collaborator cannot use a fine-grained token for the repository they were invited to. Only a [classic token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) works there, which is why a folder can keep a token of its own.
+- A repository answers under its ID (`/repositories/{id}`) after a rename or transfer, and under its old name with a redirect until somebody takes that name.
+
 ## Credentials and untrusted input
 
-[GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps) can grant selective repository access with short-lived credentials. They require registration, installation and a server credential lifecycle. For self-hosted servers, a [fine-grained personal token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) scoped to the repository also works with [GitHub's GraphQL API](https://github.blog/changelog/2023-04-27-graphql-improvements-for-fine-grained-pats-and-github-apps/). Bind each token to one owner and link, store it encrypted, and show the workspace disclosure before copying a private project. A Gamma editor's right to collaborate must never imply the right to publish with another person's credentials.
+[GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps) can grant selective repository access with short-lived credentials. They require registration, installation and a server credential lifecycle ([above](#connecting-an-account)). For self-hosted servers, a [fine-grained personal token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) scoped to the repository also works with [GitHub's GraphQL API](https://github.blog/changelog/2023-04-27-graphql-improvements-for-fine-grained-pats-and-github-apps/). Bind each token to one owner, store it encrypted, and show the workspace disclosure before copying a private project. A Gamma editor's right to collaborate must never imply the right to publish with another person's credentials.

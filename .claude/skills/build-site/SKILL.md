@@ -21,7 +21,9 @@ Details: [sites/README.md](../../../sites/README.md),
 A merge to `main` touching those paths deploys `main` by itself, so a site
 deployed from `dev` stays live only until the next such merge — which is
 fine once `dev` is merged, and worth saying when the branch is not headed
-for `main`.
+for `main`. One case blocks instead: after a branch that added an official
+extension release is deployed, `main` cannot deploy (a withdrawal
+included) until that branch is merged.
 
 ## Steps
 

@@ -650,6 +650,7 @@ export async function settingsScenarios(env) {
       assertEq(await edit.getByRole("group", { name: "Sign in or subscription", exact: true }).count(), 0, "no service grid until asked");
       await edit.getByRole("group", { name: "Available models", exact: true }).waitFor();
       await edit.getByRole("button", { name: "Change", exact: true }).click();
+      assertEq(await edit.getByRole("button", { name: "Gemini subscription", exact: true }).count(), 0);
       assertEq(await edit.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "Kimi Code", exact: true })
         .getAttribute("aria-pressed"), "true", "the vendor's plan");
       await edit.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -820,7 +821,7 @@ export async function settingsScenarios(env) {
     } finally { await ctx.close(); }
   });
 
-  await step("settings: Gemini uses an AI Studio key and directs Google AI subscribers to Antigravity", async () => {
+  await step("settings: Gemini subscription explains desktop setup and keeps the separate API key draft", async () => {
     const { ctx, page } = await setup();
     try {
       await openSettings(page);
@@ -829,12 +830,34 @@ export async function settingsScenarios(env) {
       const dialog = page.getByRole("dialog", { name: "Connect an AI service", exact: true });
       const subs = dialog.getByRole("group", { name: "Sign in or subscription", exact: true });
       await subs.waitFor();
-      assertEq(await subs.getByRole("button", { name: /Gemini/ }).count(), 0, "no Google subscription OAuth provider");
-      await dialog.getByRole("searchbox", { name: "Search services", exact: true }).fill("Google AI plan");
+      const search = dialog.getByRole("searchbox", { name: "Search services", exact: true });
+      const subscription = subs.getByRole("button", { name: "Gemini subscription", exact: true });
+      await subscription.waitFor();
+      assertEq(await subscription.getAttribute("aria-haspopup"), "dialog");
+      assertEq(await subscription.getAttribute("aria-pressed"), null);
+      await search.fill("Google AI plan");
+      await subscription.waitFor();
       await dialog.getByRole("group", { name: "API key", exact: true }).getByRole("button", { name: "Gemini", exact: true }).click();
       await dialog.getByText(/Settings → AI → Local agents.*Sign in with Google and turn on Antigravity.*separate billing/).waitFor();
       await dialog.getByRole("link", { name: "Get a key at aistudio.google.com/apikey" }).waitFor();
-      assertEq(await dialog.getByRole("button", { name: /Google sign-in/ }).count(), 0);
+      await page.route("**/api/ai/model-catalog", (route) => route.fulfill({ json: { models: ["gemini-test"] } }));
+      const key = dialog.locator('input[autocomplete="new-password"]');
+      await key.fill("test-only-gemini");
+      await search.fill("Gemini subscription");
+      let probes = 0;
+      page.on("request", (request) => { if (request.url().endsWith("/api/local-agents?fresh=1")) probes++; });
+      await subscription.click();
+      const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+      await plan.getByText(/open Gamma Desktop.*Local agents/).waitFor();
+      assertEq(await plan.getByText(/Choose Antigravity in the chat header/).count(), 0);
+      assertEq(await plan.getByRole("button", { name: "Sign in with Google" }).count(), 0);
+      assertEq(await plan.locator("input").count(), 0);
+      await page.keyboard.press("Escape");
+      await plan.waitFor({ state: "hidden" });
+      assertEq(probes, 0, "browser instructions do not probe installed agents");
+      assertEq(await dialog.getByRole("alertdialog").count(), 0, "Escape closes only the setup dialog");
+      assertEq(await key.inputValue(), "test-only-gemini");
+      assertEq(await search.inputValue(), "Gemini subscription");
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
@@ -4542,6 +4565,7 @@ export async function settingsScenarios(env) {
       const dialog = page.getByRole("dialog", { name: "Connect a shared AI service", exact: true });
       // A key or a ChatGPT sign-in (the next step connects one).
       await dialog.getByRole("group", { name: "Sign in or subscription", exact: true }).getByRole("button", { name: "ChatGPT", exact: true }).waitFor();
+      assertEq(await dialog.getByRole("button", { name: "Gemini subscription", exact: true }).count(), 0);
       await dialog.getByRole("group", { name: "API key", exact: true }).getByRole("button", { name: "OpenAI API", exact: true }).click();
       await dialog.locator('input[autocomplete="new-password"]').fill("sk-shared-e2e-key-7777");
       await dialog.getByPlaceholder("Search 2 models", { exact: true }).waitFor();

@@ -3,7 +3,8 @@ import { FormNotice } from "../settings/SettingsKit";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { fmtBytes } from "../shared/lib/format.js";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "../shared/ui/Icons";
-import { endpoint, github } from "./api.js";
+import { endpoint, github, reviewed } from "./api.js";
+import { choiceOf as choiceIn, choose as chooseIn, fileHash } from "./choices.js";
 import { diffLines } from "./diff.js";
 
 const kinds = {
@@ -28,11 +29,12 @@ function Diff({ project, path, remote, choice, pick, busy }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [limit, setLimit] = useState(500);
+  const hash = fileHash(project, path);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
     setData(null);
-    github(endpoint(project.folder) + "/diff", { path, revision: project.revision, remote }, "POST", controller.signal).then(
+    github(endpoint(project.folder) + "/diff", { ...reviewed(project, [path]), path, remote }, "POST", controller.signal).then(
       (answer) => {
         if (controller.signal.aborted) return;
         const rows = answer.diff ? diffLines(answer.diff) : [];
@@ -41,7 +43,7 @@ function Diff({ project, path, remote, choice, pick, busy }) {
       },
       (err) => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
-  }, [project.folder, project.revision, path, remote]);
+  }, [project.folder, project.base, hash, path, remote]); // a save to another file leaves this comparison as it is
   if (error) return <FormNotice>{error}</FormNotice>;
   if (!data) return <div className="reportModalHint">{t("Loading…")}</div>;
   if (!data.diff) {
@@ -84,20 +86,24 @@ function Change({ row, project, incoming, onOpen, busy, choice, pick, children }
 }
 
 export default function Changes({ project, busy, update, onAccess, onOpen }) {
-  const { local, incoming = [], branch, connected } = project;
+  const { local, incoming = [], branch, access } = project;
   const [message, setMessage] = useState("");
-  const [choices, setChoices] = useState(new Map());
+  const [chosen, setChosen] = useState(new Map());
+  const choiceOf = (path) => choiceIn(chosen, project, path);
+  const choose = (path, side) => setChosen(chooseIn(chosen, project, path, side));
   const [selected, setSelected] = useState(() => new Set(local.filter((item) =>
     !project.files.some((f) => f.path === item.path && f.review)).map((item) => item.path)));
+  const openReview = (path) => project.files.some((f) => f.path === path && f.review);
   const behind = project.remote && project.remote !== project.head;
   const conflicts = incoming.filter((row) => row.conflict);
   const resolved = ({ path }) => {
-    const choice = choices.get(path);
+    const choice = choiceOf(path);
     return Array.isArray(choice) ? choice.every(Boolean) : !!choice;
   };
   const ready = !busy && conflicts.every(resolved);
-  const pull = { remote: project.remote, choices: Object.fromEntries(choices) };
-  const openReview = (path) => project.files.some((f) => f.path === path && f.review);
+  const pull = { ...reviewed(project, incoming.map((row) => row.path)), remote: project.remote,
+    choices: Object.fromEntries(conflicts.map(({ path }) => [path, choiceOf(path)]).filter(([, side]) => side)) };
+  const publish = local.map((row) => row.path).filter((path) => selected.has(path) && !openReview(path));
   return (
     <>
       {behind ? <>
@@ -108,7 +114,7 @@ export default function Changes({ project, busy, update, onAccess, onOpen }) {
           t("The branch advanced without changing these files. Pull to update the saved commit.")}</div>
         {incoming.length > 0 && <div className="ghList">{incoming.map((row) => (
           <Change key={row.path} row={row} project={project} incoming onOpen={onOpen} busy={busy}
-            choice={choices.get(row.path)} pick={(side) => setChoices(new Map(choices).set(row.path, side))} />
+            choice={choiceOf(row.path)} pick={(side) => choose(row.path, side)} />
         ))}</div>}
         <div className="ghRow ghEnd">
           <button className="uiBtn primary" disabled={!ready}
@@ -136,19 +142,19 @@ export default function Changes({ project, busy, update, onAccess, onOpen }) {
         ))}</div>
         {local.some((item) => openReview(item.path)) && <div className="reportModalHint">{t("Decide open suggestions before publishing those files.")}</div>}
         {behind ? <div className="reportModalHint">{t("Pull the incoming changes before pushing.")}</div> :
-          connected ? <>
+          access ? <>
             <label className="ghField">{t("Commit message")}
               <textarea rows={2} className="aiKeyInput" value={message} onChange={(e) => setMessage(e.target.value)}
                 maxLength={4096} placeholder={t("Describe the selected changes")} />
             </label>
             <div className="ghRow ghEnd">
-              <span className="reportModalHint">{tn("{n} file selected", "{n} files selected", selected.size)}</span>
-              <button className="uiBtn primary" disabled={busy || !selected.size || !message.trim()}
-                onClick={() => update("push", { paths: [...selected], message }, t("Pushed to {branch}.", { branch }))}>
+              <span className="reportModalHint">{tn("{n} file selected", "{n} files selected", publish.length)}</span>
+              <button className="uiBtn primary" disabled={busy || !publish.length || !message.trim()}
+                onClick={() => update("push", { ...reviewed(project, publish), paths: publish, message }, t("Pushed to {branch}.", { branch }))}>
                 <ArrowUpIcon />{t("Commit and push to {branch}", { branch })}
               </button>
             </div>
-          </> : <button className="uiBtn" disabled={busy} onClick={onAccess}>{t("Connect a token to push")}</button>}
+          </> : <button className="uiBtn" disabled={busy} onClick={onAccess}>{t("Connect GitHub to push")}</button>}
       </>}
     </>
   );

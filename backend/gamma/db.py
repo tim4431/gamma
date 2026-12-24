@@ -2258,6 +2258,10 @@ USER_PREF_KEYS = frozenset({"ai-settings", "translate-engines", "search-services
                             # Zotero account, its API key sealed; never served
                             # by /api/prefs, never in the synced profile.
                             "zotero-account",
+                            # gamma/github_sync/account.py PREF_KEY: the
+                            # connected GitHub account, its tokens sealed;
+                            # kept from both the same way.
+                            "github-account",
                             # gamma/skills.py PREF_KEY: the account's own
                             # skills; only routers/skills.py reads or writes
                             # it, never synced to Gamma Cloud.

@@ -204,16 +204,19 @@ export function Row({ icon: Icon, label, hint, title, scope, tag = null, wide = 
 // control", item 10). `aria-label` names the switch where its label leans
 // on the row it is nested under (a server's switch under that server's
 // row: "nas.lan may answer what the agents ask"); else the label does.
-export function Toggle({ checked, onChange, disabled, label, "aria-label": name, className = "", ...row }) {
+export function Toggle({ checked, onChange, disabled, label, "aria-label": name, className = "", children, ...row }) {
+  const control = (
+    <span className="switch">
+      <input
+        type="checkbox" checked={checked} disabled={disabled} aria-label={name || label}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span className="switchTrack" />
+    </span>
+  );
   return (
     <Row label={label} {...row} className={`switchRow ${className}`}>
-      <span className="switch">
-        <input
-          type="checkbox" checked={checked} disabled={disabled} aria-label={name || label}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <span className="switchTrack" />
-      </span>
+      {children ? <span className="setRowControls">{children}{control}</span> : control}
     </Row>
   );
 }

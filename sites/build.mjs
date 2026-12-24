@@ -11,6 +11,8 @@
 //                        the privacy policy, the terms, the page on deleting a Gamma
 //                        Cloud account, the user guide, Help and the design pages (DOCS below)
 //   ./dist/sitemap.xml   every page above
+//   ./dist/extensions/   the extension directory's index, one page per extension and
+//                        how to publish one
 //
 // `node build.mjs --strict` fails on a broken internal link, picture or anchor,
 // or a diagram wider than the page's column (CI does this); without the flag
@@ -20,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Marked } from 'marked';
 import { renderMermaidSVG } from 'beautiful-mermaid';
+import { buildExtensions } from './extensions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -378,6 +381,7 @@ const pager = page => {
 
 for (const page of pages) {
   const html = expand(template(page.section ? 'doc' : 'page'))
+    .replace('{{pageClass}}', 'prose')
     .replaceAll('{{title}}', esc(page.title))
     .replaceAll('{{description}}', esc(page.description))
     .replaceAll('{{path}}', page.url)
@@ -389,6 +393,8 @@ for (const page of pages) {
     .replace('{{source}}', () => `Rendered from <a href="${REPO}/blob/${BRANCH}/${page.source}">${page.source}</a> in the Gamma repository.`);
   write(page.rel, html);
 }
+
+await buildExtensions({ root: ROOT, repo: REPO, branch: BRANCH, write, esc, template: expand(template('page')) });
 
 // 4. The sitemap: every page in dist/ except the 404.
 const htmlFiles = walk(DIST).filter(f => f.endsWith('.html') && path.basename(f) !== '404.html');

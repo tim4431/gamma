@@ -39,7 +39,8 @@ class Incompatible(ValueError):
 
 def package_id(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9.-]{0,62}[a-z0-9]", value) or ".." in value:
-        raise ValueError("invalid extension id")
+        raise ValueError("invalid extension id: use 2 to 64 lower-case letters, digits, hyphens and single dots, "
+                         "with a letter first and a letter or digit last")
     return value
 
 
@@ -103,11 +104,14 @@ class Package:
     server: Path | None
 
 
-def inspect_package(folder: Path) -> Package:
-    raw = (folder / "gamma.json").read_bytes()
-    meta = json.loads(raw)
+def manifest_info(meta):
+    """Normalize the same contribution metadata for a listing and a package."""
     if not isinstance(meta, dict):
         raise ValueError("expected a manifest object")
+    try:
+        json.dumps(meta, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, UnicodeError) as exc:
+        raise ValueError("expected a UTF-8 JSON manifest") from exc
     key = package_id(meta.get("id"))
     if not isinstance(meta.get("name"), str) or not meta["name"].strip():
         raise ValueError("expected a name")
@@ -125,21 +129,67 @@ def inspect_package(folder: Path) -> Package:
     activate = meta.get("activate", False)
     if type(activate) is not bool or not (any(contributions.values()) or activate):
         raise ValueError("expected a view, action, command, layout or activation hook")
+    return {**info, "description": meta.get("description", ""), "icon": meta.get("icon", "grid"),
+            "activate": activate, **contributions}
+
+
+def inspect_package(folder: Path) -> Package:
+    raw = (folder / "gamma.json").read_bytes()
+    try:
+        meta = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f"gamma.json is not valid JSON: {exc}") from exc
+    info = manifest_info(meta)
     digest = hashlib.sha256(raw)
     assets = {}
-    if contributions["views"] or contributions["commands"] or activate:
+    if info["views"] or info["commands"] or info["activate"]:
         assets["ui.js"] = (folder / "ui.js").read_bytes()
         if (folder / "ui.css").is_file():
             assets["ui.css"] = (folder / "ui.css").read_bytes()
         for content in assets.values():
             digest.update(content)
     server = None
-    if contributions["actions"]:
+    if info["actions"]:
         server = folder / "server.py"
         # An embedded Python distribution can ship only compiled modules.
         if not server.is_file() and folder.parent == BUILTIN:
             server = folder / "server.pyc"
         digest.update(server.read_bytes())
-    manifest = {**info, "description": meta.get("description", ""), "icon": meta.get("icon", "grid"),
-                "css": "ui.css" in assets, "activate": activate, "build": digest.hexdigest()[:16], **contributions}
+    manifest = {**info, "css": "ui.css" in assets, "build": digest.hexdigest()[:16]}
     return Package(manifest, assets, server)
+
+
+class NoCompatibleRelease(ValueError):
+    pass
+
+
+def resolve(index, key, api=API_VERSION):
+    """Select one immutable revision from a local release index."""
+    package_id(key)
+    if not isinstance(index, dict) or not isinstance(index.get(key), dict):
+        raise ValueError(f"no package {key!r} in this index")
+    entry = index[key]
+    repo = entry.get("repository")
+    if not isinstance(repo, str) or not repo.startswith("https://"):
+        raise ValueError(f"expected an HTTPS repository for {key}")
+    if not isinstance(entry.get("releases"), list):
+        raise ValueError(f"expected releases for {key}")
+    seen = set()
+    compatible = {}
+    for release in entry["releases"]:
+        if not isinstance(release, dict):
+            raise ValueError(f"expected a release object for {key}")
+        number = version(release.get("version"))
+        if number in seen:
+            raise ValueError(f"duplicate release {key} {release['version']}")
+        seen.add(number)
+        commit = release.get("commit")
+        if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError(f"expected a full commit id for {key} {release['version']}")
+        if supports(release.get("apiVersion"), api):
+            compatible[number] = release
+    if not compatible:
+        raise NoCompatibleRelease(f"no release of {key} supports extension API {api}")
+    release = compatible[max(compatible)]
+    return {"id": key, "repository": repo, "version": release["version"],
+            "apiVersion": release["apiVersion"], "commit": release["commit"]}

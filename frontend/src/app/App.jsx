@@ -366,7 +366,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { useExtensions } from "../extensions/useExtensions";
 import { applyPreset, isExtensionTab, pageTabs, withLocalTabs } from "../extensions/model";
-import { ExtensionButton, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
+import { ExtensionButton, ExtensionButtons, ExtensionButtonList, ExtensionButtonMenu, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
@@ -411,6 +411,7 @@ const CommentsPanel = lazySurface(() => import("../comments/CommentsPanel"));
 // pointer or the focus reaches the bell.
 const InboxPanel = lazySurface(() => import("../inbox/InboxPanel"));
 const ExtensionWindow = lazySurface(() => import("../extensions/ExtensionWindow"));
+const ExtensionMarket = lazySurface(() => import("../extensions/ExtensionMarket"));
 // The background tasks panel (tasks/TasksPanel.jsx; its button and badge
 // are TasksTray.jsx's), fetched when the pointer or focus reaches its
 // button or its row in the account menu.
@@ -2574,7 +2575,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // can't race an in-flight save into the wrong key.
   const [openTabs, setOpenTabs] = useState([]);
   const documentTabs = useMemo(() => pageTabs(openTabs), [openTabs]);
-  const extensions = useExtensions(!shareMode && !authUser?.is_guest ? authUser?.user : "", {
+  // The account profile also holds the choice and order of extension buttons.
+  const profileOwner = !shareMode && !authUser?.is_guest ? authUser?.user || "" : "";
+  const appPrefs = useAppPrefs(profileOwner);
+  const extensions = useExtensions(profileOwner, {
+    buttons: appPrefs.extensionButtons, setButtons: appPrefs.setExtensionButtons, sayUndoable,
     workspaceId: wsId, pageId: focusedBlockId, canEdit: lib.organize, tabs: openTabs, layout,
     onJob: (job) => tasks.adopt(job),
     onActivateTab: (id) => {
@@ -2582,7 +2587,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       if (group) activateTabGroup(group.id, id);
     },
     onStatus: setStatus, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
-    onMissing: () => openSettingsPane("extensions"), confirm: (box) => setConfirmBox(box),
+    ready: wsReady, onBrowse: () => setOpenPopover(null), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
       setOpenPopover(null);
       setPhonePanel(isPhone && view.location === "dock" ? view.key : null);
@@ -3519,11 +3524,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []);
   const [pdfHidden, setPdfHidden] = useState(false);
   const [pdfScale, setPdfScale] = useState("page-width");
-  // Every localStorage-backed user preference (the Settings dialog's state)
-  // lives in useAppPrefs (prefs.js) — one hook, one storage key per entry;
-  // the account-scoped ones follow the account through its profile
-  // (useProfileSync). A guest's account is thrown away, so theirs stay local.
-  const appPrefs = useAppPrefs();
+  // Account-scoped preferences follow the account through useProfileSync.
+  // A guest's account is thrown away, so theirs stay local.
   // How a text file's suggestions are drawn (documents/diffLayout.js), for
   // the code view, its strip and the chat's card.
   const diffLayout = useMemo(() => ({ layout: appPrefs.fileDiffLayout, setLayout: appPrefs.setFileDiffLayout }),
@@ -3536,7 +3538,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // takes it down and writes the list through the strip's setInkTools
   // (normalizeTools), declared below.
   const inkAdoptAskedRef = useRef(false);
-  const profileSync = useProfileSync(appPrefs, authUser?.user && !authUser.is_guest && !shareMode ? authUser.user : "", {
+  const profileSync = useProfileSync(appPrefs, profileOwner, {
     onReplaced: ({ name, local }) => {
       if (name !== "inkTools" || inkAdoptAskedRef.current) return;
       inkAdoptAskedRef.current = true;
@@ -9862,6 +9864,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       files.toggle();
     },
     openSettings: (pane) => { if (pane) openSettingsPane(pane); else openSettingsHome(); },
+    openExtensions: !shareMode && authUser?.user && !authUser.is_guest ? extensions.browse : null,
     exportAs,
     downloadPdf: () => exportRawPdf(),
     importDialog: () => { setOpenPopover(null); setImportOpen(true); },
@@ -13407,12 +13410,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </MenuItem>
     ),
   };
+  const extensionMenu = (menu) => {
+    setOpenPopover(null);
+    setBarMenu(menu);
+  };
   const barMenuRows = () => {
     const rows = [
       ...barPlaces.map(({ id }) => barMenuRow[id]?.()),
-      ...extensions.launchers.slice(isPhone ? 0 : 1).map((item) => (
-        <MenuItem key={item.id} icon={extensionIcon(item)} onClick={() => extensions.open(item.id)}>{item.name}</MenuItem>
-      )),
       isPhone && sharesPage && commentsOn && (
         // the Comments window, as a panel over the page (no bottom tab of its own)
         <MenuItem key="comments" icon={MessageSquareIcon} onPointerEnter={CommentsPanel.preload}
@@ -13425,6 +13429,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return (
       <>
         {rows.length ? <><MenuDivider />{rows}</> : null}
+        {extensions.launchers.length ? <>
+          <MenuLabel>{t("Extensions")}</MenuLabel>
+          {extensions.launchers.map((launcher) => (
+            <ExtensionButton key={launcher.item.id} host={extensions} launcher={launcher} onMenu={extensionMenu} row />
+          ))}
+        </> : null}
         {hasButton("view") ? null : <><MenuDivider />{viewMenuItems(false)}</>}
       </>
     );
@@ -13736,6 +13746,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             >{t("Workspaces…")}</MenuItem>
           ) : null}
           <MenuDivider />
+          {!authUser.is_guest && <CommandMenuItem id="app.extensions" ctx={appCmdRef.current}
+            bindings={keybindings} label={t("Extensions…")} />}
           <MenuItem icon={SettingsIcon} onClick={() => (notices.firstPane ? openSettingsPane(notices.firstPane) : openSettingsHome())}
             trailing={notices.tone ? <span className={`noticeDot inline ${dotTone(notices.tone)}`} aria-hidden="true" /> : null}>
             {t("Settings…")}
@@ -13765,7 +13777,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(({ id }) => <React.Fragment key={id}>{topbarItem[id]()}</React.Fragment>)}
-      {!isPhone && extensions.launchers[0] ? <ExtensionButton item={extensions.launchers[0]} open={extensions.open} /> : null}
+      {!isPhone && extensions.buttons.length > 0 && <ExtensionButtons host={extensions} onMenu={extensionMenu} />}
       {accountButton}
     </>
   );
@@ -14490,7 +14502,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
       <HighlighterMenu hl={textHighlighter} />
-      {barMenu ? (
+      {barMenu?.pane === "extension" ? (
+        <ExtensionButtonMenu host={extensions} menu={barMenu} close={() => setBarMenu(null)}
+          compact={isPhone} customize={() => openSettingsPane("topbar")} />
+      ) : barMenu ? (
         // The bar's menu: on a top bar item, its own choices (where it
         // stands while pages are side by side, how it shows: barItemRows,
         // Settings' tile menu's too); on the top bar or a pane's strip, the
@@ -14505,7 +14520,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
                 onClick={() => { setBarMenu(null); splitTab(shownTabId, "right"); }}>{t("Split right")}</MenuItem>
             ))],
-            [<MenuItem key="customize" icon={SettingsIcon}
+            [barMenu.pane === "topbar" && !isPhone && !barMenu.item && extensions.launchers.length > 0 &&
+              <ExtensionButtonList key="extensions" host={extensions} close={() => setBarMenu(null)} />,
+            <MenuItem key="customize" icon={SettingsIcon}
               onClick={() => { setBarMenu(null); openSettingsPane(barMenu.item ? settingsItem(barMenu.pane, barMenu.item) : barMenu.pane); }}>
               {{ topbar: t("Customize top bar…"), "viewer-tools": t("Customize viewer tools…") }[barMenu.pane] || t("Customize page header…")}
             </MenuItem>],
@@ -14528,6 +14545,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       <Panel id="slot-main" order={1} minSize={20} className="dockSlot">
       <TabGroups layout={tabLayout} liveId={shownGroupId} single={isPhone} tabsOf={groupTabs} activeTabId={tabPick || shownTabId}
         liveBar={paneLiveBar}
+        inlineView={extensions.tab ? extensionSlot(extensions.tab) : null}
         onActivate={activateTabGroup} onMoveTab={moveTabToGroup} onSplit={splitTabGroup} onResize={resizeTabSplit}
         sashMargins={SASH_MARGINS}
         strip={{
@@ -14565,7 +14583,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
             ) : null}
           </div>
         ) : null}
-        {extensions.tab ? extensionSlot(extensions.tab) : <>
+        {!extensions.tab && <>
         <div className={`viewerWrap ${centerNotes ? "pdfHidden" : ""}${inkZoom && pdfUrl ? " inkZoomOpen" : ""}`} ref={viewerWrapRef} data-guide="pdf.pane"
           style={inkZoom && pdfUrl ? { "--ink-zoom-h": `${appPrefs.inkZoomHeight}px` } : undefined}>
           {docView.shown ? (
@@ -14969,7 +14987,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       {github.dialog ? (
         <LazyBoundary>
-          <GitHubDialog {...github.dialog} onClose={github.close} onOpen={openPage}
+          <GitHubDialog {...github.dialog} confirm={setConfirmBox} onClose={github.close} onOpen={openPage}
             onChanged={async (project, added) => {
               await fetchHomeBlocks();
               refreshQuota();
@@ -15125,6 +15143,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
         reportProblem={() => { setOpenPopover(null); setReportOpen(true); }}
         openSeeded={(kind) => { const page = homeBlocks.find((p) => p?.properties?.seeded === kind); if (page) openPage(page.id); return !!page; }} /></LazyBoundary> : null}
       {extensions.enabled.length ? <LazyBoundary><ExtensionWindow host={extensions} tasks={tasks} /></LazyBoundary> : null}
+      {extensions.market ? <LazyBoundary><ExtensionMarket host={extensions} /></LazyBoundary> : null}
       {settingsMounted ? <LazyBoundary><SettingsDialog
         extensions={extensions}
         activePane={settingsOpen}

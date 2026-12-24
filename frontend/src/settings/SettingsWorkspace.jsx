@@ -33,6 +33,7 @@ import { AccountPicker } from "./AccountPicker";
 import { PaneHead, QuotaMeter, UnitInput, WorkspaceFolder } from "./SettingsPaneKit";
 import { duplicateName, zoteroPdfsNote } from "../transfers/workspaceCopy.js";
 import { copyPreview } from "../transfers/exportApi";
+import { GitHubSection } from "../github/GitHubAccount.jsx";
 import { ZoteroSection, syncKeywords, useMirrors, useSyncLinks, useZoteroLinks } from "./SettingsMirrors";
 import { ACCESS_OPTIONS, NewWorkspaceDialog, OrphanDirs, PUBLIC_ROLE_OPTIONS, useAdminWorkspaces } from "./SettingsWorkspacesAdmin";
 import { WorkspaceList } from "./WorkspaceList.jsx";
@@ -944,6 +945,7 @@ export function WorkspacesSettings({ value }) {
             <OrphanDirs orphans={admin.orphans} />
           </Section>
           <ZoteroSection sync={sync} listLabel={listLabel} setStatus={setStatus} confirm={confirm} />
+          <GitHubSection setStatus={setStatus} confirm={confirm} />
         </>
       ) : null}
 

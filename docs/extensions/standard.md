@@ -1,7 +1,7 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.0.0** · [Quickstart](README.md) ·
-[API reference](../dev/extensions.md) · [Release index](official.json)
+**Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
+[API reference](../dev/extensions.md) · [Release index](../../backend/gamma/builtin_extensions/official.json)
 
 This standard applies to official, community and personal extensions.
 The goal is for a maintainer to update Gamma independently of an extension,
@@ -22,11 +22,14 @@ An extension may ship dozens of releases with the same API requirement.
 
 ## Declare compatibility
 
-Keep the package id stable across releases, repository moves and API
-upgrades. New public packages should use a publisher prefix such as
-`alba.reading-tools`. A fork that needs its own settings and storage must
-use a new id. Keep view and action ids stable because saved tabs, layouts
-and schedules refer to them.
+Keep the package id stable across releases and API upgrades. New public
+packages should use a publisher prefix such as `alba.reading-tools`. The
+[directory](publishing.md#1-prepare-the-repository) requires the GitHub name
+of the repository's owner there. A fork that needs its own settings and
+storage must use a new id. Saved tabs, layouts, preferred launch views and schedules
+refer to contribution ids. Keep those ids stable when changing titles or
+moving a view. The first view receives Inbox targets and serves as the
+fallback when a previously selected view disappears.
 
 ```json
 {
@@ -105,8 +108,8 @@ preserves data but requires updated extension code.
 Run the following commands from `backend/` in a Gamma checkout.
 
 ```sh
-venv/bin/python -m gamma.extensions resolve ../docs/extensions/official.json daily-arxiv
-venv/bin/python -m gamma.extensions resolve ../docs/extensions/official.json daily-arxiv --api 1.0.0
+venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv
+venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv --api 1.0.0
 ```
 
 The first command targets this checkout's extension API. The second looks
@@ -177,10 +180,12 @@ side effects to tolerate a retry.
 2. Test the candidate against a disposable copy. Check old settings,
    actions, schedules and the previous version's ability to read the
    resulting data. Keep the previous checkout outside the discovery root.
-3. Stop the server, replace the package folder, restart and reload the
+3. For a managed install, use **Update…** and
+   inspect the source comparison before accepting. For an operator
+   folder, stop the server, replace the package, restart and reload the
    browser. Leave only one directory per id. Check Settings and run a
    representative action.
-4. If the update fails, stop the server and restore the previous revision
+4. If the update fails, restore the previous revision
    only if it can read the current data. Otherwise apply a tested reverse
    migration or recover the affected data from backup. A whole-server
    restore can overwrite other accounts' newer work. Gamma does not
@@ -193,7 +198,7 @@ side effects to tolerate a retry.
   pins unchanged.
 - [ ] State the minimum extension API and test it on the oldest supported
   host and the current one. Validate `gamma.json` with the
-  [editor schema](gamma.schema.json) and `python -m gamma.extensions check`.
+  [editor schema](gamma.schema.json) and the [check](publishing.md#2-check-it).
 - [ ] Test a clean installation, an upgrade, a disable and a recovery.
   Exercise a second account for private data, a read-only workspace for
   write commands and a narrow window for views, where applicable.
@@ -203,22 +208,106 @@ side effects to tolerate a retry.
 - [ ] Publish the reviewed files at an immutable revision. A Git tag such
   as `v1.4.2` can point to it. Record the full commit in the release index.
 
+## The directory
+
+`https://gammapdf.com/extensions/index.json` is what servers read and the
+[website](https://gammapdf.com/extensions/) shows. It has two parts.
+
+```
+{"schema": 1, "official": {id: entry}, "community": {id: entry}}
+entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion", "commit"}],
+         "stars"?, "updated"?, "withdrawn"?}
+```
+
+`official` comes from [official.json](../../backend/gamma/builtin_extensions/official.json)
+and `community` from [sites/community.json](../../sites/community.json).
+The part an entry is in says what it is, so no field of a package can claim
+to be official. The website's build adds `stars` and `updated`, the last
+push, from GitHub when it can.
+
+**The directory only grows.** An entry, a release, its commit and the
+`withdrawn` field never change or disappear, and an entry keeps its
+repository. Servers rely on it: a copy without something they have seen is
+an old or damaged one, and they keep what they had. A community entry may
+move to `official` with the same repository and releases.
+
+### Rules for a listing
+
+[What a listed package needs](publishing.md#1-prepare-the-repository) is
+one set of rules in [tools/extension_directory.py](../../tools/extension_directory.py).
+It checks a submission, the daily update and a maintainer's `add`, and
+`try` gives the author the same answer for a folder. It reads the files and
+never imports or runs them. Authors run it on every push through
+[check-extension.yml](../dev/github_actions.md#check-extensionyml), with the
+rules of `main`. A stricter rule there turns their runs red, so change the
+[table for authors](publishing.md#1-prepare-the-repository) with it.
+
+`python tools/extension_directory.py check` runs the rules that need no
+network over both files, and keeps the index within 4 MiB. With `--against`
+and the published index it also refuses anything the directory would lose.
+The website's workflow does that before every deployment
+([github_actions.md](../dev/github_actions.md#siteyml)), so a branch
+that is behind `main` cannot bring a withdrawn extension back.
+After a branch with a new official release was deployed, merge it before
+`main` deploys again.
+
+### List, update and withdraw a community extension
+
+A [submission](publishing.md#4-submit-it) is a GitHub issue. The
+[extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
+posts the result of the check on it. To approve it, read the source at the
+commit in the newest result, then add the label `extension-approved`. That
+opens a pull request listing exactly this commit. Compare the commit it
+shows with the one you read before merging, and merge only pull requests
+that the workflow opened from this repository, never one from a fork. An edit of the issue
+removes the label, since the new text may name another version. Merging the
+pull request deploys the website. The daily pull request with newer
+versions is reviewed the same way, through its compare links.
+
+The same steps by hand, from the repository's root with Python 3.12:
+
+```sh
+python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py update               # or the ids to look at
+python tools/extension_directory.py withdraw owner-tool "Why it left"
+python tools/extension_directory.py check
+```
+
+`withdraw` works for official and community extensions. The reason is
+shown to everybody who has the extension, so write it for them. An empty
+reason lists the extension again and keeps the field. While an entry is
+withdrawn, `add`, `update` and submissions leave it alone.
+
 ### Add an official extension
 
 Gamma maintainers review the package and its tests. For a bundled package,
 place the reviewed files under `backend/gamma/builtin_extensions/<id>/`
 and verify they match the pinned repository revision. Add the name,
-repository and release history to [official.json](official.json) and a
+repository and release history to [official.json](../../backend/gamma/builtin_extensions/official.json) and a
 row to the [official list](README.md#official-extensions). Keep historical
 entries so operators of older servers can select a compatible release.
 The index is maintained in Gamma. A package cannot declare itself official.
 
 Each key in the index is the stable package id. Its object contains
-`name`, an HTTPS `repository` and a `releases` array. Each release has the
+`name`, an HTTPS GitHub `repository` and a `releases` array. Each release has the
 manifest's `version` and `apiVersion`, plus the complete 40-character Git
 `commit`. Use one entry per version. Before merging a new release, confirm
 the commit is published, check its manifest against the index and compare
 any bundled files with that commit. A Git branch can move after review.
+
+For a package listed without bundling it, include the reviewed
+`gamma.json` object as `manifest` beside `releases`. For a bundled
+package omit it. Gamma and the website read the bundled manifest directly.
+The [directory build](../../sites/README.md#extension-directory) generates
+one listing page per id and attaches these manifests to the public index.
+Run `node build.mjs --strict` from `sites/` with its dependencies installed.
+Include these checks in the release review.
+
+- The published commit matches the version, entry files and API requirement.
+- Both the website and Gamma show the intended name, description and
+  contributions. An older supported host selects its own compatible commit.
+- No existing version changes repository or commit. Release corrections use
+  a new version. Admins refresh metadata and review each code update separately.
 
 The backend test suite runs Python `unittest` discovery in each bundled
 folder with top-level `test_*.py` files. Keep those tests offline and
@@ -226,6 +315,7 @@ independent of the host. The package should also explain how to run them
 in its own repository.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
-tests/test_extensions.py -q`. Run the package's own tests and the
+tests/test_extension_market.py tests/test_extension_directory.py tests/test_extensions.py -q`,
+and from the repository's root `python tools/extension_directory.py check`. Run the package's own tests and the
 [extension browser scenarios](../../frontend/tests/e2e/scenarios/extensions.mjs)
 before merging.

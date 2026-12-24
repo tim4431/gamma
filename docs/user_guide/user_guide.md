@@ -345,7 +345,7 @@ A connection is a sign-in, a subscription or an API key plus the address the cha
 | **Custom endpoint** | API key, if the server wants one | Any OpenAI-compatible address: a gateway such as LiteLLM, a service not listed here such as xAI or Mistral, or a local server such as vLLM, llama.cpp, LM Studio, or Ollama on another computer |
 
 - **Subscriptions.** ChatGPT, Kimi Code, the Qwen and GLM Coding Plans and OpenCode Go are subscriptions. A coding-plan subscription is an API key the vendor's console makes for that plan, pointed at the plan's own address; Alibaba allows the Qwen Coding Plan only inside coding tools. ChatGPT and OpenCode Go say what is left of the plan in a line on their card, which leads to **Usage › Plans**.
-- **Gemini and a Google plan.** Use [Antigravity on your computer](#agents-on-your-computer) for chat with your Google AI plan. For Gamma AI tasks such as translation, connect a Gemini API key. Eligible Pro and Ultra subscribers can [claim monthly credits](https://aistudio.google.com/docs/google-ai-plans) for a paid key. Additional usage can incur charges. If you used the old Gemini sign-in, select a new connection for any tasks that used it.
+- **Gemini and a Google plan.** Under **Sign in or subscription**, choose **Gemini subscription** to set up [Antigravity on your computer](#agents-on-your-computer) for chat and comments. In Gamma Desktop, sign in with Google, turn on Antigravity and select it in the chat header. You can also set it up in **Settings → AI → Local agents**. For Gamma AI tasks such as translation, choose **Gemini** under **API key**. Eligible Pro and Ultra subscribers can [claim monthly credits](https://aistudio.google.com/docs/google-ai-plans) for a paid key. Additional usage can incur charges. If you used the old Gemini sign-in, select a new connection for any tasks that used it.
 - **Local servers.** Ollama and a custom endpoint can be saved without a key. Ollama's calls count as free (**Local**) under Usage; for a custom endpoint that costs nothing, such as LM Studio (`http://localhost:1234/v1`), set **Billing** below.
 - **Billing.** Under **More options**, **Billing** says how a key's calls are paid for: **Auto** (what the service says, shown beside it), **Pay per token**, **Subscription** or **Free (local)**. It decides only how Usage counts them: only pay-per-token calls get an estimated cost.
 - There is no Anthropic subscription sign-in, since Anthropic's terms do not allow one: Claude is reached with a Console key.
@@ -709,19 +709,31 @@ Your library lives on your server. For the train or a lab without Wi-Fi, keep an
 
 In a workspace you own, open **Add → Add GitHub repository…**. You can also paste a GitHub repository URL into **Add** and press Enter. A desktop app or a computer running Git is optional.
 
-1. Enter `owner/repository` or a GitHub.com repository URL. Leave **Branch** empty for the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
-2. Public projects can be read anonymously. For a private repository or to push, [create a fine-grained token](https://github.com/settings/personal-access-tokens/new). Limit it to that repository and give **Contents** read access, or read and write for publishing. Enter the token on a trusted Gamma server over HTTPS. Each workspace owner connects their own token.
+1. Connect GitHub once. Choose **Connect → Sign in at GitHub…**, copy the code, enter it on GitHub's page and allow Gamma. Then choose at GitHub which repositories Gamma may use, all of them or only some. Where your server does not offer this, connect with an access token: see [below](#connecting-with-a-token). A public repository needs no connection to read.
+2. Choose a repository. Type part of its name to search. **Enter a URL instead** takes any other repository, such as a public one. **Branch** starts at the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
 3. Choose **Preview files**. Check the list, the branch and the excluded paths. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
 
 Open a source file and edit it in the [code editor](#code-editor). Changes autosave in Gamma. The folder button in the editor switches files. Choose **Manage files…** to find a file or, as an owner, create, upload, move or delete one. Enter a path such as `chapters/results.tex` to create subfolders. A rename can move a file to a new directory.
 
 **To sync**, click the branch in the editor or **GitHub** in the folder. An up arrow counts saved files with changes. A down arrow means the branch moved. Expand a file to see the difference. When both sides edited the same text, choose **Keep Gamma** or **Take GitHub**. Either choice retains independent changes. If there are several conflicts in a text file, expand it to pick a version for each passage. The buttons below the comparison choose one side for the whole file. Use **Download ZIP** to keep a copy of your saved files before pulling. **Delete file** means that side deleted it. Choose **Pull changes** to apply the result. A pull never publishes your edits.
 
-Review outstanding suggestions and select the files you want to publish. Include both paths for a rename. Enter a commit message and choose **Commit and push**. If GitHub has moved on, check again and pull first. A protected branch may require your usual GitHub review process.
+Others can keep writing while you pull or push: only a change to a file you are pulling or pushing asks you to look again. Review outstanding suggestions and select the files you want to publish. Include both paths for a rename. Enter a commit message and choose **Commit and push**. If GitHub has moved on, check again and pull first. A protected branch may require your usual GitHub review process.
 
 **For LaTeX**, type a citation key, title or label inside `\cite{` or `\ref{`. The editor also suggests paths in `\input{`, `\includegraphics{` and bibliography commands. Use the arrow keys and Tab to accept, or click a suggestion. Escape closes the list.
 
-Choose **Access** in GitHub sync to replace or remove your token. To disconnect the folder, open its menu and choose **Stop syncing…**. You can keep the files as ordinary Gamma pages or remove them. The repository on GitHub stays unchanged.
+Your connection serves every GitHub folder in the workspaces you own. **Settings → Workspaces → GitHub** shows it, and **Manage** there chooses the repositories Gamma may use, connects again or disconnects. Disconnecting makes Gamma forget its access and leaves the folders. To end it at GitHub too, choose **See Gamma's access at GitHub** first and remove Gamma there. Each workspace owner connects their own account.
+
+**Access** in GitHub sync has the folder's settings. **Branch** follows another branch, for example when yours was merged and deleted. The next check shows how the new branch differs. A repository that is renamed or moved on GitHub keeps syncing.
+
+#### Connecting with a token
+
+Choose **Use an access token…** (or **Connect…**) and follow **Create a fine-grained token**. Select the repositories and give **Contents** read access, or read and write for publishing. Enter the token only on a server you trust, over HTTPS.
+
+**Use a token for this repository only**, in the Add dialog or under **Access**, keeps a token for one folder instead of your connection. A repository you were invited to as an outside collaborator needs this, with a classic token.
+
+#### Disconnecting a folder
+
+Open the folder's menu and choose **Stop syncing…**. You can keep the files as ordinary Gamma pages or remove them. The repository on GitHub stays unchanged.
 
 ### Synced folders and files
 
@@ -951,11 +963,66 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 
 ## In-app extensions
 
-Sign in and open **Settings → Extensions**. Your server operator chooses
-which packages to install. Enable a tool you trust, then choose **Open**
-if it has a launcher. The first launcher has a button on the top bar.
-Find the others in the account menu, or use **More** on a phone. Tools
-that only listen for events can run without a button.
+Sign in and choose **Extensions…** from your account menu, or
+**Settings → Extensions → Browse extensions**. **Discover** lists what the
+[public directory](https://gammapdf.com/extensions/) offers, official and
+community. **Installed** shows the tools on this server, and **Updates**
+the ones with a newer version. Sort by stars, last update or name, and
+show only official or community extensions. A search covers every
+extension. Try `@enabled` to see yours. The command palette also has **Browse
+extension marketplace**.
+
+Select a tool to read its page: the README, **Features** (what it adds to
+Gamma), **Versions** and, once it is on, **Options**. Choose **Enable and
+open** for a tool you trust. Open it again from your account menu or
+**More** on a phone. Tools that only listen for events run without a
+launcher. **Disable** turns it off for you alone.
+
+**Settings → Extensions** lists the installed tools with a switch each.
+The buttons beside a switch open the tool, keep it on the top bar, and
+open its options or its page.
+
+**Show a button.** Turn on **Show on the top bar** in **Settings →
+Extensions** or under a tool's **Options**. You can also right-click
+or hold an empty spot on the top bar and choose **Extension buttons**.
+Hiding a button leaves the tool, its open views and its schedules running.
+
+**Change a button.** Right-click it, hold it or focus it and press
+Shift+F10. Choose an icon with or without a label, move the button, or
+turn on **Click again to close** for a tab or dock. For a tool with
+several views, **Opens** selects the default view. The same choices
+are available under **Options**. Phones use **More** even
+when you have chosen buttons for wider screens.
+
+On the public directory, **Open in your Gamma** takes you to a listing on
+the server you enter. This leaves the extension off until you choose to
+enable it.
+
+**To install**, a server admin chooses **Install…** on a listed extension,
+or **Add from GitHub…** for any public repository, with an optional branch,
+tag or commit. Either way Gamma first shows the exact commit and what it
+adds. Read the linked source, then choose **Install on server**. Python
+extensions have access to all data on the server. **Community** extensions
+passed the directory's checks, but nobody vouches for their code.
+
+**To update**, choose **Update…** on one extension or **Update all…**.
+**Check for updates** reads the directory again and asks GitHub about the
+extensions that are not listed there. One installed from a branch follows
+that branch, one from a version tag follows newer version tags, and one
+from a commit stays where it is. To go back, open **Versions** and install
+an earlier one.
+
+**Uninstall…** removes the code for everyone while keeping their stored
+data. An extension marked **Withdrawn** has left the directory for the
+reason shown. An installed copy keeps running until an admin uninstalls
+it. For setup and recovery see the
+[server instructions](../dev/extensions.md#install-from-the-marketplace).
+
+**To publish your own**, choose **Publish an extension…** and enter its
+GitHub repository and version tag. You finish on GitHub, where the checks
+and a maintainer answer. The [publishing guide](../extensions/publishing.md)
+has every step, with a check to run before you submit. To make one, start
+from the [developer guide](../extensions/README.md).
 
 **Incompatible version** means the installed package needs a different
 extension API. Settings shows both versions. Ask the server operator to
@@ -1137,7 +1204,7 @@ Account menu → **Settings**, or **Ctrl+,**; the card with your name at the top
 | Citations | Your citation style and its language, what Copy bibliography gives, the styles you added |
 | Language & translation | Interface language, what translates and into what, its effort and speed, the selection translator, the glossary |
 | Keyboard | Every shortcut, rebindable: filter them, press keys to find what they do, or show only the ones you changed or that clash |
-| [Extensions](#in-app-extensions) | Enable and open installed tools or clear their private data |
+| [Extensions](#in-app-extensions) | Browse the marketplace, enable a tool or clear its private data |
 | AI → Local agents, Models, Usage, Chat, Tools & permissions, Integrations | The agents on your computers (where there are any), the model for each task and the connections, tokens and estimated spend, defaults, agent permissions, assistants |
 | Workspaces, Backups, Maintenance | Every workspace in one list (personal, shared, clones and Zotero links; administrators see every shared one and make them there), your Zotero account, snapshots, the papers' metadata, text and index health, and for administrators the OCR of scanned PDFs |
 | Users, Server (administrators) | Accounts (search, people, admins, guests, one editor each), who waits to join (invitations by e-mail, requests to join), Gamma Cloud sign-in, guests, reports; public URL, online services, network proxy, server backups, the log |

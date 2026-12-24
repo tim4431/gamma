@@ -7,7 +7,8 @@ import { sameJson } from "../shared/model/blockModel.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";
-import { createSlot, hasLauncher, isExtensionTab, viewsOf } from "./model";
+import { createSlot, isExtensionTab, viewsOf } from "./model";
+import { changeButton, extensionLaunchers, launchView, swapButtons } from "./launchers";
 
 const empty = { items: [], loading: true };
 const disabled = new URLSearchParams(window.location.search).get("extensions") === "off";
@@ -16,6 +17,7 @@ export function useExtensions(owner, options) {
   const { workspaceId, pageId, tabs, layout } = options;
   const scope = owner && workspaceId && !disabled ? owner + "@" + workspaceId : "";
   const [catalog, setCatalog] = useState(empty);
+  const [explorer, setExplorer] = useState(null);
   const [selected, select] = useState({});
   const [dialog, showDialog] = useState("");
   const [docks, showDocks] = useState([]);
@@ -25,14 +27,15 @@ export function useExtensions(owner, options) {
   const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
   const current = catalog.owner === owner && scope ? catalog : empty;
   const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
-  const launchers = useMemo(() => enabled.filter(hasLauncher), [enabled]);
-  const views = useMemo(() => enabled.flatMap(viewsOf), [enabled]);
+  const launchers = useMemo(() => extensionLaunchers(enabled, options.buttons), [enabled, options.buttons]);
+  const buttons = launchers.filter((launcher) => launcher.show);
+  const views = useMemo(() => launchers.flatMap((launcher) => launcher.views), [launchers]);
   const byKey = useMemo(() => new Map(views.map((v) => [v.key, v])), [views]);
   const tab = scope && selected.scope === scope ? selected.id : "";
   const clients = useMemo(() => new Map(), [scope]);
   const slots = useMemo(() => new Map(), [scope]);
 
-  async function request(path = "", init) {
+  async function request(path = "", init, report = true) {
     if (writes.count) {
       // Concurrent saves can finish out of order. Reconcile once they settle.
       writes.refresh = true;
@@ -47,7 +50,7 @@ export function useExtensions(owner, options) {
       ));
       return extensions;
     } catch (error) {
-      if (pending.current === sequence) {
+      if (report && pending.current === sequence) {
         setCatalog((prev) => ({ ...(prev.owner === owner ? prev : empty), owner, loading: false, error: error.message }));
       }
       throw error;
@@ -61,6 +64,16 @@ export function useExtensions(owner, options) {
 
   const actions = useStableActions({
     reload: () => request().catch(() => {}),
+    browse: (id = "", ref = "", page = "") => {
+      options.onBrowse();
+      setExplorer({ owner, id, ref, page });
+    },
+    closeMarket: () => setExplorer(null),
+    manage: (operation, payload) => request("/market/" + operation, jsonInit("POST", payload), false),
+    toggle: (item, active) => actions.save(item, {
+      enabled: active,
+      ...(!item.revision ? { zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" } : {}),
+    }),
     context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
     status: options.onStatus,
     adopt: options.onJob,
@@ -89,9 +102,19 @@ export function useExtensions(owner, options) {
         options.onCloseDock(key);
       } else showDialog("");
     },
+    changeButton: (id, patch) => options.setButtons((prev) => changeButton(prev, id, patch)),
+    toggleButton: ({ item, show }) => {
+      actions.changeButton(item.id, { show: !show });
+      if (show) options.sayUndoable(t("Hidden from the top bar."), () => actions.changeButton(item.id, { show: true }));
+    },
+    moveButton: (id, direction) => {
+      const index = buttons.findIndex((b) => b.item.id === id);
+      const neighbor = buttons[index + direction]?.item.id;
+      if (index >= 0 && neighbor) options.setButtons((prev) => swapButtons(prev, id, neighbor));
+    },
     open: (id, target, viewId) => {
-      const view = views.find((v) => v.item.id === id && (!viewId || v.id === viewId));
-      if (!view) { options.onMissing(); return; }
+      const view = launchView(launchers.find((l) => l.item.id === id), viewId, target);
+      if (!view) { actions.browse(id); return; }
       const { key } = view;
       options.onLaunch(view);
       if (target != null) navigate((prev) => ({ ...prev, [key]: { target } }));
@@ -99,7 +122,7 @@ export function useExtensions(owner, options) {
       if (view.location === "tab") options.onTab(key, view.title);
       if (view.location === "dock") showDocks((prev) => prev.includes(key) ? prev : [...prev, key]);
     },
-    save: (item, changes) => request("/" + item.id, jsonInit("PUT", { revision: item.revision, ...changes })),
+    save: (item, changes) => request("/" + item.id, jsonInit("PUT", { revision: item.revision, build: item.build, ...changes })),
     forget: (item) => options.confirm({
       title: t("Clear data for {name}?", { name: item.name }),
       message: t("This permanently deletes your extension settings, stored data and Inbox entries from this server."),
@@ -123,6 +146,20 @@ export function useExtensions(owner, options) {
       }
     },
   });
+
+  // Public directory links open a detail or prefill the repository fields.
+  // Checking the repository always requires a separate user action.
+  useEffect(() => {
+    if (!options.ready || !owner || disabled) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("extension");
+    if (!id) return;
+    const ref = url.searchParams.get("ref") || "";
+    url.searchParams.delete("extension");
+    url.searchParams.delete("ref");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    actions.browse(id, ref);
+  }, [options.ready, owner, actions.browse]);
 
   useEffect(() => {
     setCatalog(empty);
@@ -189,7 +226,8 @@ export function useExtensions(owner, options) {
     });
   }
 
-  return { ...actions, ...current, enabled, launchers, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+  return { ...actions, ...current, enabled, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+    market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };
 }

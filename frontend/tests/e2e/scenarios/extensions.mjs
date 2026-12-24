@@ -1,6 +1,39 @@
 import fs from "node:fs";
 import path from "node:path";
+import { buildExtensions } from "../../../../sites/extensions.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
+
+// Search must work with the first listing, even before the catalog grows.
+// Keep the browser on an intercepted origin until it visits the test server.
+async function serveDirectory(ctx, folder) {
+  const root = path.join(folder, "site");
+  const packages = path.join(root, "backend/gamma/builtin_extensions");
+  fs.mkdirSync(packages, { recursive: true });
+  const id = "example.listener", name = "Page listener";
+  const release = { version: "1.0.0", apiVersion: 2 };
+  const index = { [id]: { name, repository: "https://github.com/sample/" + id,
+    releases: [{ ...release, commit: "a".repeat(40) }], manifest: { id, name, ...release, activate: true } } };
+  fs.writeFileSync(path.join(packages, "official.json"), JSON.stringify(index));
+  fs.mkdirSync(path.join(root, "sites"));
+  // Strangers write these, one of them withdrawn since.
+  const community = (key, manifest, extra) => ({ [key]: { name: manifest.name, repository: "https://github.com/" + key.replace(".", "/"),
+    releases: [{ ...release, commit: "c".repeat(40) }], manifest: { id: key, ...release, ...manifest }, ...extra } });
+  fs.writeFileSync(path.join(root, "sites/community.json"), JSON.stringify({
+    ...community("north.markup", { name: "Markup", description: "Shows <img src=x> & <b>bold</b>" }),
+    ...community("north.retired", { name: "Retired" }, { withdrawn: "Its <b>account</b> was taken over." }),
+  }));
+  const pages = new Map();
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); // as build.mjs has it
+  await buildExtensions({ root, repo: "https://github.com/sample/app", branch: "main", esc,
+    template: '<main class="directory">{{content}}</main><script src="/site.js"></script>',
+    write: (key, html) => pages.set("/" + key, html) });
+  await ctx.route("https://directory.test/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/site.js") return route.fulfill({ path: path.join(ROOT, "sites/site/site.js") });
+    const body = pages.get(url.pathname + "index.html");
+    return body ? route.fulfill({ contentType: "text/html; charset=utf-8", body }) : route.fulfill({ status: 404 });
+  });
+}
 
 // An event and a command can share named server actions with no custom
 // view, schedule, or assumptions about how often results arrive.
@@ -91,12 +124,20 @@ async function runCommand(page, title) {
   await menu.waitFor({ state: "hidden" });
 }
 
+async function launcherRow(page, name) {
+  await page.locator('[data-guide="header.account"]').click();
+  const row = page.getByRole("menuitem", { name, exact: true });
+  await row.waitFor();
+  return row;
+}
+
 // Exercise an installed package as a browser module, not a compiled-in view.
 export async function extensionScenarios({ browser, openPage, step, assertNoProblems, assertEq, assert, until }) {
   if (!wanted("extensions")) return;
   const server = new Server({ application: "extensions_e2e:app", env: {
     PYTHONPATH: path.join(ROOT, "backend", "tests"),
-  } });
+    GAMMA_EXTENSION_INSTALL: "1",
+  }, options: { extension_directory: "on" } });
   try {
     const root = path.join(server.dir, "extensions");
     server.env.GAMMA_EXTENSIONS_DIR = root;
@@ -112,6 +153,357 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await server.start();
     await server.manage("create-user", "ext-reader", "reader-password");
     const user = await new Account(server, "ext-reader", "reader-password").login();
+    await step("extensions: the public directory opens only the chosen listing on a user's server", async () => {
+      const ctx = await user.context(browser);
+      try {
+        await ctx.clearCookies();
+        await serveDirectory(ctx, server.dir);
+        const page = await openPage(ctx, "https://directory.test/extensions/");
+        const search = page.getByRole("searchbox", { name: "Search extensions" });
+        const listing = page.getByRole("link", { name: /Page listener/ });
+        await listing.waitFor();
+        await page.getByText("Shows <img src=x> & <b>bold</b>", { exact: true }).waitFor();
+        assertEq(await page.locator('.directory img, .directory [href*="north.retired"]').count(), 0, "markup is text, and a withdrawn listing has no row");
+        await page.goto("https://directory.test/extensions/north.retired/");
+        await page.getByText("Its <b>account</b> was taken over.").waitFor();
+        assertEq(await page.getByRole("button", { name: "Open in your Gamma" }).count(), 0);
+        await page.goto("https://directory.test/extensions/publish/");
+        await page.getByLabel("Repository").fill("https://github.com/sample/tools/releases/tag/v1.2.0");
+        assertEq(await page.getByLabel("Version tag").inputValue(), "v1.2.0");
+        await page.goto("https://directory.test/extensions/");
+        await search.fill("missing");
+        await page.locator("[data-no-results]").waitFor();
+        assertEq(await listing.isVisible(), false);
+        await page.getByRole("button", { name: "Clear search" }).click();
+        assertEq(await search.inputValue(), "");
+        assertEq(await search.evaluate((el) => el === document.activeElement), true);
+        await listing.waitFor();
+        await search.fill("unknown");
+        await search.press("Escape");
+        await listing.waitFor();
+        assertEq(await search.inputValue(), "");
+        await search.fill("  LISTENER   sample activation  ");
+        await listing.waitFor();
+        assertEq(await page.locator("[data-no-results]").isVisible(), false);
+        await listing.click();
+        await page.getByRole("button", { name: "Open in your Gamma" }).click();
+        const address = page.getByLabel("Your Gamma server address");
+        for (const value of ["file:///tmp", "javascript:void(0)", "https://alice:private@server.invalid"]) {
+          await address.fill(value);
+          await address.press("Enter");
+          await page.getByRole("alert").filter({ hasText: /.+/ }).waitFor();
+          assertEq(new URL(page.url()).origin, "https://directory.test");
+        }
+        await address.fill(server.base + "/some/page?share=discard#fragment");
+        const visit = page.waitForRequest((r) => r.isNavigationRequest());
+        await page.getByRole("button", { name: "Open Gamma", exact: true }).click();
+        assertEq((await visit).url(), server.base + "/?extension=example.listener");
+        await page.getByLabel("Username", { exact: true }).fill("ext-reader");
+        const password = page.getByLabel("Password", { exact: true });
+        await password.fill("reader-password");
+        await password.press("Enter");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.getByRole("heading", { name: "Page listener" }).waitFor();
+        assert(!new URL(page.url()).searchParams.has("extension"));
+        await market.getByRole("button", { name: "Enable", exact: true }).waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: review a GitHub snapshot, install, update an open tab and uninstall", async () => {
+      await server.manage("create-user", "ext-admin", "test-password");
+      await server.manage("set-admin", "ext-admin", "on");
+      const admin = await new Account(server, "ext-admin", "test-password").login();
+      const ctx = await admin.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        let reviews = 0, build;
+        page.on("request", (r) => {
+          if (r.url().endsWith("/market/preview")) reviews++;
+          if (r.method() === "PUT" && r.url().endsWith("/api/extensions/sample.timer")) build = r.postDataJSON().build;
+        });
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const review = page.getByRole("dialog", { name: "Review extension" });
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const entry = (id) => market.locator(`.marketItem[data-id="${id}"]`);
+        const settings = async () => {
+          await page.locator('[data-guide="header.account"]').click();
+          await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+          await settingsPane(page, "Extensions");
+        };
+        await page.goto(server.base + "/?extension=sample%2Freading-timer&ref=v1.0.0");
+        const input = page.getByPlaceholder("owner/repo or GitHub URL");
+        await input.waitFor();
+        assertEq(await input.inputValue(), "sample/reading-timer");
+        assertEq(reviews, 0, "deep links never check a repository");
+        assert(!new URL(page.url()).searchParams.has("extension"));
+        await button("Cancel").click();
+        const search = market.getByRole("searchbox");
+        await search.fill("https://github.com/sample/reading-timer/tree/v1.0.0");
+        await search.press("Enter");
+        await button("Check extension").click();
+        await review.getByText(/bbbbbbbb/).waitFor();
+        await review.locator('[role="status"][data-channel="official"]').waitFor();
+        assertEq(reviews, 1);
+        await button("Install on server").click();
+        await market.getByRole("heading", { name: "Reading timer" }).waitFor();
+        await button("Enable and open").click();
+        await page.getByText("Time your reading", { exact: true }).waitFor();
+        assertEq(build, "b".repeat(40), "activation names the build in the review");
+        assertEq(reviews, 1, "confirming a release uses the checked bytes");
+        // The directory loaded by itself, so its newer release is offered.
+        await runCommand(page, "Browse extension marketplace");
+        await search.fill("@updates timer");
+        await entry("sample.timer").waitFor(); // the directory says there is an update
+        await search.press("ArrowDown");
+        assert(await entry("sample.timer").locator(".marketItemMain").evaluate((el) => el === document.activeElement), "↓ reaches the row, not its button");
+        assertEq(reviews, 1, "reading the directory never downloads a package");
+        await entry("sample.timer").getByRole("button", { name: "Update Reading timer…" }).click();
+        await review.getByRole("link", { name: "Compare changes" }).waitFor();
+        await button("Update on server").click();
+        await market.getByRole("heading", { name: "Reading timer" }).waitFor();
+        await button("Close extensions").click();
+        await page.getByText("Start a reading session", { exact: true }).waitFor();
+        assertEq(reviews, 2, "updating uses the reviewed revision");
+        // An earlier release goes through the same review, with a warning.
+        await settings();
+        await button("Details of Reading timer").click();
+        await page.getByRole("button", { name: "Close settings" }).waitFor({ state: "hidden" });
+        await market.getByRole("button", { name: "Versions", exact: true }).click();
+        await button("Install version 1.0.0…").click();
+        await review.getByText(/This is an older version/).waitFor();
+        await button("Close Review extension").click();
+        await market.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: "Uninstall…" }).click();
+        await button("Uninstall").click();
+        await page.getByText("Start a reading session", { exact: true }).waitFor({ state: "hidden" });
+        await search.fill("@official timer");
+        await entry("sample.timer").getByRole("button", { name: "Install Reading timer…" }).click();
+        await review.locator('[role="status"][data-channel="official"]').waitFor();
+        await button("Close Review extension").click();
+        assertEq(await page.locator('.extensionButton[data-extension="sample.timer"]').count(), 0);
+        await button("Close extensions").click();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: discover a community package, update several at once and publish", async () => {
+      const admin = await new Account(server, "ext-admin", "test-password").login();
+      const ctx = await admin.context(browser);
+      try {
+        // Drawn, a README nested this deep crashes the tab.
+        const nested = "**/api/extensions/market/readme*";
+        await ctx.route(nested, (route) => route.fulfill({ json: { markdown: "> ".repeat(2000) + "a", repository: "", commit: "", build: "" } }));
+        const page = await openPage(ctx, server.base + "/?extension=lab-tools.flash-cards");
+        await page.getByText("The README could not be loaded.").waitFor();
+        await ctx.unroute(nested);
+        // A link to a withdrawn one says so instead of opening another.
+        await page.goto(server.base + "/?extension=north-lab.old-notes");
+        await page.getByRole("region", { name: "Old notes" }).getByText(/Withdrawn from the extension directory/).waitFor();
+        await page.goto(server.base + "/?extension=lab-tools.flash-cards");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const review = page.getByRole("dialog", { name: "Review extension" });
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const install = async () => { await button("Install on server").click(); await review.waitFor({ state: "hidden" }); };
+        const readme = market.locator(".marketReadme");
+        await readme.getByRole("table").waitFor();
+        assertEq(await readme.locator("script").count(), 0, "a README's HTML is left out");
+        assertEq(await readme.getByRole("link").first().getAttribute("target"), "_blank");
+        await until(() => readme.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0), { what: "the package's picture arrives through Gamma" });
+        assertEq(await market.locator('.marketItem[data-id="north-lab.old-notes"]').count(), 0, "a withdrawn package is not offered");
+        await market.getByRole("button", { name: "Install…", exact: true }).click();
+        await review.locator('[role="status"][data-channel="community"]').waitFor();
+        await install();
+        // Two more: one behind its listing, one that follows a branch.
+        for (const [repository, ref] of [["sample/reading-timer", "v1.0.0"], ["sample/field-notes", "main"]]) {
+          await button("Add from GitHub…").click();
+          await page.getByPlaceholder("owner/repo or GitHub URL").fill(repository);
+          await page.getByPlaceholder("Default branch").fill(ref);
+          await button("Check extension").click();
+          await install();
+        }
+        const updates = market.getByRole("button", { name: /^Updates/ });
+        await updates.waitFor();
+        assertEq(await updates.innerText().then((text) => text.replace(/\D/g, "")), "1", "an unlisted package is checked only on request");
+        await button("Check for updates").click();
+        await button("Check for updates").getByText("2 updates available").waitFor();
+        assert((await updates.innerText()).includes("2"), "the branch's new commit is found");
+        await updates.click();
+        await button("Update all…").click();
+        const dialog = page.getByRole("dialog", { name: "Update extensions" });
+        await dialog.getByText("1.0.0 → 1.1.0").waitFor();
+        await dialog.getByRole("button", { name: "Update 2 extensions" }).click();
+        await until(async () => await dialog.getByText("Updated", { exact: true }).count() === 2, { what: "both packages updated" });
+        await dialog.getByRole("button", { name: "Done" }).click();
+        await updates.waitFor({ state: "detached" });
+        // The branch is still followed: nothing newer, and nothing pinned.
+        const { extensions } = await admin.api("/api/extensions");
+        assertEq(extensions.find((item) => item.id === "sample.field-notes").source.ref, "main");
+        await button("Publish an extension…").click();
+        const publish = page.getByRole("dialog", { name: "Publish an extension" });
+        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes");
+        assert(await publish.getByRole("button", { name: "Continue on GitHub" }).isDisabled(), "a version tag is required");
+        await publish.getByLabel("Repository").fill("https://github.com/sample/field-notes/releases/tag/v1.0.0");
+        assertEq(await publish.getByLabel("Version tag").inputValue(), "v1.0.0");
+        await ctx.route("https://github.com/**", (route) => route.fulfill({ body: "form" }));
+        const form = ctx.waitForEvent("page");
+        await publish.getByRole("button", { name: "Continue on GitHub" }).click();
+        const address = new URL((await form).url());
+        assertEq(address.searchParams.get("template"), "extension_submission.yml");
+        assertEq(address.searchParams.get("repository"), "https://github.com/sample/field-notes");
+        await (await ctx.pages().at(-1)).close();
+        await button("Cancel").click();
+        await button("Close extensions").click();
+        // Settings holds the same list, and uninstalls from the row.
+        const openExtensions = async () => {
+          await page.locator('[data-guide="header.account"]').click();
+          await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+          await settingsPane(page, "Extensions");
+        };
+        await openExtensions();
+        const row = page.locator('.setRow[data-setting="Flash cards"]');
+        await row.getByText("Version 0.3.0 · By lab-tools").waitFor();
+        // A refused switch keeps the list under its message.
+        await page.route("**/api/extensions/lab-tools.flash-cards", (route) => route.fulfill({ status: 409, json: { detail: "Changed elsewhere." } }));
+        await row.getByRole("checkbox", { name: "Enable Flash cards" }).click();
+        await page.locator(".settingsPane").getByText("Changed elsewhere.").waitFor();
+        assert(await row.isVisible(), "the installed list stays");
+        await page.unroute("**/api/extensions/lab-tools.flash-cards");
+        await page.locator(".settingsPane").getByRole("button", { name: "Reload" }).click();
+        await page.locator(".settingsPane").getByText("Changed elsewhere.").waitFor({ state: "detached" });
+        // Adding what is there already leads to its page.
+        await button("Add from GitHub…").click();
+        await page.getByPlaceholder("owner/repo or GitHub URL").fill("https://github.com/lab-tools/flash-cards/releases/tag/v0.3.0");
+        await button("Check extension").click();
+        await button("View installed extension").click();
+        await market.getByRole("heading", { name: "Flash cards", exact: true }).waitFor();
+        await button("Close extensions").click();
+        await openExtensions();
+        await row.getByRole("button", { name: "Uninstall Flash cards…" }).click();
+        await button("Uninstall").click();
+        await row.waitFor({ state: "detached" });
+        await button("Close settings").click();
+        // At the largest interface size, admin controls must still leave
+        // the Close button reachable on a small phone.
+        await page.evaluate(() => localStorage.setItem("gamma-ui-scale", "1.6"));
+        await page.setViewportSize({ width: 320, height: 740 });
+        await page.goto(server.base + "/?extension=daily-arxiv");
+        await button("Back to extensions").click();
+        await button("Check for updates").waitFor();
+        assert(await button("Close extensions").evaluate((el) => el.getBoundingClientRect().right <= innerWidth),
+          "the admin header fits the screen at 160%");
+        assert(await market.evaluate((node) => node.scrollWidth <= node.clientWidth), "the list fits the screen at 160%");
+        await button("Close extensions").click();
+        assertNoProblems(page, [/README is nested too deeply/, /PUT \/api\/extensions\/lab-tools\.flash-cards -> 409$/]); // both made above
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: compact directory handoff, Back and member search", async () => {
+      const ctx = await user.context(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        const page = await openPage(ctx, server.base + "/?extension=daily-arxiv");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.getByRole("heading", { name: "Daily arXiv" }).waitFor();
+        await market.getByRole("button", { name: "Back to extensions" }).click();
+        const search = market.getByRole("searchbox");
+        await search.fill("find papers");
+        assertEq(await market.getByRole("button", { name: /Add from GitHub|Install .*…/ }).count(), 0);
+        await market.locator('.marketItem[data-id="daily-arxiv"] .marketItemMain').click();
+        await market.getByRole("button", { name: "Enable and open" }).waitFor();
+        await page.keyboard.press("F1");
+        const help = page.locator(".helpPanel.phone");
+        await help.locator('.helpRow[data-topic="highlights"]').click();
+        await help.locator('.helpTopic[data-topic="highlights"]').waitFor();
+        await page.goBack();
+        await help.locator(".helpHome").waitFor();
+        await page.goBack();
+        await help.waitFor({ state: "detached" });
+        await market.getByRole("heading", { name: "Daily arXiv" }).waitFor();
+        await page.goBack();
+        await search.waitFor();
+        assertEq(await search.inputValue(), "find papers");
+        assertEq(await market.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+        await market.getByRole("button", { name: "Close extensions" }).click();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: choose, order and configure top bar buttons independently of activation", async () => {
+      await server.manage("create-user", "ext-bar", "reader-password");
+      const account = await new Account(server, "ext-bar", "reader-password").login();
+      for (const id of ["example.reading-count", "example.totals", "example.listener"]) {
+        await account.api("/api/extensions/" + id, { method: "PUT", body: { enabled: true, revision: "" } });
+      }
+      const ctx = await account.context(browser);
+      try {
+        const page = await openPage(ctx, server.base);
+        await page.locator('body[data-listener-ready="1"]').waitFor();
+        const buttons = page.locator(".extensionButton");
+        assertEq(await buttons.count(), 0);
+        await page.locator(".topbar").first().click({ button: "right", position: { x: 3, y: 3 } });
+        await page.getByRole("menuitem", { name: "Extension buttons" }).click();
+        assertEq(await page.getByRole("menuitemcheckbox", { name: "Page listener" }).count(), 0);
+        await page.getByRole("menuitemcheckbox", { name: "Reading count" }).click();
+        const counter = page.locator('.extensionButton[data-extension="example.reading-count"]');
+        const menu = page.getByRole("menu", { name: "Actions for Reading count" });
+        await counter.click({ button: "right" });
+        await menu.getByRole("menuitemradio", { name: "Reading summary" }).click();
+        await counter.click();
+        const summary = page.getByRole("dialog", { name: "Reading summary" });
+        await summary.waitFor();
+        await page.keyboard.press("Escape");
+        await summary.waitFor({ state: "hidden" });
+        const totals = await launcherRow(page, "Totals");
+        await totals.click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Extension details…" }).click();
+        const details = page.getByRole("dialog", { name: "Extension marketplace" });
+        await details.getByRole("button", { name: "Options", exact: true }).click();
+        await details.getByRole("checkbox", { name: "Show Totals on the top bar" }).click();
+        await details.getByRole("button", { name: "Button shows" }).click();
+        await page.getByRole("menuitemradio", { name: "Icon only" }).click();
+        await details.getByRole("button", { name: "Close extensions" }).click();
+        await counter.click({ button: "right" });
+        await menu.getByRole("menuitem", { name: "Move later" }).click();
+        assertEq(await buttons.first().getAttribute("data-extension"), "example.totals");
+        assertEq(await buttons.first().innerText(), "");
+        await until(async () => {
+          const value = (await account.api("/api/prefs/profile")).value?.extensionButtons;
+          return value?.[0]?.id === "example.totals" && value[1]?.view === "summary";
+        }, { what: "the account saves button order and the user's default view" });
+        await page.reload();
+        await buttons.nth(1).waitFor();
+        assertEq(await buttons.first().getAttribute("data-extension"), "example.totals");
+        await (await launcherRow(page, "Reading count")).click();
+        await summary.waitFor();
+        await page.keyboard.press("Escape");
+        await summary.waitFor({ state: "hidden" });
+        await counter.click({ button: "right" });
+        await menu.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await counter.waitFor({ state: "detached" });
+        const undo = page.locator(".pillRetryBtn").filter({ hasText: "Undo" });
+        await undo.click();
+        await counter.waitFor();
+        await undo.waitFor({ state: "hidden" });
+        await counter.click({ button: "right" });
+        await menu.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await counter.waitFor({ state: "detached" });
+        await (await launcherRow(page, "Reading count")).click();
+        await summary.waitFor();
+        assertNoProblems(page);
+
+        // A new reader on the same browser can use Totals without inheriting
+        // the previous reader's opt-in, even before the first profile sync.
+        await server.manage("create-user", "ext-other", "reader-password");
+        const other = await new Account(server, "ext-other", "reader-password").login();
+        await other.api("/api/extensions/example.totals", { method: "PUT", body: { enabled: true, revision: "" } });
+        const { origins } = await ctx.storageState();
+        const shared = await other.context(browser, { storageState: { cookies: [], origins } });
+        try {
+          const second = await openPage(shared, server.base);
+          await launcherRow(second, "Totals");
+          assertEq(await second.locator(".extensionButton").count(), 0);
+          await until(async () => (await other.api("/api/prefs/profile")).value?.extensionButtons?.length === 0,
+            { what: "the second account starts with no toolbar choices" });
+          assertNoProblems(second);
+        } finally { await shared.close(); }
+      } finally { await ctx.close(); }
+    });
     await step("extensions: enable Daily arXiv, read matches, recover from a failed refresh and disable", async () => {
       const ctx = await user.context(browser);
       try {
@@ -140,7 +532,22 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await toggle.isChecked(), false);
         await toggle.click();
         await until(() => toggle.isChecked(), { what: "enabled on the server" });
+        const show = page.getByRole("button", { name: "Show Daily arXiv on the top bar" });
+        await show.waitFor();
+        assertEq(await show.getAttribute("aria-pressed"), "false");
+        assertEq(await launcher.count(), 0, "enabling alone adds no button");
+        await show.click();
         await page.getByRole("button", { name: "Close settings" }).click();
+        await launcher.click({ button: "right" });
+        const options = page.getByRole("menu", { name: "Actions for Daily arXiv" });
+        await options.getByRole("menuitemradio", { name: "Icon only" }).click();
+        assertEq(await launcher.innerText(), "");
+        await launcher.focus();
+        await page.keyboard.press("Shift+F10");
+        await options.getByRole("menuitemradio", { name: "Icon only", checked: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await options.waitFor({ state: "hidden" });
+        assert(await launcher.evaluate((el) => document.activeElement === el), "Escape returns to the extension button");
         await launcher.click();
         await dialog.getByLabel(/Keywords/).fill("quantum");
         await dialog.getByLabel(/Followed authors/).fill("Ada Stone");
@@ -174,8 +581,19 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await dialog.getByRole("article").count(), 2, "a failed job keeps the last edition");
         await launcher.click();
         assertEq(await tab.count(), 1, "repeated launches focus one tab");
-        await tab.getByRole("button", { name: "Close Daily arXiv" }).click();
+        await launcher.click({ button: "right" });
+        await options.getByRole("menuitemcheckbox", { name: "Click again to close" }).click();
+        await launcher.click();
         await dialog.waitFor({ state: "hidden" });
+        await tab.waitFor({ state: "detached" });
+        await launcher.click({ button: "right" });
+        await options.getByRole("menuitem", { name: "Hide from the top bar" }).click();
+        await launcher.waitFor({ state: "detached" });
+        const row = await launcherRow(page, "Daily arXiv");
+        await row.click({ button: "right" });
+        await options.getByRole("menuitem", { name: "Show on the top bar" }).click();
+        await launcher.waitFor();
+        assertEq(await launcher.innerText(), "", "hiding remembers the style");
         await page.setViewportSize({ width: 390, height: 820 });
         await page.locator('.phoneActions [data-guide="header.account"]').click();
         await page.getByRole("menuitem", { name: "Daily arXiv", exact: true }).click();
@@ -203,7 +621,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
       const ctx = await reader.context(browser);
       try {
         const page = await openPage(ctx, server.base);
-        await page.getByRole("button", { name: "Daily arXiv", exact: true }).waitFor();
+        await page.locator('[data-guide="header.inbox"]').waitFor();
+        assertEq(await page.locator(".extensionButton").count(), 0);
         await page.locator('[data-guide="header.inbox"]').click();
         await page.locator('.inboxRow[data-kind="extension"] .inboxMain').nth(1).click();
         const view = page.getByRole("region", { name: "Daily arXiv" });
@@ -267,7 +686,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const page = await openPage(ctx, server.base);
         const dock = page.getByRole("region", { name: "Reading count" });
         const launch = page.locator('.extensionButton[data-extension="example.reading-count"]');
-        await launch.click();
+        await (await launcherRow(page, "Reading count")).click();
         await dock.getByText("0 pages read").waitFor();
         await dock.getByRole("button", { name: "I finished a page" }).click();
         await dock.getByText("1 page read").waitFor();
@@ -284,7 +703,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await page.getByRole("menuitem", { name: "Restore previous layout" }).click();
         await page.locator('[data-panel-id="slot-right"] .readingCount').getByText("2 pages read").waitFor();
         await page.reload();
-        await launch.click();
+        await (await launcherRow(page, "Reading count")).click();
         await dock.getByText("2 pages read").waitFor();
         await page.goto(server.base + "/?extensions=off");
         await page.locator('[data-guide="header.account"]').click();
@@ -306,7 +725,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await account.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
         const page = await openPage(ctx, server.base);
         await page.locator('body[data-visits-active][data-listener-ready="1"]').waitFor();
-        await page.locator('.extensionButton[data-extension="example.visits"]').click();
+        await (await launcherRow(page, "Visits")).click();
         await page.getByText("Visit log", { exact: true }).waitFor();
         assertEq(await page.locator('.extensionButton[data-extension="example.listener"]').count(), 0);
         await runCommand(page, "Create a test page");
@@ -349,8 +768,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const dialog = page.getByRole("dialog", { name: "Totals" });
         const button = (name) => dialog.getByRole("button", { name, exact: true });
         const input = (name) => dialog.getByRole("textbox", { name, exact: true });
-        const launch = page.locator('.extensionButton[data-extension="example.totals"]');
-        await launch.click();
+        const launch = async () => (await launcherRow(page, "Totals")).click();
+        await launch();
         await input("Record total").waitFor();
         assertEq(await input("Read total").count(), 0);
         await button("Record total").click();
@@ -361,14 +780,14 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await button("Save").click();
         await dialog.getByText("Saved", { exact: true }).waitFor();
         await page.reload();
-        await launch.click();
+        await launch();
         assertEq(await input("Time zone").inputValue(), "America/Los_Angeles");
         assertEq(await input("Record total").inputValue(), "0 8 * * 1-5");
         await input("Record total").clear();
         await button("Save").click();
         await dialog.getByText("Saved", { exact: true }).waitFor();
         await page.reload();
-        await launch.click();
+        await launch();
         assertEq(await input("Record total").inputValue(), "");
         await button("Wait for stop").click();
         await dialog.getByText("Running…").waitFor();

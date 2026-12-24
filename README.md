@@ -129,7 +129,7 @@ Three coauthors, one `main.tex`. Maya corrects a measurement, Sam calculates the
 
 <a href="./docs/user_guide/user_guide.md#code-editor"><img alt="In main.tex, Maya replaces “about forty” with 40.2 seconds and Sam adds the period of 2.01 seconds. Alex types the result for gravity, 9.8 m/s², then clicks Accept all to keep the three named suggestions." src="./docs/assets/demos/demo-code-collab.webp" width="100%"></a>
 
-- **Open a [GitHub repository](./docs/user_guide/user_guide.md#github-repositories)** — choose a branch or directory in **Add → Add GitHub repository…**, edit together, review incoming changes and push selected files in one commit.
+- **Open a [GitHub repository](./docs/user_guide/user_guide.md#github-repositories)** — connect GitHub once, pick a repository in **Add → Add GitHub repository…**, edit together, review incoming changes and push selected files in one commit.
 - **Write in the same file** — sync your project folder to a shared workspace and invite coauthors as editors. Open a `.tex` file, a `.bib` file or a script in the code editor with syntax highlighting and line numbers. Select a passage to comment on it.
 - **Review each other's edits** — choose **Editing** to edit directly or **Reviewing** to show who changed what. Coauthors see your suggestions when you save. Review them inline or line by line, then accept or reject changes individually or for the whole file.
 - **Resolve overlapping edits** — Gamma autosaves when you pause and combines independent edits. If changes overlap, saving pauses. Open **Compare** to choose which version to keep for each difference.
@@ -140,7 +140,8 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 
 ## Connect your research
 
-- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your first tab](./docs/extensions/README.md#build-your-first-tab).
+- **[Extension marketplace](./docs/user_guide/user_guide.md#in-app-extensions)** opens from the account menu. Browse [official extensions](https://gammapdf.com/extensions/), enable tools for your account or [install a trusted GitHub repository](./docs/dev/extensions.md#install-from-the-marketplace) as a server admin.
+- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 

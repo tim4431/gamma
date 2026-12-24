@@ -1,6 +1,6 @@
 # gammapdf.com
 
-The product website: the front page, the pricing page, and the
+The product website: the front page, the pricing page, the extension directory and the
 repository's documents rendered as pages (the user guide and Help, the privacy policy,
 the Gamma Cloud terms, the design pages), served by a Cloudflare Worker with static assets.
 Nothing here is part of the app. The front page and `/pricing` are written by
@@ -27,6 +27,8 @@ sites/
                    page.html wraps a Markdown page on its own (the privacy policy, the terms),
                    doc.html one with the documentation sidebar
   build.mjs        assembles dist/ (see below)
+  extensions.mjs  generates the public directory, detail pages and JSON indexes
+  community.json  the community part of the extension directory
   src/index.js     the Worker: sends www and plain http to https://gammapdf.com,
                    serves everything else from the assets binding
   wrangler.jsonc   the Worker config, custom domains gammapdf.com + www
@@ -126,7 +128,7 @@ sites/
    link to the file on GitHub, so a document can point at code. Each page
    ends with a link to its source file;
 
-4. writes `sitemap.xml` from every page in `dist/`, then checks that each
+4. builds the [extension directory](#extension-directory), writes `sitemap.xml` from every page in `dist/`, then checks that each
    internal link, picture and clip (`src`, `srcset`, `data-clip`) lands on a
    page or a file and each anchor on an id in it.
    `node build.mjs --strict` (what CI runs) fails on a broken one; a plain
@@ -200,6 +202,58 @@ if npm reports pending install scripts, run `npm approve-scripts` for
 static file server over `dist/` shows the site (serve `index.html` for a
 directory URL, as the Worker's `auto-trailing-slash` handling does).
 
+## Extension directory
+
+[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/builtin_extensions/official.json)
+with its reviewed manifests and [community.json](community.json) during the
+build. It never imports extension code. Every value from a manifest is
+escaped. The site publishes these resources.
+
+| Path | Contents |
+|---|---|
+| `/extensions/` | Official and community listings, GitHub installation instructions and links for authors |
+| `/extensions/<id>/` | Publisher, description, contributions, compatibility, source and releases for one extension. A withdrawn one keeps its page with the reason and leaves the list. |
+| `/extensions/publish/` | What a package needs, and the form that opens a filled-in GitHub issue |
+| `/extensions/index.json` | The [directory](../docs/extensions/standard.md#the-directory) servers read: both parts, with the stars and the last push of each repository |
+| `/extensions/official.json` | The official entries alone, for servers of before the community directory |
+
+The stars and the last push come from the GitHub API when `GITHUB_TOKEN` is
+set, as it is in the workflow. A repository that does not answer goes
+without them. They are as old as the last deployment.
+
+[tools/extension_directory.py](../tools/extension_directory.py) checks both
+files and writes `community.json`. See the
+[listing rules](../docs/extensions/publishing.md#1-prepare-the-repository).
+
+The header's **Extensions** link opens the marketplace on desktop and in
+the phone menu. The directory and detail pages remain readable without
+JavaScript. With JavaScript, search is available even for a single listing.
+It filters the public catalog in the browser by name, id, description,
+repository, publisher and contributions, and hides a section with no match. Queries stay on the device.
+**Clear search** and Escape restore the listings and keep focus in the
+field. Use a text field with the searchbox role and a search keyboard.
+The native search control caused WebKit to close the page when opening
+a result with a query still in the field. Check a name, a publisher, a
+feature and an empty result on both layouts, then open a filtered result.
+
+**Open in your Gamma** accepts an HTTP or HTTPS server address and opens
+`/?extension=<id>` at that origin. Only the browser sees the input. It
+rejects embedded credentials, drops paths, queries and fragments, and
+never stores the address. Test with a local server and confirm the linked
+package stays disabled. The handoff needs an app with **Browse extensions**.
+Gamma 0.5.2 can enable installed packages from **Settings → Extensions**.
+
+The publishing form is not an HTML form, which the site's CSP refuses.
+`site.js` checks the repository and the tag and opens
+`github.com/tim4431/Gamma/issues/new` with them. Its parameters are the
+field ids of [extension_submission.yml](../.github/ISSUE_TEMPLATE/extension_submission.yml),
+and the app builds the same address. Without JavaScript the page links to
+the empty form.
+
+After changing a listing, run `python tools/extension_directory.py check`
+and `node build.mjs --strict`. The site workflow watches extension JSON
+even when there are no other website changes.
+
 ## Deploy
 
 Manually, from a machine that is logged in (`npx wrangler login` once):
@@ -209,12 +263,16 @@ cd sites
 npm run deploy     # build + wrangler deploy
 ```
 
-From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`,
+From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, JSON under `backend/gamma/builtin_extensions/`,
 `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
-expanded, a wrangler dry run), and checks + deploys on a push to `main`
+expanded, the extension directory's rules, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`
 skill (`gh workflow run site.yml --ref dev`), so the site ships without a
-merge. A documentation change on `main` therefore reaches the site by
+merge. Before it deploys, the workflow compares the extension directory with the
+published one: a branch that lacks a listing, a release or a withdrawal of
+the live site fails, and takes `main` in first. The same holds for `main`
+after a branch that added an official release was deployed: merge that branch
+first. A documentation change on `main` therefore reaches the site by
 itself. The app's `check.yml` and `docker.yml` skip site-only changes
 ([docs/dev/github_actions.md](../docs/dev/github_actions.md)). Deploying
 needs two repository secrets:

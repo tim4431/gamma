@@ -20,6 +20,7 @@ MAX_TOTAL = 32 * MAX_VALUE
 MAX_KEYS = 512
 KIND = "extension"
 NUDGE = {"t": "extensions"}
+INSTALL = "extension.install:"
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,12 @@ def get(owner, key):
 
 
 def catalog(owner, registry):
+    with registry.lock:
+        return [{**item, "source": registry.sources[item["id"]]} if item["id"] in registry.sources else item
+                for item in _items(owner, registry)]
+
+
+def _items(owner, registry):
     with connect_users_db() as conn:
         rows = conn.execute("SELECT extension_id, revision, enabled FROM extension_accounts WHERE user_id = ?",
                             (owner,)).fetchall()
@@ -77,6 +84,42 @@ def catalog(owner, registry):
     for key, (revision, _) in saved.items():
         items.append({"id": key, "name": key, "revision": revision, "enabled": False, "missing": True})
     return items
+
+
+def package_sources():
+    """The server's pointers to managed code. Only an admin installation
+    can write one, never an account preference or an extension's storage."""
+    with connect_users_db() as conn:
+        rows = conn.execute("SELECT key, value FROM settings WHERE key GLOB ? ORDER BY key",
+                            (INSTALL + "*",)).fetchall()
+    return [(name.removeprefix(INSTALL), value) for name, value in rows]
+
+
+def package_changed(key, *, source, updating, publish):
+    """Commit the server's pointer and account revisions together. A crash
+    before commit leaves an unreferenced code tree. A crash after it loads
+    the new code at startup. Only an in-place update keeps activations."""
+    with connect_users_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if source is None:
+            conn.execute("DELETE FROM settings WHERE key = ?", (INSTALL + key,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+                         (INSTALL + key, json.dumps(source), page_now()))
+        previous = [Account(*row) for row in conn.execute(
+            f"SELECT {FIELDS} FROM extension_accounts WHERE extension_id = ?", (key,))]
+        conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))) "
+                     "WHERE extension_id = ?", (updating, key))
+        if not updating:
+            conn.execute("UPDATE inbox_items SET archived_at = ? WHERE kind = 'extension' AND block_id = ? "
+                         "AND archived_at IS NULL", (page_now(), key))
+    # The caller holds the registry lock until the in-memory switch is complete.
+    publish()
+    for account in previous:
+        _stop(account)
+        collab.publish_account(account.owner, NUDGE)
+        if not updating:
+            collab.publish_account(account.owner, inbox.NUDGE)
 
 
 def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None, at=None):

@@ -12,6 +12,8 @@
 // page on screen, which a press on another group's view changes only once
 // that page has opened. One group alone draws no frame: the strip stays in
 // the topbar and the host fills the page's place as before.
+// A view that already runs in its own frame can stay there as `inlineView`
+// when it becomes live. The host then carries only the page's status pill.
 //
 // The page's place splits once, into two panes side by side
 // (docs/research/split-panes.md). Each pane's frame is its strip over its
@@ -50,7 +52,7 @@ export function dropZoneAt(rect, x) {
 
 const UNCLIPPED = Object.freeze({ overflow: "visible" });
 
-export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, renderPane, activeTabId, onActivate, onMoveTab, onSplit, onResize,
+export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, inlineView, renderPane, activeTabId, onActivate, onMoveTab, onSplit, onResize,
   sashMargins, strip }) {
   const rootRef = useRef(null);
   const hostRef = useRef(null);
@@ -71,7 +73,7 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, rende
         <GroupFrame key={node.id} group={node} framed={!one} live={isLive} barSlot={!one && !!liveBar} tabs={tabsOf(node)}
           activeTabId={isLive && node.tabs.includes(activeTabId) ? activeTabId : node.active}
           onActivate={onActivate} onMoveTab={onMoveTab} onSplit={onSplit} strip={strip}>
-          {isLive ? <div className="tabLiveSlot" data-live-slot="" /> : renderPane(node)}
+          {isLive ? inlineView : renderPane(node)}
         </GroupFrame>
       );
     }
@@ -101,16 +103,15 @@ export function TabGroups({ layout, liveId, single, tabsOf, live, liveBar, rende
   return (
     <div className={`tabGroups${one ? " single" : ""}`} ref={rootRef}>
       <div className="tabGroupsTree">{renderNode(one ? alone : layout.root)}</div>
-      <div className="tabLiveHost" ref={hostRef}>{live}</div>
+      <div className={`tabLiveHost${inlineView ? " overlayOnly" : ""}`} ref={hostRef}>{live}</div>
       {!one && liveBar ? createPortal(<div className="tabLiveBar" ref={setBar} {...strip.headPress?.()}>{liveBar}</div>, document.body) : null}
       <HostPlacer placeRef={placeRef} kickRef={kickRef} />
     </div>
   );
 }
 
-// The host laid over the live group's body (its slot, the body's only
-// child): placed after every render of the groups, after every move of a
-// sash between them (HostPlacer, below), and whenever the root or the slot
+// The host laid over the live group's body is placed after every render
+// of the groups, after every sash move (HostPlacer, below), and whenever the root or the slot
 // changes size otherwise (the window resized, a dock window opened beside),
 // from a resize observer, whose callback runs after layout and before paint.
 // Returns a ref to the placing function.
@@ -259,7 +260,7 @@ function GroupFrame({ group, framed, live, barSlot, tabs, activeTabId, onActivat
           {live ? (barSlot ? <div className="tabLiveBarSlot" data-live-bar-slot="" /> : null) : strip.actions?.(group)}
         </div>
       ) : null}
-      <div className="tabGroupBody">
+      <div className="tabGroupBody" data-live-slot={live ? "" : undefined}>
         {children}
         {drag ? (
           <div className="tabDropLayer" data-drop-group={group.id}

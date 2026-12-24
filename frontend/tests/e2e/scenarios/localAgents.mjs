@@ -1493,21 +1493,41 @@ export async function localAgentScenarios(env) {
       assertEq(stored.title, TERMINAL.name, "the conversation is titled as the session is");
     });
 
-    async function signedOutAntigravity(ctx) {
+    async function mockAntigravity(ctx, shellAsks = "", state = null) {
+      if (shellAsks) await ctx.addInitScript((asks) => {
+        document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.gammaShellAsks = asks; });
+      }, shellAsks);
       const listing = await user.api("/api/local-agents");
       listing.computer = "Desk-PC";
       const agy = listing.agents.find((a) => a.name === "antigravity");
-      Object.assign(agy, { ready: false, code: "signed_out",
+      Object.assign(agy, state || { ready: false, code: "signed_out",
         problem: "Sign in to Antigravity with Google in Settings → AI → Local agents on this computer." });
       await ctx.route(/\/api\/local-agents(?:\?.*)?$/, (route) => route.fulfill({ json: listing }));
       return agy;
+    }
+
+    // Both entry points must wait for the shell and leave access off after sign-in.
+    async function signInToAntigravity(page, pane, agy) {
+      await recordShellAsks(page);
+      const toggle = pane.getByRole("checkbox", { name: "Antigravity", exact: true });
+      const signIn = pane.getByRole("button", { name: "Sign in with Google", exact: true });
+      await signIn.click();
+      await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "sign-in-agent" && m.agent === "antigravity")),
+        { what: "a request to the shell to sign in to Antigravity" });
+      assert(await toggle.isDisabled(), "cannot turn it on until signed in");
+      Object.assign(agy, { ready: true, code: "", problem: "" });
+      await until(() => toggle.isEnabled(), { what: "Antigravity is signed in" });
+      assertEq(await signIn.count(), 0);
+      assertEq(await toggle.isChecked(), false);
+      assertEq(await page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent")), false);
+      return toggle;
     }
 
     await step("local-agents: a browser and an older desktop app explain where to sign in to Antigravity", async () => {
       for (const olderShell of [false, true]) {
         const ctx = olderShell ? await desktop() : await user.context(browser);
         try {
-          await signedOutAntigravity(ctx);
+          await mockAntigravity(ctx);
           const page = await openPage(ctx, `${server.base}/?settings=agents`);
           const pane = page.getByRole("dialog", { name: "Settings", exact: true });
           const hint = olderShell ? "Update the Gamma desktop app to sign in to Antigravity with Google."
@@ -1519,26 +1539,64 @@ export async function localAgentScenarios(env) {
       }
     });
 
+    await step("local-agents: Models offers Gemini subscription before the first connection and asks the shell separately for sign-in and access", async () => {
+      const ctx = await desktop();
+      const setAccess = (enabled) => user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled } });
+      try {
+        const agy = await mockAntigravity(ctx, "sign-in-agent set-agent");
+        const providerRequests = [];
+        ctx.on("request", (request) => {
+          if (/\/api\/ai\/(oauth|providers)(?:\/|$)/.test(request.url())) providerRequests.push(request.url());
+        });
+        const page = await openPage(ctx, `${server.base}/?settings=ai`);
+        const subscriptions = page.getByRole("group", { name: "Sign in or subscription", exact: true });
+        await subscriptions.getByRole("button", { name: "Gemini subscription", exact: true }).click();
+        const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+        const toggle = await signInToAntigravity(page, plan, agy);
+        await toggle.click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent" && m.agent === "antigravity" && m.enabled)),
+          { what: "only the switch asks the desktop shell to enable Antigravity" });
+        const hint = plan.getByText(/Choose Antigravity in the chat header/);
+        assertEq(await hint.count(), 0, "wait for the shell's confirmation");
+        // Simulate the shell's confirmation on the server too. Chat reads the agent as soon as it becomes available.
+        Object.assign(agy, await setAccess(true));
+        await hint.waitFor();
+        await plan.getByRole("button", { name: "Done", exact: true }).click();
+        await plan.waitFor({ state: "hidden" });
+        assertEq(providerRequests.length, 0, "no provider sign-in or connection request");
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await setAccess(false);
+      }
+    });
+
+    await step("local-agents: Gemini subscription shows when another account controls Antigravity", async () => {
+      const ctx = await desktop();
+      try {
+        await mockAntigravity(ctx, "set-agent", { enabled: true, mine: false, ready: true, code: "", problem: "" });
+        const page = await openPage(ctx, `${server.base}/?settings=ai`);
+        await recordShellAsks(page);
+        await page.getByRole("button", { name: "Gemini subscription", exact: true }).click();
+        const plan = page.getByRole("dialog", { name: "Gemini subscription", exact: true });
+        await plan.getByText("Turned on by another account on this computer").waitFor();
+        assertEq(await plan.getByText(/Choose Antigravity in the chat header/).count(), 0);
+        const toggle = plan.getByRole("checkbox", { name: "Antigravity", exact: true });
+        assert(await toggle.isChecked());
+        await toggle.click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "set-agent" && m.agent === "antigravity" && !m.enabled)),
+          { what: "the desktop switch can ask the shell to turn off another account's agent" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
     await step("local-agents: Antigravity sign-in asks the desktop shell and leaves the switch off", async () => {
       const ctx = await desktop();
       try {
-        const agy = await signedOutAntigravity(ctx);
-        await ctx.addInitScript(() => {
-          document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.gammaShellAsks = "sign-in-agent"; });
-        });
+        const agy = await mockAntigravity(ctx, "sign-in-agent");
         const page = await openPage(ctx, `${server.base}/?settings=agents`);
-        await recordShellAsks(page);
         const pane = page.getByRole("dialog", { name: "Settings", exact: true });
-        const toggle = pane.getByRole("checkbox", { name: "Antigravity", exact: true });
-        const signIn = pane.getByRole("button", { name: "Sign in with Google", exact: true });
-        await signIn.click();
-        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "sign-in-agent" && m.agent === "antigravity")),
-          { what: "a request to the shell to sign in to Antigravity" });
-        assert(await toggle.isDisabled(), "cannot turn it on until signed in");
-        Object.assign(agy, { ready: true, code: "", problem: "" });
-        await until(() => toggle.isEnabled(), { what: "Antigravity is signed in" });
-        assertEq(await signIn.count(), 0);
-        assertEq(await toggle.isChecked(), false);
+        await signInToAntigravity(page, pane, agy);
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

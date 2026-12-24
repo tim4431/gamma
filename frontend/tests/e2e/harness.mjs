@@ -110,11 +110,12 @@ export function sweepRuns() {
 // scenarios/https.mjs); a scenario may change it between two starts.
 // The server options a test server starts with (gamma/server_options.py,
 // set by manage.py set-option before it starts): nothing goes out to the
-// paper registries, models.dev or the CSL style repository (OFFLINE), and no
+// paper registries, models.dev, the CSL style repository or the extension
+// directory (OFFLINE), and no
 // scan an upload stores is recognized by itself (gamma/ocr_auto.py;
 // scenarios/scanLayer.mjs turns it on for its automatic steps). A
 // scenario's `options` add to them.
-const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off" };
+const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off", extension_directory: "off" };
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {
@@ -369,6 +370,14 @@ function english(browser) {
       await ctx.addInitScript(touchPoints);
       if (!bareWebkitTap) await ctx.addInitScript(clickAfterCancelledTap);
     }
+    ctx.on("page", settleRoutes);
+    const route = ctx.route.bind(ctx);
+    ctx.route = async (...args) => {
+      await keepCatching(route, args[2]);
+      const made = await route(...args);
+      for (const page of ctx.pages()) await page.routesLive?.();
+      return made;
+    };
     const close = ctx.close.bind(ctx);
     ctx.close = async ({ lastLook: look = true, ...options } = {}) => {
       if (look) for (const page of ctx.pages()) await lastLook(page);
@@ -379,6 +388,47 @@ function english(browser) {
     return ctx;
   };
   return browser;
+}
+
+// The first route on a loaded page turns interception on, and Chromium
+// answers before the page's own requests go that way: one sent at once can
+// still reach the server past the route, and Playwright then reports neither
+// the request nor its response. So a route on a loaded page, or on its
+// context, waits until a request of that page is caught.
+const LIVE = "/__e2e-route-live";
+function settleRoutes(page) {
+  const route = page.route.bind(page);
+  page.routesLive = async () => {
+    if (!/^https?:/.test(page.url())) return;
+    let caught = false;
+    const handler = (r) => { caught = true; return r.fulfill({ status: 204 }); };
+    await route("**" + LIVE, handler);
+    try {
+      await until(async () => {
+        if (page.isClosed()) return true;
+        await page.evaluate((url) => fetch(url).then(() => {}, () => {}), LIVE);
+        return caught;
+      }, { every: 20, what: "the page's requests to reach its routes" });
+    } finally {
+      if (!page.isClosed()) await page.unroute("**" + LIVE, handler);
+    }
+  };
+  page.route = async (...args) => {
+    await keepCatching(route, args[2]);
+    const made = await route(...args);
+    await page.routesLive();
+    return made;
+  };
+}
+
+// A route with `times` takes itself off as it answers its last request.
+// Playwright, left with no route, then turns interception off without
+// waiting for it, and a route set meanwhile goes off with it: it never
+// catches a request. So an idle route, whose path no page asks for, stays
+// beside a `times` one and the list is never empty.
+const IDLE = "/__e2e-route-idle";
+async function keepCatching(route, { times } = {}) {
+  if (times) await route("**" + IDLE, (r) => r.fallback());
 }
 
 // A scenario closes its context in `finally`, which runs before step()'s

@@ -79,7 +79,11 @@ export function ToolbarSettings({ value }) {
   }];
   return (
     <div className="toolbarSettings">
-      <PaneHead icon={PanelTopIcon} title={t("Toolbars")} />
+      <PaneHead icon={PanelTopIcon} title={t("Toolbars")} action={nav?.has("extensions") && (
+        <button type="button" className="uiBtn sm" onClick={() => nav.go("extensions")}>
+          {t("Manage extension buttons…")}
+        </button>
+      )} />
 
       <BarConfigurator frame="topbar" itemWords={BAR_ITEM_WORDS.topbar} title={t("Top bar")} scope="account" prefs={SECTION_PREFS.toolbars["Top bar"]}
         bar={TOPBAR} value={value.topbar} onChange={value.setTopbar} setStatus={value.setStatus} icons={TOPBAR_ICONS}

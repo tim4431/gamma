@@ -166,8 +166,9 @@ instead. The live frame draws its ring as a pseudo-element
 over the whole frame, above the host and the viewer's controls and under
 a drag's drop layers (`.tabGroup.framed.live::after`, `--focus-ring`).
 Another group's body holds `renderPane(group)`. The live group's body
-holds an empty slot, and `live`, App's page view (`div.main`), is drawn
-once beside the tree, in a host laid over that slot and clipped at its
+is the slot for `live`, App's page view (`div.main`). For a document it is
+empty. An [extension tab](#extension-tabs) keeps its view in the slot.
+The host is drawn once beside the tree, laid over that slot and clipped at its
 edge as a group's body clips a view (`useLiveHost`: placed after every
 render of the groups, on every resize of the slot or the root from a
 resize observer, and on every move of a sash between groups from the
@@ -312,13 +313,16 @@ gets a local handle `ext:<package>:<view>`. It participates in the same
 strip and split model as a page. `shownTabId` covers both kinds.
 `focusedBlockId` always names a real page or is empty. Activating a view
 flushes the previous page and sets the local extension tab. A press on
-a secondary extension pane activates its group without remounting the
-view. On a phone, the main tab uses the view title and extension icon.
+a secondary extension pane activates its group. The same slot stays in
+the group's body as `inlineView`, so a pointer press and release reach
+the same control and a focused field keeps its selection. The page host
+carries only the status pill while that group is live. On a phone, the
+main tab uses the view title and extension icon.
+
 Back can return to that view after a command creates a library page.
-The session
-records that handle separately. A tab split beside a page gets a view slot
-where a page would get a `PagePane`. Both slots receive the same live React
-portal, so moving a view leaves its component mounted.
+The session records that handle separately. When a user moves the tab
+to another group, Gamma places the same live React portal in the new
+group's slot, keeping the component mounted.
 
 `pageTabs` filters extension handles out of page summaries, pickers and
 the synced tab preference. `withLocalTabs` merges the browser's own views

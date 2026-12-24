@@ -10,7 +10,7 @@
 // menus these steps open as assistive technology does: one role="menu"
 // around each menu's items, named by what opens it.
 import { generateNKeysBetween } from "fractional-indexing";
-import { assertMenuRoles, fakeAiModels, wanted } from "../harness.mjs";
+import { assertMenuRoles, atRest, fakeAiModels, wanted } from "../harness.mjs";
 import { selectPdfText, waitForPdf } from "./pdf.mjs";
 import { PNG_1PX } from "./notes.mjs";
 import { chatProbes } from "./chatNavigation.mjs";
@@ -1285,11 +1285,15 @@ export async function touchScenarios({ server, browser, alice, makePdf, step, un
       await drag(cdp, from, { x: from.x, y: from.y - 240 }, { n: 8 });
       await until(async () => (await pane.evaluate((el) => el.scrollTop)) > before + 40, { what: "the pane scrolled under the swipe" });
       assertEq((await topbar())?.modes?.search ?? "always", "always", "the swipe moved no tile");
+      // Chromium pans ahead of the page: a scrollTop set before the page has
+      // caught up gets the rest of the pan on top, and the tile is elsewhere.
+      await atRest(tile, "the pane at rest after the swipe");
       await pane.evaluate((el, y) => { el.scrollTop = y; }, before);
-      await sleep(200);
+      await atRest(tile, "the pane back where it was");
+      assertEq(await pane.evaluate((el) => el.scrollTop), before, "the tile is back under the finger");
       // held, then dragged into the tray: hidden
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-      await sleep(650); // the gesture IS the wait: a finger held still
+      await card.locator('.tile.lifted[data-order-id="search"]').waitFor(); // held still until the hold takes
       for (let i = 1; i <= 12; i++) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchMove",
           touchPoints: [{ x: from.x + (to.x - from.x) * i / 12, y: from.y + (to.y - from.y) * i / 12 }] });

@@ -107,6 +107,8 @@
 .statusPill {
   animation: rise-in var(--dur-long) var(--ease-out);
 }
+/* Keep Undo and Retry in place from the first frame. */
+.statusPill.interactive { animation: fade-in var(--dur-base); }
 
 /* ---- Surfaces leave -----------------------------------------------------
    A closed surface leaves through a still copy of itself (useLeave,

@@ -1,14 +1,17 @@
 # In-app extensions
 
-**Extension API 2.0.0** · [Developer quickstart and official packages](../extensions/README.md)
+**Extension API 2.0.0** · [Build an extension](../extensions/README.md)
+· [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
 
-The server discovers trusted package folders at startup. Each signed-in
-person chooses which packages to enable in **Settings → Extensions**. Use
-**Open** there, the top bar button for the first available launcher, or the
-account menu for the others. The compact layout lists packages under
-**More**. The command palette lists views, commands and layout presets.
+Choose **Extensions…** in the account menu, **Browse extensions** in
+**Settings → Extensions**, or **Browse extension marketplace** in the
+command palette. The marketplace joins installed packages and the
+[directory](#the-directory) by id. Each person decides which packages to enable. Use
+**Open** there or choose a launcher from the account menu. The compact
+layout lists launchers under **More**. Top bar buttons are opt-in.
+The command palette lists views, commands and layout presets.
 
 [Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)
 opens a workspace tab and has a Python action. The [starter](../../examples/gamma-extension/README.md)
@@ -46,6 +49,158 @@ a shared capability when a second, unrelated use can be explained.
 
 ## Install, update and recover
 
+### Install from the marketplace
+
+The direct-download desktop app lets its local server admin install
+extensions. On a self-hosted instance, set `GAMMA_EXTENSION_INSTALL=1`
+on the server process and restart to grant that power to **all server
+admins**. In Docker, set the variable on the Gamma service and recreate
+that container. Leave it unset if admins should only manage accounts.
+Hosted and demo servers and the servers embedded in mobile and store
+builds refuse GitHub installations. A web or mobile client connected to
+a different server sees the capabilities of that server.
+
+1. In **Extensions…**, select a listing and choose **Install…**,
+   or use **Add from GitHub…**. Paste `owner/repo` or a public GitHub
+   repository URL. A branch, tag or commit is optional. A GitHub
+   `/tree/` link fills both fields. The package must be at the repository root.
+2. **Check extension** resolves the reference once, downloads that exact
+   commit and inspects the manifest and entry files. Inspect the linked
+   source. The review lasts ten minutes and belongs to the requesting
+   account. The server retains at most four unconfirmed reviews and drops
+   that account's oldest first. A withdrawn package gets a reason instead
+   of a review.
+3. **Install on server** uses the checked bytes. Python module code runs
+   immediately on install and again at startup. It has the server process's
+   access to files, credentials and every account's data. JavaScript runs
+   in the signed-in app after activation. Install only trusted code.
+4. Choose **Enable and open** or turn on the account switch. Installing
+   never activates the package for a new user. Listeners without a
+   launcher show **Enable**.
+
+**Update…** reviews a newer revision of the same repository
+([which one](#updates)). The preview includes a comparison link. Updates replace
+the code for everyone, refresh views and keep activations. An incompatible
+manifest, failed import or stale review leaves the previous release in
+place. **Reinstall…** puts the same commit back where the installed files
+fail to load, and keeps those files if that fails too. Import-time side effects cannot be undone. Use the previous commit
+to roll back only when the [data format allows it](../extensions/standard.md#migrate-package-data).
+Bundled packages update with Gamma. The marketplace never overwrites
+operator folders or changes the source repository of a managed installation.
+
+### Server files and permissions
+
+| Location | Contents |
+|---|---|
+| `backend/gamma/builtin_extensions/` | Shipped packages and [release pins](../../backend/gamma/builtin_extensions/official.json) |
+| `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
+| `GAMMA_DATA_DIR/extension-packages/catalog.json` | The directory as this server accepted it, and when it last asked |
+| `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
+| `GAMMA_DATA_DIR/users.db` | [Per-account data](#storage), including settings, triggers and private storage |
+
+Keep the managed directory writable only by the server and its operator,
+outside any workspace, upload or synced folder. Use a single Gamma process
+per data directory because the running registry and review tickets live in
+that process. The server commits the active revision and the affected
+account changes in one transaction before switching the running code.
+If the transaction fails, Gamma keeps the previous release. One install or
+removal runs at a time. The package is unpacked and imported outside the
+lock every extension request takes, so a slow module holds up nobody else.
+An interrupted install leaves an `.install-*` folder that the next start
+removes. Other folders stay, since a restored database may need them.
+
+Back up the managed directory with the database to preserve the code.
+Restoring the database alone keeps the installation records and account
+data. For a missing revision, restore the corresponding trusted code folder
+and restart, or uninstall the unavailable entry and review a fresh install.
+Gamma never downloads code automatically during recovery.
+
+Every signed-in account can browse the marketplace. `preview`, `install`
+and `remove` require a server admin session, the matching `X-Gamma-User`
+header and an eligible server ([routes](#marketplace-routes)). Guests, share
+links and integration tokens cannot use the marketplace. The existing per-account endpoints still handle activation,
+settings, storage and actions. Clients include the displayed `build` and
+account `revision` in configuration requests. If a server update changed
+the build before the first activation, HTTP 409 asks the client to reload
+and review the new version. Older clients can omit `build`.
+
+### The directory
+
+[The public index](https://gammapdf.com/extensions/index.json) has an
+`official` and a `community` section
+([website build](../../sites/README.md#extension-directory)). Every server
+also ships the official release pins, so the marketplace works offline.
+[directory.py](../../backend/gamma/extensions/directory.py) reads the index
+and never downloads a package.
+
+- **When.** Opening the marketplace or **Settings → Extensions** shows the
+  copy on this server and refreshes it once it is six hours old. After a
+  failure the next automatic try waits ten minutes. An admin's **Check for
+  updates** asks at once, unless the last answer is under a minute old. One
+  refresh runs at a time, and only the admin who asked waits for it.
+- **What is accepted.** A published directory only grows. An entry keeps its
+  repository, every release with its commit, and its `withdrawn` key. An
+  official entry that breaks this rejects the whole index. A community entry
+  that is malformed, breaks it or takes another entry's id or repository is
+  logged and left out, and the entry accepted earlier stays. A community
+  package can become official with the same repository and releases.
+- **What is stored.** `catalog.json` holds the accepted entries, never the
+  download, so a refused one does not return at the next start. The bare map
+  of official packages an older server wrote is read with its pins.
+- **Withdrawn.** An entry with a reason in `withdrawn` cannot be reviewed,
+  installed or updated, by its id or its repository. The check runs again
+  before an install. An installed copy keeps running and shows the reason.
+
+The server option `extension_directory` (**Settings → Server → Online
+services**) turns off the index, the update checks and the documentation of
+packages that are not installed. **Add from GitHub…** still works. Hosted,
+demo and store builds never contact either site
+([policy.py](../../backend/gamma/extensions/policy.py)).
+
+### Updates
+
+| Installed | Follows |
+|---|---|
+| A package of the directory, by repository and id | Its listed releases: the newest compatible one, read from the copy on this server. Never a branch commit |
+| From a branch, or with no reference | That branch, or the default branch. Any new commit is an update |
+| From a version tag such as `v1.2.0` | The newest version tag whose manifest is compatible, looking at the three newest |
+| From a commit | Nothing |
+
+Packages outside the directory are checked on GitHub only when an admin
+presses **Check for updates**, so opening a page never tells GitHub what is
+installed. The version comes from `gamma.json` at the new commit and is a
+hint. The review reads the real archive. An unreachable repository is logged
+and skipped. A rate limit or no connection ends the check, which takes about
+45 seconds at most ([updates.py](../../backend/gamma/extensions/updates.py)).
+An update installs the exact commit that was found and keeps following the
+same branch, or the new tag.
+
+### READMEs
+
+The marketplace shows the `README.md` at the top of a package. A GitHub
+install and a bundled package are read from the files on this server, any
+other listed package from GitHub at its listed commit. An operator's folder
+is private and never served, even when it uses a listed id. A README can
+have 256 KiB and each picture 4 MiB. Only PNG, JPEG, GIF and WebP pictures
+inside the package are served. The answer names a `build`, and pictures are
+requested with it, so a page never mixes two releases
+([readme.py](../../backend/gamma/extensions/readme.py)).
+
+### What the marketplace contacts
+
+Opening **Settings → Extensions** or the marketplace lets the server read
+the directory from gammapdf.com, at most every six hours. The request says
+nothing about what is installed. GitHub is contacted in two cases. An admin
+asks for it, with **Check for updates**, a review or an installation. Or
+the page of a listed package whose files are not on the server is shown,
+which then reads its README and pictures from the listed commit. On a wide
+window the marketplace shows the first extension's page by itself.
+The browser gets all of this from the Gamma server. An admin can turn the
+directory off in **Settings → Server**, which leaves only reviews and
+installations. A hosted, demo or store build contacts neither site.
+
+### Operator folders
+
 Install code once per server. Each immediate child of `GAMMA_EXTENSIONS_DIR`
 can be a Git checkout containing `gamma.json`. If the variable is unset,
 Gamma uses its [bundled directory](../../backend/gamma/builtin_extensions/).
@@ -65,20 +220,21 @@ is one example. Keep a single copy per package id.
 Set the environment variable on the actual server process. Restart Gamma
 after changing installed code and reload the browser. In Docker, mount the
 directory read-only, for example at `/opt/gamma-extensions`, and set the
-variable to the container path. Keep code outside the data directory,
-uploads and synced folders. Pin reviewed revisions in shared installations.
+variable to the container path. Keep operator checkouts outside the data
+directory, uploads and synced folders. Pin reviewed revisions. This path
+can also host code from private repositories. Managed GitHub installs
+are discovered separately. A folder wins a duplicate id.
 
-These are trusted extensions. Python runs in the server process, including
-top-level module code during discovery. JavaScript runs in the signed-in
-app. The web catalog enables installed code. It cannot upload code. Review
-a package before installing it.
+### Recovery
 
 | Operation | Effect |
 |---|---|
 | Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences and storage. |
 | Clear data | After disabling or removing a package, deletes preferences, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
+| Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
+| Start with `GAMMA_EXTENSION_INSTALL=0` | Skips managed GitHub code and blocks new installations. Bundled or operator folders still load. |
 | Start with `GAMMA_EXTENSIONS_DIR=""` | Disables discovery and scheduled invocations on the server. |
 
 ## Author a package
@@ -113,20 +269,37 @@ hyphens, up to 64 characters. `description` is optional. `icon` can be
 The first valid compatible folder for an id wins. Keep one installed
 revision per id. Incompatible packages appear in Settings with the
 required and available API versions. Discovery skips them before loading
-executable code. Entry point bytes and the manifest determine the build
-id used for browser assets. From `backend/`, run
+executable code. A managed installation uses its full commit as the build
+id for browser assets. A folder uses the entry point bytes and manifest. From `backend/`, run
 `venv/bin/python -m gamma.extensions check ../examples/gamma-extension`
-to use the same manifest reader without executing package code.
+to use the same manifest reader without executing package code. The
+[publishing check](../extensions/publishing.md#2-check-it) adds the rules for a listing.
 
 | Field | What it contributes |
 |---|---|
-| `views` | An array of `{id, title?, location?}`. The first is the launcher destination. |
+| `views` | An array of `{id, title?, location?}`. The first is the initial destination and receives Inbox targets. |
 | `commands` | An array of `{id, title?}` implemented by the named exports in the `commands` object of `ui.js`. |
 | `layouts` | An array of `{id, title?, left?, right?, bottom?}` dock arrangements. |
 | `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
 | `actions` | An array of `{id, title?, background?, schedule?}` backed by the `actions` dictionary in `server.py`. |
 
 ### Views and placement
+
+Gamma owns the launcher. Enabled packages with views, commands, actions
+or layouts appear in the account menu and under **More**. Packages that
+only run an activation hook have no launcher. A top bar button is a
+separate choice in **Settings → Extensions**. **Options** on its page and
+the button's context menu also offer display, order and click behavior.
+Hiding the button preserves open views and activation. Disabling removes
+the launcher and retains these preferences for the next activation.
+
+**Opens** chooses a default destination for the button, the account
+menu, **More** and **Open**. A view named explicitly by the palette,
+the View menu or the package takes precedence. Inbox targets go to the
+first view. If an update removes a preferred view, the first view takes
+its place. Keep view ids stable. Use distinct titles to make the choice
+clear. A button can optionally close an active tab or an open dock when
+pressed again. Account menu entries always open or focus the view.
 
 A view, command or activation hook requires `ui.js`. Optional `ui.css`
 should scope rules to the package's own elements. Use a plain ES module
@@ -223,8 +396,9 @@ export function activate(gamma) {
 
 ### Server entry point
 
-A package with actions supplies `server.py`. The operator installs any
-additional dependencies. The module is shared by all accounts, so keep
+A package with actions supplies `server.py`. Import other modules of the
+package relatively, as in `from .counting import count_words`. The operator
+installs any additional dependencies. The module is shared by all accounts, so keep
 private state in the invocation context. Only declared names are callable.
 
 ```python
@@ -358,6 +532,38 @@ links have no access. Writes supply the current configuration `revision`
 | `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |
 | `PATCH /api/extensions/{id}/storage` | Atomically update `{revision, version, set, delete}`. Use the latest `storageVersion` as `version`. |
 | `DELETE /api/extensions/{id}` | Clear a disabled or missing package's data. |
+
+### Marketplace routes
+
+All are under `/api/extensions/market`. A `POST` also needs the matching
+`X-Gamma-User` header.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /catalog` | Personal accounts | `{access, installs, apiVersion, online, checkedAt, stale, problem, listings, community, updates}`. No network. |
+| `POST /refresh` | `{ifStale: true}`: personal accounts. Without it, admins of a server that is not restricted | Refreshes the directory. Without `ifStale` an install-enabled server also checks the packages outside it. Answers with the caller's catalog, also after a failure. |
+| `POST /preview` | Installing admins | `{repository, ref, expectedId, commit}`. Downloads `commit` when given and keeps `ref` as what the package follows. |
+| `POST /install` | Installing admins | `{token}` of a review. |
+| `POST /remove` | Installing admins | `{id, commit}`. |
+| `GET /readme?id=` | Personal accounts | `{markdown, repository, commit, build}`. |
+| `GET /media?id=&path=&build=` | Personal accounts | A picture of that build. 404 for another build. |
+
+- `access` is `manage`, `operator` (no installs from GitHub), `restricted`
+  (hosted, demo and store builds) or, for everyone but admins, `member`.
+  `installs` says whether this server's admins can install.
+- `listings` has the official entries only, since released clients call
+  everything in it official. `community` has the rest. An entry carries
+  `channel`, the newest compatible release, `releases` with `compatible`
+  each, and `stars`, `updated` and `withdrawn` where set.
+- `stale` says that a refresh is worth trying now. `problem` is what the
+  last try ran into, or `""`: `"offline"` (the directory could not be read)
+  for everybody, and `"github"` (no answer) or `"limited"` (its rate limit)
+  only for an admin who can install.
+- An update is `{id, repository, ref, commit, version, apiVersion,
+  compatible, listed}`. Pass its `ref` and `commit` to `/preview`. The list is
+  empty for members and on a server that does not install.
+- A preview's `state` is `install`, `update` or `repair` with a `token`, or
+  `installed`, `taken`, `incompatible` or `withdrawn` (with `reason`) without.
 
 ## Upgrade from API 1
 

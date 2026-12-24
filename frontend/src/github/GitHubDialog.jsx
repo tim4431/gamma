@@ -1,35 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import { SubDialog } from "../settings/DialogKit";
-import { FormNotice, PasswordInput, Segmented } from "../settings/SettingsKit";
+import { FormNotice, Segmented } from "../settings/SettingsKit";
 import { fmtBytes } from "../shared/lib/format.js";
 import { API, downloadFetched, getCurrentWorkspace } from "../shared/lib/utils.js";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { BranchIcon, DownloadIcon, ExternalLinkIcon, RefreshIcon } from "../shared/ui/Icons";
-import { endpoint, github, saveProject } from "./api.js";
+import AccessTab, { RepositoryToken } from "./AccessTab.jsx";
+import { endpoint, github, reviewed, saveProject } from "./api.js";
 import Changes from "./Changes.jsx";
+import { GitHubAccount, useGitHubAccount } from "./GitHubAccount.jsx";
 import ProjectFiles from "./ProjectFiles.jsx";
+import { BranchPicker, RepositoryPicker } from "./RepositoryPicker.jsx";
 import "./github.css";
-
-function Access({ token, setToken, connected = false }) {
-  return (
-    <div className="ghStack">
-      <label className="ghField">
-        {connected ? t("Replace access token") : t("GitHub token (optional for public repositories)")}
-        <PasswordInput value={token} onChange={(e) => setToken(e.target.value)} autoComplete="new-password"
-          autoCapitalize="off" spellCheck={false} placeholder="github_pat_…" />
-      </label>
-      {!window.isSecureContext && <FormNotice tone="warn">
-        {t("Use HTTPS before entering a token. This connection may expose it to others on the network.")}
-      </FormNotice>}
-      <div className="reportModalHint">
-        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
-          {t("Create a fine-grained token")} <ExternalLinkIcon size={14} />
-        </a>{" "}
-        {t("Select only this repository. Give Contents read access to pull, or read and write to push. Gamma stores the token encrypted on this server.")}
-      </div>
-    </div>
-  );
-}
 
 function Skipped({ paths }) {
   if (!paths?.length) return null;
@@ -55,11 +37,31 @@ function Identity({ project, children }) {
   );
 }
 
-function Connect({ repo = "", busy, run, error, onClose, onChanged }) {
+// Add: a repository of the connected account, or any by its URL, then a
+// preview of what would be imported. The account's row and its dialogs stay
+// outside the form, whose Enter previews.
+function Connect({ repo = "", busy, run, error, confirm, onClose, onChanged }) {
+  const account = useGitHubAccount();
+  const [byUrl, setByUrl] = useState(!!repo);
   const [source, setSource] = useState({ repo, directory: "", branch: "", token: "" });
+  const [preset, setPreset] = useState(""); // the chosen repository's default branch
   const [preview, setPreview] = useState(null);
-  const field = (key) => ({ value: source[key], onChange: (e) => setSource({ ...source, [key]: e.target.value }),
+  const picking = !!account.data?.connected && !byUrl;
+  const set = (key) => (value) => setSource({ ...source, [key]: value });
+  const field = (key) => ({ value: source[key], onChange: (e) => set(key)(e.target.value),
     autoCapitalize: "off", autoComplete: "off", spellCheck: false, className: "aiKeyInput" });
+  function from(url) {
+    setByUrl(url);
+    setPreset("");
+    setSource({ ...source, repo: "", branch: "", token: "" });
+  }
+  // Another account lists other repositories: a choice from the old one's
+  // list ends, with its branch and token. An address that was typed stays,
+  // in the field that shows it.
+  function accountChanged() {
+    if (picking || !source.repo.trim()) from(byUrl);
+    else setByUrl(true);
+  }
   function submit(e) {
     e.preventDefault();
     if (busy) return;
@@ -71,53 +73,68 @@ function Connect({ repo = "", busy, run, error, onClose, onChanged }) {
       return;
     }
     run(t("Adding files…"), async () => {
-      const result = await github("/folders", { repo: source.repo, directory: source.directory.trim(), token: source.token,
+      const result = await github("/folders", { repo: preview.repo, directory: source.directory.trim(), token: source.token,
         branch: preview.branch, repo_id: preview.repo_id, head: preview.head });
       await onChanged(result, true);
       onClose();
     });
   }
+  const ready = !!account.data || !!account.error;
   return (
-    <form className="ghStack" onSubmit={submit}>
-      <fieldset className="ghStack" disabled={!!busy}>
-      {preview ? <>
-        <Identity project={preview} />
-        <div className="ghSummary">
-          <strong>{tn("{n} file", "{n} files", preview.files.length)} · {fmtBytes(preview.size)}</strong>
-          <span>{source.directory || "/"}</span>
-        </div>
-        <div className="ghPathList">{preview.files.map((path) => <div key={path}>{path}</div>)}</div>
-        <Skipped paths={preview.skipped} />
-        <FormNotice tone="warn">{t("Everyone with access to this workspace can see the imported files, including files from a private repository. Editors can change them. Only workspace owners can push, each with their own token.")}</FormNotice>
-      </> : <>
+    <div className="ghStack">
+      {!preview && <>
         <div className="reportModalHint">{t("Edit files in a synced folder. Gamma saves your work here. You decide when to pull or publish changes.")}</div>
-        <label className="ghField">{t("Repository")}
-          <input {...field("repo")} autoFocus required placeholder="https://github.com/owner/repository" />
-        </label>
-        <div className="ghPair">
-          <label className="ghField">{t("Branch")}<input {...field("branch")} placeholder={t("Default branch")} /></label>
-          <label className="ghField">{t("Directory")}<input {...field("directory")} placeholder={t("Entire repository")} /></label>
-        </div>
-        <Access token={source.token} setToken={(token) => setSource({ ...source, token })} />
+        <GitHubAccount account={account} confirm={confirm} onChanged={accountChanged} />
+        {!ready && <div role="status" className="reportModalHint">{t("Loading…")}</div>}
       </>}
-      </fieldset>
-      {error}
-      <div className="reportModalBtns">
-        <button type="button" className="uiBtn" disabled={!!busy && !!preview} onClick={() => preview ? setPreview(null) : onClose()}>
-          {preview ? t("Back") : t("Cancel")}
-        </button>
-        <button type="submit" className="uiBtn primary" disabled={!!busy || !source.repo.trim()}>
-          {busy || (preview ? t("Add synced folder") : t("Preview files"))}
-        </button>
-      </div>
-    </form>
+      <form className="ghStack" onSubmit={submit}>
+        {preview ? <>
+          <Identity project={preview} />
+          <div className="ghSummary">
+            <strong>{tn("{n} file", "{n} files", preview.files.length)} · {fmtBytes(preview.size)}</strong>
+            <span>{source.directory || "/"}</span>
+          </div>
+          <div className="ghPathList">{preview.files.map((path) => <div key={path}>{path}</div>)}</div>
+          <Skipped paths={preview.skipped} />
+          <FormNotice tone="warn">{t("Everyone with access to this workspace can see the imported files, including files from a private repository. Editors can change them. Only workspace owners can push, each through their own GitHub connection.")}</FormNotice>
+        </> : ready && <fieldset className="ghStack" disabled={!!busy}>
+          {picking ? (
+            <RepositoryPicker account={account.data} value={source.repo} disabled={!!busy}
+              onPick={(row) => { setPreset(row.branch); setSource({ ...source, repo: row.repo, branch: "" }); }} />
+          ) : (
+            <label className="ghField">{t("Repository")}
+              <input {...field("repo")} autoFocus required placeholder="https://github.com/owner/repository" />
+            </label>
+          )}
+          {account.data?.connected && <div>
+            <button type="button" className="uiBtn sm" onClick={() => from(!byUrl)}>
+              {byUrl ? t("Choose from your repositories") : t("Enter a URL instead")}
+            </button>
+          </div>}
+          <div className="ghPair">
+            <BranchPicker source={picking ? source.repo : ""} preset={preset} value={source.branch} onChange={set("branch")} disabled={!!busy}
+              read={(signal) => github("/branches", { repo: source.repo }, "POST", signal)} />
+            <label className="ghField">{t("Directory")}<input {...field("directory")} placeholder={t("Entire repository")} /></label>
+          </div>
+          {!picking && <RepositoryToken value={source.token} onChange={set("token")} />}
+        </fieldset>}
+        {error}
+        <div className="reportModalBtns">
+          <button type="button" className="uiBtn" disabled={!!busy && !!preview} onClick={() => preview ? setPreview(null) : onClose()}>
+            {preview ? t("Back") : t("Cancel")}
+          </button>
+          <button type="submit" className="uiBtn primary" disabled={!!busy || !source.repo.trim()}>
+            {busy || (preview ? t("Add synced folder") : t("Preview files"))}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
-export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", onClose, onChanged, onOpen }) {
+export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", confirm, onClose, onChanged, onOpen }) {
   const [project, setProject] = useState(null);
   const [tab, setTab] = useState(initialTab);
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -147,12 +164,13 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
   }
   async function check(info, signal) {
     await saveProject(ws, info.files);
-    if (signal.aborted || !current()) return;
+    if (signal?.aborted || !current()) return;
     const result = await github(path + "/check", {}, "POST", signal);
-    if (!signal.aborted && current()) {
-      setProject(result);
-      window.dispatchEvent(new CustomEvent("gamma-github-changed", { detail: result }));
-    }
+    if (!signal?.aborted && current()) show(result);
+  }
+  function show(next) {
+    setProject(next);
+    window.dispatchEvent(new CustomEvent("gamma-github-changed", { detail: next }));
   }
   function refresh() {
     run(t("Checking for changes…"), (signal) => check(project, signal), { read: true });
@@ -188,18 +206,35 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
   }
   function update(action, body, success, then) {
     run(action === "push" ? t("Pushing…") : action === "pull" ? t("Pulling…") : t("Saving…"), async () => {
-      if (action !== "token") await saveProject(ws, project.files);
+      await saveProject(ws, project.files);
       if (!current()) return;
-      const result = await github(path + "/" + action, { revision: project.revision, ...body },
-        action === "token" ? "PUT" : "POST");
+      const result = await github(path + "/" + action, body);
       if (!current()) return;
-      const updated = action === "push" || action === "pull" ? { ...result, remote: result.head } : result;
-      setProject(updated);
-      window.dispatchEvent(new CustomEvent("gamma-github-changed", { detail: updated }));
-      if (action !== "token") await changed(result, false);
+      show(action === "files" ? result : { ...result, remote: result.head });
+      await changed(result, false);
       if (!current()) return;
       setNotice(success);
       if (then) then(result);
+    });
+  }
+  function saveToken(token, then) {
+    run(t("Saving…"), async () => {
+      const { access } = await github(path + "/token", { token }, "PUT");
+      if (!current()) return;
+      setProject((held) => ({ ...held, access }));
+      setNotice(token ? t("Token saved.") : t("Token removed."));
+      then();
+    });
+  }
+  // The account was connected or forgotten here: what this folder uses now.
+  const readAccess = () => github(path).then(({ access }) => { if (current()) setProject((held) => ({ ...held, access })); }, () => {});
+  function follow(branch) {
+    run(t("Checking {branch}…", { branch }), async () => {
+      const next = await github(path + "/branch", { ...reviewed(project, []), branch }, "PUT");
+      if (!current()) return;
+      show(next);
+      setTab("sync");
+      await check(next);
     });
   }
   const failure = error && <FormNotice>{error}</FormNotice>;
@@ -208,7 +243,7 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
   return (
     <SubDialog title={folder ? t("GitHub sync") : t("Add GitHub repository")} onClose={close}
       className={`ghDialog${folder ? " ghWide" : ""}`}>
-      {!folder ? <Connect repo={repo} run={run} busy={busy} error={failure} onClose={onClose} onChanged={changed} /> :
+      {!folder ? <Connect repo={repo} run={run} busy={busy} error={failure} confirm={confirm} onClose={onClose} onChanged={changed} /> :
         <div className="ghStack">
           {project && <>
             <Identity project={project}>
@@ -229,20 +264,16 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", on
           {failure}
           {notice && <div role="status" className="ghNotice">{notice}</div>}
           {project && tab === "sync" && project.owner &&
-            <Changes key={project.revision + project.remote} project={project} busy={!!busy} update={update}
+            <Changes key={project.base + project.remote} project={project} busy={!!busy} update={update}
               onAccess={() => setTab("access")} onOpen={open} />}
           {project && tab === "files" &&
             <ProjectFiles key={project.revision} project={project} busy={!!busy} update={update} onOpen={open} />}
-          {project && tab === "access" && project.owner && <>
-            <Access token={token} setToken={setToken} connected={project.connected} />
-            <div className="ghRow">
-              {project.connected && <button className="uiBtn" disabled={!!busy}
-                onClick={() => update("token", { token: "" }, t("Token removed."), () => setToken(""))}>{t("Remove token")}</button>}
-              <button className="uiBtn primary" disabled={!!busy || !token.trim()}
-                onClick={() => update("token", { token }, t("Token saved."), () => setToken(""))}>{t("Save token")}</button>
-            </div>
-            <Skipped paths={project.skipped} />
-          </>}
+          {project && tab === "access" && project.owner && (
+            <AccessTab key={project.branch} project={project} busy={!!busy} confirm={confirm}
+              onAccount={readAccess} onToken={saveToken} onBranch={follow}>
+              <Skipped paths={project.skipped} />
+            </AccessTab>
+          )}
           {!project && !busy && <button className="uiBtn" onClick={onClose}>{t("Close")}</button>}
         </div>}
     </SubDialog>

@@ -466,8 +466,10 @@ The connect dialog's first step shows every way to connect as a tile with
 its logo, in three groups (`serviceSections` in `settings/aiServices.js`,
 pure, `tests/aiServices.test.mjs`), with a search box over them:
 
-- "Sign in or subscription": the sign-in protocol (ChatGPT), then the
-  presets billed as a subscription;
+- "Sign in or subscription" includes ChatGPT, a personal **Gemini subscription**
+  shortcut for [Antigravity](local_agents.md#antigravity) and the presets
+  billed as a subscription. The shortcut opens agent setup and has no
+  provider plan. The Gemini API key remains a separate preset.
 - "API key": the key protocols (Anthropic, OpenAI API), then the
   pay-per-token presets;
 - "On your computer or network": the local presets, then "Custom

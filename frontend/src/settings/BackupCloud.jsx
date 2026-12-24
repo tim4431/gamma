@@ -6,12 +6,8 @@
 // (gamma/cloud_account.py). Where Gamma is opened on its own computer (the
 // desktop app; the read's `browser`), Connect… opens the service's page,
 // which comes back to the server (PageDialog). Anywhere else it is the
-// service's device flow (CodeDialog): Connect… asks the server for a code
-// (POST /api/admin/clouds/<store>/connect) as its dialog opens, whose one
-// button copies the code and opens the service's page, and while it is
-// open polls the server (POST …/poll, at the interval the service gave)
-// until the service says yes, no, or the code expires; closing it stops
-// waiting (DELETE …/connect). Edit… changes the folder (PUT), chosen in a
+// service's device flow (CodeDialog.jsx, over
+// /api/admin/clouds/<store>/connect and …/poll). Edit… changes the folder (PUT), chosen in a
 // folder browser over the cloud (explorer/FolderBrowser.jsx: GET …/browse,
 // New folder POST …/folders), or disconnects (DELETE, which revokes the
 // access where the service can; the copies stay). The folder is a path of
@@ -20,9 +16,10 @@
 // between the clouds is CLOUDS below; every other sentence names the cloud.
 // docs/dev/settings.md.
 import React from "react";
-import { API, apiJson, jsonInit, copyText } from "../shared/lib/utils";
+import { API, apiJson, jsonInit } from "../shared/lib/utils";
+import CodeDialog from "./CodeDialog.jsx";
 import { FormNotice, Row } from "./SettingsKit";
-import { CopyField, DialogButtons, Field, SubDialog } from "./DialogKit";
+import { DialogButtons, Field, SubDialog } from "./DialogKit";
 import { TestResult } from "./SettingsPaneKit";
 import { useSettingsRead } from "./settingsReads.js";
 import { STORE, folderLabel, holdingsText, storeText } from "./backupStores.js";
@@ -104,91 +101,6 @@ function PageDialog({ store, endpoint, status, onStatus, onClose, onConnected })
       <DialogButtons>
         {error ? <button type="button" className="uiBtn primary" onClick={start}>{t("Try again")}</button> : null}
         <button type="button" className="uiBtn" onClick={onClose}>{t("Cancel")}</button>
-      </DialogButtons>
-    </SubDialog>
-  );
-}
-
-// Signing in with a code, anywhere else: a code asked for as the dialog
-// opens (unless one already waits), copied and the service's page opened
-// by one button, then the dialog waits for the answer. A no or an expired
-// code says why and offers a new code. `status` is the row's read.
-function CodeDialog({ store, endpoint, status, onStatus, onClose, onConnected }) {
-  const cloud = CLOUDS[store];
-  const [error, setError] = React.useState("");
-  const [asking, setAsking] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
-  const pending = status.pending;
-
-  async function start() {
-    setAsking(true); setError(""); setCopied(false);
-    try { onStatus(await apiJson(`${endpoint}/connect`, jsonInit("POST", { folder: status.folder || null }))); }
-    catch (err) { setError(err.message); }
-    finally { setAsking(false); }
-  }
-  React.useEffect(() => { if (!pending) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Ask the server at the service's interval, one request at a time, while
-  // a code is shown. A yes closes the dialog; a no or an expired code shows why.
-  const code = pending?.user_code;
-  React.useEffect(() => {
-    if (!code) return undefined;
-    let stopped = false;
-    let timer = 0;
-    const ask = async () => {
-      try {
-        const value = await apiJson(`${endpoint}/poll`, jsonInit("POST"));
-        if (stopped) return;
-        onStatus(value);
-        if (value.pending) {
-          setError("");
-          timer = setTimeout(ask, Math.max(2, value.pending.interval) * 1000);
-        } else if (value.error) setError(value.error);
-        else onConnected(value);
-      } catch (err) {
-        if (stopped) return;
-        setError(err.message);
-        timer = setTimeout(ask, Math.max(2, pending.interval) * 1000);
-      }
-    };
-    timer = setTimeout(ask, Math.max(2, pending.interval) * 1000);
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function close() {
-    if (pending) {
-      try { onStatus(await apiJson(`${endpoint}/connect`, jsonInit("DELETE"))); } catch { /* it expires on its own */ }
-    }
-    onClose();
-  }
-  const where = (pending?.verification_url || "").replace(/^https?:\/\//, "");
-  const company = cloud.company;
-  return (
-    <SubDialog title={t("Connect {store}", { store: STORE[store].title() })} onClose={close}>
-      <p className="settingsPaneHint">{cloud.lead()}</p>
-      {pending ? <>
-        <Field group label={t("Your code")}>
-          <CopyField label={t("Your code")} value={pending.user_code} action={t("Copy the code")} />
-        </Field>
-        <a className="uiBtn primary cloudOpenPage" href={pending.verification_url} target="_blank" rel="noopener noreferrer"
-          onClick={() => { copyText(pending.user_code).then((ok) => setCopied(!!ok)); }}>
-          {t("Copy the code and open {company}", { company })}<ExternalLinkIcon size={14} />
-        </a>
-        <ol className="oauthInstructions">
-          <li>{copied ? t("The code is copied: paste it on {company}'s page.", { company })
-            : t("Enter the code on {company}'s page ({where}).", { company, where })}</li>
-          <li>{t("Choose your account and allow access. This closes by itself once {company} says yes.", { company })}</li>
-        </ol>
-        {error ? <div className="aiKeyCheck aiKeysError" role="status"><XIcon size={14} /> {error}</div>
-          : <div className="aiKeyCheck" role="status"><span className="transferSpin inline" /> {t("Waiting for {company}…", { company })}</div>}
-      </> : asking ? (
-        <div className="aiKeyCheck" role="status"><span className="transferSpin inline" /> {t("Asking {company} for a code…", { company })}</div>
-      ) : error ? <FormNotice>{error}</FormNotice> : null}
-      <DialogButtons>
-        {!pending && !asking && error ? (
-          <button type="button" className="uiBtn primary" onClick={start}>{t("Get a new code")}</button>
-        ) : null}
-        <button type="button" className="uiBtn" onClick={close}>{t("Cancel")}</button>
       </DialogButtons>
     </SubDialog>
   );
@@ -301,8 +213,8 @@ export function CloudRow({ store, shown, asked, onAsked, held, onReload, setStat
     </Row>;
   }
   const props = { store, endpoint, status, onStatus: (value) => read.set(value) };
-  // the service's page here, a code elsewhere (or while a code already waits)
-  const ConnectDialog = status.browser && !status.pending ? PageDialog : CodeDialog;
+  const connecting = { ...props, onClose: () => setDialog(""),
+    onConnected: (value) => { read.set(value); setDialog(""); setStatus?.(t("{store} connected.", { store: title })); } };
   return <>
     {row}
     {shown && status.connected && status.problem ? <FormNotice>{status.problem}</FormNotice> : null}
@@ -312,10 +224,11 @@ export function CloudRow({ store, shown, asked, onAsked, held, onReload, setStat
         <button type="button" className="uiBtn sm" onClick={onReload}>{t("Try again")}</button>
       </FormNotice>
     ) : null}
-    {dialog === "connect" ? (
-      <ConnectDialog {...props} onClose={() => setDialog("")}
-        onConnected={(value) => { read.set(value); setDialog(""); setStatus?.(t("{store} connected.", { store: title })); }} />
-    ) : null}
+    {/* the service's page here, a code elsewhere (or while a code already waits) */}
+    {dialog !== "connect" ? null : status.browser && !status.pending ? <PageDialog {...connecting} /> : (
+      <CodeDialog {...connecting} title={t("Connect {store}", { store: title })} company={CLOUDS[store].company}
+        lead={CLOUDS[store].lead()} body={{ folder: status.folder || null }} />
+    )}
     {dialog === "edit" ? (
       <EditDialog {...props} confirm={confirm} onStatus={(value) => { read.set(value); setTest(null); }} onClose={() => setDialog("")} />
     ) : null}

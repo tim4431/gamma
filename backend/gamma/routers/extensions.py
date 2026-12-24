@@ -1,13 +1,13 @@
-"""A server operator installs trusted code. An account can only configure
-the packages the server has already discovered."""
+"""Server-wide package management and per-account activation."""
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .. import jobs
-from ..auth import require_personal_user_id
+from ..auth import require_admin, require_personal_user_id
 from ..db import connect_users_db
-from ..extensions import runner, store
+from ..extensions import market, readme, runner, store
+from ..logbuf import log
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"])
 
@@ -21,10 +21,12 @@ def _owner(request):
 
 def _installed(request, key, *, active=True):
     owner = _owner(request)
-    extension = request.app.state.extensions.installed.get(key)
-    if not extension:
-        raise HTTPException(404, "This extension is not installed on this server.")
-    account = store.get(owner, key)
+    registry = request.app.state.extensions
+    with registry.lock:
+        extension = registry.installed.get(key)
+        if not extension:
+            raise HTTPException(404, "This extension is not installed on this server.")
+        account = store.get(owner, key)
     if active and not account.enabled:
         raise HTTPException(403, "Enable this extension in Settings first.")
     return extension, account
@@ -38,6 +40,102 @@ def _check(account, revision):
 @router.get("")
 def catalog(request: Request):
     return {"extensions": store.catalog(_owner(request), request.app.state.extensions)}
+
+
+@router.get("/market/catalog")
+def listings(request: Request):
+    _owner(request)
+    return market.catalog(request.app.state.extensions, request.state.is_admin)
+
+
+def _acting(request, *, admin):
+    """The account behind a change, on a request that names it: another site
+    cannot send that header."""
+    owner = _owner(request)
+    user = require_admin(request) if admin else request.state.user
+    if request.headers.get("x-gamma-user") != user:
+        raise HTTPException(403, "Reload Gamma and try again.")
+    return owner
+
+
+def _manage(request, action):
+    owner = _acting(request, admin=True)
+    if market.access() != "manage":
+        raise HTTPException(403, "Installing extensions is unavailable on this server.")
+    registry = request.app.state.extensions
+    try:
+        return action(registry, owner) or {"extensions": store.catalog(owner, registry)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        log.exception("[extensions] cannot read or write a package")
+        raise HTTPException(500, "Cannot read or write the extension folder. Check the server log.") from exc
+
+
+class Refresh(BaseModel):
+    ifStale: bool = Field(default=False, strict=True)
+
+
+@router.post("/market/refresh")
+def refresh(request: Request, payload: Refresh | None = None):
+    """Opening the marketplace brings an old directory up to date for
+    everybody. Asking for it, and for updates on GitHub, is an admin's."""
+    asked = not (payload and payload.ifStale)
+    _acting(request, admin=asked)
+    if asked and market.access() == "restricted":
+        raise HTTPException(403, "The extension directory is unavailable on this server.")
+    registry = request.app.state.extensions
+    market.refresh(registry, force=asked)
+    return market.catalog(registry, request.state.is_admin)
+
+
+@router.get("/market/readme")
+def document(id: str, request: Request):
+    _owner(request)
+    return readme.document(request.app.state.extensions, id)
+
+
+@router.get("/market/media")
+def picture(id: str, path: str, build: str, request: Request):
+    _owner(request)
+    data, kind = readme.picture(request.app.state.extensions, id, path, build)
+    # A build never changes. The file is a stranger's, so nothing in it runs
+    # even when a browser opens the address itself.
+    return Response(data, media_type=kind, headers={
+        "Cache-Control": "private, max-age=86400", "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff"})
+
+
+class Check(BaseModel):
+    repository: str = Field(max_length=200)
+    ref: str = Field(default="", max_length=255)
+    expectedId: str = Field(default="", max_length=64)
+    commit: str = Field(default="", pattern=r"^([0-9a-f]{40})?$")
+
+
+@router.post("/market/preview")
+def preview(payload: Check, request: Request):
+    return _manage(request, lambda registry, owner: market.preview(
+        registry, owner, payload.repository, payload.ref, payload.expectedId, payload.commit))
+
+
+class Confirmation(BaseModel):
+    token: str = Field(max_length=64)
+
+
+@router.post("/market/install")
+def install(payload: Confirmation, request: Request):
+    return _manage(request, lambda registry, owner: market.install(registry, owner, payload.token))
+
+
+class Removal(BaseModel):
+    id: str = Field(max_length=64)
+    commit: str = Field(max_length=40)
+
+
+@router.post("/market/remove")
+def remove(payload: Removal, request: Request):
+    return _manage(request, lambda registry, _: market.remove(registry, payload.id, payload.commit))
 
 
 @router.get("/{key}")
@@ -60,6 +158,7 @@ class Revision(BaseModel):
 
 
 class Configuration(Revision):
+    build: str | None = Field(default=None, max_length=64)
     enabled: bool = Field(strict=True)
     settings: dict | None = None
     zone: str | None = Field(default=None, max_length=100)
@@ -68,14 +167,18 @@ class Configuration(Revision):
 
 @router.put("/{key}")
 def configure(key: str, payload: Configuration, request: Request):
-    extension, account = _installed(request, key, active=False)
-    _check(account, payload.revision)
-    try:
-        store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
-                   zone=payload.zone, schedules=payload.schedules)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return {"extensions": store.catalog(account.owner, request.app.state.extensions)}
+    with request.app.state.extensions.lock:
+        extension, account = _installed(request, key, active=False)
+        _check(account, payload.revision)
+        # A first activation has no account revision to invalidate on update.
+        if payload.build is not None and payload.build != extension.manifest["build"]:
+            raise HTTPException(409, "This extension changed. Review the new version and try again.")
+        try:
+            store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
+                       zone=payload.zone, schedules=payload.schedules)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"extensions": store.catalog(account.owner, request.app.state.extensions)}
 
 
 @router.delete("/{key}")

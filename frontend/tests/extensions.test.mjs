@@ -1,8 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyPreset, isExtensionTab, pageTabs, viewsOf, withLocalTabs } from "../src/extensions/model.js";
+import { changeButton, extensionLaunchers, launchView, readExtensionButtons, swapButtons } from "../src/extensions/launchers.js";
+import { SORTS, channelIn, compareUrl, exampleId, githubInput, heldBack, inTab, matches, olderVersion, packages, publishUrl, readmeUrl, withChannel } from "../src/extensions/market.js";
+import { readProfile } from "../src/app/prefDefs.js";
 import { groupsOf, normalizeLayout, removeTab, singleLayout, splitGroup, tabOrder } from "../src/workspace/tabLayout.js";
 import { normalizeTabs } from "../src/workspace/stripGroups.js";
+
+test("launcher preferences are opt-in, survive disabled packages and ignore invalid profile data", () => {
+  const example = (id) => ({ id, name: id, views: [{ id: "main", location: "tab" }], actions: [], commands: [], layouts: [] });
+  const entries = [example("aa"), example("bb"), { ...example("events"), views: [] }];
+  const shown = (prefs) => extensionLaunchers(entries, prefs).filter((l) => l.show).map((l) => l.item.id);
+  assert.deepEqual(shown([]), []);
+  const { extensionButtons: prefs } = readProfile({ extensionButtons: [
+    null, { id: "../xx" }, { id: "aa", show: true }, { id: "aa" }, { id: "events", show: true },
+    { id: "other.server", show: true }, { id: "bb", show: "yes", iconOnly: 1, view: "no/slash" },
+  ] });
+  assert.deepEqual(shown(prefs), ["aa"]);
+  assert.deepEqual(prefs.at(-1), { id: "bb", show: false, iconOnly: false, view: "", closeOnRepeat: false });
+  const both = changeButton(prefs, "bb", { show: true, iconOnly: true });
+  const moved = swapButtons(both, "bb", "aa");
+  assert.deepEqual(shown(both), ["aa", "bb"]);
+  assert.deepEqual(shown(moved), ["bb", "aa"]);
+  assert.equal(moved[2].id, "other.server");
+  assert.equal(extensionLaunchers([entries[0]], moved)[0].item.id, "aa");
+  assert.deepEqual(shown(changeButton(moved, "bb", { show: false })), ["aa"]);
+  assert.equal(extensionLaunchers(entries, moved)[0].iconOnly, true);
+  assert.deepEqual(readExtensionButtons(moved), moved);
+});
+
+test("the default view only applies to plain launches, preserving explicit destinations and Inbox targets", () => {
+  const item = { id: "viewer", name: "Viewer", views: [{ id: "first", location: "tab" }, { id: "second", location: "dialog" }] };
+  const prefs = changeButton([], item.id, { view: "second", closeOnRepeat: true });
+  const [launcher] = extensionLaunchers([item], prefs);
+  assert.equal(launchView(launcher).id, "second");
+  assert.equal(launcher.show, false);
+  assert.equal(launcher.closeOnRepeat, false);
+  assert.equal(launchView(launcher, "first").id, "first");
+  assert.equal(launchView(launcher, undefined, { ref: 3 }).id, "first");
+  assert.equal(launchView(launcher, "second", { ref: 3 }).id, "second");
+  const [updated] = extensionLaunchers([{ ...item, views: item.views.slice(0, 1) }], prefs);
+  assert.equal(launchView(updated).id, "first");
+  assert.equal(updated.closeOnRepeat, true);
+});
 
 test("local extension tab survives page sync, split and reload without entering page APIs", () => {
   const [view] = viewsOf({ id: "sample", name: "Tools", views: [{ id: "local", location: "tab" }] });
@@ -51,4 +91,102 @@ test("layout presets move requested windows once, leaving all other windows on t
   assert.deepEqual(next, { left: ["notes", "files"], right: ["chat", "comments"], bottom: ["ext:tools:other"] });
   assert.deepEqual(applyPreset(next, preset), next);
   assert.deepEqual(current.right, ["comments", "notes"]);
+});
+
+const current = { version: "0.10.0", apiVersion: 2, commit: "b".repeat(40) };
+const older = { ...current, version: "0.9.0", commit: "a".repeat(40) };
+const listing = { id: "example", name: "Toolkit", channel: "official", stars: 3, updated: "2026-01-02T00:00:00Z", ...current,
+  repository: "Maker/Toolkit", releases: [current, older] };
+const local = { id: listing.id, name: listing.name, ...older, enabled: true, commands: [{ title: "Count words" }] };
+const source = { kind: "github", repository: "maker/toolkit", ref: "v0.9.0", commit: older.commit };
+
+test("marketplace merges local copies without endorsing forks or repeating installed rows", () => {
+  const update = { id: listing.id, repository: listing.repository, ref: current.commit, ...current, compatible: true };
+  const [item, duplicate] = packages([{ ...local, source }], { listings: [listing], updates: [update] });
+  assert.equal(duplicate, undefined);
+  assert.equal(item.channel, "official");
+  assert(matches(item, "@enabled @official @id:example count Maker") && matches(item, "@updates"));
+  assert(matches({ ...item, name: "Résumé" }, "@enabled resume words"));
+  assert(!matches(item, "@disabled words"));
+  assert.equal(item.update.commit, current.commit);
+  for (const fork of [{ ...source, repository: "other/toolkit" }, { ...source, commit: "c".repeat(40) }, { kind: "folder" }]) {
+    const [unverified] = packages([{ ...local, source: fork }], { listings: [listing] });
+    assert.equal(unverified.channel, "");
+    if (fork.repository !== source.repository) assert.equal(unverified.stars, 0, "a fork shows no stars of the original");
+  }
+  const [missing] = packages([{ id: listing.id, missing: true, revision: "saved" }], { listings: [listing] });
+  assert.equal(missing.revision, "saved");
+  assert.equal(missing.name, "Toolkit");
+  assert(!matches(missing, "@installed") && matches(missing, "@official"));
+});
+
+test("a release that needs a newer Gamma is mentioned, never offered", () => {
+  const update = { id: listing.id, ...current, apiVersion: 9, compatible: false };
+  const [item] = packages([{ ...local, source }], { listings: [listing], updates: [update] });
+  assert.equal(item.update, null);
+  assert.equal(item.newer.version, current.version);
+  assert(!inTab(item, "updates"));
+});
+
+test("an update confirmed with others is held back when it starts to run code or its installation changed", () => {
+  const item = { ...local, source, actions: [] };
+  const preview = { state: "update", previous: source, item: { actions: [] } };
+  const code = { ...preview, item: { actions: [{ id: "read" }] } };
+  assert.equal(heldBack(item, preview), "");
+  assert.equal(heldBack(item, code), "code");
+  assert.equal(heldBack({ ...item, actions: [{ id: "read" }] }, code), "", "it ran code before");
+  assert.equal(heldBack(item, { ...preview, previous: { ...source, commit: current.commit } }), "changed");
+  assert.equal(heldBack(item, { state: "withdrawn", previous: source, item: {} }), "changed");
+  assert.equal(heldBack(item, { state: "install", previous: null, item: {} }), "changed");
+  // Three dots would hide what the installed version had removed.
+  assert.equal(compareUrl("maker/toolkit", "a", "b"), "https://github.com/maker/toolkit/compare/a..b");
+});
+
+test("the channel menu and the search box are one filter", () => {
+  assert.equal(channelIn("word @Community more"), "community");
+  assert.equal(channelIn("@officially word"), "");
+  assert.equal(withChannel("@official count  words", "community"), "@community count  words");
+  assert.equal(withChannel("count @official", ""), "count");
+});
+
+test("each extension has a tab, withdrawn ones only while something of them is here", () => {
+  const community = { ...listing, id: "north.notes", name: "Notes", channel: "community", repository: "north/notes" };
+  const gone = { ...community, id: "north.old", repository: "north/old", withdrawn: "Taken over." };
+  const rows = packages([{ ...local, source }, { id: gone.id, missing: true, revision: "saved" }], { listings: [listing], community: [community, gone] });
+  const shown = (tab, query) => rows.filter((item) => inTab(item, tab, query)).map((item) => item.id);
+  assert.deepEqual(shown("discover"), ["example", "north.notes"]);
+  assert.deepEqual(shown("installed"), ["example", "north.old"], "saved data stays within reach");
+  assert.deepEqual(rows.filter((item) => matches(item, "@community")).map((item) => item.id), ["north.old", "north.notes"]);
+  assert.deepEqual([...rows].sort(SORTS.name).map((item) => item.name), ["Notes", "Notes", "Toolkit"]);
+});
+
+test("versions compare by number, not by text", () => {
+  assert(olderVersion("0.9.0", "0.10.0") && !olderVersion("0.10.0", "0.9.0") && !olderVersion("1.0.0", "1.0.0"));
+});
+
+test("a README keeps its links at the commit it came from and loads pictures of the package only", () => {
+  const at = { repository: "maker/toolkit", commit: older.commit };
+  assert.equal(readmeUrl("docs/setup.md", at).href, `https://github.com/maker/toolkit/blob/${older.commit}/docs/setup.md`);
+  assert.equal(readmeUrl("javascript:alert(1)", at), null);
+  assert.deepEqual(readmeUrl("./docs/a%20b.png?raw=true", at, true), { path: "docs/a b.png" });
+  assert.deepEqual(readmeUrl("https://github.com/Maker/Toolkit/raw/main/docs/a.png", at, true), { path: "docs/a.png" });
+  assert.deepEqual(readmeUrl("https://img.shields.io/badge.svg", at, true), { href: "https://img.shields.io/badge.svg" });
+});
+
+test("publishing opens the issue form with both fields filled", () => {
+  assert.equal(exampleId("Maker"), "maker.tool");
+  assert.equal(exampleId("3d-Lab"), "github.3d-lab.tool", "an id starts with a letter");
+  const url = new URL(publishUrl({ repository: "maker/tool&kit", ref: "v1.0.0" }));
+  assert.equal(url.origin, "https://github.com");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { template: "extension_submission.yml", title: "[Extension] maker/tool&kit",
+    repository: "https://github.com/maker/tool&kit", ref: "v1.0.0" });
+});
+
+test("repository field accepts a public project or explicit GitHub tree URL", () => {
+  assert.deepEqual(githubInput("user/repo"), { repository: "user/repo", ref: "" });
+  assert.deepEqual(githubInput("https://github.com/user/repo.git/"), { repository: "user/repo", ref: "" });
+  assert.deepEqual(githubInput("https://github.com/user/repo/tree/fix%2Fthing"), { repository: "user/repo", ref: "fix/thing" });
+  assert.deepEqual(githubInput("https://github.com/user/repo/releases/tag/v1.2.0"), { repository: "user/repo", ref: "v1.2.0" });
+  assert.equal(githubInput("https://elsewhere.com/user/project"), null);
+  assert.equal(githubInput("https://github.com/user/repo/tree/%zz"), null);
 });

@@ -11,7 +11,7 @@ import { DialogButtons, Field, SubDialog } from "./DialogKit";
 import { UnitInput } from "./SettingsPaneKit";
 import { useServerOptions } from "./serverOptions.js";
 import { useZoteroApp } from "./SettingsZoteroApp";
-import { FolderIcon, GlobeIcon, KeyIcon, QuoteMarkIcon, SparklesIcon, TextSearchIcon } from "../shared/ui/Icons";
+import { FolderIcon, GlobeIcon, GridIcon, KeyIcon, QuoteMarkIcon, SparklesIcon, TextSearchIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { t } from "../shared/i18n/i18n.js";
 
@@ -76,7 +76,7 @@ function ServiceDialog({ name, current, saved, setStatus, onClose }) {
   );
 }
 
-// Server › Online services: the three switches, the Zotero app, then the
+// Server › Online services: the four switches, the Zotero app, then the
 // search services every account shares. The dialogs go after the card.
 export function OnlineServices({ setStatus, confirm }) {
   const { options, error, save } = useServerOptions({ setStatus });
@@ -102,6 +102,10 @@ export function OnlineServices({ setStatus, confirm }) {
           hint={t("Search and add styles from the CSL repository at zotero.org")}
           title={t("Off, Settings → Citations finds no styles there and fetches none, a dependent style's parent included; a style's own .csl file can still be added.")}
           onChange={(on) => save({ citation_styles: on }, on ? t("Citation style downloads on.") : t("Citation style downloads off."))} />
+        <Toggle icon={GridIcon} label={t("Extension directory")} checked={!!options.extension_directory}
+          hint={t("Browse extensions listed at gammapdf.com and check for new versions")}
+          title={t("Off, this server keeps showing the list it last read, and asks neither gammapdf.com nor GitHub for new versions. An admin can still add an extension from a GitHub address.")}
+          onChange={(on) => save({ extension_directory: on }, on ? t("Extension directory on.") : t("Extension directory off."))} />
       </> : null}
       {zotero.row}
       {options ? Object.keys(SERVICES).map((name) => (

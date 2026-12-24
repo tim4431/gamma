@@ -4,6 +4,7 @@ import { endpoint, github } from "./api.js";
 import { watchBranch } from "./branchChecks.js";
 
 const PROJECT_MS = 60 * 1000;
+const tipOf = ({ folder, branch }) => folder + " " + branch;
 
 export function useProject(folder, session, hash, hidden) {
   const path = endpoint(folder);
@@ -31,7 +32,7 @@ export function useProject(folder, session, hash, hidden) {
       setProject(detail);
       if (detail.remote) {
         setIncoming(detail.remote !== detail.head);
-        session.tips.set(folder, { head: detail.remote, checked: Date.now() });
+        session.tips.set(tipOf(detail), { head: detail.remote, checked: Date.now() });
       }
     };
     load();
@@ -64,7 +65,7 @@ export function useProject(folder, session, hash, hidden) {
     function follow() {
       stop?.();
       if (document.hidden || getCurrentWorkspace() !== session.ws) return;
-      stop = watchBranch(session.tips, folder, () => github(path + "/head", {}),
+      stop = watchBranch(session.tips, tipOf(project), () => github(path + "/head", {}),
         (head) => setIncoming(head !== project.head));
     }
     follow();
@@ -73,7 +74,7 @@ export function useProject(folder, session, hash, hidden) {
       stop?.();
       document.removeEventListener("visibilitychange", follow);
     };
-  }, [folder, hidden, session, path, project?.owner, project?.head]);
+  }, [folder, hidden, session, path, project?.owner, project?.head, project?.branch]);
 
   return { project, incoming, error };
 }
