@@ -883,7 +883,11 @@ The races CI has met, and what each needs:
   a busy page reached the server past the route, with no `request` or
   `response` event to show for it. The harness wraps `route` on every page
   and context (`settleRoutes`) to wait until a request of the page is
-  caught, so a step needs nothing of its own.
+  caught, so a step needs nothing of its own. The other end is the same: a
+  route with `times` takes itself off, and Playwright, with no route left,
+  turns interception off without waiting, taking a route set meanwhile with
+  it (one try in eight, forced). The harness keeps an idle route beside a
+  `times` one (`keepCatching`).
 - **A scroll set right after a finger's pan.** Chromium pans ahead of the
   page, so a `scrollTop` set before the page has caught up gets the rest
   of the pan on top: the Toolbars step's tile stood 66 to 98 px off, and

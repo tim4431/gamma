@@ -373,6 +373,7 @@ function english(browser) {
     ctx.on("page", settleRoutes);
     const route = ctx.route.bind(ctx);
     ctx.route = async (...args) => {
+      await keepCatching(route, args[2]);
       const made = await route(...args);
       for (const page of ctx.pages()) await page.routesLive?.();
       return made;
@@ -413,10 +414,21 @@ function settleRoutes(page) {
     }
   };
   page.route = async (...args) => {
+    await keepCatching(route, args[2]);
     const made = await route(...args);
     await page.routesLive();
     return made;
   };
+}
+
+// A route with `times` takes itself off as it answers its last request.
+// Playwright, left with no route, then turns interception off without
+// waiting for it, and a route set meanwhile goes off with it: it never
+// catches a request. So an idle route, whose path no page asks for, stays
+// beside a `times` one and the list is never empty.
+const IDLE = "/__e2e-route-idle";
+async function keepCatching(route, { times } = {}) {
+  if (times) await route("**" + IDLE, (r) => r.fallback());
 }
 
 // A scenario closes its context in `finally`, which runs before step()'s
