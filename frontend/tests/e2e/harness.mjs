@@ -370,6 +370,13 @@ function english(browser) {
       await ctx.addInitScript(touchPoints);
       if (!bareWebkitTap) await ctx.addInitScript(clickAfterCancelledTap);
     }
+    ctx.on("page", settleRoutes);
+    const route = ctx.route.bind(ctx);
+    ctx.route = async (...args) => {
+      const made = await route(...args);
+      for (const page of ctx.pages()) await page.routesLive?.();
+      return made;
+    };
     const close = ctx.close.bind(ctx);
     ctx.close = async ({ lastLook: look = true, ...options } = {}) => {
       if (look) for (const page of ctx.pages()) await lastLook(page);
@@ -380,6 +387,36 @@ function english(browser) {
     return ctx;
   };
   return browser;
+}
+
+// The first route on a loaded page turns interception on, and Chromium
+// answers before the page's own requests go that way: one sent at once can
+// still reach the server past the route, and Playwright then reports neither
+// the request nor its response. So a route on a loaded page, or on its
+// context, waits until a request of that page is caught.
+const LIVE = "/__e2e-route-live";
+function settleRoutes(page) {
+  const route = page.route.bind(page);
+  page.routesLive = async () => {
+    if (!/^https?:/.test(page.url())) return;
+    let caught = false;
+    const handler = (r) => { caught = true; return r.fulfill({ status: 204 }); };
+    await route("**" + LIVE, handler);
+    try {
+      await until(async () => {
+        if (page.isClosed()) return true;
+        await page.evaluate((url) => fetch(url).then(() => {}, () => {}), LIVE);
+        return caught;
+      }, { every: 20, what: "the page's requests to reach its routes" });
+    } finally {
+      if (!page.isClosed()) await page.unroute("**" + LIVE, handler);
+    }
+  };
+  page.route = async (...args) => {
+    const made = await route(...args);
+    await page.routesLive();
+    return made;
+  };
 }
 
 // A scenario closes its context in `finally`, which runs before step()'s

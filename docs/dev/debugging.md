@@ -870,6 +870,13 @@ The races CI has met, and what each needs:
   page under a socket it just opened waits until the socket is live in the
   room (`test_trash_room_messages`'s `_open`: a cursor it sends reaches a
   second tab).
+- **A request sent as its route goes in.** The first `page.route` on a
+  loaded page turns Chromium's interception on, and the call returned
+  before the page's own requests went that way: about one save in fifty on
+  a busy page reached the server past the route, with no `request` or
+  `response` event to show for it. The harness wraps `route` on every page
+  and context (`settleRoutes`) to wait until a request of the page is
+  caught, so a step needs nothing of its own.
 - **A browser step's text found in what an earlier step left.** The
   mentions step waited for a reply reading "References received." in a
   conversation that already held one: the wait returned at once, or found
@@ -953,17 +960,6 @@ instead of fixing; the fix removes its entry.
   is not known. The same job passed in the two runs before it and this
   machine's runs; seen on the merge of December 9 (flags, the agent's work
   view), which changes neither `db.py` nor the standby page.
-- **viewers: compare two conflicts in a short narrow window, including an
-  emoji after column 900** (`frontend/tests/e2e/scenarios/viewers.mjs:949`,
-  this machine, 2026-12-15): the Compare button never came, and the
-  screenshot showed "Saved". The step's route writes the disk version
-  before letting the first PUT through, yet the server log has that PUT
-  answered 200, with no 409 and no other text PUT. `text_editor.write_text`
-  reads the file and compares digests on every PUT, with no cache, so the
-  server seems to have read the bytes from before the write. Seen in one
-  six-worker full run on a branch (review-instant) that changes neither
-  the server nor the test. The viewers group passed three times alone,
-  and two full runs passed it.
 
 ### What a run leaves behind
 
