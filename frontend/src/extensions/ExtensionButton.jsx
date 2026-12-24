@@ -1,10 +1,11 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { t } from "../shared/i18n/i18n.js";
 import { ContextMenu, MenuGroup, MenuItem, SubMenuItem, menuGroups } from "../shared/ui/Menus";
 import { ArrowLeftIcon, ArrowRightIcon, BookIcon, CheckIcon, GridIcon, SettingsIcon, UndoIcon } from "../shared/ui/Icons";
 import { stepIndex, tabbables, trapDialogTab } from "../shared/ui/listKeys";
 import { menuPress } from "../shared/ui/press";
 import { menuAnchor } from "../shared/ui/placement";
+import { useScrollEdges } from "../shared/ui/scrollEdges";
 import "./extensions.css";
 
 export const extensionIcon = (item) => item.icon === "book" ? BookIcon : GridIcon;
@@ -13,6 +14,20 @@ const check = (on) => ({
   role: "menuitemcheckbox", "aria-checked": on,
   trailing: on ? <CheckIcon size={14} className="ctxMenuCheck" /> : null,
 });
+
+// Observe the full row so adding or hiding a button updates the faded
+// edges even when the space available on the bar stays the same.
+export function ExtensionButtons({ host, onMenu }) {
+  const ref = useRef(null);
+  useScrollEdges(ref, "x");
+  return <div ref={ref} className="extensionButtons" role="group" aria-label={t("Extension buttons")}>
+    <div className="extensionButtonRow">
+      {host.buttons.map((launcher) => (
+        <ExtensionButton key={launcher.item.id} host={host} launcher={launcher} onMenu={onMenu} />
+      ))}
+    </div>
+  </div>;
+}
 
 // Both entry points keep their ordinary activation. A held finger or the
 // keyboard menu key can reach the same options as a secondary click.

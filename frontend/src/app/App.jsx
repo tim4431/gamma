@@ -366,7 +366,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { useExtensions } from "../extensions/useExtensions";
 import { applyPreset, isExtensionTab, pageTabs, withLocalTabs } from "../extensions/model";
-import { ExtensionButton, ExtensionButtonList, ExtensionButtonMenu, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
+import { ExtensionButton, ExtensionButtons, ExtensionButtonList, ExtensionButtonMenu, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
@@ -13777,11 +13777,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(({ id }) => <React.Fragment key={id}>{topbarItem[id]()}</React.Fragment>)}
-      {!isPhone && extensions.buttons.length > 0 && <div className="extensionButtons" role="group" aria-label={t("Extension buttons")}>
-        {extensions.buttons.map((launcher) => (
-          <ExtensionButton key={launcher.item.id} host={extensions} launcher={launcher} onMenu={extensionMenu} />
-        ))}
-      </div>}
+      {!isPhone && extensions.buttons.length > 0 && <ExtensionButtons host={extensions} onMenu={extensionMenu} />}
       {accountButton}
     </>
   );

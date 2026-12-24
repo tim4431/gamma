@@ -1,12 +1,19 @@
 .extensionButtons {
-  display: flex;
-  align-items: center;
-  gap: var(--topbar-gap);
   max-width: 30%;
   min-width: var(--ctl-btn);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
+.extensionButtonRow { display: flex; gap: var(--topbar-gap); width: max-content; }
+.extensionButtons[data-more~="start"] { --fade-start: var(--space-7); }
+.extensionButtons[data-more~="end"] { --fade-end: var(--space-7); }
+.extensionButtons[data-more] {
+  --button-fade: linear-gradient(to right, transparent, currentColor var(--fade-start, 0px), currentColor calc(100% - var(--fade-end, 0px)), transparent);
+  -webkit-mask-image: var(--button-fade);
+  mask-image: var(--button-fade);
+}
+.extensionButton:focus-visible { outline-offset: -2px; }
 .topbar .iconBtn.extensionButton {
   width: auto;
   flex: 0 0 auto;
