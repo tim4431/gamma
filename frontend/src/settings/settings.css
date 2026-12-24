@@ -663,20 +663,21 @@
   .setIconTiles .setPictureChoices { grid-template-columns: repeat(var(--picture-columns, 3), minmax(0, 1fr)); }
   .setIconTiles .setPictureHint { display: block; }
 }
-/* GlyphChoices: the glyph beside a one-line name over a hint of up to two
+/* GlyphChoices: the glyph beside a name over a hint of up to two
    lines (the hint is what tells the tiles apart, so it wraps rather than
    being cut), at every width (no stacking on a phone), the tiles of a row
    one height; a tile is wide enough for a name like "Qwen Coding Plan",
    and as many fit to a row as the width takes. */
 .setGlyphTiles .setPictureChoices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
-/* Top-aligned, so every name in a row sits on one line whether its hint
-   takes one line or two; the glyph centred on the name's line. */
+/* Top-aligned, with the glyph centred on the name's first line. */
 .setGlyphTiles .setPictureChoice.uiBtn { flex-direction: row; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .setGlyphTiles .setPictureCaption { padding-top: var(--space-1); }
 .setGlyphTiles .setPictureCaption { flex: 1; gap: 1px; padding-right: 0; }
-/* Only the name's line keeps room for the check in the corner. */
+/* Choices reserve room for a check. A dialog shortcut has no check
+   and its full name can wrap on a narrow screen. */
 .setGlyphTiles .setPictureName { padding-inline-end: calc(var(--space-5) + var(--space-3)); }
 .setGlyphTiles .setPictureName { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setGlyphTiles [aria-haspopup="dialog"] .setPictureName { padding-inline-end: 0; white-space: normal; }
 .setGlyphTiles .setPictureHint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .setTileGlyph { flex: 0 0 auto; display: inline-flex; }
 

@@ -24,6 +24,7 @@ import { useSettingsRead } from "./settingsReads.js";
 import { useSettingsNav } from "./settingsNav.js";
 import { useProviderEditor } from "./providerEditor.js";
 import { ProviderForm, ServiceTiles } from "./ProviderForm.jsx";
+import { GeminiPlan } from "./SettingsAgents.jsx";
 import { ConnectionCard } from "./ConnectionCard.jsx";
 import { serviceSections } from "./aiServices.js";
 import { ActivityIcon, ChevronRightIcon, GlobeIcon, KeyIcon, LanguagesIcon, MicIcon, PaperIcon, PenIcon, PlusIcon,
@@ -203,6 +204,8 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
   const nav = useSettingsNav();
   const keys = value.aiKeysInfo;
   const canEdit = !!keys?.can_edit;
+  const [showPlan, setShowPlan] = React.useState(false);
+  const onGeminiPlan = canEdit ? () => setShowPlan(true) : null;
   const providers = keys?.providers || [];
   const own = providers.filter((provider) => !provider.shared);
   const listed = admin ? own : providers;
@@ -257,7 +260,7 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
         // captions on S1 in the pane's flow (modelsPane.css).
         <Section title={t("Connections")} plain>
           <p className="aiConnLead">{t("Connect an AI service to turn on chat, metadata, translation and handwriting.")}</p>
-          <ServiceTiles sections={serviceSections(keys)} onPick={(card) => value.startAdd(card.plans[0].id)} />
+          <ServiceTiles sections={serviceSections(keys, { onGeminiPlan })} onPick={(card) => value.startAdd(card.plans[0].id)} />
           {notice}
         </Section>
       ) : !providers.length ? (
@@ -362,9 +365,10 @@ export function AiSettings({ value, admin = false, confirm, setStatus }) {
 
       {keys && form ? (
         <SubDialog draft={form} title={form.id && !form.fresh ? t("Edit connection") : t("Connect an AI service")} onClose={value.close}>
-          <ProviderForm value={value} onCancel={value.close} />
+          <ProviderForm value={value} onCancel={value.close} onGeminiPlan={onGeminiPlan} />
         </SubDialog>
       ) : null}
+      {showPlan && canEdit ? <GeminiPlan onClose={() => setShowPlan(false)} /> : null}
     </>
   );
 }

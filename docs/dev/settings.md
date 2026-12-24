@@ -1205,6 +1205,12 @@ AI:
     tokens) or Off, its hint naming the connections the tasks use ("Checks
     ChatGPT, Work key", `connectionsInUse`), one `/api/ai/health` each.
     "+ Add connection" sits on the section's rule.
+    - **Gemini subscription** opens the Antigravity controls from Local agents
+      on the desktop app's own server. Other windows show setup instructions.
+      Both the first connection screen and the personal Add connection dialog
+      offer this shortcut. Opening it preserves the current draft and never
+      submits a provider. Shared connections and edits omit the shortcut.
+      The chat hint appears once the agent is ready and enabled for this account.
   - **What each task uses**, once a connection exists: Chat, Metadata &
     citations and Handwriting. **Chat** is the chat models
     (`ChatModels.jsx`, [ai.md](ai.md#models-for-each-task)): the row, its

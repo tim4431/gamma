@@ -86,12 +86,14 @@ function serviceGroups(services) {
 // id, or "custom". `only(protocolId)` keeps the cards whose protocol it
 // accepts (an edit offers only the kind the entry is). Each card has its
 // billing tag ("" for a custom endpoint, whose billing is the user's).
+// Only personal connections offer `onGeminiPlan`. Its shortcut has an
+// `open` action and no plans, so cardOf can never select it.
 const SERVICE_SECTIONS = [
   ["signin", T("Sign in or subscription")], ["key", T("API key")], ["local", T("On your computer or network")],
 ];
 const sectionOf = (preset) => (preset.billing === "subscription" ? "signin" : preset.billing === "local" ? "local" : "key");
 
-export function serviceSections(info, { only = null } = {}) {
+export function serviceSections(info, { only = null, onGeminiPlan = null } = {}) {
   const offered = (protocolId) => !only || only(protocolId);
   const cards = { signin: [], key: [], local: [] };
   for (const p of info?.protocols || []) {
@@ -102,12 +104,18 @@ export function serviceSections(info, { only = null } = {}) {
       hint: SERVICE_TILES[p.id]?.card || "", plans: [{ id: p.id, label: p.label }],
     });
   }
+  if (onGeminiPlan) {
+    cards.signin.push({
+      id: "gemini-plan", label: t("Gemini subscription"), hint: t("Chat via Antigravity"),
+      vendor: "Google AI plan", billing: "subscription", plans: [], open: onGeminiPlan,
+    });
+  }
   for (const preset of info?.services || []) {
     if (!offered(preset.protocol)) continue;
     const section = sectionOf(preset);
     const vendor = preset.group || preset.label;
     const plan = { id: preset.id, label: preset.plan || preset.label, note: preset.note || "" };
-    const card = cards[section].find((item) => item.vendor === vendor);
+    const card = cards[section].find((item) => !item.open && item.vendor === vendor);
     if (card) card.plans.push(plan);
     else cards[section].push({ id: `${section}:${vendor}`, vendor, label: preset.label, billing: preset.billing || "api", plans: [plan] });
   }
