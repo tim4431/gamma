@@ -264,7 +264,7 @@ export default function GitHubDialog({ folder, ws, repo, initialTab = "sync", co
           {failure}
           {notice && <div role="status" className="ghNotice">{notice}</div>}
           {project && tab === "sync" && project.owner &&
-            <Changes key={project.base + project.remote} project={project} busy={!!busy} update={update}
+            <Changes project={project} busy={!!busy} update={update}
               onAccess={() => setTab("access")} onOpen={open} />}
           {project && tab === "files" &&
             <ProjectFiles key={project.revision} project={project} busy={!!busy} update={update} onOpen={open} />}
