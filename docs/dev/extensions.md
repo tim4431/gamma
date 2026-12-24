@@ -169,8 +169,8 @@ Packages outside the directory are checked on GitHub only when an admin
 presses **Check for updates**, so opening a page never tells GitHub what is
 installed. The version comes from `gamma.json` at the new commit and is a
 hint. The review reads the real archive. An unreachable repository is logged
-and skipped. A rate limit or no connection ends the check, which takes 45
-seconds at most ([updates.py](../../backend/gamma/extensions/updates.py)).
+and skipped. A rate limit or no connection ends the check, which takes about
+45 seconds at most ([updates.py](../../backend/gamma/extensions/updates.py)).
 An update installs the exact commit that was found and keeps following the
 same branch, or the new tag.
 

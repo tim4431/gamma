@@ -5,6 +5,7 @@ import { fmtBytes } from "../shared/lib/format.js";
 import { FilePlusIcon, PencilIcon, TrashIcon, UploadIcon } from "../shared/ui/Icons";
 import FileIcon from "../shared/ui/FileIcon";
 import { FormNotice } from "../settings/SettingsKit";
+import { reviewed } from "./api.js";
 
 function encoded(file) {
   return new Promise((resolve, reject) => {
@@ -38,7 +39,7 @@ export default function ProjectFiles({ project, busy, update, onOpen }) {
       const path = name.trim();
       const add = edit.action === "upload" || edit.action === "add";
       const body = add ? { action: "add", path, data: file ? await encoded(file) : "" } : { ...edit, target: path };
-      update("files", body, t("Saved in Gamma. Push from Changes to publish."), (next) => {
+      update("files", { ...reviewed(project, [edit.path]), ...body }, t("Saved in Gamma. Push from Changes to publish."), (next) => {
         start(null);
         if (edit.action === "add") onOpen(next.files.find((f) => f.path === path).page);
       });

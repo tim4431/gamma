@@ -78,7 +78,7 @@ def _published(place, path, limit):
     data = _cache.get(key)
     if data is None:
         try:
-            data = remote.GitHub(place.repository, "", timeout=TIMEOUT_S).raw(path, place.commit, limit)
+            data = remote.GitHub(place.repository, "", timeout=TIMEOUT_S, follow=False).raw(path, place.commit, limit)
         except remote.Problem as exc:
             if exc.status == 403:   # no such file
                 return None

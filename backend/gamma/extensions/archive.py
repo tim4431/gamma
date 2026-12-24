@@ -20,7 +20,7 @@ def download(repository, ref, commit=""):
     """The package at ``commit``, else where ``ref`` points now. The source
     keeps ``ref`` as given, so an update of a branch still follows it."""
     try:
-        git = remote.GitHub(repository, "")
+        git = remote.GitHub(repository, "", follow=False)
         remote.branch_name(ref or "HEAD")
         sha, raw = git.archive(commit or ref, limit=MAX_ARCHIVE)
         return {"kind": "github", "repository": git.repo, "ref": ref, "commit": sha}, raw

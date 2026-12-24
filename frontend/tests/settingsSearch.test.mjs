@@ -34,7 +34,7 @@ const PANE_FILES = {
   tools: ["SettingsTools.jsx", "ToolAccess.jsx", "AssistantTools.jsx", "OnlineSearch.jsx", "../chat/toolCatalog.js"],
   integrations: ["SettingsIntegrations.jsx"],
   account: ["SettingsAccount.jsx", "SettingsMirrors.jsx", "SettingsCloudSignIn.jsx"],
-  workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx"],
+  workspaces: ["SettingsWorkspace.jsx", "SettingsMirrors.jsx", "SettingsZotero.jsx", "../github/GitHubAccount.jsx"],
   backups: ["SettingsBackups.jsx", "BackupTasks.jsx", "BackupDestinations.jsx", "BackupCloud.jsx", "BackupBucket.jsx",
     "SnapshotBrowser.jsx", "backupStores.js", "storeNames.js"],
   maintenance: ["SettingsMaintenance.jsx", "SettingsOcr.jsx"],

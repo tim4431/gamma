@@ -125,7 +125,7 @@ def version_tag(ref):
 
 
 def github(name):
-    git = remote.GitHub(name, "")
+    git = remote.GitHub(name, "", follow=False)
     # Past the constructor's check for a token somebody typed: an Actions
     # token is longer than that allows.
     git._token = os.environ.get("GITHUB_TOKEN", "")

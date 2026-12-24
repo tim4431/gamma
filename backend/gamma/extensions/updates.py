@@ -120,7 +120,7 @@ def _followed(ask, key, source, installed):
     ref = source["ref"]
     if re.fullmatch("[0-9a-fA-F]{40}", ref):
         return None
-    git = remote.GitHub(source["repository"], "", timeout=TIMEOUT_S)
+    git = remote.GitHub(source["repository"], "", timeout=TIMEOUT_S, follow=False)
     if _number(ref):
         tags = dict(ask(git.tags))
         if ref in tags:   # else a branch named like a version

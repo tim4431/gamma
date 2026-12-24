@@ -342,7 +342,8 @@ def trashed_page(conn, page_id: str, title: str, props_raw, *, memo: dict | None
     """A trashed page as Recently deleted lists it: ``{id, title, folders,
     parent, deleted_at, deleted_by, work_folder, deleted_by_vault,
     restorable?}`` — ``folders`` the folder ids a restore puts it back in
-    (``trashed_folders``), ``parent`` the live page it goes back inside
+    (``trashed_folders``; a work folder's file, those it was filed in, which
+    ``filing.may_restore`` may take off), ``parent`` the live page it goes back inside
     (``trashed_parent``, "" for none), the stamps ``ops.trash_page`` wrote,
     ``work_folder`` the work folder it is a file of ("" for none),
     ``deleted_by_vault`` whether its vault sent it there (its file deleted

@@ -12,19 +12,21 @@ from dataclasses import dataclass, field
 
 from cryptography.fernet import InvalidToken
 
-from .. import blocks_store as blocks, file_changes, ops, storage, upload_gc, workspaces
+from .. import blocks_store as blocks, file_changes, ops, server_settings, storage, upload_gc, workspaces
 from ..auth import DISK_CLIENT
 from ..db import connect_pages_db, connect_users_db
 from ..documents import formats, text_anchors
-from ..documents.model import document, page_document
+from ..documents.model import document, page_document, stored_name
 from ..publisher_sessions import seal, unseal
 from ..routers import pages
 from ..search import index as text_index
 from ..work_folders import elsewhere, marks, paths
 from ..work_folders.library import STAMPS
+from . import account
 from .remote import MAX_FILE, MAX_FILES, MAX_PROJECT, GitHub, Problem, allowed, check_paths, reject_lfs
 
 STALE = "The saved files changed. Check the changes again."
+CONNECTED = "This branch and directory are already connected in this workspace."
 # Serialize network operations per folder, never a database transaction
 # across a request. Ordinary saves stay live, including during push.
 _guard = threading.Lock()
@@ -45,8 +47,8 @@ def syncing(ws: str, folder: str):
             _active.remove(key)
 
 
-def require_owner(ws: str, account: str):
-    if workspaces.role_of(ws, account) != "owner":
+def require_owner(ws: str, actor: str):
+    if workspaces.role_of(ws, actor) != "owner":
         raise Problem("Only the workspace owner can sync a GitHub folder.", 403)
     workspaces.refuse_writes(ws)
     if elsewhere.kept_elsewhere(ws):
@@ -67,21 +69,32 @@ class Link:
     def scope(self):
         return json.dumps([self.repo, self.repo_id, self.branch, self.directory])
 
+    def version(self):
+        """Which branch, commit and baseline a review was made against."""
+        data = (self.folder, self.scope(), self.head, self.manifest)
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
     def credential(self, ws, owner) -> str:
+        """The token this owner keeps for the folder alone, sealed. It is
+        for one repository, whatever its name or the branch followed."""
         with connect_users_db() as conn:
-            row = conn.execute("SELECT token FROM github_tokens WHERE workspace_id=? AND folder_id=? "
-                               "AND owner=? AND scope=?", (ws, self.folder, owner, self.scope())).fetchone()
+            row = conn.execute("SELECT token FROM github_tokens WHERE workspace_id=? AND folder_id=? AND owner=? "
+                               "AND json_extract(scope, '$[1]')=?",
+                               (ws, self.folder, owner, self.repo_id)).fetchone()
         return row[0] if row else ""
 
     def remote(self, ws, owner) -> GitHub:
+        """Ask GitHub as this owner: with the folder's own token, else the
+        account they connected, else as anyone. By the repository's ID, so
+        another one under its old name is never touched."""
         try:
             token = unseal(self.credential(ws, owner))
         except (InvalidToken, ValueError):
             raise Problem("Reconnect your GitHub token on this server.", 403) from None
-        client = GitHub(self.repo, token, self.directory)
-        if client.info()[0] != self.repo_id:
-            raise Problem("A different repository now uses this name. Connect it separately.", 409)
-        return client
+        return self.client(token or account.token(owner))
+
+    def client(self, token) -> GitHub:
+        return GitHub(self.repo, token, self.directory, self.repo_id)
 
     def authorize(self, ws, owner, token):
         with connect_users_db() as conn:
@@ -100,11 +113,12 @@ class Link:
     def save(self, conn):
         try:
             conn.execute("INSERT INTO github_repos VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(folder_id) "
-                         "DO UPDATE SET head=excluded.head, manifest=excluded.manifest, skipped=excluded.skipped",
+                         "DO UPDATE SET repo=excluded.repo, branch=excluded.branch, head=excluded.head, "
+                         "manifest=excluded.manifest, skipped=excluded.skipped",
                          (self.folder, self.repo, self.repo_id, self.branch, self.directory, self.head,
                           json.dumps(self.manifest), json.dumps(self.skipped)))
         except sqlite3.IntegrityError:
-            raise Problem("This branch and directory are already connected in this workspace.", 409) from None
+            raise Problem(CONNECTED, 409) from None
 
 
 @dataclass
@@ -129,16 +143,21 @@ class Working:
     trashed: list[str] = field(default_factory=list)
 
     def revision(self):
+        """All of it, for a reader asking whether anything changed."""
         files = sorted((path, f.doc["hash"], f.review) for path, f in self.files.items())
-        data = (self.link.folder, self.link.scope(), self.link.head, self.link.manifest, files)
-        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps([self.link.version(), files]).encode()).hexdigest()
+
+    def hash(self, path):
+        return self.files[path].doc["hash"] if path in self.files else ""
 
     def changed(self):
-        return {p for p, base in self.link.manifest.items()
-                if (self.files[p].doc["hash"] if p in self.files else "") != base["hash"]}
+        return {p for p, base in self.link.manifest.items() if self.hash(p) != base["hash"]}
 
-    def check(self, revision):
-        if self.revision() != revision:
+    def check(self, base, hashes, paths):
+        """The link and the files an action touches are the ones reviewed.
+        A save to any other file, by someone still writing, is no reason to
+        refuse it."""
+        if self.link.version() != base or any(self.hash(p) != hashes.get(p, "") for p in paths):
             raise Problem(STALE, 409)
 
 
@@ -170,6 +189,15 @@ def read(ws, folder) -> Working:
     with connect_pages_db(ws) as conn:
         conn.execute("BEGIN")
         return _read(conn, folder)
+
+
+def refuse_second(ws, link: Link):
+    """Before a download: a retry of an import that did finish, its answer
+    lost to a proxy's time limit, reads nothing again."""
+    with connect_pages_db(ws) as conn:
+        if conn.execute("SELECT 1 FROM github_repos WHERE repo_id=? AND branch=? AND directory=?",
+                        (link.repo_id, link.branch, link.directory)).fetchone():
+            raise Problem(CONNECTED, 409)
 
 
 def _document(path: str, data: bytes) -> dict:
@@ -243,6 +271,10 @@ def _documents(old, link, updates):
     return {p: _document(p, data) for p, data in updates.items() if data is not None}
 
 
+def _version(file: File | None):
+    return file and (file.id, file.doc["hash"], file.review)
+
+
 def install(ws, actor, before: Working | None, link: Link, updates: dict[str, bytes | None], *,
             moves: dict[str, str] | None = None) -> Working:
     """Publish the entire plan or none of it. Staged files are ordinary
@@ -250,6 +282,11 @@ def install(ws, actor, before: Working | None, link: Link, updates: dict[str, by
     old = before.files if before else {}
     destinations = {dest: src for src, dest in (moves or {}).items()}
     docs = _documents(old, link, updates)
+    # All of it before any: a file stored before the quota refuses a later
+    # one would stay and count until upload_gc.
+    names = {stored_name(doc["hash"], doc["ext"]): doc["size"] for doc in docs.values()}
+    if new := [size for name, size in names.items() if not storage.exists(ws, name)]:
+        server_settings.check_upload_allowed(ws, sum(new))
     for path, doc in docs.items():
         storage.store_file(ws, updates[path], doc["ext"])
     require_owner(ws, actor)
@@ -258,8 +295,10 @@ def install(ws, actor, before: Working | None, link: Link, updates: dict[str, by
         blocks.write_lock(conn)
         if before:
             current = _read(conn, link.folder)
-            current.check(before.revision())
             old = current.files  # preserve refiling, library membership and renamed titles
+            if current.link != before.link or any(
+                    _version(old.get(p)) != _version(before.files.get(p)) for p in updates):
+                raise Problem(STALE, 409)
         else:
             root = {"op": "insert", "id": link.folder, "parent": blocks.FOLDERS,
                     "content": link.directory.split("/")[-1] or link.repo.split("/")[-1],
@@ -324,12 +363,13 @@ def install(ws, actor, before: Working | None, link: Link, updates: dict[str, by
     return working
 
 
-def record_push(ws, before: Working, link: Link) -> Working:
-    """Only move the base. Concurrent editor saves remain local changes."""
+def record(ws, before: Working, link: Link) -> Working:
+    """Save the link alone: the base a push moved, or another branch.
+    Concurrent editor saves remain local changes."""
     with connect_pages_db(ws) as conn:
         blocks.write_lock(conn)
         if _read(conn, link.folder).link != before.link:
-            raise Problem("The folder changed during the push. Check GitHub and pull.", 409)
+            raise Problem("The folder changed meanwhile. Check for changes and pull.", 409)
         link.save(conn)
         return _read(conn, link.folder)
 

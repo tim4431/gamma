@@ -4,9 +4,16 @@ import { API, apiJson, getCurrentWorkspace, jsonInit } from "../shared/lib/utils
 
 export const endpoint = (folder) => "/folders/" + encodeURIComponent(folder);
 
-export function github(path, body, method = "POST", signal) {
-  const init = body === undefined ? {} : jsonInit(method, body);
-  return apiJson(API + "/github" + path, { ...init, signal });
+export function github(path, body, method = body === undefined ? "GET" : "POST", signal) {
+  return apiJson(API + "/github" + path, { ...(method === "GET" ? {} : jsonInit(method, body)), signal });
+}
+
+// What the person was shown of a project: the link, and the files an action
+// touches. The server refuses the action if either changed since. Someone
+// else's save to another file is no reason to.
+export function reviewed({ base, files }, paths) {
+  const touched = new Set(paths);
+  return { base, hashes: Object.fromEntries(files.filter((f) => touched.has(f.path)).map((f) => [f.path, f.hash])) };
 }
 
 // A pull, commit or download must include pending saves from all open

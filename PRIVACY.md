@@ -88,6 +88,15 @@ needs them. What is sent is limited to what the feature requires:
   sent to the translator chosen in Settings: your AI provider, Microsoft's
   translation endpoint (the default when no AI provider is set up), or
   Google Cloud Translation or Youdao with your own key.
+- **GitHub folders**: when you add a GitHub repository, the Gamma server
+  reads its files from GitHub, and sends a commit with the files you select
+  and your message when you choose to push. If you connect your GitHub
+  account, the server keeps your GitHub user name and the access tokens,
+  encrypted, for your account only; Gamma's GitHub App can reach only the
+  repositories you choose at GitHub. *Disconnect* removes them from the
+  server, though full server backups keep older encrypted copies until
+  those backups are deleted. You end the access itself in your GitHub
+  settings.
 - **External assistants (MCP), what the assistant reads**: when you approve a
   workspace in Gamma's browser sign-in flow, or create a manual token and give
   it to an MCP client, that client can read the workspace's pages, notes,

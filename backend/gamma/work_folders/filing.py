@@ -220,16 +220,17 @@ def may_restore(tree: marks.Tree, props: dict, writer: str) -> dict:
     """The page's properties as a restore leaves them, or ``Refused``. A
     file whose work folder carries no mark here (its vault removed while
     it was in Recently deleted) comes back as a library page, its stamps
-    dropped; a person restores a file only when it follows and the vault
-    did not trash it. A library page comes back filed in no folder of a
-    work folder (S2: one it was filed in became one, or a directory of
-    one, meanwhile), so in its library folders or at the top. The
-    mirror's restore keeps what it carries."""
+    dropped, and so does a GitHub project's: its pulls add a returning file
+    as a new page, never this one. A person restores another vault's file
+    only when it follows and the vault did not trash it. A library page
+    comes back filed in no folder of a work folder (S2: one it was filed in
+    became one, or a directory of one, meanwhile), so in its library
+    folders or at the top. The mirror's restore keeps what it carries."""
     if writer == "mirror":
         return props
     w = work_folder_of(props)
     mark = tree.mark(w) if w else None
-    if w and mark is not None:
+    if w and mark is not None and mark["keeper"] != marks.GITHUB:
         if writer == "person" and (props.get("deleted_by_vault") or not follows(props, mark)):
             raise Refused("restore")
         return props

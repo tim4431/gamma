@@ -251,6 +251,22 @@ def microsoft_graph_base() -> str:
     return (os.environ.get("GAMMA_MICROSOFT_GRAPH_BASE", "").strip() or "https://graph.microsoft.com").rstrip("/")
 
 
+# Gamma's own GitHub App (gamma/github_sync/account.py): its client ID and
+# the name in its address, github.com/apps/<name>. Signing in is GitHub's
+# device flow, which takes no secret, so any server can use it. How to
+# register one: docs/dev/github_folders.md "The GitHub App". While both are
+# empty a person connects with an access token.
+GITHUB_APP = ("", "")
+
+
+def github_app() -> tuple[str, str]:
+    """The GitHub App people sign in with, as (client ID, name): a server's
+    own from ``GAMMA_GITHUB_CLIENT_ID`` and ``GAMMA_GITHUB_APP``, else
+    ``GITHUB_APP``."""
+    own = os.environ.get("GAMMA_GITHUB_CLIENT_ID", "").strip()
+    return (own, os.environ.get("GAMMA_GITHUB_APP", "").strip()) if own else GITHUB_APP
+
+
 def hosted() -> bool:
     """``GAMMA_HOSTED=1``: this server is a paid hosted container. It learns
     its plan's limits from the account server ``GAMMA_CLOUD_ISSUER`` names,

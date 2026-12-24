@@ -251,6 +251,8 @@ const entries = [
     "zotero connect disconnect reconnect api key oauth sign-in zotero.org"),
   e("workspaces", t("Link a Zotero library"), t("Zotero"), t("Keep a workspace in step with a Zotero library, both ways"),
     "zotero link library new workspace sync import", t("Zotero")),
+  e("workspaces", t("GitHub account"), t("GitHub"), t("Connect once, then choose from your repositories. It works for every GitHub folder you own."),
+    "github connect disconnect reconnect sign in access token repository repositories sync git push pull"),
   e("backups", t("Backups"), null, t("Server-kept snapshots and the tasks that take them"), "snapshot backup"),
   e("backups", t("Saved snapshots"), null, t("Each workspace's snapshots on a timeline: back up, download, restore, delete"),
     "snapshot history timeline workspace back up now back up all every workspace download delete manual automatic before restore damaged"),
