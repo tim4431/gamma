@@ -1,8 +1,47 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyPreset, isExtensionTab, pageTabs, viewsOf, withLocalTabs } from "../src/extensions/model.js";
+import { changeButton, extensionLaunchers, launchView, readExtensionButtons, swapButtons } from "../src/extensions/launchers.js";
+import { readProfile } from "../src/app/prefDefs.js";
 import { groupsOf, normalizeLayout, removeTab, singleLayout, splitGroup, tabOrder } from "../src/workspace/tabLayout.js";
 import { normalizeTabs } from "../src/workspace/stripGroups.js";
+
+test("launcher preferences are opt-in, survive disabled packages and ignore invalid profile data", () => {
+  const example = (id) => ({ id, name: id, views: [{ id: "main", location: "tab" }], actions: [], commands: [], layouts: [] });
+  const entries = [example("aa"), example("bb"), { ...example("events"), views: [] }];
+  const shown = (prefs) => extensionLaunchers(entries, prefs).filter((l) => l.show).map((l) => l.item.id);
+  assert.deepEqual(shown([]), []);
+  const { extensionButtons: prefs } = readProfile({ extensionButtons: [
+    null, { id: "../xx" }, { id: "aa", show: true }, { id: "aa" }, { id: "events", show: true },
+    { id: "other.server", show: true }, { id: "bb", show: "yes", iconOnly: 1, view: "no/slash" },
+  ] });
+  assert.deepEqual(shown(prefs), ["aa"]);
+  assert.deepEqual(prefs.at(-1), { id: "bb", show: false, iconOnly: false, view: "", closeOnRepeat: false });
+  const both = changeButton(prefs, "bb", { show: true, iconOnly: true });
+  const moved = swapButtons(both, "bb", "aa");
+  assert.deepEqual(shown(both), ["aa", "bb"]);
+  assert.deepEqual(shown(moved), ["bb", "aa"]);
+  assert.equal(moved[2].id, "other.server");
+  assert.equal(extensionLaunchers([entries[0]], moved)[0].item.id, "aa");
+  assert.deepEqual(shown(changeButton(moved, "bb", { show: false })), ["aa"]);
+  assert.equal(extensionLaunchers(entries, moved)[0].iconOnly, true);
+  assert.deepEqual(readExtensionButtons(moved), moved);
+});
+
+test("the default view only applies to plain launches, preserving explicit destinations and Inbox targets", () => {
+  const item = { id: "viewer", name: "Viewer", views: [{ id: "first", location: "tab" }, { id: "second", location: "dialog" }] };
+  const prefs = changeButton([], item.id, { view: "second", closeOnRepeat: true });
+  const [launcher] = extensionLaunchers([item], prefs);
+  assert.equal(launchView(launcher).id, "second");
+  assert.equal(launcher.show, false);
+  assert.equal(launcher.closeOnRepeat, false);
+  assert.equal(launchView(launcher, "first").id, "first");
+  assert.equal(launchView(launcher, undefined, { ref: 3 }).id, "first");
+  assert.equal(launchView(launcher, "second", { ref: 3 }).id, "second");
+  const [updated] = extensionLaunchers([{ ...item, views: item.views.slice(0, 1) }], prefs);
+  assert.equal(launchView(updated).id, "first");
+  assert.equal(updated.closeOnRepeat, true);
+});
 
 test("local extension tab survives page sync, split and reload without entering page APIs", () => {
   const [view] = viewsOf({ id: "sample", name: "Tools", views: [{ id: "local", location: "tab" }] });

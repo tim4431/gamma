@@ -1,3 +1,12 @@
+.extensionButtons {
+  display: flex;
+  align-items: center;
+  gap: var(--topbar-gap);
+  max-width: 30%;
+  min-width: var(--ctl-btn);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .topbar .iconBtn.extensionButton {
   width: auto;
   flex: 0 0 auto;
@@ -7,6 +16,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+.topbar .iconBtn.extensionButton.iconOnly { width: var(--ctl-btn); padding-inline: 0; }
 .extensionButton span {
   max-width: 10em;
   white-space: nowrap;

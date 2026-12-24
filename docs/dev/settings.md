@@ -25,7 +25,10 @@ through App.jsx. Pick `account` unless the value only makes sense on this
 device or names something that exists only on this server.
 
 The profile syncs through `useProfileSync` in prefs.js. On sign-in the
-server copy wins; an account without one is seeded from this browser.
+server copy wins. An account without one starts with this browser's
+preferences. For choices that require each person's opt-in, set
+`cacheByAccount` on the preference. Only the owner who last saved that
+value can start from it. The owner stays in the local cache.
 The first screen does not wait for it: `/api/session` carries the
 profile's `theme` and `language`, which `main.jsx` puts on as the session
 lands (`app/boot.js`), so a browser new to the account draws in its theme
@@ -322,6 +325,15 @@ the [marketplace](extensions.md#install-from-the-marketplace). The account
 menu and `app.extensions` command open the same explorer. Its list and
 detail share a dialog on wide screens, and use separate history steps in
 a narrow one. The host checks installation permissions on the server.
+
+**Show on the top bar** is independent of activation. Each enabled
+launcher remains in the account menu or **More**. In the account profile,
+`extensionButtons` keeps ordered package ids, visibility, label, preferred
+view and repeat-click behavior. Keep this list separate from `topbar`,
+whose editor and reset cover built-in items. Use `cacheByAccount` so a
+second reader cannot inherit a button. Retain the preferences of a
+missing package because it may be available on another server. See
+[views and placement](extensions.md#views-and-placement).
 
 One dialog, one sidebar
 ([SettingsDialog.jsx](../../frontend/src/settings/SettingsDialog.jsx), which

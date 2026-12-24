@@ -7,7 +7,8 @@ import { sameJson } from "../shared/model/blockModel.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";
-import { createSlot, hasLauncher, isExtensionTab, viewsOf } from "./model";
+import { createSlot, isExtensionTab, viewsOf } from "./model";
+import { changeButton, extensionLaunchers, launchView, swapButtons } from "./launchers";
 
 const empty = { items: [], loading: true };
 const disabled = new URLSearchParams(window.location.search).get("extensions") === "off";
@@ -26,8 +27,9 @@ export function useExtensions(owner, options) {
   const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
   const current = catalog.owner === owner && scope ? catalog : empty;
   const enabled = useMemo(() => current.items.filter((item) => item.enabled), [current.items]);
-  const launchers = useMemo(() => enabled.filter(hasLauncher), [enabled]);
-  const views = useMemo(() => enabled.flatMap(viewsOf), [enabled]);
+  const launchers = useMemo(() => extensionLaunchers(enabled, options.buttons), [enabled, options.buttons]);
+  const buttons = launchers.filter((launcher) => launcher.show);
+  const views = useMemo(() => launchers.flatMap((launcher) => launcher.views), [launchers]);
   const byKey = useMemo(() => new Map(views.map((v) => [v.key, v])), [views]);
   const tab = scope && selected.scope === scope ? selected.id : "";
   const clients = useMemo(() => new Map(), [scope]);
@@ -100,8 +102,18 @@ export function useExtensions(owner, options) {
         options.onCloseDock(key);
       } else showDialog("");
     },
+    changeButton: (id, patch) => options.setButtons((prev) => changeButton(prev, id, patch)),
+    toggleButton: ({ item, show }) => {
+      actions.changeButton(item.id, { show: !show });
+      if (show) options.sayUndoable(t("Hidden from the top bar."), () => actions.changeButton(item.id, { show: true }));
+    },
+    moveButton: (id, direction) => {
+      const index = buttons.findIndex((b) => b.item.id === id);
+      const neighbor = buttons[index + direction]?.item.id;
+      if (index >= 0 && neighbor) options.setButtons((prev) => swapButtons(prev, id, neighbor));
+    },
     open: (id, target, viewId) => {
-      const view = views.find((v) => v.item.id === id && (!viewId || v.id === viewId));
+      const view = launchView(launchers.find((l) => l.item.id === id), viewId, target);
       if (!view) { actions.browse(id); return; }
       const { key } = view;
       options.onLaunch(view);
@@ -214,7 +226,7 @@ export function useExtensions(owner, options) {
     });
   }
 
-  return { ...actions, ...current, enabled, launchers, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+  return { ...actions, ...current, enabled, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
     market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };

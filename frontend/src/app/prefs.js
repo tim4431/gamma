@@ -6,20 +6,39 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepaliveFetch } from "../shared/lib/keepalive.js";
 import { API, apiJson, usePersistedState } from "../shared/lib/utils";
 import { PROFILE_SEEN_KEY } from "./boot.js";
-import { ACCOUNT_PREFS, PREFS, profileOf, readProfile, setterName } from "./prefDefs.js";
+import { ACCOUNT_PREFS, PREFS, profileOf, profileValue, readProfile, setterName } from "./prefDefs.js";
 
 export { FREE_TRANSLATE_ENGINE, TRANSLATE_LANGS, TRANSLATE_PARALLEL_MAX, UI_SCALE, themeScheme } from "./prefDefs.js";
 
 const PREF_NAMES = Object.keys(PREFS);
 
+// The browser normally seeds an account that has no saved preference.
+// For an explicit opt-in, only reuse the last value for the same account.
+// The owner belongs to the local cache, never to the synced profile.
+function useAccountCache(key, initial, def, user) {
+  const [entry, save] = usePersistedState(key, null, {
+    parse(raw) {
+      const { owner, value } = JSON.parse(raw);
+      return { owner, value: profileValue(def, value) ?? initial };
+    },
+    serialize: JSON.stringify,
+  });
+  const current = (row) => user && row?.owner === user ? row.value : initial;
+  const set = useCallback((next) => {
+    if (user) save((prev) => ({ owner: user, value: typeof next === "function" ? next(current(prev)) : next }));
+  }, [user, initial, save]);
+  return [current(entry), set];
+}
+
 // {name, setName} for every preference. The loop runs the same hooks in the
 // same order on every render (PREFS is a constant).
-export function useAppPrefs() {
+export function useAppPrefs(user) {
   const prefs = {};
   for (const name of PREF_NAMES) {
     const def = PREFS[name];
+    const useValue = def.cacheByAccount ? useAccountCache : usePersistedState;
     // biome-ignore lint/correctness/useHookAtTopLevel: PREF_NAMES is a constant, so the loop runs the same hooks in the same order every render
-    const [value, setValue] = usePersistedState(def.key, def.default, def);
+    const [value, setValue] = useValue(def.key, def.default, def, user);
     prefs[name] = value;
     prefs[setterName(name)] = setValue;
   }

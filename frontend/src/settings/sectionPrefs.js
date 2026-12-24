@@ -30,7 +30,7 @@ export const SECTION_PREFS = Object.freeze({
     Library: ["recentThumbs", "fileLabels"],
   }),
   toolbars: sections({
-    "Top bar": ["topbar"],
+    "Top bar": ["topbar", "extensionButtons"],
     // The released builds' Export button switch has no row: it only seeds
     // the page header's layout while none is stored.
     "Page header": ["pageHeader", "pageExportButton"],

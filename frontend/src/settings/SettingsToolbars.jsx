@@ -86,6 +86,9 @@ export function ToolbarSettings({ value }) {
         filter={(item) => item.id !== "inbox" || value.hasInbox} note={topbarNote}
         resetSaid={t("Top bar reset.")}
         resetTitle={t("Every button back on the bar in the default order, the sync pill on synced pages, and the page's own buttons in each pane while pages are side by side")} />
+      {nav?.has("extensions") && <button type="button" className="uiBtn sm ghost" onClick={() => nav.go("extensions")}>
+        {t("Manage extension buttons…")}
+      </button>}
 
       <BarConfigurator frame="header" itemWords={BAR_ITEM_WORDS["page-header"]} title={t("Page header")} scope="account" prefs={SECTION_PREFS.toolbars["Page header"]}
         bar={PAGE_HEADER} value={pageHeaderLayout(value.pageHeader, value.pageExportButton)} onChange={value.setPageHeader}
