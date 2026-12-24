@@ -964,17 +964,26 @@ Settings → Workspaces › Zotero → **Link a Zotero library…**
 ## In-app extensions
 
 Sign in and choose **Extensions…** from your account menu, or
-**Settings → Extensions → Browse extensions**. Search for a tool, select
-it and review **What it adds**. Try `@installed` to see the tools on
-your server or `@enabled` to see yours. The command palette also has
-**Browse extension marketplace**.
+**Settings → Extensions → Browse extensions**. **Discover** lists what the
+[public directory](https://gammapdf.com/extensions/) offers, official and
+community. **Installed** shows the tools on this server, and **Updates**
+the ones with a newer version. Sort by stars, last update or name, and
+show only official or community extensions. A search covers every
+extension. Try `@enabled` to see yours. The command palette also has **Browse
+extension marketplace**.
 
-Choose **Enable and open** for a tool you trust. Open it again from
-your account menu or **More** on a phone. Tools that only listen for
-events run without a launcher.
+Select a tool to read its page: the README, **Features** (what it adds to
+Gamma), **Versions** and, once it is on, **Options**. Choose **Enable and
+open** for a tool you trust. Open it again from your account menu or
+**More** on a phone. Tools that only listen for events run without a
+launcher. **Disable** turns it off for you alone.
 
-**Show a button.** Under **Settings → Extensions**, turn on **Show on the
-top bar** for the tools you want to keep there. You can also right-click
+**Settings → Extensions** lists the installed tools with a switch each.
+The buttons beside a switch open the tool, keep it on the top bar, and
+open its options or its page.
+
+**Show a button.** Turn on **Show on the top bar** in **Settings →
+Extensions** or under a tool's **Options**. You can also right-click
 or hold an empty spot on the top bar and choose **Extension buttons**.
 Hiding a button leaves the tool, its open views and its schedules running.
 
@@ -982,21 +991,37 @@ Hiding a button leaves the tool, its open views and its schedules running.
 Shift+F10. Choose an icon with or without a label, move the button, or
 turn on **Click again to close** for a tab or dock. For a tool with
 several views, **Opens** selects the default view. The same choices
-are available under **Details → For you**. Phones use **More** even
+are available under **Options**. Phones use **More** even
 when you have chosen buttons for wider screens.
 
-The [public directory](https://gammapdf.com/extensions/) lists official
-extensions. **Open in your Gamma** takes you to a listing on the server
-you enter. This leaves the extension off until you choose to enable it.
+On the public directory, **Open in your Gamma** takes you to a listing on
+the server you enter. This leaves the extension off until you choose to
+enable it.
 
-**To install from GitHub**, a server admin can choose **Add from GitHub…**,
-paste a public repository and optionally specify a branch, tag or commit.
-Choose **Check extension**, inspect the linked source, then **Install on
-server**. Python extensions have access to all data on the server.
-**Refresh catalog** checks for new official listings. Updates need an
-explicit review. **Uninstall…** removes the code for everyone while
-keeping their stored data. For setup and recovery see the
+**To install**, a server admin chooses **Install…** on a listed extension,
+or **Add from GitHub…** for any public repository, with an optional branch,
+tag or commit. Either way Gamma first shows the exact commit and what it
+adds. Read the linked source, then choose **Install on server**. Python
+extensions have access to all data on the server. **Community** extensions
+passed the directory's checks, but nobody vouches for their code.
+
+**To update**, choose **Update…** on one extension or **Update all…**.
+**Check for updates** reads the directory again and asks GitHub about the
+extensions that are not listed there. One installed from a branch follows
+that branch, one from a version tag follows newer version tags, and one
+from a commit stays where it is. To go back, open **Versions** and install
+an earlier one.
+
+**Uninstall…** removes the code for everyone while keeping their stored
+data. An extension marked **Withdrawn** has left the directory for the
+reason shown. An installed copy keeps running until an admin uninstalls
+it. For setup and recovery see the
 [server instructions](../dev/extensions.md#install-from-the-marketplace).
+
+**To publish your own**, choose **Publish an extension…** and enter its
+GitHub repository and version tag. You finish on GitHub, where the checks
+and a maintainer answer. See the
+[developer guide](../extensions/README.md).
 
 **Incompatible version** means the installed package needs a different
 extension API. Settings shows both versions. Ask the server operator to

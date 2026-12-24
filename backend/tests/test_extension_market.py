@@ -1,75 +1,21 @@
 """A checked snapshot is the one installed. No calls to a live GitHub."""
 
-import io
 import json
 import sqlite3
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
 
-from conftest import account_of, fresh_client, login, make_user, workspace_of
+from conftest import account_of, fresh_client, login, workspace_of
+from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, REPO, SHA, accept, admin, check, current,  # noqa: F401
+                                       entry, gate, hub, install, later, layout, package, reader, refresh, site,
+                                       snapshot)
 from gamma import config, extensions, version
 from gamma.extensions import archive, directory, market, store
 from gamma.github_sync import remote
 from gamma.integrations import create_token
-
-BASE = "/api/extensions"
-MARKET = BASE + "/market/"
-KEY = "sample.palette"
-REPO = "author/sample"
-ADMIN = "ext_market_admin"
-SHA = "a" * 40
-
-
-def snapshot(files):
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w") as writer:
-        for name, value in files.items():
-            writer.writestr(name if isinstance(name, zipfile.ZipInfo) else "author-sample-123/" + name, value)
-    return stream.getvalue()
-
-
-def package(marker, *, release="1.0.0", api=2, broken=False, key=KEY):
-    return snapshot({
-        "gamma.json": json.dumps({"id": key, "name": "Palette", "version": release, "apiVersion": api,
-                                  "views": [{"id": "colors"}], "actions": [{"id": "read"}]}),
-        "ui.js": "export default () => null",
-        "helper.py": f"value = '{release}'",
-        "server.py": (f"from pathlib import Path\nPath({str(marker)!r}).touch()\nfrom .helper import value\n"
-                      + ("raise RuntimeError('bad install')" if broken else
-                         "actions = {'read': lambda ctx, args: value}")),
-    })
-
-
-@pytest.fixture
-def admin(client, monkeypatch, data_dir):
-    monkeypatch.setenv("GAMMA_EXTENSION_INSTALL", "1")
-    monkeypatch.setattr(client.app.state, "extensions", extensions.discover())
-    make_user(ADMIN, "test-pw", is_admin=True)
-    admin = login(ADMIN, "test-pw")
-    admin.headers["X-Gamma-User"] = ADMIN
-    return admin
-
-
-@pytest.fixture
-def reader(admin):
-    make_user("ext_market_reader", "test-pw")
-    member = login("ext_market_reader", "test-pw")
-    member.headers["X-Gamma-User"] = "ext_market_reader"
-    return member
-
-
-def check(admin, **kwargs):
-    return admin.post(MARKET + "preview", json={"repository": REPO, **kwargs})
-
-
-def accept(admin, answer):
-    return admin.post(MARKET + "install", json={"token": answer["token"]})
-
-
-def current(client, key=KEY):
-    return next(item for item in client.get(BASE).json()["extensions"] if item["id"] == key)
 
 
 def test_only_a_server_admin_session_can_manage(admin, anon, reader, monkeypatch):
@@ -141,7 +87,7 @@ def test_preview_install_restart_update_and_remove(admin, tmp_path, monkeypatch)
     assert admin.post(url + "/actions/read", json={"revision": revision}).status_code == 409
     assert admin.post(url + "/actions/read", json={"revision": current(admin)["revision"]}).json()["result"] == "1.1.0"
 
-    sha, body = "c" * 40, package(marker, broken=True)
+    sha, body = "c" * 40, package(marker, body="raise RuntimeError('bad install')")
     assert accept(admin, preview()).status_code == 400
     assert extensions.discover().installed[KEY].manifest["version"] == "1.1.0"
     assert current(admin)["version"] == "1.1.0"
@@ -226,27 +172,6 @@ def test_directory_works_without_bundled_files(admin, tmp_path, monkeypatch):
     assert current(admin)["source"]["commit"] == SHA
 
 
-def test_server_upgrade_keeps_unrelated_downloaded_pins(admin, tmp_path, monkeypatch):
-    old = {"version": "1.0.0", "apiVersion": 2, "commit": SHA}
-    new = {**old, "version": "1.1.0", "commit": "b" * 40}
-
-    def entry(key, *releases):
-        return {"name": key, "repository": "https://github.com/author/" + key, "releases": releases,
-                "manifest": {"id": key, "name": key, "apiVersion": 2, "version": releases[0]["version"],
-                             "activate": True}}
-
-    monkeypatch.setattr(directory, "BUILTIN", tmp_path)
-    monkeypatch.setattr(directory, "download", lambda: json.dumps(
-        {KEY: entry(KEY, old), "other": entry("other", old)}).encode())
-    assert admin.post(MARKET + "refresh").is_success
-    (tmp_path / "official.json").write_text(json.dumps({KEY: entry(KEY, new, old)}))
-    upgraded = extensions.discover()
-    assert upgraded.listings[KEY]["version"] == "1.1.0"
-    assert upgraded.listings["other"]["commit"] == SHA
-    monkeypatch.setattr(admin.app.state, "extensions", upgraded)
-    assert admin.post(MARKET + "refresh").status_code == 400
-
-
 def test_managed_install_requires_both_code_and_a_server_record(admin, monkeypatch, tmp_path):
     marker = tmp_path / "seen"
     monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(marker)))
@@ -315,52 +240,6 @@ def test_archive_rejects_links_traversal_and_collisions(tmp_path):
     assert not list(bad.iterdir()) and not (tmp_path / "escape").exists()
 
 
-def test_directory_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, monkeypatch):
-    record = {"name": "Palette", "repository": "https://github.com/" + REPO,
-              "manifest": {"name": "Palette", "id": KEY, "version": "3.0.0", "apiVersion": 3,
-                           "views": [{"id": "new"}]},
-              "releases": [{"version": "3.0.0", "apiVersion": 3, "commit": "c" * 40},
-                           {"version": "2.0.0", "apiVersion": 2, "commit": SHA}]}
-    published = {KEY: record}
-    calls = []
-
-    def fetch(url, **_):
-        calls.append(url)
-        response = io.BytesIO(json.dumps(published).encode())
-        response.geturl = lambda: url
-        return response
-
-    monkeypatch.setattr(directory.net_guard, "guarded_urlopen", fetch)
-
-    def listings():
-        return {entry["id"]: entry for entry in admin.get(MARKET + "catalog").json()["listings"]}
-
-    assert KEY not in listings() and not calls
-    assert admin.post(MARKET + "refresh").is_success
-    assert listings()[KEY]["commit"] == SHA and "views" not in listings()[KEY]
-    assert calls == ["https://gammapdf.com/extensions/official.json"]
-    assert KEY not in admin.app.state.extensions.installed
-    # Forgetting a pin during a partial refresh would let it be rewritten
-    # on the next one, including after a restart.
-    published = {"sample.other": {**record, "manifest": {**record["manifest"], "id": "sample.other"}}}
-    assert admin.post(MARKET + "refresh").status_code == 400
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
-    assert listings()[KEY]["commit"] == SHA
-    published = {KEY: record}
-    record["releases"][-1]["commit"] = "b" * 40
-    assert admin.post(MARKET + "refresh").status_code == 400
-    assert listings()[KEY]["commit"] == SHA
-
-    def offline(*args, **kwargs):
-        raise OSError("Offline")
-
-    monkeypatch.setattr(directory.net_guard, "guarded_urlopen", offline)
-    assert admin.post(MARKET + "refresh").status_code == 400
-    assert extensions.discover().listings[KEY]["commit"] == SHA
-    (config.EXTENSION_PACKAGES / "catalog.json").write_text("not an index")
-    assert not extensions.discover().listings
-
-
 def test_install_cannot_replace_a_repository_and_retired_actions_cannot_publish(admin, tmp_path, monkeypatch):
     from gamma import jobs
     from gamma.extensions import runner
@@ -384,3 +263,105 @@ def test_install_cannot_replace_a_repository_and_retired_actions_cannot_publish(
         runner.invoke(extension, account, "read", {})
     assert not store.entries(store.get(*account.identity))
     assert not store.get(*account.identity).enabled
+
+
+def test_a_review_of_one_commit_keeps_following_the_branch(admin, hub):
+    hub.push(REPO, SHA, layout(KEY), "main")
+    install(admin, ref="main")
+    hub.push(REPO, "b" * 40, layout(KEY, "1.1.0"))
+    hub.push(REPO, "c" * 40, layout(KEY, "1.2.0"), "main")   # the branch moved on since the update was found
+    assert install(admin, ref="main", commit="b" * 40)["state"] == "update"
+    source = current(admin)["source"]
+    assert (source["ref"], source["commit"], current(admin)["version"]) == ("main", "b" * 40, "1.1.0")
+    # A given commit leaves the ref unresolved, but a later check uses it.
+    assert check(admin, ref="../main", commit=SHA).status_code == 400
+    assert check(admin, ref="main", commit="main").status_code == 422
+
+
+def test_a_withdrawn_package_cannot_be_installed(admin, site, hub):
+    hub.push(REPO, SHA, layout(KEY), "main")
+    hub.push(REPO, "b" * 40, layout("sample.renamed"), "renamed")
+    hub.push("fork/sample", SHA, layout(KEY), "main")
+    site.community[KEY] = entry(KEY, ("1.0.0", SHA))
+    assert refresh(admin).is_success
+    review = check(admin, ref="main").json()
+    site.community[KEY]["withdrawn"] = "The repository was taken over."
+    later(admin, 90)
+    assert refresh(admin).is_success
+    refused = accept(admin, review)
+    assert refused.status_code == 409 and "taken over" in refused.json()["detail"]
+    # Neither another id from the repository nor another repository with the id.
+    for asked in ({"ref": "main"}, {"ref": "renamed"}, {"ref": "main", "repository": "fork/sample"}):
+        answer = check(admin, **asked).json()
+        assert answer["state"] == "withdrawn" and answer["reason"] == "The repository was taken over."
+        assert "token" not in answer
+    site.community[KEY]["withdrawn"] = ""
+    later(admin, 90)
+    assert refresh(admin).is_success
+    assert check(admin, ref="main").json()["state"] == "install"
+
+
+def test_repair_replaces_a_broken_copy_and_keeps_it_when_that_fails(admin, monkeypatch, tmp_path):
+    body = good = package(tmp_path / "seen")
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, body))
+    install(admin, ref="main")
+    assert admin.put(BASE + "/" + KEY, json={"enabled": True, "revision": ""}).is_success
+    folder = market.code_folder(KEY, SHA)
+    (folder / "helper.py").unlink()
+    (folder / "leftover.txt").touch()
+    admin.app.state.extensions.installed[KEY].retire()   # the server stops
+    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    assert current(admin)["loadFailed"] and current(admin)["version"] == "1.0.0"
+    body = package(tmp_path / "seen", body="raise RuntimeError('still bad')")
+    review = check(admin, ref="main").json()
+    assert review["state"] == "repair"
+    assert accept(admin, review).status_code == 400
+    assert (folder / "leftover.txt").exists() and current(admin)["loadFailed"]
+    body = good
+    review, second = check(admin, ref="main").json(), check(admin, ref="main").json()
+    assert accept(admin, review).is_success
+    assert current(admin)["enabled"] and "loadFailed" not in current(admin)
+    # The other review was about the broken copy.
+    assert accept(admin, second).status_code == 409
+    assert check(admin, ref="main").json()["state"] == "installed"
+    assert not (folder / "leftover.txt").exists()
+    assert KEY in extensions.discover().installed
+
+
+def test_a_slow_import_does_not_hold_up_other_accounts(admin, reader, monkeypatch, tmp_path):
+    waiting = "from extension_market_fixtures import gate\ngate.started.set()\nassert gate.release.wait(20)"
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen", body=waiting)))
+    review = check(admin).json()
+    gate.started.clear()
+    gate.release.clear()
+    with ThreadPoolExecutor(2) as workers:
+        installing = workers.submit(accept, admin, review)
+        try:
+            assert gate.started.wait(10)
+            answer = workers.submit(reader.get, BASE).result(timeout=10)
+            assert KEY not in {item["id"] for item in answer.json()["extensions"]}
+        finally:
+            gate.release.set()
+        assert installing.result().is_success
+    assert current(reader)["version"] == "1.0.0"
+
+
+def test_reviews_of_one_admin_do_not_push_out_anothers(admin, monkeypatch, tmp_path):
+    monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
+    registry = admin.app.state.extensions
+    other = market.preview(registry, "other", REPO, "")["token"]
+    mine = [market.preview(registry, "me", REPO, "")["token"] for _ in range(5)]
+    assert list(registry.previews) == [other, *mine[-3:]]
+
+
+def test_startup_removes_only_what_an_interrupted_install_left(admin, monkeypatch):
+    crashed = config.EXTENSION_PACKAGES / "code" / ".install-abc"
+    unknown = market.code_folder("sample.other", SHA)
+    for folder in (crashed, unknown):
+        folder.mkdir(parents=True)
+    with monkeypatch.context() as m:
+        m.setenv("GAMMA_EXTENSION_INSTALL", "0")
+        extensions.discover()
+        assert crashed.exists()
+    extensions.discover()
+    assert unknown.exists() and not crashed.exists()

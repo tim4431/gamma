@@ -126,7 +126,7 @@
 .setHead .setCrumb { font-weight: 500; color: var(--text-muted); padding: 0; }
 .setHead .setCrumb:hover { color: var(--accent); }
 .setHead .crumbSep { margin-inline: var(--space-3); font-weight: 400; }
-.setHeadAction { margin-inline-start: auto; flex-shrink: 0; display: inline-flex; gap: var(--space-4); }
+.setHeadAction { margin-inline-start: auto; flex-shrink: 0; max-width: 100%; display: inline-flex; flex-wrap: wrap; gap: var(--space-4); }
 /* The title never runs under the action: its text keeps a title's room
    (and its longest word), and the action wraps under it on a line too
    narrow for both. */

@@ -47,7 +47,7 @@ The app's page then shows the client ID (`Iv…`), and its address ends in the n
 
 ## Reads, edits and commits
 
-`github_sync/remote.py` accepts GitHub.com URLs, `git@github.com:owner/name.git` and `owner/name`. All API calls use the fixed HTTPS GitHub endpoint through Gamma's network settings. The zipball endpoint may redirect to HTTPS `codeload.github.com` without forwarding the Authorization header. Avoid logging headers, raw errors or signed download URLs.
+`github_sync/remote.py` accepts GitHub.com URLs, `git@github.com:owner/name.git` and `owner/name`. All API calls use the fixed HTTPS GitHub endpoint through Gamma's network settings. The zipball endpoint may redirect to HTTPS `codeload.github.com` without forwarding the Authorization header. A read of a renamed repository may redirect to its address by ID. No other redirect is followed. [Extensions](extensions.md#updates) refuse a renamed repository and ask for its new address, because a package is known by its repository's name and somebody else can take the old one. They also read single public files from `raw.githubusercontent.com`, always without a token. Avoid logging headers, raw errors or signed download URLs.
 
 A read is tried once more after a server error or a broken connection. A commit is not. A refusal is reported in Gamma's words: a rate limit says how many minutes to wait, and an organization's single sign-on, a refused token and a missing permission each say what to do. A refused credential answers 403, because the app reads a 401 as being signed out of Gamma.
 

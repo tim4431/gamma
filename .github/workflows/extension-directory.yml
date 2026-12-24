@@ -1,0 +1,155 @@
+# The community half of the extension directory (sites/community.json,
+# docs/extensions/standard.md "The directory"). A package is read as data by
+# tools/extension_directory.py and never run:
+#
+# - an issue made with the extension form is checked when it is opened, edited
+#   or reopened, and the result is posted on it with the exact commit;
+# - the label `extension-approved`, which takes triage rights, turns the
+#   commit of the newest result into a pull request to main;
+# - every day, and by hand, newer version tags of listed packages become one
+#   pull request on a branch of their own.
+#
+# Merging such a pull request deploys the site (site.yml), and servers read
+# the new directory from there. Anybody can open an issue, so its text only
+# reaches the tool through the event file: never put it in a script here.
+# Overview: docs/dev/github_actions.md.
+name: extension-directory
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+  schedule:
+    - cron: "41 5 * * *"  # daily, 05:41 UTC
+  workflow_dispatch:
+
+permissions: {}  # each job names its own
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    if: >-
+      github.event_name == 'issues' && github.event.action != 'labeled'
+      && (startsWith(github.event.issue.title, '[Extension]')
+          || contains(github.event.issue.labels.*.name, 'extension-submission'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write  # the comment and the label
+    concurrency:
+      group: extension-submission-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    env:
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      # The approval was for the commit checked before this edit.
+      - name: Remove an earlier approval
+        if: contains(github.event.issue.labels.*.name, 'extension-approved')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue edit "$ISSUE" --remove-label extension-approved
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check the package
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/extension_directory.py submission "$GITHUB_EVENT_PATH" --out "$RUNNER_TEMP/submission"
+      - name: Post the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/submission/comment.md"
+
+  propose:
+    name: ${{ github.event_name == 'issues' && 'approve' || 'update' }}
+    if: >-
+      github.event_name != 'issues'
+      || (github.event.action == 'labeled' && github.event.label.name == 'extension-approved')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: extension-directory-${{ github.event.issue.number || 'updates' }}
+      cancel-in-progress: false
+    env:
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}  # empty for the daily run
+      BRANCH: extension-directory/${{ github.event.issue.number || 'updates' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: List the approved commit
+        if: github.event_name == 'issues'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE/comments?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/comments.json"
+          python tools/extension_directory.py approve "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/comments.json" > "$RUNNER_TEMP/message"
+      - name: Look for newer versions
+        if: github.event_name != 'issues'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/extension_directory.py update > "$RUNNER_TEMP/message"
+      - run: python tools/extension_directory.py check
+      # The message is the tool's: a title, a blank line, then the text.
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "::notice::No listed package has a newer version"
+            exit 0
+          fi
+          # By owner too: a branch in somebody's fork can have the same name.
+          number=$(gh api "repos/$GH_REPO/pulls?state=open&head=${GH_REPO%%/*}:$BRANCH" --jq '.[0].number // empty')
+          # The updates branch holds what the last run proposed, with the
+          # versions in its commit message. The same versions again are left
+          # alone, so a pull request that somebody closed stays closed until
+          # there is something newer. An open one still follows main.
+          if [ -z "$ISSUE" ] && git fetch -q origin "$BRANCH"; then
+            if git diff --quiet FETCH_HEAD -- sites/community.json ||
+               { [ -z "$number" ] && [ "$(git log -1 --format=%B FETCH_HEAD)" = "$(cat "$RUNNER_TEMP/message")" ]; }; then
+              echo "::notice::$BRANCH proposes these versions already"
+              exit 0
+            fi
+          fi
+          git switch -q -c "$BRANCH"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -F "$RUNNER_TEMP/message" -- sites/community.json
+          git push -q --force origin "$BRANCH"
+          title=$(head -n 1 "$RUNNER_TEMP/message")
+          tail -n +3 "$RUNNER_TEMP/message" > "$RUNNER_TEMP/body"
+          if [ -n "$number" ]; then
+            url=$(gh api -X PATCH "repos/$GH_REPO/pulls/$number" -f title="$title" -F body=@"$RUNNER_TEMP/body" --jq .html_url)
+          else
+            # Without a pull request the branch must go too, or the next run
+            # takes these versions for proposed.
+            url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body") ||
+              { git push -q origin --delete "$BRANCH"; exit 1; }
+          fi
+          echo "::notice::$url"
+          if [ -n "$ISSUE" ]; then
+            gh issue comment "$ISSUE" --body "Approved. $url lists this version once it is merged:
+
+          $(head -n 1 "$RUNNER_TEMP/body")"
+          fi
+      - name: Say that it did not work
+        if: failure() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh issue comment "$ISSUE" --body "The approved commit was not listed. The reason is in the log of $RUN."

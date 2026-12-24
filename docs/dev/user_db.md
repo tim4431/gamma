@@ -118,7 +118,8 @@ All state is SQLite + files on disk under a data directory (env
     "Reminders");
   - `extension_accounts`, `extension_schedules` and `extension_storage` hold each account's
     [extension configuration and private JSON values](extensions.md#storage).
-    The package code lives outside the data directory.
+    Code installed from GitHub is in `extension-packages/`, beside the
+    directory's `catalog.json` ([extensions.md](extensions.md#server-files-and-permissions)).
   - `inbox_items` — each account's Inbox, a row per event that concerns
     it: the recipient (`user_id`), the `kind` (`mention`,
     `comment_mention`, `reply`, `resolved`, `shared`, `invited`,
@@ -157,7 +158,7 @@ All state is SQLite + files on disk under a data directory (env
     (`zotero_app`: `{client_key, client_secret}`, the secret encrypted the
     same way, "" once removed; [zotero_sync.md](zotero_sync.md)) and the
     server options of Settings (`options`: `{guest_max, metadata_lookup,
-    model_catalog, citation_styles, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
+    model_catalog, citation_styles, extension_directory, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
     those saved, the OpenAlex key encrypted the same way;
     `gamma/server_options.py`), the
     network proxy (`proxy`: `{mode, server, username, password, bypass,

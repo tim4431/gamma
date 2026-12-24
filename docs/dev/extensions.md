@@ -7,7 +7,7 @@
 Choose **Extensions…** in the account menu, **Browse extensions** in
 **Settings → Extensions**, or **Browse extension marketplace** in the
 command palette. The marketplace joins installed packages and the
-official directory by id. Each person decides which packages to enable. Use
+[directory](#the-directory) by id. Each person decides which packages to enable. Use
 **Open** there or choose a launcher from the account menu. The compact
 layout lists launchers under **More**. Top bar buttons are opt-in.
 The command palette lists views, commands and layout presets.
@@ -59,14 +59,16 @@ Hosted and demo servers and the servers embedded in mobile and store
 builds refuse GitHub installations. A web or mobile client connected to
 a different server sees the capabilities of that server.
 
-1. In **Extensions…**, select an official listing and choose **Install…**,
+1. In **Extensions…**, select a listing and choose **Install…**,
    or use **Add from GitHub…**. Paste `owner/repo` or a public GitHub
    repository URL. A branch, tag or commit is optional. A GitHub
    `/tree/` link fills both fields. The package must be at the repository root.
 2. **Check extension** resolves the reference once, downloads that exact
    commit and inspects the manifest and entry files. Inspect the linked
    source. The review lasts ten minutes and belongs to the requesting
-   account. The server retains at most four unconfirmed reviews.
+   account. The server retains at most four unconfirmed reviews and drops
+   that account's oldest first. A withdrawn package gets a reason instead
+   of a review.
 3. **Install on server** uses the checked bytes. Python module code runs
    immediately on install and again at startup. It has the server process's
    access to files, credentials and every account's data. JavaScript runs
@@ -75,11 +77,12 @@ a different server sees the capabilities of that server.
    never activates the package for a new user. Listeners without a
    launcher show **Enable**.
 
-**Check for updates…** lets an admin review another revision from the
-same repository. The preview includes a comparison link. Updates replace
+**Update…** reviews a newer revision of the same repository
+([which one](#updates)). The preview includes a comparison link. Updates replace
 the code for everyone, refresh views and keep activations. An incompatible
 manifest, failed import or stale review leaves the previous release in
-place. Import-time side effects cannot be undone. Use the previous commit
+place. **Reinstall…** puts the same commit back where the installed files
+fail to load, and keeps those files if that fails too. Import-time side effects cannot be undone. Use the previous commit
 to roll back only when the [data format allows it](../extensions/standard.md#migrate-package-data).
 Bundled packages update with Gamma. The marketplace never overwrites
 operator folders or changes the source repository of a managed installation.
@@ -90,7 +93,7 @@ operator folders or changes the source repository of a managed installation.
 |---|---|
 | `backend/gamma/builtin_extensions/` | Shipped packages and [release pins](../../backend/gamma/builtin_extensions/official.json) |
 | `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
-| `GAMMA_DATA_DIR/extension-packages/catalog.json` | Last accepted manual refresh of the public catalog |
+| `GAMMA_DATA_DIR/extension-packages/catalog.json` | The directory as this server accepted it, and when it last asked |
 | `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
 | `GAMMA_DATA_DIR/users.db` | [Per-account data](#storage), including settings, triggers and private storage |
 
@@ -99,7 +102,11 @@ outside any workspace, upload or synced folder. Use a single Gamma process
 per data directory because the running registry and review tickets live in
 that process. The server commits the active revision and the affected
 account changes in one transaction before switching the running code.
-If the transaction fails, Gamma keeps the previous release.
+If the transaction fails, Gamma keeps the previous release. One install or
+removal runs at a time. The package is unpacked and imported outside the
+lock every extension request takes, so a slow module holds up nobody else.
+An interrupted install leaves an `.install-*` folder that the next start
+removes. Other folders stay, since a restored database may need them.
 
 Back up the managed directory with the database to preserve the code.
 Restoring the database alone keeps the installation records and account
@@ -107,22 +114,76 @@ data. For a missing revision, restore the corresponding trusted code folder
 and restart, or uninstall the unavailable entry and review a fresh install.
 Gamma never downloads code automatically during recovery.
 
-The marketplace uses `GET /api/extensions/market/catalog` for account
-sessions. Its `POST` operations (`refresh`, `preview`, `install`, `remove`)
-require a server admin session, the matching `X-Gamma-User` header and an
-eligible server. Guests, share links and integration tokens cannot manage
-extensions. The existing per-account endpoints still handle activation,
+Every signed-in account can browse the marketplace. `preview`, `install`
+and `remove` require a server admin session, the matching `X-Gamma-User`
+header and an eligible server ([routes](#marketplace-routes)). Guests, share
+links and integration tokens cannot use the marketplace. The existing per-account endpoints still handle activation,
 settings, storage and actions. Clients include the displayed `build` and
 account `revision` in configuration requests. If a server update changed
 the build before the first activation, HTTP 409 asks the client to reload
 and review the new version. Older clients can omit `build`.
 
-**Refresh catalog** reads [the public index](https://gammapdf.com/extensions/official.json)
-on demand. It sends no list of installed packages. Gamma validates the
-release pins and chooses the highest compatible version. An incomplete
-refresh or a changed pin leaves the last accepted catalog in place.
-This operation never downloads executable packages.
-See the [website build](../../sites/README.md#extension-directory).
+### The directory
+
+[The public index](https://gammapdf.com/extensions/index.json) has an
+`official` and a `community` section
+([website build](../../sites/README.md#extension-directory)). Every server
+also ships the official release pins, so the marketplace works offline.
+[directory.py](../../backend/gamma/extensions/directory.py) reads the index
+and never downloads a package.
+
+- **When.** Opening the marketplace or **Settings → Extensions** shows the
+  copy on this server and refreshes it once it is six hours old. After a
+  failure the next automatic try waits ten minutes. An admin's **Check for
+  updates** asks at once, unless the last answer is under a minute old. One
+  refresh runs at a time, and only the admin who asked waits for it.
+- **What is accepted.** A published directory only grows. An entry keeps its
+  repository, every release with its commit, and its `withdrawn` key. An
+  official entry that breaks this rejects the whole index. A community entry
+  that is malformed, breaks it or takes another entry's id or repository is
+  logged and left out, and the entry accepted earlier stays. A community
+  package can become official with the same repository and releases.
+- **What is stored.** `catalog.json` holds the accepted entries, never the
+  download, so a refused one does not return at the next start. The bare map
+  of official packages an older server wrote is read with its pins.
+- **Withdrawn.** An entry with a reason in `withdrawn` cannot be reviewed,
+  installed or updated, by its id or its repository. The check runs again
+  before an install. An installed copy keeps running and shows the reason.
+
+The server option `extension_directory` (**Settings → Server → Online
+services**) turns off the index, the update checks and the documentation of
+packages that are not installed. **Add from GitHub…** still works. Hosted,
+demo and store builds never contact either site
+([policy.py](../../backend/gamma/extensions/policy.py)).
+
+### Updates
+
+| Installed | Follows |
+|---|---|
+| A package of the directory, by repository and id | Its listed releases: the newest compatible one, read from the copy on this server. Never a branch commit |
+| From a branch, or with no reference | That branch, or the default branch. Any new commit is an update |
+| From a version tag such as `v1.2.0` | The newest version tag whose manifest is compatible, looking at the three newest |
+| From a commit | Nothing |
+
+Packages outside the directory are checked on GitHub only when an admin
+presses **Check for updates**, so opening a page never tells GitHub what is
+installed. The version comes from `gamma.json` at the new commit and is a
+hint. The review reads the real archive. An unreachable repository is logged
+and skipped. A rate limit or no connection ends the check, which takes about
+45 seconds at most ([updates.py](../../backend/gamma/extensions/updates.py)).
+An update installs the exact commit that was found and keeps following the
+same branch, or the new tag.
+
+### READMEs
+
+The marketplace shows the `README.md` at the top of a package. A GitHub
+install and a bundled package are read from the files on this server, any
+other listed package from GitHub at its listed commit. An operator's folder
+is private and never served, even when it uses a listed id. A README can
+have 256 KiB and each picture 4 MiB. Only PNG, JPEG, GIF and WebP pictures
+inside the package are served. The answer names a `build`, and pictures are
+requested with it, so a page never mixes two releases
+([readme.py](../../backend/gamma/extensions/readme.py)).
 
 ### Operator folders
 
@@ -212,7 +273,7 @@ to use the same manifest reader without executing package code.
 Gamma owns the launcher. Enabled packages with views, commands, actions
 or layouts appear in the account menu and under **More**. Packages that
 only run an activation hook have no launcher. A top bar button is a
-separate choice in **Settings → Extensions**. **Details → For you** and
+separate choice in **Settings → Extensions**. **Options** on its page and
 the button's context menu also offer display, order and click behavior.
 Hiding the button preserves open views and activation. Disabling removes
 the launcher and retains these preferences for the next activation.
@@ -455,6 +516,38 @@ links have no access. Writes supply the current configuration `revision`
 | `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |
 | `PATCH /api/extensions/{id}/storage` | Atomically update `{revision, version, set, delete}`. Use the latest `storageVersion` as `version`. |
 | `DELETE /api/extensions/{id}` | Clear a disabled or missing package's data. |
+
+### Marketplace routes
+
+All are under `/api/extensions/market`. A `POST` also needs the matching
+`X-Gamma-User` header.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /catalog` | Personal accounts | `{access, installs, apiVersion, online, checkedAt, stale, problem, listings, community, updates}`. No network. |
+| `POST /refresh` | `{ifStale: true}`: personal accounts. Without it, admins of a server that is not restricted | Refreshes the directory. Without `ifStale` an install-enabled server also checks the packages outside it. Answers with the caller's catalog, also after a failure. |
+| `POST /preview` | Installing admins | `{repository, ref, expectedId, commit}`. Downloads `commit` when given and keeps `ref` as what the package follows. |
+| `POST /install` | Installing admins | `{token}` of a review. |
+| `POST /remove` | Installing admins | `{id, commit}`. |
+| `GET /readme?id=` | Personal accounts | `{markdown, repository, commit, build}`. |
+| `GET /media?id=&path=&build=` | Personal accounts | A picture of that build. 404 for another build. |
+
+- `access` is `manage`, `operator` (no installs from GitHub), `restricted`
+  (hosted, demo and store builds) or, for everyone but admins, `member`.
+  `installs` says whether this server's admins can install.
+- `listings` has the official entries only, since released clients call
+  everything in it official. `community` has the rest. An entry carries
+  `channel`, the newest compatible release, `releases` with `compatible`
+  each, and `stars`, `updated` and `withdrawn` where set.
+- `stale` says that a refresh is worth trying now. `problem` is what the
+  last try ran into, or `""`: `"offline"` (the directory could not be read)
+  for everybody, and `"github"` (no answer) or `"limited"` (its rate limit)
+  only for an admin who can install.
+- An update is `{id, repository, ref, commit, version, apiVersion,
+  compatible, listed}`. Pass its `ref` and `commit` to `/preview`. The list is
+  empty for members and on a server that does not install.
+- A preview's `state` is `install`, `update` or `repair` with a `token`, or
+  `installed`, `taken`, `incompatible` or `withdrawn` (with `reason`) without.
 
 ## Upgrade from API 1
 

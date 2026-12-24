@@ -13,12 +13,16 @@ from .manifest import inspect_package
 MAX_ARCHIVE = 8 << 20
 MAX_FILES = 512
 MAX_CONTENT = 32 << 20
+MAX_MANIFEST = 128 << 10
 
 
-def download(repository, ref):
+def download(repository, ref, commit=""):
+    """The package at ``commit``, else where ``ref`` points now. The source
+    keeps ``ref`` as given, so an update of a branch still follows it."""
     try:
-        git = remote.GitHub(repository, "")
-        sha, raw = git.archive(ref, limit=MAX_ARCHIVE)
+        git = remote.GitHub(repository, "", follow=False)
+        remote.branch_name(ref or "HEAD")
+        sha, raw = git.archive(commit or ref, limit=MAX_ARCHIVE)
         return {"kind": "github", "repository": git.repo, "ref": ref, "commit": sha}, raw
     except remote.Problem as exc:
         if exc.status == 403:
@@ -55,7 +59,7 @@ def _extract(archive, folder):
         raise ValueError(str(exc)) from exc
     if "gamma.json" not in paths:
         raise ValueError("This repository has no gamma.json at its top level.")
-    if paths["gamma.json"].file_size > 128 << 10:
+    if paths["gamma.json"].file_size > MAX_MANIFEST:
         raise ValueError("The extension manifest exceeds 128 KiB.")
     for path, member in paths.items():
         target = folder / path
@@ -72,7 +76,7 @@ def inspect_archive(raw: bytes, folder: Path):
         raise ValueError("Invalid GitHub package archive.") from exc
     try:
         return inspect_package(folder)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:  # Windows refuses to open a folder
         raise ValueError(f"The manifest requires {Path(exc.filename).name}.") from exc
     except RecursionError as exc:
         raise ValueError("The extension manifest is too deeply nested.") from exc

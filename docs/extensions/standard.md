@@ -24,7 +24,8 @@ An extension may ship dozens of releases with the same API requirement.
 
 Keep the package id stable across releases, repository moves and API
 upgrades. New public packages should use a publisher prefix such as
-`alba.reading-tools`. A fork that needs its own settings and storage must
+`alba.reading-tools`. The [directory](#the-directory) requires the GitHub
+name of the repository's owner there. A fork that needs its own settings and storage must
 use a new id. Saved tabs, layouts, preferred launch views and schedules
 refer to contribution ids. Keep those ids stable when changing titles or
 moving a view. The first view receives Inbox targets and serves as the
@@ -179,7 +180,7 @@ side effects to tolerate a retry.
 2. Test the candidate against a disposable copy. Check old settings,
    actions, schedules and the previous version's ability to read the
    resulting data. Keep the previous checkout outside the discovery root.
-3. For a managed install, use **Check for updates…** or **Update…** and
+3. For a managed install, use **Update…** and
    inspect the source comparison before accepting. For an operator
    folder, stop the server, replace the package, restart and reload the
    browser. Leave only one directory per id. Check Settings and run a
@@ -206,6 +207,80 @@ side effects to tolerate a retry.
   data, secrets and build caches out of the repository.
 - [ ] Publish the reviewed files at an immutable revision. A Git tag such
   as `v1.4.2` can point to it. Record the full commit in the release index.
+
+## The directory
+
+`https://gammapdf.com/extensions/index.json` is what servers read and the
+[website](https://gammapdf.com/extensions/) shows. It has two parts.
+
+```
+{"schema": 1, "official": {id: entry}, "community": {id: entry}}
+entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion", "commit"}],
+         "stars"?, "updated"?, "withdrawn"?}
+```
+
+`official` comes from [official.json](../../backend/gamma/builtin_extensions/official.json)
+and `community` from [sites/community.json](../../sites/community.json).
+The part an entry is in says what it is, so no field of a package can claim
+to be official. The website's build adds `stars` and `updated`, the last
+push, from GitHub when it can.
+
+**The directory only grows.** An entry, a release, its commit and the
+`withdrawn` field never change or disappear, and an entry keeps its
+repository. Servers rely on it: a copy without something they have seen is
+an old or damaged one, and they keep what they had. A community entry may
+move to `official` with the same repository and releases.
+
+### Rules for a listing
+
+[tools/extension_directory.py](../../tools/extension_directory.py) checks a
+package for a submission, for the daily update and by hand. It reads the
+files and never imports or runs them.
+
+| Rule | Detail |
+|---|---|
+| Source | A public GitHub repository, at a tag `v1.2.3` or `1.2.3` that equals the manifest's `version` |
+| Package | The [archive limits](README.md#3-test-it-from-github), a manifest the current extension API accepts, with its entry files, and every `.py` file parses and is at most 1 MiB |
+| Top of the repository | `README.md` and a license file (`LICENSE`, `LICENCE`, `COPYING`, `UNLICENSE`, with any extension) |
+| Manifest | A description, and at most 16 KiB |
+| Id | Starts with the repository owner's GitHub name in lower case and `-` or `.`, and does not end in `.json`. For a name that starts with a digit, put `github.` in front: `github.3d-lab.viewer` |
+| Not taken | No other entry has the id or the repository, and the version is newer than the listed ones |
+
+`python tools/extension_directory.py check` runs the rules that need no
+network over both files, and keeps the index within 4 MiB. With `--against`
+and the published index it also refuses anything the directory would lose.
+The website's workflow does that before every deployment
+([github_actions.md](../dev/github_actions.md#siteyml)), so a branch
+that is behind `main` cannot bring a withdrawn extension back.
+After a branch with a new official release was deployed, merge it before
+`main` deploys again.
+
+### List, update and withdraw a community extension
+
+A [submission](README.md#4-submit-it) is a GitHub issue. The
+[extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
+posts the result of the check on it. To approve it, read the source at the
+commit in the newest result, then add the label `extension-approved`. That
+opens a pull request listing exactly this commit. Compare the commit it
+shows with the one you read before merging, and merge only pull requests
+that the workflow opened from this repository, never one from a fork. An edit of the issue
+removes the label, since the new text may name another version. Merging the
+pull request deploys the website. The daily pull request with newer
+versions is reviewed the same way, through its compare links.
+
+The same steps by hand, from the repository's root with Python 3.12:
+
+```sh
+python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py update               # or the ids to look at
+python tools/extension_directory.py withdraw owner-tool "Why it left"
+python tools/extension_directory.py check
+```
+
+`withdraw` works for official and community extensions. The reason is
+shown to everybody who has the extension, so write it for them. An empty
+reason lists the extension again and keeps the field. While an entry is
+withdrawn, `add`, `update` and submissions leave it alone.
 
 ### Add an official extension
 
@@ -244,6 +319,7 @@ independent of the host. The package should also explain how to run them
 in its own repository.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
-tests/test_extension_market.py tests/test_extensions.py -q`. Run the package's own tests and the
+tests/test_extension_market.py tests/test_extension_directory.py tests/test_extensions.py -q`,
+and from the repository's root `python tools/extension_directory.py check`. Run the package's own tests and the
 [extension browser scenarios](../../frontend/tests/e2e/scenarios/extensions.mjs)
 before merging.

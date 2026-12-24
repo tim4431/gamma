@@ -2,13 +2,13 @@
 # and demos, the app's Inter font, the compose file the front page shows, and
 # the documents under docs/ rendered as pages, and deploy it
 # as a Cloudflare Worker (static assets only). The directory reads the
-# extension release index and manifests as data. Checks run independently of
-# check.yml / docker.yml:
+# extension release indexes and manifests as data, and may only add to the
+# one that is published. Checks run independently of check.yml / docker.yml:
 #
 # - a pull request touching the site or anything it copies or renders runs
 #   `check` only (a strict build: every build directive expanded, every internal
-#   link and anchor resolving, the pages present, a wrangler dry run — no
-#   credentials needed);
+#   link and anchor resolving, the pages present, the extension directory's
+#   rules, a wrangler dry run — no credentials needed);
 # - a push to main touching those paths checks and deploys;
 # - a manual dispatch from ANY branch (the `build-site` skill:
 #   `gh workflow run site.yml --ref dev`) checks and deploys that branch.
@@ -36,6 +36,10 @@ on:
     paths:
       - "sites/**"
       - "backend/gamma/builtin_extensions/**/*.json"
+      # What the directory's tool is made of
+      - "tools/*extension_directory.py"
+      - "backend/gamma/extensions/**"
+      - "backend/gamma/github_sync/remote.py"
       - "docs/**"
       - "desktop/ui/fonts/**"
       - "frontend/public/media/icons/favicon.svg"
@@ -50,24 +54,36 @@ concurrency:
   group: site-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Extension directory
+        run: |
+          python -m unittest discover -s tools -p 'test_extension_directory.py'
+          python tools/extension_directory.py check
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: sites/package-lock.json
       - working-directory: sites
-        run: |
-          npm ci
-          node build.mjs --strict
+        run: npm ci
+      - working-directory: sites
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # the stars on the extension pages
+        run: node build.mjs --strict
       - name: Pages assembled
         working-directory: sites
         run: |
-          for f in index.html 404.html pricing.html extensions/index.html extensions/official.json privacy/index.html terms/index.html delete-account/index.html docs/index.html docs/help/index.html docs/design/index.html sitemap.xml _redirects _headers media/favicon.svg media/inter.woff2 media/clips/highlight-note.svg; do
+          for f in index.html 404.html pricing.html extensions/index.html extensions/index.json extensions/official.json extensions/publish/index.html privacy/index.html terms/index.html delete-account/index.html docs/index.html docs/help/index.html docs/design/index.html sitemap.xml _redirects _headers media/favicon.svg media/inter.woff2 media/clips/highlight-note.svg; do
             test -s "dist/$f" || { echo "::error::dist/$f is missing"; exit 1; }
           done
           if grep -rl '<!--#' dist --include='*.html'; then
@@ -86,15 +102,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Any branch can be deployed. One older than the published directory
+      # would bring a withdrawn extension back.
+      - name: Extension directory only grows
+        run: python tools/extension_directory.py check --against https://gammapdf.com/extensions/index.json
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: sites/package-lock.json
       - working-directory: sites
-        run: |
-          npm ci
-          npm run build
+        run: npm ci
+      - working-directory: sites
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run build
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

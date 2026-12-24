@@ -1,0 +1,42 @@
+# Lists an extension, or a new version of a listed one, in the directory
+# (docs/extensions/README.md "Submit it"). Gamma's "Publish an extension…" and
+# gammapdf.com/extensions/publish/ open this form with the fields prefilled
+# from the URL: the query parameter names are these field ids, so keep them
+# stable. tools/extension_directory.py reads the answers under the two labels
+# "Repository" and "Version tag", so change them together.
+name: List an extension
+description: Put an extension, or a new version of it, in the extension directory.
+title: "[Extension] "
+labels: ["extension-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A check reads the repository at this tag without running it and posts what it found here. Then a maintainer looks at that commit. [How publishing works](https://github.com/tim4431/Gamma/blob/main/docs/extensions/README.md#publish-an-extension)
+  - type: input
+    id: repository
+    attributes:
+      label: Repository
+      description: The public GitHub repository with gamma.json at its top.
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: true
+  - type: input
+    id: ref
+    attributes:
+      label: Version tag
+      description: The tag of the version to list. It matches the version in gamma.json.
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Before you submit
+      options:
+        - label: I maintain this repository, or its maintainer agreed to the listing.
+          required: true
+        - label: I installed this tag from GitHub on a test server and tried it.
+          required: true
+        - label: The README says what the extension stores, which services it contacts and what it needs installed.
+          required: true

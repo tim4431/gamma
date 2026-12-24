@@ -25,6 +25,7 @@ from ..documents import formats
 from ..documents.text import is_secret
 
 API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
 MAX_FILES = 1000
 MAX_FILE = 16 << 20
 MAX_PROJECT = 64 << 20
@@ -43,6 +44,10 @@ class Problem(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+class Unreachable(Problem):
+    """No answer from GitHub at all, so another repository fares no better."""
 
 
 def repository(value: str) -> str:
@@ -177,9 +182,12 @@ def _refusal(error, token: str) -> Problem:
     return Problem("GitHub could not complete the request. Try again.", 502)
 
 
-def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20, again=True):
+def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20, again=True,
+             timeout=35, follow=True):
     """One call. A read is tried once more after a server error or a broken
-    connection. A commit never is: it may have landed."""
+    connection. A commit never is: it may have landed. Without ``follow`` a
+    renamed repository is refused, for a caller that knows it by its name:
+    somebody else can take the old one."""
     headers = {"Accept": accept, "User-Agent": "Gamma-GitHub-Sync"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -188,23 +196,26 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
     req = urllib.request.Request(url, headers=headers, data=json.dumps(body).encode() if body else None)
     again = again and body is None
     try:
-        with net_proxy.build_opener(_NoRedirect()).open(req, timeout=35) as response:
+        with net_proxy.build_opener(_NoRedirect()).open(req, timeout=timeout) as response:
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise Problem("The GitHub response exceeds the download limit.", 413)
             return data
     except urllib.error.HTTPError as error:
         with error:
+            if not follow and (error.code in (301, 307, 308) or RENAMED.fullmatch(error.headers.get("Location", ""))):
+                raise Problem("This repository was renamed or moved on GitHub. Enter its new address.") from None
             if body is None and (target := _redirect(url, error, token)):
-                return _request(target[0], target[1], accept=accept, limit=limit, again=again)
+                return _request(target[0], target[1], accept=accept, limit=limit, again=again,
+                                timeout=timeout, follow=follow)
             if error.code < 500 or not again:
                 raise _refusal(error, token) from None
     except (OSError, HTTPException) as error:
         # Never include exception bodies, signed archive URLs or request headers.
         if not again or isinstance(getattr(error, "reason", error), TimeoutError):
-            raise Problem("Unable to reach GitHub. Check for changes before retrying.", 502) from None
+            raise Unreachable("Unable to reach GitHub. Check for changes before retrying.", 502) from None
     time.sleep(RETRY_S)
-    return _request(url, token, accept=accept, limit=limit, again=False)
+    return _request(url, token, accept=accept, limit=limit, again=False, timeout=timeout, follow=follow)
 
 
 def _answer(raw: bytes, kind: type = dict):
@@ -217,9 +228,9 @@ def _answer(raw: bytes, kind: type = dict):
     return result
 
 
-def read(url: str, token: str, kind: type = dict):
+def read(url: str, token: str, kind: type = dict, **options):
     """A read's answer: an object, or the list ``kind`` asks for."""
-    return _answer(_request(url, token), kind)
+    return _answer(_request(url, token, **options), kind)
 
 
 def _pages(url: str, token: str, limit: int, key: str = "") -> tuple[list[dict], bool]:
@@ -289,8 +300,10 @@ class Snapshot:
 
 
 class GitHub:
-    def __init__(self, repo: str, token: str, directory: str = "", repo_id: int = 0):
+    def __init__(self, repo: str, token: str, directory: str = "", repo_id: int = 0, *,
+                 timeout=35, follow=True):
         self.repo = repository(repo)
+        self._options = {"timeout": timeout, "follow": follow}  # of the small reads
         self._token = check_token(token)
         self.base = f"{API}/repositories/{repo_id}" if repo_id else f"{API}/repos/{self.repo}"
         if directory and not valid_path(directory):
@@ -298,7 +311,7 @@ class GitHub:
         self.prefix = directory + "/" if directory else ""
 
     def _json(self, path=""):
-        return read(self.base + path, self._token)
+        return read(self.base + path, self._token, **self._options)
 
     def info(self) -> tuple[int, str]:
         """The repository's ID and default branch. Takes the name it has now
@@ -314,13 +327,31 @@ class GitHub:
         rows, more = _pages(self.base + "/branches", self._token, MAX_BRANCHES)
         return [row["name"] for row in rows if isinstance(row.get("name"), str)], more
 
-    def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
-        """Resolve a branch or tag once. Download only that commit."""
+    def commit(self, ref: str) -> str:
+        """The commit a branch, a tag or, for "", the default branch names now."""
         name = branch_name(ref or "HEAD")
         sha = oid(self._json("/commits/" + quote(name, safe="")).get("sha"))
         if re.fullmatch("[0-9a-fA-F]{40}", ref) and sha != ref.lower():
             raise Problem(INVALID, 502)
-        return sha, _request(f"{self.base}/zipball/{sha}", self._token, limit=limit)
+        return sha
+
+    def tags(self) -> list[tuple[str, str]]:
+        """A hundred tags at most, each with its commit."""
+        rows = read(self.base + "/tags?per_page=100", self._token, list, **self._options)
+        try:
+            return [(str(row["name"]), oid(row["commit"]["sha"])) for row in rows]
+        except (KeyError, TypeError):
+            raise Problem(INVALID, 502) from None
+
+    def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
+        """Resolve a branch or tag once. Download only that commit."""
+        sha = self.commit(ref)
+        return sha, _request(f"{self.base}/zipball/{sha}", self._token, limit=limit, follow=self._options["follow"])
+
+    def raw(self, path: str, commit: str, limit: int) -> bytes:
+        """One file of a public repository. This host takes no token and
+        does not count against the API's hourly limit."""
+        return _request(f"{RAW}/{self.repo}/{oid(commit)}/{quote(path)}", "", accept="*/*", limit=limit, **self._options)
 
     def head(self, branch: str) -> str:
         ref = self._json("/git/ref/heads/" + quote(branch_name(branch)))

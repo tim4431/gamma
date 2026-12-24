@@ -345,7 +345,7 @@ def test_public_fetch_obeys_server_setting_cache_and_limits(monkeypatch, server_
     requests = []
     waits = []
     monkeypatch.setattr(metadata, "time", SimpleNamespace(monotonic=lambda: 100, sleep=waits.append))
-    monkeypatch.setattr(metadata, "_cache", metadata.OrderedDict())
+    monkeypatch.setattr(metadata, "_cache", metadata.BodyCache(1 << 20, 8))
     monkeypatch.setattr(metadata, "_last", {})
 
     def load(url, **_):
@@ -384,7 +384,7 @@ def test_public_fetch_isolates_providers_and_combines_simultaneous_cache_misses(
             assert release.wait(5)
         return BytesIO(url.encode())
 
-    monkeypatch.setattr(metadata, "_cache", metadata.OrderedDict())
+    monkeypatch.setattr(metadata, "_cache", metadata.BodyCache(1 << 20, 8))
     monkeypatch.setattr(metadata.net_guard, "guarded_urlopen", load)
     with ThreadPoolExecutor(3) as workers:
         one = workers.submit(metadata.fetch_metadata, slow, cache_seconds=30)

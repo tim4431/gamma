@@ -110,11 +110,12 @@ export function sweepRuns() {
 // scenarios/https.mjs); a scenario may change it between two starts.
 // The server options a test server starts with (gamma/server_options.py,
 // set by manage.py set-option before it starts): nothing goes out to the
-// paper registries, models.dev or the CSL style repository (OFFLINE), and no
+// paper registries, models.dev, the CSL style repository or the extension
+// directory (OFFLINE), and no
 // scan an upload stores is recognized by itself (gamma/ocr_auto.py;
 // scenarios/scanLayer.mjs turns it on for its automatic steps). A
 // scenario's `options` add to them.
-const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off" };
+const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles: "off", extension_directory: "off" };
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {

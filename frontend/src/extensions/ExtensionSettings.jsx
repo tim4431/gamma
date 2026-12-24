@@ -1,66 +1,100 @@
 import React, { useState } from "react";
 import { Empty, FormNotice, Row, Section, Toggle } from "../settings/SettingsKit";
 import { PaneHead } from "../settings/SettingsPaneKit";
-import { GridIcon } from "../shared/ui/Icons";
-import { t } from "../shared/i18n/i18n.js";
+import { FilterField, ScrollBox } from "../settings/ScrollBox";
+import { ExternalLinkIcon, GridIcon, InfoIcon, PinIcon, PlusIcon, SettingsIcon, TrashIcon } from "../shared/ui/Icons";
+import { t, tn } from "../shared/i18n/i18n.js";
 import { extensionIcon } from "./ExtensionButton";
+import { DirectoryNote, MarketSheet, RefreshButton } from "./MarketParts";
+import { matches, reviewOf } from "./market";
+import { unavailable, withdrawn } from "./MarketDetails";
+import { useMarket } from "./useMarket";
 
-export function ButtonVisibility({ host, launcher, children }) {
-  const { item, show } = launcher;
-  return <Toggle label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name: item.name })}
-    checked={show} onChange={(value) => host.changeButton(item.id, { show: value })}
-    hint={t("On wider screens. You can always open it from the account menu or More.")}>
-    {children}
-  </Toggle>;
+const FILTER_AT = 8;
+
+function Tool({ icon: Icon, label, "aria-label": name, className = "", ...rest }) {
+  return <button type="button" className={"uiBtn sm iconSq " + className} aria-label={name} title={label} {...rest}><Icon size={16} /></button>;
 }
 
-export function unavailable(item) {
-  if (item.loadFailed) return t("This extension failed to load. Check the server log.");
-  if (item.incompatible) return t("Requires extension API {required}. This server provides {available}.",
-    { required: item.apiVersion, available: item.hostApiVersion });
-  return item.missing ? t("No longer installed") : "";
+// One installed package, as Obsidian lists a plugin: what it is on the
+// left, what can be done with it on the right, its switch last.
+function Installed({ item, host, manage, busy, toggle, go, edit }) {
+  const problem = unavailable(item) || withdrawn(item);
+  const { name } = item;
+  const launcher = host.launchers.find((entry) => entry.item.id === item.id);
+  const by = item.version && (item.publisher ? t("Version {version} · By {publisher}", { version: item.version, publisher: item.publisher })
+    : t("Version {version}", { version: item.version }));
+  const row = {
+    icon: extensionIcon(item), label: name, className: "marketRow",
+    hint: <>{by ? <span className="marketBy">{by}</span> : null}{item.description && <span>{item.description}</span>}
+      {problem && <span className="marketHeld">{problem}</span>}</>,
+  };
+  const tools = <span className="marketTools">
+    {item.update && <button type="button" className="uiBtn sm primary" disabled={busy} aria-label={t("Update {name}…", { name })} onClick={() => edit(reviewOf(item.update))}>{t("Update…")}</button>}
+    {launcher && <>
+      <Tool icon={ExternalLinkIcon} label={t("Open")} aria-label={t("Open {name}", { name })} onClick={() => go(() => host.open(item.id))} />
+      <Tool icon={PinIcon} label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name })} aria-pressed={launcher.show}
+        className={launcher.show ? "on" : ""} onClick={() => host.changeButton(item.id, { show: !launcher.show })} />
+      <Tool icon={SettingsIcon} label={t("Options")} aria-label={t("Options for {name}", { name })} onClick={() => go(() => host.browse(item.id, "", "options"))} />
+    </>}
+    <Tool icon={InfoIcon} label={t("Details")} aria-label={t("Details of {name}", { name })} onClick={() => go(() => host.browse(item.id))} />
+    {manage && item.source?.kind === "github" && <Tool icon={TrashIcon} className="danger" label={t("Uninstall…")} disabled={busy}
+      aria-label={t("Uninstall {name}…", { name })} onClick={() => edit({ remove: item })} />}
+  </span>;
+  if (item.incompatible) return <Row {...row}><span className="setRowControls">{tools}</span></Row>;
+  return <Toggle {...row} checked={item.enabled} disabled={busy} aria-label={t("Enable {name}", { name })}
+    onChange={(enabled) => toggle(item, enabled)}>{tools}</Toggle>;
 }
 
 export default function ExtensionSettings({ host, leave }) {
+  const market = useMarket(host);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sheet, setSheet] = useState(null);
+  const { manage, canAdd, updates } = market;
+  const installed = market.all.filter((item) => !item.missing);
+  const saved = market.all.filter((item) => !item.enabled && item.revision); // turned off or uninstalled
+  const long = installed.length > FILTER_AT;
+  const shown = long ? installed.filter((item) => matches(item, query)) : installed;
+  const error = market.error || host.error;
   async function toggle(item, enabled) {
     setBusy(true);
     try { await host.toggle(item, enabled); }
     catch { /* The catalog shows errors, including the action to reload. */ }
     finally { setBusy(false); }
   }
-  return (
-    <>
-      <PaneHead icon={GridIcon} title={t("Extensions")} index={false}
-        action={<button className="uiBtn primary" onClick={() => leave(() => host.browse())}>{t("Browse extensions")}</button>} />
-      {host.off ? <Empty>{t("Extensions are off for this tab.")}</Empty> : (
-        <>
-          {host.error ? <FormNotice>{host.error} <button className="uiBtn" onClick={host.reload}>{t("Reload")}</button></FormNotice> : null}
-          {host.loading ? <Empty loading>{t("Loading…")}</Empty> : null}
-          {!host.items.length && !host.loading && !host.error ? <Empty>{t("No extensions are installed on this server.")}</Empty> : null}
-          {host.items.length ? <Section title={t("Installed on this server")}>
-            {host.items.map((item) => {
-              const problem = unavailable(item);
-              const details = <button className="uiBtn sm" onClick={() => leave(() => host.browse(item.id))}>{t("Details")}</button>;
-              const launcher = host.launchers.find((entry) => entry.item.id === item.id);
-              return <React.Fragment key={item.id}>
-                {problem ? <Row icon={extensionIcon(item)} label={item.name} hint={problem}>{details}</Row> :
-                  <Toggle icon={extensionIcon(item)} label={item.name} checked={item.enabled}
-                    aria-label={t("Enable {name}", { name: item.name })} disabled={busy}
-                    hint={item.version + " · " + (item.description || item.id)} onChange={(enabled) => toggle(item, enabled)}>
-                    {details}
-                  </Toggle>}
-                {launcher ? <ButtonVisibility host={host} launcher={launcher}>
-                  <button className="uiBtn" onClick={() => leave(() => host.open(item.id))}>{t("Open")}</button>
-                </ButtonVisibility> : !item.enabled && item.revision ? <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
-                  <button className="uiBtn danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
-                </Row> : null}
-              </React.Fragment>;
-            })}
-          </Section> : null}
-          <p className="reportModalHint">{t("Enable only extensions you trust. Your choices apply to your account.")}</p>
-        </>
-      )}
-    </>
-  );
+  return <>
+    <PaneHead icon={GridIcon} title={t("Extensions")} index={false}
+      action={<>
+        {canAdd && <button type="button" className="uiBtn" onClick={() => setSheet({})}><PlusIcon size={16} />{t("Add from GitHub…")}</button>}
+        <button type="button" className="uiBtn primary" onClick={() => leave(() => host.browse())}>{t("Browse extensions")}</button>
+      </>}>
+      {t("Enable only extensions you trust. Your choices apply to your account.")}
+    </PaneHead>
+    {host.off ? <Empty>{t("Extensions are off for this tab.")}</Empty> : <>
+      {error ? <FormNotice>{error} <button type="button" className="uiBtn sm" onClick={market.retry}>{t("Reload")}</button></FormNotice> : null}
+      {canAdd && <DirectoryNote market={market} />}
+      {host.loading ? <Empty loading>{t("Loading…")}</Empty> : null}
+      {!host.loading && (installed.length || !error) ? <Section title={t("Installed extensions")} chip={{ count: installed.length }}
+        action={canAdd && market.online ? <RefreshButton market={market} /> : null}>
+        {updates.length > 1 && <Row label={tn("{n} update available", "{n} updates available", updates.length)}>
+          <button type="button" className="uiBtn sm primary" disabled={busy} onClick={() => setSheet({ updates })}>{t("Update all…")}</button>
+        </Row>}
+        <ScrollBox label={t("Installed extensions")} rows={shown.length}
+          head={long ? <FilterField data-find value={query} label={t("Filter installed extensions")} onChange={setQuery} /> : null}
+          count={long ? { shown: shown.length, total: installed.length, label: tn("{n} extension", "{n} extensions", installed.length) } : null}>
+          {shown.map((item) => <Installed key={item.id} item={item} host={host} manage={manage} busy={busy} toggle={toggle} go={leave} edit={setSheet} />)}
+          {!shown.length && <Empty>{long ? t("No extension matches “{query}”.", { query }) : t("No extensions are installed on this server.")}</Empty>}
+        </ScrollBox>
+      </Section> : null}
+      {saved.length ? <Section title={t("Saved data")}>
+        {saved.map((item) => <Row key={item.id} label={item.name} hint={t("Your settings and data stay on this server until you clear them.")}>
+          <button type="button" className="uiBtn sm danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
+        </Row>)}
+      </Section> : null}
+      <p className="reportModalHint">{t("Made one yourself?")} <button type="button" className="crumbBtn marketLink" onClick={() => setSheet({ publish: {} })}>{t("Publish an extension…")}</button></p>
+    </>}
+    <MarketSheet sheet={sheet} host={host} market={market} edit={setSheet} show={() => setSheet(null)}
+      view={(id) => leave(() => host.browse(id))} />
+  </>;
 }
