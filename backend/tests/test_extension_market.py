@@ -160,7 +160,7 @@ def test_directory_works_without_bundled_files(admin, tmp_path, monkeypatch):
     root = tmp_path / "no-bundles"
     monkeypatch.setattr(directory, "BUILTIN", root)
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     assert not admin.get(MARKET + "catalog").json()["listings"]
     entry = {"name": "Palette", "repository": "https://github.com/" + REPO,
              "releases": [{"version": "1.0.0", "apiVersion": 2, "commit": SHA}]}
@@ -184,7 +184,7 @@ def test_managed_install_requires_both_code_and_a_server_record(admin, monkeypat
     # Restoring only users.db keeps the record available for removal.
     code, backup = config.EXTENSION_PACKAGES / "code", tmp_path / "saved-code"
     code.rename(backup)
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     assert current(admin)["loadFailed"] and not current(admin)["enabled"]
     assert admin.post(MARKET + "remove", json={"id": KEY, "commit": SHA}).is_success
     backup.rename(code)
@@ -207,7 +207,7 @@ def test_incompatible_taken_and_untrusted_inputs_never_execute(admin, tmp_path, 
     (operator / "gamma.json").write_text(json.dumps({"id": "operator.tool", "name": "Palette", "version": "1.0.0",
                                                     "apiVersion": 2, "layouts": [{"id": "wide", "left": ["notes"]}]}))
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(tmp_path))
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     body = package(marker, key="operator.tool")
     assert check(admin).json()["state"] == "taken"
     assert check(admin, expectedId="other").status_code == 400
@@ -310,7 +310,7 @@ def test_repair_replaces_a_broken_copy_and_keeps_it_when_that_fails(admin, monke
     (folder / "helper.py").unlink()
     (folder / "leftover.txt").touch()
     admin.app.state.extensions.installed[KEY].retire()   # the server stops
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     assert current(admin)["loadFailed"] and current(admin)["version"] == "1.0.0"
     body = package(tmp_path / "seen", body="raise RuntimeError('still bad')")
     review = check(admin, ref="main").json()

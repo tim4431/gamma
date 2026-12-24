@@ -115,11 +115,19 @@ class Hub:
 @pytest.fixture
 def admin(client, monkeypatch, data_dir):
     monkeypatch.setenv("GAMMA_EXTENSION_INSTALL", "1")
-    monkeypatch.setattr(client.app.state, "extensions", extensions.discover())
     make_user(ADMIN, "test-pw", is_admin=True)
     admin = login(ADMIN, "test-pw")
     admin.headers["X-Gamma-User"] = ADMIN
-    return admin
+    # Starlette stores state outside __dict__, so pytest 9.2's setattr
+    # teardown would delete the session's registry. Tests assign their own
+    # and this puts the first one back.
+    state = client.app.state
+    original = state.extensions
+    state.extensions = extensions.discover()
+    try:
+        yield admin
+    finally:
+        state.extensions = original
 
 
 @pytest.fixture

@@ -171,7 +171,7 @@ def test_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, m
     # on the next one, including after a restart.
     published = {"sample.other": entry("sample.other", ("1.0.0", SHA), repo="author/other")}
     assert again() == "offline"
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     assert listing(admin, KEY)["commit"] == SHA
     published = {KEY: record}
     record["releases"][-1]["commit"] = NEXT
@@ -182,11 +182,11 @@ def test_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, m
         assert KEY not in directory.current(extensions.discover()).official
 
 
-def test_the_catalog_of_the_first_marketplace_keeps_its_pins(admin, site, monkeypatch):
+def test_the_catalog_of_the_first_marketplace_keeps_its_pins(admin, site):
     config.EXTENSION_PACKAGES.mkdir()
     path = config.EXTENSION_PACKAGES / "catalog.json"
     path.write_text(json.dumps({KEY: entry(KEY, ("1.0.0", SHA))}))
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     assert listing(admin, KEY)["commit"] == SHA
     assert catalog(admin)["checkedAt"] == "" and catalog(admin)["stale"]
     site.official[KEY] = entry(KEY, ("1.1.0", NEXT), ("1.0.0", THIRD))
@@ -206,12 +206,12 @@ def test_server_upgrade_keeps_unrelated_downloaded_pins(admin, tmp_path, monkeyp
     assert upgraded.directory.get(KEY).listing["version"] == "1.1.0"
     assert upgraded.directory.get(KEY).listing["withdrawn"] == "Broken."
     assert upgraded.directory.get("other").listing["commit"] == SHA
-    monkeypatch.setattr(admin.app.state, "extensions", upgraded)
+    admin.app.state.extensions = upgraded
     later(admin, 90)
     assert refresh(admin).json()["problem"]   # the site still lacks the newer release
 
 
-def test_a_bad_community_entry_is_left_out_alone(admin, site, monkeypatch, caplog):
+def test_a_bad_community_entry_is_left_out_alone(admin, site, caplog):
     site.official[KEY] = entry(KEY, ("1.0.0", SHA))
     kept = {"lab.gone": entry("lab.gone", ("1.0.0", SHA), repo="lab/gone"),
             "lab.moved": entry("lab.moved", ("1.0.0", SHA), repo="lab/moved"),
@@ -247,7 +247,7 @@ def test_a_bad_community_entry_is_left_out_alone(admin, site, monkeypatch, caplo
 
     accepted()
     # The refused entries were not stored either.
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     accepted()
     # A promotion that changes a release is refused with the whole index.
     site.official[CARDS] = entry(CARDS, ("0.3.0", THIRD), repo="lab/cards")
@@ -445,7 +445,7 @@ def test_an_operators_folder_stays_private(admin, reader, site, hub, tmp_path, m
     (folder / "README.md").write_text("Our internal server")
     (folder / "plan.png").write_bytes(png((3, 3)))
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(folder.parent))
-    monkeypatch.setattr(admin.app.state, "extensions", extensions.discover())
+    admin.app.state.extensions = extensions.discover()
     build = current(admin)["build"]
     assert readme(reader).json()["markdown"] == ""
     assert media(reader, "plan.png", build).status_code == media(reader, "plan.png", "").status_code == 404

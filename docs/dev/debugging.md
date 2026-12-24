@@ -838,6 +838,11 @@ The races CI has met, and what each needs:
   state after each test (`_mcp_address_forgotten`, `_shell_secret_forgotten`,
   `_reset_ratelimit`); one more gets its own fixture there, not a line in
   the test that met it.
+- **`monkeypatch.setattr` on `app.state`.** Starlette keeps state outside
+  `__dict__`, so pytest 9.2 deletes the attribute at teardown instead of
+  putting it back, and every later test of the worker fails. A fixture
+  assigns it and restores the original in `finally`
+  (`extension_market_fixtures.py` `admin`).
 - **The same bytes in the shared workspace.** Uploads are content-addressed
   and a pypdf blank page writes the same bytes every time, so a "new"
   document in the `guest` workspace may be one another file measured or
