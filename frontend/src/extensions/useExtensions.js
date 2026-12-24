@@ -64,9 +64,9 @@ export function useExtensions(owner, options) {
 
   const actions = useStableActions({
     reload: () => request().catch(() => {}),
-    browse: (id = "", ref = "") => {
+    browse: (id = "", ref = "", page = "") => {
       options.onBrowse();
-      setExplorer({ owner, id, ref });
+      setExplorer({ owner, id, ref, page });
     },
     closeMarket: () => setExplorer(null),
     manage: (operation, payload) => request("/market/" + operation, jsonInit("POST", payload), false),

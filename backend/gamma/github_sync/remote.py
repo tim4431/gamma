@@ -20,6 +20,7 @@ from ..documents import formats
 from ..documents.text import is_secret
 
 API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
 MAX_FILES = 1000
 MAX_FILE = 16 << 20
 MAX_PROJECT = 64 << 20
@@ -32,6 +33,10 @@ class Problem(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+class Unreachable(Problem):
+    """No answer from GitHub at all, so another repository fares no better."""
 
 
 def repository(value: str) -> str:
@@ -113,7 +118,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20):
+def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20, timeout=35):
     headers = {"Accept": accept, "User-Agent": "Gamma-GitHub-Sync"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -121,7 +126,7 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, headers=headers, data=json.dumps(body).encode() if body else None)
     try:
-        with net_proxy.build_opener(_NoRedirect()).open(req, timeout=35) as response:
+        with net_proxy.build_opener(_NoRedirect()).open(req, timeout=timeout) as response:
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise Problem("The GitHub response exceeds the download limit.", 413)
@@ -132,7 +137,10 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
                 location = error.headers.get("Location", "")
                 parsed = urlsplit(location)
                 if parsed.scheme == "https" and parsed.netloc == "codeload.github.com":
-                    return _request(location, "", accept="application/zip", limit=limit)
+                    return _request(location, "", accept="application/zip", limit=limit, timeout=timeout)
+            if error.code in (301, 307, 308):
+                # The new name can belong to somebody else. A person decides.
+                raise Problem("This repository was renamed or moved on GitHub. Enter its new address.") from None
             if error.code == 429 or error.headers.get("X-RateLimit-Remaining") == "0":
                 raise Problem("GitHub rate limit reached. Try later or connect a token.", 429) from None
             if error.code in (401, 403, 404):
@@ -142,7 +150,7 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
             raise Problem("GitHub could not complete the request. Try again.", 502) from None
     except (OSError, HTTPException):
         # Never include exception bodies, signed archive URLs or request headers.
-        raise Problem("Unable to reach GitHub. Check for changes before retrying.", 502) from None
+        raise Unreachable("Unable to reach GitHub. Check for changes before retrying.", 502) from None
 
 
 @dataclass(frozen=True)
@@ -154,8 +162,9 @@ class Snapshot:
 
 
 class GitHub:
-    def __init__(self, repo: str, token: str, directory: str = ""):
+    def __init__(self, repo: str, token: str, directory: str = "", *, timeout=35):
         self.repo = repository(repo)
+        self._timeout = timeout
         if token and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,512}", token):
             raise Problem("Enter a valid GitHub token.")
         self._token = token
@@ -167,7 +176,7 @@ class GitHub:
     def _json(self, path="", *, body=None):
         try:
             result = json.loads(_request(self.base + path if body is None else API + "/graphql",
-                                         self._token, body=body))
+                                         self._token, body=body, timeout=self._timeout))
             if isinstance(result, dict):
                 return result
         except ValueError:
@@ -180,13 +189,32 @@ class GitHub:
             raise Problem(INVALID, 502)
         return data["id"], data["default_branch"]
 
-    def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
-        """Resolve a branch or tag once. Download only that commit."""
+    def commit(self, ref: str) -> str:
+        """The commit a branch, a tag or, for "", the default branch names now."""
         name = branch_name(ref or "HEAD")
         sha = oid(self._json("/commits/" + quote(name, safe="")).get("sha"))
         if re.fullmatch("[0-9a-fA-F]{40}", ref) and sha != ref.lower():
             raise Problem(INVALID, 502)
+        return sha
+
+    def tags(self) -> list[tuple[str, str]]:
+        """A hundred tags at most, each with its commit."""
+        try:
+            rows = json.loads(_request(self.base + "/tags?per_page=100", self._token, timeout=self._timeout))
+            return [(str(row["name"]), oid(row["commit"]["sha"])) for row in rows]
+        except (ValueError, KeyError, TypeError):
+            raise Problem(INVALID, 502) from None
+
+    def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
+        """Resolve a branch or tag once. Download only that commit."""
+        sha = self.commit(ref)
         return sha, _request(f"{self.base}/zipball/{sha}", self._token, limit=limit)
+
+    def raw(self, path: str, commit: str, limit: int) -> bytes:
+        """One file of a public repository. This host takes no token and
+        does not count against the API's hourly limit."""
+        return _request(f"{RAW}/{self.repo}/{oid(commit)}/{quote(path)}", "", accept="*/*", limit=limit,
+                        timeout=self._timeout)
 
     def head(self, branch: str) -> str:
         ref = self._json("/git/ref/heads/" + quote(branch_name(branch)))

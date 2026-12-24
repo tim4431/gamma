@@ -295,6 +295,28 @@ def test_transport_restricts_redirects_and_credentials(monkeypatch):
             remote.GitHub(bad, TOKEN)
 
 
+def test_a_moved_repository_is_named_and_a_raw_file_takes_no_token(monkeypatch):
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append(request)
+            raise urllib.error.HTTPError(request.full_url, 301, "moved", {"Location": remote.API + "/x"}, None)
+
+    client = remote.GitHub("lab/paper", TOKEN)
+    with monkeypatch.context() as m:
+        m.setattr(remote.net_proxy, "build_opener", lambda *args: Opener())
+        for ask in (client.tags, client.info, lambda: client.raw("docs/a b.png", "a" * 40, 10)):
+            with pytest.raises(remote.Problem, match="renamed or moved"):
+                ask()
+    assert len(seen) == 3 and seen[0].get_header("Authorization") and not seen[2].get_header("Authorization")
+    assert seen[2].full_url == f"https://raw.githubusercontent.com/lab/paper/{'a' * 40}/docs/a%20b.png"
+    for body in (b"no json", b'{"message": "Not a list"}', b'[{"name": "v1.0.0"}]'):
+        monkeypatch.setattr(remote, "_request", lambda *a, **k: body)
+        with pytest.raises(remote.Problem, match="incomplete"):
+            client.tags()
+
+
 def test_archive_substitution_falls_back_to_verified_git_bytes(repo):
     client = remote.GitHub("lab/paper", "")
     # Git's object ID for the empty blob, independent of the test fixture.

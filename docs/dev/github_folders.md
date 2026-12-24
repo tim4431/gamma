@@ -14,7 +14,7 @@ A GitHub folder pairs one workspace folder with one GitHub.com repository, branc
 
 ## Reads, edits and commits
 
-`github_sync/remote.py` accepts GitHub.com URLs, `git@github.com:owner/name.git` and `owner/name`. All API calls use the fixed HTTPS GitHub endpoint through Gamma's network settings. The zipball endpoint may redirect to HTTPS `codeload.github.com` without forwarding the Authorization header. Avoid logging headers, raw errors or signed download URLs.
+`github_sync/remote.py` accepts GitHub.com URLs, `git@github.com:owner/name.git` and `owner/name`. All API calls use the fixed HTTPS GitHub endpoint through Gamma's network settings. The zipball endpoint may redirect to HTTPS `codeload.github.com` without forwarding the Authorization header. No other redirect is followed: a renamed or moved repository asks for its new address, since the old name can come to belong to somebody else. [Extensions](extensions.md#updates) also read single public files from `raw.githubusercontent.com`, always without a token. Avoid logging headers, raw errors or signed download URLs.
 
 Resolve the default branch when omitted. Read the exact branch ref, then the tree at that immutable commit. A truncated tree fails the check. If a file, symlink or submodule replaces the linked directory or any ancestor, sync stops before treating the project as deleted. The preview and connect steps must agree on repository ID and commit. Verify each downloaded blob by hashing its Git header and bytes. Large batches use a bounded zip read with no filesystem extraction. Export-ignored or substituted entries fall back to individual blob reads.
 

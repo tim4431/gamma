@@ -11,20 +11,12 @@ import { backdropPress } from "../shared/ui/press.js";
 import { DialogOverlay } from "../shared/ui/Surfaces";
 import { Field } from "../settings/DialogKit";
 import { useJobEnd } from "../tasks/useTasks";
+import Boundary from "./Boundary";
 import { extensionIcon } from "./ExtensionButton";
 
 const icons = { Book: BookIcon, Calendar: CalendarIcon, Check: CheckIcon, ChevronDown: ChevronDownIcon,
   Clock: ClockIcon, ExternalLink: ExternalLinkIcon, Plus: PlusIcon, Refresh: RefreshIcon,
   Search: SearchIcon, Sliders: SlidersIcon };
-
-class Boundary extends React.Component {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() {
-    return this.state.failed ? <div className="extensionMessage" role="alert">{t("This extension failed to render.")}</div>
-      : this.props.children;
-  }
-}
 
 // A package with only actions, commands or layouts needs no custom UI.
 function Controls({ client, state, busy }) {
@@ -117,7 +109,7 @@ function Contents({ client, host, view, visible, close }) {
         </div>
       ) : null}
       {state && (View || !item.views.length) ? (
-        <Boundary>
+        <Boundary fallback={<div className="extensionMessage" role="alert">{t("This extension failed to render.")}</div>}>
           {View ? <View React={React} icons={icons} locale={localeTag()} state={state} busy={busy} gamma={gamma}
             viewId={view.id} visible={visible} close={close} navigation={host.navigation[view.key]} />
             : <Controls client={client} state={state} busy={busy} />}

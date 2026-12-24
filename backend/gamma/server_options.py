@@ -7,11 +7,14 @@ variables stay beside them, and why: docs/research/environment-variables.md):
   container takes no guests whatever it says.
 - ``metadata_lookup`` — whether papers are looked up in the registries
   (arXiv, doi.org, Crossref, OpenAlex, Open Library, Google Books) —,
-  ``model_catalog`` — whether model facts are read from models.dev — and
+  ``model_catalog`` — whether model facts are read from models.dev —,
   ``citation_styles`` — whether citation styles are searched and fetched
   in the CSL repository at zotero.org (Settings → Citations → Add style;
-  a style's file can be added either way, gamma/routers/citations.py)
-  (Server → Online services). The browser suite turns all three off.
+  a style's file can be added either way, gamma/routers/citations.py) —
+  and ``extension_directory`` — whether the list of extensions is read
+  from gammapdf.com, and GitHub for their READMEs and updates (a hosted,
+  demo or store build reads neither, gamma/extensions/policy.py)
+  (Server → Online services). The browser suite turns all four off.
 - ``vault_keep_mb`` — the largest work-folder file the vault hashes and
   serves; past it a file is listed with no bytes (Server → Files & scans,
   docs/dev/documents.md "The listed state").
@@ -65,6 +68,7 @@ OPTIONS = {
     "metadata_lookup": Option("bool", True),
     "model_catalog": Option("bool", True),
     "citation_styles": Option("bool", True),
+    "extension_directory": Option("bool", True),
     "vault_keep_mb": Option("int", 64, 0, 100_000),
     "searxng_url": Option("url", ""),
     "openalex_key": Option("secret", ""),

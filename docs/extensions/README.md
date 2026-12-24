@@ -6,7 +6,7 @@ browser view or command and `server.py` for a server action. A schedule
 is optional.
 
 [First tab](#build-your-first-tab) · [Working starter](../../examples/gamma-extension/)
-· [Publish on GitHub](#publish-on-github)
+· [Publish an extension](#publish-an-extension)
 · [API reference](../dev/extensions.md#author-a-package)
 · [Compatibility and release standard](standard.md)
 · [Official extensions](#official-extensions)
@@ -16,12 +16,18 @@ is optional.
 Open **Extensions…** from the account menu or visit the
 [public directory](https://gammapdf.com/extensions/). Search for a name,
 repository owner, contribution or `@id:daily-arxiv`. The filters
-`@installed`, `@enabled`, `@disabled`, `@official` and `@updates` combine
-with text. The same row represents an installed package and its listing.
+`@installed`, `@enabled`, `@disabled`, `@official`, `@community` and
+`@updates` combine with text. The same row represents an installed
+package and its listing.
 
-Gamma maintainers review the source and pin each official release in the
-[release index](../../backend/gamma/builtin_extensions/official.json). Installation is an operator decision.
-Listing a package here gives it no extra permissions.
+The directory has two parts. Gamma maintainers review the source of
+**official** extensions and pin each release in the
+[release index](../../backend/gamma/builtin_extensions/official.json).
+**Community** extensions come from other people. A check reads their
+files and a maintainer approves the listing, which is no audit of the
+code ([sites/community.json](../../sites/community.json)). Installation
+is an operator decision either way, and a listing gives a package no
+extra permissions.
 
 | Extension | What it adds | Current package | Extension API | Source |
 |---|---|---|---|---|
@@ -129,44 +135,115 @@ directory. Unset it to return to the bundled packages. See
 [install, update and recover](../dev/extensions.md#install-update-and-recover)
 for shared installations.
 
-## Publish on GitHub
+## Publish an extension
 
-1. Make the package directory the root of its own public repository.
-   Commit `gamma.json`, the ready-to-run entry files it needs and a README
-   with setup, data usage, dependencies and license. A private repository
-   can be checked out by the operator instead.
-2. Check the package and run its tests. If you use a bundler, commit its
-   output at the entry paths. Gamma runs no build, package manager or
-   dependency installer. The server needs any Python dependencies in its
-   own environment.
-3. Follow the [release checklist](standard.md#release-checklist). Tag the
-   tested commit, for example `v1.0.0`. Share the repository URL, version
-   and full Git commit. You can publish a Gamma package independently of
-   the official directory.
-4. Try **Extensions → Add from GitHub** on a
-   [test server that permits installation](../dev/extensions.md#install-from-the-marketplace).
-   Paste `owner/repo`, check your tag, review the commit and install.
-   Confirm it starts disabled. Enable it, test your contributions, then
-   test updating from a previous version and uninstalling.
+The GitHub repository is the package, and a version is a tag in it. You
+can share the repository with nothing more. A listing in the directory
+puts it in the marketplace of every Gamma server.
+
+### 1. Build it
+
+Make the package directory the root of its own public repository, with
+
+- `gamma.json`, with a description and an id that starts with the
+  repository owner's GitHub name in lower case, such as
+  `your-name.reading-tools` or `your-name-reading-tools`. An id cannot
+  start with a digit, so a name that does gets `github.` in front:
+  `github.3d-lab.viewer`. The id stays the same for good, so choose it
+  before the first version.
+- the ready-to-run entry files it needs. Gamma runs no build, package
+  manager or dependency installer. If you use a bundler, commit its output
+  at the entry paths. The server needs any Python dependencies in its own
+  environment.
+- a `README.md` with setup, data usage, network destinations and
+  dependencies. The marketplace shows it.
+- a `LICENSE` file.
+
+Run the [offline checker](#check-it-offline), the package's own tests and
+the [release checklist](standard.md#release-checklist).
+
+### 2. Tag it
+
+Tag the tested commit with the version in `gamma.json`.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+A published tag stays where it is. A correction is a new version.
+
+### 3. Test it from GitHub
+
+On a [test server that permits installation](../dev/extensions.md#install-from-the-marketplace),
+open **Settings → Extensions → Add from GitHub…**, paste `owner/repo`,
+enter the tag, review the commit and install. Confirm that the extension
+starts disabled. Enable it, test your contributions, then test an update
+from the previous version and uninstalling.
 
 Gamma accepts a GitHub source archive up to 8 MiB, 512 entries including
-directories and 32 MiB unpacked. Keep `gamma.json` within 128 KiB. Use
-portable names and regular files. Symlinks, compiled Python caches and
-case-colliding paths are rejected.
+directories and 32 MiB unpacked. Keep `gamma.json` within 128 KiB, or
+16 KiB for a listing. Use portable names and regular files. Symlinks,
+compiled Python caches and case-colliding paths are rejected.
+
+### 4. Submit it
+
+Choose **Publish an extension…** in the marketplace, or open
+[gammapdf.com/extensions/publish/](https://gammapdf.com/extensions/publish/),
+and enter the repository and the tag. Both open a GitHub issue form with
+the fields filled in.
+
+A check reads the repository at that tag without running it and posts the
+result on the issue: what the package adds, whether it runs code on the
+server, and the exact commit. If something is missing, correct it, tag a
+new version and edit the issue, which checks it again. Then a maintainer
+looks at that commit and approves it. The listing goes live when the
+approval is merged. The [listing rules](standard.md#the-directory) say
+what the check asks for.
+
+### 5. Update it
+
+Raise `version` in `gamma.json` and push a new tag. A daily check finds
+newer version tags of listed packages and proposes them to the
+maintainers. Submitting the new tag with the form is faster. Servers offer
+the listed version that fits their extension API. An installation that is
+in no directory follows what it was installed from: a branch, or the
+newest version tag.
+
+### 6. Withdraw it
+
+[Open an issue](https://github.com/tim4431/Gamma/issues) with the reason.
+A withdrawn extension leaves the lists, and servers no longer install or
+update it. A server that has it keeps its copy and shows the reason,
+since Gamma never removes code by itself. The entry stays in the index, so its
+id and its versions cannot be used for something else.
 
 ### Link to a package
 
 For a known server, a link such as
 `https://gamma.example.org/?extension=owner%2Frepo&ref=v1.0.0` prefills
 the GitHub dialog. Encode the repository and ref as separate URL search
-parameters. An official listing can use `/?extension=daily-arxiv`.
-Opening either link requires sign-in. Only an explicit check contacts
-GitHub. Installation and account activation take separate actions.
+parameters. A listed extension can use its id, as in `/?extension=daily-arxiv`.
+Opening either link requires sign-in. Installation and account activation
+take separate actions.
 
 For a public README with no known server, link to the repository or the
-official page at `https://gammapdf.com/extensions/<id>/`. A visitor can
+listing at `https://gammapdf.com/extensions/<id>/`. A visitor can
 enter their server address there. Desktop users can search the same id
-inside Gamma. See the [listing process](standard.md#add-an-official-extension).
+inside Gamma.
+
+### What the marketplace contacts
+
+Opening **Settings → Extensions** or the marketplace lets the server read
+the directory from gammapdf.com, at most every six hours. The request says
+nothing about what is installed. GitHub is contacted in two cases. An admin
+asks for it, with **Check for updates**, a review or an installation. Or
+the page of a listed package whose files are not on the server is shown,
+which then reads its README and pictures from the listed commit. On a wide
+window the marketplace shows the first extension's page by itself.
+The browser gets all of this from the Gamma server. An admin can turn the
+directory off in **Settings → Server**, which leaves only reviews and
+installations. A hosted, demo or store build contacts neither site.
 
 ## Choose a starting point
 

@@ -1,32 +1,70 @@
 import { matchesWords, queryWords } from "../settings/listFilter.js";
 
-// One row per id. A checkout or a fork never inherits the official badge
-// by picking the same name or id as a release.
-export function reviewed(item, source, listing) {
-  if (!listing || listing.id !== item.id) return false;
-  if (source?.kind === "bundled") return listing.releases.some((r) =>
-    r.version === item.version && r.apiVersion === item.apiVersion);
-  return source?.kind === "github" && sameRepo(source, listing) &&
-    listing.releases.some((r) => r.commit === source.commit && r.version === item.version && r.apiVersion === item.apiVersion);
-}
+const REPO = "https://github.com/tim4431/Gamma";
+export const DIRECTORY = "https://gammapdf.com/extensions/";
+export const GUIDE = REPO + "/blob/main/docs/extensions/README.md";
 
 const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCase();
-const newer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
 
-export function packages(installed, listings) {
-  const all = new Map(listings.map((item) => [item.id, item]));
+// The directory a copy of the code belongs to: "official", "community", or
+// "" for a checkout, a fork or a commit no listing names. Picking the name
+// or the id of a listed package never earns its badge.
+export function channelOf(item, source, listing) {
+  if (!listing || listing.id !== item.id) return "";
+  const same = (r) => r.version === item.version && r.apiVersion === item.apiVersion;
+  const listed = source?.kind === "bundled" ? listing.releases.some(same)
+    : source?.kind === "github" && sameRepo(source, listing) && listing.releases.some((r) => same(r) && r.commit === source.commit);
+  return listed ? listing.channel : "";
+}
+
+const parts = (version) => (version || "").split(".").map(Number);
+export function olderVersion(a, b) {
+  const [x, y] = [parts(a), parts(b)];
+  const at = x.findIndex((n, i) => n !== y[i]);
+  return at >= 0 && x[at] < y[at];
+}
+
+// One row per id: what is installed joined with its listing. The server
+// says which copies have an update (catalog.updates). One that needs a
+// newer Gamma is `newer`: worth a line on the page, never a button.
+export function packages(installed, { listings = [], community = [], updates = [] }) {
+  const listed = [...listings, ...community];
+  const byId = new Map(listed.map((item) => [item.id, item]));
+  const newer = new Map(updates.map((update) => [update.id, update]));
   const seen = new Set(installed.map((item) => item.id));
-  return [...installed, ...listings.filter((item) => !seen.has(item.id)).map((item) => ({ id: item.id, missing: true }))]
+  return [...installed, ...listed.filter((item) => !seen.has(item.id)).map((item) => ({ id: item.id, missing: true }))]
     .map((local) => {
-      const listing = all.get(local.id);
+      const listing = byId.get(local.id);
       const item = local.missing && listing ? { ...listing, ...local, name: listing.name } : local;
-      const official = item.missing ? !!listing : reviewed(item, item.source, listing);
+      const channel = item.missing ? listing?.channel || "" : channelOf(item, item.source, listing);
       const source = item.source || (item.missing ? null : { kind: "folder" });
-      const repo = source?.repository || (official && listing.repository) || "";
-      const update = source?.kind === "github" && listing && !listing.incompatible && sameRepo(source, listing)
-        && item.version && newer(listing.version, item.version) ? listing : null;
-      return { ...item, listing, official, repo, source, update };
-    }).sort((a, b) => a.name.localeCompare(b.name));
+      const repo = source?.repository || (channel && listing.repository) || "";
+      const next = item.missing ? null : newer.get(item.id);
+      const follows = !!listing && (item.missing || !!channel || (source?.kind === "github" && sameRepo(source, listing)));
+      return { ...item, listing, channel, source, repo, publisher: repo.split("/")[0],
+        stars: (follows && listing.stars) || 0, updated: (follows && listing.updated) || "",
+        withdrawn: (follows && listing.withdrawn) || "",
+        update: next?.compatible ? next : null, newer: next && !next.compatible ? next : null };
+    });
+}
+
+// The install review of one exact commit. `ref` is what the package keeps
+// following afterwards: its branch or tag, or the commit itself.
+export const reviewOf = ({ id, repository, ref, commit }) => ({ repository, ref: ref ?? commit, commit, expectedId: id, check: true });
+
+const byName = (a, b) => a.name.localeCompare(b.name);
+export const SORTS = {
+  stars: (a, b) => b.stars - a.stars || byName(a, b),
+  updated: (a, b) => b.updated.localeCompare(a.updated) || byName(a, b),
+  name: byName,
+};
+
+// What each tab lists. A search from Discover covers installed packages
+// too, so one box finds everything.
+export function inTab(item, tab, query = "") {
+  if (tab === "updates") return !!item.update;
+  if (tab === "installed") return !item.missing || !item.listing || (!!item.withdrawn && !!item.revision); // its data stays within reach
+  return query.trim() ? !(item.missing && item.withdrawn) : !!item.listing && !item.withdrawn;
 }
 
 export function matches(item, query) {
@@ -36,7 +74,7 @@ export function matches(item, query) {
     if (term === "@enabled") return item.enabled;
     if (term === "@disabled") return !item.missing && !item.enabled;
     if (term === "@updates") return !!item.update;
-    if (term === "@official") return item.official;
+    if (term === "@official" || term === "@community") return item.channel === term.slice(1);
     if (term.startsWith("@id:")) return item.id === term.slice(4);
     words.push(term);
     return true;
@@ -47,9 +85,55 @@ export function matches(item, query) {
       (item[kind] || []).flatMap((c) => [c.title, c.id, c.location])));
 }
 
+// The search box holds the filter, so a menu and typing are one state.
+const CHANNEL = /(^|\s)@(official|community)(?=\s|$)/gi;
+export const channelIn = (query) => [...query.matchAll(CHANNEL)].at(-1)?.[2].toLowerCase() || "";
+export const withChannel = (query, channel) =>
+  [channel && "@" + channel, query.replace(CHANNEL, " ").trim()].filter(Boolean).join(" ");
+
+// What an update changes. With two dots: three would leave out what the
+// installed version had removed and the new one brings back.
+export const compareUrl = (repository, from, to) => `https://github.com/${repository}/compare/${from}..${to}`;
+
+// Why an update confirmed together with others needs a review of its own:
+// the package "changed" meanwhile, or its new release starts to run "code"
+// on the server. What was confirmed is this package going from one commit
+// to another.
+export function heldBack(item, { state, previous, item: next }) {
+  if (state !== "update" || previous.commit !== item.source.commit) return "changed";
+  return next.actions.length && !item.actions?.length ? "code" : "";
+}
+
 export function githubInput(text) {
-  const match = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]+?)(?:\.git)?(?:\/(?:tree|commit)\/([^?#\s]+?))?\/?$/i.exec(text.trim());
+  const match = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]+?)(?:\.git)?(?:\/(?:tree|commit|releases\/tag)\/([^?#\s]+?))?\/?$/i.exec(text.trim());
   if (!match) return null;
   try { return { repository: match[1], ref: decodeURIComponent(match[2] || "") }; }
+  catch { return null; }
+}
+
+// An id the directory takes from this owner (tools/extension_directory.py
+// own_id). An id starts with a letter, a GitHub name may not.
+export const exampleId = (owner) => (/^\d/.test(owner) ? "github." : "") + owner.toLowerCase() + ".tool";
+
+// The issue form's field ids are the query parameters
+// (.github/ISSUE_TEMPLATE/extension_submission.yml).
+export function publishUrl({ repository, ref }) {
+  return REPO + "/issues/new?" + new URLSearchParams({ template: "extension_submission.yml",
+    title: "[Extension] " + repository, repository: "https://github.com/" + repository, ref });
+}
+
+// Where a link or a picture of a README leads. A relative address stays at
+// the commit the README was read from. Pictures of the package come through
+// the Gamma server, so opening a listing tells no other site who reads it.
+export function readmeUrl(href, { repository, commit }, picture = false) {
+  const home = `https://github.com/${repository}/`;
+  let url;
+  try { url = new URL(href, `${home}blob/${commit}/`); } catch { return null; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (!picture) return { href: url.href };
+  const raw = `https://raw.githubusercontent.com/${repository}/`;
+  const match = [`${home}blob/`, `${home}raw/`, raw].map((base) => url.href.toLowerCase().startsWith(base.toLowerCase())
+    && /^[^/]+\/(.+)$/.exec(url.pathname.slice(new URL(base).pathname.length))).find(Boolean);
+  try { return match ? { path: decodeURIComponent(match[1]) } : { href: url.href }; }
   catch { return null; }
 }

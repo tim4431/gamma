@@ -11,7 +11,8 @@
 //                        the privacy policy, the terms, the page on deleting a Gamma
 //                        Cloud account, the user guide, Help and the design pages (DOCS below)
 //   ./dist/sitemap.xml   every page above
-//   ./dist/extensions/   official manifest catalog and one page per extension
+//   ./dist/extensions/   the extension directory's index, one page per extension and
+//                        how to publish one
 //
 // `node build.mjs --strict` fails on a broken internal link, picture or anchor,
 // or a diagram wider than the page's column (CI does this); without the flag
@@ -393,7 +394,7 @@ for (const page of pages) {
   write(page.rel, html);
 }
 
-buildExtensions({ root: ROOT, repo: REPO, branch: BRANCH, write, esc, template: expand(template('page')) });
+await buildExtensions({ root: ROOT, repo: REPO, branch: BRANCH, write, esc, template: expand(template('page')) });
 
 // 4. The sitemap: every page in dist/ except the 404.
 const htmlFiles = walk(DIST).filter(f => f.endsWith('.html') && path.basename(f) !== '404.html');

@@ -9,17 +9,40 @@ editor and community APIs below remain proposals.
 ## What ships in the development tree
 
 The [marketplace](../dev/extensions.md#install-from-the-marketplace)
-combines a searchable explorer, a public directory on gammapdf.com and
-explicit GitHub installs by server admins. An operator can delegate
-installation of trusted code. The broader community distribution and
+combines a searchable explorer, a public directory on gammapdf.com with
+official and community packages, and explicit GitHub installs by server
+admins. An operator can delegate installation of trusted code. The
 isolation mechanisms described below are design proposals.
 
-Claude Opus 5.6 designed the marketplace around a searchable list and
-detail pane in a separate dialog. Settings retains the short installed
-list. The detail pane separates each person's activation from the server's
-installation and names the reviewed GitHub commit. On a phone, Back returns
-to the previous search. A listing on gammapdf.com opens the same dialog on
-the visitor's server without installing or enabling a package.
+Two products shaped its second version:
+
+| Taken from | What | Changed for Gamma |
+| --- | --- | --- |
+| VS Code's Extensions view | A list with inline **Install** and **Update** beside a page with README, features and versions; one search box with `@` filters; the publisher and an official mark on every row | An install changes the server for everyone, so the inline button opens a review of the commit instead of installing at once |
+| Obsidian's *Community plugins* | The installed list in Settings with version, author, description, icon buttons and a switch per row; **Check for updates** and **Update all** | Enabling is per account and installing is per server, so members get the switch and admins the rest |
+| Obsidian's [obsidian-releases](https://github.com/obsidianmd/obsidian-releases) | A package is a GitHub repository, submitted in public and listed in one file | A listing pins a commit per version. Obsidian takes whatever the release holds |
+| Obsidian's removed plugins | A listing can be pulled with a reason | Gamma shows the reason and stops new installs. It never deletes code from a server by itself |
+
+An outside review of the plan found the problems that are easy to miss
+when adding such a directory to a self-hosted app:
+
+* **An update has to keep what it follows.** Installing the exact commit
+  that was reviewed used to replace the branch or tag in the record, which
+  ends its updates. The commit and the followed ref are separate fields.
+* **What is stored is what was accepted.** Saving the downloaded index would
+  bring back on restart an entry the server had refused.
+* **A directory only grows.** Entries, pins and withdrawals never disappear,
+  so a copy that lacks one is old or damaged, whoever serves it.
+* **Opening a page is not consent.** The automatic refresh reads the public
+  index only. The names of unlisted repositories go to GitHub when an admin
+  asks for a check.
+* **An operator's folder is private.** A README is served from public
+  packages alone, even when a private checkout uses a listed id.
+
+Left out: ratings and comments, install counts, unattended updates, private
+repositories and a hosted upload of archives. Stars and the last push stand
+in for popularity and are read when the site is built, so a Gamma server
+asks GitHub for neither.
 
 The [API 2 guide](../dev/extensions.md) is authoritative for package authors.
 It covers tab, dock and dialog views, commands, page events, dock layout
@@ -463,7 +486,10 @@ Keep third-party Python outside Gamma's FastAPI process.
 
 ## Later community distribution
 
-The following lifecycle is for the public catalog, illustrated with a
+The community directory covers steps 1, 3, 4 and most of 6 with plain
+GitHub tools ([release standard](../extensions/standard.md)). Signing,
+per-account installs and grants remain open. The
+following lifecycle is for the public catalog, illustrated with a
 data-only connector. A local author can skip it. Use the same package
 identity and API version for both sources. Keep their installations and
 approvals separate.

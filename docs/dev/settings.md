@@ -319,10 +319,18 @@ with a faked feed and real acks.
 
 ## The Settings dialog
 
-**Extensions** is a personal list of installed tools. **Browse extensions**
-and **Details** pass the unsaved-edits guard before leaving Settings for
-the [marketplace](extensions.md#install-from-the-marketplace). The account
-menu and `app.extensions` command open the same explorer. Its list and
+**Extensions** lists the installed tools, one row each: version and
+developer, description, then its buttons (**Update…**, open, show on the
+top bar, options, details, uninstall) and its switch. A narrow pane keeps
+the switch beside the name and puts the buttons under the words. The pane
+and the [marketplace](extensions.md#install-from-the-marketplace) read the
+same hook, [useMarket.js](../../frontend/src/extensions/useMarket.js), and
+open the same dialogs over themselves
+([MarketParts.jsx](../../frontend/src/extensions/MarketParts.jsx)): the
+install review, **Update all…** and **Publish an extension…**. **Browse
+extensions**, **Options** and **Details** pass the unsaved-edits guard
+before leaving Settings for the marketplace. The account menu and
+`app.extensions` command open the same explorer. Its list and
 detail share a dialog on wide screens, and use separate history steps in
 a narrow one. The host checks installation permissions on the server.
 
@@ -2112,11 +2120,14 @@ Administration (admins only):
   under the text with Confirm beside it (`.setUrlRow`, serverPane.css).
   **Online services** (`SettingsServerOptions.jsx` `OnlineServices`): the
   switches **Paper lookups**, `metadata_lookup`, **AI model catalog**,
-  `model_catalog`, and **Citation style repository**, `citation_styles`,
+  `model_catalog`, **Citation style repository**, `citation_styles`,
   whether Settings → Citations searches and fetches styles in the CSL
   repository at zotero.org, a dependent style's parent included; off, a
   style's own `.csl` file can still be added,
-  [citations.md](citations.md#settings--citations-and-the-style-store);
+  [citations.md](citations.md#settings--citations-and-the-style-store),
+  and **Extension directory**, `extension_directory`, whether the list of
+  extensions is read from gammapdf.com, and their READMEs and updates from
+  GitHub ([extensions.md](extensions.md#the-directory));
   then the **Zotero app**
   ([SettingsZoteroApp.jsx](../../frontend/src/settings/SettingsZoteroApp.jsx)
   `useZoteroApp`: this server's own Zotero app, its key in the hint once

@@ -6,7 +6,8 @@
 //  - the front page's headline word, typed, rendered and handwritten in turn
 //  - the front page's clips: a still until one comes near, then the animation
 //  - copy buttons on code blocks
-//  - filter the extension directory and open a listing on a chosen server
+//  - filter the extension directory, open a listing on a chosen server, and
+//    fill in the GitHub form that lists an extension
 //  - on the front page, the latest release (version, per-OS asset links) and the
 //    star count (api.github.com; every element keeps a working fallback link)
 //  - on the pricing page, "Coming soon" for a plan Gamma Cloud does not sell
@@ -22,13 +23,17 @@
   if (search) {
     const clear = document.querySelector('[data-clear-search]');
     const rows = [...document.querySelectorAll('[data-listing]')];
+    const sections = [...document.querySelectorAll('[data-listings]')];
     const empty = document.querySelector('[data-no-results]');
     const normalize = text => text.toLowerCase().replace(/[.\s_-]+/g, '');
     const terms = rows.map(row => normalize(row.dataset.listing));
     const filter = () => {
       const words = search.value.trim().split(/\s+/).map(normalize);
       rows.forEach((row, i) => { row.hidden = !words.every(word => terms[i].includes(word)); });
-      empty.hidden = rows.some(row => !row.hidden);
+      // Without a search, a section with no listing says so itself.
+      const has = parent => [...parent.querySelectorAll('[data-listing]')].some(row => !row.hidden);
+      sections.forEach(section => { section.hidden = !!search.value.trim() && !has(section); });
+      empty.hidden = !search.value.trim() || has(document);
       if (clear) clear.hidden = !search.value;
     };
     const reset = () => {
@@ -74,6 +79,38 @@
     handoff.querySelector('[data-visit]').addEventListener('click', visit);
     input.addEventListener('input', () => { error.textContent = ''; });
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) visit(); });
+  }
+
+  // The submission is an issue on GitHub. Its field names are the
+  // parameters (.github/ISSUE_TEMPLATE/extension_submission.yml).
+  const publish = document.getElementById('publish');
+  if (publish) {
+    publish.hidden = false;
+    document.querySelector('[data-publish-link]').hidden = true;
+    const repository = document.getElementById('repository');
+    const ref = document.getElementById('ref');
+    const error = document.getElementById('publish-error');
+    function submit() {
+      const repo = /^(?:https:\/\/github\.com\/)?([a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]+?)(?:\.git)?\/?$/i.exec(repository.value.trim())?.[1];
+      const tag = ref.value.trim();
+      const wrong = !repo ? repository : !/^v?\d+\.\d+\.\d+$/.test(tag) ? ref : null;
+      if (wrong) {
+        error.textContent = wrong === ref ? 'Enter the version tag, such as v1.0.0.' : 'Enter owner/repo or the address of a GitHub repository.';
+        wrong.focus();
+        return;
+      }
+      location.assign(`https://github.com/${REPO}/issues/new?` + new URLSearchParams({
+        template: 'extension_submission.yml', title: `[Extension] ${repo}`, repository: `https://github.com/${repo}`, ref: tag,
+      }));
+    }
+    publish.querySelector('[data-submit]').addEventListener('click', submit);
+    publish.addEventListener('input', () => {
+      error.textContent = '';
+      // The address of a release or a tag fills both fields.
+      const pasted = /^(https:\/\/github\.com\/[^/\s]+\/[^/\s]+)\/(?:releases\/tag|tree)\/([^/?#\s]+)\/?$/i.exec(repository.value.trim());
+      if (pasted) [repository.value, ref.value] = pasted.slice(1);
+    });
+    publish.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input') && !e.isComposing) submit(); });
   }
 
   // Menu

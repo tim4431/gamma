@@ -78,9 +78,15 @@ class Registry:
     installed: dict[str, Extension] = field(default_factory=dict)
     incompatible: dict[str, dict] = field(default_factory=dict)
     sources: dict[str, dict] = field(default_factory=dict)
+    # Every request takes this one, so never hold it for a download or an import.
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
+    installing: threading.Lock = field(default_factory=threading.Lock, compare=False)   # one install or removal at a time
     previews: dict = field(default_factory=dict, repr=False)
-    listings: dict = field(default_factory=dict)
+    directory: object = None   # the accepted directory.Directory, None before the first refresh
+    refreshing: threading.Lock = field(default_factory=threading.Lock, compare=False)
+    retry_at: float = 0        # when an automatic refresh may try again after a failure
+    problem: str = ""          # why the last refresh was incomplete: "", "offline" or "limited"
+    found: dict = field(default_factory=dict)   # updates.Found by id, of packages outside the directory
 
     def retire(self, key):
         old = self.installed.pop(key, None)
@@ -119,7 +125,10 @@ def discover() -> Registry:
         except (Exception, SystemExit):
             log.exception("[extensions] failed to load %s", folder.name)
     from .. import config
-    from . import market
-    if config.USERS_DB.is_file() and market.access() == "manage":
-        market.restore(found)
+    from . import directory, market
+    if config.USERS_DB.is_file() and market.access() != "restricted":
+        directory.restore(found)
+        # GAMMA_EXTENSION_INSTALL=0 recovers from a package that breaks the server.
+        if market.access() == "manage":
+            market.restore(found)
     return found

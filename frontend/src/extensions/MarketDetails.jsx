@@ -1,13 +1,14 @@
 import React, { useState } from "react";
-import { t } from "../shared/i18n/i18n.js";
-import { BookIcon, CheckIcon, CodeIcon, ExternalLinkIcon, LayoutIcon, PanelTopIcon, RefreshIcon,
-  ServerIcon, TerminalIcon, ZapIcon } from "../shared/ui/Icons";
+import { fmtDate, localeTag, t } from "../shared/i18n/i18n.js";
+import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, FlagIcon, LayoutIcon, MoreIcon, PanelTopIcon, RefreshIcon,
+  ServerIcon, StarIcon, CodeIcon, TerminalIcon, TrashIcon, UploadIcon, ZapIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
-import { FormNotice, Row, Section, Toggle } from "../settings/SettingsKit";
-import { MenuSelect } from "../shared/ui/Menus";
+import { Empty, FormNotice, Row, Section, Segmented, Toggle } from "../settings/SettingsKit";
+import { ActionMenu, MenuSelect } from "../shared/ui/Menus";
 import { copyText } from "../shared/lib/utils";
 import { extensionIcon } from "./ExtensionButton";
-import { ButtonVisibility, unavailable } from "./ExtensionSettings";
+import { DIRECTORY, reviewOf } from "./market";
+import MarketReadme from "./MarketReadme";
 import { hasLauncher } from "./model";
 
 export function Link({ href, children }) {
@@ -19,12 +20,38 @@ export function Tile({ item, large = false }) {
   return <span className={`marketTile${large ? " large" : ""}`} aria-hidden="true"><Icon size={large ? 48 : 20} /></span>;
 }
 
-export function sourceLabel(item) {
-  if (item.official) return t("Official");
+function sourceLabel(item) {
+  if (item.channel === "official") return t("Official");
+  if (item.channel === "community") return t("Community");
   if (item.source?.kind === "github") return t("GitHub");
   if (item.source?.kind === "bundled") return t("Included with Gamma");
   return item.missing ? t("No longer installed") : t("Server folder");
 }
+
+// The maintainers' check mark, and a word for every other origin.
+export function Origin({ item }) {
+  return <span className={`marketOrigin${item.channel === "official" ? " official" : ""}`}>
+    {item.channel === "official" && <CheckIcon size={14} />}{sourceLabel(item)}
+  </span>;
+}
+
+export function Stars({ count }) {
+  if (!count) return null;
+  const said = new Intl.NumberFormat(localeTag(), { notation: "compact" }).format(count);
+  return <span className="marketStars" title={t("Stars on GitHub")}>
+    <StarIcon size={14} filled aria-hidden="true" /><span className="srOnly">{t("Stars on GitHub")} </span>{said}
+  </span>;
+}
+
+export function unavailable(item) {
+  if (item.loadFailed) return t("This extension failed to load. Check the server log.");
+  if (item.incompatible) return t("Requires extension API {required}. This server provides {available}.",
+    { required: item.apiVersion, available: item.hostApiVersion });
+  return item.missing ? t("No longer installed") : "";
+}
+
+export const withdrawn = (item) => item.withdrawn &&
+  t("Withdrawn from the extension directory: {reason}", { reason: item.withdrawn });
 
 export function Additions({ item }) {
   const locations = { tab: t("Workspace tab"), dialog: t("Dialog"), dock: t("Dock window") };
@@ -44,71 +71,141 @@ export function Additions({ item }) {
   </Section>;
 }
 
-export function installHint(access) {
-  if (access === "member") return t("A server admin can install this extension.");
+export function installHint(access, installs) {
+  if (access === "member" && installs) return t("A server admin can install this extension.");
   if (access === "operator") return t("To allow GitHub installs, set GAMMA_EXTENSION_INSTALL=1 on this server and restart Gamma.");
   return t("This server does not allow GitHub installs.");
 }
 
 function CopyListing({ id }) {
   const [copied, setCopied] = useState(false);
-  return <button className="uiBtn" onClick={async () => {
-    if (await copyText("https://gammapdf.com/extensions/" + id + "/")) setCopied(true);
+  return <button type="button" className="uiBtn" onClick={async () => {
+    if (await copyText(DIRECTORY + id + "/")) setCopied(true);
   }}>{copied ? t("Copied") : t("Copy link for an admin")}</button>;
 }
 
-function Releases({ listing }) {
-  return <details className="marketReleases">
-    <summary>{t("Release history")}</summary>
-    {listing.releases.map((r) => <Row key={r.version} icon={CodeIcon} label={r.version}
-      hint={t("Extension API {version}", { version: r.apiVersion })}>
-      <Link href={`https://github.com/${listing.repository}/commit/${r.commit}`}>{r.commit.slice(0, 8)}</Link>
-    </Row>)}
-  </details>;
-}
-
-function LauncherSettings({ host, launcher }) {
-  const { item, show, views, view, iconOnly, closeOnRepeat } = launcher;
-  const change = (patch) => host.changeButton(item.id, patch);
-  const index = host.buttons.indexOf(launcher);
+// Any listed release can be installed again, so an update that went wrong
+// goes back through the same review.
+function Versions({ item, manage, edit }) {
+  const { listing, source } = item;
+  const current = source?.commit || (!item.missing && item.channel ? listing.releases.find((r) => r.version === item.version)?.commit : "");
+  const pick = manage && !item.withdrawn && (item.missing || source?.kind === "github");
   return <>
-    <ButtonVisibility host={host} launcher={launcher} />
-    {show && <Row label={t("Button shows")}>
-      <MenuSelect names label={t("Button shows")} value={iconOnly} onChange={(value) => change({ iconOnly: value })}
-        options={[[false, t("Icon and label")], [true, t("Icon only")]]} />
-    </Row>}
-    {views.length > 1 && <Row label={t("Opens")}>
-      <MenuSelect names label={t("Opens")} value={view.id} onChange={(id) => change({ view: id })}
-        options={views.map((v) => [v.id, v.title])} />
-    </Row>}
-    {show && view.location !== "dialog" && <Toggle label={t("Click again to close")} checked={closeOnRepeat}
-      onChange={(value) => change({ closeOnRepeat: value })} />}
-    {show && host.buttons.length > 1 && <Row label={t("Button order")}>
-      <span className="setRowControls">
-        <button type="button" className="uiBtn sm" disabled={index === 0} onClick={() => host.moveButton(item.id, -1)}>{t("Move earlier")}</button>
-        <button type="button" className="uiBtn sm" disabled={index === host.buttons.length - 1} onClick={() => host.moveButton(item.id, 1)}>{t("Move later")}</button>
-      </span>
-    </Row>}
+    {listing && <Section title={t("Releases")}>
+      {listing.releases.map((r) => <Row key={r.version} icon={CodeIcon} label={"v" + r.version}
+        tag={r.commit === current ? <span className="uiTag ok">{t("Installed")}</span> : null}
+        hint={<>{r.compatible ? t("Extension API {version}", { version: r.apiVersion })
+          : t("Needs extension API {version}", { version: r.apiVersion })}
+          {" · "}<a href={`https://github.com/${listing.repository}/commit/${r.commit}`} target="_blank" rel="noreferrer">{r.commit.slice(0, 8)}</a></>}>
+        {pick && r.compatible && r.commit !== current && <button type="button" className="uiBtn sm"
+          aria-label={t("Install version {version}…", { version: r.version })}
+          onClick={() => edit(reviewOf({ ...r, id: item.id, repository: listing.repository }))}>{t("Install…")}</button>}
+      </Row>)}
+    </Section>}
+    {source?.kind === "github" && !item.channel && <Section title={t("Installed from GitHub")}>
+      <Row icon={ServerIcon} label={item.version ? "v" + item.version : item.name} hint={(source.ref || t("Default branch")) + " · " + source.commit.slice(0, 8)}>
+        {manage && <button type="button" className="uiBtn sm" onClick={() => edit({ repository: source.repository, ref: source.ref, expectedId: item.id })}>{t("Choose another version…")}</button>}
+      </Row>
+    </Section>}
   </>;
 }
 
-export default function MarketDetails({ host, item, access, busy, toggle, edit, launch, problem, detail }) {
-  const { source, listing, update } = item;
-  const valid = !item.missing && !item.incompatible;
-  const managed = source?.kind === "github";
-  const bundled = source?.kind === "bundled";
+function Options({ host, item, launcher, busy }) {
+  if (launcher) {
+    const { show, views, view, iconOnly, closeOnRepeat } = launcher;
+    const change = (patch) => host.changeButton(item.id, patch);
+    const index = host.buttons.indexOf(launcher);
+    return <Section title={t("For you")}>
+      <Toggle label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name: item.name })}
+        checked={show} onChange={(value) => change({ show: value })}
+        hint={t("On wider screens. You can always open it from the account menu or More.")} />
+      {show && <Row label={t("Button shows")}>
+        <MenuSelect names label={t("Button shows")} value={iconOnly} onChange={(value) => change({ iconOnly: value })}
+          options={[[false, t("Icon and label")], [true, t("Icon only")]]} />
+      </Row>}
+      {views.length > 1 && <Row label={t("Opens")}>
+        <MenuSelect names label={t("Opens")} value={view.id} onChange={(id) => change({ view: id })}
+          options={views.map((v) => [v.id, v.title])} />
+      </Row>}
+      {show && view.location !== "dialog" && <Toggle label={t("Click again to close")} checked={closeOnRepeat}
+        onChange={(value) => change({ closeOnRepeat: value })} />}
+      {show && host.buttons.length > 1 && <Row label={t("Button order")}>
+        <span className="setRowControls">
+          <button type="button" className="uiBtn sm" disabled={index === 0} onClick={() => host.moveButton(item.id, -1)}>{t("Move earlier")}</button>
+          <button type="button" className="uiBtn sm" disabled={index === host.buttons.length - 1} onClick={() => host.moveButton(item.id, 1)}>{t("Move later")}</button>
+        </span>
+      </Row>}
+    </Section>;
+  }
+  if (item.enabled) return <Empty icon={ZapIcon}>{t("Runs in the background of Gamma. It has no button or window.")}</Empty>;
+  return <Section title={t("For you")}>
+    <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
+      <button type="button" className="uiBtn sm danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
+    </Row>
+  </Section>;
+}
+
+function About({ item }) {
+  const { source, listing } = item;
   const repo = item.repo ? "https://github.com/" + item.repo : "";
-  const commit = source?.commit || (item.official && listing.releases.find((r) => r.version === item.version)?.commit);
-  const install = item.missing && !!listing && !item.incompatible;
-  const canManage = !host.off && access === "manage";
+  const release = item.missing ? listing : item;
+  const facts = [
+    [t("Identifier"), item.id],
+    release?.version && [t("Version"), release.version],
+    release?.apiVersion && [t("Extension API"), String(release.apiVersion)],
+    item.publisher && [t("Developer"), item.publisher],
+    [t("On this server"), item.missing ? t("Not installed") : source.kind === "github" ? t("Installed from GitHub")
+      : source.kind === "bundled" ? t("Included with Gamma") : t("Server folder")],
+    source?.commit && [t("Commit"), source.commit.slice(0, 8)],
+    item.updated && [t("Last updated"), fmtDate(new Date(item.updated), { dateStyle: "medium" })],
+  ].filter(Boolean);
+  const commit = source?.commit || (item.missing && listing?.commit);
+  return <aside className="marketAbout" aria-label={t("About")}>
+    <dl className="setFacts">
+      {facts.map(([name, value]) => <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
+    </dl>
+    {repo && <>
+      <Link href={commit ? repo + "/tree/" + commit : repo}>{t("Source code")}</Link>
+      <Link href={repo + "/issues"}>{t("Issues")}</Link>
+    </>}
+  </aside>;
+}
+
+export default function MarketDetails({ host, market, item, page, turn, busy, toggle, edit, publish, launch, problem, detail }) {
+  const { source, listing, update, newer } = item;
+  const { access, installs, manage } = market;
+  const valid = !item.missing && !item.incompatible;
+  const managed = manage && source?.kind === "github";
+  const repo = item.repo ? "https://github.com/" + item.repo : "";
+  const install = item.missing && !!listing && !item.incompatible && !item.withdrawn;
   const canLaunch = valid && hasLauncher(item);
   const launcher = host.launchers.find((entry) => entry.item.id === item.id);
-  const main = item.enabled ? (canLaunch ? t("Open") : "") : canLaunch ? t("Enable and open") : t("Enable");
-  const location = bundled ? t("Included with Gamma") : managed ? source.repository : t("Server folder");
-  const release = update || listing;
-  function checkRelease() {
-    edit({ repository: release.repository, ref: release.commit, expectedId: item.id, check: true });
+  const upgrade = managed && update;
+  const button = (label, run, primary = false) => <button key={label} type="button" className={`uiBtn${primary ? " primary" : ""}`} disabled={busy} onClick={run}>
+    <MorphText>{busy && primary ? t("Saving…") : label}</MorphText>
+  </button>;
+
+  const actions = [];
+  if (!host.off) {
+    if (install && manage) actions.push(button(t("Install…"), () => edit(reviewOf(listing)), true));
+    if (install && access === "member" && installs) actions.push(<CopyListing key="copy" id={item.id} />);
+    if (upgrade) actions.push(button(t("Update to {version}…", { version: update.version }), () => edit(reviewOf(update)), true));
+    if (item.loadFailed && managed) actions.push(button(t("Reinstall…"), () => edit(reviewOf({ ...source, id: item.id })), !upgrade));
+    if (valid && item.enabled && canLaunch) actions.push(button(t("Open"), () => launch(item.id), !upgrade));
+    if (valid && item.enabled) actions.push(button(t("Disable"), () => toggle(item, false)));
+    if (valid && !item.enabled) actions.push(button(canLaunch ? t("Enable and open") : t("Enable"), () => toggle(item, true, canLaunch), !upgrade));
   }
+  const menu = [
+    listing && { icon: CopyIcon, label: t("Copy link"), onClick: () => copyText(DIRECTORY + item.id + "/") },
+    repo && { icon: FlagIcon, label: t("Report an issue"), onClick: () => window.open(repo + "/issues", "_blank", "noreferrer") },
+    managed && !listing && item.version && { icon: UploadIcon, label: t("Publish to the directory…"), onClick: () => publish({ repository: item.repo, ref: "v" + item.version }) },
+    managed && { icon: TrashIcon, label: t("Uninstall…"), danger: true, onClick: () => edit({ remove: item }) },
+  ].filter(Boolean);
+  const options = !host.off && ((valid && item.enabled) || (!item.enabled && !!item.revision));
+  const tabs = [["", t("Details")], !item.incompatible && ["features", t("Features")],
+    (listing || source?.kind === "github") && ["versions", t("Versions")], options && ["options", t("Options")]].filter(Boolean);
+  const shown = tabs.some(([id]) => id === page) ? page : "";
+
   return <div ref={detail} tabIndex={-1} className="marketDetail" role="region" aria-label={item.name}>
     <div className="marketScroll">
       <header className="marketHero">
@@ -116,59 +213,35 @@ export default function MarketDetails({ host, item, access, busy, toggle, edit, 
         <div>
           <h2>{item.name}</h2>
           <div className="marketMeta">
-            <span className={item.official ? "marketOfficial" : ""}>
-              {item.official && <CheckIcon size={14} />}{sourceLabel(item)}
-            </span>
-            {item.repo && <span>{item.repo.split("/")[0]}</span>}
+            {item.publisher && <a href={"https://github.com/" + item.publisher} target="_blank" rel="noreferrer">{item.publisher}</a>}
+            <Origin item={item} />
             {item.version && <span>v{item.version}</span>}
+            <Stars count={item.stars} />
           </div>
         </div>
       </header>
       {item.description && <p className="marketDescription">{item.description}</p>}
       {problem}
+      {item.withdrawn ? <FormNotice tone="warn">{withdrawn(item)}</FormNotice> : null}
       {item.incompatible ? <FormNotice>{unavailable(item)}</FormNotice> : null}
+      {newer ? <FormNotice tone="info">{t("Version {version} needs extension API {required}. Update Gamma to install it.",
+        { version: newer.version, required: newer.apiVersion })}</FormNotice> : null}
       {item.missing && !listing && <p className="reportModalHint">{t("No longer installed")}</p>}
-      {install && !canManage && !host.off ? <p className="reportModalHint">{installHint(access)}</p> : null}
+      {install && !manage && !host.off ? <p className="reportModalHint">{installHint(access, installs)}</p> : null}
       <div className="marketActions">
-        {valid && main && !host.off ? <button className="uiBtn primary" disabled={busy}
-          onClick={() => item.enabled ? launch(item.id) : toggle(true, canLaunch)}>
-          <MorphText>{busy ? t("Saving…") : main}</MorphText>
-        </button> : null}
-        {install && canManage && <button className="uiBtn primary" onClick={checkRelease}>{t("Install…")}</button>}
-        {install && access === "member" && <CopyListing id={item.id} />}
-        {repo && <Link href={commit ? repo + "/tree/" + commit : repo}>{t("Source")}</Link>}
+        {actions}
+        {menu.length > 0 && <ActionMenu iconOnly label={t("More actions")} icon={MoreIcon} items={menu} />}
       </div>
-      {valid && !item.official && !host.off &&
+      {valid && item.channel !== "official" && !item.enabled && !host.off &&
         <p className="reportModalHint">{t("This extension can access what you open in Gamma. Enable it only if you trust the source.")}</p>}
-      {(valid || item.revision) && !host.off ? <Section title={t("For you")}>
-        {valid && <Toggle label={t("Enabled for your account")} checked={item.enabled} disabled={busy}
-          onChange={(enabled) => toggle(enabled, false)} hint={item.enabled && !canLaunch ? t("Runs in the background of Gamma.") : null} />}
-        {launcher && <LauncherSettings host={host} launcher={launcher} />}
-        {!item.enabled && item.revision && <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
-          <button className="uiBtn danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
-        </Row>}
-      </Section> : null}
-      <Section title={t("On this server")}>
-        <Row icon={ServerIcon} label={item.missing ? t("Not installed") : location}
-          hint={source?.commit ? source.commit.slice(0, 8) : item.id}>
-          {item.apiVersion && <span className="marketValue">{t("Extension API {version}", { version: item.apiVersion })}</span>}
-        </Row>
-        {managed && canManage && <>
-          <Row label={update ? t("Version {version} is available", { version: update.version }) : t("Installed from GitHub")}
-            hint={source.ref || t("Default branch")}>
-            {update ? <button className="uiBtn" onClick={checkRelease}>{t("Update…")}</button>
-              : <button className="uiBtn" onClick={() => edit({ ...source, expectedId: item.id })}>{t("Check for updates…")}</button>}
-          </Row>
-          <Row label={t("Remove for everyone")} hint={t("Saved settings and data stay on this server.")}>
-            <button className="uiBtn danger" onClick={() => edit({ remove: item })}>{t("Uninstall…")}</button>
-          </Row>
-        </>}
-      </Section>
-      <Additions item={item} />
-      {item.official && <Releases listing={listing} />}
-      {repo && <div className="marketMore"><BookIcon size={16} />
-        <Link href={repo + (commit ? "/tree/" + commit : "") + "#readme"}>{t("Read the documentation")}</Link>
+      <nav className="marketPages" aria-label={t("Sections")}><Segmented value={shown} onChange={turn} options={tabs} /></nav>
+      {shown === "" && <div className="marketPage">
+        {item.missing && !listing ? <Empty icon={DownloadIcon}>{t("Your saved settings and data are kept until you clear them.")}</Empty> : <MarketReadme item={item} online={market.online} />}
+        <About item={item} />
       </div>}
+      {shown === "features" && <Additions item={item} />}
+      {shown === "versions" && <Versions item={item} manage={manage} edit={edit} />}
+      {shown === "options" && <Options host={host} item={item} launcher={launcher} busy={busy} />}
     </div>
   </div>;
 }

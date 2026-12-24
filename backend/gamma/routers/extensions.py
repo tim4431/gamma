@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from .. import jobs
 from ..auth import require_admin, require_personal_user_id
 from ..db import connect_users_db
-from ..extensions import directory, market, runner, store
+from ..extensions import market, readme, runner, store
 from ..logbuf import log
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"])
@@ -48,10 +48,19 @@ def listings(request: Request):
     return market.catalog(request.app.state.extensions, request.state.is_admin)
 
 
-def _manage(request, action):
+def _acting(request, *, admin):
+    """The account behind a change, on a request that names it: another site
+    cannot send that header."""
     owner = _owner(request)
-    user = require_admin(request)
-    if request.headers.get("x-gamma-user") != user or market.access() != "manage":
+    user = require_admin(request) if admin else request.state.user
+    if request.headers.get("x-gamma-user") != user:
+        raise HTTPException(403, "Reload Gamma and try again.")
+    return owner
+
+
+def _manage(request, action):
+    owner = _acting(request, admin=True)
+    if market.access() != "manage":
         raise HTTPException(403, "Installing extensions is unavailable on this server.")
     registry = request.app.state.extensions
     try:
@@ -63,24 +72,51 @@ def _manage(request, action):
         raise HTTPException(500, "Cannot read or write the extension folder. Check the server log.") from exc
 
 
+class Refresh(BaseModel):
+    ifStale: bool = Field(default=False, strict=True)
+
+
 @router.post("/market/refresh")
-def refresh(request: Request):
-    def update(registry, _):
-        directory.refresh(registry)
-        return market.catalog(registry, True)
-    return _manage(request, update)
+def refresh(request: Request, payload: Refresh | None = None):
+    """Opening the marketplace brings an old directory up to date for
+    everybody. Asking for it, and for updates on GitHub, is an admin's."""
+    asked = not (payload and payload.ifStale)
+    _acting(request, admin=asked)
+    if asked and market.access() == "restricted":
+        raise HTTPException(403, "The extension directory is unavailable on this server.")
+    registry = request.app.state.extensions
+    market.refresh(registry, force=asked)
+    return market.catalog(registry, request.state.is_admin)
+
+
+@router.get("/market/readme")
+def document(id: str, request: Request):
+    _owner(request)
+    return readme.document(request.app.state.extensions, id)
+
+
+@router.get("/market/media")
+def picture(id: str, path: str, build: str, request: Request):
+    _owner(request)
+    data, kind = readme.picture(request.app.state.extensions, id, path, build)
+    # A build never changes. The file is a stranger's, so nothing in it runs
+    # even when a browser opens the address itself.
+    return Response(data, media_type=kind, headers={
+        "Cache-Control": "private, max-age=86400", "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff"})
 
 
 class Check(BaseModel):
     repository: str = Field(max_length=200)
     ref: str = Field(default="", max_length=255)
     expectedId: str = Field(default="", max_length=64)
+    commit: str = Field(default="", pattern=r"^([0-9a-f]{40})?$")
 
 
 @router.post("/market/preview")
 def preview(payload: Check, request: Request):
     return _manage(request, lambda registry, owner: market.preview(
-        registry, owner, payload.repository, payload.ref, payload.expectedId))
+        registry, owner, payload.repository, payload.ref, payload.expectedId, payload.commit))
 
 
 class Confirmation(BaseModel):
