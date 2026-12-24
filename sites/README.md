@@ -204,7 +204,7 @@ directory URL, as the Worker's `auto-trailing-slash` handling does).
 
 ## Extension directory
 
-[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/builtin_extensions/official.json)
+[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/extensions/official.json)
 with its reviewed manifests and [community.json](community.json) during the
 build. It never imports extension code. Every value from a manifest is
 escaped. The site publishes these resources.
@@ -242,6 +242,8 @@ rejects embedded credentials, drops paths, queries and fragments, and
 never stores the address. Test with a local server and confirm the linked
 package stays disabled. The handoff needs an app with **Browse extensions**.
 Gamma 0.5.2 can enable installed packages from **Settings → Extensions**.
+Gamma 0.5.3 has the marketplace but cannot read the published index: it
+sends Python's own User-Agent, which the site refuses with a 403.
 
 The publishing form is not an HTML form, which the site's CSP refuses.
 `site.js` checks the repository and the tag and opens
@@ -263,7 +265,7 @@ cd sites
 npm run deploy     # build + wrangler deploy
 ```
 
-From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, JSON under `backend/gamma/builtin_extensions/`,
+From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, the official list `backend/gamma/extensions/official.json`,
 `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
 expanded, the extension directory's rules, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`

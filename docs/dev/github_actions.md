@@ -669,8 +669,8 @@ dispatch, it needs the file on `main` once before the first run.
 
 gammapdf.com ([sites/README.md](../../sites/README.md)) builds its
 [extension directory](../../sites/README.md#extension-directory) from the
-release index and package manifests under `backend/gamma/builtin_extensions/`
-and from `sites/community.json`.
+official list `backend/gamma/extensions/official.json` and from
+`sites/community.json`.
 The workflow also watches `sites/`, `PRIVACY.md`, `TERMS.md`, `desktop/ui/fonts/` (the
 Inter file the pages use), `docker-compose.yml.example` (the front page shows
 it) and `docs/`: the artwork the build copies and the user guide and the design pages it

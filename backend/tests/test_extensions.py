@@ -46,7 +46,6 @@ def inbox(client):
 
 @pytest.fixture(autouse=True)
 def package(client, tmp_path, monkeypatch):
-    # The host must work with its bundled directory entirely absent.
     root = tmp_path / "installation"
     root.mkdir()
     install(root, KEY, {"views": [{"id": "tools"}, {"id": "info", "location": "dialog"}],

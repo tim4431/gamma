@@ -89,7 +89,11 @@ export default function ExtensionSettings({ host, leave }) {
       </Section> : null}
       {saved.length ? <Section title={t("Saved data")}>
         {saved.map((item) => <Row key={item.id} label={item.name} hint={t("Your settings and data stay on this server until you clear them.")}>
-          <button type="button" className="uiBtn sm danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
+          <span className="setRowControls">
+            {item.missing && item.listing && <Tool icon={InfoIcon} label={t("Details")} aria-label={t("Details of {name}", { name: item.name })}
+              onClick={() => leave(() => host.browse(item.id))} />}
+            <button type="button" className="uiBtn sm danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
+          </span>
         </Row>)}
       </Section> : null}
       <p className="reportModalHint">{t("Made one yourself?")} <button type="button" className="crumbBtn marketLink" onClick={() => setSheet({ publish: {} })}>{t("Publish an extension…")}</button></p>

@@ -1,7 +1,7 @@
 # Gamma extension compatibility and release standard
 
 **Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
-[API reference](../dev/extensions.md) · [Release index](../../backend/gamma/builtin_extensions/official.json)
+[API reference](../dev/extensions.md) · [Release index](../../backend/gamma/extensions/official.json)
 
 This standard applies to official, community and personal extensions.
 The goal is for a maintainer to update Gamma independently of an extension,
@@ -108,8 +108,8 @@ preserves data but requires updated extension code.
 Run the following commands from `backend/` in a Gamma checkout.
 
 ```sh
-venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv
-venv/bin/python -m gamma.extensions resolve gamma/builtin_extensions/official.json daily-arxiv --api 1.0.0
+venv/bin/python -m gamma.extensions resolve gamma/extensions/official.json daily-arxiv
+venv/bin/python -m gamma.extensions resolve gamma/extensions/official.json daily-arxiv --api 1.0.0
 ```
 
 The first command targets this checkout's extension API. The second looks
@@ -128,7 +128,7 @@ the first command.
 ```sh
 stage="$(mktemp -d)"
 git clone --no-checkout https://github.com/tim4431/gamma-daily-arxiv.git "$stage/daily-arxiv"
-git -C "$stage/daily-arxiv" checkout --detach 63ee216ca45546fdc4009df05b97d19f3ea01e9b
+git -C "$stage/daily-arxiv" checkout --detach b00c60d9ab169ac2b3467cfcd761ac472bc6c5db
 venv/bin/python -m gamma.extensions check "$stage/daily-arxiv"
 ```
 
@@ -219,7 +219,7 @@ entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion"
          "stars"?, "updated"?, "withdrawn"?}
 ```
 
-`official` comes from [official.json](../../backend/gamma/builtin_extensions/official.json)
+`official` comes from [official.json](../../backend/gamma/extensions/official.json)
 and `community` from [sites/community.json](../../sites/community.json).
 The part an entry is in says what it is, so no field of a package can claim
 to be official. The website's build adds `stars` and `updated`, the last
@@ -280,26 +280,24 @@ withdrawn, `add`, `update` and submissions leave it alone.
 
 ### Add an official extension
 
-Gamma maintainers review the package and its tests. For a bundled package,
-place the reviewed files under `backend/gamma/builtin_extensions/<id>/`
-and verify they match the pinned repository revision. Add the name,
-repository and release history to [official.json](../../backend/gamma/builtin_extensions/official.json) and a
-row to the [official list](README.md#official-extensions). Keep historical
-entries so operators of older servers can select a compatible release.
+An official extension is one that Gamma's maintainers wrote or reviewed. Its
+code stays in its own repository, and Gamma lists it without including it.
+Review the package and its tests. Add its entry to
+[official.json](../../backend/gamma/extensions/official.json) and a row to
+the [official list](README.md#official-extensions). Keep historical
+releases so operators of older servers can select a compatible one.
 The index is maintained in Gamma. A package cannot declare itself official.
 
 Each key in the index is the stable package id. Its object contains
-`name`, an HTTPS GitHub `repository` and a `releases` array. Each release has the
+`name`, an HTTPS GitHub `repository`, the `gamma.json` of the newest release
+as `manifest` and a `releases` array, newest first. Each release has the
 manifest's `version` and `apiVersion`, plus the complete 40-character Git
 `commit`. Use one entry per version. Before merging a new release, confirm
-the commit is published, check its manifest against the index and compare
-any bundled files with that commit. A Git branch can move after review.
+the commit is published and check its manifest against the index. A Git
+branch can move after review.
 
-For a package listed without bundling it, include the reviewed
-`gamma.json` object as `manifest` beside `releases`. For a bundled
-package omit it. Gamma and the website read the bundled manifest directly.
 The [directory build](../../sites/README.md#extension-directory) generates
-one listing page per id and attaches these manifests to the public index.
+one listing page per id and publishes the index.
 Run `node build.mjs --strict` from `sites/` with its dependencies installed.
 Include these checks in the release review.
 
@@ -309,10 +307,8 @@ Include these checks in the release review.
 - No existing version changes repository or commit. Release corrections use
   a new version. Admins refresh metadata and review each code update separately.
 
-The backend test suite runs Python `unittest` discovery in each bundled
-folder with top-level `test_*.py` files. Keep those tests offline and
-independent of the host. The package should also explain how to run them
-in its own repository.
+A package's own tests live in its repository, which explains how to run
+them. Keep them offline and independent of the host.
 
 From `backend/`, run `venv/bin/python -m pytest tests/test_extension_manifest.py
 tests/test_extension_market.py tests/test_extension_directory.py tests/test_extensions.py -q`,

@@ -11,7 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 from ..logbuf import log
-from .manifest import BUILTIN, Incompatible, inspect_package
+from .manifest import Incompatible, inspect_package
 
 
 @dataclass(frozen=True)
@@ -97,15 +97,14 @@ class Registry:
 
 
 def discover() -> Registry:
-    root = os.environ.get("GAMMA_EXTENSIONS_DIR", str(BUILTIN))
+    root = os.environ.get("GAMMA_EXTENSIONS_DIR")
     found = Registry()
-    if not root:
+    if root == "":
         return found
     try:
-        folders = sorted(Path(root).expanduser().iterdir())
+        folders = sorted(Path(root).expanduser().iterdir()) if root else []
     except OSError as exc:
-        if "GAMMA_EXTENSIONS_DIR" in os.environ:
-            log.warning("[extensions] cannot list the extensions folder: %s", exc)
+        log.warning("[extensions] cannot list the extensions folder: %s", exc)
         folders = []
     for folder in folders:
         if folder.name.startswith(".") or not (folder / "gamma.json").is_file():
@@ -116,7 +115,7 @@ def discover() -> Registry:
             if key in found.installed:
                 raise ValueError(f"duplicate extension id {key}")
             found.installed[key] = load(folder, package)
-            found.sources[key] = {"kind": "bundled" if folder.parent == BUILTIN else "folder"}
+            found.sources[key] = {"kind": "folder"}
             found.incompatible.pop(key, None)
         except Incompatible as exc:
             if exc.info["id"] not in found.installed:

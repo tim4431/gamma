@@ -24,7 +24,6 @@ function sourceLabel(item) {
   if (item.channel === "official") return t("Official");
   if (item.channel === "community") return t("Community");
   if (item.source?.kind === "github") return t("GitHub");
-  if (item.source?.kind === "bundled") return t("Included with Gamma");
   return item.missing ? t("No longer installed") : t("Server folder");
 }
 
@@ -88,7 +87,7 @@ function CopyListing({ id }) {
 // goes back through the same review.
 function Versions({ item, manage, edit }) {
   const { listing, source } = item;
-  const current = source?.commit || (!item.missing && item.channel ? listing.releases.find((r) => r.version === item.version)?.commit : "");
+  const current = source?.commit;
   const pick = manage && !item.withdrawn && (item.missing || source?.kind === "github");
   return <>
     {listing && <Section title={t("Releases")}>
@@ -154,8 +153,7 @@ function About({ item }) {
     release?.version && [t("Version"), release.version],
     release?.apiVersion && [t("Extension API"), String(release.apiVersion)],
     item.publisher && [t("Developer"), item.publisher],
-    [t("On this server"), item.missing ? t("Not installed") : source.kind === "github" ? t("Installed from GitHub")
-      : source.kind === "bundled" ? t("Included with Gamma") : t("Server folder")],
+    [t("On this server"), item.missing ? t("Not installed") : source.kind === "github" ? t("Installed from GitHub") : t("Server folder")],
     source?.commit && [t("Commit"), source.commit.slice(0, 8)],
     item.updated && [t("Last updated"), fmtDate(new Date(item.updated), { dateStyle: "medium" })],
   ].filter(Boolean);

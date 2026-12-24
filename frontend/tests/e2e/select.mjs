@@ -136,6 +136,7 @@ export const RULES = [
   ["frontend/tests/e2e/harness.mjs", ALL],
   ["frontend/tests/e2e/webkit.mjs", ALL],
   ["frontend/tests/e2e/run.mjs", ALL],
+  ["frontend/tests/e2e/packages/**", ["extensions"]],
   ["frontend/tests/e2e/**", []],
   ["frontend/tests/**", []],
   ["frontend/tools/**", []],
@@ -199,7 +200,6 @@ export const RULES = [
   // the bell, its panel and the jumps (a thread's opens through comments/)
   ["frontend/src/inbox/**", ["inbox", "work-folders"]],
   ["frontend/src/extensions/**", ["extensions"]],
-  ["backend/gamma/builtin_extensions/**", ["extensions"]],
   ["examples/gamma-extension/**", ["extensions"]],
   ["backend/gamma/extensions/**", ["extensions"]],
   ["backend/gamma/routers/extensions.py", ["extensions"]],

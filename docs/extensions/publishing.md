@@ -122,6 +122,8 @@ the issue closes when it is merged. The listing is then on
 [gammapdf.com](https://gammapdf.com/extensions/) in a few minutes. A Gamma
 server fetches the directory when somebody opens the marketplace and its copy
 is over six hours old. An admin's **Check for updates** fetches it at once.
+Gamma 0.5.3 and older don't get new listings. An admin of 0.5.3 can use
+**Add from GitHub…** instead.
 
 The listing is of that commit. Moving the tag or pushing to a branch
 changes nothing for anybody.

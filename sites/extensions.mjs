@@ -59,11 +59,9 @@ async function addPopularity(entries) {
 }
 
 export async function buildExtensions({ root, repo, branch, write, esc, template }) {
-  const dir = path.join(root, 'backend/gamma/builtin_extensions');
-  const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-  const official = read(path.join(dir, 'official.json'));
-  const community = read(path.join(root, 'sites/community.json'));
-  for (const [id, entry] of Object.entries(official)) entry.manifest ||= read(path.join(dir, id, 'gamma.json'));
+  const read = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+  const official = read('backend/gamma/extensions/official.json');
+  const community = read('sites/community.json');
   // Servers of before the community directory read this one, so it stays as
   // it was: no stars, nothing but official extensions.
   write('extensions/official.json', JSON.stringify(official, null, 2) + '\n');
@@ -114,10 +112,8 @@ export async function buildExtensions({ root, repo, branch, write, esc, template
       <p id="server-error" role="alert"></p>
       <p id="server-hint">Your browser builds the link here. This site never receives or saves your address. Opening the listing won’t install or enable anything.</p>
     </div>
-    <p class="directory__how">${channel === 'official' && fs.existsSync(path.join(dir, id, 'gamma.json'))
-      ? `This extension comes with Gamma. Enable <b>${name}</b> in <b>Settings → Extensions</b>.`
-      : `In <b>Settings → Extensions → Browse extensions</b>, search for <b>${name}</b>. An admin of the server installs it.`}
-      <b>Open in your Gamma</b> needs a Gamma newer than 0.5.2.</p>`}
+    <p class="directory__how">In <b>Settings → Extensions → Browse extensions</b>, search for <b>${name}</b>. An admin of the server installs it.
+      <b>Open in your Gamma</b> needs a Gamma newer than 0.5.3.</p>`}
     ${channel === 'community' && !entry.withdrawn ? `<div class="callout callout--important"><p><b>Community extension.</b> ${owner} publishes it, not the Gamma project. A check of the files passed and a maintainer approved the listing, which is no audit of the code. ${m.actions?.length
       ? 'It runs code on the server with the access Gamma itself has. Install it if you trust the publisher.'
       : 'Its code runs with your access to Gamma. Install it if you trust the publisher.'}</p></div>` : ''}

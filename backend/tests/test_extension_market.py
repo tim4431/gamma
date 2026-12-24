@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import pytest
 
 from conftest import account_of, fresh_client, login, workspace_of
-from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, REPO, SHA, accept, admin, check, current,  # noqa: F401
+from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, READER, REPO, SHA, accept, admin, check, current,  # noqa: F401
                                        entry, gate, hub, install, later, layout, package, reader, refresh, site,
                                        snapshot)
 from gamma import config, extensions, version
@@ -156,20 +156,43 @@ def test_commit_failure_keeps_the_active_release_and_account_together(admin, mon
         assert extensions.discover().sources[KEY] == account["source"]
 
 
-def test_directory_works_without_bundled_files(admin, tmp_path, monkeypatch):
-    root = tmp_path / "no-bundles"
-    monkeypatch.setattr(directory, "BUILTIN", root)
-    monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
-    admin.app.state.extensions = extensions.discover()
-    assert not admin.get(MARKET + "catalog").json()["listings"]
-    entry = {"name": "Palette", "repository": "https://github.com/" + REPO,
-             "releases": [{"version": "1.0.0", "apiVersion": 2, "commit": SHA}]}
-    root.mkdir()
-    (root / "official.json").write_text(json.dumps({KEY: entry}))
+def test_an_official_package_is_listed_but_not_included(admin, tmp_path, monkeypatch):
+    assert not extensions.discover().installed   # Gamma ships no package, not even an official one
+    path = tmp_path / "official.json"
+    path.write_text(json.dumps({KEY: entry(KEY, ("1.0.0", SHA))}))
+    monkeypatch.setattr(directory, "OFFICIAL", path)
     assert admin.get(MARKET + "catalog").json()["listings"][0]["commit"] == SHA
     monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
     assert accept(admin, check(admin).json()).is_success
     assert current(admin)["source"]["commit"] == SHA
+
+
+def test_a_package_that_left_the_server_comes_back_turned_off(admin, reader, hub, tmp_path, monkeypatch):
+    # An update of Gamma took the copy it included, with the account's switch still on.
+    manifest = {**layout(KEY), "actions": [{"id": "read", "background": True, "schedule": True}]}
+    code = "actions = {'read': lambda ctx, args: None}"
+    folder = tmp_path / "included" / "palette"
+    folder.mkdir(parents=True)
+    (folder / "gamma.json").write_text(json.dumps(manifest))
+    (folder / "server.py").write_text(code)
+    url = BASE + "/" + KEY
+    with monkeypatch.context() as m:
+        m.setenv("GAMMA_EXTENSIONS_DIR", str(folder.parent))
+        admin.app.state.extensions = extensions.discover()
+        assert reader.put(url, json={"enabled": True, "revision": "", "settings": {"palette": "sky"},
+                                     "schedules": {"read": "0 8 * * *"}}).is_success
+        assert reader.patch(url + "/storage", json={"revision": current(reader)["revision"], "version": 0,
+                                                    "set": {"visits": 2}}).is_success
+    admin.app.state.extensions = extensions.discover()
+    assert current(reader)["missing"] and store.get(account_of(READER), KEY).enabled
+    # New code from GitHub does not run for anybody before they turn it on.
+    hub.push(REPO, SHA, manifest, "main", files={"server.py": code.encode()})
+    install(admin, ref="main")
+    assert not store.get(account_of(READER), KEY).enabled
+    assert reader.put(url, json={"enabled": True, "revision": current(reader)["revision"]}).is_success
+    back = reader.get(url).json()
+    assert back["settings"] == {"palette": "sky"} and back["schedules"] == {"read": "0 8 * * *"}
+    assert reader.get(url + "/storage?name=visits").json()["value"] == 2
 
 
 def test_managed_install_requires_both_code_and_a_server_record(admin, monkeypatch, tmp_path):

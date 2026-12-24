@@ -52,7 +52,7 @@ no knowledge of how an individual extension ranks results, chooses keys or
 expires data. When a new package reveals a reusable capability, improve
 the host and exercise the capability outside that package in the same change.
 
-The first test of the design was [Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md).
+The first test of the design was [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv).
 It takes author-first matching, keywords and cross-list deduplication from
 the workflow of [dailyarxiv_bot](https://github.com/AVKGitHub1/dailyarxiv_bot).
 The new implementation reads a combined Atom feed and ranks it locally.

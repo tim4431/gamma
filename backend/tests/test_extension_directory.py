@@ -150,10 +150,11 @@ def test_refresh_preserves_pins_and_selects_compatible_versions_offline(admin, m
     published = {KEY: record}
     calls = []
 
-    def fetch(url, **_):
-        calls.append(url)
+    def fetch(request, **_):
+        assert request.get_header("User-agent") == "gamma-server"   # the site refuses Python's own
+        calls.append(request.full_url)
         response = io.BytesIO(json.dumps({"schema": 1, "official": published, "community": {}}).encode())
-        response.geturl = lambda: url
+        response.geturl = lambda: request.full_url
         return response
 
     def again():
@@ -197,11 +198,13 @@ def test_the_catalog_of_the_first_marketplace_keeps_its_pins(admin, site):
 
 
 def test_server_upgrade_keeps_unrelated_downloaded_pins(admin, tmp_path, monkeypatch, site):
-    monkeypatch.setattr(directory, "BUILTIN", tmp_path)
+    shipped = tmp_path / "official.json"
+    shipped.write_text("{}")
+    monkeypatch.setattr(directory, "OFFICIAL", shipped)
     site.official = {KEY: entry(KEY, ("1.0.0", SHA), withdrawn="Broken."),
                      "other": entry("other", ("1.0.0", SHA), repo="author/other")}
     assert not refresh(admin).json()["problem"]
-    (tmp_path / "official.json").write_text(json.dumps({KEY: entry(KEY, ("1.1.0", NEXT), ("1.0.0", SHA))}))
+    shipped.write_text(json.dumps({KEY: entry(KEY, ("1.1.0", NEXT), ("1.0.0", SHA))}))
     upgraded = extensions.discover()
     assert upgraded.directory.get(KEY).listing["version"] == "1.1.0"
     assert upgraded.directory.get(KEY).listing["withdrawn"] == "Broken."
@@ -433,9 +436,7 @@ def test_an_installed_package_is_read_from_its_own_files(admin, reader, site, hu
     (folder / "linked").symlink_to(outside)
     (folder / "b.png").symlink_to(outside / "a.png")
     assert media(reader, "linked/a.png", SHA).status_code == media(reader, "b.png", SHA).status_code == 404
-    bundled = readme(reader, "daily-arxiv").json()
-    assert bundled["markdown"].startswith("#") and bundled["build"] == current(admin, "daily-arxiv")["build"]
-    assert bundled["commit"] == listing(reader, "daily-arxiv")["commit"] and not hub.asked
+    assert not hub.asked
 
 
 def test_an_operators_folder_stays_private(admin, reader, site, hub, tmp_path, monkeypatch):

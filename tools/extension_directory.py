@@ -46,7 +46,7 @@ from gamma.extensions.manifest import version  # noqa: E402
 from gamma.github_sync import remote  # noqa: E402
 
 COMMUNITY = ROOT / "sites" / "community.json"
-OFFICIAL = manifest.BUILTIN / "official.json"
+OFFICIAL = manifest.OFFICIAL
 GITHUB = "https://github.com/"
 FORM = GITHUB + "tim4431/Gamma/issues/new?template=extension_submission.yml"
 FIXES = GITHUB + "tim4431/Gamma/blob/main/docs/extensions/publishing.md#if-the-check-refuses-it"
@@ -93,11 +93,7 @@ def dump(value):
 
 
 def load():
-    official = json.loads(OFFICIAL.read_bytes())
-    for key, entry in official.items():
-        if "manifest" not in entry:
-            entry["manifest"] = json.loads((manifest.BUILTIN / key / "gamma.json").read_bytes())
-    return {"official": official, "community": json.loads(COMMUNITY.read_bytes())}
+    return {"official": json.loads(OFFICIAL.read_bytes()), "community": json.loads(COMMUNITY.read_bytes())}
 
 
 def save(path, entries):
@@ -408,10 +404,8 @@ def check_entry(channel, key, entry):
         info = manifest.manifest_info(entry["manifest"])
     except manifest.Incompatible as exc:
         info = exc.info
-    # An official listing can run ahead of the copy that Gamma bundles.
-    described = [newest(entry)] if channel == "community" else entry["releases"]
-    if (info["id"], info["name"]) != (key, entry["name"]) or not any(
-            all(release[k] == info[k] for k in ("version", "apiVersion")) for release in described):
+    if (info["id"], info["name"]) != (key, entry["name"]) or any(
+            newest(entry)[k] != info[k] for k in ("version", "apiVersion")):
         raise ValueError("the manifest and the releases disagree")
     if channel == "community":
         if problem := own_id(key, repository):
