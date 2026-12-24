@@ -218,7 +218,11 @@ the phone menu. The directory and detail pages remain readable without
 JavaScript. With JavaScript, search is available even for a single listing.
 It filters the public catalog in the browser by name, id, description,
 repository, publisher and contributions. Queries stay on the device.
-Check a name, a publisher, a feature and an empty result on both layouts.
+**Clear search** and Escape restore the listings and keep focus in the
+field. Use a text field with the searchbox role and a search keyboard.
+The native search control caused WebKit to close the page when opening
+a result with a query still in the field. Check a name, a publisher, a
+feature and an empty result on both layouts, then open a filtered result.
 
 **Open in your Gamma** accepts an HTTP or HTTPS server address and opens
 `/?extension=<id>` at that origin. Only the browser sees the input. It

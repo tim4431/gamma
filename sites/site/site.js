@@ -20,6 +20,7 @@
 
   const search = document.querySelector('[data-extension-search]');
   if (search) {
+    const clear = document.querySelector('[data-clear-search]');
     const rows = [...document.querySelectorAll('[data-listing]')];
     const empty = document.querySelector('[data-no-results]');
     const normalize = text => text.toLowerCase().replace(/[.\s_-]+/g, '');
@@ -28,7 +29,17 @@
       const words = search.value.trim().split(/\s+/).map(normalize);
       rows.forEach((row, i) => { row.hidden = !words.every(word => terms[i].includes(word)); });
       empty.hidden = rows.some(row => !row.hidden);
+      if (clear) clear.hidden = !search.value;
     };
+    const reset = () => {
+      search.value = '';
+      filter();
+      search.focus();
+    };
+    clear?.addEventListener('click', reset);
+    search.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.isComposing && search.value) reset();
+    });
     search.addEventListener('input', filter);
     addEventListener('pageshow', filter); // Back can restore the previous query.
     search.closest('label').hidden = false;

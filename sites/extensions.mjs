@@ -90,12 +90,15 @@ export function buildExtensions({ root, repo, branch, write, esc, template }) {
   page('/extensions/', 'Extension marketplace', 'Search official Gamma extensions by name, publisher or feature. Install from GitHub or build your own.', `
     <h1>Extension marketplace</h1>
     <p class="lead">Add a tab, change a layout or connect a service to Gamma.</p>
-    <label class="directory__search" hidden>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-        <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
-      </svg>
-      <input type="search" aria-label="Search extensions" placeholder="Search extensions" data-extension-search>
-    </label>
+    <div class="directory__search">
+      <label hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+        </svg>
+        <input type="text" role="searchbox" inputmode="search" enterkeyhint="search" aria-label="Search extensions" placeholder="Search extensions" data-extension-search>
+      </label>
+      <button type="button" data-clear-search aria-label="Clear search" title="Clear search" hidden>×</button>
+    </div>
     <section>
       <h2>Official extensions</h2>
       <p hidden data-no-results role="status">No matching extensions. Try another name, publisher or feature.</p>

@@ -645,7 +645,14 @@ html:has(.prose) { scroll-behavior: auto; } /* a deep link into a long document 
 .directory section { margin-top: 48px; }
 .directory .lead { margin-top: 16px; max-width: 64ch; }
 .directory__search { display: block; position: relative; margin-top: 24px; }
+.directory__search label { display: block; }
 .directory__search svg { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--text-2); }
+.directory__search button {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: var(--radius-sm);
+  color: var(--text-2); background: transparent; font: inherit; font-size: 22px; cursor: pointer;
+}
+.directory__search button:hover { background: var(--bg); color: var(--text); }
 .directory__search + section { margin-top: 32px; }
 .directory__version { margin-top: 16px; font-size: 14px; }
 .directory small, .directory .docs__source, .directory__head p { font-size: 14px; color: var(--text-2); }
@@ -679,7 +686,7 @@ html:has(.prose) { scroll-behavior: auto; } /* a deep link into a long document 
   border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px;
   font: inherit; font-size: 16px; min-width: 0; max-width: 100%;
 }
-.directory__search input[type="search"] { width: 100%; padding: 13px 16px 13px 46px; }
+.directory__search input { width: 100%; padding: 13px 46px; }
 .directory__search input::placeholder { color: var(--text-2); opacity: 1; }
 .directory__handoff p { color: var(--text-2); font-size: 14px; }
 .directory__handoff #server-error:not(:empty) { color: var(--accent-ink); margin-bottom: 6px; font-weight: 600; }

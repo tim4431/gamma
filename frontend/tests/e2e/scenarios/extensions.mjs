@@ -149,6 +149,14 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await search.fill("missing");
         await page.locator("[data-no-results]").waitFor();
         assertEq(await listing.isVisible(), false);
+        await page.getByRole("button", { name: "Clear search" }).click();
+        assertEq(await search.inputValue(), "");
+        assertEq(await search.evaluate((el) => el === document.activeElement), true);
+        await listing.waitFor();
+        await search.fill("unknown");
+        await search.press("Escape");
+        await listing.waitFor();
+        assertEq(await search.inputValue(), "");
         await search.fill("  LISTENER   sample activation  ");
         await listing.waitFor();
         assertEq(await page.locator("[data-no-results]").isVisible(), false);
