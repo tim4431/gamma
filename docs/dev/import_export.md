@@ -208,7 +208,9 @@ annotations the import makes blocks of, with their threads (the replies
 and review states that answer them) and their `/Popup` windows
 (`pdf_export.drop_annotations`). Links, kinds not imported, hidden ones
 and those that make no block (a note with no text) stay, and so does a
-stamp the import left out (`keep`). The strip reads no image. The blocks
+stamp the import left out (`keep`). A PDF in a
+[GitHub folder](github_folders.md) is never rewritten, whatever the
+preference, since its sync publishes the exact bytes. The strip reads no image. The blocks
 whose originals it removed get `properties.annot_stripped`, which tells
 `/export-pdf` to write them again. The export skips `imported_annot`
 highlights and ink only while the original is embedded

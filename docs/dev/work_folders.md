@@ -627,7 +627,7 @@ are, and they stop being W's once the mark goes):
 | R7 labels, `pinned`, `meta`, `auto_title`, other keys, blocks, comments | free | |
 | R8 `parent_page` on P, or a target that is a file | refused | S3 |
 | Trash | only when P follows | |
-| Restore | only when P follows and not `deleted_by_vault` | |
+| Restore | only when P follows and not `deleted_by_vault`, or W is a GitHub folder | a GitHub folder's comes back as a library page |
 | Purge from Recently deleted | free | |
 
 **Changing a file's bytes.** In a folder marked `edit`, a plan or op
@@ -678,7 +678,9 @@ through `DELETE /folders/{id}` (`ops.tree_deletion`):
 **A restore of a stale file**, by the vault or a person: a page whose
 `work_folder` names a folder with no mark (its vault removed while the
 page was in Recently deleted) comes back as a library page, its stamps
-dropped. A library page comes back filed in no folder of a work folder
+dropped. So does a file of a [GitHub folder](github_folders.md), whose
+pulls add a returning file as a new page and never bring this one back. A
+library page comes back filed in no folder of a work folder
 (S2: a folder it was filed in became W, or one of its directories,
 meanwhile), so in its library folders or at the top, and inside no file
 (S3: its `parent_page` dropped when that names a file); a backup merge
@@ -741,7 +743,7 @@ nobody's recents.
 | Refiles a file any other way | no | |
 | Trashes a note that follows | yes | moves the note to `.gamma/trash` |
 | Restores it | yes, unless the vault trashed it | brings it back |
-| Trashes or restores a PDF or a paper page | no | |
+| Trashes or restores a PDF or a paper page | no; one a GitHub folder trashed can be restored to the library | |
 | Makes a page in a directory of a W that pulls, with no document | yes, stamped | writes `<dir>/<title>.md` where the selection tracks it, else reports it |
 | Files a library page in W | no | |
 | Renames, moves, deletes or makes a folder below W | no | |

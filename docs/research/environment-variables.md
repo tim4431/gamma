@@ -101,7 +101,9 @@ dir, static dir, port and first admin.
 `GAMMA_GOOGLE_OAUTH_BASE`, `GAMMA_GOOGLE_API_BASE`, `GAMMA_MICROSOFT_LOGIN_BASE`,
 `GAMMA_MICROSOFT_GRAPH_BASE`, `GAMMA_ZOTERO_API_BASE`,
 `GAMMA_ZOTERO_STREAM_URL`, `GAMMA_ZOTERO_WEB_BASE` (stand-ins for the real
-services), `GAMMA_LOCAL_AGENTS` (computer agents forced on or off),
+services), `GAMMA_GITHUB_CLIENT_ID` and `GAMMA_GITHUB_APP` (another GitHub App
+in place of Gamma's own, [github_folders.md](../dev/github_folders.md#the-github-app)),
+`GAMMA_LOCAL_AGENTS` (computer agents forced on or off),
 `GAMMA_SYNC_INTERVAL` (0 stops the sync loops), `GAMMA_OCR_ENGINE`
 (`window`: a server with the recognition engine leaves every reading to
 the window, as the apps do).

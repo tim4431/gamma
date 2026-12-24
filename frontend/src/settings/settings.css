@@ -607,8 +607,9 @@
 .metaCell.muted { color: var(--text-hint); --dot: var(--text-dim); }
 .metaCell.busy { color: var(--accent-text); --dot: var(--accent); }
 
-/* A dialog's content (SubDialog): it scrolls, its header and buttons stay. */
-.settingsDialogContent { min-height: 0; overflow-y: auto; }
+/* A dialog's content (SubDialog): it scrolls, its header and buttons stay.
+   Its edges leave room for a control's focus ring, which it would clip. */
+.settingsDialogContent { min-height: 0; overflow-y: auto; margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
 .setRow > .settingText { min-width: 0; }
 .setRow > :last-child { min-width: 0; max-width: 100%; }
 .setRow > .unitInput { width: 130px; }

@@ -285,6 +285,8 @@ export const RULES = [
   ["frontend/src/settings/answeredServers.js", ["settings", "remote-asks"]],
   // Settings → Chat's skills sections, whose writes reach the chat's "/" menu
   ["frontend/src/settings/SettingsSkills.jsx", ["settings", "chat-skills", "i18n"]],
+  // signing in with a code: a backup destination's Connect, and the GitHub account's
+  ["frontend/src/settings/CodeDialog.jsx", ["settings", "github"]],
   // Settings → Citations, and the style menus and the Add style dialog it shares with the Export
   // dialog's Formatted bibliography: the citations group drives both
   ["frontend/src/settings/SettingsCitations.jsx", ["settings", "i18n", "citations"]],
@@ -499,6 +501,10 @@ export const RULES = [
   // (remote-work: whoami's work_folders, which the computer asks before it marks a folder there)
   ["backend/gamma/routers/sync.py", ["mirror", "publish", "remote-work", "remote-asks"]], // remote-asks: whoami's computer_asks
   ["backend/gamma/routers/mirrors.py", ["mirror", "publish"]],
+  // what the backup destinations share: HTTP, OAuth (the GitHub account signs in with it too), the connection
+  ["backend/gamma/cloud_http.py", ["settings"]],
+  ["backend/gamma/cloud_oauth.py", ["settings", "github"]],
+  ["backend/gamma/cloud_account.py", ["settings"]],
   ["backend/gamma/cloud_*.py", ["cloud-sign-in", "publish"]],
   ["backend/gamma/routers/cloud_auth.py", ["cloud-sign-in", "publish", "scan-layer"]], // scan-layer: /api/server-config's ocr
   ["backend/gamma/hosted.py", ["cloud-sign-in"]], // a hosted container's plan (read-only gates every write only there)
@@ -623,7 +629,6 @@ export const RULES = [
   ["backend/gamma/offsite.py", ["settings"]], // the Off-site copies section of Backups
   ["backend/gamma/gdrive.py", ["settings"]], // Backups › Backup destinations › Google Drive
   ["backend/gamma/onedrive.py", ["settings"]], // … › OneDrive
-  ["backend/gamma/cloud_*.py", ["settings"]], // what the clouds share: HTTP, OAuth, the connection
   ["backend/gamma/snapshot_copies.py", ["settings"]], // the copies in every backup destination
   ["backend/gamma/s3.py", ["settings"]],
   ["backend/gamma/backup_store.py", ["settings"]], // what every backup destination shares

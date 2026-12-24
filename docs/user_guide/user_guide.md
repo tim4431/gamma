@@ -709,19 +709,31 @@ Your library lives on your server. For the train or a lab without Wi-Fi, keep an
 
 In a workspace you own, open **Add → Add GitHub repository…**. You can also paste a GitHub repository URL into **Add** and press Enter. A desktop app or a computer running Git is optional.
 
-1. Enter `owner/repository` or a GitHub.com repository URL. Leave **Branch** empty for the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
-2. Public projects can be read anonymously. For a private repository or to push, [create a fine-grained token](https://github.com/settings/personal-access-tokens/new). Limit it to that repository and give **Contents** read access, or read and write for publishing. Enter the token on a trusted Gamma server over HTTPS. Each workspace owner connects their own token.
+1. Connect GitHub once. Choose **Connect → Sign in at GitHub…**, copy the code, enter it on GitHub's page and allow Gamma. Then choose at GitHub which repositories Gamma may use, all of them or only some. Where your server does not offer this, connect with an access token: see [below](#connecting-with-a-token). A public repository needs no connection to read.
+2. Choose a repository. Type part of its name to search. **Enter a URL instead** takes any other repository, such as a public one. **Branch** starts at the default branch. To work on one project inside a larger repository, put a relative path such as `papers/thesis` in **Directory**.
 3. Choose **Preview files**. Check the list, the branch and the excluded paths. **Everyone with access to the workspace can see the imported files**, including files copied from a private repository. Select **Add synced folder** to import that version.
 
 Open a source file and edit it in the [code editor](#code-editor). Changes autosave in Gamma. The folder button in the editor switches files. Choose **Manage files…** to find a file or, as an owner, create, upload, move or delete one. Enter a path such as `chapters/results.tex` to create subfolders. A rename can move a file to a new directory.
 
 **To sync**, click the branch in the editor or **GitHub** in the folder. An up arrow counts saved files with changes. A down arrow means the branch moved. Expand a file to see the difference. When both sides edited the same text, choose **Keep Gamma** or **Take GitHub**. Either choice retains independent changes. If there are several conflicts in a text file, expand it to pick a version for each passage. The buttons below the comparison choose one side for the whole file. Use **Download ZIP** to keep a copy of your saved files before pulling. **Delete file** means that side deleted it. Choose **Pull changes** to apply the result. A pull never publishes your edits.
 
-Review outstanding suggestions and select the files you want to publish. Include both paths for a rename. Enter a commit message and choose **Commit and push**. If GitHub has moved on, check again and pull first. A protected branch may require your usual GitHub review process.
+Others can keep writing while you pull or push: only a change to a file you are pulling or pushing asks you to look again. Review outstanding suggestions and select the files you want to publish. Include both paths for a rename. Enter a commit message and choose **Commit and push**. If GitHub has moved on, check again and pull first. A protected branch may require your usual GitHub review process.
 
 **For LaTeX**, type a citation key, title or label inside `\cite{` or `\ref{`. The editor also suggests paths in `\input{`, `\includegraphics{` and bibliography commands. Use the arrow keys and Tab to accept, or click a suggestion. Escape closes the list.
 
-Choose **Access** in GitHub sync to replace or remove your token. To disconnect the folder, open its menu and choose **Stop syncing…**. You can keep the files as ordinary Gamma pages or remove them. The repository on GitHub stays unchanged.
+Your connection serves every GitHub folder in the workspaces you own. **Settings → Workspaces → GitHub** shows it, and **Manage** there chooses the repositories Gamma may use, connects again or disconnects. Disconnecting makes Gamma forget its access and leaves the folders. To end it at GitHub too, choose **See Gamma's access at GitHub** first and remove Gamma there. Each workspace owner connects their own account.
+
+**Access** in GitHub sync has the folder's settings. **Branch** follows another branch, for example when yours was merged and deleted. The next check shows how the new branch differs. A repository that is renamed or moved on GitHub keeps syncing.
+
+#### Connecting with a token
+
+Choose **Use an access token…** (or **Connect…**) and follow **Create a fine-grained token**. Select the repositories and give **Contents** read access, or read and write for publishing. Enter the token only on a server you trust, over HTTPS.
+
+**Use a token for this repository only**, in the Add dialog or under **Access**, keeps a token for one folder instead of your connection. A repository you were invited to as an outside collaborator needs this, with a classic token.
+
+#### Disconnecting a folder
+
+Open the folder's menu and choose **Stop syncing…**. You can keep the files as ordinary Gamma pages or remove them. The repository on GitHub stays unchanged.
 
 ### Synced folders and files
 

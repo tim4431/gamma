@@ -1,16 +1,21 @@
 """GitHub.com only. Resolve a branch once, read immutable objects, commit
 against that exact head. No checkout, shell, git configuration or hooks.
+A linked repository is addressed by its ID, which a rename or a transfer
+keeps.
 """
 
 import base64
 import hashlib
 import io
 import json
+import math
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.client import HTTPException
 from urllib.parse import quote, urlsplit
@@ -24,7 +29,13 @@ MAX_FILES = 1000
 MAX_FILE = 16 << 20
 MAX_PROJECT = 64 << 20
 MAX_PUSH = MAX_FILE
+PAGE = 100          # GitHub's largest page of a listing
+MAX_LISTED = 1000   # repositories to choose from
+MAX_BRANCHES = 500
+BLOB_THREADS = 4    # GitHub allows 900 reads a minute
+RETRY_S = 1
 INVALID = "GitHub returned an incomplete response. Try again."
+RENAMED = re.compile(re.escape(API) + r"/repositories/\d+(?:[/?].*)?")
 MOVED = "The branch changed on GitHub. Check for changes and pull before pushing."
 
 
@@ -36,7 +47,7 @@ class Problem(Exception):
 
 def repository(value: str) -> str:
     match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)?"
-                         r"([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,104})/?", value.strip(), re.I | re.ASCII)
+                         r"([a-z0-9][a-z0-9_-]{0,38})/([a-z0-9._-]{1,104})/?", value.strip(), re.I | re.ASCII)
     if match and match[2].removesuffix(".git") not in ("", ".", ".."):
         return f"{match[1]}/{match[2].removesuffix('.git')}"
     raise Problem("Enter owner/repository or a GitHub.com repository URL.")
@@ -113,13 +124,69 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20):
+def _redirect(url: str, error, token: str) -> tuple[str, str] | None:
+    """Where GitHub may send a read, and the token to send along: a renamed
+    or transferred repository's address by ID, or an archive's signed
+    download address, which gets none."""
+    location = error.headers.get("Location", "")
+    if error.code in (301, 302, 307, 308) and url.startswith(API + "/repos/") and RENAMED.fullmatch(location):
+        return location, token
+    if error.code == 302 and url.startswith((API + "/repos/", API + "/repositories/")) and "/zipball/" in url:
+        parsed = urlsplit(location)
+        if parsed.scheme == "https" and parsed.netloc == "codeload.github.com":
+            return location, ""
+    return None
+
+
+def _limited(error) -> int:
+    """The minutes to wait when GitHub is limiting requests, else 0. A
+    secondary limit is a 403 that only its body or Retry-After tells apart
+    from a missing permission."""
+    if error.code not in (403, 429):
+        return 0
+    wait, spent = error.headers.get("Retry-After", ""), error.headers.get("X-RateLimit-Remaining") == "0"
+    if error.code == 403 and not wait and not spent:
+        try:
+            if b"rate limit" not in error.read(64 << 10).lower():
+                return 0
+        except (OSError, HTTPException):
+            return 0
+    reset = error.headers.get("X-RateLimit-Reset", "")
+    seconds = int(wait) if wait.isdigit() else int(reset) - time.time() if spent and reset.isdigit() else 60
+    return max(1, math.ceil(seconds / 60))
+
+
+def _refusal(error, token: str) -> Problem:
+    """What a refusal means, in Gamma's words: never the answer's own, which
+    can hold a signed address. A refused credential is a 403 here, since a
+    401 tells the app that Gamma itself signed the person out."""
+    if minutes := _limited(error):
+        more = "" if token else " Connect GitHub for a higher limit."
+        return Problem(f"GitHub is limiting requests. Try again in about {minutes} min.{more}", 429)
+    if error.code == 401:
+        return Problem("GitHub no longer accepts this sign-in or token. It expired or was revoked. Connect again.", 403)
+    if error.code == 403:
+        if error.headers.get("X-GitHub-SSO", "").startswith("required"):
+            return Problem("This organization uses single sign-on. Authorize your GitHub connection for it on GitHub.", 403)
+        return Problem("GitHub refused access. Check what your GitHub connection may do in this repository.", 403)
+    if error.code == 404:
+        return Problem("GitHub has no such repository or branch, or your GitHub connection cannot see it." if token else
+                       "GitHub has no public repository or branch by this name. Connect GitHub for a private one.", 403)
+    if error.code in (409, 422):
+        return Problem("GitHub refused this operation. Check for an empty or protected branch.", 409)
+    return Problem("GitHub could not complete the request. Try again.", 502)
+
+
+def _request(url: str, token: str, *, body=None, accept="application/vnd.github+json", limit=10 << 20, again=True):
+    """One call. A read is tried once more after a server error or a broken
+    connection. A commit never is: it may have landed."""
     headers = {"Accept": accept, "User-Agent": "Gamma-GitHub-Sync"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, headers=headers, data=json.dumps(body).encode() if body else None)
+    again = again and body is None
     try:
         with net_proxy.build_opener(_NoRedirect()).open(req, timeout=35) as response:
             data = response.read(limit + 1)
@@ -128,21 +195,89 @@ def _request(url: str, token: str, *, body=None, accept="application/vnd.github+
             return data
     except urllib.error.HTTPError as error:
         with error:
-            if error.code == 302 and url.startswith(API + "/repos/") and "/zipball/" in url:
-                location = error.headers.get("Location", "")
-                parsed = urlsplit(location)
-                if parsed.scheme == "https" and parsed.netloc == "codeload.github.com":
-                    return _request(location, "", accept="application/zip", limit=limit)
-            if error.code == 429 or error.headers.get("X-RateLimit-Remaining") == "0":
-                raise Problem("GitHub rate limit reached. Try later or connect a token.", 429) from None
-            if error.code in (401, 403, 404):
-                raise Problem("Check the repository, branch and GitHub token permissions.", 403) from None
-            if error.code in (409, 422):
-                raise Problem("GitHub refused this operation. Check for an empty or protected branch.", 409) from None
-            raise Problem("GitHub could not complete the request. Try again.", 502) from None
-    except (OSError, HTTPException):
+            if body is None and (target := _redirect(url, error, token)):
+                return _request(target[0], target[1], accept=accept, limit=limit, again=again)
+            if error.code < 500 or not again:
+                raise _refusal(error, token) from None
+    except (OSError, HTTPException) as error:
         # Never include exception bodies, signed archive URLs or request headers.
-        raise Problem("Unable to reach GitHub. Check for changes before retrying.", 502) from None
+        if not again or isinstance(getattr(error, "reason", error), TimeoutError):
+            raise Problem("Unable to reach GitHub. Check for changes before retrying.", 502) from None
+    time.sleep(RETRY_S)
+    return _request(url, token, accept=accept, limit=limit, again=False)
+
+
+def _answer(raw: bytes, kind: type = dict):
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        result = None
+    if not isinstance(result, kind):
+        raise Problem(INVALID, 502)
+    return result
+
+
+def read(url: str, token: str, kind: type = dict):
+    """A read's answer: an object, or the list ``kind`` asks for."""
+    return _answer(_request(url, token), kind)
+
+
+def _pages(url: str, token: str, limit: int, key: str = "") -> tuple[list[dict], bool]:
+    """A listing's items (under ``key`` where the answer wraps them), at
+    most ``limit``, and whether there may be more."""
+    items = []
+    for page in range(1, limit // PAGE + 1):
+        answer = read(f"{url}{'&' if '?' in url else '?'}per_page={PAGE}&page={page}", token, dict if key else list)
+        found = answer.get(key) if key else answer
+        if not isinstance(found, list) or not all(isinstance(item, dict) for item in found):
+            raise Problem(INVALID, 502)
+        items += found
+        if len(found) < PAGE:
+            return items, False
+    return items, True
+
+
+def check_token(token: str) -> str:
+    if token and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,512}", token):
+        raise Problem("Enter a valid GitHub token.")
+    return token
+
+
+def _listed(item: dict, write: bool) -> dict:
+    allowed_to = item.get("permissions")
+    archived = item.get("archived") is True
+    return {"repo": repository(str(item.get("full_name"))), "private": item.get("private") is True,
+            "archived": archived, "branch": str(item.get("default_branch") or ""),
+            "pushed_at": str(item.get("pushed_at") or ""),
+            "push": write and not archived and isinstance(allowed_to, dict) and allowed_to.get("push") is True}
+
+
+def repositories(token: str, *, app: bool) -> tuple[list[dict], bool]:
+    """The repositories a connection reaches, newest push first, and whether
+    there are more than ``MAX_LISTED``. ``app``: those the person let
+    Gamma's GitHub App use, in each account it is installed on. A token
+    says nothing about its own limits, so ``push`` is then what the person
+    may do."""
+    if not app:
+        found, more = _pages(API + "/user/repos?sort=pushed", token, MAX_LISTED)
+        rows = [_listed(item, True) for item in found]
+    else:
+        installed, more = _pages(API + "/user/installations", token, PAGE, "installations")
+        rows = []
+        for install in installed:
+            if install.get("suspended_at") or not isinstance(install.get("id"), int):
+                continue
+            if len(rows) >= MAX_LISTED:
+                more = True
+                break
+            granted = install.get("permissions")
+            write = isinstance(granted, dict) and granted.get("contents") == "write"
+            found, rest = _pages(f"{API}/user/installations/{install['id']}/repositories", token,
+                                 MAX_LISTED, "repositories")
+            rows += [_listed(item, write) for item in found]
+            more = more or rest
+    rows.sort(key=lambda row: row["pushed_at"], reverse=True)
+    return rows[:MAX_LISTED], more or len(rows) > MAX_LISTED
 
 
 @dataclass(frozen=True)
@@ -154,31 +289,30 @@ class Snapshot:
 
 
 class GitHub:
-    def __init__(self, repo: str, token: str, directory: str = ""):
+    def __init__(self, repo: str, token: str, directory: str = "", repo_id: int = 0):
         self.repo = repository(repo)
-        if token and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,512}", token):
-            raise Problem("Enter a valid GitHub token.")
-        self._token = token
-        self.base = f"{API}/repos/{self.repo}"
+        self._token = check_token(token)
+        self.base = f"{API}/repositories/{repo_id}" if repo_id else f"{API}/repos/{self.repo}"
         if directory and not valid_path(directory):
             raise Problem("Enter a directory relative to the repository root.")
         self.prefix = directory + "/" if directory else ""
 
-    def _json(self, path="", *, body=None):
-        try:
-            result = json.loads(_request(self.base + path if body is None else API + "/graphql",
-                                         self._token, body=body))
-            if isinstance(result, dict):
-                return result
-        except ValueError:
-            pass
-        raise Problem(INVALID, 502)
+    def _json(self, path=""):
+        return read(self.base + path, self._token)
 
     def info(self) -> tuple[int, str]:
+        """The repository's ID and default branch. Takes the name it has now
+        and addresses it by ID from here on."""
         data = self._json()
         if not isinstance(data.get("id"), int) or not isinstance(data.get("default_branch"), str):
             raise Problem(INVALID, 502)
+        self.repo = repository(str(data.get("full_name")))
+        self.base = f"{API}/repositories/{data['id']}"
         return data["id"], data["default_branch"]
+
+    def branches(self) -> tuple[list[str], bool]:
+        rows, more = _pages(self.base + "/branches", self._token, MAX_BRANCHES)
+        return [row["name"] for row in rows if isinstance(row.get("name"), str)], more
 
     def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
         """Resolve a branch or tag once. Download only that commit."""
@@ -194,29 +328,36 @@ class GitHub:
             raise Problem(INVALID, 502)
         return oid(ref["object"].get("sha"))
 
-    def snapshot(self, head: str) -> Snapshot:
-        commit = self._json("/git/commits/" + oid(head))
-        if commit.get("sha") != head or not isinstance(commit.get("tree"), dict):
-            raise Problem(INVALID, 502)
-        tree = self._json("/git/trees/" + oid(commit["tree"].get("sha")) + "?recursive=1")
+    def _tree(self, sha: str, *, recursive=False) -> list[dict]:
+        tree = self._json("/git/trees/" + oid(sha) + ("?recursive=1" if recursive else ""))
         if tree.get("truncated"):
-            raise Problem("GitHub returned a partial file tree. Sync requires the complete tree.", 413)
-        if tree.get("truncated") is not False or not isinstance(tree.get("tree"), list):
+            raise Problem("GitHub returned a partial file tree. Sync requires the complete tree. "
+                          "Choose a smaller directory.", 413)
+        entries = tree.get("tree")
+        if (tree.get("truncated") is not False or not isinstance(entries, list)
+                or not all(isinstance(entry, dict) and isinstance(entry.get("path"), str) for entry in entries)):
             raise Problem(INVALID, 502)
-        files, skipped, size = {}, [], 0
-        for entry in tree["tree"]:
-            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
-                raise Problem(INVALID, 502)
-            full = entry["path"]
-            if entry.get("type") == "tree":
-                continue
+        return entries
+
+    def snapshot(self, head: str) -> Snapshot:
+        """The linked directory at one commit, which names its root tree.
+        Walk to it one level at a time, so the size of the rest of the
+        repository does not matter."""
+        sha = head
+        for name in self.prefix.split("/")[:-1]:
+            entry = next((entry for entry in self._tree(sha) if entry["path"] == name), None)
+            if entry is None:
+                return Snapshot(head, {}, [], 0)
             # A file, symlink or submodule in place of the linked directory
             # or an ancestor is not a deletion of all the selected files.
-            if self.prefix.startswith(full + "/"):
+            if entry.get("type") != "tree":
                 raise Problem("A file now occupies the linked directory or a parent. Resolve it on GitHub.", 409)
-            if not full.startswith(self.prefix):
+            sha = entry.get("sha")
+        files, skipped, size = {}, [], 0
+        for entry in self._tree(sha, recursive=True):
+            path = entry["path"]
+            if entry.get("type") == "tree":
                 continue
-            path = full[len(self.prefix):]
             if entry.get("mode") != "100644" or entry.get("type") != "blob" or not allowed(path, self.prefix):
                 skipped.append(path)
                 continue
@@ -267,18 +408,22 @@ class GitHub:
             except (zipfile.BadZipFile, RuntimeError, OSError):
                 raise Problem(INVALID, 502) from None
         by_sha = {snapshot.files[p]: data for p, data in found.items()}
-        for path in sorted(paths - found.keys()):
-            sha = snapshot.files[path]
-            if sha not in by_sha:
-                by_sha[sha] = self.blob(sha)
-            found[path] = by_sha[sha]
+        missing = sorted({snapshot.files[p] for p in paths} - by_sha.keys())
+        if missing:
+            pool = ThreadPoolExecutor(BLOB_THREADS)
+            try:
+                by_sha.update(zip(missing, pool.map(self.blob, missing)))
+            finally:
+                pool.shutdown(cancel_futures=True)  # the first failure ends the download
+        for path in paths - found.keys():
+            found[path] = by_sha[snapshot.files[path]]
         for path, data in found.items():
             reject_lfs(path, data)
         return found
 
     def push(self, branch: str, head: str, message: str, changes: dict[str, bytes | None]) -> str:
         if not self._token:
-            raise Problem("Connect a GitHub token with Contents write access to push.", 403)
+            raise Problem("Connect GitHub with write access to this repository to push.", 403)
         if not changes or not message.strip():
             raise Problem("Select changes and enter a commit message.")
         if sum(len(data or b"") for data in changes.values()) > MAX_PUSH:
@@ -294,7 +439,7 @@ class GitHub:
                 reject_lfs(path, data)
                 additions.append({"path": full, "contents": base64.b64encode(data).decode("ascii")})
         title, _, body = message.strip().partition("\n")
-        result = self._json(body={
+        result = _answer(_request(API + "/graphql", self._token, body={
             "query": "mutation Push($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input)"
                      "{commit{oid}}}",
             "variables": {"input": {
@@ -302,11 +447,15 @@ class GitHub:
                 "expectedHeadOid": oid(head), "message": {"headline": title, "body": body.strip()},
                 "fileChanges": {"additions": additions, "deletions": deletions},
             }},
-        })
+        }))
         if result.get("errors"):
-            if any(error.get("type") == "STALE_DATA" for error in result["errors"] if isinstance(error, dict)):
+            kinds = {error.get("type") for error in result["errors"] if isinstance(error, dict)}
+            if "STALE_DATA" in kinds:
                 raise Problem(MOVED, 409)
-            raise Problem("GitHub refused the commit. Check for new commits, branch rules and Contents write access.", 409)
+            if "RATE_LIMITED" in kinds:
+                raise Problem("GitHub is limiting requests. Try again later.", 429)
+            raise Problem("GitHub refused the commit. Check for new commits, branch rules and whether your GitHub "
+                          "connection may write to this repository.", 409)
         try:
             return oid(result["data"]["createCommitOnBranch"]["commit"]["oid"])
         except (KeyError, TypeError):

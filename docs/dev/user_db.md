@@ -91,11 +91,14 @@ All state is SQLite + files on disk under a data directory (env
     and source files (`file-review`), both `true` for Reviewing
     ([ai.md](ai.md#reviewing-changes)), the
     AI provider entries, the machine-translation and online
-    search services with their secrets, the seen notices, and the connected
+    search services with their secrets, the seen notices, the connected
     Zotero account, `zotero-account`: the Zotero user, a hint of the key,
     what it could do, how it came and the key itself, sealed with the data
     directory's key; never served by `/api/prefs`, never in the synced
-    profile; [zotero_sync.md](zotero_sync.md#accounts-and-access)).
+    profile; [zotero_sync.md](zotero_sync.md#accounts-and-access), and the
+    connected GitHub account, `github-account`, kept the same way: the
+    login, how it was connected and its tokens
+    ([github_folders.md](github_folders.md#the-accounts-connection))).
     Everything that names a workspace's pages (open tabs, recents, reading
     positions) is kept in that workspace's pages.db (`workspace_prefs`,
     below) from migration step 34 on. The rows here with a workspace id are
@@ -160,9 +163,10 @@ All state is SQLite + files on disk under a data directory (env
     network proxy (`proxy`: `{mode, server, username, password, bypass,
     proxy_dns}` as JSON, the password encrypted the same way;
     [network_proxy.md](network_proxy.md));
-  - `github_tokens` — encrypted GitHub credentials, scoped to one account,
-    workspace, folder, repository ID, branch and directory. Created on open.
-    See [GitHub folders](github_folders.md).
+  - `github_tokens` — encrypted GitHub tokens kept for one folder alone, per
+    workspace, folder and owner, and for one repository ID. Created on open.
+    The account's own connection is the preference `github-account`. See
+    [GitHub folders](github_folders.md#identity-and-data).
   - `publisher_sessions` — encrypted publisher cookie snapshots per
     `(user_id, host)`, each sealed with its account's id, imported by the
     Connector ([extension.md](extension.md));

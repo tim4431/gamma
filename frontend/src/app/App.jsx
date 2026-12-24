@@ -14987,7 +14987,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       ) : null}
       {github.dialog ? (
         <LazyBoundary>
-          <GitHubDialog {...github.dialog} onClose={github.close} onOpen={openPage}
+          <GitHubDialog {...github.dialog} confirm={setConfirmBox} onClose={github.close} onOpen={openPage}
             onChanged={async (project, added) => {
               await fetchHomeBlocks();
               refreshQuota();
