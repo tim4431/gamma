@@ -28,7 +28,7 @@ sites/
                    doc.html one with the documentation sidebar
   build.mjs        assembles dist/ (see below)
   extensions.mjs  generates the public directory, detail pages and JSON indexes
-  community.json  the community part of the extension directory
+  official.json, community.json  the two parts of the extension directory
   src/index.js     the Worker: sends www and plain http to https://gammapdf.com,
                    serves everything else from the assets binding
   wrangler.jsonc   the Worker config, custom domains gammapdf.com + www
@@ -204,9 +204,10 @@ directory URL, as the Worker's `auto-trailing-slash` handling does).
 
 ## Extension directory
 
-[extensions.mjs](extensions.mjs) reads the [official release index](../backend/gamma/extensions/official.json)
-with its reviewed manifests and [community.json](community.json) during the
-build. It never imports extension code. Every value from a manifest is
+This site is the one register of extensions, and every Gamma server asks it
+which ones exist. [extensions.mjs](extensions.mjs) builds it from
+[official.json](official.json) and [community.json](community.json). It never
+imports extension code. Every value from a manifest is
 escaped. The site publishes these resources.
 
 | Path | Contents |
@@ -221,8 +222,8 @@ The stars and the last push come from the GitHub API when `GITHUB_TOKEN` is
 set, as it is in the workflow. A repository that does not answer goes
 without them. They are as old as the last deployment.
 
-[tools/extension_directory.py](../tools/extension_directory.py) checks both
-files and writes `community.json`. See the
+[tools/extension_directory.py](../tools/extension_directory.py) checks and
+writes both files. See the
 [listing rules](../docs/extensions/publishing.md#1-prepare-the-repository).
 
 The header's **Extensions** link opens the marketplace on desktop and in
@@ -265,8 +266,7 @@ cd sites
 npm run deploy     # build + wrangler deploy
 ```
 
-From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, the official list `backend/gamma/extensions/official.json`,
-`docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
+From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
 expanded, the extension directory's rules, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`
 skill (`gh workflow run site.yml --ref dev`), so the site ships without a

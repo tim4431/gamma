@@ -668,9 +668,8 @@ dispatch, it needs the file on `main` once before the first run.
 ## `site.yml`
 
 gammapdf.com ([sites/README.md](../../sites/README.md)) builds its
-[extension directory](../../sites/README.md#extension-directory) from the
-official list `backend/gamma/extensions/official.json` and from
-`sites/community.json`.
+[extension directory](../../sites/README.md#extension-directory) from
+`sites/official.json` and `sites/community.json`.
 The workflow also watches `sites/`, `PRIVACY.md`, `TERMS.md`, `desktop/ui/fonts/` (the
 Inter file the pages use), `docker-compose.yml.example` (the front page shows
 it) and `docs/`: the artwork the build copies and the user guide and the design pages it
@@ -698,8 +697,8 @@ extension pages.
 
 ## `extension-directory.yml`
 
-The community part of the [extension directory](../extensions/standard.md#the-directory),
-`sites/community.json`. All of its rules are in
+The [extension directory](../extensions/standard.md#the-directory),
+`sites/community.json` and `sites/official.json`. All of its rules are in
 [tools/extension_directory.py](../../tools/extension_directory.py), which
 needs Python alone and reads a package without running it.
 
@@ -715,7 +714,8 @@ needs Python alone and reads a package without running it.
   `github-actions[bot]` counts. The commit is checked again, the whole
   directory with it, and a pull request to `main` on
   `extension-directory/<issue>` closes the issue when merged.
-- `update` runs daily and by hand. Newer version tags of listed packages go
+- `update` runs daily and by hand. Newer version tags of listed packages,
+  official ones included, go
   in one pull request on `extension-directory/updates`. A package that fails
   its check is named in the log and holds nothing up. The branch keeps what
   it proposed last, with the versions in its commit message, so a pull

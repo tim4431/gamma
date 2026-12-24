@@ -7,14 +7,12 @@ import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness
 // Keep the browser on an intercepted origin until it visits the test server.
 async function serveDirectory(ctx, folder) {
   const root = path.join(folder, "site");
-  const packages = path.join(root, "backend/gamma/extensions");
-  fs.mkdirSync(packages, { recursive: true });
+  fs.mkdirSync(path.join(root, "sites"), { recursive: true });
   const id = "example.listener", name = "Page listener";
   const release = { version: "1.0.0", apiVersion: 2 };
   const index = { [id]: { name, repository: "https://github.com/sample/" + id,
     releases: [{ ...release, commit: "a".repeat(40) }], manifest: { id, name, ...release, activate: true } } };
-  fs.writeFileSync(path.join(packages, "official.json"), JSON.stringify(index));
-  fs.mkdirSync(path.join(root, "sites"));
+  fs.writeFileSync(path.join(root, "sites/official.json"), JSON.stringify(index));
   // Strangers write these, one of them withdrawn since.
   const community = (key, manifest, extra) => ({ [key]: { name: manifest.name, repository: "https://github.com/" + key.replace(".", "/"),
     releases: [{ ...release, commit: "c".repeat(40) }], manifest: { id: key, ...release, ...manifest }, ...extra } });
@@ -153,6 +151,30 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
     await server.start();
     await server.manage("create-user", "ext-reader", "reader-password");
     const user = await new Account(server, "ext-reader", "reader-password").login();
+    await step("extensions: a server that never read the directory waits for it and says what it needs", async () => {
+      const ctx = await user.context(browser);
+      try {
+        const link = server.base + "/?extension=lab-tools.flash-cards";
+        const unread = await (await ctx.request.get(server.base + "/api/extensions/market/catalog")).json();
+        assertEq(unread.listings.length + unread.community.length, 0, "Gamma has no list of its own");
+        assert(unread.stale && !unread.checkedAt);
+        let answer;
+        const asked = new Promise((resolve) => { answer = resolve; });
+        const refresh = "**/api/extensions/market/refresh";
+        await ctx.route(refresh, async (route) => { await asked; await route.fulfill({ json: { ...unread, stale: false, problem: "offline" } }); });
+        const page = await openPage(ctx, link);
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        await market.locator(".marketList").getByText("Loading…").waitFor();
+        answer();
+        await market.getByText(/has to reach gammapdf\.com once/).waitFor();
+        await market.getByText("No extensions are listed yet.").waitFor();
+        assertEq(await market.getByText(/No extension matches/).count(), 0, "nobody knows yet whether the link is right");
+        await ctx.unroute(refresh);
+        await page.goto(link);
+        await market.getByRole("heading", { name: "Flash cards" }).first().waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
     await step("extensions: the public directory opens only the chosen listing on a user's server", async () => {
       const ctx = await user.context(browser);
       try {

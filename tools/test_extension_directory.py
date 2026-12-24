@@ -76,10 +76,10 @@ class DirectoryTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        self.community = self.tmp / "community.json"
-        self.given({})
+        self.lists = {channel: self.tmp / f"{channel}.json" for channel in ("official", "community")}
+        self.given({}, official=listing("tim4431/daily", "daily-arxiv"))
         self.hub(Hub())
-        change = patch.object(directory, "COMMUNITY", self.community)
+        change = patch.object(directory, "LISTS", self.lists)
         change.start()
         self.addCleanup(change.stop)
 
@@ -90,11 +90,13 @@ class DirectoryTest(unittest.TestCase):
         self.addCleanup(changes.stop)
         return hub
 
-    def given(self, entries):
-        self.community.write_text(json.dumps(entries))
+    def given(self, entries, official=None):
+        self.lists["community"].write_text(json.dumps(entries))
+        if official is not None:
+            self.lists["official"].write_text(json.dumps(official))
 
-    def listed(self):
-        return json.loads(self.community.read_text())
+    def listed(self, channel="community"):
+        return json.loads(self.lists[channel].read_text())
 
     def run_tool(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -246,14 +248,54 @@ class DirectoryTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("ref=" + tag, out)
 
-    def test_an_official_package_is_not_a_community_one(self):
-        official = "tim4431/gamma-daily-arxiv"
-        hub = Hub(commits={A: package(id="daily-arxiv", version="9.0.0")}, tags={"v9.0.0": A})
-        hub.repositories = {official: hub.repositories[REPO]}
-        self.hub(hub)
-        code, _, err = self.run_tool("add", official, "--ref", "v9.0.0")
-        self.assertEqual(code, 1)
-        self.assertIn("is an official extension", err)
+    def test_an_official_extension_is_registered_like_any_other(self):
+        hub = self.hub(Hub(commits={A: package(id="reading-tools")}))
+        self.given({}, official={})
+        # Only a maintainer starts such a listing. Its id is free to choose.
+        self.assertIn("owner: acme-", self.run_tool("add", REPO, "--ref", "v1.0.0")[2])
+        self.assertFalse(self.submit(issue())[0]["ok"])
+        code, message, _ = self.run_tool("add", REPO, "--ref", "v1.0.0", "--official")
+        self.assertEqual((code, message.splitlines()[0]), (0, "List reading-tools 1.0.0"))
+        # From then on its tags are found and submitted as everybody's are.
+        hub.repositories[REPO].update(tags={"v1.1.0": B, "v1.0.0": A}, commits={
+            A: package(id="reading-tools"), B: package(id="reading-tools", version="1.1.0"),
+            C: package(id="reading-tools", version="1.2.0")})
+        code, message, _ = self.run_tool("update")
+        self.assertEqual((code, message.splitlines()[0]), (0, "Update reading-tools to 1.1.0"))
+        hub.repositories[REPO]["tags"]["v1.2.0"] = C
+        result, comment = self.submit(issue(ref="v1.2.0"))
+        self.assertTrue(result["ok"])
+        self.assertIn("Listed now: 1.1.0", comment)
+        self.assertEqual(self.approve(("github-actions[bot]", comment))[0], 0)
+        self.assertEqual([r["commit"] for r in self.listed("official")["reading-tools"]["releases"]], [C, B, A])
+        self.assertEqual(self.listed(), {})
+        self.assertEqual(self.run_tool("check")[0], 0)
+        self.assertEqual(self.run_tool("withdraw", "reading-tools", "Broken.")[0], 0)
+        self.assertEqual(self.listed("official")["reading-tools"]["withdrawn"], "Broken.")
+        # Another repository gets neither the id nor the place.
+        hub.repositories = {"mallory/x": {"private": False, "tags": {"v9.0.0": A}, "commits": {
+            A: package(id="reading-tools", version="9.0.0")}}}
+        self.assertIn(f"belongs to https://github.com/{REPO}", self.run_tool("add", "mallory/x", "--ref", "v9.0.0")[2])
+
+    def test_an_official_id_leaves_the_websites_addresses_alone(self):
+        for key, problem in {"index.json": "must not end in .json", "publish": "an address of the website"}.items():
+            with self.subTest(key):
+                self.hub(Hub(commits={A: package(id=key)}))
+                self.assertIn(problem, self.run_tool("add", REPO, "--ref", "v1.0.0", "--official")[2])
+                self.given({}, official=listing(key=key))
+                self.assertIn(problem, self.run_tool("check")[2])
+                self.given({}, official={})
+
+    def test_a_community_extension_can_become_official(self):
+        self.given(listing(releases=(("0.9.0", C),), withdrawn=""))
+        self.assertEqual(self.run_tool("add", REPO, "--ref", "v1.0.0", "--official")[0], 0)
+        self.assertEqual(self.listed(), {})
+        entry = self.listed("official")["acme-tools"]
+        self.assertEqual(([r["commit"] for r in entry["releases"]], entry["withdrawn"]), ([A, C], ""))
+        self.assertEqual(list(self.listed("official")), ["acme-tools", "daily-arxiv"])
+        before = {"official": {}, "community": listing(releases=(("0.9.0", C),), withdrawn="")}
+        self.assertEqual(self.run_tool("check", "--against", self.file("index.json", {
+            **before, "official": listing("tim4431/daily", "daily-arxiv")}))[0], 0)
 
     def test_a_submission_becomes_a_listing_of_the_checked_commit(self):
         hub = self.hub(Hub())
@@ -323,7 +365,7 @@ class DirectoryTest(unittest.TestCase):
     def test_update_takes_the_newest_version_tag(self):
         broken = {**listing("acme/gone", "acme-gone"), **listing("acme/loud", "acme-loud")}
         withdrawn = listing("acme/old", "acme-old", withdrawn="unsafe")
-        self.given({**broken, **withdrawn, **listing()})
+        self.given({**broken, **withdrawn, **listing()}, official={})
         hub = self.hub(Hub(tags={"v1.9.0": B, "v1.10.0": C, "v1.0.0": A, "v2.0.0-beta": B, "nightly": B},
                            commits={C: package(version="1.10.0", name="Acme tools 2")}))
         hub.repositories["acme/old"] = {"private": False, "tags": {"v2.0.0": B}, "commits": {}}

@@ -40,6 +40,7 @@ jobs:
           sparse-checkout: |
             /tools/extension_directory.py
             /backend/gamma/
+            /sites/official.json
             /sites/community.json
       - uses: actions/setup-python@v7
         with:

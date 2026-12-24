@@ -82,7 +82,7 @@ class Registry:
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
     installing: threading.Lock = field(default_factory=threading.Lock, compare=False)   # one install or removal at a time
     previews: dict = field(default_factory=dict, repr=False)
-    directory: object = None   # the accepted directory.Directory, None before the first refresh
+    directory: object = None   # the accepted directory.Directory, None until the first refresh
     refreshing: threading.Lock = field(default_factory=threading.Lock, compare=False)
     retry_at: float = 0        # when an automatic refresh may try again after a failure
     problem: str = ""          # why the last refresh was incomplete: "", "offline" or "limited"

@@ -7,7 +7,7 @@ import pytest
 from jsonschema import Draft7Validator
 
 from gamma.extensions.__main__ import main, resolve
-from gamma.extensions.manifest import API_VERSION, OFFICIAL, inspect_package, supports
+from gamma.extensions.manifest import inspect_package, supports
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,7 +65,7 @@ def test_editor_schema_accepts_packages_and_rejects_a_schedule_without_a_job():
     validator = Draft7Validator(schema)
     starter = ROOT / "examples/gamma-extension"
     inspect_package(starter)
-    listed = [entry["manifest"] for entry in json.loads(OFFICIAL.read_bytes()).values()]
+    listed = [entry["manifest"] for entry in json.loads((ROOT / "sites/official.json").read_bytes()).values()]
     for manifest in [json.loads((starter / "gamma.json").read_bytes()), *listed]:
         validator.validate(manifest)
     sample = {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.0.0",
@@ -88,11 +88,3 @@ def test_editor_and_loader_both_flag_manifest_typos(tmp_path, override):
     (tmp_path / "ui.js").write_text("export default () => null")
     with pytest.raises(ValueError):
         inspect_package(tmp_path)
-
-
-def test_official_index_describes_the_release_it_selects():
-    for key, entry in json.loads(OFFICIAL.read_bytes()).items():
-        selected = resolve({key: entry}, key, API_VERSION)
-        assert entry["name"] == entry["manifest"]["name"]
-        for field in ("id", "version", "apiVersion"):
-            assert selected[field] == entry["manifest"][field]

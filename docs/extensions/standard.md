@@ -1,7 +1,7 @@
 # Gamma extension compatibility and release standard
 
 **Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
-[API reference](../dev/extensions.md) · [Release index](../../backend/gamma/extensions/official.json)
+[API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
 The goal is for a maintainer to update Gamma independently of an extension,
@@ -108,8 +108,8 @@ preserves data but requires updated extension code.
 Run the following commands from `backend/` in a Gamma checkout.
 
 ```sh
-venv/bin/python -m gamma.extensions resolve gamma/extensions/official.json daily-arxiv
-venv/bin/python -m gamma.extensions resolve gamma/extensions/official.json daily-arxiv --api 1.0.0
+venv/bin/python -m gamma.extensions resolve ../sites/official.json daily-arxiv
+venv/bin/python -m gamma.extensions resolve ../sites/official.json daily-arxiv --api 1.0.0
 ```
 
 The first command targets this checkout's extension API. The second looks
@@ -206,12 +206,14 @@ side effects to tolerate a retry.
   retention, credentials, upgrade steps and rollback limits. Keep local
   data, secrets and build caches out of the repository.
 - [ ] Publish the reviewed files at an immutable revision. A Git tag such
-  as `v1.4.2` can point to it. Record the full commit in the release index.
+  as `v1.4.2` can point to it. The directory records the full commit.
 
 ## The directory
 
-`https://gammapdf.com/extensions/index.json` is what servers read and the
-[website](https://gammapdf.com/extensions/) shows. It has two parts.
+`https://gammapdf.com/extensions/index.json` is the one register of
+extensions. Servers read it and the
+[website](https://gammapdf.com/extensions/) shows it. Gamma ships no list of
+its own. The register has two parts.
 
 ```
 {"schema": 1, "official": {id: entry}, "community": {id: entry}}
@@ -219,8 +221,9 @@ entry = {"name", "repository", "manifest", "releases": [{"version", "apiVersion"
          "stars"?, "updated"?, "withdrawn"?}
 ```
 
-`official` comes from [official.json](../../backend/gamma/extensions/official.json)
+`official` comes from [sites/official.json](../../sites/official.json)
 and `community` from [sites/community.json](../../sites/community.json).
+Both follow the same rules and get their versions the same way.
 The part an entry is in says what it is, so no field of a package can claim
 to be official. The website's build adds `stars` and `updated`, the last
 push, from GitHub when it can.
@@ -235,8 +238,9 @@ move to `official` with the same repository and releases.
 
 [What a listed package needs](publishing.md#1-prepare-the-repository) is
 one set of rules in [tools/extension_directory.py](../../tools/extension_directory.py).
-It checks a submission, the daily update and a maintainer's `add`, and
-`try` gives the author the same answer for a folder. It reads the files and
+It checks a submission, the daily update and a maintainer's `add`, for both
+parts. One rule differs: an official id need not start with the owner's
+name. `try` gives the author the same answer for a folder. It reads the files and
 never imports or runs them. Authors run it on every push through
 [check-extension.yml](../dev/github_actions.md#check-extensionyml), with the
 rules of `main`. A stricter rule there turns their runs red, so change the
@@ -251,7 +255,7 @@ that is behind `main` cannot bring a withdrawn extension back.
 After a branch with a new official release was deployed, merge it before
 `main` deploys again.
 
-### List, update and withdraw a community extension
+### List, update and withdraw an extension
 
 A [submission](publishing.md#4-submit-it) is a GitHub issue. The
 [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
@@ -267,34 +271,38 @@ versions is reviewed the same way, through its compare links.
 The same steps by hand, from the repository's root with Python 3.12:
 
 ```sh
-python tools/extension_directory.py add owner/repo --ref v1.0.0
+python tools/extension_directory.py add owner/repo --ref v1.0.0       # --official for an official one
 python tools/extension_directory.py update               # or the ids to look at
 python tools/extension_directory.py withdraw owner-tool "Why it left"
 python tools/extension_directory.py check
 ```
 
-`withdraw` works for official and community extensions. The reason is
+All of it works for official and community extensions alike. The reason of `withdraw` is
 shown to everybody who has the extension, so write it for them. An empty
 reason lists the extension again and keeps the field. While an entry is
 withdrawn, `add`, `update` and submissions leave it alone.
 
 ### Add an official extension
 
-An official extension is one that Gamma's maintainers wrote or reviewed. Its
-code stays in its own repository, and Gamma lists it without including it.
-Review the package and its tests. Add its entry to
-[official.json](../../backend/gamma/extensions/official.json) and a row to
-the [official list](README.md#official-extensions). Keep historical
-releases so operators of older servers can select a compatible one.
-The index is maintained in Gamma. A package cannot declare itself official.
+An official extension is one that Gamma's maintainers wrote or reviewed. It
+is registered like any other, from its own repository and a version tag.
+Review the package and its tests, then list it:
+
+```sh
+python tools/extension_directory.py add owner/repo --ref v1.0.0 --official
+```
+
+The same command moves a community extension to the official ones, with a
+newer version. Add a row to the [official list](README.md#official-extensions).
+A package cannot declare itself official, and the issue form cannot make it
+so. Later versions need no command: the daily check proposes them.
 
 Each key in the index is the stable package id. Its object contains
 `name`, an HTTPS GitHub `repository`, the `gamma.json` of the newest release
 as `manifest` and a `releases` array, newest first. Each release has the
 manifest's `version` and `apiVersion`, plus the complete 40-character Git
-`commit`. Use one entry per version. Before merging a new release, confirm
-the commit is published and check its manifest against the index. A Git
-branch can move after review.
+`commit`, since a tag or a branch can move after review. Older releases
+stay, so a server with an older extension API still finds a compatible one.
 
 The [directory build](../../sites/README.md#extension-directory) generates
 one listing page per id and publishes the index.

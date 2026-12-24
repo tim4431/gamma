@@ -145,21 +145,22 @@ repository owner, contribution or `@id:daily-arxiv`. The filters
 `@updates` combine with text. The same row represents an installed
 package and its listing.
 
-The directory has two parts. Gamma maintainers review the source of
-**official** extensions and pin each release in the
-[release index](../../backend/gamma/extensions/official.json). Gamma
-includes the list, not the code.
-**Community** extensions are what [others publish](publishing.md). A check
-reads their files and a maintainer approves the listing, which is no audit
-of the code ([sites/community.json](../../sites/community.json)). Installation
+gammapdf.com keeps the one register of extensions, and every Gamma server
+asks it which ones exist. The register has two parts. **Official** extensions
+are written or reviewed by Gamma's maintainers
+([sites/official.json](../../sites/official.json)).
+**Community** extensions are what [others publish](publishing.md)
+([sites/community.json](../../sites/community.json)). The same check reads
+the files of both, and a maintainer approves each version. For a community
+extension that is no audit of the code. Installation
 is an operator decision either way, and a listing gives a package no
 extra permissions.
 
-| Extension | What it adds | Current package | Extension API | Source |
-|---|---|---|---|---|
-| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers as a feed or a list, likes and saves, and an optional daily Inbox reminder | [0.3.0](https://github.com/tim4431/gamma-daily-arxiv/commit/b00c60d9ab169ac2b3467cfcd761ac472bc6c5db) | 2 | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+| Extension | What it adds | Versions | Source |
+|---|---|---|---|
+| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers as a feed or a list, likes and saves, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
 
-For a server still on API 1, the index also records
+For a server still on API 1, the register also has
 [Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).
 Use the [release lookup](standard.md#choose-a-compatible-release) to find
 a compatible commit. The [Reading count starter](../../examples/gamma-extension/README.md)

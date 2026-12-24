@@ -1,5 +1,6 @@
-// The offline index, public catalog and pages refer to the same release
-// commits. The build reads JSON only, never an extension's executable files.
+// The index every Gamma server reads, the catalog and the pages refer to the
+// same release commits. The build reads JSON only, never an extension's
+// executable files.
 // tools/extension_directory.py holds the rules of the two lists read here.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,7 +61,7 @@ async function addPopularity(entries) {
 
 export async function buildExtensions({ root, repo, branch, write, esc, template }) {
   const read = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
-  const official = read('backend/gamma/extensions/official.json');
+  const official = read('sites/official.json');
   const community = read('sites/community.json');
   // Servers of before the community directory read this one, so it stays as
   // it was: no stars, nothing but official extensions.

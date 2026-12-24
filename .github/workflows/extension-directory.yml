@@ -1,4 +1,4 @@
-# The community half of the extension directory (sites/community.json,
+# The extension directory (sites/community.json and sites/official.json,
 # docs/extensions/standard.md "The directory"). A package is read as data by
 # tools/extension_directory.py and never run:
 #
@@ -121,7 +121,7 @@ jobs:
           # alone, so a pull request that somebody closed stays closed until
           # there is something newer. An open one still follows main.
           if [ -z "$ISSUE" ] && git fetch -q origin "$BRANCH"; then
-            if git diff --quiet FETCH_HEAD -- sites/community.json ||
+            if git diff --quiet FETCH_HEAD -- sites/community.json sites/official.json ||
                { [ -z "$number" ] && [ "$(git log -1 --format=%B FETCH_HEAD)" = "$(cat "$RUNNER_TEMP/message")" ]; }; then
               echo "::notice::$BRANCH proposes these versions already"
               exit 0
@@ -129,7 +129,7 @@ jobs:
           fi
           git switch -q -c "$BRANCH"
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -F "$RUNNER_TEMP/message" -- sites/community.json
+            commit -q -F "$RUNNER_TEMP/message" -- sites/community.json sites/official.json
           git push -q --force origin "$BRANCH"
           title=$(head -n 1 "$RUNNER_TEMP/message")
           tail -n +3 "$RUNNER_TEMP/message" > "$RUNNER_TEMP/body"

@@ -26,14 +26,16 @@ export function RefreshButton({ market, compact = false }) {
 }
 
 // The directory stays usable from the server's copy, so a failed refresh
-// is a note about its age rather than an error.
+// is a note about its age rather than an error. Without a copy the note says
+// what the server needs.
 export function DirectoryNote({ market }) {
   if (!market.problem) return null;
   if (market.problem === "limited") return <FormNotice tone="info" role="status">{t("GitHub is limiting requests. Some extensions were not checked for updates.")}</FormNotice>;
   if (market.problem === "github") return <FormNotice tone="info" role="status">{t("GitHub could not be reached. Some extensions were not checked for updates.")}</FormNotice>;
-  const old = !market.checkedAt || Date.now() - new Date(market.checkedAt) > OLD;
+  const old = Date.now() - new Date(market.checkedAt) > OLD;
   return <FormNotice tone="info" role="status">
-    {market.checkedAt && old ? t("The extension directory could not be read. This list is from {date}.", { date: fmtMoment(new Date(market.checkedAt)) })
+    {market.unread ? t("The extension directory could not be read. This server has to reach gammapdf.com once to list extensions.")
+      : old ? t("The extension directory could not be read. This list is from {date}.", { date: fmtMoment(new Date(market.checkedAt)) })
       : t("The extension directory could not be read. This list may be out of date.")}
   </FormNotice>;
 }

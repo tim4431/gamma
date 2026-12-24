@@ -6,8 +6,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-# The packages Gamma lists as official. It ships none of their code.
-OFFICIAL = Path(__file__).with_name("official.json")
 API_VERSION = "2.0.0"
 
 

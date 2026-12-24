@@ -39,9 +39,10 @@ def catalog(registry, admin):
 
 def refresh(registry, *, force):
     """Update the directory, and for an admin who asked, look for updates of
-    the packages outside it. Opening the marketplace never waits for a
-    refresh that is already running, and never tells GitHub what is installed."""
-    if not registry.refreshing.acquire(blocking=force):
+    the packages outside it. Opening the marketplace never tells GitHub what
+    is installed. It waits for a refresh that is already running only while
+    this server has no list at all."""
+    if not registry.refreshing.acquire(blocking=force or registry.directory is None):
         return
     try:
         if not online() or not (force or directory.stale(registry)):

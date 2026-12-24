@@ -67,12 +67,14 @@ export default function ExtensionMarket({ host }) {
   const list = useRef(null);
   const detail = useRef(null);
   const loading = market.loading || (!off && host.loading);
+  const reading = loading || market.reading;
   const picked = all.find((item) => item.id === selected);
   // A link to an extension the directory lacks opens where its row is.
   const tab = chosenTab === "updates" && !updates.length ? "installed"
     : chosenTab || (picked && !inTab(picked, "discover") ? "installed" : "discover");
   const filtered = all.filter((item) => inTab(item, tab, query) && matches(item, query)).sort(SORTS[tab === "discover" ? sort : "name"]);
-  const unknown = !loading && selected && selected === asked.id && !picked;
+  // Without a directory nobody can say that it lacks one.
+  const unknown = !reading && !market.unread && selected && selected === asked.id && !picked;
   // A withdrawn one has no row, and its page says why.
   const linked = selected && selected === asked.id && !query && picked;
   const current = filtered.find((item) => item.id === selected) || linked || (!compact && !unknown && filtered[0]) || null;
@@ -171,7 +173,7 @@ export default function ExtensionMarket({ host }) {
   const note = error ? <FormNotice>{error} <button type="button" className="uiBtn sm" onClick={market.retry}>{t("Reload")}</button></FormNotice>
     : unknown && <FormNotice tone="info">{t("No extension matches “{query}”.", { query: selected })}</FormNotice>;
   const nothing = query ? t("No extension matches “{query}”.", { query })
-    : tab === "discover" ? t("The extension directory is empty.") : off ? t("Extensions are off for this tab.") : t("No extensions are installed on this server.");
+    : tab === "discover" ? market.online === false ? t("The extension directory is off on this server.") : t("No extensions are listed yet.") : off ? t("Extensions are off for this tab.") : t("No extensions are installed on this server.");
 
   return <>
     <DialogOverlay {...backdropPress(closeMarket)}>
@@ -213,8 +215,7 @@ export default function ExtensionMarket({ host }) {
                 {filtered.map((item) => <Entry key={item.id} item={item} active={current?.id === item.id} busy={busy} manage={manage}
                   select={choose} open={pick} compact={compact} edit={setSheet} />)}
               </ul>
-              {loading && !all.length ? <Empty loading>{t("Loading…")}</Empty> : null}
-              {!filtered.length && !loading && !candidate && <Empty>{nothing}</Empty>}
+              {!filtered.length && !candidate && ((tab === "discover" ? reading : loading) ? <Empty loading>{t("Loading…")}</Empty> : <Empty>{nothing}</Empty>)}
             </div>
             <footer className="marketFooter">
               {canAdd && <button type="button" className="uiBtn" onClick={() => setSheet(candidate || {})}><PlusIcon size={16} />{t("Add from GitHub…")}</button>}
@@ -229,7 +230,7 @@ export default function ExtensionMarket({ host }) {
             {current ? <MarketDetails key={current.id} host={host} market={market} item={current} page={page} turn={turn} busy={busy}
               toggle={toggle} edit={setSheet} publish={(publish) => setSheet({ publish })} launch={launch} detail={detail} problem={note} />
               : !compact && <div className="marketDetail">{note}
-                {!loading && <Empty icon={GridIcon}>{candidate ? t("Check this GitHub repository to see what it adds.") : t("Select an extension to see its details.")}</Empty>}
+                {(candidate || !reading) && <Empty icon={GridIcon}>{candidate ? t("Check this GitHub repository to see what it adds.") : t("Select an extension to see its details.")}</Empty>}
               </div>}
           </SectionLookContext.Provider>
         </div>

@@ -972,6 +972,9 @@ show only official or community extensions. A search covers every
 extension. Try `@enabled` to see yours. The command palette also has **Browse
 extension marketplace**.
 
+The list comes from gammapdf.com. A server that has never reached that site
+shows no extensions. After that it keeps its own copy.
+
 Select a tool to read its page: the README, **Features** (what it adds to
 Gamma), **Versions** and, once it is on, **Options**. Choose **Enable and
 open** for a tool you trust. Open it again from your account menu or

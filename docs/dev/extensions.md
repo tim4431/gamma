@@ -13,8 +13,9 @@ command palette. The marketplace joins installed packages and the
 layout lists launchers under **More**. Top bar buttons are opt-in.
 The command palette lists views, commands and layout presets.
 
-Gamma lists [official extensions](../extensions/README.md#official-extensions)
-and ships none of their code. [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
+Gamma ships no extension and no list of them. It asks gammapdf.com which
+ones exist, [official ones](../extensions/README.md#official-extensions)
+included. [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
 opens a workspace tab and has Python actions. The [starter](../../examples/gamma-extension/README.md)
 runs entirely in the browser and contributes a dock window, dialog,
 command and layout. Both are normal packages. The [Gamma Connector](extension.md)
@@ -94,7 +95,6 @@ installation.
 
 | Location | Contents |
 |---|---|
-| `backend/gamma/extensions/official.json` | The [official extensions](../../backend/gamma/extensions/official.json) this version lists, with their release pins |
 | `GAMMA_DATA_DIR/extension-packages/code/` | Extracted GitHub revisions in separate directories |
 | `GAMMA_DATA_DIR/extension-packages/catalog.json` | The directory as this server accepted it, and when it last asked |
 | `GAMMA_DATA_DIR/users.db` → `settings` → `extension.install:<id>` | Server-wide repository, requested ref and active commit |
@@ -130,8 +130,9 @@ and review the new version. Older clients can omit `build`.
 
 [The public index](https://gammapdf.com/extensions/index.json) has an
 `official` and a `community` section
-([website build](../../sites/README.md#extension-directory)). Every server
-also ships the official release pins, so the marketplace works offline.
+([website build](../../sites/README.md#extension-directory)). It is the only
+register: Gamma ships no list, so a server lists nothing until it has read
+the index once. After that it works from its own copy, also offline.
 [directory.py](../../backend/gamma/extensions/directory.py) reads the index
 and never downloads a package.
 
@@ -139,7 +140,8 @@ and never downloads a package.
   copy on this server and refreshes it once it is six hours old. After a
   failure the next automatic try waits ten minutes. An admin's **Check for
   updates** asks at once, unless the last answer is under a minute old. One
-  refresh runs at a time, and only the admin who asked waits for it.
+  refresh runs at a time. The admin who asked waits for it, and so does
+  everybody on a server without a copy.
 - **What is accepted.** A published directory only grows. An entry keeps its
   repository, every release with its commit, and its `withdrawn` key. An
   official entry that breaks this rejects the whole index. A community entry

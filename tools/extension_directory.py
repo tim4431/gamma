@@ -1,4 +1,8 @@
-"""The extension directory: checks packages and keeps sites/community.json.
+"""The extension directory: checks packages and keeps the two lists in sites/.
+
+official.json has the extensions of Gamma's own maintainers, community.json
+everybody else's. Both follow the same rules, but only a maintainer can start
+an official listing (``add --official``).
 
 A package is read as data. Nothing here imports or runs its code, so the
 workflow can check a repository anybody submits
@@ -10,7 +14,7 @@ for ``try``.
 
     python tools/extension_directory.py try <folder> [--repository owner/repo] [--ref v1.0.0]
     python tools/extension_directory.py check [--against URL_OR_FILE]
-    python tools/extension_directory.py add owner/repo --ref v1.0.0
+    python tools/extension_directory.py add owner/repo --ref v1.0.0 [--official]
     python tools/extension_directory.py update [id ...]
     python tools/extension_directory.py withdraw <id> "<reason>"
     python tools/extension_directory.py submission event.json --out <dir>
@@ -45,8 +49,7 @@ from gamma.extensions import archive, manifest  # noqa: E402
 from gamma.extensions.manifest import version  # noqa: E402
 from gamma.github_sync import remote  # noqa: E402
 
-COMMUNITY = ROOT / "sites" / "community.json"
-OFFICIAL = manifest.OFFICIAL
+LISTS = {"official": ROOT / "sites" / "official.json", "community": ROOT / "sites" / "community.json"}
 GITHUB = "https://github.com/"
 FORM = GITHUB + "tim4431/Gamma/issues/new?template=extension_submission.yml"
 FIXES = GITHUB + "tim4431/Gamma/blob/main/docs/extensions/publishing.md#if-the-check-refuses-it"
@@ -93,11 +96,18 @@ def dump(value):
 
 
 def load():
-    return {"official": json.loads(OFFICIAL.read_bytes()), "community": json.loads(COMMUNITY.read_bytes())}
+    return {channel: json.loads(path.read_bytes()) for channel, path in LISTS.items()}
 
 
-def save(path, entries):
-    path.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+def save(index):
+    for channel, path in LISTS.items():
+        entries = dict(sorted(index[channel].items()))
+        path.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def channel_of(index, key):
+    """The list that has this id, or an empty string."""
+    return next((channel for channel, entries in index.items() if key in entries), "")
 
 
 def newest(entry):
@@ -108,16 +118,19 @@ def same_repository(entry, repository):
     return entry["repository"].lower() == (GITHUB + repository).lower()
 
 
-def own_id(key, repository):
-    """Its owner's name comes first, so nobody takes another's id."""
+def own_id(key, repository, official=False):
+    """Its owner's name comes first, so nobody takes another's id.
+    Maintainers choose the id of an official extension."""
     owner = repository.split("/")[0].lower()
     if owner[0].isdigit():
         owner = "github." + owner  # an id starts with a letter
-    if not key.startswith((owner + "-", owner + ".")):
+    if not official and not key.startswith((owner + "-", owner + ".")):
         return f"The id must start with the repository owner: {owner}-… or {owner}.… instead of {key}."
+    # /extensions/index.json is the published index, /extensions/publish/ a page.
     if key.endswith(".json"):
-        # /extensions/index.json is the published index.
         return "The id must not end in .json."
+    if key == "publish":
+        return "The id publish is an address of the website."
     return ""
 
 
@@ -240,8 +253,11 @@ def file_problems(folder):
             yield f"{name}{line} is not valid Python."
 
 
-def name_problems(index, item):
-    """Another entry has this id or this repository."""
+def name_problems(index, item, official=False):
+    """The id is not the owner's to take, or another entry has it or this
+    repository."""
+    if problem := own_id(item.id, item.repository, official or item.id in index["official"]):
+        yield problem
     for entries in index.values():
         for key, entry in entries.items():
             same = same_repository(entry, item.repository)
@@ -253,13 +269,11 @@ def name_problems(index, item):
 
 def release_problems(index, item):
     """The package's own entry does not take this version."""
-    for channel, entries in index.items():
+    for entries in index.values():
         entry = entries.get(item.id)
         if not entry or not same_repository(entry, item.repository):
             continue
-        if channel == "official":
-            yield f"{item.id} is an official extension. Gamma's maintainers list its versions."
-        elif entry.get("withdrawn"):
+        if entry.get("withdrawn"):
             yield f"{item.id} is withdrawn from the directory: {entry['withdrawn']}"
         elif version(item.info["version"]) <= version(newest(entry)["version"]):
             yield f"{item.id} {newest(entry)['version']} is already listed. Publish a newer version."
@@ -299,12 +313,10 @@ def inspect(raw, repository="", ref="", commit=""):
         problems.append("Add a description to gamma.json.")
     if len(dump(published)) > MAX_MANIFEST:
         problems.append("Keep gamma.json within 16 KiB.")
-    if repository and (problem := own_id(item.id, repository)):
-        problems.append(problem)
     return item, problems
 
 
-def examine(index, name, ref, commit=""):
+def examine(index, name, ref, commit="", *, official=False):
     """Read one version of a package from GitHub and apply every rule. The
     commit is the tag's, unless an earlier check settled it."""
     repository, commit, raw, problem = download(name, ref, commit)
@@ -312,7 +324,7 @@ def examine(index, name, ref, commit=""):
     if problem:
         problems.insert(0, problem)
     if item:
-        problems += [*window_problems(index, item), *name_problems(index, item), *release_problems(index, item)]
+        problems += [*window_problems(index, item), *name_problems(index, item, official), *release_problems(index, item)]
     if problems:
         raise Refused(problems)
     return item
@@ -352,14 +364,17 @@ def attempt(folder, name="", ref=""):
         print(f"Submit {tag} with this form:\n{form_url(name, tag)}")
 
 
-def add_release(index, item):
-    """Put an examined version first in its entry. Returns the one before it."""
-    entry = index["community"].get(item.id, {"repository": GITHUB + item.repository, "releases": []})
+def add_release(index, item, *, official=False):
+    """Put an examined version first in its entry, which stays in its list
+    or becomes official. Returns the version before it."""
+    listed = channel_of(index, item.id)
+    entry = index[listed].pop(item.id) if listed else {"repository": GITHUB + item.repository, "releases": []}
     before = newest(entry) if entry["releases"] else None
     release = {"version": item.info["version"], "apiVersion": item.info["apiVersion"], "commit": item.commit}
-    index["community"][item.id] = {"name": item.info["name"], "repository": entry["repository"],
-                                   **{k: entry[k] for k in ("withdrawn",) if k in entry},
-                                   "manifest": item.manifest, "releases": [release, *entry["releases"]]}
+    index["official" if official else listed or "community"][item.id] = {
+        "name": item.info["name"], "repository": entry["repository"],
+        **{k: entry[k] for k in ("withdrawn",) if k in entry},
+        "manifest": item.manifest, "releases": [release, *entry["releases"]]}
     return before
 
 
@@ -370,8 +385,8 @@ def changes_url(repository, before, commit):
 
 
 def record(index, changes, *closing):
-    """Write the file, and print the commit message and pull request text."""
-    save(COMMUNITY, dict(sorted(index["community"].items())))
+    """Write the lists, and print the commit message and pull request text."""
+    save(index)
     first, before = changes[0]
     title = (f"Update {len(changes)} extensions" if len(changes) > 1
              else f"Update {first.id} to {first.info['version']}" if before else f"List {first.id} {first.info['version']}")
@@ -407,11 +422,10 @@ def check_entry(channel, key, entry):
     if (info["id"], info["name"]) != (key, entry["name"]) or any(
             newest(entry)[k] != info[k] for k in ("version", "apiVersion")):
         raise ValueError("the manifest and the releases disagree")
-    if channel == "community":
-        if problem := own_id(key, repository):
-            raise ValueError(problem)
-        if len(dump(entry["manifest"])) > MAX_MANIFEST:
-            raise ValueError("the manifest exceeds 16 KiB")
+    if problem := own_id(key, repository, channel == "official"):
+        raise ValueError(problem)
+    if len(dump(entry["manifest"])) > MAX_MANIFEST:
+        raise ValueError("the manifest exceeds 16 KiB")
 
 
 def directory_problems(index):
@@ -428,8 +442,9 @@ def directory_problems(index):
                 yield f"{key}: {entry['repository']} is already listed as {other}"
     for key in index["official"].keys() & index["community"].keys():
         yield f"{key}: listed as official and as community"
-    if list(index["community"]) != sorted(index["community"]):
-        yield "sites/community.json: sort the entries by id"
+    for channel, entries in index.items():
+        if list(entries) != sorted(entries):
+            yield f"sites/{channel}.json: sort the entries by id"
     if len(dump({"schema": 1, **index})) > MAX_INDEX:
         yield "the published index would exceed 4 MiB"
 
@@ -480,12 +495,13 @@ def check(against=""):
 
 def update(ids):
     index = load()
-    unknown = [key for key in ids if key not in index["community"]]
+    listed = {key: entry for entries in index.values() for key, entry in entries.items()}
+    unknown = [key for key in ids if key not in listed]
     if unknown:
-        raise ValueError("Not in sites/community.json: " + ", ".join(unknown))
+        raise ValueError("Not in the directory: " + ", ".join(unknown))
     changes = []
-    for key in ids or list(index["community"]):
-        entry = index["community"][key]
+    for key in ids or listed:
+        entry = listed[key]
         if entry.get("withdrawn"):
             continue
         name = entry["repository"].removeprefix(GITHUB)
@@ -504,12 +520,12 @@ def update(ids):
 
 def withdraw(key, reason):
     """An empty reason lists it again and keeps the field."""
-    for path in (OFFICIAL, COMMUNITY):
-        entries = json.loads(path.read_bytes())
-        if key in entries:
-            entries[key]["withdrawn"] = reason.strip()
-            return save(path, entries)
-    raise ValueError(f"No extension {key} in the directory.")
+    index = load()
+    channel = channel_of(index, key)
+    if not channel:
+        raise ValueError(f"No extension {key} in the directory.")
+    index[channel][key]["withdrawn"] = reason.strip()
+    save(index)
 
 
 # ---- Submissions on GitHub ----
@@ -543,7 +559,7 @@ def additions(info):
 
 def report(index, item):
     marker = {"repository": item.repository, "ref": item.ref, "commit": item.commit, "id": item.id}
-    listed = index["community"].get(item.id)
+    listed = index.get(channel_of(index, item.id), {}).get(item.id)
     changes = (f"\nListed now: {newest(listed)['version']}. "
                f"[Changes since]({changes_url(item.repository, newest(listed)['commit'], item.commit)})\n" if listed else "")
     server = ("**It runs code on the server.** `server.py` has the same access as the Gamma server itself."
@@ -617,6 +633,7 @@ def main(argv=None):
     one = commands.add_parser("add", help="list a version of a package on GitHub")
     one.add_argument("repository")
     one.add_argument("--ref", required=True, help="its version tag, such as v1.0.0")
+    one.add_argument("--official", action="store_true", help="list it as official, also when it is a community one now")
     one = commands.add_parser("update", help="list newer version tags of listed packages")
     one.add_argument("ids", nargs="*")
     one = commands.add_parser("withdraw", help="withdraw a listing, or reinstate it with an empty reason")
@@ -636,8 +653,8 @@ def main(argv=None):
             check(args.against)
         elif args.command == "add":
             index = load()
-            item = examine(index, args.repository, args.ref)
-            record(index, [(item, add_release(index, item))])
+            item = examine(index, args.repository, args.ref, official=args.official)
+            record(index, [(item, add_release(index, item, official=args.official))])
         elif args.command == "update":
             update(args.ids)
         elif args.command == "withdraw":

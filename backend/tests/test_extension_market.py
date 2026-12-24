@@ -156,12 +156,12 @@ def test_commit_failure_keeps_the_active_release_and_account_together(admin, mon
         assert extensions.discover().sources[KEY] == account["source"]
 
 
-def test_an_official_package_is_listed_but_not_included(admin, tmp_path, monkeypatch):
-    assert not extensions.discover().installed   # Gamma ships no package, not even an official one
-    path = tmp_path / "official.json"
-    path.write_text(json.dumps({KEY: entry(KEY, ("1.0.0", SHA))}))
-    monkeypatch.setattr(directory, "OFFICIAL", path)
-    assert admin.get(MARKET + "catalog").json()["listings"][0]["commit"] == SHA
+def test_an_official_package_is_known_from_the_directory_alone(admin, tmp_path, monkeypatch, site):
+    assert not extensions.discover().installed   # Gamma ships no package and no list, not even official ones
+    before = admin.get(MARKET + "catalog").json()
+    assert (before["listings"], before["community"], before["checkedAt"], before["stale"]) == ([], [], "", True)
+    site.official[KEY] = entry(KEY, ("1.0.0", SHA))
+    assert refresh(admin, ifStale=True).json()["listings"][0]["commit"] == SHA
     monkeypatch.setattr(remote.GitHub, "archive", lambda *a, **k: (SHA, package(tmp_path / "seen")))
     assert accept(admin, check(admin).json()).is_success
     assert current(admin)["source"]["commit"] == SHA
