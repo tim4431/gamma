@@ -253,6 +253,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         // The directory loaded by itself, so its newer release is offered.
         await runCommand(page, "Browse extension marketplace");
         await search.fill("@updates timer");
+        await entry("sample.timer").waitFor(); // the directory says there is an update
         await search.press("ArrowDown");
         assert(await entry("sample.timer").locator(".marketItemMain").evaluate((el) => el === document.activeElement), "↓ reaches the row, not its button");
         assertEq(reviews, 1, "reading the directory never downloads a package");
