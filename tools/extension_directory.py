@@ -52,6 +52,10 @@ from gamma.extensions import archive, manifest  # noqa: E402
 from gamma.extensions.manifest import version  # noqa: E402
 from gamma.github_sync import remote  # noqa: E402
 
+# The system's proxy, as urllib finds it. A server's own setting takes
+# packages to read, and there is no server here.
+remote.make_opener = urllib.request.build_opener
+
 INDEX = "https://gammapdf.com/extensions/index.json"
 CHANNELS = ("official", "community")
 GITHUB = "https://github.com/"

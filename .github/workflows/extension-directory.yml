@@ -78,6 +78,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/submission/comment.md"
+      - name: Say that it did not work
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # The first line is a result that did not pass, so that a label added
+        # now cannot list what an earlier check found.
+        run: |
+          gh issue comment "$ISSUE" --body "<!-- gamma-extension-submission {} -->
+          The check itself failed, which says nothing about this version. A maintainer looks at the log of $RUN. Close and reopen this issue to try again."
 
   register:
     if: >-

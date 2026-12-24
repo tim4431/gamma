@@ -703,7 +703,9 @@ needs Python alone, reads a package without running it and prints SQL.
 - `validate` runs for an issue whose title starts with `[Extension]` or that
   has the label `extension-submission`, when it is opened, edited or
   reopened. It posts the result with the exact commit. An issue that was
-  approved loses `extension-approved` first. The job can comment and label.
+  approved loses `extension-approved` first. When the check itself breaks,
+  the comment says that, links the log and counts as a check that did not
+  pass. The job can comment and label.
 - `register` runs when `extension-approved` is added, which takes triage
   rights. It lists the commit of the newest result from before the label,
   never what the issue says now or what a later check found: each result starts with a hidden marker naming the repository,
