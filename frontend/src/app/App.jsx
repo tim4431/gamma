@@ -366,7 +366,7 @@ import { useInkThreads } from "../comments/useInkThreads.js";
 import { useInbox } from "../inbox/useInbox";
 import { useExtensions } from "../extensions/useExtensions";
 import { applyPreset, isExtensionTab, pageTabs, withLocalTabs } from "../extensions/model";
-import { ExtensionButton, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
+import { ExtensionButton, ExtensionButtons, ExtensionButtonList, ExtensionButtonMenu, extensionIcon, extensionViewItems } from "../extensions/ExtensionButton";
 import { InboxBadge, InboxButton } from "../inbox/InboxButton";
 import { inboxJump, isUnread } from "../inbox/inboxText.js";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
@@ -2575,7 +2575,11 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // can't race an in-flight save into the wrong key.
   const [openTabs, setOpenTabs] = useState([]);
   const documentTabs = useMemo(() => pageTabs(openTabs), [openTabs]);
-  const extensions = useExtensions(!shareMode && !authUser?.is_guest ? authUser?.user : "", {
+  // The account profile also holds the choice and order of extension buttons.
+  const profileOwner = !shareMode && !authUser?.is_guest ? authUser?.user || "" : "";
+  const appPrefs = useAppPrefs(profileOwner);
+  const extensions = useExtensions(profileOwner, {
+    buttons: appPrefs.extensionButtons, setButtons: appPrefs.setExtensionButtons, sayUndoable,
     workspaceId: wsId, pageId: focusedBlockId, canEdit: lib.organize, tabs: openTabs, layout,
     onJob: (job) => tasks.adopt(job),
     onActivateTab: (id) => {
@@ -3520,11 +3524,8 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, []);
   const [pdfHidden, setPdfHidden] = useState(false);
   const [pdfScale, setPdfScale] = useState("page-width");
-  // Every localStorage-backed user preference (the Settings dialog's state)
-  // lives in useAppPrefs (prefs.js) — one hook, one storage key per entry;
-  // the account-scoped ones follow the account through its profile
-  // (useProfileSync). A guest's account is thrown away, so theirs stay local.
-  const appPrefs = useAppPrefs();
+  // Account-scoped preferences follow the account through useProfileSync.
+  // A guest's account is thrown away, so theirs stay local.
   // How a text file's suggestions are drawn (documents/diffLayout.js), for
   // the code view, its strip and the chat's card.
   const diffLayout = useMemo(() => ({ layout: appPrefs.fileDiffLayout, setLayout: appPrefs.setFileDiffLayout }),
@@ -3537,7 +3538,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   // takes it down and writes the list through the strip's setInkTools
   // (normalizeTools), declared below.
   const inkAdoptAskedRef = useRef(false);
-  const profileSync = useProfileSync(appPrefs, authUser?.user && !authUser.is_guest && !shareMode ? authUser.user : "", {
+  const profileSync = useProfileSync(appPrefs, profileOwner, {
     onReplaced: ({ name, local }) => {
       if (name !== "inkTools" || inkAdoptAskedRef.current) return;
       inkAdoptAskedRef.current = true;
@@ -13409,12 +13410,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       </MenuItem>
     ),
   };
+  const extensionMenu = (menu) => {
+    setOpenPopover(null);
+    setBarMenu(menu);
+  };
   const barMenuRows = () => {
     const rows = [
       ...barPlaces.map(({ id }) => barMenuRow[id]?.()),
-      ...extensions.launchers.slice(isPhone ? 0 : 1).map((item) => (
-        <MenuItem key={item.id} icon={extensionIcon(item)} onClick={() => extensions.open(item.id)}>{item.name}</MenuItem>
-      )),
       isPhone && sharesPage && commentsOn && (
         // the Comments window, as a panel over the page (no bottom tab of its own)
         <MenuItem key="comments" icon={MessageSquareIcon} onPointerEnter={CommentsPanel.preload}
@@ -13427,6 +13429,12 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     return (
       <>
         {rows.length ? <><MenuDivider />{rows}</> : null}
+        {extensions.launchers.length ? <>
+          <MenuLabel>{t("Extensions")}</MenuLabel>
+          {extensions.launchers.map((launcher) => (
+            <ExtensionButton key={launcher.item.id} host={extensions} launcher={launcher} onMenu={extensionMenu} row />
+          ))}
+        </> : null}
         {hasButton("view") ? null : <><MenuDivider />{viewMenuItems(false)}</>}
       </>
     );
@@ -13769,7 +13777,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   const topbarActions = (
     <>
       {barPlaces.filter((x) => x.at !== "pane").map(({ id }) => <React.Fragment key={id}>{topbarItem[id]()}</React.Fragment>)}
-      {!isPhone && extensions.launchers[0] ? <ExtensionButton item={extensions.launchers[0]} open={extensions.open} /> : null}
+      {!isPhone && extensions.buttons.length > 0 && <ExtensionButtons host={extensions} onMenu={extensionMenu} />}
       {accountButton}
     </>
   );
@@ -14494,7 +14502,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       )}
       {/* A strip highlighter's menu: its look, name and place in the list. */}
       <HighlighterMenu hl={textHighlighter} />
-      {barMenu ? (
+      {barMenu?.pane === "extension" ? (
+        <ExtensionButtonMenu host={extensions} menu={barMenu} close={() => setBarMenu(null)}
+          compact={isPhone} customize={() => openSettingsPane("topbar")} />
+      ) : barMenu ? (
         // The bar's menu: on a top bar item, its own choices (where it
         // stands while pages are side by side, how it shows: barItemRows,
         // Settings' tile menu's too); on the top bar or a pane's strip, the
@@ -14509,7 +14520,9 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
               <MenuItem key="split" icon={SplitColumnsIcon} title={t("Show this page in a pane of its own, to the right")}
                 onClick={() => { setBarMenu(null); splitTab(shownTabId, "right"); }}>{t("Split right")}</MenuItem>
             ))],
-            [<MenuItem key="customize" icon={SettingsIcon}
+            [barMenu.pane === "topbar" && !isPhone && !barMenu.item && extensions.launchers.length > 0 &&
+              <ExtensionButtonList key="extensions" host={extensions} close={() => setBarMenu(null)} />,
+            <MenuItem key="customize" icon={SettingsIcon}
               onClick={() => { setBarMenu(null); openSettingsPane(barMenu.item ? settingsItem(barMenu.pane, barMenu.item) : barMenu.pane); }}>
               {{ topbar: t("Customize top bar…"), "viewer-tools": t("Customize viewer tools…") }[barMenu.pane] || t("Customize page header…")}
             </MenuItem>],

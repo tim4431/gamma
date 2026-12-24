@@ -8,9 +8,9 @@ Choose **Extensions…** in the account menu, **Browse extensions** in
 **Settings → Extensions**, or **Browse extension marketplace** in the
 command palette. The marketplace joins installed packages and the
 official directory by id. Each person decides which packages to enable. Use
-**Open** there, the top bar button for the first available launcher, or the
-account menu for the others. The compact layout lists packages under
-**More**. The command palette lists views, commands and layout presets.
+**Open** there or choose a launcher from the account menu. The compact
+layout lists launchers under **More**. Top bar buttons are opt-in.
+The command palette lists views, commands and layout presets.
 
 [Daily arXiv](../../backend/gamma/builtin_extensions/daily-arxiv/README.md)
 opens a workspace tab and has a Python action. The [starter](../../examples/gamma-extension/README.md)
@@ -201,13 +201,29 @@ to use the same manifest reader without executing package code.
 
 | Field | What it contributes |
 |---|---|
-| `views` | An array of `{id, title?, location?}`. The first is the launcher destination. |
+| `views` | An array of `{id, title?, location?}`. The first is the initial destination and receives Inbox targets. |
 | `commands` | An array of `{id, title?}` implemented by the named exports in the `commands` object of `ui.js`. |
 | `layouts` | An array of `{id, title?, left?, right?, bottom?}` dock arrangements. |
 | `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
 | `actions` | An array of `{id, title?, background?, schedule?}` backed by the `actions` dictionary in `server.py`. |
 
 ### Views and placement
+
+Gamma owns the launcher. Enabled packages with views, commands, actions
+or layouts appear in the account menu and under **More**. Packages that
+only run an activation hook have no launcher. A top bar button is a
+separate choice in **Settings → Extensions**. **Details → For you** and
+the button's context menu also offer display, order and click behavior.
+Hiding the button preserves open views and activation. Disabling removes
+the launcher and retains these preferences for the next activation.
+
+**Opens** chooses a default destination for the button, the account
+menu, **More** and **Open**. A view named explicitly by the palette,
+the View menu or the package takes precedence. Inbox targets go to the
+first view. If an update removes a preferred view, the first view takes
+its place. Keep view ids stable. Use distinct titles to make the choice
+clear. A button can optionally close an active tab or an open dock when
+pressed again. Account menu entries always open or focus the view.
 
 A view, command or activation hook requires `ui.js`. Optional `ui.css`
 should scope rules to the package's own elements. Use a plain ES module

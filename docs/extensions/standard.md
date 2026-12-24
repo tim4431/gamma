@@ -25,8 +25,10 @@ An extension may ship dozens of releases with the same API requirement.
 Keep the package id stable across releases, repository moves and API
 upgrades. New public packages should use a publisher prefix such as
 `alba.reading-tools`. A fork that needs its own settings and storage must
-use a new id. Keep view and action ids stable because saved tabs, layouts
-and schedules refer to them.
+use a new id. Saved tabs, layouts, preferred launch views and schedules
+refer to contribution ids. Keep those ids stable when changing titles or
+moving a view. The first view receives Inbox targets and serves as the
+fallback when a previously selected view disappears.
 
 ```json
 {

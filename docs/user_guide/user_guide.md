@@ -957,9 +957,21 @@ it and review **What it adds**. Try `@installed` to see the tools on
 your server or `@enabled` to see yours. The command palette also has
 **Browse extension marketplace**.
 
-Choose **Enable and open** for a tool you trust. The first launcher has a button on the top bar.
-Find the others in the account menu, or use **More** on a phone. Tools
-that only listen for events can run without a button.
+Choose **Enable and open** for a tool you trust. Open it again from
+your account menu or **More** on a phone. Tools that only listen for
+events run without a launcher.
+
+**Show a button.** Under **Settings → Extensions**, turn on **Show on the
+top bar** for the tools you want to keep there. You can also right-click
+or hold an empty spot on the top bar and choose **Extension buttons**.
+Hiding a button leaves the tool, its open views and its schedules running.
+
+**Change a button.** Right-click it, hold it or focus it and press
+Shift+F10. Choose an icon with or without a label, move the button, or
+turn on **Click again to close** for a tab or dock. For a tool with
+several views, **Opens** selects the default view. The same choices
+are available under **Details → For you**. Phones use **More** even
+when you have chosen buttons for wider screens.
 
 The [public directory](https://gammapdf.com/extensions/) lists official
 extensions. **Open in your Gamma** takes you to a listing on the server

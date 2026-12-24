@@ -114,10 +114,12 @@ venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 9107
 ```
 
 Visit `http://127.0.0.1:9107` and sign in as `reader` with the temporary
-password printed on the first start. Choose **Settings → Extensions →
-Enable Hello Gamma → Open**. A tab should show your
-workspace id. Click the launcher again to focus that tab. Close it,
-disable the extension and confirm the launcher disappears.
+password printed on the first start. In **Settings → Extensions**, enable
+**Hello Gamma** and choose **Open**. A tab should show your workspace id.
+The account menu can reopen the tab. Turn on **Show on the top bar** to
+add a button, then right-click it to change how it looks and behaves.
+Hide it and verify that the tab stays open. Disable the extension and
+confirm the tab closes.
 
 Press Ctrl+C to stop. To try a different placement, change `location` to
 `"dock"` or `"dialog"` in your original `hello/gamma.json`. Run the block
@@ -184,7 +186,7 @@ inside Gamma. See the [listing process](standard.md#add-an-official-extension).
 |---|---|
 | No entry in Settings | Sign in with a personal account. Check the server's package directory and startup log. Each package must be an immediate child. Run the offline checker. |
 | **Incompatible version** | Compare the required API with the server's API. Select a [compatible release](standard.md#choose-a-compatible-release). Existing data remains available when the right package returns. |
-| Enabled but no button | A listener-only package has no launcher. The first launcher gets the top bar. See the account menu, **More** on phones or **Open** in Settings. |
+| Enabled but no button | Turn on **Show on the top bar** in Settings. You can also launch from the account menu or **More** on phones. Listener-only packages have no launcher. |
 | An edit seems to do nothing | Check which copy the server loaded. Restart the server and reload the browser after editing the installed copy. |
 | A stale write returns 409 | Read current settings and data again. Recompute the change before retrying. |
 | A broken view interferes with startup | Open Gamma with `?extensions=off` in that browser. For server-side recovery start with `GAMMA_EXTENSIONS_DIR=""`. |

@@ -4,7 +4,15 @@ import { PaneHead } from "../settings/SettingsPaneKit";
 import { GridIcon } from "../shared/ui/Icons";
 import { t } from "../shared/i18n/i18n.js";
 import { extensionIcon } from "./ExtensionButton";
-import { hasLauncher } from "./model";
+
+export function ButtonVisibility({ host, launcher, children }) {
+  const { item, show } = launcher;
+  return <Toggle label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name: item.name })}
+    checked={show} onChange={(value) => host.changeButton(item.id, { show: value })}
+    hint={t("On wider screens. You can always open it from the account menu or More.")}>
+    {children}
+  </Toggle>;
+}
 
 export function unavailable(item) {
   if (item.loadFailed) return t("This extension failed to load. Check the server log.");
@@ -34,6 +42,7 @@ export default function ExtensionSettings({ host, leave }) {
             {host.items.map((item) => {
               const problem = unavailable(item);
               const details = <button className="uiBtn sm" onClick={() => leave(() => host.browse(item.id))}>{t("Details")}</button>;
+              const launcher = host.launchers.find((entry) => entry.item.id === item.id);
               return <React.Fragment key={item.id}>
                 {problem ? <Row icon={extensionIcon(item)} label={item.name} hint={problem}>{details}</Row> :
                   <Toggle icon={extensionIcon(item)} label={item.name} checked={item.enabled}
@@ -41,9 +50,9 @@ export default function ExtensionSettings({ host, leave }) {
                     hint={item.version + " · " + (item.description || item.id)} onChange={(enabled) => toggle(item, enabled)}>
                     {details}
                   </Toggle>}
-                {item.enabled && hasLauncher(item) ? <Row label={t("Open from the top bar or the More menu.")}>
+                {launcher ? <ButtonVisibility host={host} launcher={launcher}>
                   <button className="uiBtn" onClick={() => leave(() => host.open(item.id))}>{t("Open")}</button>
-                </Row> : !item.enabled && item.revision ? <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
+                </ButtonVisibility> : !item.enabled && item.revision ? <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
                   <button className="uiBtn danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
                 </Row> : null}
               </React.Fragment>;

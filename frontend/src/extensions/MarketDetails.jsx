@@ -4,9 +4,10 @@ import { BookIcon, CheckIcon, CodeIcon, ExternalLinkIcon, LayoutIcon, PanelTopIc
   ServerIcon, TerminalIcon, ZapIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { FormNotice, Row, Section, Toggle } from "../settings/SettingsKit";
+import { MenuSelect } from "../shared/ui/Menus";
 import { copyText } from "../shared/lib/utils";
 import { extensionIcon } from "./ExtensionButton";
-import { unavailable } from "./ExtensionSettings";
+import { ButtonVisibility, unavailable } from "./ExtensionSettings";
 import { hasLauncher } from "./model";
 
 export function Link({ href, children }) {
@@ -66,6 +67,31 @@ function Releases({ listing }) {
   </details>;
 }
 
+function LauncherSettings({ host, launcher }) {
+  const { item, show, views, view, iconOnly, closeOnRepeat } = launcher;
+  const change = (patch) => host.changeButton(item.id, patch);
+  const index = host.buttons.indexOf(launcher);
+  return <>
+    <ButtonVisibility host={host} launcher={launcher} />
+    {show && <Row label={t("Button shows")}>
+      <MenuSelect names label={t("Button shows")} value={iconOnly} onChange={(value) => change({ iconOnly: value })}
+        options={[[false, t("Icon and label")], [true, t("Icon only")]]} />
+    </Row>}
+    {views.length > 1 && <Row label={t("Opens")}>
+      <MenuSelect names label={t("Opens")} value={view.id} onChange={(id) => change({ view: id })}
+        options={views.map((v) => [v.id, v.title])} />
+    </Row>}
+    {show && view.location !== "dialog" && <Toggle label={t("Click again to close")} checked={closeOnRepeat}
+      onChange={(value) => change({ closeOnRepeat: value })} />}
+    {show && host.buttons.length > 1 && <Row label={t("Button order")}>
+      <span className="setRowControls">
+        <button type="button" className="uiBtn sm" disabled={index === 0} onClick={() => host.moveButton(item.id, -1)}>{t("Move earlier")}</button>
+        <button type="button" className="uiBtn sm" disabled={index === host.buttons.length - 1} onClick={() => host.moveButton(item.id, 1)}>{t("Move later")}</button>
+      </span>
+    </Row>}
+  </>;
+}
+
 export default function MarketDetails({ host, item, access, busy, toggle, edit, launch, problem, detail }) {
   const { source, listing, update } = item;
   const valid = !item.missing && !item.incompatible;
@@ -76,6 +102,7 @@ export default function MarketDetails({ host, item, access, busy, toggle, edit, 
   const install = item.missing && !!listing && !item.incompatible;
   const canManage = !host.off && access === "manage";
   const canLaunch = valid && hasLauncher(item);
+  const launcher = host.launchers.find((entry) => entry.item.id === item.id);
   const main = item.enabled ? (canLaunch ? t("Open") : "") : canLaunch ? t("Enable and open") : t("Enable");
   const location = bundled ? t("Included with Gamma") : managed ? source.repository : t("Server folder");
   const release = update || listing;
@@ -116,6 +143,7 @@ export default function MarketDetails({ host, item, access, busy, toggle, edit, 
       {(valid || item.revision) && !host.off ? <Section title={t("For you")}>
         {valid && <Toggle label={t("Enabled for your account")} checked={item.enabled} disabled={busy}
           onChange={(enabled) => toggle(enabled, false)} hint={item.enabled && !canLaunch ? t("Runs in the background of Gamma.") : null} />}
+        {launcher && <LauncherSettings host={host} launcher={launcher} />}
         {!item.enabled && item.revision && <Row label={t("Stored data")} hint={t("Your settings and data stay on this server until you clear them.")}>
           <button className="uiBtn danger" disabled={busy} onClick={() => host.forget(item)}>{t("Clear data")}</button>
         </Row>}
