@@ -155,7 +155,7 @@ decision either way, and a listing gives a package no extra permissions.
 
 | Extension | What it adds | Versions | Source |
 |---|---|---|---|
-| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers as a feed or a list, likes and saves, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
+| **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv#readme)** | New papers by the authors and on the topics you follow, and an optional daily Inbox reminder | [On gammapdf.com](https://gammapdf.com/extensions/daily-arxiv/) | [tim4431/gamma-daily-arxiv](https://github.com/tim4431/gamma-daily-arxiv) |
 
 For a server still on API 1, the register also has
 [Daily arXiv 0.1.0](https://github.com/tim4431/gamma-daily-arxiv/commit/0c95daaecb5570b0a0b564db1ac84b2c1c1e9f7c).

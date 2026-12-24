@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
+    "dev": "npm run build && node database.mjs --local && wrangler dev",
     "test": "node --test --disable-warning=ExperimentalWarning test/*.test.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && node database.mjs --remote && wrangler deploy"
   },
   "devDependencies": {
     "beautiful-mermaid": "^1.1.3",

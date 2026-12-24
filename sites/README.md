@@ -32,6 +32,7 @@ sites/
                    serves everything but the extension directory from the assets binding
   src/directory.js, src/pages.js  the extension directory, read from the database
   migrations/      the tables of that database
+  database.mjs     creates it, applies the migrations and fills a new one
   test/            the directory's tests, `npm test`
   wrangler.jsonc   the Worker config, custom domains gammapdf.com + www
   dist/            build output, ignored
@@ -198,13 +199,8 @@ npm install
 npm run dev        # build, then wrangler dev on http://localhost:8787
 ```
 
-The extension directory starts empty here. This fills the local database with
-what is published:
-
-```bash
-python ../tools/extension_directory.py import > /tmp/register.sql
-npx wrangler d1 execute DB --local --file /tmp/register.sql
-```
+The extension directory has a local database here, filled once with what is
+published. That takes Python 3.12 and the network, and stays empty without.
 
 `wrangler dev` needs the `workerd` binary that npm's install scripts fetch;
 if npm reports pending install scripts, run `npm approve-scripts` for
@@ -238,13 +234,14 @@ It is a Cloudflare D1 database, `gammapdf-extensions`, bound to the Worker as
 each package, and `releases`, a row for each version with its commit, its
 manifest and the address of its approval. Triggers refuse whatever would take
 something out of the [directory](../docs/extensions/standard.md#the-directory).
-A change of the tables is a new file there, which the next deployment applies.
+A change of the tables is a new file there, which
+[database.mjs](database.mjs) applies before the next deployment.
 
 D1 counts the rows a query reads, 5 million a day on the free plan. So the
-third table, `revision`, has one row with a value that changes with every
+third table, `register`, has one row with a value that changes with every
 change of the others. A request reads that row, and takes the rest from
-Cloudflare's cache under this value. The first request after a change
-reads the whole register.
+Cloudflare's cache under this value. After a change, the first request in
+each Cloudflare data center reads the whole register.
 
 Nothing on the web can write to it. The
 [extension-directory workflow](../docs/dev/github_actions.md#extension-directoryyml)
@@ -264,14 +261,19 @@ npx wrangler d1 execute DB --remote --command "$(cat /tmp/change.sql)"
 The rows are in no file of this repository. Cloudflare can
 [take the database back](https://developers.cloudflare.com/d1/reference/time-travel/)
 to any minute of the last 7 days (30 on a paid plan). The daily run of the workflow also
-keeps a full copy, `register.sql`, as an artifact for 90 days. It has the
-tables too, so it goes into a new database without the migrations:
+keeps a full copy, `register.sql`, as an artifact for 90 days. When the
+database itself is gone, the copy makes a new one, tables included:
 
 ```bash
 gh run download <run-id> -n extension-register
-npx wrangler d1 create gammapdf-extensions
+npx wrangler d1 create gammapdf-extensions     # prints the new database_id
 npx wrangler d1 execute DB --remote --file register.sql
 ```
+
+Then add that `database_id` to `d1_databases` in [wrangler.jsonc](wrangler.jsonc)
+and deploy. The Worker is still bound to the old database, and only an id in
+the file replaces that binding. After the deployment the id can go again.
+This is read from wrangler's code and was never needed so far.
 
 ### The pages
 
@@ -306,23 +308,22 @@ After a change here, run `npm test` and `node build.mjs --strict`.
 
 ## Deploy
 
-The first deployment with the extension database goes through `site.yml`,
-which creates and fills it. By hand it would publish an empty directory.
-After that, from a machine that is logged in (`npx wrangler login` once):
+Manually, from a machine that is logged in (`npx wrangler login` once) and has
+Python 3.12:
 
 ```bash
 cd sites
-npx wrangler d1 migrations apply DB --remote   # when migrations/ has a new file
-npm run deploy     # build + wrangler deploy
+npm run deploy     # build, database.mjs --remote, wrangler deploy
 ```
 
 From CI: `.github/workflows/site.yml` checks a PR that touches `sites/`, `docs/`, `desktop/ui/fonts/`, `docker-compose.yml.example`, `PRIVACY.md` or `TERMS.md` (a strict build, the key pages present, build directives
 expanded, the extension directory's tests, a wrangler dry run), and checks + deploys on a push to `main`
 touching them or on a manual dispatch from any branch — the `build-site`
 skill (`gh workflow run site.yml --ref dev`), so the site ships without a
-merge. Before it deploys, the workflow creates the extension database if
-there is none, applies new migrations, and fills an empty one with what is
-published. It never changes a listing, so any branch can be deployed.
+merge. Both ways run `database.mjs` first. It creates the extension database if
+there is none, applies new migrations, and fills a new one with what is
+published. When one of these fails, nothing is deployed. It never changes a
+listing, so any branch can be deployed.
 A documentation change on `main` therefore reaches the site by
 itself. The app's `check.yml` and `docker.yml` skip site-only changes
 ([docs/dev/github_actions.md](../docs/dev/github_actions.md)). Deploying
@@ -339,7 +340,7 @@ needs two repository secrets:
    registrar's nameservers to the ones Cloudflare assigns). The `routes` in
    `wrangler.jsonc` are Custom Domains, which Cloudflare can only create
    inside a zone it serves.
-2. Deploy with `site.yml` (above). Wrangler creates the Worker, uploads `dist/`, and attaches
+2. Deploy. Wrangler creates the Worker, uploads `dist/`, and attaches
    `gammapdf.com` and `www.gammapdf.com` as custom domains (DNS records and
    certificates are created automatically). The Worker script then sends
    `www` and plain http to `https://gammapdf.com`.

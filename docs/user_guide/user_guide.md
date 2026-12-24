@@ -1045,7 +1045,7 @@ install a compatible release. Your saved settings and data stay in place.
   must keep running.
 
 For example, [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
-shows new papers as a feed or a list. Once an admin has installed it, enter
+shows new papers that match your interests. Once an admin has installed it, enter
 categories and interests, then choose **Find papers**. Turn on **Daily Inbox
 reminder** for a link to new matches. **Add to library** saves a paper to the
 current workspace.

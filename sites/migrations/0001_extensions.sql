@@ -4,11 +4,12 @@
 --
 -- The register only grows, since a server keeps every release it has seen and
 -- refuses a directory without one. The triggers hold that for every writer.
--- INSERT OR REPLACE fires none for the row it takes away, so the last two look
--- at the new one. AFTER, since an INSERT that becomes an UPDATE has a BEFORE.
+-- INSERT OR REPLACE fires none for the row it takes away, so the two with
+-- _once look at the new one. AFTER, since an INSERT that becomes an UPDATE has
+-- a BEFORE. A REPLACE can name the hidden rowid of a release too.
 
 CREATE TABLE extensions (
-  id TEXT PRIMARY KEY CHECK (id GLOB '[a-z]*' AND id NOT GLOB '*[^a-z0-9.-]*'),
+  id TEXT NOT NULL PRIMARY KEY CHECK (id GLOB '[a-z]*' AND id NOT GLOB '*[^a-z0-9.-]*'),
   repository TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (repository GLOB 'https://github.com/?*/?*'),
   official INTEGER NOT NULL DEFAULT 0 CHECK (official IN (0, 1)),
   withdrawn TEXT,   -- the reason, '' once it is listed again
@@ -47,23 +48,25 @@ WHEN EXISTS (SELECT 1 FROM releases WHERE extension = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'an extension is never replaced'); END;
 
 CREATE TRIGGER releases_once BEFORE INSERT ON releases
-WHEN EXISTS (SELECT 1 FROM releases WHERE extension = NEW.extension AND version = NEW.version)
+WHEN EXISTS (SELECT 1 FROM releases WHERE rowid = NEW.rowid OR (extension = NEW.extension AND version = NEW.version))
 BEGIN SELECT RAISE(ABORT, 'this version is already listed, and a release never changes'); END;
 
--- Another value after every change, so the Worker knows its copy by one row.
--- Random and no counter: that would count up to a used number again after the
--- database was taken back to an earlier state.
-CREATE TABLE revision (
+-- What the register is as a whole. `revision` is another value after every
+-- change, so the Worker knows its copy by one row. Random and no counter:
+-- that would count up to a used number again after the database was taken
+-- back to an earlier state.
+CREATE TABLE register (
   one INTEGER PRIMARY KEY CHECK (one = 1),
-  id TEXT NOT NULL
+  revision TEXT NOT NULL,
+  filled TEXT   -- when it took over what was published before it (database.mjs)
 );
-INSERT INTO revision VALUES (1, lower(hex(randomblob(8))));
+INSERT INTO register (one, revision) VALUES (1, lower(hex(randomblob(8))));
 
 CREATE TRIGGER extensions_added AFTER INSERT ON extensions
-BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;
+BEGIN UPDATE register SET revision = lower(hex(randomblob(8))); END;
 
 CREATE TRIGGER extensions_changed AFTER UPDATE ON extensions
-BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;
+BEGIN UPDATE register SET revision = lower(hex(randomblob(8))); END;
 
 CREATE TRIGGER releases_added AFTER INSERT ON releases
-BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;
+BEGIN UPDATE register SET revision = lower(hex(randomblob(8))); END;

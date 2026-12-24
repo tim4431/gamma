@@ -141,7 +141,7 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 ## Connect your research
 
 - **[Extension marketplace](./docs/user_guide/user_guide.md#in-app-extensions)** opens from the account menu. Browse [official extensions](https://gammapdf.com/extensions/), enable tools for your account or [install a trusted GitHub repository](./docs/dev/extensions.md#install-from-the-marketplace) as a server admin.
-- **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)**, an official extension, shows new papers from your favorite authors and topics as a feed or a list, with an optional daily Inbox reminder. A server admin installs it from the marketplace. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
+- **[Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)**, an official extension, shows new papers from your favorite authors and topics, with an optional daily Inbox reminder. A server admin installs it from the marketplace. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your own](./docs/extensions/README.md) and [publish it](./docs/extensions/publishing.md).
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 

@@ -68,7 +68,7 @@ branch: a deployment applies new `sites/migrations/` and changes no listing.
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/privacy/
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/docs/
-   python tools/extension_directory.py check
+   python3 tools/extension_directory.py check
    curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://www.gammapdf.com/
    curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://gammapdf.com/privacy/
    ```

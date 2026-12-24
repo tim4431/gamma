@@ -77,7 +77,7 @@ jobs:
         working-directory: sites
         run: |
           npm test
-          npx wrangler d1 migrations apply DB --local
+          node database.mjs --local
       - working-directory: sites
         run: node build.mjs --strict
       - name: Pages assembled
@@ -114,22 +114,13 @@ jobs:
         run: npm ci
       - working-directory: sites
         run: npm run build
-      # Before the Worker that needs them. A new database takes over what is
-      # published: a server refuses a directory that lost a release.
+      # Before the Worker that needs it.
       - name: Database
         working-directory: sites
-        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx wrangler d1 info gammapdf-extensions > /dev/null 2>&1 || npx wrangler d1 create gammapdf-extensions
-          npx wrangler d1 migrations apply DB --remote
-          listed=$(npx wrangler d1 execute DB --remote --json --command "SELECT count(*) AS n FROM extensions" | jq -e '.[0].results[0].n')
-          if [ "$listed" = 0 ]; then
-            python ../tools/extension_directory.py import > "$RUNNER_TEMP/register.sql"
-            npx wrangler d1 execute DB --remote --yes --file "$RUNNER_TEMP/register.sql"
-          fi
+        run: node database.mjs --remote
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

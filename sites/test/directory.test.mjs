@@ -69,6 +69,7 @@ test('a request reads the whole register only after it changed', async t => {
     assert.ok(seen((await answer.json()).community['acme.tools']));
   }
   assert.equal(whole.mock.callCount(), 4);
+  assert.equal(new Set([...kept.keys()].map(key => new URL(key).pathname)).size, 4);
 });
 
 test('text of a stranger is text, and a withdrawn listing keeps only its page', async () => {
@@ -98,8 +99,8 @@ test('everything else is left to the files', async () => {
   }
   assert.equal(await (await get('/extensions/index.json', { method: 'POST' })).text(), 'file /extensions/index.json', 'it only reads');
   for (const path of ['/extensions', '/extensions/acme.tools']) {
-    const answer = await get(path);
-    assert.deepEqual([answer.status, answer.headers.get('location')], [307, `https://gammapdf.com${path}/`]);
+    const answer = await get(`${path}?q=a`);
+    assert.deepEqual([answer.status, answer.headers.get('location')], [307, `https://gammapdf.com${path}/?q=a`]);
   }
   const www = await worker.fetch(new Request('http://www.gammapdf.com/extensions/?a=1'), env);
   assert.deepEqual([www.status, www.headers.get('location')], [301, 'https://gammapdf.com/extensions/?a=1']);
