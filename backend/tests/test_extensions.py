@@ -72,8 +72,15 @@ actions = {'build': lambda ctx, args: None, 'report': lambda ctx, args: None, 'a
 """})
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
     packages = extensions.discover()
-    monkeypatch.setattr(client.app.state, "extensions", packages)
-    return packages.installed[KEY]
+    # Starlette stores state outside __dict__, so pytest 9.2's setattr
+    # teardown would delete the session's registry after the first test.
+    state = client.app.state
+    original = state.extensions
+    state.extensions = packages
+    try:
+        yield packages.installed[KEY]
+    finally:
+        state.extensions = original
 
 
 def install(tmp_path, name, manifest, **files):
@@ -124,7 +131,7 @@ def test_incompatible_update_never_executes_or_loses_account_data(client, tmp_pa
             **{"server.py": "from pathlib import Path\nPath(__file__).with_name('executed').touch()"})
     current = client.app.state.extensions
     monkeypatch.setenv("GAMMA_EXTENSIONS_DIR", str(root))
-    monkeypatch.setattr(client.app.state, "extensions", extensions.discover())
+    client.app.state.extensions = extensions.discover()
     rejected = listing(user)
     assert rejected["incompatible"] and not rejected["enabled"]
     assert rejected["apiVersion"] == "^99.0.0" and rejected["hostApiVersion"]
@@ -133,7 +140,7 @@ def test_incompatible_update_never_executes_or_loses_account_data(client, tmp_pa
     assert user.post(URL + "/actions/run", json={"revision": revision}).status_code == 404
     runner.tick(client.app.state.extensions.installed, NOW + timedelta(days=1, hours=2))
     assert jobs.latest(owner, store.KIND, KEY) is None
-    monkeypatch.setattr(client.app.state, "extensions", current)
+    client.app.state.extensions = current
     assert listing(user)["enabled"] and listing(user)["revision"] == revision
     restored = user.get(URL).json()
     assert restored["settings"] == {"base": 7} and restored["schedules"] == {"report": "0 8 * * *"}
