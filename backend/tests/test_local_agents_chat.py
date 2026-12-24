@@ -48,8 +48,8 @@ import pytest
 from conftest import account_of, fresh_client, login, make_folder, make_page, make_user, token_for
 from fake_agents import read_log, requests_in, script_agent, serve_mcp, turns_in
 from gamma import agents, chat_export, folder_links, integrations, ops, workspaces
-from gamma.db import connect_pages_db, connect_users_db
-from gamma.local_agents import catalog, chats, events, runner, store, tools
+from gamma.db import connect_pages_db, connect_users_db, parse_stamp
+from gamma.local_agents import antigravity, catalog, chats, events, runner, store, tools
 from gamma.vault import store as vault_store
 from test_local_agents_runner import TITLE, _folder, _until, disk  # noqa: F401: the disk fixture
 
@@ -379,6 +379,78 @@ def test_claude_could_not_resume_and_starts_afresh(lab, disk, monkeypatch):
 
 # --- while a turn works --------------------------------------------------------------------------
 
+def test_antigravity_works_in_the_chat_and_its_sessions_are_gammas_to_keep(lab, disk, monkeypatch):
+    f = _folder(lab, disk, agent="antigravity")
+    script_agent(monkeypatch, disk.log, calls=[{"write": "sections/new.tex", "text": "one\n"}],
+                 chat=f"Added [it](file://{f.root}/sections/new.tex#L1-L2) to [main.tex](file://{f.root}/main.tex).")
+    _say(lab.owner, f.page, "Add a section.")
+    assert runner.wait_idle(30)
+    reply = _reply(lab, f.page)
+    assert (reply["state"], reply["text"], reply["fresh"]) == (
+        "done", "Added it (`sections/new.tex:1`) to `main.tex`.", False)
+    assert [(s["kind"], s["status"]) for s in reply["steps"]] == [("edit", "completed")]
+    assert (f.root / "sections" / "new.tex").read_text(encoding="utf-8") == "one\n"
+    first = _chat(lab.owner, f.page)
+    assert (first["computer"]["session"], first["computer"]["sessions"]) == (False, False)
+    # no terminal opens its session, and none of a terminal's is listed
+    assert lab.owner.get("/api/local-agents/chat/terminal", params={"bucket": f.page}).status_code == 404
+    assert lab.owner.get("/api/local-agents/sessions",
+                         params={"agent": "antigravity", "dir": f.w}).status_code == 404
+
+    def opened():
+        return [(m["method"], m["params"].get("sessionId")) for m in requests_in(disk.log)
+                if m.get("method") in ("session/new", "session/resume")]
+
+    session = store.conversation_of(first["conversation"]["id"])["session"]
+    # its quota used up: the turn fails once, in the session it goes on in
+    script_agent(monkeypatch, disk.log, fail="quota")
+    _say(lab.owner, f.page, "And another.")
+    assert runner.wait_idle(30)
+    assert "quota is used up" in _reply(lab, f.page)["error"]
+    assert opened() == [("session/new", None), ("session/resume", session)]
+    # a session it no longer has: afresh, told what was said
+    script_agent(monkeypatch, disk.log, fail="resume")
+    _say(lab.owner, f.page, "Go on.")
+    assert runner.wait_idle(30)
+    assert opened()[2:] == [("session/resume", session), ("session/new", None)] and _reply(lab, f.page)["fresh"]
+    prompt = [m["params"]["prompt"][-1]["text"] for m in requests_in(disk.log) if m.get("method") == "session/prompt"]
+    assert "Add a section." in prompt[-1] and "Add a section." not in prompt[-2]
+
+
+def test_antigravity_native_commands_keep_the_full_approval_window(lab, disk, monkeypatch):
+    f = _folder(lab, disk, agent="antigravity")
+    store.set_runs("antigravity", "ask", by=lab.user)
+    script_agent(monkeypatch, disk.log, calls=[{"run": "latexmk -pdf"}])
+    turn_id = _say(lab.owner, f.page, "Build the PDF.")["turn"]["id"]
+    ask, = _until(lambda: _reply(lab, f.page)["asks"])
+    assert ask["kind"] == "command"
+    assert (parse_stamp(ask["expires_at"]) - parse_stamp(ask["at"])).total_seconds() == 600
+    path = f"/api/local-agents/chat/turns/{turn_id}/asks/{ask['id']}"
+    assert lab.owner.post(path, json={"decision": "deny"}).status_code == 200
+    assert runner.wait_idle(30)
+
+
+def test_antigravity_keeps_a_session_while_a_conversation_goes_on_in_it(lab, disk):
+    f = _folder(lab, disk, agent="antigravity")
+    kept = antigravity.profile_dir() / "antigravity-cli" / "conversations"
+    kept.mkdir(parents=True, exist_ok=True)
+    for shared in (True, False):
+        _say(lab.owner, f.page)
+        assert runner.wait_idle(30)
+        conversation = _chat(lab.owner, f.page)["conversation"]["id"]
+        session = store.conversation_of(conversation)["session"]
+        for name in (session, "one-of-no-conversation"):
+            (kept / f"{name}.db").write_text("x")
+        runner.recover()   # a start of the server
+        assert [p.stem for p in kept.iterdir()] == [session]
+        if shared:
+            store.ran_conversation("a-thread-s", link_id=f.id, agent="antigravity", session=session, cwd=str(f.root))
+        assert lab.owner.post("/api/local-agents/chat/new", json={"bucket": f.page}).status_code == 200
+        assert lab.owner.delete(f"/api/local-agents/chat/history/{conversation}").status_code == 200
+        assert (kept / f"{session}.db").exists() is shared
+        (kept / f"{session}.db").unlink(missing_ok=True)
+
+
 def test_a_running_commands_output_is_read_as_it_comes_and_kept_when_its_turn_stops(lab, disk, monkeypatch):
     """What Codex's command prints while it runs is read from a route of
     its own (its open detail's), never written into the message: its lines
@@ -579,11 +651,18 @@ def test_a_turns_token_lives_as_long_as_its_deadline(lab, monkeypatch):
         integrations.drop(token_id)
 
 
-@pytest.mark.parametrize("agent, error", [("codex", "Gamma's tools did not start for Codex"),
-                                          ("claude", "Gamma's tools did not connect for Claude Code")])
-def test_a_follow_up_whose_gamma_did_not_start_keeps_its_session(lab, disk, monkeypatch, agent, error):
-    # no refused resume: the turn fails once, and the conversation keeps the session it had
-    monkeypatch.setattr(tools, "_url", "http://127.0.0.1:9/mcp")
+@pytest.mark.parametrize("agent, fail, error", [
+    ("codex", "gamma_down", "Gamma's tools did not start for Codex"),
+    ("claude", "gamma_down", "Gamma's tools did not connect for Claude Code"),
+    ("codex", "failed", "usage limit"),
+    ("claude", "failed", "overloaded"),
+    ("antigravity", "no_sign_in", "Sign in to Antigravity with Google"),
+])
+def test_a_failed_follow_up_keeps_its_session_and_is_not_replayed(lab, disk, monkeypatch, agent, fail, error):
+    # An authentication failure, an unavailable MCP server or a model error
+    # before the first step does not mean the session is missing.
+    if fail == "gamma_down":
+        monkeypatch.setattr(tools, "_url", "http://127.0.0.1:9/mcp")
     script_agent(monkeypatch, disk.log, distinct=True)
     f = _folder(lab, disk, agent=agent)
     first = _say(lab.owner, f.page, "First.")
@@ -591,7 +670,7 @@ def test_a_follow_up_whose_gamma_did_not_start_keeps_its_session(lab, disk, monk
     session = store.conversation_of(first["conversation"]["id"])["session"]
     assert session
     started = len(turns_in(disk.log))
-    script_agent(monkeypatch, disk.log, distinct=True, fail="gamma_down")
+    script_agent(monkeypatch, disk.log, distinct=True, fail=fail)
     _say(lab.owner, f.page, "Second.")
     assert runner.wait_idle(60) and _turn_tokens() == []
     reply = _reply(lab, f.page)
@@ -708,7 +787,7 @@ def test_the_strip_and_the_refusals(lab, disk, monkeypatch):
     assert catalog.probe("codex", fresh=True)["ready"]
     strip = _chat(lab.owner, f.page)["computer"]
     assert strip == {"agent": "codex", "label": "Codex", "ready": True, "problem": "", "models": strip["models"],
-                     "folder": strip["folder"], "paused": False, "turn": None, "session": False,
+                     "folder": strip["folder"], "paused": False, "turn": None, "session": False, "sessions": True,
                      "folder_id": f.w, "dir": {"kind": "vault", "name": strip["folder"], "path": f.link["path"]},
                      "grants": [], "tool_grants": [], "lent": None}
     assert strip["folder"] and [m["id"] for m in strip["models"]] == ["gpt-fake", "gpt-fake-mini"]
@@ -726,7 +805,7 @@ def test_the_strip_and_the_refusals(lab, disk, monkeypatch):
     store.set_agent("codex", False, by=lab.user)  # the vault's maker still reads its conversations
     strip = _chat(lab.owner, f.page)["computer"]
     assert (strip["agent"], strip["label"], strip["ready"]) == (None, "", False)
-    assert _say(lab.owner, f.page, status=409)["detail"] == "Turn on Codex or Claude Code in Settings → AI → Local agents first."
+    assert _say(lab.owner, f.page, status=409)["detail"] == "Turn on an agent in Settings → AI → Local agents first."
     assert _chat(lab.owner, f.page)["conversation"] is None
 
 
@@ -1180,7 +1259,7 @@ def test_turn_with_all_gamma_tools_off_never_mints_a_token(lab, disk, monkeypatc
     assert "## Gamma's tools" not in _turns_in(disk.log)[-1]["input"][0]["text"]
 
 
-@pytest.mark.parametrize("agent", ["codex", "claude"])
+@pytest.mark.parametrize("agent", ["codex", "claude", "antigravity"])
 def test_tool_permissions_apply_at_dispatch_and_wait_in_the_chat(lab, disk, monkeypatch, agent):
     from gamma.local_agents import permissions
 
@@ -1204,9 +1283,11 @@ def test_tool_permissions_apply_at_dispatch_and_wait_in_the_chat(lab, disk, monk
         script_agent(monkeypatch, disk.log, gamma=[{"tool": name, "arguments": args}])
         return _say(lab.owner, f.page, "Use Gamma.")["turn"]["id"]
 
-    def card(turn_id):
+    def card(turn_id, wait_s=None):
         ask = _until(lambda: _reply(lab, f.page)["asks"])[0]
         assert ask["kind"] == "gamma"
+        wait = parse_stamp(ask["expires_at"]) - parse_stamp(ask["at"])
+        assert wait.total_seconds() == (wait_s or (170 if agent == "antigravity" else 600))
         return f"/api/local-agents/chat/turns/{turn_id}/asks/{ask['id']}", ask
 
     def last():
@@ -1251,6 +1332,17 @@ def test_tool_permissions_apply_at_dispatch_and_wait_in_the_chat(lab, disk, monk
         assert _stop(lab.owner, turn) == {"stopped": True}
         assert runner.wait_idle(30) and not _reply(lab, f.page)["asks"]
         assert lab.owner.post(question, json={"decision": "once"}).status_code == 409
-        monkeypatch.setattr(runner, "ASK_TIMEOUT_S", 0.3)
+        if agent == "antigravity":
+            # The tool's own deadline applies even if the watchdog hasn't
+            # removed the card yet. A late "always" must never save a grant.
+            monkeypatch.setattr(antigravity.AntigravityTurn, "mcp_approval_s", 0.3)
+            with monkeypatch.context() as stalled:
+                stalled.setattr(runner._ChatTurn, "_tick", lambda self: None)
+                question, _ = card(call("search_library", query="late"), wait_s=0.3)
+                time.sleep(0.31)
+                assert lab.owner.post(question, json={"decision": "always"}).status_code == 409
+                assert last()["error"] and permissions.read(agent, lab.user)[0]["search"] == "ask"
+        else:
+            monkeypatch.setattr(runner, "ASK_TIMEOUT_S", 0.3)
         call("search_library", query="time out")
         assert last()["error"] and not _reply(lab, f.page)["asks"]

@@ -141,8 +141,9 @@ export async function viewerScenarios(env) {
     const files = {
       "main.tex": tex(200), "data.json": jsonText, "figures/fig.png": png(1200, 800), "blob.bin": crypto.randomBytes(40_000),
       "tone.wav": wav(), "clip.mp4": wav(1, 660), "run.log": logText, "weights.ckpt": Buffer.alloc(5 * 1024 * 1024),
+      "plot.py": "def label():\n    return '$x$'\n", "data.txt": "Label $x$\nNext value\n",
       // an \input chapter, a heading its first line; one past 2 MiB
-      "chapter.tex": "\\section{Method}\nWe use $x$ and \\textbf{bold} here.\n", "big.tex": bigTex(),
+      "chapter.Tex": "\\section{Method}\n\\newcommand{\\level}{4}\nWe use $\\level$ and \\textbf{bold} here.\n", "big.tex": bigTex(),
     };
     for (const [rel, bytes] of Object.entries(files)) write(path.join(dir, rel), bytes);
     const feedbackDir = path.join(dir, ".gamma", "annotations");
@@ -198,18 +199,19 @@ export async function viewerScenarios(env) {
         await dialog.locator('.importTreeFile[title="main.tex"]').waitFor({ timeout: 15000 });
         await dialog.getByRole("button", { name: "Select all", exact: true }).click();
         const summary = dialog.locator(".trackSummary");
-        await until(async () => /^10 files,/.test((await summary.innerText()).trim()), { timeout: 10000, what: "the summary counts the ten files" });
+        const count = Object.keys(files).length;
+        await until(async () => (await summary.innerText()).trim().startsWith(count + " files,"), { timeout: 10000, what: "the summary counts every file" });
         await dialog.getByText(/1 chosen file is over 4\.0 MB and is listed without its bytes/).waitFor({ timeout: 10000 });
         await dialog.getByRole("button", { name: "Save", exact: true }).click();
         await dialog.waitFor({ state: "detached", timeout: 15000 });
-        await until(async () => (await pagesOf(W)).length === 9, { timeout: 60000, what: "the round made the top's nine pages" });
+        await until(async () => (await pagesOf(W)).length === count - 1, { timeout: 60000, what: "all but the figure are in the top folder" });
         const figures = (await allFolders()).find((f) => f.content === "figures");
         assert(figures, "the figures directory's folder");
         const fig = await until(async () => pageNamed(await pagesOf(figures.id), "fig.png"), { timeout: 20000, what: "the figure's page" });
         const top = await pagesOf(W);
         const want = { "main.tex": ["text", ".tex"], "data.json": ["text", ".json"], "blob.bin": ["binary", ".bin"], "tone.wav": ["audio", ".wav"],
           "clip.mp4": ["video", ".mp4"], "run.log": ["text", ".log"], "weights.ckpt": ["binary", ".ckpt"],
-          "chapter.tex": ["text", ".tex"], "big.tex": ["text", ".tex"] };
+          "plot.py": ["text", ".py"], "data.txt": ["text", ".txt"], "chapter.Tex": ["text", ".tex"], "big.tex": ["text", ".tex"] };
         for (const [name, [format, ext]] of Object.entries(want)) {
           const p = pageNamed(top, name);
           assert(p, `${name} has a page`);
@@ -555,14 +557,47 @@ export async function viewerScenarios(env) {
       } finally { await ctx.close(); }
     });
 
-    await step("viewers: chapter.tex opens with its first line's \\section drawn, no caret placed there; big.tex, past 2 MiB, is plain source with no Render button, its head and all of it", async () => {
+    await step("viewers: chapter.Tex renders its heading, previews a macro as the formula changes and flags an unknown command", async () => {
       const ctx = await desktop();
       try {
-        const chapter = await openPage(ctx, at(ids["chapter.tex"]));
-        await code(chapter).locator(".cmMathWidget").waitFor({ timeout: 20000 });
-        assertEq(await code(chapter).locator(".cm-line").first().textContent(), "Method", "\\section{Method} is a heading, its command hidden");
-        assertNoProblems(chapter);
-        await chapter.close();
+        const page = await openPage(ctx, at(ids["chapter.Tex"]));
+        const content = code(page);
+        const widget = content.locator(".cmMathWidget");
+        await page.locator(".docTextView .cm-content[contenteditable=true]").waitFor({ timeout: 20000 });
+        await widget.waitFor();
+        assertEq(await content.locator(".cm-line").first().textContent(), "Method", "\\section{Method} opens drawn without a caret");
+        await widget.click();
+        const preview = page.locator(".mathPreviewTip");
+        const formula = preview.locator(".katex-html");
+        await formula.filter({ hasText: "4" }).waitFor();
+        await page.keyboard.type("2+");
+        await formula.filter({ hasText: /2.*4/ }).waitFor();
+        await page.keyboard.press("ControlOrMeta+f");
+        await page.locator(".docFindRow input").waitFor();
+        await preview.waitFor({ state: "detached" });
+        await page.keyboard.press("Escape");
+        await formula.filter({ hasText: /2.*4/ }).waitFor();
+        await page.keyboard.insertText("\\unknown+");
+        const error = content.locator(".cmLatexErr");
+        await error.first().waitFor();
+        assertEq((await error.allTextContents()).join(""), "\\unknown", "only the unknown command is underlined");
+        await page.keyboard.press("Control+End");
+        await page.keyboard.type("$y^2");
+        await formula.filter({ hasText: /y.*2/ }).waitFor();
+        await page.keyboard.type("$");
+        await preview.waitFor({ state: "detached" });
+        await page.keyboard.press("ControlOrMeta+s");
+        await page.locator(".docTextView .ec-status[data-kind=saved]").waitFor();
+        const edited = files["chapter.Tex"].replace("$\\level$", "$2+\\unknown+\\level$") + "$y^2$";
+        assertEq(fs.readFileSync(path.join(dir, "chapter.Tex"), "utf8"), edited,
+          "saving keeps the source, including the macro and the error");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("viewers: big.tex, past 2 MiB, is plain source with no Render button, its head and all of it", async () => {
+      const ctx = await desktop();
+      try {
         const page = await openPage(ctx, at(ids["big.tex"]));
         await code(page).waitFor({ timeout: 30000 });
         const foot = page.locator(".docTextFoot");
@@ -919,20 +954,20 @@ export async function viewerScenarios(env) {
     });
 
     // These last steps write the disposable project. Verify what actually
-    // reached the .tex file, including during interrupted input and saves.
-    const texFile = path.join(dir, "main.tex");
-    const diskText = () => fs.readFileSync(texFile, "utf8");
-    const textApi = "**/api/pages/" + ids["main.tex"] + "/text*";
-    const editorPage = async (ctx, { clock = false } = {}) => {
+    // reached the file, including during interrupted input and saves.
+    const editorPage = async (ctx, { name = "main.tex", clock = false } = {}) => {
+      const file = path.join(dir, name);
+      const diskText = () => fs.readFileSync(file, "utf8");
+      const textApi = "**/api/pages/" + ids[name] + "/text*";
       const page = await openPage(ctx);
       if (clock) await page.clock.install();
-      await page.goto(at(ids["main.tex"]));
+      await page.goto(at(ids[name]));
       const view = page.locator(".docTextView");
       const input = view.locator(".docTextContent[contenteditable=true]");
       await input.waitFor({ timeout: 15000 });
       await input.focus();
       await page.keyboard.press("Control+Home");
-      return { page, view, input };
+      return { page, view, input, file, diskText, textApi };
     };
     const button = (view, name) => view.getByRole("button", { name, exact: true });
     const replaceFirst = async (page, text) => {
@@ -961,7 +996,7 @@ export async function viewerScenarios(env) {
 
     await step("viewers: an input method can pause or cancel, and Save writes only the committed text", async () => {
       const ctx = await desktop();
-      const { page, view } = await editorPage(ctx, { clock: true });
+      const { page, view, diskText } = await editorPage(ctx, { clock: true });
       try {
         const initial = diskText(), writes = [];
         page.on("request", (r) => {
@@ -989,7 +1024,7 @@ export async function viewerScenarios(env) {
 
     await step("viewers: a disk conflict never overwrites a newer version, and comparison survives editing and Escape", async () => {
       const ctx = await desktop({ viewport: { width: 475, height: 780 } });
-      const { page, view, input } = await editorPage(ctx);
+      const { page, view, input, file, diskText, textApi } = await editorPage(ctx);
       const original = diskText();
       let writes = 0, delayCheck = false, checking = false, changeOnCheck = false, unblock;
       const gate = new Promise((release) => { unblock = release; });
@@ -997,10 +1032,10 @@ export async function viewerScenarios(env) {
         assertEq(await view.locator(".cm-line").first().textContent(), original.split("\n")[0],
           "the editor reopens on the saved revision even if an older preview was fetched");
         await page.route(textApi, async (route) => {
-          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, original.replace(/^[^\n]*/, "% on disk"));
+          if (route.request().method() === "PUT" && ++writes === 1) write(file, original.replace(/^[^\n]*/, "% on disk"));
           if (changeOnCheck && route.request().method() === "GET") {
             changeOnCheck = false;
-            write(texFile, original.replace(/^[^\n]*/, "% a newer disk version"));
+            write(file, original.replace(/^[^\n]*/, "% a newer disk version"));
           }
           if (delayCheck && route.request().method() === "GET") {
             delayCheck = false;
@@ -1069,7 +1104,7 @@ export async function viewerScenarios(env) {
 
     await step("viewers: compare two conflicts in a short narrow window, including an emoji after column 900", async () => {
       const ctx = await desktop();
-      const { page, view, input } = await editorPage(ctx);
+      const { page, view, input, file, diskText, textApi } = await editorPage(ctx);
       const original = diskText().split("\n");
       const version = (emoji, section) => {
         const lines = original.slice();
@@ -1081,7 +1116,7 @@ export async function viewerScenarios(env) {
       const gate = new Promise((release) => { unblock = release; });
       try {
         await page.route(textApi, async (route) => {
-          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, version("😁", "% disk section"));
+          if (route.request().method() === "PUT" && ++writes === 1) write(file, version("😁", "% disk section"));
           if (blockCheck && route.request().method() === "GET") { checking = true; await gate; }
           await route.continue();
         });
@@ -1138,34 +1173,49 @@ export async function viewerScenarios(env) {
       } finally { unblock(); await ctx.close(); }
     });
 
-    await step("viewers: undo after a disjoint disk insertion removes only the local typing", async () => {
-      const ctx = await desktop();
-      const { page, view } = await editorPage(ctx);
-      const incoming = "% Added elsewhere\n" + diskText();
-      const typed = "% Local tail\n";
-      let writes = 0;
-      try {
-        await page.route(textApi, async (route) => {
-          if (route.request().method() === "PUT" && ++writes === 1) write(texFile, incoming);
-          await route.continue();
-        });
-        await page.keyboard.press("Control+End");
-        await page.keyboard.insertText(typed);
-        await page.keyboard.press("ControlOrMeta+s");
-        await until(() => diskText() === incoming + typed, { what: "the merged text on disk" });
-        await view.locator(".ec-status[data-kind=saved]").waitFor();
-        await page.keyboard.press("ControlOrMeta+z");
-        await page.keyboard.press("ControlOrMeta+s");
-        await until(() => diskText() === incoming, { what: "undo preserves the incoming line" });
-        await view.locator(".ec-status[data-kind=saved]").waitFor();
-        assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]);
-      } finally { await ctx.close(); }
-    });
+    for (const [name, added, typed] of [
+      ["main.tex", "% Added elsewhere\n", "% Local tail\n"],
+      ["plot.py", "# Added elsewhere\n", "print(label())\n"],
+      ["data.txt", "Added elsewhere\n", "Local tail\n"],
+    ]) {
+      await step("viewers: undo after a disjoint disk insertion removes only the local typing in " + name, async () => {
+        const ctx = await desktop();
+        const { page, view, input, file, diskText, textApi } = await editorPage(ctx, { name });
+        const incoming = added + diskText();
+        let writes = 0;
+        try {
+          if (name === "plot.py") await input.locator(".hljs-keyword", { hasText: "return" }).waitFor({ timeout: 20000 });
+          if (name !== "main.tex") {
+            assertEq(await button(view, "Render math and formatting").count(), 0, "dollar signs stay literal in Python and plain text");
+            await page.keyboard.press("ControlOrMeta+f");
+            await view.locator(".docFindRow input").fill("$x$");
+            await input.locator(".cm-searchMatch-selected", { hasText: "$x$" }).waitFor();
+            await page.keyboard.press("Escape");
+            await focused(input, "leaving Find returns to the code");
+          }
+          await page.route(textApi, async (route) => {
+            if (route.request().method() === "PUT" && ++writes === 1) write(file, incoming);
+            await route.continue();
+          });
+          await page.keyboard.press("Control+End");
+          await page.keyboard.insertText(typed);
+          await page.keyboard.press("ControlOrMeta+s");
+          await until(() => diskText() === incoming + typed, { what: "the merged text on disk" });
+          await view.locator(".ec-status[data-kind=saved]").waitFor();
+          await page.keyboard.press("ControlOrMeta+z");
+          await page.keyboard.press("ControlOrMeta+s");
+          await until(() => diskText() === incoming, { what: "undo preserves the incoming line" });
+          await view.locator(".ec-status[data-kind=saved]").waitFor();
+          assertNoProblems(page, [/PUT \/api\/pages\/[^/]+\/text.* -> 409$/]);
+        } finally { await ctx.close(); }
+      });
+    }
 
     await step("viewers: a refused edit belongs to its live window and is recoverable only after it closes", async () => {
       const ctx = await desktop();
       try {
         const first = await editorPage(ctx);
+        const { diskText, textApi } = first;
         const original = diskText();
         await first.page.route(textApi, (route) => route.request().method() === "PUT"
           ? route.fulfill({ status: 400, json: { detail: "Cannot write this file now.", reason: "untrackable" } }) : route.continue());
@@ -1213,7 +1263,7 @@ export async function viewerScenarios(env) {
       const reviewing = (value) => user.api("/api/prefs/file-review", { method: "PUT", body: { value } });
       await reviewing(true);
       try {
-        const { page, view, input } = await editorPage(ctx);
+        const { page, view, input, diskText } = await editorPage(ctx);
         const original = diskText();
         const deleted = original.slice(original.indexOf("\n") + 1);
         await page.keyboard.press("Shift+ArrowDown");

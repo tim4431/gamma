@@ -87,8 +87,8 @@ const baseEnv = () => Object.fromEntries(Object.entries(process.env).filter(([ke
 // and a server context made from that class refuses every handshake.
 const SERVE = "import os, sys, threading, uvicorn; "
   + "threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start(); "
-  + "uvicorn.run('app:app', host='127.0.0.1', port=int(sys.argv[1]), "
-  + "**({'ssl_certfile': sys.argv[2], 'ssl_keyfile': sys.argv[3]} if len(sys.argv) > 3 else {}))";
+  + "uvicorn.run(sys.argv[2], host='127.0.0.1', port=int(sys.argv[1]), "
+  + "**({'ssl_certfile': sys.argv[3], 'ssl_keyfile': sys.argv[4]} if len(sys.argv) > 4 else {}))";
 
 // A failed run's folder is kept to be read; a killed run could not remove its own.
 const KEPT_FOR = 3 * 24 * 60 * 60 * 1000;
@@ -118,8 +118,9 @@ const OFFLINE = { metadata_lookup: "off", model_catalog: "off", citation_styles:
 const NO_AUTO_OCR = { ocr_auto: "off" };
 
 export class Server {
-  constructor({ env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
+  constructor({ application = "app:app", env = {}, options = {}, static: serveApp = true, tls = null } = {}) {
     servers.push(this);
+    this.application = application;
     this.env = env;
     this.options = { ...OFFLINE, ...NO_AUTO_OCR, ...options };
     this.serveApp = serveApp;
@@ -177,7 +178,7 @@ export class Server {
     this.port = port || await freePort();
     this.agent = null;
     const log = fs.openSync(this.logPath, "a");
-    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
+    this.proc = spawn(PYTHON, ["-c", SERVE, String(this.port), this.application, ...(this.tls ? [this.tls.cert, this.tls.key] : [])], {
       cwd: BACKEND, stdio: ["pipe", log, log],
       env: { ...baseEnv(), GAMMA_DATA_DIR: this.dataDir, ...(this.serveApp ? { GAMMA_STATIC_DIR: dist } : {}), TMPDIR: this.tmpDir, PYTHONIOENCODING: "utf-8", GAMMA_UPDATE_CHECK: "off", ...this.env },
     });
@@ -306,24 +307,42 @@ export class Account {
 // installed once with `npx playwright install <name>`). `scrollbars`:
 // Chromium shows its scrollbars, which then take room in their scroller as
 // on Windows, Linux and a Mac with a mouse. Playwright hides them by
-// default.
-export async function launchBrowser({ scrollbars = false } = {}) {
+// default. `pixelRatio`: every context at that device pixel ratio. Chromium
+// gets it as a real screen's (`--force-device-scale-factor`, with a
+// 1280 × 860 window in place of Playwright's viewport, which would set the
+// ratio back to 1): a context's deviceScaleFactor only emulates it, and
+// lays text out at the CSS size where a real screen lays it out at the
+// device size. Other engines take the emulation. A context then takes no
+// deviceScaleFactor or isMobile of its own.
+export async function launchBrowser({ scrollbars = false, pixelRatio = 0 } = {}) {
   const headless = { headless: !flags.headed };
   if (process.env.GAMMA_E2E_BROWSER === "webkit") {
     console.log(`  ${WEBKIT_TOUCH_NOTE}`);
-    return english(await webkit.launch(headless));
+    return atRatio(english(await webkit.launch(headless)), pixelRatio);
   }
-  if (process.env.GAMMA_E2E_BROWSER === "firefox") return english(await firefox.launch(headless));
-  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : headless;
+  if (process.env.GAMMA_E2E_BROWSER === "firefox") return atRatio(english(await firefox.launch(headless)), pixelRatio);
+  const opts = scrollbars ? { ...headless, ignoreDefaultArgs: ["--hide-scrollbars"] } : { ...headless };
+  if (pixelRatio) opts.args = [`--force-device-scale-factor=${pixelRatio}`, "--window-size=1280,860"];
   try {
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   } catch (e) {
     if (!/Executable doesn't exist/.test(String(e.message))) throw e;
     console.log("  (downloading Playwright's Chromium once)");
     execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["playwright", "install", "chromium-headless-shell"],
       { cwd: path.join(ROOT, "frontend"), stdio: "inherit", shell: process.platform === "win32" });
-    return english(await chromium.launch(opts));
+    return atRatio(english(await chromium.launch(opts)), pixelRatio);
   }
+}
+
+function atRatio(browser, pixelRatio) {
+  if (!pixelRatio) return browser;
+  const newContext = browser.newContext.bind(browser);
+  const real = browser.browserType().name() === "chromium";
+  browser.newContext = (options = {}) => {
+    if ("deviceScaleFactor" in options || "isMobile" in options) throw new Error(`a browser at pixel ratio ${pixelRatio} takes no deviceScaleFactor or isMobile per context`);
+    return newContext(real ? { ...options, viewport: null } : { ...options, deviceScaleFactor: pixelRatio });
+  };
+  return browser;
 }
 
 // The suite selects by English text, and the interface follows the

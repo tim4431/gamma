@@ -305,6 +305,30 @@ seam. The two-pane design, what it took from VS Code and Notability and
 what it leaves for later, is
 [research/split-panes.md](../research/split-panes.md).
 
+## Extension tabs
+
+A [package view](extensions.md#views-and-placement) with location `tab`
+gets a local handle `ext:<package>:<view>`. It participates in the same
+strip and split model as a page. `shownTabId` covers both kinds.
+`focusedBlockId` always names a real page or is empty. Activating a view
+flushes the previous page and sets the local extension tab. A press on
+a secondary extension pane activates its group without remounting the
+view. On a phone, the main tab uses the view title and extension icon.
+Back can return to that view after a command creates a library page.
+The session
+records that handle separately. A tab split beside a page gets a view slot
+where a page would get a `PagePane`. Both slots receive the same live React
+portal, so moving a view leaves its component mounted.
+
+`pageTabs` filters extension handles out of page summaries, pickers and
+the synced tab preference. `withLocalTabs` merges the browser's own views
+back into a server refresh. When a group has moved or changed its name,
+views in that group follow it. An unrelated view goes outside a group
+to keep the pages together. Opening or closing a local view alone sends
+no tab preference write. The active account's catalog removes unavailable
+handles after it loads. A disabled package never reopens because a local
+tab was saved.
+
 ## App's side
 
 `tabLayout` sits beside `openTabs` in App.jsx. `keepTabLayout` sets it and

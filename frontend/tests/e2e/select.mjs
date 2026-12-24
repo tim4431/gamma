@@ -74,6 +74,8 @@ export const GROUPS = [
   { id: "collab-soak", files: ["collabSoak.mjs"], s: 23 },
   { id: "ink-shapes", files: ["inkShapes.mjs"], s: 23 },
   { id: "folders", files: ["folders.mjs"], s: 23 },
+  { id: "github", files: ["github.mjs"], s: 18 },
+  { id: "extensions", files: ["extensions.mjs"], s: 12 },
   { id: "remote-work", files: ["remoteWork.mjs"], s: 22 },
   { id: "ink-zoom", files: ["inkZoom.mjs"], s: 22 },
   { id: "ink-ai", files: ["inkAi.mjs"], s: 21 },
@@ -196,6 +198,12 @@ export const RULES = [
   ["frontend/src/comments/**", ["comments", "collab", "inbox", "work-folders", "local-agents", "text-anchors", "remote-chat"]],
   // the bell, its panel and the jumps (a thread's opens through comments/)
   ["frontend/src/inbox/**", ["inbox", "work-folders"]],
+  ["frontend/src/extensions/**", ["extensions"]],
+  ["backend/gamma/builtin_extensions/**", ["extensions"]],
+  ["examples/gamma-extension/**", ["extensions"]],
+  ["backend/gamma/extensions/**", ["extensions"]],
+  ["backend/gamma/routers/extensions.py", ["extensions"]],
+  ["backend/tests/extensions_e2e.py", ["extensions"]],
   ["frontend/src/pdf/**", PDF_VIEW],
   // (a text box's editor and read mode are the notes')
   // the "N pages inside" panel and the crumbs over a sub-page's title (/page makes one in notes)
@@ -316,6 +324,11 @@ export const RULES = [
   // a file's path, its crumbs and a note's relative link (BlockTree's renderer asks isRelativeHref)
   ["frontend/src/explorer/workPaths.js", ["work-folders", "vaults", "explorer", "notes-pdf-share", "sub-pages"]],
   // a work folder's folder view and the tracking dialog; the Files window, its owner and the rows both trees draw
+  ["frontend/src/github/**", ["github"]],
+  ["backend/gamma/github_sync/**", ["github"]],
+  ["backend/gamma/routers/github.py", ["github"]],
+  ["backend/tests/github_e2e.py", ["github"]],
+  ["backend/tests/github_fake.py", ["github"]],
   // remote-work: the tracking dialog of a work folder of another server (what goes there, its secrets, the
   // window handed back), the folder view there and the folder menu's Stop syncing… there; viewers: the folder
   // view's Format column
@@ -390,7 +403,7 @@ export const RULES = [
   ["backend/tessdata/**", ["scan-layer"]],
   // the 20,000 files the explorer group's quick open searches
   ["backend/tests/seed_work_folder.py", ["explorer"]],
-  // the stand-ins for Codex and Claude Code the local agents scenario's server starts
+  // the stand-ins for the agents' CLIs the local agents scenario's server starts
   ["backend/tests/fake_agents/**", ["local-agents", "remote-chat", "remote-asks"]],
   ["backend/tests/**", []],
   ["backend/gamma/ai_protocols/**", [...CHAT, "settings"]],
@@ -561,6 +574,7 @@ export const RULES = [
   ["backend/gamma/jobs.py", [...EXPORTS, "settings", "notes-pdf-share", "scan-layer"]], // exports, backups, the search indexer, the recognition's lane
   ["backend/gamma/routers/jobs.py", [...EXPORTS, "settings", "remote-chat", "remote-asks"]], // remote-chat: a chat turn on another computer; remote-asks: one that waits there
   ["backend/gamma/backup_schedule.py", ["settings"]],
+  ["backend/gamma/cron.py", ["extensions", "settings"]],
   ["backend/gamma/backups.py", ["settings"]],
   ["backend/gamma/ws_backup.py", ["settings"]],
   ["backend/gamma/routers/backup_tasks.py", ["settings"]],
@@ -577,6 +591,7 @@ export const RULES = [
   ["backend/gamma/join_requests.py", ["cloud-sign-in", "inbox", "settings"]],
   ["backend/gamma/routers/links.py", ["notes-pdf-share", "guide"]],
   ["backend/gamma/routers/metadata.py", ["notes-pdf-share", "guide"]],
+  ["backend/gamma/registry_http.py", ["extensions", "notes-pdf-share", "guide"]],
   ["backend/gamma/translate_engines.py", ["settings", "notes-pdf-share", "translation"]],
   ["backend/gamma/translate_context.py", ["translation", "notes-pdf-share"]],
   ["backend/gamma/translate.py", ["translation", "notes-pdf-share"]],

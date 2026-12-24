@@ -6,6 +6,7 @@ Where every setting lives, and how the Settings dialog is built.
 
 | Layer | Storage | Examples |
 |---|---|---|
+| Per account, installed extensions | `users.db` `extension_accounts` and `extension_schedules` on this server | [Extensions](extensions.md) activation, preferences and optional action schedules |
 | Per browser | `localStorage`, one `gamma-*` key per preference, all declared in `PREFS` ([frontend/src/app/prefDefs.js](../../frontend/src/app/prefDefs.js)) with scope `browser` — except `gamma-link-name`, the share view's display name for a visitor without an account, owned by `src/collaboration/linkName.js` because the fetch wrapper reads it outside React | what describes this device: the interface size (`gamma-ui-scale`, applied pre-paint by `index.html`), the status bar, the handwriting input rules, finger undo, the hover preview, the tool strip's eraser and lasso choices and, in the iPad app, what the Apple Pencil's gestures do and its haptics (`gamma-ink-*`: `gamma-ink-pen-only`, `gamma-ink-pen-writes-pdf`, `gamma-ink-pressure`, `gamma-ink-finger-undo`, `gamma-ink-hover-preview`, `gamma-ink-eraser`, `gamma-ink-eraser-size`, `gamma-ink-lasso`, `gamma-ink-lasso-pictures`, `gamma-ink-pencil-tap`, `gamma-ink-pencil-squeeze`, `gamma-ink-haptics`, the ruler's units `gamma-ink-ruler-units` and the zoom window's height `gamma-ink-zoom-height`; the presets themselves, `gamma-ink-tools`, and the Shapes tool's kind and fill are the account's), the style of new text boxes (`gamma-text-box-style`), whether Inbox items ring as system notifications (`gamma-inbox-notifications`, `inboxSystemNotifications`: the browser's permission is this device's; Settings → Appearance › Interface › Inbox notifications, [comments.md](comments.md) "The Inbox") and how a recording plays back (`gamma-replay-mode`, `gamma-replay-rate`, `gamma-replay-follow`; its lead-in `gamma-replay-lead-in` and the automatic transcript `gamma-recording-transcribe` are the account's), the dictation model and language (`gamma-dictation-model`, `gamma-dictation-lang`; the other tasks' models are the account's `ai-models`, below), whether a shown "Linked from" section is folded (`gamma-backlinks-collapsed`; whether it is shown at all is the account's `gamma-backlinks`) and whether a page's "N pages inside" section is (`gamma-sub-pages-collapsed`, `subPagesCollapsed`; it shows whenever the page has sub-pages, [home_library.md](home_library.md#sub-pages)); outside `PREFS`, diagnostics tracing (`gamma-debug-log`), the papers this browser left showing their translation (`gamma-translated:<user>@<workspace>`, `pdf/translateRecall.js`, [translation.md](translation.md#a-paper-opened-again)) and the directories its conversations with a computer's agent began in, so a new one starts where the last did (`gamma-agent-dirs-used`, `chat/computer/usedDirs.js`, [local_agents.md](local_agents.md) "The strip") |
 | Per account, profile | the account-wide `profile` prefs key (`/api/prefs/profile`, one JSON object keyed by preference name), every `PREFS` entry with scope `account`; each also keeps its `gamma-*` localStorage key as the instant-paint cache, and `gamma-profile-seen` keeps the profile as this browser last took it from an account or sent it, whichever account that was (which local value is this browser's own, "Reading & editing" below) | appearance (theme — the pre-paint script in `index.html` reads `gamma-theme`, resolves System to light or dark the way App.jsx's theme effect does and sets `data-theme` with its `data-scheme`, so the first frame has the right tokens ([ui-design.md](ui-design.md#tokens)) — flip page colors, the colour palette (`palette`, the swatches highlights, pens and text boxes offer)), the tours (whether they are suggested, `suggestTours`, and which the account has seen, `tourProgress`, written by the guide and shown nowhere, [onboarding.md](onboarding.md#storage)), the newest version the account has run (`helpSeenVersion`, written by Help's What's new and shown nowhere, [help.md](help.md#whats-new)), the interface language (`gamma-language`, read by `main.jsx` before the first render, [i18n.md](i18n.md)), reading and editing (imported annotations, the PDFs' page direction (`pdfFlow`), smooth wheel scrolling, whether a search on a page opens with its result lists (`searchDetailsPaper`, which the search panel's own toggle sets), how a replaced PDF's highlights, and a changed text file's ranges, are matched — `relocateMinMatch` and `relocateExactChars`, which the server's highlight run also reads from the profile as it starts ([highlight_relocation.md](highlight_relocation.md#the-thresholds)), how a suggestion to a text file is drawn (`fileDiffLayout`, `gamma-file-diff-layout`, Reading & editing › Text files below)), handwriting (the habits `gamma-ink-draw-hold`, `gamma-ink-scribble-erase`, `gamma-ink-eraser-return` and `gamma-ink-eraser-filter`, the tool strip's presets `gamma-ink-tools`, and the Shapes tool's kind and fill `gamma-ink-shape-kind` and `gamma-ink-shape-fill`), translation (language, selection translation, effort, speed, parallel requests, whether translations are kept, `translateKeep`; the viewer's button is the strip's translate mode), the Enter key, library display and PDF fetching, the topbar's buttons, the page header's and the viewer's side strip (`topbar`, `pageHeader`, `viewerTools`: their order, and where each item shows, [below](#bars-order-and-modes); `pageHeader` is `{}` until it is first set, and while it is the released builds' Export button switch, `pageExportButton`, decides whether Export starts hidden, [import_export.md](import_export.md#the-export-dialog)), the text highlighters (`highlightPresets`, [Text highlighters](#text-highlighters)) and the released builds' highlighter colour, which only seeds the first (`highlighterColor`), chat behaviour (tools switch, per-kind tool permissions, reasoning effort and speed — `chatEffort`, `chatSpeed`, which the composer's model chip sets, with no row; the Chat pane's Sending section's tag holds them — the login connection check, tool limits, area picture clearing), a comment field's *Send to {agent}* tick as the person left it last (`commentSendTo`, which the tick itself sets, with no row; Sending's tag holds it too, [comments.md](comments.md) "Sent to an agent"), context budgets, prompts, keyboard shortcuts (`keybindings`: command id → chord or null, [hotkeys.md](hotkeys.md)), citations (the style, its language and Quick Copy's format, `citationStyle`, `citationLocale`, `quickCopyFormat`; the styles the account added are rows of the server's users.db, not the profile, [citations.md](citations.md#settings--citations-and-the-style-store)) |
 | Session only | React state, nothing stored | the Ctrl+scroll text size of the notes list and the chat transcript (`useTextScale` in [Widgets.jsx](../../frontend/src/shared/ui/Widgets.jsx)) — resets on reload |
@@ -1020,8 +1021,8 @@ AI:
   [SettingsAgents.jsx](../../frontend/src/settings/SettingsAgents.jsx)):
   the agents on the account's computers, the ones the chat's picker and the
   comment fields list beside Gamma AI ([local_agents.md](local_agents.md)
-  "The client"); Gamma AI's model is Models', and how Codex or Claude Code
-  reads the library from its terminal is Integrations'. The rail offers the
+  "The client"); Gamma AI's model is Models', and how an assistant such as
+  Codex or Claude Code reads the library from its terminal is Integrations'. The rail offers the
   pane only where a section of it would show (`chat/agents.js`
   `showsLocalAgents`, over the two reads the sections draw): this
   computer's agents, on the desktop app's own server (`GET
@@ -1048,11 +1049,19 @@ AI:
   the pane opens), a section **This computer: TIM-PC** (its chip in the
   pane's index says the short "This computer", `chip.short`): each agent found,
   its version and whether it is signed in (its problem, by its code, else
-  this computer's own sentence), its switch (SettingsKit's `Toggle`), and once it is on and the
+  this computer's own sentence). On a desktop with Antigravity missing,
+  its row links to the official CLI installer. When signed out, **Sign in
+  with Google** asks the shell to confirm and start ACP authentication.
+  A browser names the computer where the user can sign in. A desktop app
+  without the `sign-in-agent` capability shows an update hint.
+  The page watches for a change in readiness. Login leaves the switch
+  unchanged. Each agent has its switch (SettingsKit's `Toggle`), and once it is on and the
   account's, its own rows nested under the switch (`.setSubRows`, a
   layout-only indent by the icon's column): **What Codex may run**
-  (*Sandbox only* or *Ask first*, with *No commands* as Claude Code's
-  limited option), **Gamma tools for Codex** and the people it lets use it.
+  (*Sandbox only* or *Ask first*, with *No commands* as Claude Code's and
+  Antigravity's limited option), **Gamma tools for Codex** and the people it
+  lets use it (no such row for an agent whose `lends` is false,
+  Antigravity: [local_agents.md](local_agents.md#a-co-authors-turn)).
   **Customize** opens the same [tool presets and individual permissions](local_agents.md#tool-permissions-for-a-local-chat)
   as Chat settings. **Tools & permissions → Manage agents…** leads here
   whenever the Local agents pane is available. Co-authors appear in
@@ -1220,9 +1229,9 @@ AI:
     the account's own (both forms' state is `useProviderEditor`, here over
     `/api/admin/ai-providers`, which `PANE_READS.ai` reads for an admin; the
     account's list is over `/api/ai/providers` in App). An entry is an
-    API-key service or a sign-in (ChatGPT, Gemini) made with the account
-    form's steps (`/api/admin/ai-providers/<protocol>/*`; [ai.md](ai.md)
-    "How a sign-in reaches the server", "The Gemini sign-in"); the dialog
+    API-key service or a ChatGPT sign-in made with the account form's steps
+    (`/api/admin/ai-providers/chatgpt/*`; [ai.md](ai.md)
+    "How a sign-in reaches the server"); the dialog
     is titled "Connect a shared AI service" ("Edit shared connection" for
     an entry) and tests a new entry once it is saved. Its last step, **Who
     may use it**, is the shared form's own: three `IconChoices` tiles —

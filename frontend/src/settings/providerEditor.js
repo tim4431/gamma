@@ -33,8 +33,7 @@ export const SERVICE_WORDING = [
   T("API key"), T("API key (China)"), T("Coding plan subscription"), T("Coding plan subscription (China)"),
   T("Pay as you go"), T("Subscription"), T("On this computer or network"),
   T("Alibaba's terms allow the Coding Plan only inside coding tools such as Qwen Code, and other use may get the plan suspended."),
-  // A protocol's note (gamma/ai_protocols/gemini.py GeminiSignIn.note).
-  T("Since June 2026 Google serves this sign-in only to Gemini Code Assist Standard and Enterprise, through your organization's Google Cloud project. Google's terms forbid using Gemini CLI's sign-in in other apps, and accounts have been suspended for it. A Gemini API key from Google AI Studio is the supported way."),
+  T("To chat with Gemini on your Google AI plan, open Settings → AI → Local agents in the desktop app. Sign in with Google and turn on Antigravity. API keys use separate billing and may qualify for monthly credits."),
 ];
 
 // The page runs at a loopback address, so this browser shares the server's
@@ -42,8 +41,7 @@ export const SERVICE_WORDING = [
 export const onThisMachine = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(window.location.hostname);
 
 // A form's sign-in fields once it is connected, or before a new start
-// (`oauthReady`: the server holds the sign-in, so Connect completes it, a
-// setup Google refused tried again; the Gemini project typed stays).
+// (`oauthReady`: the server holds the sign-in, so Connect completes it).
 const SIGN_IN_CLEARED = { oauthState: "", oauthCallback: "", oauthLocal: false, oauthDevice: null, oauthWaitError: "",
   oauthReady: false };
 
@@ -72,7 +70,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   const [customModel, setCustomModel] = React.useState(""); // the Models step's "Add by name" field
   const catalogRequest = React.useRef(0);
   const protocolOf = (id) => info?.protocols?.find((p) => p.id === id);
-  // Sign-in protocols (ChatGPT, Gemini) have no key/base-URL fields — the
+  // Sign-in protocols (ChatGPT) have no key/base-URL fields — the
   // server marks them with auth: "oauth" in the protocols payload.
   const isOauth = (id) => protocolOf(id)?.auth === "oauth";
   const signInAt = (protocol) => `${signIn}/${encodeURIComponent(protocol)}`;
@@ -120,12 +118,11 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
   }, [target, stored?.oauth_connected, keyless]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { setCustomModel(""); }, [form?.id, form?.protocol]);
 
-  // "Open ChatGPT sign-in" / "Open Google sign-in": the OAuth page in a new
-  // tab. The server listens for its redirect when this browser shares its
-  // machine (`oauthLocal`), and otherwise ChatGPT offers a device code
-  // (`oauthDevice`); either way the form asks `status` until the server has
-  // the sign-in. Elsewhere ChatGPT's redirect page fails to load and its
-  // address is pasted, and Google's page shows a code to paste.
+  // "Open ChatGPT sign-in": the OAuth page in a new tab. The server listens
+  // for its redirect when this browser shares its machine (`oauthLocal`), and
+  // otherwise offers a device code (`oauthDevice`); either way the form asks
+  // `status` until the server has the sign-in. Elsewhere the redirect page
+  // fails to load and its address is pasted.
   async function startSignIn() {
     setError("");
     const protocol = form?.protocol;
@@ -161,8 +158,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
       await run(async () => {
         const next = await apiJson(`${signInAt(f.protocol)}/complete`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim(),
-            ...((f.oauthProject || "").trim() ? { project: f.oauthProject.trim() } : {}) }),
+          body: JSON.stringify({ state: f.oauthState, callback, provider_id: f.id || "", name: f.name.trim(), models: f.models.trim() }),
         });
         const connected = f.id ? next.providers.find((p) => p.id === f.id)
           : next.providers.find((p) => !(latest.current.info?.providers || []).some((old) => old.id === p.id));
@@ -252,8 +248,7 @@ export function useProviderEditor({ info, setInfo, base, signIn = base, onSaved,
     const oauth = isOauth(f.protocol);
     const callback = oauth ? (f.oauthCallback || "").trim() : "";
     // A typed callback completes the sign-in (or a reconnect), and so does
-    // Connect on a sign-in the server already holds: a setup Google refused
-    // (a Gemini project to name) is tried again without signing in again.
+    // Connect on a sign-in the server already holds.
     if (callback || (oauth && f.oauthState && f.oauthReady)) { await connectSignIn(callback); return; }
     if (oauth && !f.id) {
       setError(f.oauthState ? signInWords(f.protocol).unfinished : signInWords(f.protocol).unstarted);

@@ -1,26 +1,15 @@
-// How the code view presents a document of each language of the formats
-// registry (formats.js): the CodeMirror grammar it is coloured with,
-// whether its lines wrap by default, its indentation, and the language its
-// math and formatting are drawn in as it reads. Presentation
-// only: the editor, its session, the text API, sync and review know a
-// "text document" and nothing of its format, so a new language is a row
-// here and a row in the registry. Pure: tests/viewers.test.mjs holds every
-// grammar to @codemirror/language-data's names.
+// File languages extend the same editor. Use the registry's language,
+// never CodeMirror's filename matching (.m and .cfg disagree). A renderer
+// supplies the syntax for live formatting, math lint and caret preview.
+import { markdownLive } from "../editor/liveMarkdown.js";
+import { texLive } from "../editor/liveTex.js";
 import { extensionOf, languageOf } from "./formats.js";
 
-// A registry language → its profile. `grammar`: the description's name in
-// @codemirror/language-data, never that package's own file-name matching,
-// which disagrees with the registry (.m is Mathematica there, .cfg TTCN,
-// text LaTeX); absent for a language shown plain. `prose`: writing rather
-// than code, its lines wrapped by default. `indent`: the indent unit, "\t"
-// where a language indents with tabs. `render`: the live renderer's
-// language its formulas and formatting are drawn in ("latex", "markdown";
-// TextViewer.jsx), null for none.
 const code = (grammar, more = {}) => ({ grammar, ...more });
 const PROSE = { prose: true };
 export const PROFILES = {
   plaintext: PROSE, bibtex: PROSE, typst: PROSE, rst: PROSE,
-  latex: code("LaTeX", { ...PROSE, render: "latex" }), markdown: code("Markdown", { ...PROSE, render: "markdown" }),
+  latex: code("LaTeX", { ...PROSE, render: texLive }), markdown: code("Markdown", { ...PROSE, render: markdownLive() }),
   csv: {}, tsv: {}, makefile: { indent: "\t" },
   python: code("Python", { indent: "    " }), go: code("Go", { indent: "\t" }),
   json: code("JSON"), yaml: code("YAML"), toml: code("TOML"), xml: code("XML"), ini: code("Properties files"),
@@ -37,14 +26,13 @@ const PLAIN = Object.freeze({ grammar: null, prose: false, indent: "  ", render:
 // A LaTeX package or class is macro code, not prose: never drawn.
 const MACRO_CODE = new Set([".sty", ".cls"]);
 
-// The profile of a document: its language's (the view's, from its stored
-// extension and whole name), else the one its own name's extension says (a
-// run-local.bat stored as .bin), else plain text's defaults; a .sty or .cls
-// file's never drawn.
+// The server's classification wins. For a file stored as .bin, try
+// the name the reader sees. Packages keep the grammar without the renderer.
 export function editorProfile(doc) {
   const ext = extensionOf(doc?.name);
   const language = doc?.language || languageOf(doc?.name, ext);
-  const row = language && Object.hasOwn(PROFILES, language) ? PROFILES[language] : null;
-  if (!row) return PLAIN;
-  return row.render && MACRO_CODE.has(ext) ? { ...PLAIN, ...row, render: null } : { ...PLAIN, ...row };
+  if (!Object.hasOwn(PROFILES, language)) return PLAIN;
+  const profile = { ...PLAIN, ...PROFILES[language] };
+  if (MACRO_CODE.has(ext) || MACRO_CODE.has(doc?.ext)) profile.render = null;
+  return profile;
 }

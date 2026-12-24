@@ -36,9 +36,10 @@ Every picture below is clickable and opens the matching part of the [user guide]
 
 <a href="./docs/user_guide/user_guide.md#comments-and-inbox"><img alt="LaTeX lecture notes in a synced folder, open in Gamma as tabs. A comment on the empty section of a .tex file is sent to Codex on this computer, and the section appears in the source. Then a passage of the compiled PDF is commented and sent too, and the rebuilt PDF shows the equation divided by the square root of d_k with a sentence why; a region of a figure is commented, and the figure turns masked as Codex rebuilds it. Its three answers arrive in the Inbox: the one on the .tex asks about a footnote, a reply in the thread has Codex add it to the source and resolve the thread" src="./docs/assets/demos/demo-agent-collab.webp" width="100%"></a>
 
-- **Comment where you read** — sync a folder of your LaTeX project, notes or code with the desktop app, and comment on what you see: lines of a source file, a passage of the compiled PDF, a region of a figure. Tick **Send to Codex**, or type `@codex`, and Codex or Claude Code, signed in on your computer, works on that comment in the folder: it edits the sources, rebuilds, and answers in the thread.
-- **Read the answers in your Inbox** — each reply is signed with the agent and the computer it ran on, and opens at its passage with the rebuilt PDF already in place. When it needs a decision it asks in the thread, and your reply there continues the same session.
-- **On your terms** — turn an agent on for this computer in **Settings → AI**. It works in the folders you sync or offer it: Codex rebuilds in its sandbox without network, Claude Code only edits and leaves the build to yours, and if you let it ask, a command it wants beyond that waits for your answer.
+- **Chat with Gemini on your Google AI plan** — [install Antigravity CLI](https://antigravity.google/download/), then open **Settings → AI → Local agents** in Gamma Desktop. Choose **Sign in with Google**, turn on **Antigravity** and select it in the chat header. [Setup and privacy](./docs/user_guide/user_guide.md#agents-on-your-computer)
+- **Comment where you read** — sync a folder of your LaTeX project, notes or code with the desktop app. Select a passage, a line of source or a region of a figure and send a comment to Codex, Claude Code or Antigravity.
+- **Read the answers in your Inbox** — each reply names the agent and computer it ran on. Open a reply to return to the passage and continue the same conversation.
+- **Control what can run** — choose the folders agents can work in. Codex can rebuild in its sandbox without network access. Claude Code and Antigravity can edit files. To let them request permission to run a command, select **Ask first**.
 
 → Guide: [Comments and inbox](./docs/user_guide/user_guide.md#comments-and-inbox) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder)
 
@@ -128,6 +129,7 @@ Three coauthors, one `main.tex`. Maya corrects a measurement, Sam calculates the
 
 <a href="./docs/user_guide/user_guide.md#code-editor"><img alt="In main.tex, Maya replaces “about forty” with 40.2 seconds and Sam adds the period of 2.01 seconds. Alex types the result for gravity, 9.8 m/s², then clicks Accept all to keep the three named suggestions." src="./docs/assets/demos/demo-code-collab.webp" width="100%"></a>
 
+- **Open a [GitHub repository](./docs/user_guide/user_guide.md#github-repositories)** — choose a branch or directory in **Add → Add GitHub repository…**, edit together, review incoming changes and push selected files in one commit.
 - **Write in the same file** — sync your project folder to a shared workspace and invite coauthors as editors. Open a `.tex` file, a `.bib` file or a script in the code editor with syntax highlighting and line numbers. Select a passage to comment on it.
 - **Review each other's edits** — choose **Editing** to edit directly or **Reviewing** to show who changed what. Coauthors see your suggestions when you save. Review them inline or line by line, then accept or reject changes individually or for the whole file.
 - **Resolve overlapping edits** — Gamma autosaves when you pause and combines independent edits. If changes overlap, saving pauses. Open **Compare** to choose which version to keep for each difference.
@@ -137,6 +139,8 @@ For browser editing on a server, turn on **Choose files… → Edits made online
 → [Code editor](./docs/user_guide/user_guide.md#code-editor) · [Working in a synced folder](./docs/user_guide/user_guide.md#working-in-a-synced-folder) · [Compare versions and recover edits](./docs/user_guide/user_guide.md#compare-versions-and-recover-edits)
 
 ## Connect your research
+
+- **[Daily arXiv](./backend/gamma/builtin_extensions/daily-arxiv/README.md)** opens a workspace tab for papers matching your favorite authors and topics. Enable it in **Settings → Extensions** and choose whether to receive a daily Inbox reminder. Browse [official extensions](./docs/extensions/README.md#official-extensions) or [build your first tab](./docs/extensions/README.md#build-your-first-tab).
 
 <a href="./docs/user_guide/user_guide.md#assistants"><img alt="Gamma in the middle of an assistant prompt that mentions @Gamma and a paper, the Obsidian, Notion and Zotero import and export arrows, and the Gamma Connector saving a paper with the publisher sign-in kept per journal" src="./docs/assets/branding/gamma-connections-light.svg" width="100%"></a>
 
@@ -270,6 +274,7 @@ Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `GAMMA_DATA_DIR` | No | `data/` at the repo root (`/data` in Docker) | Where `users.db` and the per-workspace data live |
+| `GAMMA_EXTENSIONS_DIR` | No | Bundled packages | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#install-update-and-recover). An explicit path replaces the bundled directory. An empty value disables discovery. |
 | `GAMMA_STATIC_DIR` | No | unset (`/app/static` in Docker) | Built frontend to serve as SPA; unset = API only |
 | `GAMMA_PORT` | No | `9001` | Listen port (Docker entrypoint only) |
 | `FORWARDED_ALLOW_IPS` | Behind a reverse proxy | `127.0.0.1` (Docker too) | Addresses of reverse proxies whose `X-Forwarded-For` / `-Proto` headers are believed (uvicorn's setting; comma list, networks allowed, `*` for any — only when nothing but the proxy can reach the port). Rate limits key on the client address this yields: behind a proxy that is not listed, every visitor shares the proxy's |

@@ -20,6 +20,7 @@ import { CARD_W, COLUMN_GAP, EDGE, marginLeft } from "../../comments/marginLayou
 import { rangePending, textSpan } from "../../shared/model/blockModel.js";
 import { onBase } from "./textEdit.js";
 import { t } from "../../shared/i18n/i18n.js";
+import { menuPress } from "../../shared/ui/press.js";
 
 // {highlights, active, flash, fileHash}: the page's ranges (app/treeDerived.js
 // pageHighlights under text_position), the id of the active card's and of
@@ -34,7 +35,7 @@ const sameAttrs = (a, b) => {
 };
 
 // A lost range's tag: an empty dashed box at its old first line, its quote
-// as the title; a press on it is the range's (TextViewer's handlers), never
+// as the title; a press on it is the range's (rangeEvents), never
 // a selection.
 class LostTag extends WidgetType {
   constructor(spec) {
@@ -253,6 +254,39 @@ export function highlightOfEvent(view, e) {
   const id = highlightAt(view.state, hit.pos, hit.assoc);
   if (!id) return null;
   return { id, el: view.contentDOM.querySelector(`[data-hl-id="${CSS.escape(id)}"]`) };
+}
+
+// Only listen on CodeMirror's content, leaving cards and popups to their
+// own handlers. A press on a lost tag cannot start a selection. A click
+// ending a selection belongs to the selection.
+export function rangeEvents(acts) {
+  const menuAt = (view, e) => {
+    const open = acts.current.onRegionContext;
+    const hit = open ? highlightOfEvent(view, e) : null;
+    return hit ? menuPress((ev) => { ev.preventDefault(); open({ id: hit.id, x: ev.clientX, y: ev.clientY }); }) : null;
+  };
+  return EditorView.domEventHandlers({
+    mousedown: (e) => !!e.target.closest?.(".docHlLost"),
+    click: (e, view) => {
+      const { onRegionJump, onRegionThread, carded } = acts.current;
+      if (e.button !== 0 || !onRegionJump || inCode(window.getSelection(), view.dom)) return false;
+      const hit = highlightOfEvent(view, e);
+      if (!hit) return false;
+      onRegionJump(hit.id, e.ctrlKey || e.metaKey);
+      if (carded(hit.id) && hit.el) onRegionThread?.(hit.id, hit.el);
+      return true;
+    },
+    contextmenu: (e, view) => {
+      const press = menuAt(view, e);
+      if (!press) return false;
+      press.onContextMenu(e);
+      return true;
+    },
+    pointerdown: (e, view) => {
+      menuAt(view, e)?.onPointerDown(e);
+      return false;
+    },
+  });
 }
 
 // --- the popup and the layers beside the text -------------------------------

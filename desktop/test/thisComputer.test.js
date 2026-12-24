@@ -48,7 +48,7 @@ function agentsHost(name, agents, dirs = []) {
   s.fake.dirs = dirs;
   s.fake.routes = (p, init) => {
     if (p === '/api/local-agents') return { agents: s.fake.agents, dirs: s.fake.dirs };
-    const agent = /^\/api\/local-agents\/(codex|claude)$/.exec(p);
+    const agent = /^\/api\/local-agents\/(codex|claude|antigravity)$/.exec(p);
     if (agent && init.method === 'PATCH') {
       const body = JSON.parse(init.body);
       s.fake.agents = s.fake.agents.map((a) => (a.name !== agent[1] ? a : {
@@ -66,6 +66,50 @@ function agentsHost(name, agents, dirs = []) {
 
 const FOUND = [{ name: 'codex', label: 'Codex', found: true, version: '0.167.0', ready: true, problem: '', enabled: false, runs: 'never', mine: false },
   { name: 'claude', label: 'Claude Code', found: true, version: '2.1.318', ready: true, problem: '', enabled: false, runs: 'never', mine: false }];
+
+test('Antigravity sign-in needs a local page, a signed-out CLI and a separate native confirmation', async () => {
+  fresh();
+  const agy = { name: 'antigravity', label: 'Antigravity', code: 'signed_out', ready: false, enabled: false, mine: false };
+  const s = agentsHost('Google', [agy]);
+  const routes = s.fake.routes;
+  s.fake.routes = (p, init) => {
+    if (p !== '/api/local-agents/antigravity/login') return routes(p, init);
+    if (s.fake.loginFails) return { failWith: 409, body: { detail: 'Try agy login.' } };
+    return { ...s.fake.agents[0], ready: true };
+  };
+  shell.pretendShown(s.srv, windowOn(s.fake));
+  const writes = () => s.fake.calls.filter((c) => c.method !== 'GET');
+  const login = () => shell.signInAgentFromPage('mine', 'antigravity', true); // a page cannot answer the question
+  try {
+    await assert.rejects(shell.signInAgentFromPage('mine', 'codex'), /Only Antigravity/);
+    for (const changed of [{ code: 'missing' }, { code: '', ready: true }, { enabled: true, mine: false }]) {
+      s.fake.agents = [{ ...agy, ...changed }];
+      await assert.rejects(login(), /unavailable for sign-in/);
+    }
+    assert.equal(shell.asked.length, 0);
+    s.fake.agents = [agy];
+    assert.equal(await login(), null);
+    assert.match(shell.asked.at(-1), /Sign in to Antigravity.*Google in your browser/);
+    assert.deepEqual(writes(), []);
+    shell.answers.push(0);
+    assert.equal(await login(), true);
+    const [sent] = writes();
+    assert.deepEqual([sent.method, sent.path, sent.body], ['POST', '/api/local-agents/antigravity/login', null]);
+    assert.equal(sent.headers['X-Gamma-Shell'], shell.shellSecret);
+    assert.equal(writes().length, 1, 'sign-in does not turn the agent on');
+    assert.match(shell.notice(), /Turn on Antigravity/);
+    s.fake.agents = [{ ...agy, enabled: true, mine: true }];
+    s.fake.loginFails = true;
+    shell.answers.push(0);
+    await assert.rejects(login(), /Try agy login/);
+    const remote = server('NAS', [], { remote: 'https://nas.example' });
+    shell.pretendShown(remote.srv, windowOn(s.fake, [{ origin: 'https://nas.example', fake: remote.fake }]));
+    await assert.rejects(login(), /set from a server on this computer/);
+    assert.equal(remote.fake.calls.length, 0);
+  } finally {
+    shell.pretendShown(null, null);
+  }
+});
 
 test('an agent of this computer from Settings: the page asks the shell, turning one on is asked first and carries the shell\'s word, off asks nothing and carries the word too', async () => {
   fresh();
@@ -88,7 +132,7 @@ test('an agent of this computer from Settings: the page asks the shell, turning 
     // on already changes nothing; a name that is none is refused; off asks nothing and carries the word, so it turns off another account's
     const asks = shell.asked.length;
     assert.equal(await shell.setAgent(s.srv.id, 'codex', true), false);
-    await assert.rejects(shell.setAgent(s.srv.id, 'gpt', true), /codex or claude, not gpt/);
+    await assert.rejects(shell.setAgent(s.srv.id, 'gpt', true), /knows no agent named gpt/);
     assert.equal(await shell.setAgentFromPage('mine', 'codex', false), true);
     const off = patches().at(-1);
     assert.deepEqual(off.body, { enabled: false });
@@ -167,7 +211,8 @@ test('a directory offered to the agents is picked with the native dialog and put
 
 test('a person who may use an agent of this computer is named with the shell\'s word, after a question naming them as the server does, with the consent of the account\'s terms', async () => {
   fresh();
-  const s = agentsHost('People', [{ ...FOUND[0], enabled: true, mine: true, people: [] }, FOUND[1]]);
+  const s = agentsHost('People', [{ ...FOUND[0], enabled: true, mine: true, people: [] }, FOUND[1],
+    { ...FOUND[1], name: 'antigravity', label: 'Antigravity', enabled: true, mine: true, lends: false, people: [] }]);
   const places = [{ server: '', workspace_id: 'ws_lab', name: 'Lab', origin: '', people: [{ id: 'u_bob', username: 'bob', role: 'editor' }], error: '' },
     { server: 'https://nas.example', workspace_id: 'ws_nas', name: 'Group', origin: 'https://nas.example', people: [{ id: 'u_carol', username: 'carol', role: 'owner' }], error: '' }];
   const routes = s.fake.routes;
@@ -204,6 +249,9 @@ test('a person who may use an agent of this computer is named with the shell\'s 
     assert.equal(shell.asked.length, asks);
     await assert.rejects(shell.agentPerson(s.srv.id, 'codex', 'ws_lab', 'u_carol'), /does not edit a workspace you share/);
     await assert.rejects(shell.agentPerson(s.srv.id, 'claude', 'ws_lab', 'u_bob'), /^Error: Turn Claude Code on first\.$/);
+    // an agent that serves its owner alone: refused before any question
+    await assert.rejects(shell.agentPerson(s.srv.id, 'antigravity', 'ws_lab', 'u_bob'), /^Error: Antigravity works for you alone/);
+    assert.equal(shell.asked.length, asks);
     assert.equal(posts().length, 1);
   } finally {
     shell.pretendShown(null, null);

@@ -2,7 +2,7 @@
 
 Gamma keeps the same notes in step in several ways: between people editing
 at once, between a server and an offline copy, between a workspace's folder
-and a folder on your disk, and with a Zotero library. Each has its own
+and a folder on your disk or a GitHub branch, and with a Zotero library. Each has its own
 rule for who wins a clash. Between two copies, what loses is kept where
 you can take it back; between people editing at once, the edits are
 merged.
@@ -12,6 +12,7 @@ merged.
 | People editing a page at once | the edits are merged; when two people replace the same characters at once, the server's order decides |
 | An offline copy and its server | an edit beats a delete; the same characters go by the server's order; every choice the sync made alone is listed |
 | A synced folder and the disk | in a note the file wins, and Gamma's text is kept as a conflict; a source file kept on another server is merged by the computer, and a clash becomes a suggestion |
+| A synced folder and GitHub | independent changes merge during an explicit pull. A person chooses a version for overlaps before any file changes. |
 | The Zotero link | Gamma's value is sent; Zotero's is kept as a conflict |
 | Your settings between servers | the newer change wins |
 
@@ -179,6 +180,14 @@ and the page's highlights are found again in each new version
 read where it lies, as a page under *Opened files*, and always goes to
 this computer's own server, never to a remote one: a paper opened on a
 train is not sent to your NAS.
+
+## GitHub
+
+A workspace owner can [add a repository](../user_guide/user_guide.md#github-repositories) from the browser. The folder belongs to the workspace. Every editor saves the same way they do in a computer-backed project. Owners use their own GitHub credentials to pull and publish.
+
+The branch button shows the number of changed files. A down arrow signals a new commit. Open the button to compare the saved files with GitHub, review word changes and settle conflicts. A pull applies the reviewed changes together. A push commits the selected changes together and requires GitHub to still have the reviewed branch head.
+
+See [GitHub folders](../dev/github_folders.md) for access rules, limits and details of the sync protocol.
 
 ## The Zotero link
 

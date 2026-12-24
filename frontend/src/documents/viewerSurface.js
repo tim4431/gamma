@@ -21,7 +21,7 @@ import { EXTENSIONS } from "./formats.js";
 // FileMode), left out without them (a viewer, a share link).
 const HANDLERS = ["onZoomTo", "onEffectiveScale", "onPlace", "onMarkDone", "onRegion", "onRegionJump", "onRegionContext",
   "onRegionThread", "onMarginLost", "onAskRegion", "onReveal", "onAnchor", "onHighlightAction", "onChatSelection",
-  "onFileFlush", "onStatus"];
+  "onFileFlush", "onStatus", "onGitHub"];
 
 // The extensions a replacement of `doc` may bring, for the file picker's
 // accept: the registry rows of the document's format (formats.js), "" for
@@ -54,7 +54,7 @@ export function useViewerSurface(state, handlers) {
   const fns = useRef(handlers);
   fns.current = handlers;
   const given = HANDLERS.map((k) => !!handlers[k]);
-  const { doc, fileUrl, pageId, readOnly, hidden, phone, review = null, writable = false, scale, mark = null, regions, anchors,
+  const { doc, fileUrl, pageId, githubFolder, githubEditor, readOnly, hidden, phone, review = null, writable = false, scale, mark = null, regions, anchors,
     flashId, regionMode, moveMode = false, commentMargin, marginRef, scrollRef, captureRef } = state;
   const surface = useMemo(() => {
     const call = (k) => (fns.current[k] ? (...args) => fns.current[k]?.(...args) : null);
@@ -68,10 +68,11 @@ export function useViewerSurface(state, handlers) {
       commentMargin, marginRef, onMarginLost: call("onMarginLost"), scrollRef, captureRef,
       onAskRegion: call("onAskRegion"), onReveal: call("onReveal"),
       onAnchor: call("onAnchor"), onHighlightAction: call("onHighlightAction"), onChatSelection: call("onChatSelection"),
+      githubFolder, githubEditor, onGitHub: call("onGitHub"),
       onFileFlush: call("onFileFlush"), onStatus: call("onStatus"),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `given` stands for the handlers' presence
-  }, [doc, fileUrl, pageId, readOnly, hidden, phone, review, writable, scale, mark, regions, anchors, flashId, regionMode, moveMode,
+  }, [doc, fileUrl, pageId, githubFolder, githubEditor, readOnly, hidden, phone, review, writable, scale, mark, regions, anchors, flashId, regionMode, moveMode,
     commentMargin, marginRef, scrollRef, captureRef, ...given]);
   return { surface, reportRef };
 }

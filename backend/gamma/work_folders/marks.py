@@ -20,6 +20,8 @@ from ..db import connect_users_db
 
 # Bound by auth.session_middleware. An in-process vault (including the
 # workspace owner's Detach) has no token.
+# Reserved server-side keeper. A computer cannot claim it as an expired token.
+GITHUB = "github"
 request_token = ContextVar("request_token", default="")
 
 
@@ -35,7 +37,7 @@ def check_keeper(mark: dict | None, *, claim_by: str = "") -> None:
     token = request_token.get()
     if not token or not mark or not mark["keeper"] or mark["keeper"] == token:
         return
-    if claim_by:
+    if claim_by and mark["keeper"] != GITHUB:
         with connect_users_db() as conn:
             keeper = conn.execute("SELECT user_id FROM integration_tokens WHERE id = ? AND expires_at > ?",
                                   (mark["keeper"], int(time.time()))).fetchone()

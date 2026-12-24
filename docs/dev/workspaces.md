@@ -595,6 +595,9 @@ close (`collab.revalidate`, from `workspaces.delete` once the rows went).
 a task belongs to an account, names the owned workspaces it snapshots
 (a fixed selection or "all owned"), a five-field UTC cron and a retention
 rule (keep N snapshots or N days). Tasks are files, `backups/tasks/<id>.json`.
+The [cron parser](../../backend/gamma/cron.py) also serves
+[extension triggers](extensions.md#jobs-and-recovery). Backups keep their
+own frequency limits, scheduling loop and UTC clock.
 The app lifespan runs `run_due` every 30 s; each task is processed under an
 OS file lock (`<id>.lock`, removed with the task; `msvcrt`/`fcntl`), so several workers never run
 one task twice. A task whose `next_run` passed while the server was down

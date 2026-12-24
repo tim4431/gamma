@@ -1155,8 +1155,10 @@ def test_online_edits_wake_a_round_but_a_pause_cancels_a_waiting_wake(owner, dis
             assert lid not in folder_links._again  # neither the push nor the no-op woke us
             _decide(owner, change["id"], "undo")
             worker.once()
-            folder_links.run_in_background(lid, direction="push", wake=True)  # a turn finished too
+            assert folder_links._again[lid]["wake"] == "files"
+            folder_links.run_in_background(lid, direction="push", wake="sync")  # a turn finished too
             assert folder_links._again[lid]["direction"] == "both"
+            assert folder_links._again[lid]["wake"] == "sync"
             before = folder_links.get_link(lid)["status"]["last_sync"]
             folder_links.set_paused(lid, True)
         with folder_links._holding(lid):

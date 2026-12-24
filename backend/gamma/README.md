@@ -53,6 +53,7 @@ sync_engine.py     mirrors: a local workspace kept in step with one on another G
 sync_clock.py      the sync engines' clock: when each linked workspace gets a round, and their users.db rows (LinkTable)
 publish.py         publishing a page to the free share host (docs/dev/mirror.md "Publishing")
 folder_links.py    synced vaults: the links' rows, making, changing and removing one, the tick and the hot loop (docs/dev/synced_vaults.md)
+local_agents/      the agents on this computer (Codex, Claude Code, Antigravity): their drivers, the turns, the chat's computer side (docs/dev/local_agents.md)
 vault/             the vault engine: a folder of Gamma and a directory kept in step (docs/dev/synced_vaults.md)
 vault/sync.py      a vault's rounds: sync, sync_page, the whole round (run: open, push, then pull)
 vault/round.py     one round's state and the steps its parts share: Round, Read, a note's Base
@@ -136,8 +137,7 @@ ai_catalog.py      live model listings, context windows and prices (provider, th
 ai_settings.py     AI provider entries (GUI-managed keys): each account's own, the server's shared ones
 ai_roles.py        the model each task uses (the ai-models pref) and the model a request runs on
 chatgpt_oauth.py   ChatGPT subscription sign-in (OAuth PKCE, the flow Codex CLI uses)
-gemini_oauth.py    Gemini through a Google sign-in (the flow Gemini CLI uses) and its Code Assist setup
-oauth_callback.py  the loopback listener both sign-ins catch their redirect on
+oauth_callback.py  the loopback listener the ChatGPT sign-in catches its redirect on
 ai_usage.py        token usage and estimated cost per AI call (users.db ai_usage), the summary Settings → AI → Usage shows
 ai_context.py      PDF attachments, extraction, and chat context assembly
 ai_pictures.py     the chat's pictures: one size, the store, the budget, the label lines

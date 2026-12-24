@@ -184,6 +184,17 @@ export async function vaultScenarios(env) {
         assertEq(await merge.locator(".mergeVersion.theirs .uiTag").innerText(), "in the block", "the file's text is in the block");
         await merge.locator(".mergeVersion.mine .mergePick").check();
         await merge.getByText("Puts Gamma's text back into the block; the next pull writes it to the file", { exact: true }).waitFor();
+        // Another editor changed the disputed words while the card was open.
+        const changeTo = (content) => user.api(`/api/pages/${paper.id}/ops`, { method: "POST", body: {
+          client: "e2e", ops: [{ op: "set", id: first.id, content }],
+        } });
+        await changeTo("The fourth note.");
+        const decision = page.waitForResponse((r) => r.url().includes(`/conflicts/${open[0].id}`) && r.request().method() === "POST");
+        await merge.getByRole("button", { name: "Apply", exact: true }).click();
+        assertEq((await decision).status(), 409, "the newer edit stops the stale choice");
+        assert((await texts(paper.id)).includes("The fourth note."), "the other editor's words are intact");
+        await changeTo("The third note.");
+        await merge.locator(".mergeVersion.mine .mergePick").check();
         await merge.getByRole("button", { name: "Apply", exact: true }).click();
         await until(async () => (await texts(paper.id)).includes("The second note."),
           { what: "Gamma's text back in the block" });
@@ -191,7 +202,7 @@ export async function vaultScenarios(env) {
         await page.locator(".mergeChip").waitFor({ state: "detached", timeout: 10000 });
         await user.api(`/api/folder-links/${papers.link.id}`, { method: "PATCH", body: { paused: false } });
         await until(() => fs.readFileSync(note, "utf8").includes("The second note."), { timeout: 20000, what: "the next pull wrote it to the file" });
-        assertNoProblems(page);
+        assertNoProblems(page, [/POST \/api\/folder-links\/[^ ]+\/conflicts\/\d+ -> 409/]);
       } finally { await ctx.close(); }
     });
 

@@ -1078,7 +1078,7 @@ out, the PATCH answers 404 and the DELETE `revoked: false`.
 
 ### The token of an agent's turn
 
-Codex or Claude Code turned on for this computer
+An agent turned on for this computer
 ([local_agents.md](local_agents.md) "Gamma's tools") reads Gamma through
 this endpoint during a turn of this server, with a token of the turn's
 own (`integrations.mint_turn`, scope `turn`); so does the agent of another

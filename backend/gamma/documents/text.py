@@ -533,8 +533,8 @@ def _keyed(lines: list[str], language: str) -> list[tuple[int, str]]:
     return out
 
 
-def _bibtex(lines: list[str]) -> list[tuple[int, str]]:
-    out = []
+def bib_entries(lines: list[str]):
+    """Entry line, type, key and short title for the outline and editor."""
     for i, line in enumerate(lines):
         m = _BIB_ENTRY.match(line)
         if not m or m.group(1).lower() in ("comment", "string", "preamble"):
@@ -548,8 +548,11 @@ def _bibtex(lines: list[str]) -> list[tuple[int, str]]:
             if t:
                 title = " ".join(later[t.end():].replace("{", "").replace("}", "").strip().rstrip(",\"").split())
                 break
-        out.append((i + 1, f"@{m.group(1)}{{{m.group(2).rstrip(',')}}} {title[:60]}".rstrip()))
-    return out
+        yield i + 1, m.group(1), m.group(2).rstrip(","), title[:60]
+
+
+def _bibtex(lines: list[str]) -> list[tuple[int, str]]:
+    return [(line, f"@{kind}{{{key}}} {title}".rstrip()) for line, kind, key, title in bib_entries(lines)]
 
 
 def _table(lines: list[str]) -> list[tuple[int, str]]:

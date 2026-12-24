@@ -298,11 +298,11 @@ More: [Skills](user_guide.md#skills)
 
 <img alt="Codex, picked in the chat, edits a file of your synced folder on this computer" src="clips/agent-chat.svg" width="480" height="300">
 
-Let Codex or Claude Code on this computer work on your files from Gamma's chat.
+Let Codex, Claude Code or Antigravity on this computer work on your files from Gamma's chat.
 
 **Chat with your agent**
 
-1. Pick **Codex** or **Claude Code** in the chat's header
+1. Pick **Codex**, **Claude Code** or **Antigravity** in the chat's header
 2. Ask in your own words, and send
 3. It edits the files of your synced folder, on this computer
 4. It sums up its steps, and lists the files it changed: open a step to see what it ran
@@ -316,9 +316,9 @@ Let Codex or Claude Code on this computer work on your files from Gamma's chat.
 
 **Turn an agent on**
 
-1. In **Settings › Local agents**, turn on **Codex** or **Claude Code**
-2. The desktop app asks you first: press **Turn on Codex**
-3. **Sandbox only** keeps it in its directory; **Ask first** lets it ask
+1. In **Settings › AI › Local agents**, turn on **Codex**, **Claude Code** or **Antigravity**
+2. Review what the agent can do and confirm in the desktop app
+3. Choose **Ask first** to review commands outside Codex's sandbox or any command from Claude Code or Antigravity
 4. A chat outside any synced folder works in a directory you offer under **Directories**
 
 More: [Agents on your computer](user_guide.md#agents-on-your-computer)
@@ -332,7 +332,7 @@ Open a step of its turn: the command it ran and its output, or the lines it chan
 1. When a turn ends, press its steps under your message to list them
 2. Open a command: the line it ran, with **Copy**, its exit code and its output, which grows while it runs
 3. Open an edit: the lines it took out and the lines it put in
-4. While it works, its plan ticks off under its steps (Codex's plan, Claude Code's to-do list)
+4. While it works, its plan ticks off under its steps (Codex's and Antigravity's plan, Claude Code's to-do list)
 
 More: [What it did](user_guide.md#what-it-did)
 
@@ -570,6 +570,7 @@ Dock windows, put pages side by side and group your tabs.
 1. Drag a window by its title; a lit box shows where it will dock
 2. Drop it there: the window docks and the page makes room
 3. Double-click a title to fold the window to a bar; click the bar to open it
+4. Enable a tool in **Settings › Extensions** to see its windows and layouts in **View**
 
 **Two pages side by side**
 

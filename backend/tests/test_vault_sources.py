@@ -56,6 +56,78 @@ def _agreed(owner, key, page, path, data):
     assert not folder_links.get_link(key)["state"].get("retry")
 
 
+def _wake(key):
+    REAL_BACKGROUND(key, wake="files")
+    with folder_links._holding(key):
+        link = folder_links.get_link(key)
+        assert not link["status"]["last_error"]
+        return link
+
+
+def test_file_wakes_batch_recent_saves_without_a_scan_or_listing(owner, disk, faulty, far, monkeypatch):
+    url, _, log = faulty
+    names = [NAME, "other.tex", "unchanged.tex"]
+    link = _saved(owner, url, "", disk, {name: BASE for name in names},
+                  changes=[{"path": name, "on": True} for name in names])
+    key = link["id"]
+    first, second, quiet = [store.get(key, name)["page_id"] for name in names]
+    scans, decoded = [], set()
+    scan, decode = vault_disk.scan, store._row
+
+    def record(values):
+        row = decode(values)
+        decoded.add(row["page_id"])
+        return row
+
+    monkeypatch.setattr(store, "_row", record)
+    monkeypatch.setattr(vault_disk, "scan", lambda *a, **kw: scans.append(True) or scan(*a, **kw))
+    monkeypatch.setattr(gamma_sync, "SETTLE_S", 3)
+    monkeypatch.setattr(folder_links, "run_in_background", REAL_BACKGROUND)
+    log.clear()
+    with folder_links._holding(key):
+        for page, data in [(first, LOCAL), (first, ONLINE), (second, BOTH)]:
+            _write(owner, page, data.decode())
+            folder_links.run_in_background(key, wake="files")
+    with folder_links._holding(key):
+        after = folder_links.get_link(key)
+        assert int(after["cursor"]) > int(link["cursor"])
+        assert not after["status"]["last_error"]
+        assert after["status"]["annotations"] == link["status"]["annotations"]
+        assert (disk / NAME).read_bytes() == ONLINE and (disk / names[1]).read_bytes() == BOTH
+        assert [h["data"] for h in store.history(key, NAME)] == [BASE]
+    assert log.count(("POST", "/api/pages/summaries")) == 1
+    assert sum(path.startswith("/api/uploads/") for _, path in log) == 2
+    assert log[0][1].startswith(f"/api/sync/changes?since={link['cursor']}&")
+    # A second edit lands within the settling interval of our own write.
+    _write(owner, first, BOTH.decode())
+    _wake(key)
+    _agreed(owner, key, first, disk / NAME, BOTH)
+    assert not scans and quiet not in decoded
+    assert not any(p.startswith(("/api/blocks/root", "/api/sync/folders")) for _, p in log)
+    assert not any(m in ("PUT", "DELETE") for m, _ in log)
+
+
+def test_file_wake_merges_a_local_edit_before_installing(owner, project, faulty):
+    key, page, path = project
+    _put(path, LOCAL)
+    _write(owner, page, ONLINE.decode())
+    link = _wake(key)
+    assert link["status"]["counts"]["sent"] == 1
+    _agreed(owner, *project, BOTH)
+
+
+def test_file_wake_covers_other_changes_before_advancing_the_cursor(owner, project, faulty):
+    key, page, path = project
+    _put(path.with_name("note.md"), "before\n")
+    _sync(owner, key)
+    note = store.get(key, "note.md")["page_id"]
+    owner.put(f"/api/blocks/{note}/children", json={"blocks": [{"content": "after"}]}).raise_for_status()
+    _write(owner, page, ONLINE.decode())
+    _wake(key)
+    assert "after" in path.with_name("note.md").read_text()
+    _agreed(owner, *project, ONLINE)
+
+
 def test_exact_disk_bytes_then_online_edit_and_quiet_round(owner, project):
     key, page, path = project
     _agreed(owner, *project, BASE)
@@ -242,6 +314,43 @@ def test_overlap_survives_interruption_then_reject_keeps_the_clean_edits(owner, 
     assert not _open(owner, page) and len(pushes) == 2
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_reject_between_conflict_saves_survives_a_retry(owner, project, monkeypatch, interrupt):
+    key, page, path = project
+    owner.patch(f"/api/folder-links/{key}", json={"external_review": "always"}).raise_for_status()
+    online = ONLINE.replace(b"middle", b"theirs")
+    _write(owner, page, online.decode())
+    _put(path, LOCAL.replace(b"middle", b"ours"))
+    send = HttpRemote.put_text
+    saved = []
+
+    def reject_first(self, page_id, base, data, *, conflict=False, token=""):
+        assert token
+        digest = send(self, page_id, base, data, conflict=conflict, token=token)
+        saved.append((data, conflict))
+        if len(saved) == 1:
+            change, = _open(owner, page)
+            assert change["source"] == "external"
+            _decide(owner, change["id"], "undo")
+            if interrupt:
+                raise Unreachable("lost first reply")
+        return digest
+
+    monkeypatch.setattr(HttpRemote, "put_text", reject_first)
+    if interrupt:
+        assert "lost first reply" in _sync(owner, key)["last_error"]
+    assert not _sync(owner, key)["last_error"]
+    proposed = ONLINE.replace(b"middle", b"ours")
+    _agreed(owner, *project, proposed)
+    assert saved == [(BOTH.replace(b"middle", b"theirs"), False), (proposed, True)]
+    change, = _open(owner, page)
+    assert change["source"] == "conflict"
+    _decide(owner, change["id"], "undo")
+    _sync(owner, key)
+    _agreed(owner, *project, online)
+    assert not _open(owner, page)
+
+
 @pytest.mark.parametrize("after", ["open", "reject", "revert", "reject_overlap"])
 def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, project, far, monkeypatch, after):
     key, page, path = project
@@ -259,14 +368,14 @@ def test_lost_disk_save_answer_promotes_without_a_second_suggestion(owner, proje
         answer = send(method, url, headers, body)
         if method == "PUT" and url.endswith("/text"):
             calls.append(json.loads(body))
-            if calls[-1]["token"]:   # The overlap's first PUT gets through.
+            if not overlap or calls[-1]["conflict"]:
                 raise gamma_sync.Unreachable("lost answer")
         return answer
 
     _put(path, LOCAL.replace(b"middle", b"ours") if overlap else LOCAL)
     monkeypatch.setattr(gamma_sync, "default_open", lose)
     _sync(owner, key)
-    assert store.source_base(store.get(key, NAME)) == BASE
+    assert store.source_base(store.get(key, NAME)) == (LOCAL if overlap else BASE)
     changes = _open(owner, page)
     assert len(changes) == (0 if after == "revert" else 1)
     if after == "revert":
@@ -762,7 +871,8 @@ def test_keeper_changed_stops_the_link(owner, project, far, monkeypatch, refusal
 
 
 @pytest.mark.parametrize("failure", ["locked", "corrupt", "saved"])
-def test_failed_install_retries_past_the_cursor(owner, project, monkeypatch, failure):
+@pytest.mark.parametrize("wake", [False, True])
+def test_failed_install_retries_past_the_cursor(owner, project, monkeypatch, failure, wake):
     key, page, path = project
     _write(owner, page, ONLINE.decode())
     replace = vault_disk.replace_note
@@ -778,7 +888,11 @@ def test_failed_install_retries_past_the_cursor(owner, project, monkeypatch, fai
             patch.setattr(HttpRemote, "read_upload", lambda *args, **kw: b"corrupt")
         else:
             patch.setattr(vault_disk, "replace_note", busy)
-        assert not _sync(owner, key)["last_error"]
+        if wake:
+            before = folder_links.get_link(key)["cursor"]
+            assert _wake(key)["cursor"] == before
+        else:
+            assert not _sync(owner, key)["last_error"]
     assert path.read_bytes() == (LOCAL if failure == "saved" else BASE)
     link = folder_links.get_link(key)
     assert link["state"]["retry"] == [page] and folder_links.due(link) == "both"
@@ -788,7 +902,8 @@ def test_failed_install_retries_past_the_cursor(owner, project, monkeypatch, fai
 
 
 @pytest.mark.parametrize("blocked", ["placeholder", "case"])
-def test_unreadable_name_or_cloud_file_waits_for_the_next_whole_round(owner, project, monkeypatch, blocked):
+@pytest.mark.parametrize("wake", [False, True])
+def test_unreadable_name_or_cloud_file_waits_for_the_next_whole_round(owner, project, monkeypatch, blocked, wake):
     key, page, path = project
     _write(owner, page, ONLINE.decode())
     before = store.get(key, NAME)["seq"]
@@ -801,7 +916,7 @@ def test_unreadable_name_or_cloud_file_waits_for_the_next_whole_round(owner, pro
         else:
             inode = path.stat().st_ino
             patch.setattr(vault_disk, "_placeholder", lambda st: st.st_ino == inode)
-        status = folder_links.run_link(key)
+        status = _wake(key)["status"] if wake else folder_links.run_link(key)
         assert status["counts"]["waiting"] == 1 and path.read_bytes() == BASE
         link = folder_links.get_link(key)
         assert not link["state"].get("retry") and folder_links.due(link) == "push"
@@ -900,7 +1015,7 @@ def test_refused_conflict_save_does_not_retry_on_its_own_first_put(owner, projec
     url = f"/api/pages/{page}/text"
     rules.append(lambda m, p, b: (507, b'{"detail":"full quota"}')
                  if p == url and m == "PUT" and json.loads(b)["conflict"] else None)
-    _refused_once(key, "full quota")
+    _refused_once(key, "full quota", base=LOCAL)
     assert log.count(("PUT", url)) == 2
     assert _read(owner, page)["text"] == BOTH.replace(b"middle", b"theirs").decode()
     rules.clear()
@@ -944,12 +1059,12 @@ def test_sync_now_retries_a_full_quota_once_but_ticks_and_wakes_do_not(owner, pr
     folder_links.tick()
     with folder_links._holding(key):
         assert log and save not in log
-    folder_links.run_in_background(key, wake=True)
+    folder_links.run_in_background(key, wake="sync")
     with folder_links._holding(key):
         assert save not in log and _read(owner, page)["text"] == BASE.decode()
         # Queue the desktop's request behind another round and a wake.
         owner.post(f"/api/folder-links/{key}/sync?direction=both").raise_for_status()
-        folder_links.run_in_background(key, wake=True)
+        folder_links.run_in_background(key, wake="sync")
     with folder_links._holding(key):
         assert log.count(save) == 1 and not store.get(key, NAME)["problem"]
         _agreed(owner, *project, LOCAL)
@@ -1216,3 +1331,41 @@ def test_compare_and_swap_rereads_once(owner, project, monkeypatch, races):
         assert path.read_bytes() == LOCAL
         assert not _sync(owner, key)["last_error"]
     _agreed(owner, *project, str(races).encode() + BOTH)
+
+
+@pytest.mark.parametrize("lookup", ["log", "document"])
+def test_failed_confirmation_preserves_the_conflict_token_after_reject(owner, project, faulty, monkeypatch, lookup):
+    key, page, path = project
+    _, rules, log = faulty
+    save = ("PUT", f"/api/pages/{page}/text")
+    _write(owner, page, ONLINE.replace(b"middle", b"theirs").decode())
+    _put(path, LOCAL.replace(b"middle", b"ours"))
+    send = gamma_sync.default_open
+
+    def lose(method, url, headers, body=None):
+        answer = send(method, url, headers, body)
+        if (method, url) == save and json.loads(body)["conflict"]:
+            raise gamma_sync.Unreachable("lost reply")
+        return answer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(gamma_sync, "default_open", lose)
+        assert "lost reply" in _sync(owner, key)["last_error"]
+    pending = store.get(key, NAME)["pending"]
+    assert pending["token"]
+    change, = _open(owner, page)
+    _decide(owner, change["id"], "undo")
+
+    def busy(method, url, body):
+        if url.startswith(f"/api/pages/{page}/ops?"):
+            return (429, b'{"detail":"busy"}') if lookup == "log" else (410, b'{}')
+        if lookup == "document" and url == f"/api/blocks/{page}":
+            return 429, b'{"detail":"busy"}'
+
+    rules.append(busy)
+    assert "busy" in _sync(owner, key)["last_error"]
+    assert store.get(key, NAME)["pending"] == pending
+    rules.clear()
+    assert not _sync(owner, key)["last_error"]
+    _agreed(owner, *project, BOTH.replace(b"middle", b"theirs"))
+    assert log.count(save) == 2 and not _open(owner, page)

@@ -108,8 +108,7 @@ def enabled_agents() -> dict[str, dict]:
 
 
 def agent_for(user_id: str) -> dict | None:
-    """The account's first agent that is on, in the catalog's order (Codex,
-    then Claude Code): the one its chat turns use, and the one its mention
+    """The account's first agent that is on, in the catalog's order: the one its chat turns use, and the one its mention
     names; None for none, and for no account."""
     return next((row for row in enabled_agents().values() if user_id and row["set_by"] == user_id), None)
 
@@ -235,13 +234,13 @@ def people(agent: str = "") -> list[dict]:
     with connect_vaults_db() as conn:
         rows = conn.execute(f"SELECT {', '.join(_PEOPLE_COLUMNS)} FROM agent_people WHERE ? = '' OR agent = ? "
                             "ORDER BY at, rowid", (agent, agent)).fetchall()
-    return [dict(zip(_PEOPLE_COLUMNS, r)) for r in rows]
+    return [dict(zip(_PEOPLE_COLUMNS, r)) for r in rows if r[0] in AGENTS and AGENTS[r[0]].lends]
 
 
 def named(agent: str, server: str, ws: str, account: str) -> bool:
     """Whether the owner of ``agent`` lets the account ``account`` of the
     workspace ``ws`` on ``server`` ("" this one) use it."""
-    if not account:
+    if not account or agent not in AGENTS or not AGENTS[agent].lends:
         return False
     with connect_vaults_db() as conn:
         return conn.execute("SELECT 1 FROM agent_people WHERE server = ? AND workspace_id = ? AND account = ? "
@@ -251,7 +250,9 @@ def named(agent: str, server: str, ws: str, account: str) -> bool:
 def name_person(agent: str, server: str, ws: str, account: str, username: str) -> bool:
     """The account ``account`` of the workspace ``ws`` on ``server`` may
     use ``agent`` from now on → whether that is new. ValueError past
-    ``MAX_PEOPLE``."""
+    ``MAX_PEOPLE`` or for an agent that cannot be shared."""
+    if agent not in AGENTS or not AGENTS[agent].lends:
+        raise ValueError("This agent works for its owner alone.")
     with connect_vaults_db() as conn:
         if conn.execute("SELECT 1 FROM agent_people WHERE server = ? AND workspace_id = ? AND account = ? "
                         "AND agent = ?", (server, ws, account, agent)).fetchone():
@@ -382,6 +383,12 @@ def conversation_of(conversation_id: str) -> dict | None:
         row = conn.execute("SELECT conversation_id, link_id, agent, session, cwd, at FROM agent_conversations "
                            "WHERE conversation_id = ?", (conversation_id,)).fetchone()
     return dict(zip(("conversation_id", "link_id", "agent", "session", "cwd", "at"), row)) if row else None
+
+
+def sessions_of(agent: str) -> set[str]:
+    """The sessions the conversations of the agent ``agent`` go on in."""
+    with connect_vaults_db() as conn:
+        return {row[0] for row in conn.execute("SELECT session FROM agent_conversations WHERE agent = ?", (agent,))}
 
 
 def ran_conversation(conversation_id: str, *, link_id: str, agent: str, session: str, cwd: str) -> None:

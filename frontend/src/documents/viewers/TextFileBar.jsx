@@ -1,6 +1,6 @@
 // The file header and footer subscribe only to the view state they show.
 // The session remains the sole source of the save status and pending text.
-import React, { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { closeSearchPanel, openSearchPanel } from "@codemirror/search";
 import { commandChord, KeybindingsContext } from "../../app/commands.js";
 import { formatLabel } from "../../library/libraryUtils.js";
@@ -11,18 +11,9 @@ import { saveUrl } from "../../shared/lib/saveFile.js";
 import { FileMode } from "../../editor/ReviewMode.jsx";
 import { HelpButton } from "../../help/HelpButton.jsx";
 import { toCodePoints } from "./textAnchors.js";
-import { Icon, IconButton, cx, number, usePrevious } from "./FileControls.jsx";
+import { Icon, IconButton, cx, number, useFileSnapshot, usePrevious } from "./FileControls.jsx";
 import { downloadText, FileNotices } from "./FileNotices.jsx";
 import FileReviewStrip from "./FileReviewStrip.jsx";
-
-function useFileSnapshot(updates, snapshot) {
-  const subscribe = useCallback((notify) => {
-    const moved = (u) => { if (u.docChanged || u.selectionSet) notify(); };
-    updates.add(moved);
-    return () => { updates.delete(moved); };
-  }, [updates]);
-  return useSyncExternalStore(subscribe, snapshot);
-}
 
 function statusOf({ opening, saving, editable, pending }) {
   if (opening && !pending) return "opening";

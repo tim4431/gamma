@@ -96,7 +96,7 @@ person's `PersonAvatar` in the icon column.
   own or a lending owner's: [local_agents.md](local_agents.md) "A
   co-author's turn") in People after the people (`mentionRows`'
   `agents`, past their cap of five): a bot icon, its label (*Codex*,
-  *Claude Code*) matched by name or label, and "on this computer" or "on
+  *Claude Code*, *Antigravity*) matched by name or label, and "on this computer" or "on
   TIM-PC", that computer offline (`agentOffline`), or its problem when it
   cannot run. A member of the agent's name gets no row there, since in that
   comment the name is the agent's. Picking it writes `@codex ` and ticks the

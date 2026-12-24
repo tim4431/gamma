@@ -202,16 +202,19 @@ def _join(directory: str, name: str) -> str:
 # --- a round ------------------------------------------------------------------------------
 
 class _Rows(dict):
-    """The rows of the vault's files where they are, ``{path: row}``, with
-    their index by page (``of``), made again after any change."""
+    """Rows by path with a lazy page index. Replacing a file's contents
+    keeps its path indexed, even when a pull updates many files."""
 
     def __init__(self, rows):
         super().__init__(rows)
         self._pages = None
 
     def __setitem__(self, path, row):
+        if self._pages is not None:
+            old = self.get(path)
+            if old is None or old["page_id"] != row["page_id"] or old["kind"] != row["kind"]:
+                self._pages = None
         super().__setitem__(path, row)
-        self._pages = None
 
     def pop(self, *args):
         self._pages = None
@@ -222,8 +225,8 @@ class _Rows(dict):
         if self._pages is None:
             self._pages = {}
             for path, row in self.items():
-                self._pages.setdefault(row["page_id"], {})[row["kind"]] = (path, row)
-        return dict(self._pages.get(page_id, ()))
+                self._pages.setdefault(row["page_id"], {})[row["kind"]] = path
+        return {kind: (path, self[path]) for kind, path in self._pages.get(page_id, {}).items()}
 
 
 @dataclass(slots=True)

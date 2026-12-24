@@ -37,6 +37,26 @@ def test_the_snapshot_names_the_bytes_it_read_and_the_page_says_it_is_editable(l
     assert found == {"text": MAIN, "hash": content_digest(MAIN.encode()), "editable": True}
 
 
+def test_hot_round_after_repeated_saves_reads_only_the_edited_files_rows(lab, disk, monkeypatch):
+    w = _folder(lab, disk, mode="off", **{"notes.md": "notes\n", "gone.tex": "old\n"})
+    vault_store.bury_in_place(w.id, "gone.tex")
+    first = _write(lab.owner, w.page, "one\n")
+    last = _write(lab.owner, w.page, "two\n", base=first["hash"])
+    seen = set()
+    decode = vault_store._row
+
+    def record(values):
+        row = decode(values)
+        if row["link_id"] == w.id:
+            seen.add(row["path"])
+        return row
+
+    monkeypatch.setattr(vault_store, "_row", record)
+    folder_links.hot_tick()
+    assert _doc_hash(lab, w.page) == last["hash"]
+    assert seen == {"main.tex"}
+
+
 def test_in_place_text_is_read_only_while_paused_or_choosing(lab, disk):
     w = _folder(lab, disk, mode="off")
     reason = "The synced folder is paused or choosing its files. Resume it to edit the file here."

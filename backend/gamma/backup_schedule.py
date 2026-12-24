@@ -37,15 +37,12 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 
 from . import config, snapshot_copies, workspaces, ws_backup
+from .cron import TaskError, cron_fields, next_run
 from .db import connect_users_db
 from .logbuf import log
 
 MAX_TASKS = 5         # per account
 MAX_RETENTION = 90    # days, or snapshots per workspace
-
-
-class TaskError(ValueError):
-    pass
 
 
 class TaskBusy(TaskError):
@@ -54,60 +51,6 @@ class TaskBusy(TaskError):
 
 def now():
     return datetime.now(timezone.utc)
-
-
-def cron_fields(expression):
-    """Numeric cron: wildcard, list, inclusive range and positive step.
-
-    Sunday is 0 or 7. Restricted day fields use standard cron OR semantics.
-    """
-    fields = expression.split()
-    if len(fields) != 5 or len(expression) > 200:
-        raise TaskError("Use five cron fields: minute hour day-of-month month weekday.")
-    parsed = []
-    for field, (low, high) in zip(fields, [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]):
-        values = set()
-        for item in field.split(','):
-            match = re.fullmatch(r'(\*|\d+(?:-\d+)?)(?:/(\d+))?', item)
-            if not match:
-                raise TaskError(f"Invalid cron field: {field}")
-            base, step = match.groups()
-            step = int(step or 1)
-            if step < 1 or step > high - low + 1:
-                raise TaskError(f"Invalid step in cron field: {field}")
-            if base == '*':
-                start, end = low, high
-            elif '-' in base:
-                start, end = map(int, base.split('-'))
-            else:
-                start = int(base)
-                end = high if match.group(2) else start
-            if not low <= start <= end <= high:
-                raise TaskError(f"Cron field {field} must be between {low} and {high}.")
-            values.update(range(start, end + 1, step))
-        parsed.append(values)
-    if 7 in parsed[4]:
-        parsed[4].remove(7)
-        parsed[4].add(0)
-    return fields, parsed
-
-
-def next_run(expression, after):
-    fields, (minutes, hours, days, months, weekdays) = cron_fields(expression)
-    after = after.astimezone(timezone.utc)
-    date = after.replace(hour=0, minute=0, second=0, microsecond=0)
-    for offset in range(366 * 5):
-        day = date + timedelta(days=offset)
-        dom, dow = day.day in days, (day.weekday() + 1) % 7 in weekdays
-        matches = dom and dow if fields[2].startswith('*') or fields[4].startswith('*') else dom or dow
-        if day.month not in months or not matches:
-            continue
-        for hour in sorted(hours):
-            for minute in sorted(minutes):
-                candidate = day.replace(hour=hour, minute=minute)
-                if candidate > after:
-                    return candidate.isoformat()
-    raise TaskError("This schedule has no run in the next five years. Check the date fields.")
 
 
 def check_schedule(expression):

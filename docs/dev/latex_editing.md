@@ -3,11 +3,10 @@
 These aids apply inside `$...$` and `$$...$$` in notes, editable embedded
 notes and a comment's field ([comments.md](comments.md) "The composer"),
 which share `editor/useMathUi.js`. Ordinary prose and fenced code retain
-their usual typing behavior. Formulas drawn in place, and the rule that
-shows their source ([Selecting and copying
-formulas](#selecting-and-copying-formulas)), apply to a `.tex` or `.md`
-file in the code view too ([Live rendering in the code
-view](#live-rendering-in-the-code-view)); the typing aids do not.
+their usual typing behavior. The [code view](#live-rendering-in-the-code-view)
+shares the live preview, error underlines and [selection
+rules](#selecting-and-copying-formulas) for formulas in LaTeX and Markdown.
+Pairing and command completion belong to the note and comment editors.
 
 `BlockCmEditor.jsx` auto-pairs `$`: the first press inserts `$|$` (the bar is
 the caret), and a second press inside that freshly created pair makes `$$|$$`.
@@ -261,8 +260,8 @@ catalog, the matching tiers, snippet insertion, the math span under the
 caret and Tab navigation;
 `editor/LatexEditor.jsx` re-exports it and holds the preview and popup
 components with their placement (`useCaretAnchored`, also used by the "/"
-menu). `editor/BlockTree.jsx` computes the preview's docked anchor from the
-editor's box and the span's first/last lines.
+menu). Its `mathPreviewRect` positions the preview from the editor's box,
+the span's first and last lines and the caret line.
 
 KaTeX's fonts (`katex.min.css`, imported by `shared/styles/app.css`) use
 `font-display: block`: a glyph stays invisible until its face has loaded,
@@ -385,14 +384,16 @@ inside `\textbf{…}`) and stop at a blank line.
 
 ## Live rendering in the code view
 
-The code view (`documents/viewers/TextViewer.jsx`) draws a `.tex` or
-`.ltx` file with the live renderer and the LaTeX language, and a `.md`
-file with the notes' Markdown, the note-only kinds left out. The profile
-says which (`documents/editorProfiles.js` `render`: `latex`, `markdown`,
-or null for every other language and for a `.sty` or `.cls` file, which is
-macro code). It is the notes' renderer: the same reveal rule, press, drag,
-double-click, delete guard and raw-math aids, and the same looks, which
-`app.css` hangs from the editor's `cmLive` class. The code view's own
+In a [GitHub folder](github_folders.md#editing-support), CodeMirror can also
+complete project references and file paths inside a LaTeX command argument.
+Tab accepts a suggestion. Enter keeps its usual editing behavior.
+
+The code view (`documents/viewers/TextViewer.jsx`) installs the live renderer
+through `useFileLanguage.jsx`. The `render` field in `documents/editorProfiles.js`
+selects `texLive` for `.tex` and `.ltx` and `markdownLive()` for Markdown.
+The field is null for other languages and for `.sty` or `.cls` macro code.
+Files share the notes' reveal rule, press, drag, double-click, delete guard
+and raw-math aids. `app.css` styles both under `cmLive`. The code view's own
 adjustments are in `viewers.css`, written with child combinators so a
 comment's field portaled into the view keeps the notes' looks. Raw math,
 `\texttt` and a raw fence keep the code's size. With Wrap off a display
@@ -460,10 +461,10 @@ providers, asked before the selection's rule):
   mark meets with an end inside it or at its edge, where CodeMirror cannot
   draw the mark around a widget, and one holding a lost range's tag. A
   range that covers a formula past both its edges washes around the drawn
-  formula, as a selection does: the live renderer comes before the ranges
-  in TextViewer's extensions, so their marks wrap its widgets. A line cue
+  formula, as a selection does. `useFileEditor.js` puts the renderer before
+  the ranges, so their marks wrap its widgets. A line cue
   reveals nothing.
-- A line link's mark (`TextViewer.jsx` `lineMarkReveal`): a construct
+- A line link's mark (`useLineMark.js` `lineMarkReveal`): a construct
   holding a marked line's start, so a marked line is never folded into a
   display formula.
 
@@ -482,9 +483,14 @@ A display formula off screen stands at its source's line count times the
 line height (`MathWidget.estimatedHeight`), so a jump far down a file (a
 line link, a hunk, Find) lands near where the measure puts it once drawn.
 
-The notes' typing aids (the `$` and bracket pairing, `\command` completion,
-the preview) are not in the code view. They read `$` math alone and would
-need the language's rule for open math. Completion is the follow-up.
+While editing with rendering on, placing the caret inside a formula opens
+the notes' live preview. It follows typing even before the closing delimiter
+and disappears on selection, loss of focus or scrolling the caret out of view.
+`documents/viewers/FileMathPreview.jsx` reads `mathPreview` from
+`editor/liveRender.js`. The same pass that underlines errors identifies the
+formula and maps the caret into its KaTeX source. A LaTeX preview uses the
+file's macros and the same environment names as its in-place rendering.
+A Markdown display formula stripped of quote marks omits the caret marker.
 
 ## How formulas are drawn
 

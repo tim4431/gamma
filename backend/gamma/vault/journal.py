@@ -2,9 +2,10 @@
 (``_recover``, then ``_recover_moved`` once the scan is read).
 
 **Crash safety** is a journal (gamma/vault/store.py). A file's row holds
-``pending``, what its base is about to be, under a token. A keeper's final
-text PUT records that token in the page log. When it landed, the bytes the
-computer read are promoted, even if the server has changed them since.
+``pending``, what its base is about to be, under a token. A keeper's text
+PUT records that token in the page log. When it landed, the corresponding
+base is promoted, even if the server has changed the file since. An error
+checking the save stops the round so a new push cannot overwrite the token.
 The disk install has its own pull entry. A plan records its first batch's
 log row with the token (``page_ops.batch_id``), and a round that finds the pending
 promotes it when that row is there or, where the log no longer says, the page
@@ -22,8 +23,7 @@ finds the file id elsewhere, and reads the move), or neither, and the bytes a
 write replaced, kept beside the note until the history has them, go to the
 history; a file on its way to the vault's trash is where the pending says or
 where it was. Neither: the old base stays, and the worst is a block read
-twice, never one lost. A pending that cannot be settled waits for a later
-round, the vault going on. A move on disk holds its rows' pending until each
+twice, never one lost. A move on disk holds its rows' pending until each
 page is filed and named by it. The ids of new blocks are minted from the
 token, and a plan is written as the journal named it, never built again under
 the lock: a page Gamma wrote in between is planned again outside it.
@@ -84,7 +84,10 @@ def _recover(rnd) -> None:
                 store.drop(rnd.id, path, token)
         except (disk.Stopped, disk.Offline, Refused):
             raise
-        except Exception as e:  # noqa: BLE001: a pending that cannot be settled yet waits; the vault goes on
+        except Exception as e:  # noqa: BLE001
+            if op == "push" and "sent" in pending:
+                # Replaying from the old base could undo an online Reject.
+                raise
             log.warning(f"[vault] {path}: the journal could not be settled yet: {e!r}")
 
 

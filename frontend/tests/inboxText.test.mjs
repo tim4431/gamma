@@ -9,6 +9,15 @@ import {
 } from "../src/inbox/inboxText.js";
 import { setLocale } from "../src/shared/i18n/i18n.js";
 
+test("an extension notification opens its own target without changing workspaces", () => {
+  const event = { kind: "extension", workspace_id: "", block_id: "sync.tools", thread_id: "queue/42",
+    snippet: "Sync · Import complete" };
+  assert.equal(inboxActor(event), "Sync");
+  assert.equal(inboxSentence(event), event.snippet);
+  assert.equal(inboxSnippet(event), "");
+  assert.deepEqual(inboxJump(event, "shared"), { to: "extension", id: "sync.tools", target: "queue/42" });
+});
+
 const item = (id, at, extra = {}) => ({
   id, kind: "mention", actor: "ann", workspace_id: "ws1", workspace_name: "Lab", page_id: "pg1",
   page_title: "Draft", block_id: "b1", thread_id: "", comment_id: "", share_token: "", snippet: "Hi @ben",

@@ -38,9 +38,10 @@ MAX_LIMIT = 2000
 
 
 def changes(conn, since: str, limit: int) -> dict:
-    """The feed over an open pages.db: ``{since, cursor, more, format, pages:
+    """The feed over an open pages.db: ``{since, cursor, more, format, vault_listing, pages:
     [{id, created_at, updated_at, seq}], deleted: [{id, deleted_at, actor}]}``,
-    at most ``limit`` entries after the cursor ``since``."""
+    at most ``limit`` entries after the cursor ``since``. ``vault_listing`` (1)
+    advertises ``GET /api/blocks/root/children?vault=1`` to synced folders."""
     newest = newest_change_seq(conn)
     after = int(since) if since.isascii() and since.isdigit() and int(since) <= newest else 0
     rows = conn.execute(
@@ -51,7 +52,7 @@ def changes(conn, since: str, limit: int) -> dict:
     more = len(rows) > limit
     rows = rows[:limit]
     out = {"since": since, "pages": [], "deleted": [], "more": more,
-           "cursor": str(rows[-1][1] if rows else after), "format": migrations.workspace_format()}
+           "cursor": str(rows[-1][1] if rows else after), "format": migrations.workspace_format(), "vault_listing": 1}
     for page_id, _, kind, at, actor, created_at, updated_at, seq in rows:
         if kind == "deleted":
             out["deleted"].append({"id": page_id, "deleted_at": at, "actor": actor})

@@ -48,7 +48,7 @@ from .textnorm import normalize_text
 # The data-directory schema version this code expects (users.db
 # ``PRAGMA user_version``). Bump it together with a new step in
 # gamma/migrations.py — never without one, never without bumping.
-SCHEMA_VERSION = 75
+SCHEMA_VERSION = 78
 # A workspace's pages.db keeps a version of its own (its ``PRAGMA
 # user_version``): the newest step whose per-workspace part has run on it
 # (gamma/migrations.py WORKSPACE_STEPS). One stamped 0 is at this version:
@@ -110,7 +110,49 @@ def safe_doc_id(doc_id: str) -> str:
     return doc_id
 
 
+EXTENSION_SCHEMA_78 = (
+    """CREATE TABLE IF NOT EXISTS extension_accounts (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        settings TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        storage_version INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_schedules (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        cron TEXT NOT NULL,
+        last TEXT NOT NULL,
+        attempted TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        retry_after REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_id, extension_id, action)
+    )""",
+    """CREATE TABLE IF NOT EXISTS extension_storage (
+        user_id TEXT NOT NULL,
+        extension_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        updated TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY(user_id, extension_id, key)
+    )""",
+)
+
 USERS_SCHEMA = [
+    *EXTENSION_SCHEMA_78,
+    # A token belongs to one owner on this server, outside workspace backups.
+    """CREATE TABLE IF NOT EXISTS github_tokens (
+        workspace_id TEXT NOT NULL,
+        folder_id TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        token TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, folder_id, owner)
+    )""",
     # One row per AI call an account made, from the provider's own token
     # report (gamma/ai_usage.py); Settings -> AI sums them. ``billing``: how
     # it was paid for ('' = before step 71 kept it), ``cost``: USD for a call
@@ -769,6 +811,7 @@ VAULTS_SCHEMA = [
         PRIMARY KEY (link_id, path)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_vault_files_page ON vault_files(page_id)",
+    "CREATE INDEX IF NOT EXISTS idx_vault_files_pending ON vault_files(link_id) WHERE pending IS NOT NULL",
     """CREATE TABLE IF NOT EXISTS vault_bases (
         link_id TEXT NOT NULL,
         page_id TEXT NOT NULL,
@@ -1289,6 +1332,18 @@ def copy_chats(src: sqlite3.Connection, dst: sqlite3.Connection, where: str = "1
 
 
 PAGES_SCHEMA = [
+    # A GitHub baseline is installed in the same transaction as its files.
+    """CREATE TABLE IF NOT EXISTS github_repos (
+        folder_id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        repo_id INTEGER NOT NULL,
+        branch TEXT NOT NULL,
+        directory TEXT NOT NULL,
+        head TEXT NOT NULL,
+        manifest TEXT NOT NULL,
+        skipped TEXT NOT NULL,
+        UNIQUE(repo_id, branch, directory)
+    )""",
     # The implicit rowid is the notes index's key (BLOCK_FTS_SCHEMA): never
     # VACUUM a pages.db.
     f"""CREATE TABLE IF NOT EXISTS unified_blocks (

@@ -12,6 +12,7 @@ export default {
   keywords: T("AI, model, models, provider, connection, API key, key, sign in, subscription, ChatGPT, OpenAI, GPT, Anthropic, Claude, Gemini, DeepSeek, Kimi, Qwen, GLM, Groq, OpenRouter, OpenCode, Ollama, local model, LM Studio, vLLM, custom endpoint, LLM, metadata, translation, handwriting, speech to text, follows chat, usage, cost"),
   needs: [
     { text: T("An account of your own: a guest can't store keys"), fact: "!guest" },
+    { text: T("Use a Google AI Studio key for Gemini tasks. To chat on your Google AI plan, turn on Antigravity under Local agents in the desktop app") },
   ],
   parts: [
     { clip: "ai-models", title: T("Connect a service"),

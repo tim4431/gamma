@@ -37,6 +37,23 @@ from .storage import content_digest
 from .vault import disk as vault_disk, store as vault_store
 
 
+def _check_insertion(text: file_hunks.Text, rec: dict, i: int, put: list[str]) -> None:
+    """An empty side can still match one neighbour after someone restored
+    the missing lines. Don't insert them twice. A repeated line that was
+    already part of the recorded context is still a valid neighbour."""
+    def present(at: int) -> bool:
+        # Restoring the last line before more text adds a newline.
+        found = text.keys[at:at + len(put)]
+        return (len(found) == len(put) and found[:-1] == put[:-1]
+                and found[-1].removesuffix("\n") == put[-1].removesuffix("\n"))
+
+    above, below = file_hunks.keys(rec["above"]), file_hunks.keys(rec["below"])
+    left = above and i >= len(above) and text.keys[i - len(above):i] == above
+    right = below and text.keys[i:i + len(below)] == below
+    if put and ((not left and i >= len(put) and present(i - len(put))) or (not right and present(i))):
+        raise Refused(FILE_CHANGED, "Those lines were put back since.")
+
+
 def _accepted(text: file_hunks.Text, rec: dict, rows: list[dict]) -> dict:
     """A kept hunk measured on the file as it stands now. Its lines and
     all their context must still stand together, at just one place. Check
@@ -46,44 +63,59 @@ def _accepted(text: file_hunks.Text, rec: dict, rows: list[dict]) -> dict:
         raise Refused(FILE_CHANGED, "The file changed there since.")
     j = i + len(file_hunks.lines_of(rec["after"]))
     before = file_hunks.keys(rec["before"])
-    # A deletion at an edge may still match on the one side it has,
-    # with the deleted lines back on the other.
-    if before and (text.keys[i:i + len(before)] == before or
-                   (i == j and not rec["above"] and i >= len(before) and text.keys[i - len(before):i] == before)):
+    if i == j:
+        _check_insertion(text, rec, i, before)
+    elif before and text.keys[i:i + len(before)] == before:
         raise Refused(FILE_CHANGED, "Those lines were put back since.")
     return file_changes.among(text, rec, rows, i, j, reject=file_hunks.Hunk(i, j, i, i + len(before)))
 
 
-def _splice(data: bytes, rec: dict, *, redo: bool, reopen: bool) -> tuple[int, int, str, str] | None:
+def _splice(data: bytes, rec: dict, *, redo: bool, reopen: bool, rows: list[dict]) -> tuple[int, int, str, str] | None:
     """The line index, byte offset, text to take and text to put there.
     Keep the offset too: removing lines can bring a CR and LF together
     into one line end, so the seam no longer falls between lines."""
-    digest = content_digest(data)
-    rejected = rec.get("rejected") if reopen else None
-    if rejected and rejected["hash"] == digest:
-        offset, written = rejected["offset"], rejected["written"]
-        if not 0 <= offset <= len(data) or not data.startswith(written.encode("utf-8"), offset):
-            return None
-        return rejected["index"], offset, written, rejected["taken"]
     decoded = file_changes.strict(data)
     if decoded is None:
         raise Refused(FILE_UNREADABLE, "The file is no UTF-8 text now.")
-    text, mark = decoded
-    lines = file_hunks.lines_of(text)
-    side, other = ("before", "after") if redo else ("after", "before")
-    span = file_hunks.span(file_hunks.Text(lines, digest), rec, side)
-    if span is None:
-        return None
-    i, j = span
-    offset = len(mark) + len("".join(lines[:i]).encode("utf-8"))
-    return i, offset, "".join(lines[i:j]), file_hunks.restored(lines, i, j, rec[side], rec[other])
+    value, mark = decoded
+    text = file_hunks.Text.of(value, content_digest(data))
+    rejected = rec.get("rejected") if reopen else None
+    if rejected and rejected["hash"] == text.hash:
+        i, offset, taken, put = rejected["index"], rejected["offset"], rejected["written"], rejected["taken"]
+        if not 0 <= offset <= len(data) or not data.startswith(taken.encode("utf-8"), offset):
+            return None
+    else:
+        side, other = ("before", "after") if redo else ("after", "before")
+        span = file_hunks.span(text, rec, side)
+        if span is None:
+            return None
+        i, j = span
+        offset = len(mark) + len("".join(text.lines[:i]).encode("utf-8"))
+        taken = "".join(text.lines[i:j])
+        put = file_hunks.restored(text.lines, i, j, rec[side], rec[other])
+        if i == j and (redo or text.hash != rec.get("hash")):
+            _check_insertion(text, rec, i, file_hunks.keys(put))
+    # The bytes can match an old decision exactly while a newer suggestion
+    # owns these lines. Undoing the former must never decide the latter.
+    if rows:
+        edit = file_hunks.Hunk(i, i + len(file_hunks.lines_of(taken)), i, i + len(file_hunks.lines_of(put)))
+        for row in rows:
+            where = file_hunks.span(text, row["revert"])
+            if where and file_hunks.takes(edit, *where):
+                raise Refused(FILE_CHANGED, "Another suggestion touches these lines.")
+    return i, offset, taken, put
 
 
 def _over(ws: str, decision: Decision, data: bytes) -> Decision:
     """``decision`` written over ``data``, the file as read: its ``splice``
     and the bytes it leaves (``written``). Refused where its lines no
     longer stand, the page's rows settled first."""
-    splice = _splice(data, json.loads(decision.row[0]), redo=decision.redo, reopen=decision.reopen is not None)
+    rows = []
+    if decision.row[1] or decision.row[2]:  # Undo, Redo or reopen a Reject
+        with connect_pages_db(ws) as conn:
+            rows = file_changes.open_rows(conn, decision.page_id)
+    splice = _splice(data, json.loads(decision.row[0]), redo=decision.redo,
+                     reopen=decision.reopen is not None, rows=rows)
     if splice is None:
         file_changes.settle(ws, decision.page_id)
         raise Refused(FILE_CHANGED, "The file changed there since; nothing was put back.")

@@ -3,7 +3,7 @@
 People leave comments on a note, on a page, on a PDF highlight, on
 handwriting, on a region of a picture and on a range of a text file's
 lines, reply to them and resolve them; an agent (Gamma AI, a
-computer's Codex or Claude Code, a connection's integration token) may too,
+computer's Codex, Claude Code or Antigravity, a connection's integration token) may too,
 under its own name and for its account ("Who wrote a comment"). Backend: `gamma/comments.py` (storage, the rules, the
 writers, the sweep) and `gamma/routers/comments.py` (the API); the Inbox,
 which tells people what concerns them, is `gamma/inbox.py` and
@@ -121,7 +121,7 @@ its name in `agent` (`gamma/agents.py`, which keeps no table):
 | Kind | `agent_id` | `agent` | Written by |
 |---|---|---|---|
 | `gamma` | `gamma` | Gamma AI | the chat's writing tools (`comment`, `resolve`, `highlight`: the chat's stamp, `agents.of_stamp`) |
-| `computer` | `computer:<computer>:<name>` | the catalog's label (Codex, Claude Code) | a turn's token through MCP's writing tools (`integrations.mint_turn` names it with this id), the end of a thread's turn of this computer's (`agents.here`) or of another computer's (the conversation's `computer`, `chats.agent_id_of`) |
+| `computer` | `computer:<computer>:<name>` | the catalog's label (Codex, Claude Code, Antigravity) | a turn's token through MCP's writing tools (`integrations.mint_turn` names it with this id), the end of a thread's turn of this computer's (`agents.here`) or of another computer's (the conversation's `computer`, `chats.agent_id_of`) |
 | `connection` | the integration token's id | its display name (`integrations.display_name`) | the HTTP API and MCP's writing tools with a token (`agents.of_request`, `of_connection`) |
 
 The writing tools write through `gamma/annotations/hand.py` (a `Writer`: the
@@ -399,6 +399,7 @@ and it would notify again on every edit.
 
 | Kind | When | Who hears | Written by |
 |---|---|---|---|
+| `extension` | an [extension action](extensions.md#server-entry-point) calls `ctx.notify` | the account that enabled it | `inbox.extension_item` in the action transaction. This item has no workspace or actor. Its `block_id` names the package and `thread_id` carries the opaque navigation target. |
 | `mention` | a note gains `@name` | each person newly named | `ops._Batch` keeps the people each text it touches named before the batch and names after it (`mentions.people_in`: person mentions outside code; a `(remind @x)` names no one; an insert's text had none, a deleted block's has none). `mention_changes` diffs them across the whole batch, so a name that moves from one note to another (Enter before `@name`, a join) is no new mention. The result carries `mentions_added` (`[{block_id, users, text}]`), `mentions_moved` and `mentions_dropped` (below), and `ops.after_commit` hands it to `inbox.from_ops` |
 | `comment_mention` | a comment's text gains `@name` (a new comment, a reply, an edit) | each person newly named | `comments.after_write` → `inbox.from_comment` |
 | `reply` | a reply is posted | the authors of the thread's other comments and the people they mention, less those the reply itself mentions | the same |

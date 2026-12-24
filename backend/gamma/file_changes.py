@@ -447,6 +447,9 @@ def plan_file(ws: str, page_id: str, path: str, old: file_hunks.Text, new: file_
     if deciding:
         measured, closed = file_hunks.settled(new, [r for r in rows if r["id"] != deciding])
         return JournalPlan(rows, measured=measured, closed=closed)
+    if not rows and not by.makes():
+        # Ordinary editing has no suggestions to create or reposition.
+        return JournalPlan(rows, why=NO_CHANGE)
     fold = file_hunks.folded(old, new.lines, rows, by=by, path=path, hash=new.hash)
     if len(fold.rows) > left:
         return JournalPlan(rows, why=TOO_MANY)

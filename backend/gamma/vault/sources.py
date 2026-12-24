@@ -1,12 +1,10 @@
 """A keeper's stored documents. Push reconciles the scan with the listing.
 Pull also looks at unchanged rows, checking the actual file before writing.
 
-Journal the text PUT that delivers every disk edit. Once it lands, the
-bytes read from disk are the base, even if installing the merge fails.
-The next round can then pull a later edit or Reject. Only the first PUT
-of an overlap stays unjournaled. It leaves the overlapping edits unsent,
-so an interruption there recomputes from the old base and can repeat a
-clean edit that someone has since rejected.
+Journal each text PUT with the disk edits it delivers. After the first
+save of a conflict, only the independent edits are in the base. After
+the final save, the disk bytes are the base even if installation fails.
+The next round can then pull a later edit or Reject.
 """
 
 from contextlib import contextmanager
@@ -19,7 +17,7 @@ from ..storage import content_digest, display_filename
 from . import disk, kinds, store
 from .remote import Info, Waiting, temporary
 from .round import Read, _token
-from .text_merge import merge3
+from .text_merge import MergePlan, plan_merge
 
 # The link state's page → the hash a source file last had in common with its
 # page, for a row ``unbury`` brought back without a base, while that row or its
@@ -131,12 +129,19 @@ def _install(rnd, path: str, info: Info, data: bytes, expected: str | None, seq:
 
 
 def _promote(rnd, read: Read, page: str, data: bytes | None, seq: int, *,
-             sent: bytes | None = None, at: int | None = None, base: str = "", conflict: bool = False) -> None:
-    """Record the disk side. A final text save can include online edits too,
-    so its hash in the journal can differ from the new base."""
+             sent: bytes | None = None, at: int | None = None, base: str = "", conflict: bool = False,
+             partial: bool = False) -> str:
+    """Record the disk edits delivered by this save and return the server
+    hash. The bytes sent can also include independent online edits."""
     token = _token()
     fields = {**read.stat(), "missing_since": 0, "problem": "", "ours": 0, "seq": seq}
-    pending = {"op": "push", "token": token, "page_id": page, "hash": read.hash, "fields": fields,
+    digest = read.hash
+    if partial:
+        # The disk still holds the unsent overlap. Force a hash check
+        # even if recovery sees exactly the same stat (disk.racy).
+        digest = content_digest(data)
+        fields.update(size=len(data), read_at=read.mtime_ns / 1e9)
+    pending = {"op": "push", "token": token, "page_id": page, "hash": digest, "fields": fields,
                "text": kinds.by_kind(read.kind).pending_text(read), **store.source_pending(data)}
     if sent is not None:
         pending["sent"] = content_digest(sent)
@@ -152,6 +157,7 @@ def _promote(rnd, read: Read, page: str, data: bytes | None, seq: int, *,
     store.promote(rnd.id, read.path, token, **fields)
     rnd._promoted(read.path, read)
     _reselect(rnd, page, "")
+    return pending.get("sent", digest)
 
 
 def _attachment(rnd, read: Read, base: str, page: str, *, clash=False) -> None:
@@ -163,28 +169,29 @@ def _attachment(rnd, read: Read, base: str, page: str, *, clash=False) -> None:
 def _text(rnd, read: Read, row: dict, info: Info, data: bytes, server: bytes | None) -> bytes:
     """Publish the clean part first. The second save's before image is
     exactly what Reject should put back, including independent disk edits."""
-    first = final = data
+    plan = MergePlan(data, data)
     if server is not None:
         base = store.source_base(row)
         if base is not None:
             text_editor.editable(base)
         text_editor.editable(server)
-        first, final = merge3(base, data, server)
-        if first == final:
-            text_editor.editable(final)
-        elif not text_editor.can_suggest(first, final):  # which reads both as the editor does
+        plan = plan_merge(base, data, server)
+        if not plan.conflict:
+            text_editor.editable(plan.final)
+        elif not text_editor.can_suggest(plan.first, plan.final):
             raise text_editor.NotEditable(text_editor.UNTRACKABLE, "the conflict does not fit the journal")
-        if final != data and not rnd.pulling:
+        if plan.final != data and not rnd.pulling:
             raise Waiting("the merge needs a pull to install it")
     digest = info.doc_id
-    conflict = first != final
-    if conflict and first != server:
-        digest = rnd.remote.put_text(info.id, digest, first)
-    _promote(rnd, read, info.id, data, -1, sent=final if conflict or final != server else None,
-             at=info.seq, base=digest, conflict=conflict)
-    if conflict:
+    if plan.checkpoint is not None:
+        text_editor.editable(plan.checkpoint)
+        digest = _promote(rnd, read, info.id, plan.checkpoint, -1, sent=plan.first,
+                          at=info.seq, base=digest, partial=True)
+    _promote(rnd, read, info.id, data, -1, sent=plan.final if plan.conflict or plan.final != server else None,
+             at=info.seq, base=digest, conflict=plan.conflict)
+    if plan.conflict:
         rnd.counts["conflicts"] += 1
-    return final
+    return plan.final
 
 
 def named(info: Info, leaf: str) -> bool:

@@ -41,7 +41,7 @@ export const NO_LABEL_TITLE = t("No label");
 export function libraryTree({ folders, labels } = {}) {
   const tree = { folders: new Map(), labels: new Map(), top: [] };
   const markOf = (vault) => (vault && typeof vault === "object" && !Array.isArray(vault)
-    ? { pull: vault.pull === true, library: vault.library === true } : null);
+    ? { pull: vault.pull === true, library: vault.library === true, ...(vault.keeper === "github" && { github: true }) } : null);
   const walk = (nodes, parent, path) => nodes.map((node) => {
     const name = node.content || "";
     const folder = { id: node.id, name, parent, position: node.position || "",

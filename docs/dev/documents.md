@@ -1165,33 +1165,31 @@ seeds no empty note and starts no editor; a file page with nothing
 written yet, and no arrangement of its own, opens with the Notes window
 collapsed to its bar ("Click to start writing" in the tail once it
 opens); only a PDF sets `pdfUrl`, and `docId` is a PDF's hash or "" (its
-readers mean a PDF). `documents/editorProfiles.js` `editorProfile(doc)`
-is how the code view presents the document's language, the registry's
-word (the view's, else the name's own extension's), else plain text's
-defaults. A profile holds four things: `grammar`, a
-`@codemirror/language-data` description name (`latex` → LaTeX, `matlab` →
-Octave, `ini` → Properties files, …), never language-data's own file-name
-matching, which disagrees with the registry, and absent for a language
-shown plain (plain text, CSV, TSV, BibTeX, Typst, reStructuredText, a
-Makefile); `prose`, lines wrapped by default (plain text, BibTeX, Typst,
-reStructuredText, LaTeX, Markdown; the Wrap button overrides it, and a
-phone always wraps); `indent`, the indent unit (tabs for Go and a
-Makefile); and `render`, the live renderer's language the view draws its
-math and formatting in (`latex`, `markdown`, else null; null for a `.sty`
-or `.cls` file, which is macro code; [latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)).
-The editor, its session, the text API, sync and review know a
-text document and nothing of its format, so a new language is a row there
-and a row in the registry. The view's bar names the language by
-`formatLabel`, the Format column's word (MATLAB, not Octave). Tests:
-`tests/documents.test.mjs` and `tests/viewers.test.mjs`.
+readers mean a PDF).
+
+`documents/viewers/useFileEditor.js` mounts one CodeMirror view. Search,
+line links, annotations, review and undo work the same way across languages.
+`useFileLanguage.jsx` loads the grammar separately from wrapping, indentation
+and [live rendering](latex_editing.md#live-rendering-in-the-code-view).
+Changing the presentation keeps the document, selection and editing history.
+If a grammar fails to load, the rest of the editor keeps working.
+
+To add a language, register the extension in `formats.js` and its Python
+twin, then add a profile in `documents/editorProfiles.js`. `editorProfile(doc)`
+uses the document's language or looks up the filename in the same registry.
+The profile can supply a `grammar` by name in `@codemirror/language-data`,
+an `indent` string, `prose` for wrapping by default and a `render` object
+for live formatting, math lint and preview. For instance MATLAB uses
+Octave's grammar and keeps its own label. LaTeX uses `texLive` except in
+`.sty` and `.cls` macro files. Unknown languages use plain source with
+two-space indentation. Tests live in `tests/documents.test.mjs` and
+`tests/viewers.test.mjs`.
 
 ### Viewers
 
-The panes of DocumentPane's own (`documents/viewers/`), two lazy chunks:
-`TextViewer.jsx` (the CodeMirror packages come in with it alone) and
-`FileViews.jsx` (`ImageViewer`, `MediaViewer`, `FilePane`). How each
-looks and behaves is [ui-design.md](ui-design.md) ("The code view", "The
-image view"); what they are:
+`DocumentPane` loads `TextViewer.jsx` for text and `FileViews.jsx` for
+images, media and other files. Both live in `documents/viewers/`. See
+[The code view](ui-design.md#the-code-view) for the controls and layout.
 
 | Pane | Shows | Takes from the surface |
 |---|---|---|
@@ -1257,7 +1255,7 @@ when the nearest line whose trimmed text is the quote, else whose text
 with its spaces folded is it, else which holds it, is marked instead
 (`moved`), the range as long as it was; a quote no line holds marks the
 number (`lost`). A line is scrolled to the middle once (a range, its first
-line to the top). The `lineMarkField` state field maps the line decorations
+line to the top). `lineMarkField` in `useLineMark.js` maps the line decorations
 (`.docLineMark`, a wrapped line whole) through each edit, including deletion
 of the marked text and undo. The notice
 `.docMarkNotice` (a polite live region) says "Line N marked." to a screen
@@ -1646,9 +1644,10 @@ renders each head's buttons.
   it is listed under the bar. The strip's Previous and Next land on a
   head the same way, with no target (`viewers/useHeadSteps.js`).
 
-**Editing a text file.** The code view edits a page's text file in two
-places: a text document stored in the workspace's uploads (an upload, a
-detached folder's file, a duplicated page's), and a work folder's file.
+#### Editing a text file
+
+The code view edits files in a workspace's uploads and in work folders.
+Uploads include files from detached folders and duplicated pages.
 It uses `GET /api/pages/{id}/text` for the complete text, its hash and
 whether the file may be edited (`gamma/text_editor.py`). The same API
 serves a stored document, a work folder's file read in place and one
@@ -1739,6 +1738,16 @@ for the server's permission and revision checks.
   A pending session survives navigation. Requests run in order and
   only for the active identity. A session with neither viewers nor
   unsaved work releases its timers, read and review callbacks.
+- **Selections for Chat.** `documents/fileEditors.js` connects views to
+  sessions. `filePassage` gives the selection menu the exact text and its
+  one-based line range, preserving indentation and trailing line breaks.
+  For an edit, `fileSelectionForChat(pageId)` returns
+  `{ text, line, end, hash, replace }` for one saved selection in a single
+  writable view, or `null`. Chat owns approval and keeps the callback
+  local. `replace(text)` checks the account, workspace, view, revision,
+  selection and write access again. It returns `false` on a mismatch,
+  during composition or while changes are pending. A successful replacement
+  goes through the same save path as typing and takes one undo step.
 - **What a save means.** `base` pairs text with the hash of the bytes
   from one GET. `doc` is the current buffer and `local` the
   composed CodeMirror changes from base to buffer. Undoing to the
@@ -1803,7 +1812,7 @@ for the server's permission and revision checks.
   rejected, or "{n} suggestions …") with Undo. Ctrl+Z in the code view
   takes back the page's last decision while no typing in the file is
   newer than it (`topStep` compares the deeper of the views' CodeMirror
-  histories, `textSessions.js` `fileHistoryDepths`); otherwise it steps
+  histories, `fileEditors.js` `fileHistoryDepths`); otherwise it steps
   the typing. Ctrl+Shift+Z decides it again. Undo reopens each decided
   row by its stamp, a file Reject's splice written back when the file is
   unchanged since; see [hotkeys.md](hotkeys.md#widget-keys-the-markup-strip-and-a-text-box) for which
@@ -1860,7 +1869,9 @@ for the server's permission and revision checks.
   name no new version. App's `flushFile` saves file edits before a change
   to the file mode. Switching the notes mode leaves file edits alone.
 
-**Back's place.** `navEntry` asks the pane's `reportRef` and keeps the
+#### Returning to a document
+
+`navEntry` asks the pane's `reportRef` and keeps the
 page's place (`place`, the code view's `{line}`) beside the PDF's scroll.
 `goBackNav` to another page writes it to `tabScrollRef` before opening the
 page, whose pane mounts there; on the same page (a line link to the open
@@ -1869,7 +1880,9 @@ scrollOnly: true}`, which the mounted view scrolls to (its top line, no
 mark, no notice) and ends at once. Back returns to where the reader was;
 the mark is for links.
 
-**The region tool**: one drag for the PDF's area and the picture's region
+#### The region tool
+
+One drag for the PDF's area and the picture's region
 (`shared/ui/regionDrag.js`; `shared/ui/regionGeometry.js` turns the drag
 into `image_position` in the picture's own pixels, [api.md](api.md) "The
 highlight shape"). On a

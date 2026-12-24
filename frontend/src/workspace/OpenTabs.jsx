@@ -140,13 +140,18 @@ export function OpenTabs({
   }, [pick, menuOpen]);
   const needle = filter.trim().toLowerCase();
   const listed = needle ? tabs.filter((tab) => (tab.title || "").toLowerCase().includes(needle)) : tabs;
+  const select = (tab) => {
+    // A split can show a selected tab in a pane that isn't live yet.
+    if (groupId || tab.id !== activeId) onOpen(tab.id);
+  };
   const openFromMenu = (tab) => {
     if (!tab) return;
     onMenuOpenChange?.(false);
-    if (tab.id !== activeId) onOpen(tab.id);
+    select(tab);
   };
   const kindIcon = (tab, size) => {
     const kind = kindOf?.(tab.id);
+    if (kind?.icon) return <kind.icon size={size} />;
     return <FileIcon path={kind?.file} format={kind?.format || ""} size={size} />;
   };
   // A press on a chip: its group collapses or opens. Collapsing the group the
@@ -267,9 +272,7 @@ export function OpenTabs({
           setHint(event.clientX < box.left + box.width / 2 ? i : i + 1);
         }}
         onDrop={(event) => dropForeign(event, hint ?? tabs.length)}
-        onClick={() => {
-          if (tab.id !== activeId) onOpen(tab.id);
-        }}
+        onClick={() => select(tab)}
         {...menuPress((event) => {
           event.preventDefault();
           onContext(tab, event.clientX, event.clientY);

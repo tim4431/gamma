@@ -1,0 +1,61 @@
+.reportModal.ghDialog { width: min(500px, calc(100vw - 28px)); max-height: calc(100dvh - 48px); }
+.reportModal.ghWide { width: min(640px, calc(100vw - 28px)); }
+.ghStack, .ghField { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; font-size: var(--fs-sm); }
+fieldset.ghStack { border: none; padding: 0; margin: 0; }
+.ghField { gap: var(--space-2); font-weight: 500; }
+.ghField .aiKeyInput { width: 100%; min-width: 0; box-sizing: border-box; font-weight: 400; }
+.ghField textarea { resize: vertical; min-height: 54px; }
+.ghPair { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+.ghRow, .ghSummary, .ghIdentity, .ghIdentity :is(a,span), .ghChoices, .ghClean {
+  display: flex; align-items: center; gap: var(--space-3); min-width: 0;
+}
+.ghDialog :is(.ghRow, .ghSummary, .ghIdentity, .ghChoices) { flex-wrap: wrap; overflow-wrap: anywhere; }
+.ghDialog :is(.ghRow, .ghSummary) { justify-content: space-between; }
+.ghRow > .aiKeyInput { flex: 1 1 8rem; width: 0; min-width: 7rem; }
+.ghDirection strong { margin-right: auto; }
+.ghRow.ghEnd { justify-content: flex-end; }
+.ghDialog .uiBtn { max-width: 100%; white-space: normal; }
+.ghDialog .uiBtn[aria-pressed="true"] { background: var(--accent-bg-light); color: var(--accent-text); border-color: var(--accent); }
+.ghIdentity, .ghSummary, .ghRow code, .ghSkipped { font-size: var(--fs-sm); color: var(--text-secondary); }
+.ghIdentity a { font-weight: 600; color: var(--text-primary); }
+.ghIdentity span { padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); background: var(--bg-block); }
+.ghIdentity code { margin-left: auto; }
+.ghStack a { text-decoration: none; }
+.ghStack a:hover { text-decoration: underline; }
+.ghStack .reportModalHint a { color: var(--accent-text); }
+.ghStack .reportModalBtns { margin-top: var(--space-2); }
+.ghStack .reportModalHint { margin: 0; overflow-wrap: anywhere; }
+.ghSkipped summary { cursor: pointer; }
+.ghList, .ghPathList, .ghDiff {
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  max-height: min(32dvh, 320px); overflow: auto; overscroll-behavior: contain;
+}
+.ghFiles { max-height: 52dvh; }
+.ghPathList, .ghDiff { font: var(--fs-xs)/1.65 var(--font-mono); }
+.ghPathList { padding: var(--space-3) var(--space-4); background: var(--bg-block); }
+.ghPathList div { overflow-wrap: anywhere; }
+.ghChange, .ghFiles > * { padding: var(--space-2) var(--space-4); }
+.ghList > * + * { border-top: 1px solid var(--border); }
+.ghList .ghRow { flex-wrap: nowrap; }
+.ghPath {
+  display: flex; align-items: center; min-width: 0; flex: 1; gap: var(--space-3); min-height: var(--ctl-btn);
+  background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-primary); text-align: left;
+  font-family: inherit; overflow-wrap: anywhere;
+}
+.ghPath:hover { color: var(--accent-text); }
+.ghPath > svg { flex-shrink: 0; }
+.ghPath[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.ghKind { font-size: var(--fs-xs); color: var(--text-secondary); }
+.ghKind:is([data-kind="conflict"], [data-kind="deleted"]) { color: var(--danger); }
+.ghKind[data-kind="added"], .ghClean, .ghNotice { color: var(--ok); }
+.ghChoices { padding: var(--space-2) 0; justify-content: flex-end; }
+.ghChoices .reportModalHint { margin-right: auto; }
+.ghDiff .ghChoices { white-space: normal; padding: var(--space-2) var(--space-3); background: var(--bg-block); font-family: var(--font-sans); }
+.ghClean { justify-content: center; min-height: 100px; }
+.ghDiff { margin: var(--space-3) 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 26dvh; }
+.ghDiff [data-sign] { display: block; padding: 0 var(--space-3); }
+.ghDiff [data-sign="+"] { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.ghDiff [data-sign="-"] { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.ghDiff mark { color: inherit; background: color-mix(in srgb, var(--ok) 24%, transparent); }
+.ghDiff [data-sign="-"] mark { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+.ghDiff [data-sign="@"] { color: var(--text-tertiary); background: var(--bg-block); }

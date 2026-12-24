@@ -605,7 +605,7 @@ class _Channel:
             for vault in vaults_of(link):
                 if (folder_links.work_vault(vault) and not vault["status"].get(folder_links.PAUSED)
                         and (folders is None or vault["folder_id"] in folders)):
-                    folder_links.run_in_background(vault["id"], wake=True)
+                    folder_links.run_in_background(vault["id"], wake="sync" if folders is None else "files")
         except Exception:  # noqa: BLE001 — a round never stops the channel
             log.exception(f"[computers] the rounds of channel {link['id']} after a wake")
 

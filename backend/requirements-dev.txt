@@ -2,6 +2,7 @@
 pytest
 pytest-xdist   # python -m pytest tests -n auto --dist loadfile
 pytest-timeout # a test that never ends fails with every thread's stack (pytest.ini)
+jsonschema     # editor schema for gamma.json
 httpx
 -r requirements-s3.txt
 moto[s3]       # an in-process S3 for tests/test_offsite.py (skipped without it)

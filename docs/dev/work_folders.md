@@ -1214,6 +1214,11 @@ person's or agent's change writes online text and requires online editing
 just like a new save. The stored file still needs a keeper, and the
 clone, Zotero and Reading restrictions still apply.
 
+Undo, Redo and reopening a rejected file suggestion stop with
+`409 file_changed` if they would overwrite another open suggestion or
+insert lines someone already put back. Independent changes elsewhere
+in the file stay in place.
+
 ## The folder view
 
 Opening W or one of its directories shows `explorer/FolderTree.jsx` in
@@ -1607,7 +1612,7 @@ cannot serve as a base.
   suggestions. A deletion before then sends the server copy to vault
   history.
 - **Both changed it.** Equal bytes need no write. Otherwise
-  `vault.text_merge.merge3` combines identical edits once and keeps
+  `vault.text_merge.plan_merge` combines identical edits once and keeps
   separate changes with at least one unchanged line between them.
   The vault pushes the merged file and writes it back to disk. For
   overlapping or adjacent edits the first save keeps Gamma's lines.
@@ -1615,7 +1620,8 @@ cannot serve as a base.
   suggestions, even with tracking off. Without a base every difference
   is a clash. The file on disk has the proposed lines and no conflict
   markers. Accept keeps them. Reject restores Gamma's lines and the
-  next pull brings them back to disk. Once the final save lands, the
+  next pull brings them back to disk. Each save has its own token so
+  recovery can account for a rejection between saves. Once the final save lands, the
   bytes read from disk become the base before the install. After a lost
   reply the [journal](synced_vaults.md#conflicts) checks every batch after
   the seq read before either save, falling back to the document hash

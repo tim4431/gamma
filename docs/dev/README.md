@@ -51,6 +51,13 @@ documentation with the code.
   [hotkeys](hotkeys.md), [settings](settings.md),
   [UI design](ui-design.md), [i18n](i18n.md), and the
   [source map](../../frontend/src/README.md).
+- **In-app extensions** follow the [compatibility and release standard](../extensions/standard.md).
+  Whenever an extension reveals a more general design, improve the
+  [shared API](extensions.md#evolving-the-host) in the same change.
+  Keep provider rules and product choices in the package. Exercise the new
+  capability with an unrelated example and update the API guide and starter.
+  Preserve existing contracts within a major version. Deprecate an
+  interface and document a migration before removing it.
 - **AI providers:** build per-user configuration through `ai_runtime(user)`
   and resolve a request's model with `ai_roles.resolve_model(rt, requested, role)`;
   protocol-specific behavior belongs in `gamma/ai_protocols/`, and model
@@ -92,6 +99,7 @@ These describe the implementation unless explicitly marked as plans.
 | Block operations, page sockets, reconciliation, and undo | [Collaboration](collab.md) |
 | Offline workspace copies and sync conflicts | [Mirrors](mirror.md) |
 | A personal workspace kept in step with a Zotero library through Zotero's Web API: what syncs, the round, merging, PDFs, notes, annotations, conflicts, connecting the account | [Zotero link](zotero_sync.md) |
+| GitHub repositories as editable folders, guarded pushes and conflict resolution | [GitHub folders](github_folders.md) |
 | A short, diagram-led map of synced folders: who owns what, the two kinds of folder, adding one, a round, merging both sides' edits into conflict suggestions, editing a source file in the browser, the keeper and wakes | [Synced folders: the architecture](synced_folders.md) |
 | A folder of the workspace and a directory on this computer kept in step, notes both ways, a PDF pushed to a page, and a file read where it is: what lands on disk, the lens, links and highlights, a round and the engine's classes (notes, PDF, picture, and a work folder's file of any format), conflicts, the rules, the desktop app, the routes, the gamma-sync client | [Synced vaults](synced_vaults.md) |
 | PDF transport, manifests, caching, and load timing | [PDF loading](pdf_loading.md) |
@@ -129,7 +137,7 @@ These describe the implementation unless explicitly marked as plans.
 | The note editor's @ menu: dates, people and page links as chips, reminders and their delivery | [Mentions and reminders](mentions.md) |
 | Comment threads on notes, pages, highlights, regions of a picture, ranges of a text file and handwriting: storage, who may comment, the API, following the blocks; each account's Inbox and its live delivery | [Comments](comments.md) |
 | Annotations: the highlights and comment threads of a page, a folder or the library as entries an agent acts on, with the place each was opened on, the source line SyncTeX maps it to, a picture of its region, the version kept while it is open; the files below a work folder's `.gamma/annotations/` and beside a followed file, the routes, the writing tools (comment, resolve, highlight) and the places they find, the seam for a connector | [Annotations](annotations.md) |
-| An agent on this computer: Codex CLI or Claude Code turned on for this computer in the desktop app, which the owner talks to in the chat and by sending it a comment, working in a synced folder's directory and answering in the chat or the thread; finding the agents, the queue and the turn, what a turn changed in the folder's text files reviewed as suggestions ([ai.md](ai.md#reviewing-changes)), the prompts, the two drivers, the processes, what vaults.db keeps, the routes, trust | [Local agents](local_agents.md) |
+| An agent on this computer: Codex CLI, Claude Code or Antigravity CLI turned on for this computer in the desktop app, which the owner talks to in the chat and by sending it a comment, working in a synced folder's directory and answering in the chat or the thread; finding the agents, the queue and the turn, what a turn changed in the folder's text files reviewed as suggestions ([ai.md](ai.md#reviewing-changes)), the prompts, the drivers, the processes, what vaults.db keeps, the routes, trust | [Local agents](local_agents.md) |
 | A computer and the servers its vaults name: the `computer` token and its channel (an announce and a held poll), presence kept by the server and shown to the vault's maker in any window, the sync panel's line, the routes on both sides, trust | [Computers](computers.md) |
 | LaTeX pairing, completion, caret behavior, preview, and pasted `\( \)` / `\[ \]` math | [LaTeX editing](latex_editing.md) |
 | Mermaid and SVG diagrams: rendering, sanitizing, sizing and editing | [Diagrams](diagrams.md) |
@@ -137,6 +145,8 @@ These describe the implementation unless explicitly marked as plans.
 | The Help panel (F1, the account menu, a (?) or a Learn more): its topics, search, the (?) and its hover card, Show me on the real control; the clips (their grammar, the player, the parts library, the tools for drawing and checking one), their docs copies and the generated Help page | [Help](help.md) |
 | The first tour, setup guides, tips, anchors, events and seeded welcome content | [Onboarding](onboarding.md) |
 | Browser connector | [Extension](extension.md) |
+| Build, version and publish in-app extensions | [Quickstart and official list](../extensions/README.md) · [Release standard](../extensions/standard.md) |
+| In-app views, actions, events, storage and optional schedules | [API reference](extensions.md) |
 | Electron shell, local servers, packaging, and QA | [Desktop](desktop.md) |
 | The iPad app (a shell over the web app, with a native Pencil layer and a Gamma server of its own on the device), the host contract and chrome pages it shares with the Android app, the home-screen web app, and the touch editing bar | [iPad](ipad.md) |
 | The Android app: the same design in Kotlin, a WebView shell with a native pen layer for any Android stylus and a Gamma server of its own on Chaquopy's Python; its build, tests, release and Google Play listing | [Android](android.md) |

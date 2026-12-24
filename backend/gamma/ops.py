@@ -2021,7 +2021,7 @@ def trash_pages(ws: str, conn, page_ids: list[str], *, actor: str, client: str =
             if each:
                 conn.execute("SAVEPOINT trash_pages")
             try:
-                entry, went = _trash(conn, page_id, actor, client, memo)
+                entry, went = trash_in_transaction(conn, page_id, actor, client, memo)
                 gone += [page_id, *went]
             except OpError as e:
                 if not each:
@@ -2035,13 +2035,18 @@ def trash_pages(ws: str, conn, page_ids: list[str], *, actor: str, client: str =
     except BaseException:
         conn.rollback()
         raise
-    for page in gone:
-        collab.publish(ws, page, {"t": "trashed"})
-        notify_commit(ws, client, page)
+    after_trash(ws, client, gone)
     return out
 
 
-def _trash(conn, page_id: str, actor: str, client: str = "", memo: dict | None = None) -> tuple[dict, list[str]]:
+def after_trash(ws: str, client: str, gone: list[str]) -> None:
+    """Notify open pages after the caller's transaction commits."""
+    for page in gone:
+        collab.publish(ws, page, {"t": "trashed"})
+        notify_commit(ws, client, page)
+
+
+def trash_in_transaction(conn, page_id: str, actor: str, client: str = "", memo: dict | None = None) -> tuple[dict, list[str]]:
     """``trash_page``'s move of a page and the pages inside it, in the
     caller's transaction (``memo``: ``_work_rule``'s). Returns its trash
     entry and the pages that went with it."""

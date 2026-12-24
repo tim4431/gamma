@@ -51,6 +51,9 @@ _SUBSCRIPTION = "Subscription"
 _LOCAL = "On this computer or network"
 _CODING_TOOLS_ONLY = ("Alibaba's terms allow the Coding Plan only inside coding tools such as Qwen Code, "
                       "and other use may get the plan suspended.")
+_GEMINI_PLAN = ("To chat with Gemini on your Google AI plan, open Settings → AI → Local agents in the desktop app. "
+                "Sign in with Google and turn on Antigravity. API keys use separate billing and may qualify "
+                "for monthly credits.")
 _OPENCODE_SESSION = "x-opencode-session"
 
 
@@ -103,7 +106,7 @@ SERVICES = [
              "https://opencode.ai/auth", catalog="opencode-go", max_tokens=_THINKING_CAP,
              billing="subscription", usage="opencode-go", session_header=_OPENCODE_SESSION),
     _service("gemini", "Gemini", "Gemini", _KEY, "https://generativelanguage.googleapis.com/v1beta/openai",
-             "https://aistudio.google.com/apikey", "AIza…", catalog="google", versioned=True),
+             "https://aistudio.google.com/apikey", "AIza…", catalog="google", versioned=True, note=_GEMINI_PLAN),
     _service("groq", "Groq", "Groq", _KEY, "https://api.groq.com/openai/v1",
              "https://console.groq.com/keys", "gsk_…", catalog="groq"),
     # A server on this computer or network: an address preset, keyless. The

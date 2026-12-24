@@ -375,6 +375,10 @@ export const HardDriveIcon = (p) => (
 export const RefreshIcon = (p) => (
   <Icon {...p}><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v5h-5" /></Icon>
 );
+export const BranchIcon = (p) => (
+  <Icon {...p}><circle cx="6" cy="5" r="2.5" /><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" />
+    <path d="M6 7.5v9m12-9v1a5 5 0 0 1-5 5h-2a5 5 0 0 0-4.6 3" /></Icon>
+);
 // Two arrows round a circle — "kept in step" (a synced vault), where
 // RefreshIcon's single arrow reads as "do it again".
 export const SyncIcon = (p) => (

@@ -1991,11 +1991,12 @@ control uses that choice.
   commands](hotkeys.md). Selections from pending edits stay out of
   chat and new highlights until their line numbers belong to a saved
   revision.
-- **Rendering.** A `.tex`, `.ltx` or `.md` file's math and formatting
-  are drawn as it reads, by the notes' live renderer
-  ([latex_editing.md](latex_editing.md#live-rendering-in-the-code-view)):
-  the notes' looks, which `app.css` hangs from the editor's `.cmLive`,
-  and the source wherever the caret is. The bar's toggle before Wrap is a
+- **Rendering.** LaTeX and Markdown files use the [live renderer from
+  Notes](latex_editing.md#live-rendering-in-the-code-view). A formula
+  under the caret shows its source with error underlines. In a focused
+  editable file a preview follows typing, including the file's LaTeX
+  macros. It hides when focus leaves the editor, the caret scrolls out
+  of view or the user selects text. The bar's toggle before Wrap is a
   `ctlBtn` with `TypeIcon`, "Render math and formatting", pressed while
   rendering. It is not the eye, which Reading's mode button beside it
   carries. Like Wrap it is local state, on each time the view opens. Off
@@ -3039,7 +3040,7 @@ whole paste back as they were" drives it.
 |---|---|
 | `app/App.jsx` | routing, block-tree editor state, docks, the page's live session glue, AI chat glue (decomposition in progress) |
 | `documents/formats.js`, `documents/pageDocument.js`, `documents/documentView.js`, `documents/viewers.js`, `documents/DocumentPane.jsx` | a page's document ([documents.md](documents.md)): a file name's format and language (twin of `gamma/documents/formats.py`), the one read of what a block carries (`pageDocument`, the view, and its predicates `ownHash`, `fileHash`, `isPdf`, `pdfFileHash`, `inPlace`, `isListed`, `sourceAddress`; `documentViewerUrl`, `documentFileUrl`, `copyDocument`), which viewer a page shows and whether it shows (`documentView`, App's `docView` and `PagePane`'s), the viewer registry and what each pane brings to the frame (`viewers.js`), and the pane that draws the viewer it names: the PDF and the notebook from the host's render functions, every other format from its own lazily loaded viewers, given one surface object |
-| `documents/viewers/TextViewer.jsx`, `documents/viewers/useCodeReview.jsx`, `documents/viewers/FindPanel.jsx`, `documents/viewers/FileViews.jsx`, `documents/viewers/textLoad.js`, `documents/viewers/hljsTags.js`, `documents/viewers/viewers.css` | the code view ([above](#the-code-view)), a `.tex` or `.md` file drawn by the live renderer (`editor/liveRender.js`, the language its profile's `render` names), and its Find row, the picture ([above](#the-image-view)), the player and the file pane; the file's head and its decoding; the grammar tokens mapped to the notes' `.hljs-*` palette; their layout and the CodeMirror chrome on the tokens |
+| `documents/viewers/TextViewer.jsx`, `useFileEditor.js`, `useLineMark.js`, `useFileLanguage.jsx`, `FileMathPreview.jsx`, `documents/viewers/useCodeReview.jsx`, `documents/viewers/FindPanel.jsx`, `documents/viewers/FileViews.jsx`, `documents/viewers/textLoad.js`, `documents/viewers/hljsTags.js`, `documents/viewers/viewers.css` | the code view ([above](#the-code-view)), its language extensions, live math preview, line links and Find row, the picture ([above](#the-image-view)), the player and the file pane; the file's head and its decoding; the grammar tokens mapped to the notes' `.hljs-*` palette; their layout and the CodeMirror chrome on the tokens |
 | `shared/ui/regionDrag.js`, `shared/ui/regionGeometry.js` | the one region drag of the PDF page and the picture ([The PDF viewer](#the-pdf-viewer)), and its arithmetic: the drag's rectangle, the click threshold, the picture's frame, a region's stored `image_position` and the fractions it is drawn by |
 | `comments/NoteBadge.jsx` | the speech-bubble badge at a highlight's or a region's edge: a note's hover tip, the threads' count, the popover's anchor where no margin card shows them |
 | `collaboration/usePageCollab.js`, `shared/model/blockOps.js`, `collaboration/Presence.jsx` | the live session (ops out, ops + presence in), the pure tree diff/apply, the avatar stack / row chips ([collab.md](collab.md)), and `PersonAvatar`, the avatar of someone not on the page by username (a share's owner), `AgentAvatar`, an agent's by its kind (`agentKindIcon` in `chat/agentIcons.js`: Gamma AI's sparkles, a computer agent's bot, a connection's link, on a neutral disc; its glyph 14 in the 20 px disc, 10 in a highlight row's 16 px one, the `size` prop), and `ActorAvatar`, whoever wrote or did something, either one by its `kind` (a comment's author, a Comments window row's, an Inbox item's actor, a person or an agent in the `@` menu), so an agent never reads as a person named after it |

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gamma.vault.text_merge import _runs, merge3
+from gamma.vault.text_merge import _runs, merge3, plan_merge
 
 LINE_RUNS = Path(__file__).resolve().parents[2] / "tests" / "shared" / "lineruns.json"
 
@@ -62,12 +62,61 @@ def test_conflict_keeps_independent_work_and_survives_either_lost_answer():
     assert merge3(base, disk, final) == (final, final)
 
 
+def test_a_replacement_among_repeated_lines_never_merges_half_an_edit():
+    # With the last line changed too, Myers inserts Y above the first A
+    # and deletes the second A. Taking the insertion alone adds a line.
+    base = b"A\nA\nkeep\nlast\n"
+    disk = b"A\nX\nkeep\nlast\n"
+    server = b"Y\nA\nkeep\nonline\n"
+    merged = b"A\nX\nkeep\nonline\n"
+    assert merge3(base, disk, server) == (server, merged)
+    assert merge3(base, server, disk) == (merged, server)
+    assert merge3(base, disk, merged) == (merged, merged)
+
+
 def test_distant_edits_in_a_long_file_stay_separate():
     base = b"".join(b"line %d\n" % i for i in range(30_000))
     disk = base.replace(b"line 10\n", b"top\n").replace(b"line 29000\n", b"bottom\n")
     server = base.replace(b"line 12000\n", b"middle\n")
     both = disk.replace(b"line 12000\n", b"middle\n")
     assert merge3(base, disk, server) == (both, both)
+
+
+@pytest.mark.parametrize("disk_end,server_end", [(b"\n", b"\r\n"), (b"\r\n", b"\n")])
+def test_first_save_advances_only_the_disk_edits_it_contains(disk_end, server_end):
+    base = b"1\nkeep\n2\nkeep\n3\n"
+    disk = b"\xef\xbb\xbfA\nkeep\nours\nkeep\n3\n".replace(b"\n", disk_end)
+    server = b"1\nkeep\ntheirs\nkeep\nC\n".replace(b"\n", server_end)
+    plan = plan_merge(base, disk, server)
+    assert plan.conflict
+    assert plan.checkpoint == disk.replace(b"ours", b"2")
+    assert merge3(plan.checkpoint, disk, plan.first) == (plan.first, plan.final)
+    assert merge3(plan.checkpoint, disk, plan.first.replace(b"A", b"1")) == (
+        plan.first.replace(b"A", b"1"), plan.final.replace(b"A", b"1"))
+
+
+def test_a_new_alignment_after_the_first_save_cannot_hide_a_conflict():
+    base, disk, server = b"a\nb\nb\na\n", b"b\na\nb\na\nb\n", b"b\nb\na\n"
+    plan = plan_merge(base, disk, server)
+    assert plan.checkpoint is None
+    assert (plan.first, plan.final) == (server, disk)
+
+
+def test_repeated_lines_keep_both_choices_and_replay_the_same_saves():
+    rng = random.Random(17)
+
+    def text():
+        return b"".join(rng.choices([b"a\n", b"b\n"], k=rng.randint(1, 10)))
+
+    for _ in range(500):
+        base, disk, server = text(), text(), text()
+        assert merge3(base, disk, server) == merge3(base, server, disk)[::-1]
+        plan = plan_merge(base, disk, server)
+        if plan.checkpoint is not None:
+            retry = plan_merge(plan.checkpoint, disk, plan.first)
+            assert (retry.first, retry.final) == (plan.first, plan.final)
+            assert retry.checkpoint is None
+        assert merge3(base, disk, plan.final) == (plan.final, plan.final)
 
 
 def _line_run_cases():

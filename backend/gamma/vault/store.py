@@ -60,6 +60,7 @@ import base64
 import json
 import time
 import zlib
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 
 from ..db import connect_vaults_db, format_stamp
@@ -90,12 +91,23 @@ def _stored(key: str, value):
     return json.dumps(value) if key in _JSON and value is not None else value
 
 
-def files(link_id: str) -> dict:
-    """``{path: row}`` of the vault's files where they are: every row but the
-    tombstones."""
+def _file_rows(link_id: str, page_ids: Iterable[str] | None, *, buried: bool):
+    where = "was != ''" if buried else "was = ''"
+    if page_ids is None:
+        query, args = "link_id = ?", (link_id,)
+    else:
+        # Keep SQLite on idx_vault_files_page. Otherwise an IN subquery
+        # can scan the link's entire (link_id, path) index for one page.
+        query = "+link_id = ? AND page_id IN (SELECT value FROM json_each(?))"
+        args = (link_id, json.dumps(list(page_ids)))
     with connect_vaults_db() as conn:
-        rows = conn.execute(f"{_SELECT} WHERE link_id = ? AND was = ''", (link_id,)).fetchall()
-    return {row["path"]: row for row in map(_row, rows)}
+        rows = conn.execute(f"{_SELECT} WHERE {query} AND {where}", args).fetchall()
+    return map(_row, rows)
+
+
+def files(link_id: str, *, page_ids: Iterable[str] | None = None) -> dict:
+    """``{path: row}`` of live files, optionally just those of the given pages."""
+    return {row["path"]: row for row in _file_rows(link_id, page_ids, buried=False)}
 
 
 def get(link_id: str, path: str) -> dict | None:
@@ -348,12 +360,10 @@ def drop(link_id: str, path: str, token: str) -> None:
 
 # --- tombstones, missing files, dropped blocks ------------------------------------------------
 
-def tombstones(link_id: str) -> list:
+def tombstones(link_id: str, *, page_ids: Iterable[str] | None = None) -> list:
     """The rows of files whose pages are in Recently deleted (``bury``,
     ``bury_in_place``)."""
-    with connect_vaults_db() as conn:
-        rows = conn.execute(f"{_SELECT} WHERE link_id = ? AND was != ''", (link_id,)).fetchall()
-    return [_row(r) for r in rows]
+    return list(_file_rows(link_id, page_ids, buried=True))
 
 
 def bury(link_id: str, path: str, trash: str) -> None:

@@ -121,6 +121,7 @@ import time
 import uuid
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import InvalidToken
@@ -761,6 +762,16 @@ def _check_vault(link: dict, earlier: bool) -> None:
         vault = link["state"].get("vault")
         if vault and any(o["state"].get("vault") == vault for o in others):
             raise LinkError("The directory's vault marker is another vault's: was it copied? Pick another directory.")
+        # A local vault runs without a remote keeper token. Keep it from
+        # claiming a GitHub folder, including an empty one or a subfolder.
+        folder = link.get("folder_id")
+        if folder and folder != folder_sync.ROOT and Path(ws_db_path(link["workspace_id"], "pages.db")).is_file():
+            with connect_pages_db(link["workspace_id"]) as conn:
+                for root, in conn.execute("SELECT folder_id FROM github_repos"):
+                    if folder == root or folder in folder_subtree_ids(conn, root):
+                        raise LinkError("This folder is already synced with GitHub.")
+                    if link["push"] == PUSH_ALL and root in folder_subtree_ids(conn, folder):
+                        raise LinkError("A folder inside this one is synced with GitHub.", fields=PUSHES_ONLY)
         if link["push"] == PUSH_ALL:
             refusal = _kept_elsewhere(link["workspace_id"])
             if refusal:
@@ -2811,6 +2822,13 @@ def _vault_pages(link_id: str) -> set:
                                            (link_id,))}
 
 
+def _vault_has_page(link_id: str, page_id: str) -> bool:
+    """Include files in the vault's trash, as in ``_vault_pages``."""
+    with connect_vaults_db() as conn:
+        return bool(page_id and conn.execute("SELECT 1 FROM vault_files WHERE page_id = ? AND link_id = ? LIMIT 1",
+                                             (page_id, link_id)).fetchone())
+
+
 def conflicts(link: dict, page_id: str = "") -> list[dict]:
     """The open clashes the vault's files won (``sync_engine.VAULT_KINDS``),
     on its pages, one page's with ``page_id``: never a mirror's or a Zotero
@@ -2819,8 +2837,11 @@ def conflicts(link: dict, page_id: str = "") -> list[dict]:
 
     if not engine(link) or link["remote_url"]:
         return []
-    pages = _vault_pages(link["id"])
-    return [c for c in list_conflicts(link["workspace_id"], page_id=page_id, kinds=VAULT_KINDS) if c["page_id"] in pages]
+    if page_id:
+        if not _vault_has_page(link["id"], page_id):
+            return []
+        return list_conflicts(link["workspace_id"], page_id=page_id, kinds=VAULT_KINDS)
+    return list_conflicts(link["workspace_id"], pages=_vault_pages(link["id"]), kinds=VAULT_KINDS)
 
 
 def resolve(link: dict, conflict_id: int, choice: str) -> dict | None:
@@ -2834,7 +2855,7 @@ def resolve(link: dict, conflict_id: int, choice: str) -> dict | None:
         return None
     with connect_pages_db(link["workspace_id"]) as conn:
         row = conn.execute("SELECT page_id, kind FROM sync_conflicts WHERE id = ?", (conflict_id,)).fetchone()
-    if not row or row[1] not in VAULT_KINDS or row[0] not in _vault_pages(link["id"]):
+    if not row or row[1] not in VAULT_KINDS or not _vault_has_page(link["id"], row[0]):
         return None
     return resolve_conflict(link["workspace_id"], conflict_id, choice, actor=link["created_by"], kinds=VAULT_KINDS)
 
@@ -3016,11 +3037,14 @@ def _together(kept: dict | None, asked: dict) -> dict:
     """Two requests for a round as the one that runs: a force or a
     confirmation either asked for stays (the later force when both name one),
     and two directions are both. An automatic wake must never broaden a
-    manual request, which can run even after a pause."""
+    manual request, which can run even after a pause. Only a batch made
+    entirely of file edits can skip the scan."""
     if kept is None:
         return asked
     if kept.get("wake") != asked.get("wake"):
-        return kept if asked.get("wake") else asked
+        if not kept.get("wake") or not asked.get("wake"):
+            return kept if asked.get("wake") else asked
+        asked = {**asked, "wake": "sync"}
     return {**asked, "force": asked["force"] or kept["force"],
             "direction": kept["direction"] if kept["direction"] == asked["direction"] else "both",
             "confirm": kept["confirm"] or asked["confirm"],
@@ -3066,7 +3090,8 @@ def forced(link: dict, force: str) -> dict:
     return {**link, "push": PUSH_ALL} if force == "push" else link
 
 
-def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool, retry_refused: bool) -> dict:
+def _vault_round(link: dict, started: float, *, force: str, direction: str, confirm: bool, retry_refused: bool,
+                 file_wake: bool = False) -> dict:
     """A vault's round (``vault.sync.sync``), its progress in the status while
     it runs (``_progress_writer``), refused first by ``check_vault`` as it
     stands now; a folder kept before is taken onto the engine first
@@ -3132,8 +3157,14 @@ def _vault_round(link: dict, started: float, *, force: str, direction: str, conf
                        str(getattr(e, "detail", "") or e), gamma_sync.status_fields(e))
     # kept in the state at the upgrade's commit point: a round that died after it, or failed, loses none of it
     upgraded = link["state"].get(vault_upgrade.UPGRADED) or link["status"].get("upgraded_at")
-    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm,
+    result = vault_sync.sync(link, direction=direction, force=force, confirm=confirm, file_wake=file_wake,
                              retry_refused=retry_refused, progress=_progress_writer(link))
+    if result.incremental:
+        # A file edit cannot tell us about the rest of the folder. Preserve
+        # its last scan and annotation status until the next scheduled pass.
+        status = {**link["status"], "running": False}
+        _write_status(link["id"], status, cursor=result.cursor, state=result.state)
+        return status
     ask = direction != "push" and not result.state.get(LET_GO_THERE)
     status = {**result.status, "started_at": started, "folder_path": _folder_names(link, ask=ask)}
     if upgraded:
@@ -3226,7 +3257,7 @@ def _file_round(link: dict, started: float) -> dict:
 
 
 def run_in_background(link_id: str, *, force: str = "", direction: str = "both", confirm: bool = False,
-                      retry_refused: bool = False, wake: bool = False) -> None:
+                      retry_refused: bool = False, wake: Literal["sync", "files"] | None = None) -> None:
     """A round of the link in a thread of its own, marked ``running`` before
     this returns (the lock taken here and let go by the round), so Sync
     now's answer already says so and the client follows ``running`` down
@@ -3234,11 +3265,14 @@ def run_in_background(link_id: str, *, force: str = "", direction: str = "both",
     for while the lock is held is kept for after (``_take``), the link
     reading ``running`` until that round ends (``_row``); no such link,
     nothing. A remote work folder's automatic rounds (from the channel,
-    the tick or the agent) pass ``wake`` so a pause while waiting cancels them."""
+    the tick or the agent) pass ``wake`` so a pause while waiting cancels them.
+    Only the channel's online edits pass ``wake="files"``."""
     asked = {"force": force, "direction": direction, "confirm": confirm, "retry_refused": retry_refused}
-    link, started = _take(link_id, {**asked, "wake": True} if wake else asked)
+    link, started = _take(link_id, {**asked, "wake": wake} if wake else asked)
     if started is None:
         return
+    if wake == "files":
+        asked["file_wake"] = True
     try:
         threading.Thread(target=_held, args=(link_id, link, started, asked), daemon=True,
                          name=f"folder-link-{link_id[:8]}").start()
@@ -3354,7 +3388,7 @@ def _tick_once() -> None:
             continue
         direction = due(link)
         if direction and link["remote_url"] and work_vault(link):
-            run_in_background(link["id"], direction=direction, wake=True)
+            run_in_background(link["id"], direction=direction, wake="sync")
         elif direction and link["remote_url"]:
             run_in_background(link["id"], direction=direction)
         elif direction:

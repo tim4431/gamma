@@ -273,6 +273,9 @@ try {
   // a Delete that pulls a formula up to a press's caret shows its source
   await reset("foo $x+y$ bar", 13);
   await widgets.nth(0).waitFor();
+  // The previous display formula's preview covers "foo" until React
+  // has caught up with CodeMirror's synchronous document replacement.
+  await page.locator(".mathPreviewTip").waitFor({ state: "detached" });
   const o = await coords(3);
   await page.mouse.click(o.left - 1, (o.top + o.bottom) / 2);
   assert.equal(await cursor(), 3, "a press after foo");

@@ -69,7 +69,12 @@ test("every text language of the registry has an editor profile, its grammar lan
 });
 
 test("a LaTeX package or class is coloured as LaTeX but never drawn live, as a paper is", () => {
-  assert.ok(editorProfile({ language: "latex", name: "main.tex" }).render, "a paper is drawn");
+  const tex = String.raw`\(x\)`;
+  for (const name of ["main.Tex", "body.LTX"]) {
+    const { render } = editorProfile({ name });
+    assert.equal(render.structure(tex).pieces[0].tex, "x", name);
+  }
+  assert.equal(editorProfile({ language: "latex", name: "renamed", ext: ".sty" }).render, null);
   for (const name of ["paper.sty", "PAPER.CLS"]) {
     const profile = editorProfile({ language: "latex", name });
     assert.equal(profile.grammar, "LaTeX", `${name} is coloured`);

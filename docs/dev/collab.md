@@ -745,7 +745,11 @@ peer whose send fails, as `Room.broadcast` does. It is safe from any
 thread and a no-op when the account has no socket open. The Inbox uses it
 for its content-free nudge, `{t: "inbox"}` ([comments.md](comments.md)
 "Live delivery"); the tab then asks `/api/inbox` itself, so a socket
-admitted to one page learns nothing about another. A switch sends
+admitted to one page learns nothing about another.
+[Extension settings](extensions.md) send `{t: "extensions"}` to the
+account after a change. The hook dispatches `gamma:extensions` and each
+tab reloads the catalog. The message carries no settings or package ids.
+A switch sends
 `{t: "reading", ws, page_id, on, surface}` (`page_reading.set_reading`)
 or `{t: "review_mode", key}` (`routers/prefs.write_pref`) the same way.
 The session passes these to `onReading(msg)` and `onReviewMode(key)`.

@@ -26,7 +26,8 @@ import { TOURS } from "../../../src/guide/tours/index.js";
 // chip, its answer under its name, Open in chat and the next ticked reply
 // resuming the session; the chat's Codex side; Gamma's tools; the sessions
 // Codex keeps of the folder, started in a terminal, opened from History;
-// and the agent turned off.
+// Antigravity, which has no such sessions and is lent to no one; and the
+// agent turned off.
 const DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Gamma/1.0.0 "
   + "Chrome/138.0.0.0 Electron/38.0.0 Safari/537.36";
 const PAPER = path.join(ROOT, "backend", "tests", "samples", "synctex", "paper");
@@ -100,6 +101,7 @@ const TERMINAL = { id: "019b-term-fix", name: "Fix the abstract", ask: "fix the 
 const HELD = { id: "019b-term-held", name: "Draft the introduction" };
 const SESSION_ASK = "and the conclusion";
 const SESSION_REPLY = "Concluded in main.tex.";
+const ANTIGRAVITY_REPLY = "The caption names the data set.";
 
 // An area on page 1 of the paper from places.json's fraction rect, in the
 // page's points as the viewer stores it.
@@ -117,7 +119,7 @@ export async function localAgentScenarios(env) {
   const codexHome = path.join(disk, "codex");   // where the server looks for a thread's writer lock
   const thread = (id, name, updated, turns = []) => ({ id, name, preview: name, cwd: paperDir, source: "cli",
     originator: "codex-tui", createdAt: updated - 60, updatedAt: updated, turns });
-  // Both agents are the stand-ins, so neither probe reaches a CLI of this
+  // Every agent is a stand-in, so no probe reaches a CLI of this
   // computer. Codex edits the paper's method in a turn, after a pause long
   // enough to be seen working; each new session is a thread of its own id,
   // so a resumed one shows.
@@ -125,6 +127,8 @@ export async function localAgentScenarios(env) {
     GAMMA_DESKTOP_SERVER: "1", GAMMA_FOLDER_LINKS: "1", GAMMA_SHELL_SECRET: "", GAMMA_LOCAL_AGENTS: "1",
     GAMMA_AGENT_CODEX: JSON.stringify([PYTHON, path.join(FAKES, "fake_codex.py")]),
     GAMMA_AGENT_CLAUDE: JSON.stringify([PYTHON, path.join(FAKES, "fake_claude.py")]),
+    GAMMA_AGENT_ANTIGRAVITY: JSON.stringify([PYTHON, path.join(FAKES, "fake_antigravity.py")]),
+    FAKE_ANTIGRAVITY: JSON.stringify({ chat: ANTIGRAVITY_REPLY }),
     CODEX_HOME: codexHome,
     FAKE_AGENT: JSON.stringify({ delay: 8, log: agentLog, distinct: true, chat: CHAT_REPLY,
       // step 5: what a terminal left of the paper's directory
@@ -338,7 +342,7 @@ export async function localAgentScenarios(env) {
       main = await until(async () => (await filesOf(link.folder_id)).find((p) => p.properties?.file_name === "main.pdf"),
         { timeout: 30000, what: "main.pdf's page" });
       const found = (await user.api("/api/local-agents?fresh=1")).agents;
-      assertEq(found.map((a) => a.name).join(","), "codex,claude", "the agents Gamma knows");
+      assertEq(found.map((a) => a.name).join(","), "codex,claude,antigravity", "the agents Gamma knows");
       const codex = found.find((a) => a.name === "codex");
       assert(codex.found && codex.ready, `Codex is found and signed in: ${JSON.stringify(codex)}`);
       assertEq(codex.label, "Codex");
@@ -1487,6 +1491,94 @@ export async function localAgentScenarios(env) {
       assert(!prompt.includes(TERMINAL.ask), "the terminal's history stays the CLI's: the prompt does not repeat it");
       const stored = await conversation();
       assertEq(stored.title, TERMINAL.name, "the conversation is titled as the session is");
+    });
+
+    async function signedOutAntigravity(ctx) {
+      const listing = await user.api("/api/local-agents");
+      listing.computer = "Desk-PC";
+      const agy = listing.agents.find((a) => a.name === "antigravity");
+      Object.assign(agy, { ready: false, code: "signed_out",
+        problem: "Sign in to Antigravity with Google in Settings → AI → Local agents on this computer." });
+      await ctx.route(/\/api\/local-agents(?:\?.*)?$/, (route) => route.fulfill({ json: listing }));
+      return agy;
+    }
+
+    await step("local-agents: a browser and an older desktop app explain where to sign in to Antigravity", async () => {
+      for (const olderShell of [false, true]) {
+        const ctx = olderShell ? await desktop() : await user.context(browser);
+        try {
+          await signedOutAntigravity(ctx);
+          const page = await openPage(ctx, `${server.base}/?settings=agents`);
+          const pane = page.getByRole("dialog", { name: "Settings", exact: true });
+          const hint = olderShell ? "Update the Gamma desktop app to sign in to Antigravity with Google."
+            : "Sign in to Antigravity with Google in the Gamma desktop app on Desk-PC.";
+          await pane.getByText(hint, { exact: true }).waitFor();
+          assertEq(await pane.getByRole("button", { name: "Sign in with Google", exact: true }).count(), 0);
+          assertNoProblems(page);
+        } finally { await ctx.close(); }
+      }
+    });
+
+    await step("local-agents: Antigravity sign-in asks the desktop shell and leaves the switch off", async () => {
+      const ctx = await desktop();
+      try {
+        const agy = await signedOutAntigravity(ctx);
+        await ctx.addInitScript(() => {
+          document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.gammaShellAsks = "sign-in-agent"; });
+        });
+        const page = await openPage(ctx, `${server.base}/?settings=agents`);
+        await recordShellAsks(page);
+        const pane = page.getByRole("dialog", { name: "Settings", exact: true });
+        const toggle = pane.getByRole("checkbox", { name: "Antigravity", exact: true });
+        const signIn = pane.getByRole("button", { name: "Sign in with Google", exact: true });
+        await signIn.click();
+        await until(() => page.evaluate(() => window.shellAsks.some((m) => m.type === "sign-in-agent" && m.agent === "antigravity")),
+          { what: "a request to the shell to sign in to Antigravity" });
+        assert(await toggle.isDisabled(), "cannot turn it on until signed in");
+        Object.assign(agy, { ready: true, code: "", problem: "" });
+        await until(() => toggle.isEnabled(), { what: "Antigravity is signed in" });
+        assertEq(await signIn.count(), 0);
+        assertEq(await toggle.isChecked(), false);
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("local-agents: Antigravity, turned on, answers in the chat; it is lent to no one, and has no sessions in History and none to continue in a terminal", async () => {
+      await user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled: true } });
+      await user.api("/api/local-agents/chat/new", { method: "POST", body: { bucket: main.id } });
+      const ctx = await desktop();
+      try {
+        const settings = await openPage(ctx, `${server.base}/?settings=agents`);
+        const pane = settings.getByRole("dialog", { name: "Settings", exact: true });
+        await until(() => pane.getByRole("checkbox", { name: "Antigravity", exact: true }).isChecked().catch(() => false),
+          { what: "Antigravity's row, on" });
+        await pane.locator('.setRow[data-setting="Who else may use Codex"]').waitFor();
+        assertEq(await pane.locator('.setRow[data-setting="Who else may use Antigravity"]').count(), 0, "no people to name for it");
+        assertNoProblems(settings);
+
+        const page = await openPage(ctx, at(main.id));
+        const listed = [];
+        page.on("request", (r) => { if (r.url().includes("/api/local-agents/sessions")) listed.push(r.url()); });
+        await waitForPdf(page, 1);
+        const dock = await openChat(page);
+        await dock.locator(".chatAgentPicker .uiSelectBtn").click();
+        await page.getByRole("menuitemradio", { name: "Antigravity", exact: true }).click();
+        await dock.getByRole("combobox", { name: "Message Antigravity", exact: true }).fill("what does the caption say?");
+        await dock.getByRole("button", { name: "Send", exact: true }).click();
+        await dock.locator(".chatBubble.ai", { hasText: ANTIGRAVITY_REPLY }).waitFor({ timeout: 40000 });
+        await until(async () => (await conversation()).messages.at(-1).state === "done", { timeout: 20000, what: "the turn ends" });
+        await dock.locator(".computerStripMenu").click();
+        await page.locator(".ctxMenuItem", { hasText: "Show in Explorer" }).waitFor();
+        assertEq(await page.locator(".ctxMenuItem", { hasText: "Continue in a terminal" }).count(), 0, "no terminal goes on with it");
+        await page.keyboard.press("Escape");
+        await dock.getByRole("button", { name: "Chat history", exact: true }).click();
+        const pop = page.locator(".chatHistoryPop");
+        await pop.locator(".chatHistRow").first().waitFor();
+        assertEq(await pop.locator(".popoverSection", { hasText: "sessions in " }).count(), 0, "no sessions section");
+        assertEq(listed.length, 0, "and none asked for");
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+      await user.api("/api/local-agents/antigravity", { method: "PATCH", body: { enabled: false } });
     });
 
     await step("local-agents: turned off by its owner, the folder has no agent", async () => {

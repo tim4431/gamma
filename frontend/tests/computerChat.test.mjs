@@ -711,6 +711,7 @@ test("History lists the CLI's sessions of the directory where the reader's agent
   assert.equal(sessionsDir({ ...far, folder_id: null, dir: { kind: "offered", id: "d1", name: "Scratch" } }), "d1");
   assert.equal(sessionsDir({ ...far, lent: { by: "alice" } }), "", "a co-author's");
   assert.equal(sessionsDir({ ...vault, lent: { by: "alice" } }), "", "a co-author's");
+  assert.equal(sessionsDir({ ...vault, sessions: false }), "", "an agent whose sessions no terminal opens");
   assert.equal(sessionsDir(null), "");
   assert.equal(sessionsAway("offline", "TIM-PC"), "TIM-PC is offline: its sessions show once it connects.");
   assert.equal(sessionsAway("older", "TIM-PC"), "TIM-PC needs a newer Gamma to list its sessions here.");

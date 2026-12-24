@@ -1684,10 +1684,13 @@ app counts and confirms first, and only the vault's maker may ask.
   `ops.commit_listeners` entry marks it and does nothing else, and a
   vault's own writes and the folder and label trees mark nothing), and a
   page open in a window (`collab.open_pages`) whose file's stat moved since
-  its row and since its last look. A page's round has no scan: it pushes
-  the page's own files when their stat moved and pulls the page, removes
-  nothing, makes or moves nothing in a directory the disk changed since the
-  last scan (`_steady`, by its file id), and keeps no state. A mark stays
+  its row and since its last look. For an existing source file the host
+  reads only that page's rows by the page index. Notes and papers still
+  need the other paths for links and pairing. A page's round skips the
+  scan, pushes the page's still-tracked files when their stat moved,
+  then pulls the page. It skips removals and leaves no state. It only
+  creates or moves files in directories whose file IDs still match the
+  last scan (`_steady`). A mark stays
   until a round covered its page: a vault whose round runs leaves it for
   the next tick, as does a file still being written. The same tick then
   writes the annotation files of the work folders and of the pages a vault
@@ -1829,7 +1832,7 @@ another page still carries or shows it. A run that cannot start reports
 
 ## Conflicts
 
-**Stored text.** `vault.text_merge.merge3` merges identical changes once.
+**Stored text.** `vault.text_merge.plan_merge` merges identical changes once.
 Otherwise two changes need a whole unchanged line between them. The
 keeper first saves the merge with Gamma's lines at each clash. That
 save uses the folder's external review rule. It then saves the same
@@ -1839,22 +1842,29 @@ pull writes them to disk. Accept keeps the file's. Neither choice
 undoes independent changes. Without a matching base every difference
 is a clash. No conflict markers go into the file.
 
-Before the save that carries all the disk edits, the keeper journals a
-batch token, the page seq read before either save (`at`), the bytes read
-from disk and the hash sent (`sent`). Once
-the save answers, the disk bytes become the base. Installing the merge
-is an ordinary pull from there. If the install fails, a later Reject
-or online edit still reaches disk. A push-only round defers a merge
-needing an install to the next whole round.
+Repeated lines can make one replacement look like separate insertions
+and deletions. The merge groups those edits when their possible positions
+touch. If retrying the first save would change the conflict choices,
+the keeper offers the original versions in one save.
+
+Before each save the keeper journals a batch token, the page seq read
+before either save (`at`), the hash sent (`sent`) and the next base.
+The first save advances the base by the disk edits it delivered.
+The disk still has unsent changes, so recovery checks its hash again.
+This lets a reviewer reject an independent edit between saves without
+a retry proposing it again. The final save advances the base to the
+bytes read from disk. Installing the merge is an ordinary pull from
+there. If the install fails, a later Reject or online edit still reaches
+disk. A push-only round defers a merge needing an install to the next
+whole round.
 
 After a lost answer, `HttpRemote.landed` looks for the token in every
 batch after `at` (zero for older entries). The first batch may be the
 first save of an overlap. If the log no longer covers that interval or
 the reply would exceed the catch-up limit, the round compares the current document
 hash with `sent`. A confirmed save advances the base as above. Otherwise
-the old base stands. An overlap's first save carries only the independent
-disk edits and has no journal entry. An interruption before the second
-save can therefore repeat an independent edit rejected in the meantime.
+the previous base stands. A temporary error checking the log or document
+stops the round and preserves the pending token for the next attempt.
 
 For other files, including secrets, build output, an oversized merge
 or a clash the journal cannot represent, the disk wins. The keeper
@@ -1883,7 +1893,11 @@ Zotero's reads, counts and deletes leave them out. `GET
 /{id}/conflicts?page=` lists the open ones; `POST /{id}/conflicts/{cid}`
 `{choice: keep | mine | theirs}` resolves one as the vault's maker: `mine`
 writes Gamma's text back into the block, which the next pull writes to the
-file, `theirs` the file's, `keep` only marks it seen. A force writes its
+file, `theirs` the file's, `keep` only marks it seen. The block edit and
+decision commit together. Later edits outside the disputed text survive.
+A competing decision, a missing block or an overlapping rewrite returns
+409 without changing the block. The page refreshes its conflict list
+after each attempt. A force writes its
 rows resolved, a record of what it replaced. A vault of another server
 cannot write that server's table: Gamma's side of a clash goes to this
 computer's vault history instead ("A vault on another server").
@@ -2112,21 +2126,24 @@ vault on this PC with no clone: the link on this computer's host server
 names that server (`remote_url`), a token of it (`token`, sealed with the
 data directory's key like the mirrors' tokens) and the token's id
 (`token_id`, for whoever revokes it there), and `workspace_id` is the
-workspace there. Its rounds are the same engine's through `HttpRemote`,
-which speaks to that server with the token through the routes the browser
-uses: the change feed for each page's seq and the cursor, the listing of
-the vault's folder (`GET /api/blocks/root/children?within=<folder>`: its
-pages whether the library lists them or not, their filing and the folder
-and label trees; a server that knows no `within` lists the library, read
-the same), a page's subtree, a block, a stored file; ops for the folder
-and label trees, a page made (`POST /api/pages`, then `PUT
-/api/blocks/{id}/children`), the trash and a restore, uploads and the
-attachment replaced, each of these API requests naming the vault's op
-client in `X-Gamma-Client` so that the work-folder rule there reads the
-writes of routes with no client in their body as the vault's (a file's
-upload and download go without it); and one route of its
-own, a page's plan (`POST /api/pages/{id}/plan`, `ops.commit_plan`). A
-token that may read pulls; pushing takes one that may write, of an editor.
+workspace there. `HttpRemote` checks the workspace format on the first
+change feed read. If it sees `vault_listing: 1`, it requests
+`GET /api/blocks/root/children?within=<folder>&vault=1`. One snapshot
+contains the folder and label trees, the folder's pages including files
+outside the library, their filing, aliases, op-log seqs and the feed
+cursor. On older servers the host reads the feed before the listing
+and looks up aliases on each page once per seq.
+
+The host uses the same token to read a page's subtree, a block or a
+stored file. A read token suffices for pull. Push requires an editor's
+write token. The host uses ops for the folder and label trees, creates
+pages with `POST /api/pages` followed by `PUT /api/blocks/{id}/children`,
+and submits page plans through `POST /api/pages/{id}/plan`
+(`ops.commit_plan`). It also trashes and restores pages and replaces
+attachments. The `X-Gamma-Client` header identifies the vault to the
+work-folder rule on routes without a client in their request body.
+File uploads and downloads omit the header.
+
 A vault of another server is a work folder only when it was made one of
 a new or an empty folder there ([work_folders.md](work_folders.md) "Work folders
 of another server": it writes the mark through its token, and that server
@@ -2163,6 +2180,18 @@ on this computer, whether it is online, and which assistants are here
 automatic round only for vaults of that folder, checking
 pause, file selection and the keeper when the link's lock is its own.
 The 60 second feed poll still catches a missed wake.
+
+An edit wake reads one batch after the link's cursor. If it covers
+only known source files, `vault.sync._pull_edits` checks their paths,
+disk stats and current page summaries. It checks sibling names for case
+clashes only along those paths. The usual file pull verifies the bytes,
+journals the replacement and keeps history. A successful batch advances
+the cursor and leaves the last scan and annotation status intact.
+
+If a change needs a merge, a page is missing or unrelated, the batch
+is incomplete, or the journal needs recovery, the host runs a whole
+round. A tick or manual request queued with the wake retains its usual
+scope. An interrupted install leaves the cursor in place.
 
 What differs from a vault of this server:
 

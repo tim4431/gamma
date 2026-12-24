@@ -375,7 +375,8 @@ class _File(Kind):
             if not sources.pull(rnd, path, row, info):
                 return
             row = rnd.rows[path]
-        rnd._put(path, row, seq=info.seq, title=info.title, folder=folder)
+        if (row["seq"], row["title"], row["folder"]) != (info.seq, info.title, folder):
+            rnd._put(path, row, seq=info.seq, title=info.title, folder=folder)
 
     def place(self, rnd, info, rows, folder):
         """The title and the filing recorded; the file is never moved."""

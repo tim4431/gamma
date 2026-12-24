@@ -700,6 +700,7 @@ def test_folder_share_reaches_the_pages_filed_in_it(bob, anon):
     # and the shared folder's own tree (no seq: a link joins no tree's room)
     listing = anon.get("/api/blocks/root/children", params=q)
     assert listing.status_code == 200, listing.text
+    assert anon.get("/api/blocks/root/children", params={**q, "vault": 1}).status_code == 403
     children = listing.json()["children"]
     assert {c["id"] for c in children} == {inside["id"], deeper["id"]}
     assert next(c for c in children if c["id"] == inside["id"])["preview"] == "a note in the folder"

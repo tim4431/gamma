@@ -418,7 +418,7 @@ def _reach(conn, block_id: str, scope) -> str | None:
 
 
 @router.get("/blocks/{block_id}/children")
-def ub_get_children(block_id: str, request: Request, within: str = ""):
+def ub_get_children(block_id: str, request: Request, within: str = "", vault: bool = False):
     """A block's children (block dicts); for ``root``, the library listing:
     every page the library lists and every pinned page
     (``work_folders.library.SQL_IN_LISTING``: a work folder's file only
@@ -431,11 +431,12 @@ def ub_get_children(block_id: str, request: Request, within: str = ""):
     share lists the pages it reaches, a work folder's files too.
     ``within`` (a folder id; 400 through a share): the pages filed in that
     folder or below it instead, whatever the library lists (``pages_in_folder``),
-    which a synced vault of another server reads its folder by
-    (gamma/vault/http_remote.py). Sync def: a big library's listing is thousands
-    of queries, in the threadpool."""
+    which a synced vault of another server reads its folder by.
+    With ``vault=1`` a member gets the feed cursor and each page's op-log
+    seq and aliases in the same snapshot, skipping the UI's previews,
+    metadata and counts (gamma/vault/http_remote.py)."""
     scope = share_scope(request)
-    if scope is not None and block_id == "root" and not scope.lists_library:
+    if scope is not None and block_id == "root" and (vault or not scope.lists_library):
         # A page share may not enumerate the owner's library; a folder share
         # lists the pages it reaches — the share view's home library.
         raise HTTPException(status_code=403, detail="not accessible via this share link")
@@ -447,10 +448,11 @@ def ub_get_children(block_id: str, request: Request, within: str = ""):
             if not conn.in_transaction:
                 conn.execute("BEGIN")
             parents = page_parents(conn)
+            columns = VAULT_COLUMNS if vault else SUMMARY_COLUMNS
             if within:
                 ids = pages_in_folder(conn, within, parents)
                 found = {r[0]: r for r in conn.execute(
-                    f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE id IN (SELECT value FROM json_each(?))",
+                    f"SELECT {columns} FROM unified_blocks WHERE id IN (SELECT value FROM json_each(?))",
                     (json.dumps(ids),))}
                 rows = [found[i] for i in ids if i in found]
             elif scope is not None:
@@ -459,13 +461,16 @@ def ub_get_children(block_id: str, request: Request, within: str = ""):
                 allowed = set(scope.pages(conn))  # the allows_page rule, in one read
                 rows = [r for r in rows if r[0] in allowed]
             else:
-                rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks INDEXED BY idx_ub_listing "
+                rows = conn.execute(f"SELECT {columns} FROM unified_blocks INDEXED BY idx_ub_listing "
                                     f"WHERE parent_id = 'root' AND {SQL_IN_LISTING} ORDER BY position ASC").fetchall()
                 carried = {r[0] for r in rows}
                 rows = [r for r in rows if top_of(parents, r[0]) in carried]
-            out = {"children": [page_summary(r, page_preview(conn, r[0]), parents.get(r[0], "")) for r in rows],
-                   **_trees(conn, scope, rows), "work_counts": _work_counts(conn, scope),
-                   "work_changes": _work_changes(conn, scope)}
+            out = _trees(conn, scope, rows)
+            if vault:
+                out.update(cursor=str(changes_seq(conn)), children=[_vault_page(r, parents) for r in rows])
+            else:
+                out.update(children=[page_summary(r, page_preview(conn, r[0]), parents.get(r[0], "")) for r in rows],
+                           work_counts=_work_counts(conn, scope), work_changes=_work_changes(conn, scope))
             conn.rollback()
             return OrjsonResponse(out)
         if not conn.execute("SELECT 1 FROM unified_blocks WHERE id = ?", (block_id,)).fetchone():
@@ -541,6 +546,20 @@ def _work_changes(conn, scope) -> dict:
         reach = folder_subtree_ids(conn, scope.folder)
         dirs = {folder: n for folder, n in dirs.items() if folder in reach}
     return {"seq": seq, "since": since, "dirs": dirs}
+
+
+# The same indexed op-log lookup as the change feed, limited to the pages
+# the vault will read. No request per page to fetch its aliases.
+VAULT_PROPS = ("doc", "folders", "labels", "work_folder", "library", "file_name", "aliases")
+VAULT_COLUMNS = ("id, content, (SELECT COALESCE(MAX(seq), 0) FROM page_ops WHERE page_id = unified_blocks.id), "
+                 "json_extract(properties, " + ", ".join(f"'$.{k}'" for k in VAULT_PROPS) + ")")
+
+
+def _vault_page(row, parents: dict) -> dict:
+    page_id, content, seq, values = row
+    props = {k: v for k, v in zip(VAULT_PROPS, load_json(values)) if v is not None}
+    return {"id": page_id, "content": content or "", "seq": seq, "parent": parents.get(page_id, ""),
+            "properties": props}
 
 
 # What the library listing carries of a page's properties: what the home

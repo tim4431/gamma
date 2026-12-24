@@ -80,8 +80,15 @@ def _runs(a: list[bytes], b: list[bytes]):
     return rewrite
 
 
+def compare_lines(before: bytes, after: bytes):
+    """The lines (including their original endings) and the bounded edit
+    runs between two complete versions, for a per-change decision."""
+    a, b = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    return a, b, list(_runs(a, b))
+
+
 def _edits(base: list[bytes], side: list[bytes]) -> list[_Edit]:
-    out = []
+    groups = []
     for i, end, j, last in _runs(base, side):
         # An insertion or deletion among repeated lines could have been
         # made anywhere in the run. Compare all its possible placements.
@@ -90,12 +97,29 @@ def _edits(base: list[bytes], side: list[bytes]) -> list[_Edit]:
             back += 1
         while end + ahead < len(base) and last + ahead < len(side) and base[i + ahead] == side[j + ahead]:
             ahead += 1
-        out.append(_Edit(i, end, b"".join(side[j:last]), i - back, end + ahead))
-    return out
+        first, stop = i - back, end + ahead
+        # A replacement among repeated lines may appear as an insertion
+        # and a deletion with a matching line between them. If those runs
+        # can touch, taking just one would duplicate or drop a line. Group
+        # by offsets before copying the replacement bytes.
+        while groups and groups[-1][-1] >= first:
+            i, _, j, _, lo, hi = groups.pop()
+            first, stop = min(first, lo), max(stop, hi)
+        groups.append((i, end, j, last, first, stop))
+    return [_Edit(i, end, b"".join(side[j:last]), first, stop)
+            for i, end, j, last, first, stop in groups]
 
 
 def _independent(edits: list[_Edit], others: list[_Edit]) -> list[_Edit]:
-    return [x for x in edits if all(x.last < y.first or y.last < x.first for y in others)]
+    """Both lists contain ordered, disjoint groups. Walk each just once."""
+    clean = []
+    j = 0
+    for edit in edits:
+        while j < len(others) and others[j].last < edit.first:
+            j += 1
+        if j == len(others) or edit.last < others[j].first:
+            clean.append(edit)
+    return clean
 
 
 def _candidate(base: list[bytes], own: list[_Edit], extra: list[_Edit]) -> bytes | None:
@@ -123,18 +147,29 @@ def _ending(data: bytes) -> bytes | None:
     return b"\r\n" if b"\r" not in rest and b"\n" not in rest else None
 
 
-def merge3(base: bytes | None, disk: bytes, server: bytes) -> tuple[bytes, bytes]:
-    """Return (Gamma wins, disk wins). They agree for a clean merge.
+class MergePlan(NamedTuple):
+    """Two candidate saves and the common base after just the first one."""
+    first: bytes
+    final: bytes
+    checkpoint: bytes | None = None
+
+    @property
+    def conflict(self) -> bool:
+        return self.first != self.final
+
+
+def _plan(base: bytes | None, disk: bytes, server: bytes, *, checkpoint: bool) -> MergePlan:
+    """Keep independent edits in both versions. Only overlaps need review.
 
     An absent base makes every difference a clash. An empty file is a
     known base, so two different insertions at its one seam clash too.
     """
     if disk == server or disk == base:
-        return server, server
+        return MergePlan(server, server)
     if server == base:
-        return disk, disk
+        return MergePlan(disk, disk)
     if base is None:
-        return server, disk
+        return MergePlan(server, disk)
 
     # A BOM or a whole-file line ending conversion travels with either
     # candidate. A file with mixed endings keeps them line by line.
@@ -142,6 +177,7 @@ def merge3(base: bytes | None, disk: bytes, server: bytes) -> tuple[bytes, bytes
     prefix = BOM_UTF8 if marked.startswith(BOM_UTF8) else b""
     files = [data.removeprefix(BOM_UTF8) for data in (base, disk, server)]
     ends = [_ending(data) for data in files]
+    end = None
     if all(ends) and len(set(ends)) == 2:
         end = ends[1] if ends[1] != ends[0] else ends[2]
         files = [data.replace(old, end) for data, old in zip(files, ends)]
@@ -156,5 +192,35 @@ def merge3(base: bytes | None, disk: bytes, server: bytes) -> tuple[bytes, bytes
     first = _candidate(original, right, clean)
     final = first if len(clean) == len(mine) else _candidate(original, left, _independent(theirs, mine))
     if first is None or final is None:
-        return server, disk
-    return prefix + first, prefix + final
+        return MergePlan(server, disk)
+    first, final = prefix + first, prefix + final
+    if not checkpoint or first == final or first == server:
+        return MergePlan(first, final)
+
+    # Only these disk edits have landed after the first save. Treating
+    # online-only edits as part of this base would undo them on retry.
+    shared = _candidate(original, list(common), clean)
+    if shared is None:
+        return MergePlan(server, disk)
+    if end and end != ends[1]:
+        shared = shared.replace(end, ends[1])
+    if disk.startswith(BOM_UTF8):
+        shared = BOM_UTF8 + shared
+    return MergePlan(first, final, shared)
+
+
+def merge3(base: bytes | None, disk: bytes, server: bytes) -> tuple[bytes, bytes]:
+    """The two conflict choices. They agree for a clean merge."""
+    plan = _plan(base, disk, server, checkpoint=False)
+    return plan.first, plan.final
+
+
+def plan_merge(base: bytes | None, disk: bytes, server: bytes) -> MergePlan:
+    """A two-save merge must offer the same choice after a restart."""
+    plan = _plan(base, disk, server, checkpoint=True)
+    if plan.checkpoint is not None:
+        if merge3(plan.checkpoint, disk, plan.first) != (plan.first, plan.final):
+            # A new alignment of repeated lines could hide the conflict.
+            # Propose the original sides in one save instead.
+            return MergePlan(server, disk)
+    return plan

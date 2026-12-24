@@ -115,18 +115,19 @@ from concurrent.futures import Future
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 from .. import agents, ai_plan, config, integrations, remote_servers
 from ..blocks_store import new_block_id
 from ..db import format_stamp, page_now
 from ..logbuf import log, scrub_credentials
-from . import catalog, chats, enabled, events, home, permissions, procs, prompt, sessions, store, threads, tools
+from . import (antigravity, catalog, chats, enabled, events, home, permissions, procs, prompt, sessions, store,
+               threads, tools)
 
 RUN_TIMEOUT_S = 1800              # env GAMMA_AGENT_RUN_TIMEOUT: a turn running this long is stopped
 MAX_RUNS = 2                      # turns at once on this server, at most one per directory
 SNAPSHOT_FILES = 20_000           # files a snapshot of the folder notes at most
 SNAPSHOT_S = 3.0                  # and how long it may take
-SKIPPED_DIRS = {".git", ".gamma", "node_modules", "__pycache__", ".venv", "venv"}
 # What a build writes beside the sources: a change to one of these is the
 # build's, not the agent's edit.
 BUILD_OUTPUTS = (".pdf", ".aux", ".log", ".synctex.gz", ".synctex", ".fls", ".fdb_latexmk", ".out", ".toc", ".bbl",
@@ -830,7 +831,8 @@ def recover() -> None:
     kept of vaults gone meanwhile is forgotten; then, in the background,
     the turns it left open fail, each its message too, and the directories
     of their own of conversations gone meanwhile are removed
-    (``chats.sweep_dirs``). A workspace behind on its migrations is waited
+    (``chats.sweep_dirs``), as are the sessions Antigravity kept that no
+    conversation goes on in (``antigravity.sweep``). A workspace behind on its migrations is waited
     for (the background walk upgrades it, ``migrations.warming``), at most
     ``RECOVER_WAIT_S``: a turn not failed by then stays open for the next
     start. A turn of a work folder of another server fails there, in the
@@ -840,6 +842,7 @@ def recover() -> None:
     from ..computers import channel
 
     store.carry_over()
+    antigravity.sweep(store.sessions_of("antigravity"))
     dropped = integrations.drop_turns()
     if dropped:
         log.info(f"[agents] deleted {dropped} token(s) of turns a stopped server left")
@@ -984,14 +987,14 @@ def _work(place: str) -> None:
 
 def _snapshot(root: Path) -> tuple[dict, bool]:
     """``({path: (size, mtime_ns)}, whole)`` of the folder's files, its
-    relative paths with ``/``, leaving out ``SKIPPED_DIRS`` and every
+    relative paths with ``/``, leaving out ``events.SKIPPED_DIRS`` and every
     directory whose name starts with a dot; at most ``SNAPSHOT_FILES``
     files and ``SNAPSHOT_S`` seconds, ``whole`` false when either cut the
     walk short."""
     out: dict = {}
     end = time.monotonic() + SNAPSHOT_S
     for top, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in dirs if d not in events.SKIPPED_DIRS and not d.startswith(".")]
         rel_top = Path(top).relative_to(root).as_posix()
         for name in names:
             try:
@@ -1107,6 +1110,25 @@ _ABSOLUTE = re.compile(r"(?<=[\"'])(?:[A-Za-z]:[\\/]|/(?=[A-Za-z]))[^\"'\r\n<>|]
 # quote, whitespace, a closing bracket or the text's end; never inside a
 # longer name (the folder paper is not paper-old, the home Tim not Timothy).
 _BASE_END = r"""(?:(?P<sep>[\\/])|(?=["'`\s)\]}>]|$))"""
+
+
+# A Markdown link to a file of this computer by its address, a line of it or a
+# range after (Antigravity's ``[a.tex](file:///home/me/a.tex#L2-L5)``).
+_FILE_LINK = re.compile(r"\[(?P<label>[^\[\]\n]*)\]\(<?file://(?P<path>/(?:[^()<>\s#]|\([^()\s]*\))*)"
+                        r"(?:#L(?P<line>\d+)[^()<>\s]*)?>?\)")
+
+
+def _file_links(text: str, root: Path | str) -> str:
+    """``text`` with those links as code, the path below the folder ``root``
+    and its line (```a.tex:2```), after the link's words where they do not
+    name the file: a browser opens no such address."""
+    def by_path(m) -> str:
+        path = unquote(m["path"])
+        if re.match(r"/[A-Za-z]:", path):   # a drive's: file:///C:/…
+            path = path[1:]
+        at = events.rel_path(path, str(root)) + (f":{m['line']}" if m["line"] else "")
+        return f"`{at}`" if re.split(r"[\\/]", path)[-1] in m["label"] else f"{m['label']} (`{at}`)"
+    return _FILE_LINK.sub(by_path, text)
 
 
 def _relative(text: str, root: Path | str, home: str | None = None) -> str:
@@ -1236,7 +1258,7 @@ class _ChatTurn:
         self.gone = False               # its message is gone: nothing more is written in it
         self.ask = False                # its agent may ask (what it may run at the turn's start)
         self.asks: dict[str, dict] = {}  # Gamma's id -> an ask that waits: {key, kind, command, cwd, host, step,
-        #                                   since, shown, card (a remote turn's: what the desktop app draws)}
+        #                                   since, timeout, shown, card (a remote turn's: what the desktop app draws)}
         self.answered: set[str] = set()  # the asks that waited and wait no more
         self.held = 0                   # asks held for the person
         self.declines = 0               # the person's declines in a row
@@ -1452,13 +1474,14 @@ class _ChatTurn:
 
     def _resume_refused(self, done: dict, session: str) -> bool:
         """Whether a turn that resumed ``session`` failed as one whose
-        session this computer no longer has: before any step, neither
-        stopped nor out of time, and not because Gamma's tools did not start
-        (``gamma_down``: a session afresh would fail alike, and the
-        conversation's would be lost) nor because another process holds it
-        (``busy``: afresh would fork it)."""
+        session this computer no longer has. Once the CLI reports a
+        session, even a replacement it opened itself, a retry could send
+        the prompt twice. ACP also requires an explicit missing-session
+        error. Busy sessions and failures to connect Gamma's tools keep
+        the conversation intact."""
         return bool(session and not done["ok"] and not done.get("gamma_down") and not done.get("busy")
-                    and not self.steps and not self.stop.is_set() and not self.timed_out)
+                    and self.turn.retry_resume and not self.turn.session and not self.steps
+                    and not self.stop.is_set() and not self.timed_out)
 
     def _record(self, done: dict) -> str:
         """This computer's record of the turn: its error and the agent's
@@ -1520,7 +1543,7 @@ class _ChatTurn:
             link = folder_links.get_link(self.link_id)
             if link is None or link["status"].get(folder_links.PAUSED) or folder_links.choosing(link):
                 return
-            folder_links.run_in_background(self.link_id, direction="push", wake=True)
+            folder_links.run_in_background(self.link_id, direction="push", wake="sync")
         except Exception as e:  # noqa: BLE001 — the next round pushes it
             log.warning(f"[agents] pushing what {self.turn_id} of vault {self.link_id} changed: {e}")
 
@@ -1919,17 +1942,18 @@ class _ChatTurn:
     def ask_tool(self, token: str, approval: dict) -> tuple[str, Future] | None:
         """A local MCP call waits on the same chat, limits and watchdog as
         a command. Its answer goes to the HTTP request, never to CLI stdin."""
-        now = datetime.now(timezone.utc)
-        shown = {**approval, "kind": "gamma", "id": new_block_id(), "at": format_stamp(now),
-                 "expires_at": format_stamp(now + timedelta(seconds=ASK_TIMEOUT_S))}
         result = Future()
         with self._asking:
             if (self.turn is None or not token or token != self._token or self.stop.is_set() or self.timed_out or self._ended
                     or self.held >= MAX_ASKS or self.declines >= MAX_DECLINES):
                 return None
+            timeout = min(ASK_TIMEOUT_S, self.turn.mcp_approval_s or ASK_TIMEOUT_S)
+            now = datetime.now(timezone.utc)
+            shown = {**approval, "kind": "gamma", "id": new_block_id(), "at": format_stamp(now),
+                     "expires_at": format_stamp(now + timedelta(seconds=timeout))}
             self.held += 1
             self.asks[shown["id"]] = {"key": None, "kind": "gamma", "shown": shown, "step": "",
-                                      "since": time.monotonic(), "result": result}
+                                      "since": time.monotonic(), "timeout": timeout, "result": result}
             self.turn.waiting_for_tools = True
         try:
             self._show(force=True)
@@ -2055,7 +2079,8 @@ class _ChatTurn:
             self._held_steps.add(step_id)
             self.held += 1
             self.asks[ask_id] = {"key": event["id"], "kind": kind, "command": command, "cwd": cwd, "host": host,
-                                 "step": step_id, "since": time.monotonic(), "shown": shown, "card": card}
+                                 "step": step_id, "since": time.monotonic(), "timeout": ASK_TIMEOUT_S,
+                                 "shown": shown, "card": card}
             at = self._step_at.get(step_id)
             if at is not None:
                 self.steps[at]["status"] = "asked"
@@ -2176,12 +2201,18 @@ class _ChatTurn:
         directory the turn works in, the folder below it, its host) only
         while the turn's agent is still on and may still ask. A remote turn's message is written by the
         flush, so an answer, the desktop app's or its server's, never waits on that server."""
-        answered = "declined" if decision == "deny" else "allowed"
         with self._asking:
             held = self.asks.pop(ask_id, None)
             self.answered.add(ask_id)
             if held is None:
                 return False
+            # An answer can reach us after expiry but before the next watchdog tick.
+            late = by == "owner" and time.monotonic() - held["since"] >= held["timeout"]
+            if late or by == "timeout":
+                by, decision = "gamma", "deny"
+                note = (ASK_EXPIRED if held["timeout"] == ASK_TIMEOUT_S
+                        else f"No answer within {held['timeout']} seconds.")
+            answered = "declined" if decision == "deny" else "allowed"
             if held["kind"] == "gamma":
                 self.turn.waiting_for_tools = any(h["kind"] == "gamma" for h in self.asks.values())
             if by == "owner":
@@ -2219,7 +2250,7 @@ class _ChatTurn:
             if self.lent:
                 _asks_changed()
             self._show(force=True)
-        return written
+        return written and not late
 
     def decline_all(self, note: str) -> None:
         """Decline the CLI's pending requests when computer access is
@@ -2280,14 +2311,14 @@ class _ChatTurn:
         """What the turn heard within ``CHAT_EVERY_S`` of a write is written
         once that passed, though nothing more comes (another server's by a
         thread of its own, ``_flush``: a request there never holds up the
-        watch of the stop and the deadline); an ask nobody answered within
-        ``ASK_TIMEOUT_S`` is declined."""
+        watch of the stop and the deadline). Decline each unanswered
+        request when its own approval window expires."""
         now = time.monotonic()
         with self._asking:
-            expired = [ask_id for ask_id, held in self.asks.items() if now - held["since"] >= ASK_TIMEOUT_S]
+            expired = [ask_id for ask_id, held in self.asks.items() if now - held["since"] >= held["timeout"]]
         try:
             for ask_id in expired:
-                self._decide(ask_id, "deny", ASK_EXPIRED, by="gamma")
+                self._decide(ask_id, "deny", "", by="timeout")
             if self._dirty and not self.home.remote:
                 self._show()
             elif (self._dirty and now - self._written_at >= home.WRITE_EVERY_S
@@ -2377,9 +2408,10 @@ class _ChatTurn:
 def reply_text(paragraphs: list[str], root: Path | str) -> str:
     """An agent's paragraphs as its message keeps them: the empty left out,
     this computer's paths made relative to the directory ``root`` or
-    named outside it (``_redact``), loading nothing where they are drawn
-    (``prompt.inert``), within ``chats.MAX_TEXT``."""
-    return prompt.inert(_redact("\n\n".join(p.strip() for p in paragraphs if p.strip()), root))[:chats.MAX_TEXT]
+    named outside it (``_file_links``, ``_redact``), loading nothing where
+    they are drawn (``prompt.inert``), within ``chats.MAX_TEXT``."""
+    said = _file_links("\n\n".join(p.strip() for p in paragraphs if p.strip()), root)
+    return prompt.inert(_redact(said, root))[:chats.MAX_TEXT]
 
 
 class LiveOutput:

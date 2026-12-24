@@ -1,5 +1,7 @@
 # Synced folders: the architecture
 
+For a repository on GitHub.com see [GitHub folders](github_folders.md). They use the same work-folder and text editing rules, with an explicit pull or commit to a branch. This page describes the computer-backed case.
+
 A synced folder keeps a directory on a computer and a folder of a Gamma
 workspace in step. The folder can live on the computer's own Gamma server
 or on another one, such as a NAS. Anyone who edits the workspace can edit a
@@ -163,20 +165,24 @@ A round is one pass that brings the directory and the folder level.
 ```mermaid
 flowchart LR
   accTitle: What starts a round and what it does
-  accDescr: A timer, a page just edited in Gamma, a wake from the server, or Sync now starts a round. The round opens, pushes the disk's changes to Gamma, pulls Gamma's changes to disk, and saves its state.
-  t1["Every 30 s"] --> open
-  t2["Every 2 s, for pages<br/>just edited in Gamma"] --> open
-  t3["A wake from the server"] --> open
-  t4["Sync now"] --> open
-  open["Open<br/>check the keeper,<br/>finish a crashed round,<br/>scan the disk"] --> push["Push<br/>disk to Gamma"]
+  accDescr: A regular round checks the folder, recovers pending writes, scans, pushes and pulls. A local page edit can skip the scan. For online edits the host checks the change feed and pulls just the affected files when their disk copies are unchanged.
+  t1["Timer or Sync now"] --> scan
+  t2["Local page edit"] --> push
+  t3["Online edit"] --> check{"Feed covers only tracked<br/>files unchanged on disk?"}
+  check -->|Yes| pull
+  check -->|No| scan
+  scan["Recover pending writes<br/>and scan the disk"] --> push["Push<br/>disk to Gamma"]
   push --> pull["Pull<br/>Gamma to disk"]
   pull --> done["Done<br/>save state and status"]
 ```
 
-- **When.** A folder on this computer's server gets a whole round every
-  30 s, and a quick one every 2 s for pages just edited. A folder on
-  another server gets a whole round when its change feed moved (asked at
-  most every 60 s) or a wake arrives, and otherwise a push-only round.
+- **When.** The computer checks the disk every 30 s and checks recently
+  edited local pages every 2 s. It polls another server's change feed
+  every 60 s. A new change there calls for a whole round.
+- **Online edits.** A wake prompts an immediate feed check. If every change
+  is to an existing source file whose disk copy still matches, the host
+  can pull just those files. A local edit, move or pending write sends the
+  batch through a whole round.
 - **One at a time.** One round runs per link. A request made during a round
   joins the next one.
 - **Push first.** Push sends everything: changes, merges, deletions. Pull
@@ -249,9 +255,9 @@ server keeps it for 30 days.
 
 ### The merge
 
-`merge3` follows git's rule: two edits stay apart only when an unchanged
-line lies between them. Without a base, every difference is a clash; the
-round never guesses.
+Two edits stay apart only when an unchanged line lies between them.
+Repeated lines can make the position ambiguous. The merge keeps those
+changes together. Without a base, every difference is a clash.
 
 ```mermaid
 flowchart LR
@@ -271,6 +277,10 @@ flowchart LR
 - **Why two saves.** Save 2's "before" is exactly what Reject should put
   back: Gamma's lines, with the disk's other edits still in place. So
   neither Accept nor Reject undoes unrelated work.
+- **After an interruption.** The computer records each save separately.
+  If someone rejects an edit between saves, a retry respects that decision.
+  When repeated lines make a two-step merge unsafe to retry, the computer
+  offers the two original versions for review.
 - **Why a suggestion.** Conflict markers break a LaTeX build, and a
   conflicted copy is a file nobody opens. Gamma already has Accept, Reject
   and Undo.
@@ -451,7 +461,8 @@ sequenceDiagram
   H->>S: long poll, up to 25 s
   P->>S: save main.tex
   S-->>H: wake: files changed in this folder
-  H->>S: a round: read, merge, write
+  H->>S: check changes since the last cursor
+  H->>S: pull changed files or run a whole round
   Note over H,S: If the channel is down,<br/>the 60-second feed poll finds the change
 ```
 
@@ -491,7 +502,7 @@ The computer gives up what it cannot prove, and older parts keep working:
 | `backend/gamma/folder_links.py` | Links: creation, checks, scheduling, state, token handover |
 | `backend/gamma/vault/sync.py` | A round: open, push, pull, done |
 | `backend/gamma/vault/sources.py` | Source files on another server: the decision, merges, conflicts, ticking again |
-| `backend/gamma/vault/text_merge.py` | `merge3` |
+| `backend/gamma/vault/text_merge.py` | `plan_merge` and `merge3` |
 | `backend/gamma/vault/journal.py`, `store.py` | The journal and recovery; `vaults.db` |
 | `backend/gamma/vault/http_remote.py`, `local_remote.py` | The other server over HTTP; this server in process |
 | `backend/gamma/work_folders/marks.py` | The mark and the keeper |

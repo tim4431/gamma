@@ -81,6 +81,15 @@ def _log(who, page):
     return who.get(f"/api/pages/{page}/ops").json()["batches"]
 
 
+def test_plain_save_without_suggestions_skips_the_line_diff(lab, keeper, monkeypatch):
+    page = _file(lab, keeper)
+    monkeypatch.setattr(file_hunks, "folded", lambda *a, **kw: pytest.fail("unexpected diff"))
+    _write(lab.owner, page, "online\n")
+    _write(keeper, page, "disk\n", review="off")
+    assert _read(lab.owner, page)["text"] == "disk\n"
+    assert not _open(lab.owner, page)
+
+
 def test_only_the_keeper_can_name_a_text_saves_log_batch(lab, keeper):
     page = _file(lab, keeper)
     _write(keeper, page, "disk\n", token="save-1")
@@ -150,6 +159,59 @@ def test_a_stored_files_reject_and_accept_reopen_as_they_do_on_disk(lab, keeper,
     assert _decide(lab.owner, row["id"], "reopen", stamp=kept["stamp"])["state"] == "open"
     assert _log(lab.owner, page) == before and _read(lab.owner, page)["text"] == "first\n"
     assert [r["id"] for r in _open(lab.owner, page)] == [row["id"]]
+
+
+def _decided_conflict(lab, keeper, action, current, inverse):
+    """A kept or rejected conflict that ``action`` would reverse."""
+    before, after = (inverse, current) if action == "undo" else (current, inverse)
+    page = _file(lab, keeper, before.encode())
+    _write(keeper, page, after, review="always", conflict=True)
+    change, = _open(lab.owner, page)
+    if action == "undo":
+        _decide(lab.owner, change["id"], "keep")
+        return page, change["id"], {}
+    stamp = _decide(lab.owner, change["id"], "undo", open_only=True)["stamp"]
+    return page, change["id"], {"stamp": stamp} if action == "reopen" else {}
+
+
+@pytest.mark.parametrize("action, short, full", [
+    ("undo", "A\n", "A\nX\n"),
+    ("undo", "A\n", "A\nX"),
+    ("redo", "A\n", "X\nA\n"),
+    ("reopen", "A\nB\n", "A\nX\nB\n"),
+])
+def test_a_stale_conflict_decision_cannot_insert_lines_twice(lab, keeper, action, short, full):
+    page, change, options = _decided_conflict(lab, keeper, action, short, full)
+    _write(lab.editor, page, full)
+    log = _log(lab.owner, page)
+    assert _decide(lab.owner, change, action, 409, **options)["conflict"] == "file_changed"
+    assert _read(lab.owner, page)["text"] == full and _log(lab.owner, page) == log
+    assert not _open(lab.owner, page)
+
+
+@pytest.mark.parametrize("action", ["undo", "redo", "reopen"])
+def test_an_old_decision_cannot_overwrite_a_new_conflict_on_the_same_bytes(lab, keeper, action):
+    page, first, options = _decided_conflict(lab, keeper, action, "disk\n", "old\n")
+    _write(lab.editor, page, "newer\n")
+    _write(keeper, page, "disk\n", review="always", conflict=True)
+    second, = _open(lab.owner, page)
+    assert _decide(lab.owner, first, action, 409, **options)["conflict"] == "file_changed"
+    assert _read(lab.owner, page)["text"] == "disk\n" and _open(lab.owner, page) == [second]
+    _decide(lab.editor, second["id"], "undo", open_only=True)
+    assert _read(lab.owner, page)["text"] == "newer\n"
+
+
+def test_undo_preserves_repeated_lines_and_an_independent_open_edit(lab, keeper):
+    page = _file(lab, keeper, b"A\nX\nX\nB\nC\n")
+    _write(keeper, page, "A\nX\nB\nC\n", review="always", conflict=True)
+    first, = _open(lab.owner, page)
+    _decide(lab.owner, first["id"], "keep")
+    _write(keeper, page, "A\nX\nB\nD\n", review="always", conflict=True)
+    second, = _open(lab.owner, page)
+    _decide(lab.owner, first["id"], "undo")
+    assert _read(lab.owner, page)["text"] == "A\nX\nX\nB\nD\n"
+    remaining, = _open(lab.owner, page)
+    assert remaining["id"] == second["id"]
 
 
 @pytest.mark.parametrize("decision", [False, True])

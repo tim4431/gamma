@@ -1036,6 +1036,53 @@ def test_a_new_token_given_to_a_vault_replaces_the_revoked_one_or_is_refused(own
     owner.delete(f"/api/folder-links/{pushing['id']}").raise_for_status()
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_remote_layout_reads_aliases_and_page_versions_together(owner, disk, faulty, legacy):
+    url, rules, log = faulty
+    folder = make_folder(owner, f"VH versions {legacy}")
+    pages = [make_page(owner, f"File {i}", {"folders": [folder], "aliases": [f"Alt {i}"]})["id"] for i in range(6)]
+    make_page(owner, "Unrelated page")
+    if legacy:
+        # A server that has the feed but does not advertise vault listings.
+        rules.append(lambda m, p, b: (200, b'{}') if p == "/api/sync/changes?limit=1" else None)
+    link = _create(owner, folder=folder, path=str(disk / "versions"), remote_url=url, token=_token()["token"])
+    keyed = folder_links.get_link(link["id"], with_token=True)
+    log.clear()
+    layout = vault_sync.remote_for(keyed).layout()
+    assert set(layout.pages) == set(pages)
+    assert [layout.pages[pid].aliases for pid in pages] == [[f"Alt {i}"] for i in range(len(pages))]
+    feed = owner.get("/api/sync/changes?limit=2000").json()
+    assert layout.cursor == int(feed["cursor"])
+    seqs = {p["id"]: p["seq"] for p in feed["pages"]}
+    assert all(layout.pages[pid].seq == seqs[pid] > 0 for pid in pages)
+    if legacy:
+        assert any(path.startswith("/api/sync/changes?since=") for _, path in log)
+        assert all(("GET", f"/api/blocks/{pid}") in log for pid in pages)
+    else:
+        assert log == [("GET", "/api/sync/changes?limit=1"),
+                       ("GET", f"/api/blocks/root/children?within={folder}&vault=1")]
+    owner.delete(f"/api/folder-links/{link['id']}").raise_for_status()
+
+
+def test_vault_cursor_does_not_pass_an_edit_during_the_listing(owner, monkeypatch):
+    from gamma.routers import blocks
+
+    page = make_page(owner, "VH snapshot", {"aliases": ["before"]})["id"]
+    newest = blocks.changes_seq
+
+    def edit_after_rows(conn):
+        owner.put(f"/api/blocks/{page}", json={"properties": {"aliases": ["after"]}}).raise_for_status()
+        return newest(conn)
+
+    monkeypatch.setattr(blocks, "changes_seq", edit_after_rows)
+    listing = owner.get("/api/blocks/root/children?vault=1").json()
+    row = next(p for p in listing["children"] if p["id"] == page)
+    assert row["properties"]["aliases"] == ["before"]
+    assert "preview" not in row and "work_counts" not in listing and "work_changes" not in listing
+    feed = owner.get("/api/sync/changes", params={"since": listing["cursor"]}).json()
+    assert next(p for p in feed["pages"] if p["id"] == page)["seq"] > row["seq"]
+
+
 @pytest.mark.parametrize("honoured", [True, False])
 def test_a_vault_reads_its_folders_pages_whether_the_library_lists_them_or_not(owner, disk, over_http, monkeypatch,
                                                                               honoured):
@@ -1052,6 +1099,8 @@ def test_a_vault_reads_its_folders_pages_whether_the_library_lists_them_or_not(o
     real, asked = gamma_sync.Server._send, []
 
     def send(srv, method, path, headers, body=None, **kw):
+        if not honoured and path == "/api/sync/changes?limit=1":
+            return 200, b'{}'   # predates the vault listing as well
         if path.startswith("/api/blocks/root/children"):
             asked.append(path)
             path = path if honoured else "/api/blocks/root/children"
@@ -1059,7 +1108,8 @@ def test_a_vault_reads_its_folders_pages_whether_the_library_lists_them_or_not(o
     monkeypatch.setattr(gamma_sync.Server, "_send", send)
     root = disk / f"VH within {honoured}"
     link = _remote_vault(owner, over_http, folder, root, _token())
-    assert asked and set(asked) == {f"/api/blocks/root/children?within={folder}"}
+    suffix = "&vault=1" if honoured else ""
+    assert asked and set(asked) == {f"/api/blocks/root/children?within={folder}{suffix}"}
     assert sorted(p.name for p in root.glob("*.md")) == ([f"VH file {honoured}.md"] if honoured else [])
     if honoured:
         assert (root / f"VH file {honoured}.md").read_text(encoding="utf-8") == "a file's words\n"
