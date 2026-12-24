@@ -1,35 +1,33 @@
 import fs from "node:fs";
 import path from "node:path";
 import { buildExtensions } from "../../../../sites/extensions.mjs";
+import worker from "../../../../sites/src/index.js";
+import { openD1 } from "../../../../sites/test/d1.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
 
 // Search must work with the first listing, even before the catalog grows.
 // Keep the browser on an intercepted origin until it visits the test server.
-async function serveDirectory(ctx, folder) {
-  const root = path.join(folder, "site");
-  fs.mkdirSync(path.join(root, "sites"), { recursive: true });
-  const id = "example.listener", name = "Page listener";
-  const release = { version: "1.0.0", apiVersion: 2 };
-  const index = { [id]: { name, repository: "https://github.com/sample/" + id,
-    releases: [{ ...release, commit: "a".repeat(40) }], manifest: { id, name, ...release, activate: true } } };
-  fs.writeFileSync(path.join(root, "sites/official.json"), JSON.stringify(index));
+async function serveDirectory(ctx) {
+  const db = openD1();
+  const list = (repository, manifest, columns) => db.list(repository, { version: "1.0.0", apiVersion: 2, ...manifest }, columns);
+  list("sample/example.listener", { id: "example.listener", name: "Page listener", activate: true }, { official: 1 });
   // Strangers write these, one of them withdrawn since.
-  const community = (key, manifest, extra) => ({ [key]: { name: manifest.name, repository: "https://github.com/" + key.replace(".", "/"),
-    releases: [{ ...release, commit: "c".repeat(40) }], manifest: { id: key, ...release, ...manifest }, ...extra } });
-  fs.writeFileSync(path.join(root, "sites/community.json"), JSON.stringify({
-    ...community("north.markup", { name: "Markup", description: "Shows <img src=x> & <b>bold</b>" }),
-    ...community("north.retired", { name: "Retired" }, { withdrawn: "Its <b>account</b> was taken over." }),
-  }));
+  list("north/markup", { id: "north.markup", name: "Markup", description: "Shows <img src=x> & <b>bold</b>" });
+  list("north/retired", { id: "north.retired", name: "Retired" }, { withdrawn: "Its <b>account</b> was taken over." });
   const pages = new Map();
-  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); // as build.mjs has it
-  await buildExtensions({ root, repo: "https://github.com/sample/app", branch: "main", esc,
-    template: '<main class="directory">{{content}}</main><script src="/site.js"></script>',
+  buildExtensions({ template: '<main class="directory">{{content}}</main><script src="/site.js"></script>',
     write: (key, html) => pages.set("/" + key, html) });
-  await ctx.route("https://directory.test/**", (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/site.js") return route.fulfill({ path: path.join(ROOT, "sites/site/site.js") });
-    const body = pages.get(url.pathname + "index.html");
-    return body ? route.fulfill({ contentType: "text/html; charset=utf-8", body }) : route.fulfill({ status: 404 });
+  const html = { headers: { "Content-Type": "text/html; charset=utf-8" } };
+  const ASSETS = { fetch: async (request) => {
+    const { pathname } = new URL(request.url ?? request);
+    const body = pages.get(pathname + "index.html") ?? pages.get(pathname + ".html");
+    return body ? new Response(body, html) : new Response("", { status: 404 });
+  } };
+  await ctx.route("https://directory.test/**", async (route) => {
+    const url = route.request().url();
+    if (new URL(url).pathname === "/site.js") return route.fulfill({ path: path.join(ROOT, "sites/site/site.js") });
+    const answer = await worker.fetch(new Request(url), { DB: db, ASSETS });
+    return route.fulfill({ status: answer.status, contentType: answer.headers.get("Content-Type") ?? "", body: await answer.text() });
   });
 }
 
@@ -179,7 +177,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
       const ctx = await user.context(browser);
       try {
         await ctx.clearCookies();
-        await serveDirectory(ctx, server.dir);
+        await serveDirectory(ctx);
         const page = await openPage(ctx, "https://directory.test/extensions/");
         const search = page.getByRole("searchbox", { name: "Search extensions" });
         const listing = page.getByRole("link", { name: /Page listener/ });

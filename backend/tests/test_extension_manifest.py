@@ -65,9 +65,7 @@ def test_editor_schema_accepts_packages_and_rejects_a_schedule_without_a_job():
     validator = Draft7Validator(schema)
     starter = ROOT / "examples/gamma-extension"
     inspect_package(starter)
-    listed = [entry["manifest"] for entry in json.loads((ROOT / "sites/official.json").read_bytes()).values()]
-    for manifest in [json.loads((starter / "gamma.json").read_bytes()), *listed]:
-        validator.validate(manifest)
+    validator.validate(json.loads((starter / "gamma.json").read_bytes()))
     sample = {"id": "tools", "name": "Tools", "version": "1.0.0", "apiVersion": "^2.0.0",
               "actions": [{"id": "run", "schedule": True}]}
     assert not validator.is_valid(sample)

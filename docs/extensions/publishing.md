@@ -116,11 +116,9 @@ every problem.
 ## 5. Approval
 
 A maintainer reads the source at the commit in that comment. There is no
-fixed time for it. They may ask something on the issue. An approval is
-announced there with a link to the pull request that lists the version, and
-the issue closes when it is merged. The listing is then on
-[gammapdf.com](https://gammapdf.com/extensions/) in a few minutes. A Gamma
-server fetches the directory when somebody opens the marketplace and its copy
+fixed time for it. They may ask something on the issue. When they approve the
+version, it is on [gammapdf.com](https://gammapdf.com/extensions/) a minute
+later, and the issue closes with a link to the listing. A Gamma server fetches the directory when somebody opens the marketplace and its copy
 is over six hours old. An admin's **Check for updates** fetches it at once.
 Gamma 0.5.3 and older don't get new listings. An admin of 0.5.3 can use
 **Add from GitHub…** instead.
@@ -136,7 +134,7 @@ changes nothing for anybody.
 3. Push the commit, then its tag.
 
 That is all. A daily check finds newer version tags of listed packages and
-proposes them to the maintainers. Only the newest tag is looked at. If it does
+opens the issue for you. Only the newest tag is looked at. If it does
 not pass, nobody is told except by the check in your own repository, so
 look at its result. Submitting the tag with the form is faster and answers you.
 

@@ -129,8 +129,8 @@ and review the new version. Older clients can omit `build`.
 ### The directory
 
 [The public index](https://gammapdf.com/extensions/index.json) has an
-`official` and a `community` section
-([website build](../../sites/README.md#extension-directory)). It is the only
+`official` and a `community` section, read from the
+[database of gammapdf.com](../../sites/README.md#the-database). It is the only
 register: Gamma ships no list, so a server lists nothing until it has read
 the index once. After that it works from its own copy, also offline.
 [directory.py](../../backend/gamma/extensions/directory.py) reads the index

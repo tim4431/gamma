@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "npm run build && wrangler dev",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev",
+    "test": "node --test --disable-warning=ExperimentalWarning test/*.test.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {

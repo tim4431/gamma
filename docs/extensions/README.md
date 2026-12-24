@@ -145,16 +145,13 @@ repository owner, contribution or `@id:daily-arxiv`. The filters
 `@updates` combine with text. The same row represents an installed
 package and its listing.
 
-gammapdf.com keeps the one register of extensions, and every Gamma server
-asks it which ones exist. The register has two parts. **Official** extensions
-are written or reviewed by Gamma's maintainers
-([sites/official.json](../../sites/official.json)).
-**Community** extensions are what [others publish](publishing.md)
-([sites/community.json](../../sites/community.json)). The same check reads
-the files of both, and a maintainer approves each version. For a community
-extension that is no audit of the code. Installation
-is an operator decision either way, and a listing gives a package no
-extra permissions.
+gammapdf.com keeps the one [register of extensions](standard.md#the-directory),
+and every Gamma server asks it which ones exist. The register has two parts.
+**Official** extensions are written or reviewed by Gamma's maintainers.
+**Community** extensions are what [others publish](publishing.md). The same
+check reads the files of both, and a maintainer approves each version. For a
+community extension that is no audit of the code. Installation is an operator
+decision either way, and a listing gives a package no extra permissions.
 
 | Extension | What it adds | Versions | Source |
 |---|---|---|---|

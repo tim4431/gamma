@@ -21,9 +21,8 @@ Details: [sites/README.md](../../../sites/README.md),
 A merge to `main` touching those paths deploys `main` by itself, so a site
 deployed from `dev` stays live only until the next such merge — which is
 fine once `dev` is merged, and worth saying when the branch is not headed
-for `main`. One case blocks instead: after a branch that added an official
-extension release is deployed, `main` cannot deploy (a withdrawal
-included) until that branch is merged.
+for `main`. The extensions are rows of the site's database, not files of a
+branch: a deployment applies new `sites/migrations/` and changes no listing.
 
 ## Steps
 
@@ -60,8 +59,8 @@ included) until that branch is merged.
    - `check` failed → report `gh run view <run-id> --log-failed` and stop;
      nothing was deployed.
    - `deploy` failed → report its log (an auth error means the
-     `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets); the live site
-     is unchanged.
+     `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets; in the step
+     *Database*, that the token lacks *D1: Edit*); the live site is unchanged.
 
 5. **Verify live**:
 
@@ -69,11 +68,12 @@ included) until that branch is merged.
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/privacy/
    curl -s -o /dev/null -w "%{http_code}\n" https://gammapdf.com/docs/
+   python tools/extension_directory.py check
    curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://www.gammapdf.com/
    curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" http://gammapdf.com/privacy/
    ```
 
-   200, 200, 200, then 301 to `https://gammapdf.com/` and to
+   200, 200, 200, the number of listed extensions, then 301 to `https://gammapdf.com/` and to
    `https://gammapdf.com/privacy/`. Cloudflare may serve
    `/media/*` from cache for up to a day (`_headers`); pages are fresh. When
    the change is a visible string, `curl -s https://gammapdf.com/ | grep -c
