@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tests"))
@@ -265,22 +266,28 @@ def _no_network(monkeypatch):
 _SESSION: dict = {}  # "client": the worker's context-managed TestClient
 
 
+@asynccontextmanager
+async def _untimed(seconds, fn, failed):
+    """``gamma.app.every`` for the app the whole suite shares: its rounds
+    run only when a test calls them. On its timer a round lands in whichever
+    test runs then, takes the lock that test is about to use, or opens the
+    users.db of the test's own ``data_dir`` and keeps it open."""
+    yield
+
+
 def session_client():
     """The worker's one context-managed TestClient: it runs the app's
-    lifespan, and its portal is the event loop every client made here
-    shares (``fresh_client``), so the whole suite's sockets live on one
-    loop, as they do under uvicorn. Entered on first use, left when the
-    session ends (``pytest_sessionfinish``)."""
+    lifespan, without its timed rounds (``_untimed``), and its portal is
+    the event loop every client made here shares (``fresh_client``), so the
+    whole suite's sockets live on one loop, as they do under uvicorn.
+    Entered on first use, left when the session ends
+    (``pytest_sessionfinish``)."""
     c = _SESSION.get("client")
     if c is None:
-        from gamma import folder_links
-        from gamma.app import app
-        # The lifespan captures its timer callbacks at startup. Give only
-        # the page timer a no-op so a background round cannot take the
-        # vault lock between a test's edit and its explicit hot_tick().
+        import gamma.app as app_mod
         with pytest.MonkeyPatch.context() as startup:
-            startup.setattr(folder_links, "hot_tick", lambda: None)
-            c = _SESSION["client"] = TestClient(app).__enter__()
+            startup.setattr(app_mod, "every", _untimed)
+            c = _SESSION["client"] = TestClient(app_mod.app).__enter__()
     return c
 
 
