@@ -126,6 +126,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Write the change
+        id: write
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -158,20 +159,22 @@ jobs:
         run: npx wrangler d1 execute DB --remote --yes --command "$(cat "$CHANGE")"
       - name: Read it back from the website
         id: listed
+        env:
+          COMMIT: ${{ steps.write.outputs.commit }}  # empty for a withdrawal
         run: |
-          commit=$(grep -oE "'[0-9a-f]{40}'" "$CHANGE" | tr -d "'") || true
           for wait in 0 10 30; do
             sleep "$wait"
-            python tools/extension_directory.py check --commit "$commit" && exit
+            python tools/extension_directory.py check --commit "$COMMIT" && exit
           done
           exit 1
       - name: Say that it is listed
         if: env.ISSUE != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.write.outputs.id }}
         run: |
-          id=$(sed -nE "s/^INSERT INTO releases .* VALUES \('([a-z0-9.-]+)', .*/\1/p" "$CHANGE")
-          gh issue close "$ISSUE" --comment "Listed: https://gammapdf.com/extensions/$id/. Gamma servers find it the next time they read the directory."
+          gh issue comment "$ISSUE" --body "Listed: https://gammapdf.com/extensions/$ID/. Gamma servers find it the next time they read the directory."
+          gh issue close "$ISSUE"
       - name: Say that it did not work
         if: failure() && env.ISSUE != ''
         env:
@@ -181,9 +184,9 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$LISTED" = success ]; then exit; fi
-          said="The approved commit was not listed."
+          said="This run did not list the approved commit."
           if [ "$CHANGED" = success ]; then said="The approved commit is in the register, but the website did not show it."; fi
-          gh issue comment "$ISSUE" --body "$said The reason is in the log of $RUN."
+          gh issue comment "$ISSUE" --body "$said The reason is in the log of $RUN. To try again, run it again there, or remove the label and add it again."
 
   update:
     if: >-
@@ -206,26 +209,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python tools/extension_directory.py check
-      - name: Look for newer versions
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate --slurp "repos/$GH_REPO/issues?state=all&labels=extension-submission&per_page=100" | jq 'add // []' > "$RUNNER_TEMP/issues.json"
-          python tools/extension_directory.py update "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/found"
-      # An issue opened with this token starts no workflow, so it gets its
-      # result here. The label a person adds does start one.
-      - name: Open an issue for each
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for version in "$RUNNER_TEMP"/found/*/; do
-            [ -d "$version" ] || continue
-            url=$(gh issue create --title "$(cat "$version/title")" --body-file "$version/body.md" --label extension-submission)
-            gh issue comment "$url" --body-file "$version/comment.md"
-            echo "::notice::$url"
-          done
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -234,7 +217,7 @@ jobs:
       - run: npm ci --ignore-scripts
         working-directory: sites
       # The database is the only place that has the register. Its copy makes
-      # a new one (sites/README.md).
+      # a new one (sites/README.md). First, so nothing below can prevent it.
       - name: Copy the database
         working-directory: sites
         env:
@@ -246,6 +229,13 @@ jobs:
           name: extension-register
           path: ${{ runner.temp }}/register.sql
           retention-days: 90
+      - name: Look for newer versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GH_REPO/issues?state=all&labels=extension-submission&per_page=100" | jq 'add // []' > "$RUNNER_TEMP/issues.json"
+          python tools/extension_directory.py update "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/found"
       - name: Write the stars
         working-directory: sites
         env:
@@ -254,3 +244,24 @@ jobs:
         run: |
           change=$(cat "$RUNNER_TEMP/found/popularity.sql")
           if [ -n "$change" ]; then npx wrangler d1 execute DB --remote --yes --command "$change"; fi
+      # An issue opened with this token starts no workflow, so it gets its
+      # result here. The label a person adds does start one. An issue from an
+      # earlier run that has no result yet has its number in the folder.
+      - name: Open an issue for each
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=0
+          for version in "$RUNNER_TEMP"/found/issues/*/; do
+            [ -d "$version" ] || continue
+            if [ -f "$version/number" ]; then
+              issue=$(cat "$version/number")
+            else
+              issue=$(gh issue create --title "$(cat "$version/title")" --body-file "$version/body.md" --label extension-submission) || { failed=1; continue; }
+            fi
+            gh issue comment "$issue" --body-file "$version/comment.md" || failed=1
+          done
+          exit "$failed"
+      - name: Check what is published
+        if: ${{ !cancelled() }}
+        run: python tools/extension_directory.py check

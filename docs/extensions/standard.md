@@ -294,7 +294,7 @@ An official extension is one that Gamma's maintainers wrote or reviewed. It
 is registered like any other, from its own repository and a version tag.
 Review the package and its tests, then choose **list as official** in the
 workflow's form, with `owner/repo` and the tag. The same choice moves a
-community extension to the official ones, with a newer version. Add a row to the [official list](README.md#official-extensions).
+community extension to the official ones. Add a row to the [official list](README.md#official-extensions).
 A package cannot declare itself official, and the issue form cannot make it
 so. Later versions need no command: the daily check proposes them.
 

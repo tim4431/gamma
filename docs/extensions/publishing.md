@@ -38,8 +38,8 @@ them.
 | Not taken | No other listing has the id or the repository, and the version is newer than the listed ones |
 
 **Choose the id before the first version.** It stays the same for good,
-since everybody's settings and stored data belong to it. The `-` or `.` after
-your name is what keeps others from taking it.
+since everybody's settings and stored data belong to it. The dot after your
+name is what keeps others from taking it, since no GitHub name has one.
 
 **Keep the repository's address once it is listed.** Do not rename or
 transfer it, or rename your account. A listing keeps its repository, and

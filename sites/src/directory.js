@@ -16,9 +16,10 @@ function newestFirst(a, b) {
 // register is a new revision. Raise SHAPE when readDirectory returns another
 // shape: the copies outlive a deployment.
 const SHAPE = 1;
-const REVISION = 'SELECT id FROM revision';
-const tagged = ([{ id }]) => `${SHAPE}-${id}`;
-const copy = tag => `https://gammapdf.com/extensions/index.json?copy=${tag}`;
+const REVISION = 'SELECT revision FROM register';
+const tagged = ([{ revision }]) => `${SHAPE}-${revision}`;
+// In the path, since a rule of the zone can make the cache ignore a query.
+const copy = tag => `https://gammapdf.com/extensions/_copy/${tag}`;
 
 async function current(db, tag) {
   const cache = globalThis.caches?.default; // the tests may have none
@@ -79,7 +80,7 @@ async function answer(path, env, origin, known) {
 // Answers what the database holds under /extensions/. null leaves the request
 // to the files: the publishing page, and the 404 page for an unknown id.
 export async function extensions(request, env) {
-  const { pathname, origin } = new URL(request.url);
+  const { pathname, origin, search } = new URL(request.url);
   const path = /^\/extensions(?:\/([^/]*))?(\/?)$/.exec(pathname);
   if (!path || path[1] === 'publish' || !['GET', 'HEAD'].includes(request.method)) return null;
   const [, id = '', slash] = path;
@@ -87,7 +88,7 @@ export async function extensions(request, env) {
     const response = await answer(id, env, origin, request.headers.get('If-None-Match'));
     // One address per page, as the files have it.
     const page = !id.endsWith('.json');
-    if (response && page && !pathname.endsWith('/')) return Response.redirect(`${origin}${pathname}/`, 307);
+    if (response && page && !pathname.endsWith('/')) return Response.redirect(`${origin}${pathname}/${search}`, 307);
     return page || !slash ? response : null;
   } catch (error) {
     console.error('extensions:', error);

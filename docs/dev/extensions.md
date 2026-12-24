@@ -16,7 +16,7 @@ The command palette lists views, commands and layout presets.
 Gamma ships no extension and no list of them. It asks gammapdf.com which
 ones exist, [official ones](../extensions/README.md#official-extensions)
 included. [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
-opens a workspace tab and has Python actions. The [starter](../../examples/gamma-extension/README.md)
+opens a workspace tab and runs Python on the server. The [starter](../../examples/gamma-extension/README.md)
 runs entirely in the browser and contributes a dock window, dialog,
 command and layout. Both are normal packages. The [Gamma Connector](extension.md)
 is a separate browser add-on. See the [research note](../research/extension-marketplace.md)

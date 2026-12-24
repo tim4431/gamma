@@ -41,8 +41,8 @@ when adding such a directory to a self-hosted app:
 
 Left out: ratings and comments, install counts, unattended updates, private
 repositories and a hosted upload of archives. Stars and the last push stand
-in for popularity and are read when the site is built, so a Gamma server
-asks GitHub for neither.
+in for popularity and are read once a day for the directory, so a Gamma
+server asks GitHub for neither.
 
 The [API 2 guide](../dev/extensions.md) is authoritative for package authors.
 It covers tab, dock and dialog views, commands, page events, dock layout

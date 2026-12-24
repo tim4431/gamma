@@ -674,8 +674,8 @@ it) and `docs/`: the artwork the build copies and the user guide and the design 
 renders as pages, so a change under `docs/` on `main` deploys the site.
 `check`: the tests of the directory tool
 (a pull request that touches the tool or the server code it is made of runs
-this too), `npm ci`, the tests of the directory's pages, its migrations applied to a local
-D1 database, `node build.mjs --strict` (fails on an internal link,
+this too), `npm ci`, the tests of the directory's pages, its database made
+locally (`node database.mjs --local`), `node build.mjs --strict` (fails on an internal link,
 picture or anchor that resolves to nothing), the key pages present in `dist/` (index,
 404, pricing, the extension directory's frame and publishing page, privacy, terms, the user guide, the design pages' index, the sitemap,
 `_redirects`, `_headers`, the favicon, the font), no `<!--#` build directive left unexpanded, no documentation section
@@ -684,9 +684,9 @@ deploy --dry-run` (bundles the Worker and reads `wrangler.jsonc` — no
 credentials). Runs on a PR touching those paths and first on every deploy. `deploy` (a push to `main` touching those paths, or
 a dispatch from any branch — the `build-site` skill, `gh workflow run
 site.yml --ref dev`): builds again, brings the
-[extension database](../../sites/README.md#the-database) up to date (created
-if there is none, new migrations applied, and an empty one filled with the
-index that is published), then `wrangler deploy`s with the
+[extension database](../../sites/README.md#the-database) up to date
+(`node database.mjs --remote`: created if there is none, new migrations
+applied, and a new one filled with the index that is published), then `wrangler deploy`s with the
 `CLOUDFLARE_*` secrets (`cloudflare/wrangler-action`, which uses the
 wrangler `sites/package.json` installs). It changes no listing, so a branch
 that is behind loses none. The live site is the last deploy from whichever
@@ -712,15 +712,17 @@ needs Python alone, reads a package without running it and prints SQL.
   tag, commit and id, and only one at the start of a comment by
   `github-actions[bot]` counts. The commit is checked again, written to the
   database, read back from the published index, and the issue is closed with
-  a link to the listing. The same job answers the choices **list**, **list as
+  a link to the listing. After a run that stopped, run it again or add the
+  label again: a version that is there already is no problem. The same job answers the choices **list**, **list as
   official** and **withdraw** of the *Run workflow* form.
-- `update` runs daily and by hand. For the newest version tag of each listed
+- `update` runs daily and by hand. It exports the database as an artifact
+  first, and writes the stars and last pushes. For the newest version tag of each listed
   package, official ones included, it opens the issue a submission would
   open, with the result as a comment, so an approval is the same label. A
   package that fails its check is named in the log and holds nothing up. A
   version that has an open issue gets no second one, and neither does one
-  whose issue by the bot was closed. The job also exports the database as an
-  artifact and writes the stars and last pushes.
+  whose issue by the bot was closed. An issue the bot could open and not
+  answer gets its result on the next day.
 
 A version is compared with the one
 before it in two dots (`old..new`): three would hide code that the older

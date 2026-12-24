@@ -102,6 +102,12 @@ class Candidate:
         return f"{GITHUB}{self.repository}/tree/{self.commit}"
 
 
+def one_line(text):
+    """For a log: a runner reads a line that starts with :: as a command, and
+    one that has ##[ anywhere."""
+    return " ".join(str(text).split()).replace("##[", "## [")
+
+
 def dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -296,6 +302,14 @@ def release_problems(index, item):
             yield f"{item.id} {newest(entry)['version']} is already listed. Publish a newer version."
 
 
+def is_listed(index, item):
+    """Exactly this version is there already, so an approval whose run
+    stopped after the change can be run again."""
+    entry = index.get(channel_of(index, item.id), {}).get(item.id)
+    return bool(entry) and same_repository(entry, item.repository) and not entry.get("withdrawn") and any(
+        (release["version"], release["commit"]) == (item.info["version"], item.commit) for release in entry["releases"])
+
+
 def window_problems(index, item):
     """A layout names windows by package, and a copied package by the old id."""
     docks = {f"ext:{item.id}:{view['id']}" for view in item.info["views"] if view["location"] == "dock"}
@@ -333,15 +347,18 @@ def inspect(raw, repository="", ref="", commit=""):
     return item, problems
 
 
-def examine(index, name, ref, commit="", *, official=False):
+def examine(index, name, ref, commit="", *, official=False, again=False):
     """Read one version of a package from GitHub and apply every rule. The
-    commit is the tag's, unless an earlier check settled it."""
+    commit is the tag's, unless an earlier check settled it. With again,
+    listing what is listed already is no problem."""
     repository, commit, raw, problem = download(name, ref, commit)
     item, problems = inspect(raw, repository, "" if problem else ref, commit)
     if problem:
         problems.insert(0, problem)
     if item:
-        problems += [*window_problems(index, item), *name_problems(index, item, official), *release_problems(index, item)]
+        problems += [*window_problems(index, item), *name_problems(index, item, official)]
+        if not (again and is_listed(index, item)):
+            problems += release_problems(index, item)
     if problems:
         raise Refused(problems)
     return item
@@ -398,8 +415,12 @@ def sql(statement, *values):
 
 
 def release_sql(key, release, manifest, source):
-    return sql("INSERT INTO releases (extension, version, api, sha, manifest, source) VALUES (?, ?, ?, ?, ?, ?)",
-               key, release["version"], json.dumps(release["apiVersion"]), release["commit"], dump(manifest).decode(), source)
+    """Nothing when it is listed already. The database refuses the version
+    at another commit."""
+    same = (key, release["version"], release["commit"])
+    return sql("INSERT INTO releases (extension, version, sha, api, manifest, source) SELECT ?, ?, ?, ?, ?, ? "
+               "WHERE NOT EXISTS (SELECT 1 FROM releases WHERE extension = ? AND version = ? AND sha = ?)",
+               *same, json.dumps(release["apiVersion"]), dump(manifest).decode(), source, *same)
 
 
 def extension_sql(key, repository, official):
@@ -420,6 +441,7 @@ def register(item, source, official=False):
     """List an examined version. Until its second statement ran, nothing of
     a new extension is published."""
     release = {"version": item.info["version"], "apiVersion": item.info["apiVersion"], "commit": item.commit}
+    tell(item.id, item.commit)
     return extension_sql(item.id, GITHUB + item.repository, official) + release_sql(item.id, release, item.manifest, source)
 
 
@@ -434,15 +456,24 @@ def older_manifest(key, entry, release):
 
 
 def import_sql(index, source):
-    """The rows of a whole published index, for an empty database."""
+    """The rows of a whole published index, for a new database. It may have
+    some of them, or a listing approved meanwhile."""
     rows = []
     for channel, entries in index.items():
         for key, entry in entries.items():
             rows.append(extension_sql(key, entry["repository"], channel == "official"))
             rows += [release_sql(key, release, entry["manifest"] if release == newest(entry) else older_manifest(key, entry, release), source)
                      for release in entry["releases"]]
-            rows += [sql(f"UPDATE extensions SET {name} = ? WHERE id = ?", entry[name], key) for name in sorted(EXTRA) if name in entry]
-    return "".join(rows)
+            rows += [sql(f"UPDATE extensions SET {name} = ? WHERE id = ? AND {name} IS NULL", entry[name], key)
+                     for name in sorted(EXTRA) if name in entry]
+    return "".join(rows) + sql("UPDATE register SET filled = CURRENT_TIMESTAMP")
+
+
+def tell(key, commit=""):
+    """What the change is about, for the later steps of a workflow."""
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as file:
+            file.write(f"id={key}\ncommit={commit}\n")
 
 
 def changes_url(repository, before, commit):
@@ -512,6 +543,7 @@ def withdraw(index, key, reason):
     """An empty reason lists it again and keeps the field."""
     if not channel_of(index, key):
         raise ValueError(f"No extension {key} in the directory.")
+    tell(key)
     return sql("UPDATE extensions SET withdrawn = ? WHERE id = ?", reason.strip(), key)
 
 
@@ -544,6 +576,11 @@ def additions(info):
         yield "Activation hook", "Runs when enabled"
 
 
+def most(lines, limit, more):
+    """GitHub refuses a comment of more than 65,536 characters."""
+    return lines if len(lines) <= limit else [*lines[:limit], more.format(len(lines) - limit)]
+
+
 def report(index, item):
     marker = {"repository": item.repository, "ref": item.ref, "commit": item.commit, "id": item.id}
     listed = index.get(channel_of(index, item.id), {}).get(item.id)
@@ -553,7 +590,7 @@ def report(index, item):
               if item.server else "**It runs no code on the server.**")
     browser = ("Its `ui.js` runs in the browser of everybody who enables it."
                if any(item.info[k] for k in ("views", "commands", "activate")) else "It has no browser code either.")
-    rows = "\n".join(f"| {plain(title, 80)} | {kind} |" for title, kind in additions(item.info))
+    rows = "\n".join(most([f"| {plain(title, 80)} | {kind} |" for title, kind in additions(item.info)], 50, "| … and {} more | |"))
     return marker, f"""### `{item.id}` {item.info['version']} passes the checks
 
 **{plain(item.info['name'], 80)}**: {plain(item.info['description'])}
@@ -582,7 +619,7 @@ def submission(index, event, out):
     except (ValueError, remote.Problem) as exc:
         result["problems"] = getattr(exc, "problems", [str(exc)])
         text = ("### This version did not pass the checks\n\n"
-                + "\n".join("- " + plain(problem) for problem in result["problems"])
+                + "\n".join(most(["- " + plain(problem) for problem in result["problems"]], 25, "- … and {} more"))
                 + f"\n\n[How to correct it]({FIXES}). Edit this issue, or close and reopen it, to have it checked again.\n")
         marker = {}
     out.mkdir(parents=True, exist_ok=True)
@@ -604,31 +641,37 @@ def approve(index, event, comments):
     if not markers or not markers[-1]:
         raise ValueError("The newest check before the label was added did not pass.")
     marker = markers[-1]
-    item = examine(index, marker["repository"], marker["ref"], marker["commit"])
+    item = examine(index, marker["repository"], marker["ref"], marker["commit"], again=True)
     if (item.id, item.commit) != (marker["id"], marker["commit"]):
         raise ValueError("GitHub returned another package than the one checked.")
     return register(item, event["issue"]["html_url"])
 
 
 def proposed(issues):
-    """The versions that need no issue, as (repository, tag). One of the bot's
-    counts when it is closed too: a maintainer said no. Anybody can close
-    their own."""
+    """The versions that have an issue, {(repository, tag): number}. The
+    number is 0 when there is nothing to do for it, and otherwise that of one
+    the bot opened and could not answer. A closed one of the bot's counts: a
+    maintainer said no. Anybody can close their own."""
+    known = {}
     for issue in issues:
-        if issue["state"] == "closed" and issue["user"]["login"] != BOT:
+        bot, closed = issue["user"]["login"] == BOT, issue["state"] == "closed"
+        if closed and not bot:
             continue
         try:
-            yield remote.repository(field(issue["body"], "Repository")).lower(), field(issue["body"], "Version tag")
+            version = remote.repository(field(issue["body"], "Repository")).lower(), field(issue["body"], "Version tag")
         except remote.Problem:
             continue
+        unanswered = bot and not closed and not issue["comments"]
+        known[version] = min(known.get(version, issue["number"]), issue["number"] if unanswered else 0)
+    return known
 
 
 def update(index, issues, out):
     """Read every listed repository again: popularity.sql has the stars and
-    the last push, and each newer version tag gets a folder with the issue its
-    author could have opened and the answer to it."""
-    known, statements = set(proposed(issues)), []
-    out.mkdir(parents=True, exist_ok=True)
+    the last push, and each newer version tag gets a folder in issues/ with the
+    issue its author could have opened and the answer to it."""
+    known, statements = proposed(issues), []
+    (out / "issues").mkdir(parents=True, exist_ok=True)
     for key, entry in {key: entry for entries in index.values() for key, entry in entries.items()}.items():
         if entry.get("withdrawn"):
             continue
@@ -640,19 +683,23 @@ def update(index, issues, out):
             statements.append(sql("UPDATE extensions SET stars = ?, updated = ? WHERE id = ?",
                                   stars if type(stars) is int else None, pushed if isinstance(pushed, str) else None, key))
             last = newest_tag(git.tags())
-            if not last or last[0] <= version(newest(entry)["version"]) or (name.lower(), last[1]) in known:
+            if not last or last[0] <= version(newest(entry)["version"]):
+                continue
+            number = known.get((name.lower(), last[1]))
+            if number == 0:
                 continue
             item = examine(index, name, *last[1:])
-            folder = out / key
+            folder = out / "issues" / key
             folder.mkdir()
+            if number:
+                (folder / "number").write_text(str(number), encoding="utf-8")
             (folder / "title").write_text(f"[Extension] {name} {item.ref}", encoding="utf-8")
             (folder / "body.md").write_text(f"### Repository\n\n{GITHUB}{name}\n\n### Version tag\n\n{item.ref}\n\n"
                                             "The daily check found this newer version of a listed extension.\n", encoding="utf-8")
             (folder / "comment.md").write_text(comment(*report(index, item)), encoding="utf-8")
         except (ValueError, remote.Problem) as exc:
             # One broken repository does not hold the others up.
-            # On one line: a runner reads a line of its own as a command.
-            print(f"{key}: {' '.join(str(exc).split())}", file=sys.stderr)
+            print(one_line(f"{key}: {exc}"), file=sys.stderr)
     (out / "popularity.sql").write_text("".join(statements), encoding="utf-8")
 
 
@@ -691,7 +738,7 @@ def main(argv=None):
         elif args.command == "check":
             check(index, args.commit)
         elif args.command == "add":
-            print(register(examine(index, args.repository, args.ref, official=args.official), by_hand(), args.official), end="")
+            print(register(examine(index, args.repository, args.ref, official=args.official, again=True), by_hand(), args.official), end="")
         elif args.command == "import":
             print(import_sql(index, args.index or INDEX), end="")
         elif args.command == "update":
@@ -703,9 +750,8 @@ def main(argv=None):
         else:
             print(approve(index, json.loads(args.event.read_bytes()), json.loads(args.comments.read_bytes())), end="")
     except (ValueError, OSError, remote.Problem) as exc:
-        # Each on one line: a runner reads a line that starts with :: as a command.
         problems = getattr(exc, "problems", [str(exc)])
-        print("\n".join("- " + " ".join(problem.split()) for problem in problems), file=sys.stderr)
+        print("\n".join(one_line("- " + problem) for problem in problems), file=sys.stderr)
         return 1
     return 0
 
