@@ -49,6 +49,10 @@ from gamma.extensions import archive, manifest  # noqa: E402
 from gamma.extensions.manifest import version  # noqa: E402
 from gamma.github_sync import remote  # noqa: E402
 
+# The system's proxy, as urllib finds it. A server's own setting takes
+# packages to read, and there is no server here.
+remote.make_opener = urllib.request.build_opener
+
 LISTS = {"official": ROOT / "sites" / "official.json", "community": ROOT / "sites" / "community.json"}
 GITHUB = "https://github.com/"
 FORM = GITHUB + "tim4431/Gamma/issues/new?template=extension_submission.yml"
