@@ -3,7 +3,7 @@ import { DialogButtons, Field, SubDialog } from "../settings/DialogKit";
 import { t } from "../shared/i18n/i18n.js";
 import { touchTyping } from "../shared/lib/pointer.js";
 import { CheckIcon } from "../shared/ui/Icons";
-import { GUIDE, exampleId, githubInput, publishUrl } from "./market";
+import { PUBLISHING, exampleId, githubInput, publishUrl } from "./market";
 import { Link } from "./MarketDetails";
 
 // The repository is the package, so publishing is a request to list it. It
@@ -39,7 +39,7 @@ export default function PublishExtension({ initial, close }) {
         <input className="aiKeyInput" value={ref} spellCheck={false} autoCapitalize="off" maxLength={64}
           placeholder="v1.0.0" onChange={(event) => setRef(event.target.value)} />
       </Field>
-      <p className="reportModalHint">{t("The next page is a GitHub form. A check reads the repository without running it, then a maintainer reviews it.")} <Link href={GUIDE}>{t("Developer guide")}</Link></p>
+      <p className="reportModalHint">{t("The next page is a GitHub form. A check reads the repository without running it, then a maintainer reviews it.")} <Link href={PUBLISHING}>{t("Publishing guide")}</Link></p>
       <DialogButtons>
         <button className="uiBtn" type="button" onClick={close}>{t("Cancel")}</button>
         <button className="uiBtn primary" type="submit" disabled={!ready}>{t("Continue on GitHub")}</button>

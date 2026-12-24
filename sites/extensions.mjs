@@ -73,6 +73,7 @@ export async function buildExtensions({ root, repo, branch, write, esc, template
   write('extensions/index.json', index + '\n');
 
   const guide = `${repo}/blob/${branch}/docs/extensions/README.md`;
+  const publishing = `${repo}/blob/${branch}/docs/extensions/publishing.md`;
   const source = '<a href="/extensions/index.json">Download the directory</a> · Looking for the browser extension? <a href="https://gammapdf.com/connector">Get Gamma Connector</a>.';
   function page(url, title, description, content) {
     const fields = { title: esc(title), description: esc(description), path: url, pageClass: 'directory', source, content };
@@ -185,7 +186,11 @@ export async function buildExtensions({ root, repo, branch, write, esc, template
         <li>A tag marks the version and matches it: <code>v1.0.0</code> for version <code>1.0.0</code>.</li>
         <li>You installed that tag on a test server with <b>Add from GitHub</b> and tried it.</li>
       </ul>
-      <a href="${guide}#publish-an-extension">Publishing guide ↗</a>
+      <a href="${publishing}">Publishing guide ↗</a>
+    </section>
+    <section><h2>Check it first</h2>
+      <p>The <a href="${repo}/tree/${branch}/examples/gamma-extension">starter project</a> has a GitHub workflow of a few lines that runs the same check on every push to your repository. It lists everything that is missing. When you push a version tag, its summary links to the form below with both fields filled in.</p>
+      <a href="${publishing}#2-check-it">Add the check to your repository ↗</a>
     </section>
     <section><h2>Submit it</h2>
       <p data-publish-link><a href="${repo}/issues/new?template=extension_submission.yml">Fill in the form on GitHub ↗</a></p>
@@ -201,7 +206,7 @@ export async function buildExtensions({ root, repo, branch, write, esc, template
     </section>
     <section><h2>What happens next</h2>
       <ol>
-        <li>A check reads the repository at that tag without running it, and posts the result on your issue within a few minutes. If something is missing, correct it, tag a new version and edit the issue.</li>
+        <li>A check reads the repository at that tag without running it, and posts the result on your issue within a few minutes. If something is missing, the result lists all of it and says <a href="${publishing}#if-the-check-refuses-it">how to correct it</a>.</li>
         <li>A maintainer looks at the exact commit the check found and approves it.</li>
         <li>The listing appears here once that approval is merged. A server fetches it when somebody opens the marketplace and its copy is over six hours old.</li>
       </ol>

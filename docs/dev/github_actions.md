@@ -1,6 +1,6 @@
 # GitHub Actions
 
-Twelve workflows live in `.github/workflows/`. A merge to `main` publishes
+Thirteen workflows live in `.github/workflows/`. A merge to `main` publishes
 the Docker image and, when their paths changed, the website and the fleet
 agent's image; it releases no app. The desktop app, the Android app and
 the browser extension are released together by dispatching `desktop.yml`
@@ -31,6 +31,7 @@ Watchtower (the `update-demo-server`, `update-share-host` and
 | `fleet` | `fleet.yml` | a pull request or a push to `main` touching `cloud/fleet/`; manual dispatch from any branch | pass/fail: the fleet agent's pytest; on a push to main or a dispatch, when green, `ghcr.io/tim4431/gamma-fleet:latest` + `:sha-<short>` (`cloud/fleet/Dockerfile`, amd64; [hosted.md](hosted.md)) |
 | `site` | `site.yml` | a PR or a push to `main` touching `sites/`, `docs/` (the artwork it copies and the documents it renders), `desktop/ui/fonts/` (the font it copies), `docker-compose.yml.example` (the file the front page shows), `PRIVACY.md` or `TERMS.md`; manual dispatch from any branch (`build-site` skill) | pass/fail: the extension directory follows its rules, the site builds with every internal link resolving and its Worker passes a dry run; on a push or dispatch, gammapdf.com: `sites/dist` deployed as a Cloudflare Worker (static assets only; needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`; [sites/README.md](../../sites/README.md)) |
 | `extension-directory` | `extension-directory.yml` | an issue made with the extension form is opened, edited or reopened; the label `extension-approved` is added to it; daily at 05:41 UTC; manual dispatch | a comment with the result of the package's check; a pull request to `main` that lists the approved commit, or one with the newer versions of listed packages ([below](#extension-directoryyml)) |
+| `check-extension` | `check-extension.yml` | called by the repositories of extension authors, on their pushes and pull requests; never runs in this one | pass/fail there, with everything a listing would still need in the run's summary, or the link to the filled-in form for a version tag ([below](#check-extensionyml)) |
 | `ipad` | `ipad.yml` | a pull request touching `ipad/`, the server's mobile entry and pins (`backend/gamma_mobile.py`, `backend/requirements-mobile.txt`), `backend/requirements.txt`, the text recognition models the app carries (`backend/tessdata/`), the ink fixtures its tests read (`tests/shared/inkwidth.json`, `inkhold.json`), the desktop app's chrome pages the app carries (`desktop/ui/`), `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on macOS: the app's Python, wheels, server code and web app prepared (`ipad/scripts/build-python.sh`), the Xcode project generated (XcodeGen), the XCTest suite on an iPad simulator with the embedded server started, an unsigned device build ([ipad/README.md](../../ipad/README.md)) |
 | `android` | `android.yml` | a pull request touching `android/`, the server's mobile entry and pins, `backend/requirements.txt`, the text recognition models (`backend/tessdata/`), the ink fixtures, `desktop/ui/`, `tools/build_frontend_if_needed.mjs` or the workflow; manual dispatch | pass/fail on Ubuntu: the JVM unit tests, an unsigned 64-bit ARM release build checked for 16 KB alignment, and the device tests on an x86_64 Android 16 emulator with the embedded server started |
 | `Assistant plugin package` | `codex-plugin.yml` | PRs touching the plugin or its tooling, or manual dispatch | plugin packaging and installer tests on Windows/macOS/Linux and preview plugin release assets (`plugins-<os>` artifacts) |
@@ -50,6 +51,7 @@ merge ───────▶ docker.yml  ghcr :latest                         
          └──▶ fleet.yml   test → ghcr gamma-fleet :latest           ← only when cloud/fleet/ changed
 PR touching cloud/ ──▶ cloud.yml: test                            ← instead of check, for cloud/-only PRs
 PR touching sites/ ──▶ site.yml: check                            ← instead of check, for sites/-only PRs
+an author's push ──▶ check-extension.yml, in their repository: what a listing still needs
 extension issue ──▶ extension-directory.yml: result as a comment ──▶ label extension-approved ──▶ PR → main ──▶ site.yml
 build-site ──▶ site.yml --ref <branch>: check → gammapdf.com        ← no merge needed
 update-account-server ──▶ cloud.yml --ref <branch>: test → ghcr gamma-cloud :latest :sha-<short>
@@ -735,6 +737,28 @@ It needs the labels `extension-submission` and `extension-approved`, and
 pull requests*. GitHub holds the checks of a pull request made with
 `GITHUB_TOKEN` until somebody with write access presses *Approve workflows
 to run* on it. Merging it is a person's push, so `site.yml` deploys as usual.
+
+## `check-extension.yml`
+
+A [reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+that authors call from their own repository, as the
+[starter](../../examples/gamma-extension/.github/workflows/check.yml) does
+([publishing guide](../extensions/publishing.md#2-check-it)). It checks the
+author's repository out, then the part of Gamma that
+[tools/extension_directory.py](../../tools/extension_directory.py) imports, and
+runs `try`: the rules of a submission, on the files of that push. Tool, rules
+and directory come from the commit the called workflow file is taken from, so
+`@main` always means the newest. To try a change before it is on `main`, call
+the workflow from a scratch repository with `@<branch>`. For a tag
+like `v1.0.0` it also compares the tag with the manifest and the directory.
+It runs with the author's read-only token and their minutes, and nothing of
+theirs is executed.
+
+They all name `check-extension.yml@main`, so the file cannot be renamed, a new
+input needs a default, and a permission beyond `contents: read` would stop
+every one of them. A change of the tool reaches them with the merge to `main`.
+When the tool imports something outside `backend/gamma`, add it to the sparse
+checkout.
 
 ## Running and watching by hand
 

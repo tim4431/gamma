@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.0.0** · [Quickstart](README.md) ·
+**Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [Release index](../../backend/gamma/builtin_extensions/official.json)
 
 This standard applies to official, community and personal extensions.
@@ -22,11 +22,11 @@ An extension may ship dozens of releases with the same API requirement.
 
 ## Declare compatibility
 
-Keep the package id stable across releases, repository moves and API
-upgrades. New public packages should use a publisher prefix such as
-`alba.reading-tools`. The [directory](#the-directory) requires the GitHub
-name of the repository's owner there. A fork that needs its own settings and storage must
-use a new id. Saved tabs, layouts, preferred launch views and schedules
+Keep the package id stable across releases and API upgrades. New public
+packages should use a publisher prefix such as `alba.reading-tools`. The
+[directory](publishing.md#1-prepare-the-repository) requires the GitHub name
+of the repository's owner there. A fork that needs its own settings and
+storage must use a new id. Saved tabs, layouts, preferred launch views and schedules
 refer to contribution ids. Keep those ids stable when changing titles or
 moving a view. The first view receives Inbox targets and serves as the
 fallback when a previously selected view disappears.
@@ -198,7 +198,7 @@ side effects to tolerate a retry.
   pins unchanged.
 - [ ] State the minimum extension API and test it on the oldest supported
   host and the current one. Validate `gamma.json` with the
-  [editor schema](gamma.schema.json) and `python -m gamma.extensions check`.
+  [editor schema](gamma.schema.json) and the [check](publishing.md#2-check-it).
 - [ ] Test a clean installation, an upgrade, a disable and a recovery.
   Exercise a second account for private data, a read-only workspace for
   write commands and a narrow window for views, where applicable.
@@ -233,18 +233,14 @@ move to `official` with the same repository and releases.
 
 ### Rules for a listing
 
-[tools/extension_directory.py](../../tools/extension_directory.py) checks a
-package for a submission, for the daily update and by hand. It reads the
-files and never imports or runs them.
-
-| Rule | Detail |
-|---|---|
-| Source | A public GitHub repository, at a tag `v1.2.3` or `1.2.3` that equals the manifest's `version` |
-| Package | The [archive limits](README.md#3-test-it-from-github), a manifest the current extension API accepts, with its entry files, and every `.py` file parses and is at most 1 MiB |
-| Top of the repository | `README.md` and a license file (`LICENSE`, `LICENCE`, `COPYING`, `UNLICENSE`, with any extension) |
-| Manifest | A description, and at most 16 KiB |
-| Id | Starts with the repository owner's GitHub name in lower case and `-` or `.`, and does not end in `.json`. For a name that starts with a digit, put `github.` in front: `github.3d-lab.viewer` |
-| Not taken | No other entry has the id or the repository, and the version is newer than the listed ones |
+[What a listed package needs](publishing.md#1-prepare-the-repository) is
+one set of rules in [tools/extension_directory.py](../../tools/extension_directory.py).
+It checks a submission, the daily update and a maintainer's `add`, and
+`try` gives the author the same answer for a folder. It reads the files and
+never imports or runs them. Authors run it on every push through
+[check-extension.yml](../dev/github_actions.md#check-extensionyml), with the
+rules of `main`. A stricter rule there turns their runs red, so change the
+[table for authors](publishing.md#1-prepare-the-repository) with it.
 
 `python tools/extension_directory.py check` runs the rules that need no
 network over both files, and keeps the index within 4 MiB. With `--against`
@@ -257,7 +253,7 @@ After a branch with a new official release was deployed, merge it before
 
 ### List, update and withdraw a community extension
 
-A [submission](README.md#4-submit-it) is a GitHub issue. The
+A [submission](publishing.md#4-submit-it) is a GitHub issue. The
 [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
 posts the result of the check on it. To approve it, read the source at the
 commit in the newest result, then add the label `extension-approved`. That

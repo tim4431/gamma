@@ -1,6 +1,7 @@
 # In-app extensions
 
-**Extension API 2.0.0** · [Developer quickstart and official packages](../extensions/README.md)
+**Extension API 2.0.0** · [Build an extension](../extensions/README.md)
+· [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
 
@@ -185,6 +186,19 @@ inside the package are served. The answer names a `build`, and pictures are
 requested with it, so a page never mixes two releases
 ([readme.py](../../backend/gamma/extensions/readme.py)).
 
+### What the marketplace contacts
+
+Opening **Settings → Extensions** or the marketplace lets the server read
+the directory from gammapdf.com, at most every six hours. The request says
+nothing about what is installed. GitHub is contacted in two cases. An admin
+asks for it, with **Check for updates**, a review or an installation. Or
+the page of a listed package whose files are not on the server is shown,
+which then reads its README and pictures from the listed commit. On a wide
+window the marketplace shows the first extension's page by itself.
+The browser gets all of this from the Gamma server. An admin can turn the
+directory off in **Settings → Server**, which leaves only reviews and
+installations. A hosted, demo or store build contacts neither site.
+
 ### Operator folders
 
 Install code once per server. Each immediate child of `GAMMA_EXTENSIONS_DIR`
@@ -258,7 +272,8 @@ required and available API versions. Discovery skips them before loading
 executable code. A managed installation uses its full commit as the build
 id for browser assets. A folder uses the entry point bytes and manifest. From `backend/`, run
 `venv/bin/python -m gamma.extensions check ../examples/gamma-extension`
-to use the same manifest reader without executing package code.
+to use the same manifest reader without executing package code. The
+[publishing check](../extensions/publishing.md#2-check-it) adds the rules for a listing.
 
 | Field | What it contributes |
 |---|---|
@@ -381,8 +396,9 @@ export function activate(gamma) {
 
 ### Server entry point
 
-A package with actions supplies `server.py`. The operator installs any
-additional dependencies. The module is shared by all accounts, so keep
+A package with actions supplies `server.py`. Import other modules of the
+package relatively, as in `from .counting import count_words`. The operator
+installs any additional dependencies. The module is shared by all accounts, so keep
 private state in the invocation context. Only declared names are callable.
 
 ```python

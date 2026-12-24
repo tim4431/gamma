@@ -3,6 +3,7 @@ import { matchesWords, queryWords } from "../settings/listFilter.js";
 const REPO = "https://github.com/tim4431/Gamma";
 export const DIRECTORY = "https://gammapdf.com/extensions/";
 export const GUIDE = REPO + "/blob/main/docs/extensions/README.md";
+export const PUBLISHING = REPO + "/blob/main/docs/extensions/publishing.md";
 
 const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCase();
 
