@@ -884,6 +884,12 @@ The races CI has met, and what each needs:
   `response` event to show for it. The harness wraps `route` on every page
   and context (`settleRoutes`) to wait until a request of the page is
   caught, so a step needs nothing of its own.
+- **A scroll set right after a finger's pan.** Chromium pans ahead of the
+  page, so a `scrollTop` set before the page has caught up gets the rest
+  of the pan on top: the Toolbars step's tile stood 66 to 98 px off, and
+  the held finger missed it. A step waits until what it presses is
+  `atRest` before it scrolls back and again after, and waits for the lift
+  itself rather than the hold's length.
 - **A browser step's text found in what an earlier step left.** The
   mentions step waited for a reply reading "References received." in a
   conversation that already held one: the wait returned at once, or found
