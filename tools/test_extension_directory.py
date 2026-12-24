@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -18,6 +19,14 @@ from gamma.github_sync import remote
 
 A, B, C = "a" * 40, "b" * 40, "c" * 40
 REPO = "Acme/gamma-tools"
+# The tool with a network that never answers, its arguments behind its path
+OFFLINE = """
+import runpy, socket, sys, time
+def refuse(*_, **__): raise OSError("no network in tests")
+socket.create_connection, time.sleep = refuse, lambda s: None
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 def package(files=(), **meta):
@@ -276,6 +285,15 @@ class DirectoryTest(unittest.TestCase):
         self.assertIn(f"at `{A[:8]}`, new listing", message)
         self.assertIn("Closes #12", message)
         self.assertEqual(self.run_tool("check")[0], 0)
+
+    def test_a_request_needs_no_package(self):
+        """The workflow's Python has none, and only a request that is really
+        made imports what it takes. -S hides the installed ones."""
+        out = self.tmp / "out"
+        done = subprocess.run([sys.executable, "-S", "-c", OFFLINE, directory.__file__, "submission",
+                               self.file("event.json", issue()), "--out", out], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("Unable to reach GitHub", html.unescape((out / "comment.md").read_text()))
 
     def test_an_owner_that_starts_with_a_digit_has_a_prefix(self):
         for key, problem in {"3b1b-tools": "invalid extension id", "b-3b1b": "owner: github.3b1b-", "github.3b1b.tools": ""}.items():

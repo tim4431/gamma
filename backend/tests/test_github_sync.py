@@ -294,7 +294,7 @@ def test_transport_restricts_redirects_and_credentials(monkeypatch, address):
             seen.append(request)
             location = "https://codeload.github.com/lab/paper" if len(seen) == 1 else "https://example.com/"
             raise urllib.error.HTTPError(request.full_url, 302, "redirect", {"Location": location}, None)
-    monkeypatch.setattr(remote.net_proxy, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(remote, "make_opener", lambda *args: Opener())
     with pytest.raises(remote.Problem):
         remote._request(remote.API + address + "/zipball/abc", TOKEN)
     assert len(seen) == 2 and seen[0].get_header("Authorization") and not seen[1].get_header("Authorization")
@@ -314,7 +314,7 @@ def test_a_reader_by_name_refuses_a_moved_repository_and_a_raw_file_takes_no_tok
 
     client = remote.GitHub("lab/paper", TOKEN, follow=False)
     with monkeypatch.context() as m:
-        m.setattr(remote.net_proxy, "build_opener", lambda *args: Opener())
+        m.setattr(remote, "make_opener", lambda *args: Opener())
         for ask in (client.tags, client.info, lambda: client.raw("docs/a b.png", "a" * 40, 10)):
             with pytest.raises(remote.Problem, match="renamed or moved"):
                 ask()
@@ -750,7 +750,7 @@ def test_a_read_follows_a_rename_and_is_retried_once_but_a_commit_never(monkeypa
                 return io.BytesIO(b"{}")
             raise urllib.error.HTTPError(request.full_url, code, "", headers, io.BytesIO())
 
-    monkeypatch.setattr(remote.net_proxy, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(remote, "make_opener", lambda *args: Opener())
     monkeypatch.setattr(remote.time, "sleep", lambda s: None)
     moved = remote.API + "/repositories/11"
     answers[:] = [(301, {"Location": moved}), (502, {}), (200, {})]
