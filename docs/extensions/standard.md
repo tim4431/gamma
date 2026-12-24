@@ -76,7 +76,7 @@ error behavior and persistence guarantees in the [reference](../dev/extensions.m
 | Change | Example | Required action |
 |---|---|---|
 | Patch | Correct a bug to match documented behavior | Keep valid packages working. Add a regression test. |
-| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. |
+| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. A new manifest field also needs a rule in the [directory's check](#rules-for-a-listing): a package that uses it has to ask for that version, such as `^2.1.0`. An older server refuses fields it does not know, and one such official entry makes it refuse the whole directory. |
 | Major | Remove a service, change a callback signature or reinterpret a stored value | Deprecate first, provide a migration path and test old and new packages. |
 
 **Generalize while building the extension.** When a feature exposes a
@@ -215,9 +215,9 @@ gammapdf.com holds the one register of extensions, in a
 [database](../../sites/migrations/0001_extensions.sql). An extension is a row,
 and so is each of its releases. Servers read
 `https://gammapdf.com/extensions/index.json`, and the
-[website](https://gammapdf.com/extensions/) shows the same rows. Both are
-read from the database at each request, so a new listing needs no new version
-of the website or of Gamma. This repository has the rules and no list. The
+[website](https://gammapdf.com/extensions/) shows the same rows. Both follow
+the database at each request, so a new listing needs no new version of the
+website or of Gamma. This repository has the rules and no list. The
 index has two parts.
 
 ```
@@ -260,8 +260,9 @@ A [submission](publishing.md#4-submit-it) is a GitHub issue. The
 [extension-directory workflow](../dev/github_actions.md#extension-directoryyml)
 posts the result of the check on it. To approve it, read the source at the
 commit in the newest result, then add the label `extension-approved`. That
-lists exactly this commit, at once, and closes the issue. Nothing asks again
-after the label. An edit of the issue removes the label, since the new text
+takes write access to this repository. It lists exactly this commit, at once,
+and closes the issue. Nothing asks again after the label, and the listing
+keeps the address of the issue. An edit of the issue removes the label, since the new text
 may name another version. To decline, close the issue without the label.
 
 Later versions get the same issue without anybody submitting them: a daily
@@ -281,7 +282,7 @@ Try it from the repository's root with Python 3.12:
 
 ```sh
 python tools/extension_directory.py add owner/repo --ref v1.0.0
-python tools/extension_directory.py withdraw owner-tool "Why it left"
+python tools/extension_directory.py withdraw owner.tool "Why it left"
 ```
 
 The [website's guide](../../sites/README.md#the-database) says how a

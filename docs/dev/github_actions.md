@@ -706,8 +706,8 @@ needs Python alone, reads a package without running it and prints SQL.
   approved loses `extension-approved` first. When the check itself breaks,
   the comment says that, links the log and counts as a check that did not
   pass. The job can comment and label.
-- `register` runs when `extension-approved` is added, which takes triage
-  rights. It lists the commit of the newest result from before the label,
+- `register` runs when `extension-approved` is added. It refuses a label by
+  somebody without write access, or by an app. It lists the commit of the newest result from before the label,
   never what the issue says now or what a later check found: each result starts with a hidden marker naming the repository,
   tag, commit and id, and only one at the start of a comment by
   `github-actions[bot]` counts. The commit is checked again, written to the
@@ -719,8 +719,8 @@ needs Python alone, reads a package without running it and prints SQL.
   open, with the result as a comment, so an approval is the same label. A
   package that fails its check is named in the log and holds nothing up. A
   version that has an open issue gets no second one, and neither does one
-  whose issue by the bot was closed. The job also keeps a copy of the
-  register as an artifact and writes the stars and last pushes.
+  whose issue by the bot was closed. The job also exports the database as an
+  artifact and writes the stars and last pushes.
 
 A version is compared with the one
 before it in two dots (`old..new`): three would hide code that the older

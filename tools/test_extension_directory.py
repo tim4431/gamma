@@ -33,7 +33,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 def package(files=(), **meta):
     """A valid package as GitHub archives it. None leaves a file out."""
-    manifest = {"id": "acme-tools", "name": "Acme tools", "version": "1.0.0", "apiVersion": 2,
+    manifest = {"id": "acme.tools", "name": "Acme tools", "version": "1.0.0", "apiVersion": 2,
                 "description": "Counts words.", "views": [{"id": "count", "title": "Word count"}],
                 "actions": [{"id": "read"}], **meta}
     contents = {"gamma.json": json.dumps(manifest), "ui.js": "export default () => null", "server.py": "actions = {}",
@@ -49,6 +49,8 @@ def package(files=(), **meta):
 class Hub:
     """repositories: name → {"tags": {tag: commit}, "commits": {commit: archive}},
     with the first commit on the default branch"""
+
+    older = {}  # what gamma.json of an older release says instead
 
     def __init__(self, **repository):
         self.repositories = {REPO: {"private": False, "tags": {"v1.0.0": A}, "commits": {A: package()}, **repository}}
@@ -71,15 +73,23 @@ class Hub:
         ref = ref or next(iter(commits))
         return ref, commits[ref]
 
+    def raw(self, git, path, commit):
+        """gamma.json at the commit of a listed release."""
+        entries = [entry for entries in directory.load().values() for entry in entries.values()]
+        entry, release = next((entry, release) for entry in entries for release in entry["releases"]
+                              if directory.same_repository(entry, git.repo) and release["commit"] == commit)
+        return json.dumps({**entry["manifest"], "version": release["version"], "apiVersion": release["apiVersion"], **self.older})
 
-def listing(repository=REPO, key="acme-tools", releases=(("1.0.0", A),), **extra):
+
+def listing(repository=REPO, key="acme.tools", releases=(("1.0.0", A),), **extra):
     manifest = json.loads(zipfile.ZipFile(io.BytesIO(package(id=key, version=releases[0][0]))).read("Acme-gamma-tools-123/gamma.json"))
     return {key: {"name": "Acme tools", "repository": "https://github.com/" + repository, "manifest": manifest,
                   "releases": [{"version": v, "apiVersion": 2, "commit": c} for v, c in releases], **extra}}
 
 
 def issue(repository=f"https://github.com/{REPO}", ref="v1.0.0", title="[Extension] Acme/gamma-tools", body=None):
-    return {"action": "opened", "issue": {"number": 12, "updated_at": "2026-12-23T10:00:00Z", "title": title, "body": body if body is not None else (
+    return {"action": "opened", "issue": {"number": 12, "updated_at": "2026-12-23T10:00:00Z", "title": title,
+            "html_url": "https://github.com/tim4431/Gamma/issues/12", "body": body if body is not None else (
         f"### Repository\n\n{repository}\n\n### Version tag\n\n{ref}\n\n### Before you submit\n\n- [x] I maintain it\n")}}
 
 
@@ -89,7 +99,7 @@ def register(index=None):
     db.execute("PRAGMA foreign_keys = ON")
     for path in sorted((directory.ROOT / "sites/migrations").glob("*.sql")):
         db.executescript(path.read_text())
-    db.executescript(directory.import_sql(index or {}))
+    db.executescript(directory.import_sql(index or {}, "the index"))
     return db
 
 
@@ -122,7 +132,8 @@ class DirectoryTest(unittest.TestCase):
 
     def hub(self, hub):
         changes = patch.multiple(remote.GitHub, _json=lambda git, *a: hub.json(git, *a), tags=lambda git: hub.tags(git),
-                                 archive=lambda git, *a, **k: hub.archive(git, *a, **k))
+                                 archive=lambda git, *a, **k: hub.archive(git, *a, **k),
+                                 raw=lambda git, path, commit, limit: hub.raw(git, path, commit))
         changes.start()
         self.addCleanup(changes.stop)
         return hub
@@ -185,11 +196,13 @@ class DirectoryTest(unittest.TestCase):
             ("lib/helper.py line 2 is not valid Python", {}, {"files": {"lib/helper.py": "x = 1\nprint 'x'"}}, {}),
             ("lib/big.py is larger than 1 MiB", {}, {"files": {"lib/big.py": "a;" * (600 << 10)}}, {}),
             ("not valid: The manifest requires server.py", {}, {"files": {"server.py": None, "server.py/x": ""}}, {}),
-            ("must start with the repository owner: acme-", {}, {"meta": {"id": "other-tools"}}, {}),
+            ("must start with the repository owner and a dot: acme.", {}, {"meta": {"id": "other.tools"}}, {}),
+            # The owner acme-tools may have this one, not acme.
+            ("instead of acme-tools.reader", {}, {"meta": {"id": "acme-tools.reader"}}, {}),
             ("must not end in .json", {}, {"meta": {"id": "acme.json"}}, {}),
-            ("The id acme-tools belongs to https://github.com/other/repo", {}, {}, taken),
-            ("already listed as acme-first", {}, {}, listing("acme/GAMMA-tools", "acme-first")),
-            ("acme-tools 1.0.0 is already listed", {}, {}, listing()),
+            ("The id acme.tools belongs to https://github.com/other/repo", {}, {}, taken),
+            ("already listed as acme.first", {}, {}, listing("acme/GAMMA-tools", "acme.first")),
+            ("acme.tools 1.0.0 is already listed", {}, {}, listing()),
             ("withdrawn from the directory: broken", {}, {}, listing(releases=(("0.9.0", C),), withdrawn="broken")),
         ]
         for problem, args, change, community in cases:
@@ -208,9 +221,9 @@ class DirectoryTest(unittest.TestCase):
         no_manifest = package({"LICENSE": None}, icon="star", id="other-tools")
         for name, files, tags, expected in [
             ("no such tag", bad, {"v0.9.0": B, "v0.10.0": B, "nightly": C},
-             ["has no tag v1.0.0 among its 100 newest. Its newest version tag is v0.10.0.", "README.md", "LICENSE", "description", "owner: acme-"]),
-            ("another tag than the manifest says", bad, {"v1.0.0": A}, ["README.md", "LICENSE", "description", "owner: acme-"]),
-            ("an entry file is missing", no_entry, {"v1.0.0": A}, ["requires ui.js", "LICENSE", "owner: acme-"]),
+             ["has no tag v1.0.0 among its 100 newest. Its newest version tag is v0.10.0.", "README.md", "LICENSE", "description", "a dot: acme."]),
+            ("another tag than the manifest says", bad, {"v1.0.0": A}, ["README.md", "LICENSE", "description", "a dot: acme."]),
+            ("an entry file is missing", no_entry, {"v1.0.0": A}, ["requires ui.js", "LICENSE", "a dot: acme."]),
             ("the manifest is not valid", no_manifest, {"v1.0.0": A}, ["icon. The other rules are checked once", "LICENSE"]),
         ]:
             with self.subTest(name):
@@ -244,7 +257,7 @@ class DirectoryTest(unittest.TestCase):
         code, _, err = self.run_tool("try", folder, "--repository", "jane/tools", "--ref", "v1.0.1")
         self.assertEqual(code, 1)
         self.assertIn("The tag is v1.0.1", err)
-        self.assertIn("owner: jane-", err)
+        self.assertIn("a dot: jane.", err)
 
         # What Git leaves out never reaches GitHub.
         (folder / ".gitignore").write_text("ui.js\n")
@@ -273,15 +286,15 @@ class DirectoryTest(unittest.TestCase):
         code, _, err = self.run_tool("try", folder, "--repository", REPO, "--ref", "v1.0.0")
         self.assertEqual(code, 1)
         self.assertIn("1.0.0 is already listed", err)
-        self.given(listing(key="acme-first"))
-        self.assertIn("already listed as acme-first", self.run_tool("try", folder, "--repository", REPO)[2])
+        self.given(listing(key="acme.first"))
+        self.assertIn("already listed as acme.first", self.run_tool("try", folder, "--repository", REPO)[2])
 
     def test_a_layout_places_windows_that_exist(self):
         def layout(*windows):
             return self.folder(package(views=[{"id": "side", "location": "dock"}, {"id": "main"}],
                                        layouts=[{"id": "reading", "left": ["files", *windows]}]))
-        self.assertEqual(self.run_tool("try", layout("ext:acme-tools:side", "ext:daily-arxiv:papers"))[0], 0)
-        for window in ("ext:example.reading-count:counter", "ext:acme-tools:sied", "ext:acme-tools:main"):
+        self.assertEqual(self.run_tool("try", layout("ext:acme.tools:side", "ext:daily-arxiv:papers"))[0], 0)
+        for window in ("ext:example.reading-count:counter", "ext:acme.tools:sied", "ext:acme.tools:main"):
             self.assertIn(f"reading places {window}", self.run_tool("try", layout(window))[2])
 
     def test_the_starter_passes_once_its_readme_is_followed(self):
@@ -299,7 +312,7 @@ class DirectoryTest(unittest.TestCase):
         hub = self.hub(Hub(commits={A: package(id="reading-tools")}))
         self.given({}, official={})
         # Only a maintainer starts such a listing. Its id is free to choose.
-        self.assertIn("owner: acme-", self.run_tool("add", REPO, "--ref", "v1.0.0")[2])
+        self.assertIn("a dot: acme.", self.run_tool("add", REPO, "--ref", "v1.0.0")[2])
         self.assertFalse(self.submit(issue())[0]["ok"])
         self.change("add", REPO, "--ref", "v1.0.0", "--official")
         # From then on its tags are found and approved as everybody's are.
@@ -333,13 +346,13 @@ class DirectoryTest(unittest.TestCase):
         self.given(listing(releases=(("0.9.0", C),), withdrawn=""))
         self.change("add", REPO, "--ref", "v1.0.0", "--official")
         self.assertEqual(self.listed(), {})
-        entry = self.listed("official")["acme-tools"]
+        entry = self.listed("official")["acme.tools"]
         self.assertEqual(([r["commit"] for r in entry["releases"]], entry["withdrawn"]), ([A, C], ""))
 
     def test_a_submission_becomes_a_listing_of_the_checked_commit(self):
         hub = self.hub(Hub())
         result, comment = self.submit(issue(repository="acme/gamma-tools"))
-        self.assertEqual(result, {"ok": True, "repository": REPO, "ref": "v1.0.0", "commit": A, "id": "acme-tools"})
+        self.assertEqual(result, {"ok": True, "repository": REPO, "ref": "v1.0.0", "commit": A, "id": "acme.tools"})
         self.assertIn("**It runs code on the server.**", comment)
         self.assertIn("| Word count | Workspace tab |", comment)
         self.assertIn(f"https://github.com/{REPO}/tree/{A}", comment)
@@ -351,8 +364,8 @@ class DirectoryTest(unittest.TestCase):
         self.assertIn(B, later)
         bot = "github-actions[bot]"
         self.approve((bot, comment), (bot, "Thanks"), (bot, later, "2026-12-23T10:00:20Z"), run=self.change)
-        self.assertEqual(self.listed()["acme-tools"]["releases"], [{"version": "1.0.0", "apiVersion": 2, "commit": A}])
-        self.assertEqual(self.listed()["acme-tools"]["repository"], "https://github.com/" + REPO)
+        self.assertEqual(self.listed()["acme.tools"]["releases"], [{"version": "1.0.0", "apiVersion": 2, "commit": A}])
+        self.assertEqual(self.listed()["acme.tools"]["repository"], "https://github.com/" + REPO)
 
     def test_a_request_needs_no_package(self):
         """The workflow's Python has none, and only a request that is really
@@ -364,7 +377,7 @@ class DirectoryTest(unittest.TestCase):
         self.assertIn("Unable to reach GitHub", html.unescape((out / "comment.md").read_text()))
 
     def test_an_owner_that_starts_with_a_digit_has_a_prefix(self):
-        for key, problem in {"3b1b-tools": "invalid extension id", "b-3b1b": "owner: github.3b1b-", "github.3b1b.tools": ""}.items():
+        for key, problem in {"3b1b-tools": "invalid extension id", "b-3b1b": "a dot: github.3b1b.", "github.3b1b.tools": ""}.items():
             with self.subTest(key):
                 hub = Hub(commits={A: package(id=key)})
                 hub.repositories = {"3b1b/tools": hub.repositories[REPO]}
@@ -417,53 +430,53 @@ class DirectoryTest(unittest.TestCase):
         return out, err
 
     def test_the_daily_check_proposes_the_newest_version_tag(self):
-        broken = {**listing("acme/gone", "acme-gone"), **listing("acme/loud", "acme-loud")}
-        withdrawn = listing("acme/old", "acme-old", withdrawn="unsafe")
+        broken = {**listing("acme/gone", "acme.gone"), **listing("acme/loud", "acme.loud")}
+        withdrawn = listing("acme/old", "acme.old", withdrawn="unsafe")
         self.given({**broken, **withdrawn, **listing()}, official={})
         hub = self.hub(Hub(tags={"v1.9.0": B, "v1.10.0": C, "v1.0.0": A, "v2.0.0-beta": B, "nightly": B},
                            commits={C: package(version="1.10.0", name="Acme tools 2")}, stargazers_count=7, pushed_at="2026-12-01T00:00:00Z"))
         hub.repositories["acme/old"] = {"private": False, "tags": {"v2.0.0": B}, "commits": {}}
         hub.repositories["acme/loud"] = {"private": False, "tags": {"v2.0.0": B}, "commits": {
-            B: package(id="acme-loud", version="2.0.0", **{"x\n::error title=GitHub::sign in": 1})}}
+            B: package(id="acme.loud", version="2.0.0", **{"x\n::error title=GitHub::sign in": 1})}}
         out, err = self.look()
-        self.assertNotIn("acme-old", err)
+        self.assertNotIn("acme.old", err)
         # A runner would take a line that starts with :: for a command.
         self.assertIn("::error", err)
-        self.assertEqual([line.split(":")[0] for line in err.splitlines()], ["acme-gone", "acme-loud"])
-        self.assertEqual([path.name for path in out.iterdir() if path.is_dir()], ["acme-tools"])
-        body, comment = ((out / "acme-tools" / name).read_text() for name in ("body.md", "comment.md"))
+        self.assertEqual([line.split(":")[0] for line in err.splitlines()], ["acme.gone", "acme.loud"])
+        self.assertEqual([path.name for path in out.iterdir() if path.is_dir()], ["acme.tools"])
+        body, comment = ((out / "acme.tools" / name).read_text() for name in ("body.md", "comment.md"))
         self.assertIn(f"/compare/{A}..{C})", comment)
         # The issue it opens reads like one an author opened.
         self.assertEqual(self.submit(issue(body=body))[1], comment)
         db = register(directory.load())
         db.executescript((out / "popularity.sql").read_text())
-        self.assertEqual(db.execute("SELECT stars, updated FROM extensions WHERE id = 'acme-tools'").fetchone(), (7, "2026-12-01T00:00:00Z"))
+        self.assertEqual(db.execute("SELECT stars, updated FROM extensions WHERE id = 'acme.tools'").fetchone(), (7, "2026-12-01T00:00:00Z"))
         self.approve(("github-actions[bot]", comment), run=self.change)
-        entry = self.listed()["acme-tools"]
+        entry = self.listed()["acme.tools"]
         self.assertEqual([(r["version"], r["commit"]) for r in entry["releases"]], [("1.10.0", C), ("1.0.0", A)])
         self.assertEqual((entry["name"], entry["manifest"]["version"]), ("Acme tools 2", "1.10.0"))
         # Neither a listed version nor one that has an issue is proposed.
-        self.assertFalse((self.look()[0] / "acme-tools").exists())
+        self.assertFalse((self.look()[0] / "acme.tools").exists())
         self.given(listing(), official={})
         for earlier, again in [(("acme/GAMMA-tools", "v1.10.0", "open", "jane"), False),
                                ((REPO, "v1.10.0", "closed", "github-actions[bot]"), False),
                                ((REPO, "v1.10.0", "closed", "jane"), True),
                                ((REPO, "v1.9.0", "open", "jane"), True)]:
             with self.subTest(earlier):
-                self.assertEqual((self.look(earlier)[0] / "acme-tools").exists(), again)
+                self.assertEqual((self.look(earlier)[0] / "acme.tools").exists(), again)
 
     def test_check_finds_a_damaged_directory(self):
-        good = listing()["acme-tools"]
+        good = listing()["acme.tools"]
         for problem, entries in {
-            "already listed as acme-more": {**listing(key="acme-more"), **listing()},
+            "already listed as acme.more": {**listing(key="acme.more"), **listing()},
             "listed as official and as community": listing("tim4431/x", "daily-arxiv"),
             "must start with the repository owner": listing(key="other-tools"),
             "duplicate release": listing(releases=(("1.0.0", A), ("1.0.0", B))),
             "full commit": listing(releases=(("1.0.0", "abc"),)),
-            "manifest and the releases disagree": {"acme-tools": {**good, "releases": [
+            "manifest and the releases disagree": {"acme.tools": {**good, "releases": [
                 {"version": "1.1.0", "apiVersion": 2, "commit": B}, *good["releases"]]}},
-            "only other field": {"acme-tools": {**good, "channel": "official"}},
-            "write the repository as": {"acme-tools": {**good, "repository": REPO}},
+            "only other field": {"acme.tools": {**good, "channel": "official"}},
+            "write the repository as": {"acme.tools": {**good, "repository": REPO}},
         }.items():
             with self.subTest(problem):
                 self.given(entries)
@@ -476,35 +489,60 @@ class DirectoryTest(unittest.TestCase):
         index = directory.load()
         db = register(index)
         self.assertEqual(publish(db), index, "an import keeps everything")
+        self.assertEqual([json.loads(row[0])["version"] for row in db.execute(
+            "SELECT manifest FROM releases WHERE extension = 'acme.tools' ORDER BY version")], ["1.0.0", "1.1.0"])
         for statement in ("DELETE FROM extensions", "DELETE FROM releases", f"UPDATE releases SET sha = '{C}'",
-                          "UPDATE extensions SET repository = 'https://github.com/acme/moved' WHERE id = 'acme-tools'",
-                          "UPDATE extensions SET id = 'acme-more' WHERE id = 'acme-tools'",
+                          "UPDATE extensions SET repository = 'https://github.com/acme/moved' WHERE id = 'acme.tools'",
+                          "UPDATE extensions SET id = 'acme.more' WHERE id = 'acme.tools'",
                           "UPDATE extensions SET official = 0 WHERE id = 'daily-arxiv'",
-                          "UPDATE extensions SET withdrawn = NULL WHERE id = 'acme-tools'",
-                          "INSERT OR REPLACE INTO extensions (id, repository) VALUES ('acme-tools', 'https://github.com/mallory/x')",
-                          "INSERT OR REPLACE INTO extensions (id, repository) VALUES ('mallory-x', 'https://github.com/acme/gamma-tools')",
-                          f"INSERT OR REPLACE INTO releases (extension, version, api, sha) VALUES ('acme-tools', '1.0.0', '2', '{C}')",
-                          directory.extension_sql("acme-tools", "https://github.com/mallory/x", True),
-                          directory.extension_sql("mallory-x", "https://github.com/ACME/gamma-tools", False),
-                          directory.release_sql("acme-tools", {"version": "1.1.0", "apiVersion": 2, "commit": C}, {}),
-                          directory.release_sql("acme-tools", {"version": "1.2.0", "apiVersion": 2, "commit": "main"}, {}),
-                          directory.release_sql("nobody", {"version": "1.0.0", "apiVersion": 2, "commit": C}, {})):
+                          "UPDATE extensions SET withdrawn = NULL WHERE id = 'acme.tools'",
+                          "INSERT OR REPLACE INTO extensions (id, repository) VALUES ('acme.tools', 'https://github.com/mallory/x')",
+                          "INSERT OR REPLACE INTO extensions (id, repository) VALUES ('mallory.x', 'https://github.com/acme/gamma-tools')",
+                          f"INSERT OR REPLACE INTO releases (extension, version, api, sha, manifest, source) VALUES ('acme.tools', '1.0.0', '2', '{C}', '{{}}', '')",
+                          directory.extension_sql("acme.tools", "https://github.com/mallory/x", True),
+                          directory.extension_sql("mallory.x", "https://github.com/ACME/gamma-tools", False),
+                          directory.release_sql("acme.tools", {"version": "1.1.0", "apiVersion": 2, "commit": C}, {}, ""),
+                          directory.release_sql("acme.tools", {"version": "1.2.0", "apiVersion": 2, "commit": "main"}, {}, ""),
+                          directory.release_sql("nobody", {"version": "1.0.0", "apiVersion": 2, "commit": C}, {}, "")):
             with self.subTest(statement[:70]), self.assertRaises(sqlite3.IntegrityError):
                 db.executescript(statement)
         self.assertEqual(publish(db), index)
         self.assertEqual(self.run_tool("check", "--commit", A)[0], 0)
         self.assertIn("no release at " + C, self.run_tool("check", "--commit", C)[2])
         # A reinstated listing keeps the field, and case is no other repository.
-        self.change("withdraw", "acme-tools", "")
-        self.assertEqual(self.listed()["acme-tools"]["withdrawn"], "")
-        db.executescript(directory.extension_sql("acme-tools", "https://github.com/acme/gamma-tools", False))
+        self.change("withdraw", "acme.tools", "")
+        self.assertEqual(self.listed()["acme.tools"]["withdrawn"], "")
+        db.executescript(directory.extension_sql("acme.tools", "https://github.com/acme/gamma-tools", False))
+
+    def test_an_import_reads_the_manifests_the_index_leaves_out(self):
+        self.given(listing(releases=(("2.0.0", B), ("1.0.0", A))))
+        self.assertEqual(self.run_tool("import")[0], 0)
+        with patch.object(Hub, "older", {"version": "0.9.0"}):
+            code, out, err = self.run_tool("import")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("acme.tools 1.0.0: gamma.json at " + A, err)
+
+    def test_a_listing_names_its_approval(self):
+        _, passed = self.submit(issue())
+        bot = "github-actions[bot]"
+        add = ("add", REPO, "--ref", "v1.0.0")
+        with patch.dict("os.environ", {"GITHUB_RUN_ID": "7", "GITHUB_REPOSITORY": "tim4431/Gamma"}):
+            listings = {"issues/12": self.approve((bot, passed)), "actions/runs/7": self.run_tool(*add)}
+        with patch.dict("os.environ"):
+            directory.os.environ.pop("GITHUB_RUN_ID", None)
+            listings["by hand"] = self.run_tool(*add)
+        for source, (_, statements, _) in listings.items():
+            with self.subTest(source):
+                db = register()
+                db.executescript(statements)
+                self.assertEqual(db.execute("SELECT source FROM releases").fetchone()[0].removeprefix("https://github.com/tim4431/Gamma/"), source)
 
     def test_text_of_a_package_is_never_sql(self):
         text = "'); DELETE FROM releases; -- \"é\0\n; BEGIN"
         self.hub(Hub(commits={A: package(name="It's; fine", description=text)}))
         statements = self.change("add", REPO, "--ref", "v1.0.0")
         self.assertEqual(statements.count(";"), 2)
-        self.assertEqual(self.listed()["acme-tools"]["manifest"]["description"], text)
+        self.assertEqual(self.listed()["acme.tools"]["manifest"]["description"], text)
 
 
 if __name__ == "__main__":

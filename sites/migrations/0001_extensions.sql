@@ -22,7 +22,8 @@ CREATE TABLE releases (
   version TEXT NOT NULL CHECK (version GLOB '[0-9]*.[0-9]*.[0-9]*' AND version NOT GLOB '*[^0-9.]*'),
   api TEXT NOT NULL CHECK (json_valid(api)),   -- apiVersion, a number or a string
   sha TEXT NOT NULL CHECK (length(sha) = 40 AND sha NOT GLOB '*[^0-9a-f]*'),
-  manifest TEXT CHECK (json_valid(manifest)),  -- NULL for an older one read from an index, which has the newest only
+  manifest TEXT NOT NULL CHECK (json_valid(manifest)),
+  source TEXT NOT NULL,   -- where the approval is: the issue, or the workflow's run
   listed TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (extension, version)
 );
@@ -48,3 +49,21 @@ BEGIN SELECT RAISE(ABORT, 'an extension is never replaced'); END;
 CREATE TRIGGER releases_once BEFORE INSERT ON releases
 WHEN EXISTS (SELECT 1 FROM releases WHERE extension = NEW.extension AND version = NEW.version)
 BEGIN SELECT RAISE(ABORT, 'this version is already listed, and a release never changes'); END;
+
+-- Another value after every change, so the Worker knows its copy by one row.
+-- Random and no counter: that would count up to a used number again after the
+-- database was taken back to an earlier state.
+CREATE TABLE revision (
+  one INTEGER PRIMARY KEY CHECK (one = 1),
+  id TEXT NOT NULL
+);
+INSERT INTO revision VALUES (1, lower(hex(randomblob(8))));
+
+CREATE TRIGGER extensions_added AFTER INSERT ON extensions
+BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;
+
+CREATE TRIGGER extensions_changed AFTER UPDATE ON extensions
+BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;
+
+CREATE TRIGGER releases_added AFTER INSERT ON releases
+BEGIN UPDATE revision SET id = lower(hex(randomblob(8))); END;

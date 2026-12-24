@@ -14,7 +14,7 @@ export function buildExtensions({ write, template }) {
     <section><h2>What the repository needs</h2>
       <ul>
         <li>It is public, with <code>gamma.json</code>, a <code>README.md</code> and a license file at the top.</li>
-        <li>The id in <code>gamma.json</code> starts with the GitHub name of its owner, such as <code>your-name.reading-tools</code>. A name that starts with a digit gets <code>github.</code> in front.</li>
+        <li>The id in <code>gamma.json</code> starts with the GitHub name of its owner and a dot, such as <code>your-name.reading-tools</code>. A name that starts with a digit gets <code>github.</code> in front.</li>
         <li><code>gamma.json</code> has a description and is at most 16 KiB.</li>
         <li>A tag marks the version and matches it: <code>v1.0.0</code> for version <code>1.0.0</code>.</li>
         <li>You installed that tag on a test server with <b>Add from GitHub</b> and tried it.</li>

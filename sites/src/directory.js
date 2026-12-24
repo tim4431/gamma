@@ -1,4 +1,4 @@
-// The extension directory, read from the database at every request, so what a
+// The extension directory, as the database has it at every request, so what a
 // maintainer approves is there at once and no list is part of a deployment
 // (docs/extensions/standard.md "The directory"). It only reads: the one way
 // in is Cloudflare's own access to the database (sites/README.md).
@@ -11,9 +11,29 @@ function newestFirst(a, b) {
   return i < 0 ? 0 : y[i] - x[i];
 }
 
-// {"schema": 1, "official": {id: entry}, "community": {id: entry}}
+// D1 counts every row a query reads, so a request reads one, the revision,
+// and takes the directory from Cloudflare's cache under it. A change of the
+// register is a new revision. Raise SHAPE when readDirectory returns another
+// shape: the copies outlive a deployment.
+const SHAPE = 1;
+const REVISION = 'SELECT id FROM revision';
+const tagged = ([{ id }]) => `${SHAPE}-${id}`;
+const copy = tag => `https://gammapdf.com/extensions/index.json?copy=${tag}`;
+
+async function current(db, tag) {
+  const cache = globalThis.caches?.default; // the tests may have none
+  const kept = await cache?.match(copy(tag));
+  if (kept) return kept.json();
+  const read = await readDirectory(db);
+  await cache?.put(copy(read.tag), new Response(JSON.stringify(read.directory), { headers: { 'Cache-Control': 'max-age=86400' } }));
+  return read.directory;
+}
+
+// {"schema": 1, "official": {id: entry}, "community": {id: entry}}, and the
+// revision of exactly these rows.
 export async function readDirectory(db) {
-  const [extensions, releases] = await db.batch([
+  const [revision, extensions, releases] = await db.batch([
+    db.prepare(REVISION),
     db.prepare('SELECT id, repository, official, withdrawn, stars, updated FROM extensions ORDER BY id'),
     db.prepare('SELECT extension, version, api, sha, manifest FROM releases'),
   ]);
@@ -29,18 +49,20 @@ export async function readDirectory(db) {
       ...(withdrawn !== null && { withdrawn }), ...(stars && { stars }), ...(updated && { updated }),
     };
   }
-  return directory;
+  return { tag: tagged(revision.results), directory };
 }
 
-const json = value => new Response(JSON.stringify(value) + '\n', {
-  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' },
-});
-
-async function answer(path, env, origin) {
-  const directory = await readDirectory(env.DB);
-  if (path === 'index.json') return json(directory);
-  // Servers of before the community directory read this one.
-  if (path === 'official.json') return json(directory.official);
+async function answer(path, env, origin, known) {
+  const tag = tagged((await env.DB.prepare(REVISION).all()).results);
+  if (['index.json', 'official.json'].includes(path)) {
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', ETag: `"${tag}"` };
+    // Cloudflare marks the tag of a compressed answer as weak.
+    if (known?.replace('W/', '') === headers.ETag) return new Response(null, { status: 304, headers });
+    const directory = await current(env.DB, tag);
+    // Servers of before the community directory read official.json.
+    return new Response(JSON.stringify(path === 'index.json' ? directory : directory.official) + '\n', { headers });
+  }
+  const directory = await current(env.DB, tag);
   const channel = ['official', 'community'].find(name => Object.hasOwn(directory[name], path));
   if (path && !channel) return null;
   // The frame is a file of the build. Its headers are the site's (_headers),
@@ -62,7 +84,7 @@ export async function extensions(request, env) {
   if (!path || path[1] === 'publish' || !['GET', 'HEAD'].includes(request.method)) return null;
   const [, id = '', slash] = path;
   try {
-    const response = await answer(id, env, origin);
+    const response = await answer(id, env, origin, request.headers.get('If-None-Match'));
     // One address per page, as the files have it.
     const page = !id.endsWith('.json');
     if (response && page && !pathname.endsWith('/')) return Response.redirect(`${origin}${pathname}/`, 307);

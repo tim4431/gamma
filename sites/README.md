@@ -130,7 +130,7 @@ sites/
    link to the file on GitHub, so a document can point at code. Each page
    ends with a link to its source file;
 
-4. builds the [extension directory](#extension-directory), writes `sitemap.xml` from every page in `dist/`, then checks that each
+4. writes the two fixed files of the [extension directory](#extension-directory), `sitemap.xml` from every page in `dist/`, then checks that each
    internal link, picture and clip (`src`, `srcset`, `data-clip`) lands on a
    page or a file and each anchor on an id in it.
    `node build.mjs --strict` (what CI runs) fails on a broken one; a plain
@@ -216,8 +216,7 @@ directory URL, as the Worker's `auto-trailing-slash` handling does).
 
 This site holds the one register of extensions, and every Gamma server asks
 it which ones exist. The register is a database, and
-[directory.js](src/directory.js) answers these addresses from it at each
-request. A listing, a new version or a withdrawal is there at once, without a
+[directory.js](src/directory.js) answers these addresses from it. A listing, a new version or a withdrawal is there at once, without a
 deployment. Every value from a manifest is escaped.
 
 | Path | Contents |
@@ -235,11 +234,17 @@ gives its pages the headers the frame came with.
 ### The database
 
 It is a Cloudflare D1 database, `gammapdf-extensions`, bound to the Worker as
-`DB`. [migrations/](migrations) has its two tables: `extensions`, a row for
-each package, and `releases`, a row for each version with its commit and
-manifest. Triggers refuse whatever would take something out of the
-[directory](../docs/extensions/standard.md#the-directory). A change of the tables
-is a new file there, which the next deployment applies.
+`DB`. [migrations/](migrations) has its tables: `extensions`, a row for
+each package, and `releases`, a row for each version with its commit, its
+manifest and the address of its approval. Triggers refuse whatever would take
+something out of the [directory](../docs/extensions/standard.md#the-directory).
+A change of the tables is a new file there, which the next deployment applies.
+
+D1 counts the rows a query reads, 5 million a day on the free plan. So the
+third table, `revision`, has one row with a value that changes with every
+change of the others. A request reads that row, and takes the rest from
+Cloudflare's cache under this value. The first request after a change
+reads the whole register.
 
 Nothing on the web can write to it. The
 [extension-directory workflow](../docs/dev/github_actions.md#extension-directoryyml)
@@ -259,11 +264,12 @@ npx wrangler d1 execute DB --remote --command "$(cat /tmp/change.sql)"
 The rows are in no file of this repository. Cloudflare can
 [take the database back](https://developers.cloudflare.com/d1/reference/time-travel/)
 to any minute of the last 7 days (30 on a paid plan). The daily run of the workflow also
-keeps `register.sql` as an artifact for 90 days. It fills an empty database,
-once the migrations are applied:
+keeps a full copy, `register.sql`, as an artifact for 90 days. It has the
+tables too, so it goes into a new database without the migrations:
 
 ```bash
 gh run download <run-id> -n extension-register
+npx wrangler d1 create gammapdf-extensions
 npx wrangler d1 execute DB --remote --file register.sql
 ```
 

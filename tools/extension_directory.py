@@ -67,7 +67,7 @@ MAX_INDEX = 4 << 20
 FIELDS = {"name", "repository", "manifest", "releases"}
 EXTRA = {"withdrawn", "stars", "updated"}
 PIN = {"version", "apiVersion", "commit"}
-PLAIN = re.compile(r"[a-zA-Z0-9_./:-]*")
+PLAIN = re.compile(r"[a-zA-Z0-9_./: -]*")
 LICENSE = re.compile(r"((un)?licen[cs]e|copying)([.-].*)?", re.I)
 BOT = "github-actions[bot]"
 # The first line of every result the workflow posts. Text from a package
@@ -135,13 +135,14 @@ def same_repository(entry, repository):
 
 
 def own_id(key, repository, official=False):
-    """Its owner's name comes first, so nobody takes another's id.
-    Maintainers choose the id of an official extension."""
+    """Its owner's name and a dot come first, so nobody takes another's id:
+    a hyphen can be part of a name, a dot cannot. Maintainers choose the id of
+    an official extension."""
     owner = repository.split("/")[0].lower()
     if owner[0].isdigit():
         owner = "github." + owner  # an id starts with a letter
-    if not official and not key.startswith((owner + "-", owner + ".")):
-        return f"The id must start with the repository owner: {owner}-… or {owner}.… instead of {key}."
+    if not official and not key.startswith(owner + "."):
+        return f"The id must start with the repository owner and a dot: {owner}.… instead of {key}."
     # /extensions/index.json is the published index, /extensions/publish/ a page.
     if key.endswith(".json"):
         return "The id must not end in .json."
@@ -396,10 +397,9 @@ def sql(statement, *values):
     return first + "".join(literal(value) + part for value, part in zip(values, rest)) + ";\n"
 
 
-def release_sql(key, release, manifest):
-    return sql("INSERT INTO releases (extension, version, api, sha, manifest) VALUES (?, ?, ?, ?, ?)",
-               key, release["version"], json.dumps(release["apiVersion"]), release["commit"],
-               None if manifest is None else dump(manifest).decode())
+def release_sql(key, release, manifest, source):
+    return sql("INSERT INTO releases (extension, version, api, sha, manifest, source) VALUES (?, ?, ?, ?, ?, ?)",
+               key, release["version"], json.dumps(release["apiVersion"]), release["commit"], dump(manifest).decode(), source)
 
 
 def extension_sql(key, repository, official):
@@ -410,20 +410,37 @@ def extension_sql(key, repository, official):
                key, repository, bool(official))
 
 
-def register(item, official=False):
+def by_hand():
+    """The source of a listing that no issue asked for."""
+    run = os.environ.get("GITHUB_RUN_ID")
+    return f"{GITHUB}{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}" if run else "by hand"
+
+
+def register(item, source, official=False):
     """List an examined version. Until its second statement ran, nothing of
     a new extension is published."""
     release = {"version": item.info["version"], "apiVersion": item.info["apiVersion"], "commit": item.commit}
-    return extension_sql(item.id, GITHUB + item.repository, official) + release_sql(item.id, release, item.manifest)
+    return extension_sql(item.id, GITHUB + item.repository, official) + release_sql(item.id, release, item.manifest, source)
 
 
-def import_sql(index):
+def older_manifest(key, entry, release):
+    """gamma.json of a release whose manifest the index leaves out. It may be
+    for an extension API that this checkout no longer reads."""
+    name = entry["repository"].removeprefix(GITHUB)
+    published = json.loads(github(name).raw("gamma.json", release["commit"], 2 * MAX_MANIFEST))
+    if any(published.get(k) != v for k, v in (("id", key), ("version", release["version"]), ("apiVersion", release["apiVersion"]))):
+        raise ValueError(f"{key} {release['version']}: gamma.json at {release['commit']} is of another version.")
+    return published
+
+
+def import_sql(index, source):
     """The rows of a whole published index, for an empty database."""
     rows = []
     for channel, entries in index.items():
         for key, entry in entries.items():
             rows.append(extension_sql(key, entry["repository"], channel == "official"))
-            rows += [release_sql(key, release, entry["manifest"] if release == newest(entry) else None) for release in entry["releases"]]
+            rows += [release_sql(key, release, entry["manifest"] if release == newest(entry) else older_manifest(key, entry, release), source)
+                     for release in entry["releases"]]
             rows += [sql(f"UPDATE extensions SET {name} = ? WHERE id = ?", entry[name], key) for name in sorted(EXTRA) if name in entry]
     return "".join(rows)
 
@@ -590,7 +607,7 @@ def approve(index, event, comments):
     item = examine(index, marker["repository"], marker["ref"], marker["commit"])
     if (item.id, item.commit) != (marker["id"], marker["commit"]):
         raise ValueError("GitHub returned another package than the one checked.")
-    return register(item)
+    return register(item, event["issue"]["html_url"])
 
 
 def proposed(issues):
@@ -674,9 +691,9 @@ def main(argv=None):
         elif args.command == "check":
             check(index, args.commit)
         elif args.command == "add":
-            print(register(examine(index, args.repository, args.ref, official=args.official), args.official), end="")
+            print(register(examine(index, args.repository, args.ref, official=args.official), by_hand(), args.official), end="")
         elif args.command == "import":
-            print(import_sql(index), end="")
+            print(import_sql(index, args.index or INDEX), end="")
         elif args.command == "update":
             update(index, json.loads(args.issues.read_bytes()), args.out)
         elif args.command == "withdraw":
