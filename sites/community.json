@@ -1,1 +1,54 @@
-{}
+{
+  "tim4431.reading-count": {
+    "name": "Reading count",
+    "repository": "https://github.com/tim4431/gamma-reading-count",
+    "manifest": {
+      "id": "tim4431.reading-count",
+      "name": "Reading count",
+      "description": "Keep a personal count of pages you have read.",
+      "version": "1.0.0",
+      "apiVersion": 2,
+      "icon": "grid",
+      "views": [
+        {
+          "id": "counter",
+          "location": "dock"
+        },
+        {
+          "id": "summary",
+          "title": "Reading summary",
+          "location": "dialog"
+        }
+      ],
+      "commands": [
+        {
+          "id": "increment",
+          "title": "Count a finished page"
+        }
+      ],
+      "layouts": [
+        {
+          "id": "reading",
+          "title": "Reading layout",
+          "left": [
+            "files",
+            "ext:tim4431.reading-count:counter"
+          ],
+          "right": [
+            "notes"
+          ],
+          "bottom": [
+            "chat"
+          ]
+        }
+      ]
+    },
+    "releases": [
+      {
+        "version": "1.0.0",
+        "apiVersion": 2,
+        "commit": "60dfaf9aa0ec8d64bc0e90cc3104a08e142a7bce"
+      }
+    ]
+  }
+}
