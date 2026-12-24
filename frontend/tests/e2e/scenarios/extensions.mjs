@@ -3,20 +3,16 @@ import path from "node:path";
 import { buildExtensions } from "../../../../sites/extensions.mjs";
 import { Account, ROOT, Server, makePdf, settingsPane, wanted } from "../harness.mjs";
 
-// Render the public pages with enough listings to exercise directory search.
+// Search must work with the first listing, even before the catalog grows.
 // Keep the browser on an intercepted origin until it visits the test server.
 async function serveDirectory(ctx, folder) {
   const root = path.join(folder, "site");
   const packages = path.join(root, "backend/gamma/builtin_extensions");
   fs.mkdirSync(packages, { recursive: true });
-  const index = {};
-  for (let n = 0; n < 9; n++) {
-    const id = n ? "example.tool" + n : "example.listener";
-    const name = n ? "Tool " + n : "Page listener";
-    const release = { version: "1.0.0", apiVersion: 2 };
-    index[id] = { name, repository: "https://github.com/sample/" + id, releases: [{ ...release, commit: "a".repeat(40) }],
-      manifest: { id, name, ...release, activate: true } };
-  }
+  const id = "example.listener", name = "Page listener";
+  const release = { version: "1.0.0", apiVersion: 2 };
+  const index = { [id]: { name, repository: "https://github.com/sample/" + id,
+    releases: [{ ...release, commit: "a".repeat(40) }], manifest: { id, name, ...release, activate: true } } };
   fs.writeFileSync(path.join(packages, "official.json"), JSON.stringify(index));
   const pages = new Map();
   buildExtensions({ root, repo: "https://github.com/sample/app", branch: "main", esc: String,
@@ -147,12 +143,16 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await ctx.clearCookies();
         await serveDirectory(ctx, server.dir);
         const page = await openPage(ctx, "https://directory.test/extensions/");
-        const search = page.getByRole("searchbox");
+        const search = page.getByRole("searchbox", { name: "Search extensions" });
+        const listing = page.getByRole("link", { name: /Page listener/ });
+        await listing.waitFor();
         await search.fill("missing");
         await page.locator("[data-no-results]").waitFor();
-        await search.fill("LISTENER");
-        assertEq(await page.locator("[data-listing]:visible").count(), 1);
-        await page.getByRole("link", { name: /Page listener/ }).click();
+        assertEq(await listing.isVisible(), false);
+        await search.fill("  LISTENER   sample activation  ");
+        await listing.waitFor();
+        assertEq(await page.locator("[data-no-results]").isVisible(), false);
+        await listing.click();
         await page.getByRole("button", { name: "Open in your Gamma" }).click();
         const address = page.getByLabel("Your Gamma server address");
         for (const value of ["file:///tmp", "javascript:void(0)", "https://alice:private@server.invalid"]) {

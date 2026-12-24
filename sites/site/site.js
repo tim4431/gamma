@@ -20,13 +20,19 @@
 
   const search = document.querySelector('[data-extension-search]');
   if (search) {
-    search.hidden = false;
     const rows = [...document.querySelectorAll('[data-listing]')];
-    search.addEventListener('input', () => {
-      const text = search.value.trim().toLowerCase();
-      for (const row of rows) row.hidden = !row.textContent.toLowerCase().includes(text);
-      document.querySelector('[data-no-results]').hidden = rows.some(row => !row.hidden);
-    });
+    const empty = document.querySelector('[data-no-results]');
+    const normalize = text => text.toLowerCase().replace(/[.\s_-]+/g, '');
+    const terms = rows.map(row => normalize(row.dataset.listing));
+    const filter = () => {
+      const words = search.value.trim().split(/\s+/).map(normalize);
+      rows.forEach((row, i) => { row.hidden = !words.every(word => terms[i].includes(word)); });
+      empty.hidden = rows.some(row => !row.hidden);
+    };
+    search.addEventListener('input', filter);
+    addEventListener('pageshow', filter); // Back can restore the previous query.
+    search.closest('label').hidden = false;
+    filter();
   }
 
   // The directory never learns the server address. Navigate only after

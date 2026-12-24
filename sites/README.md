@@ -213,12 +213,19 @@ code. The site publishes three resources.
 | `/extensions/<id>/` | Description, contributions, compatibility, source and releases for one extension |
 | `/extensions/official.json` | Release pins with a `manifest` per package for Gamma's manual catalog refresh |
 
-The directory and detail pages work without JavaScript. With JavaScript,
+The header's **Extensions** link opens the marketplace on desktop and in
+the phone menu. The directory and detail pages remain readable without
+JavaScript. With JavaScript, search is available even for a single listing.
+It filters the public catalog in the browser by name, id, description,
+repository, publisher and contributions. Queries stay on the device.
+Check a name, a publisher, a feature and an empty result on both layouts.
+
 **Open in your Gamma** accepts an HTTP or HTTPS server address and opens
 `/?extension=<id>` at that origin. Only the browser sees the input. It
 rejects embedded credentials, drops paths, queries and fragments, and
 never stores the address. Test with a local server and confirm the linked
-package stays disabled. The directory adds a search box above eight entries.
+package stays disabled. The handoff needs an app with **Browse extensions**.
+Gamma 0.5.2 can enable installed packages from **Settings → Extensions**.
 
 To publish, follow the [release checklist](../docs/extensions/standard.md#add-an-official-extension)
 and run `node build.mjs --strict`. The site workflow watches extension JSON

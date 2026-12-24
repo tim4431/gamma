@@ -9,9 +9,9 @@ const tile = icon => `<span class="directory__tile" aria-hidden="true">
       : '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'}
   </svg></span>`;
 
-function additions(m, esc) {
+function additions(m) {
   const locations = { tab: 'Workspace tab', dialog: 'Dialog', dock: 'Dock window' };
-  const rows = [
+  return [
     ...(m.views || []).map(v => [v.title || m.name, locations[v.location || 'tab']]),
     ...(m.commands || []).map(c => [c.title || c.id, 'Command']),
     ...(m.layouts || []).map(l => [l.title || l.id, 'Layout preset']),
@@ -19,7 +19,6 @@ function additions(m, esc) {
       : a.background ? 'Background action' : 'Server action']),
     ...(m.activate ? [['Activation hook', 'Runs when enabled']] : []),
   ];
-  return rows.map(([title, type]) => `<div><dt>${esc(title)}</dt><dd>${type}</dd></div>`).join('');
 }
 
 export function buildExtensions({ root, repo, branch, write, esc, template }) {
@@ -50,7 +49,9 @@ export function buildExtensions({ root, repo, branch, write, esc, template }) {
     const name = esc(m.name);
     const description = esc(m.description || '');
     const info = `v${esc(m.version)} · Extension API ${esc(m.apiVersion)}`;
-    rows.push(`<a class="directory__row" href="${url}" data-listing>
+    const features = additions(m);
+    const keywords = [id, m.name, m.description, git, ...features.flat()].join(' ');
+    rows.push(`<a class="directory__row" href="${url}" data-listing="${esc(keywords)}">
       ${tile(m.icon)}
       <div><h3>${name}</h3><p>${description}</p><small>${info}</small></div>
       <span class="directory__next">View details <span aria-hidden="true">→</span></span>
@@ -72,8 +73,11 @@ export function buildExtensions({ root, repo, branch, write, esc, template }) {
       <p id="server-error" role="alert"></p>
       <p id="server-hint">Your browser builds the link here. This site never receives or saves your address. Opening the listing won’t install or enable anything.</p>
     </div>
-    <p class="directory__how">In the app, go to <b>Settings → Extensions → Browse extensions</b> and search for <b>${name}</b>.${fs.existsSync(path.join(dir, id, 'gamma.json')) ? ' This extension comes with Gamma.' : ''}</p>
-    <section><h2>What it adds</h2><dl>${additions(m, esc)}</dl>
+    <p class="directory__how">${fs.existsSync(path.join(dir, id, 'gamma.json'))
+      ? `This extension comes with Gamma. Enable <b>${name}</b> in <b>Settings → Extensions</b>.`
+      : `In <b>Settings → Extensions → Browse extensions</b>, search for <b>${name}</b>.`}
+      <b>Open in your Gamma</b> requires a build with <b>Browse extensions</b>. Gamma 0.5.2 lists installed extensions only.</p>
+    <section><h2>What it adds</h2><dl>${features.map(([title, type]) => `<div><dt>${esc(title)}</dt><dd>${type}</dd></div>`).join('')}</dl>
       <a href="${git}/tree/${release.commit}#readme">Read the documentation ↗</a>
     </section>
     <section><h2>Releases</h2>
@@ -83,17 +87,24 @@ export function buildExtensions({ root, repo, branch, write, esc, template }) {
     </section>`);
   }
   write('extensions/official.json', JSON.stringify(index, null, 2) + '\n');
-  page('/extensions/', 'Extensions for Gamma', 'Browse official Gamma extensions, install a public GitHub repository or build an extension.', `
-    <h1>Extensions for Gamma</h1>
-    <p class="lead">Add a tab, change a layout or connect a service. Choose an extension reviewed by Gamma maintainers or bring your own from GitHub.</p>
+  page('/extensions/', 'Extension marketplace', 'Search official Gamma extensions by name, publisher or feature. Install from GitHub or build your own.', `
+    <h1>Extension marketplace</h1>
+    <p class="lead">Add a tab, change a layout or connect a service to Gamma.</p>
+    <label class="directory__search" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+      </svg>
+      <input type="search" aria-label="Search extensions" placeholder="Search extensions" data-extension-search>
+    </label>
     <section>
       <h2>Official extensions</h2>
-      ${rows.length > 8 ? '<input type="search" aria-label="Search extensions" placeholder="Search extensions" data-extension-search hidden><p hidden data-no-results>No matching extensions.</p>' : ''}
+      <p hidden data-no-results role="status">No matching extensions. Try another name, publisher or feature.</p>
       ${rows.join('\n')}
+      <p class="directory__version">Using Gamma 0.5.2? Search here, then open <b>Settings → Extensions</b> in the app to enable installed extensions.</p>
     </section>
     <div class="directory__columns">
       <section><h2>Install from GitHub</h2>
-        <p>In Gamma, open <b>Extensions → Add from GitHub</b>. Paste a public repository, check the version and review the commit before installing.</p>
+        <p>In builds with <b>Browse extensions</b>, choose <b>Add from GitHub</b>. Paste a public repository and review the commit before installing.</p>
         <p>On a self-hosted server, the operator can allow admins to install code by setting <code>GAMMA_EXTENSION_INSTALL=1</code> and restarting Gamma.</p>
       </section>
       <section><h2>Build your own</h2>
