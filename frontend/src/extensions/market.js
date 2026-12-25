@@ -1,4 +1,5 @@
 import { matchesWords, queryWords } from "../settings/listFilter.js";
+import { added } from "./permissions.js";
 
 const REPO = "https://github.com/tim4431/Gamma";
 export const DIRECTORY = "https://gammapdf.com/extensions/";
@@ -97,11 +98,12 @@ export const compareUrl = (repository, from, to) => `https://github.com/${reposi
 
 // Why an update confirmed together with others needs a review of its own:
 // the package "changed" meanwhile, or its new release starts to run "code"
-// on the server. What was confirmed is this package going from one commit
-// to another.
+// on the server or asks people for a new "permission". What was confirmed is
+// this package going from one commit to another.
 export function heldBack(item, { state, previous, item: next }) {
   if (state !== "update" || previous.commit !== item.source.commit) return "changed";
-  return next.actions.length && !item.actions?.length ? "code" : "";
+  if (next.actions.length && !item.actions?.length) return "code";
+  return added(next, item).length ? "permission" : "";
 }
 
 export function githubInput(text) {

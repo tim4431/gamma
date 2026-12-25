@@ -6,6 +6,8 @@ import { CheckIcon, RefreshIcon } from "../shared/ui/Icons";
 import { FormNotice } from "../settings/SettingsKit";
 import GitHubInstall from "./GitHubInstall";
 import InstallAccess from "./InstallAccess";
+import { unanswered } from "./permissions";
+import PermissionSheet from "./PermissionSheet";
 import PublishExtension from "./PublishExtension";
 import UpdateAll from "./UpdateAll";
 import "./market.css";
@@ -44,8 +46,10 @@ export function DirectoryNote({ market }) {
 // The same dialogs open over Settings and over the marketplace. `show` is
 // what follows an install or a removal, `view` opens an extension's page.
 export function MarketSheet({ sheet, host, market, edit, show, view = show }) {
-  if (!sheet || market.loading) return null;
   const close = () => edit(null);
+  if (sheet?.enable) return <PermissionSheet enable item={sheet.enable} names={unanswered(sheet.enable)} close={close}
+    answer={async (grants) => { await sheet.apply(grants); close(); }} />;
+  if (!sheet || market.loading) return null;
   if (sheet.publish) return <PublishExtension initial={sheet.publish} close={close} />;
   if ("allow" in sheet) return <InstallAccess on={sheet.allow} host={host} market={market} close={close} />;
   // Once installs are on, the review it was opened for follows.

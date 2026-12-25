@@ -133,7 +133,9 @@ a job one that someone asked for, which no longer yields. It returns True
 for a job promoted now or before, and False for one that is gone or that
 gave way already. A kind whose work is done elsewhere (`AT_ONCE`:
 `ocr-tab`, whose job waits for a window's pages) starts at once, outside
-the lane and the running limits. An account may
+the lane and the running limits. `extension` has a lane of four, since a
+package's action may hang: it then holds up other extensions, never an
+export. An account may
 have 20 queued or running jobs (429 past that), its lane and `AT_ONCE`
 jobs among them. A `key` makes two jobs of one owner and kind the same work: while
 one is queued or running, starting another raises `jobs.Busy` with it (the

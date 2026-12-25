@@ -34,6 +34,7 @@ from ..ai_client import (
     wire_protocol as _wire_protocol,
 )
 from ..ai_agent import AgentLoop, ApprovalGate, Conversation, Helper, PaperWait
+from ..ai_tools import extensions as extension_tools
 from ..ai_tools.base import READ_CHARS_MAX
 from ..ai_tools.prompt import AGENT_PROMPT, CITATION_PROMPT, agent_system
 from ..ai_tools.registry import (
@@ -250,6 +251,10 @@ class AIChatRequest(BaseModel):
     # (skills.of_message), so it never runs the text without them.
     skills: list | None = None
     skill: dict | None = None
+    # The ids of the extensions the person attached (@), whose actions the
+    # assistant may use (gamma/ai_tools/extensions.py). One this account
+    # cannot use any more is ignored: an attachment outlives its extension.
+    extensions: list[str] = Field(default_factory=list, max_length=extension_tools.MAX_ATTACHED)
 
     @model_validator(mode="after")
     def _skills_run(self):
@@ -728,7 +733,7 @@ def ai_usage_summary(request: Request, period: Literal["week", "month", "year", 
     24-hour allowance ({limit, used, exhausted}; None when no shared entry
     applies — ai_settings.shared_allowance)."""
     user_id = require_user_id(request)
-    if kind and kind not in ai_usage.KINDS:
+    if kind and not ai_usage.known(kind):
         raise HTTPException(status_code=400, detail="unknown kind")
     return {**ai_usage.summary(user_id, period, kind), "allowance": shared_allowance(user_id)}
 
@@ -1730,6 +1735,9 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
     # sign-ins. Only a live reply can wait on the card a handoff shows.
     personal = (user_id if not request.state.is_guest
                 and not request.query_params.get("share") else None)
+    # That person in the app: what only they may reach, an integration token may not.
+    own = bool(personal) and not is_token(request)
+    registry = request.app.state.extensions
     return {**web, "type": payload.agent_scope, "folder": payload.folder, "folder_path": PATH_SEP.join(names),
             "page_id": payload.page_id, "read_chars": payload.read_char_limit,
             "permissions": states,
@@ -1755,7 +1763,11 @@ def _chat_scope(request: Request, ws: str, user_id: str, payload, runtime=None, 
             # the built-ins alone for a guest, a share link or an integration
             # token, so no other reader of a conversation, nor its context
             # export, reaches a private skill's instructions.
-            "skills": skills.catalog(user_id, bool(personal) and not is_token(request)),
+            "skills": skills.catalog(user_id, own),
+            # The attached extensions the account may use, and where a call
+            # finds what is installed by then (gamma/ai_tools/extensions.py).
+            "extensions": extension_tools.attached(registry, user_id, payload.extensions) if own else [],
+            "registry": registry,
             # Bound inside fetch_paper and fetch_url: streamed tools run in a
             # separate thread, which does not inherit the request's ContextVars.
             # Journal sign-ins are on or off (a part of fetching, not a call to approve).
@@ -1997,7 +2009,7 @@ def ai_chat(payload: AIChatRequest, request: Request):
     # Set once the client is gone (Stop, a dropped connection; WatchedStream):
     # a tool call waiting on its approval card gives up, nothing runs for it,
     # and the provider turn being read ends at once (ai_steer.TurnRead).
-    stopped = Alarm()
+    stopped = scope["stopped"] = Alarm()
     # The conversation the agent loop grows across tool rounds (agent mode);
     # how many of the oldest turns are left out, and the budget for what the
     # message points at, to fit the model's window.

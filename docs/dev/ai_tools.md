@@ -12,7 +12,10 @@ in-scope check (`_load_scoped_page`/`_scope_pages`: folder = the page is
 filed in the chat's folder or below it, `_reach` / `_filed_in` over
 `blocks_store.folder_subtree_ids`; page = id equality, and for a reading
 tool the pages inside the page too) is shared by every executor. A mutating entry also has a `preview`: what its approval card
-shows when the user set its permission to Ask. An entry marked `tracked`
+shows when the user set its permission to Ask. An entry marked `personal`
+(`registry.PERSONAL_TOOLS`: the two extension tools) reaches the person's
+own data, never the workspace's, so the workspace role does not decide it
+([below](#extension_read--extension_act-both-scopes)). An entry marked `tracked`
 (`registry.TRACKED_TOOLS`: the note tools but `clip_region`, `highlight`
 and the drawing tools) is one whose change Gamma draws where it lands. In
 Reviewing it asks nobody, and its change is a suggestion
@@ -174,6 +177,8 @@ back with `ai_revert.revert_change` ([mcp.md](mcp.md) "Undoing a change").
 | `export` | Read pages | folder + page | Start the Export dialog's job for a page or a folder (Markdown, the annotated PDF, the notes as a PDF, BibTeX, Obsidian, Zotero RDF, Notion, Logseq); the app downloads the file. Only a live chat in the app has it |
 | `backlinks` | Read pages | folder + page | The notes that link to a page or a note (`[[id]]`) among the pages the chat reaches, newest first |
 | `load_skill` | Use skills on its own | folder + page | Load one of the account's skills by its name, from the list the system prompt ends with: the skill's instructions, `$ARGUMENTS` empty. Only a skill the assistant may use on its own; offered only where the request's catalog has one, never over MCP. Both the listing and this description make loading the exception — an ordinary question or a follow-up is answered directly, and a skill already loaded is not loaded again ([skills.md](skills.md#load_skill-the-agent-loads-a-skill-itself) "Loading one is the exception"). The saved chip keeps the skill's id and a stub, never the instructions |
+| `extension_read` | Read from extensions | folder + page | Run an action that only reads, of an extension the user attached to the chat. Offered only with such an extension attached, never over MCP. The saved chip keeps a stub, never the answer |
+| `extension_act` | Use extensions | folder + page | Run any other action of an attached extension. Asks first by default; Gamma cannot undo it. A workspace viewer has both |
 
 ### list_pages (folder only)
 
@@ -2343,6 +2348,81 @@ before the limit, and the id is matched as written (`instr`: an id's `_`
 is a LIKE wildcard). It is under Read pages; MCP has it by `mcp_tools`'
 rule, with links.
 
+### extension_read / extension_act (both scopes)
+
+The actions an [extension](extensions.md) offers the chat (`chat` on an
+action of its manifest), in `ai_tools/extensions.py`. Two fixed tools carry
+them all, `{extension, action, arguments}`: `extension_read` runs the
+actions with `changes: false`, `extension_act` every other. A tool per
+action would need names made from package ids, which providers restrict.
+
+**Who has them.** The chat request names the extensions the person attached
+(`extensions`, at most 3). `_chat_scope` keeps those that are installed,
+turned on by this account and have a chat action (`attached`), and only for
+the account's own session: a guest, a share link and an integration token
+get none. The rest are ignored without an error, since an attachment stays
+in the composer when its extension goes. `needs: "extensions"` keeps both
+tools out of MCP and so from the agents on a computer. `personal: True` lets
+a workspace viewer use them: what an extension stores is its person's own,
+so they count as no change of a page, in the prompt too, and nothing
+journals them. They do count against the reply's change limit.
+
+**In the composer** (`chat/chatExtensions.js`) the `@` list shows them above
+the pages while tools are on and one of the two permissions isn't Off, never
+to a computer's agent. A chip stays for the next messages, like a page's. The
+message keeps the names for display (`contextExtensions`). It has no author,
+so opening a saved chat attaches them again only in a personal workspace:
+another member's message must not arm this person's extension. A merge
+(a Gamma import, a copied workspace) takes the names off the messages it
+brings for the same reason (`ws_backup.py` `_detach_extensions`). What was
+picked for a message not sent yet stays with the draft while a conversation
+is read again or the dock is mounted again. Every permission preset leaves the two at their defaults, "Allow all" included,
+since Gamma cannot undo what an extension does.
+
+**What the model is told.** `agent_tools` fills the two specs for each
+request (the entry's `fill`): the ids as enums, and in the description each
+attached extension's actions with their arguments. A tool that no attached
+extension has an action for is not armed. The system prompt names the tools
+only. So attaching an extension changes the cached prefix once.
+
+**A call** is looked up by exactly its tool, extension and action
+(`_resolve`), on the package installed by then and the account as it is by
+then. An action of the other tool is refused, though the enums allow it. The
+arguments come as an object or as JSON text, since a saved call replays them
+as text. `_arguments` checks them against the manifest: unknown, missing, of
+another type (a boolean is never an integer), not finite, not one of the
+`choices`, or over 20,000 characters together. The error says what the
+action takes. A `null` counts as left out.
+
+**The card** shows the extension, the action's title and one row per
+argument with its description, for `extension_read` too when the person set
+it to Ask. Its `digest` covers the build, the action and the arguments, and
+is compared again when the call runs. So a package updated while the card
+waited does nothing. "Allow in this chat" and "Always allow" cover every
+attached extension.
+
+**The run** is `runner.call`: an interactive action at once, a background one
+as its job, for up to 90 seconds. After that the model hears that it goes
+on, and the person sees it among the background tasks. Stop ends an
+interactive action before it stores anything and cancels the job this call
+started, never one it only joined. Whatever goes wrong in the package is an
+`error:` for the model, `SystemExit` and `jobs.Cancelled` included, which
+are no `Exception`. A `ValueError` is read as the sentence it is; anything
+else goes to the log and reads "the extension's action failed". These calls
+never run beside others (`AgentLoop._concurrent`): two of one package could
+conflict over its storage.
+
+**The answer stays out of the chat.** The model gets it, up to 20,000
+characters. A conversation can be read by the workspace's members and
+through a page's link, so the chip that is streamed, saved and replayed
+carries a stub instead, for a failure too. What the assistant then writes is
+part of the chat as any reply. The chip is `{kind: "extension", summary:
+"Reading digest: Count a page", extension: {id, name, icon}, job?}`, with
+`job` for a background action. A failed action has the same chip with
+`error`, since what it saved before stays and the app reads the extension's
+state again. A call that was refused before it ran has the plain error chip
+every tool has. The step line carries `extension: {id, name, icon, title}`.
+
 ## Guardrails
 
 Deliberately not offered under any permission:
@@ -2388,7 +2468,8 @@ sums them up ("6 steps · listed, read 1 page · 1 failed") and expands to a
 line per call, its icon naming the action kind (`ACTION_ICONS` in
 `chat/AgentChanges.jsx`: list, book, search, eye, pen, quote, globe, download,
 file-plus, history, pencil, folder, plus, label, locate, export). Each line expands to the
-arguments and the output the model got. Everything that changed is listed
+arguments and the output the model got (a stub for a skill and for an
+extension's answer). Everything that changed is listed
 again under the pill: "Changed in your library" (renamed, filed, saved,
 made, deleted and restored pages; renamed, made, applied and deleted folders and labels) and
 "Changed in your notes" (edited, added and moved

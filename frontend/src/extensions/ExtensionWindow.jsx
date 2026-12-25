@@ -8,11 +8,12 @@ import { BookIcon, CalendarIcon, CheckIcon, ChevronDownIcon, ClockIcon, External
   RefreshIcon, SearchIcon, SlidersIcon, XIcon } from "../shared/ui/Icons";
 import { trapDialogTab } from "../shared/ui/listKeys.js";
 import { backdropPress } from "../shared/ui/press.js";
-import { DialogOverlay } from "../shared/ui/Surfaces";
+import { DialogOverlay, useHeldFocus } from "../shared/ui/Surfaces";
 import { Field } from "../settings/DialogKit";
 import { useJobEnd } from "../tasks/useTasks";
 import Boundary from "./Boundary";
 import { extensionIcon } from "./ExtensionButton";
+import PermissionSheet from "./PermissionSheet";
 
 const icons = { Book: BookIcon, Calendar: CalendarIcon, Check: CheckIcon, ChevronDown: ChevronDownIcon,
   Clock: ClockIcon, ExternalLink: ExternalLinkIcon, Plus: PlusIcon, Refresh: RefreshIcon,
@@ -135,6 +136,7 @@ function Dialog({ view, close, children }) {
     recover.observe(node, { childList: true, subtree: true });
     return () => { recover.disconnect(); previous?.focus?.(); };
   }, []);
+  useHeldFocus(modal);
   return (
     <DialogOverlay {...backdropPress(close)}>
       <div className="reportModal extensionWindow" data-extension={item.id} role="dialog" aria-modal="true"
@@ -169,10 +171,10 @@ function PlacedView({ client, host, view }) {
 
 function Runtime({ client, host }) {
   const { item, gamma } = client;
-  const { state, pending, error } = useSyncExternalStore(client.subscribe, client.snapshot);
+  const { state, pending, error, question } = useSyncExternalStore(client.subscribe, client.snapshot);
   const views = host.openViews.filter((view) => view.item.id === item.id);
   const open = views.length > 0;
-  const revision = host.enabled.find((entry) => entry.id === item.id)?.revision;
+  const { revision, grants } = host.enabled.find((entry) => entry.id === item.id) || {};
 
   useEffect(() => {
     if (!item.activate) return undefined;
@@ -208,7 +210,11 @@ function Runtime({ client, host }) {
     const timer = setTimeout(client.reload, state.running ? 5000 : 60000);
     return () => clearTimeout(timer);
   }, [client, open, state, pending, error]);
-  return views.map((view) => <PlacedView key={view.key} view={view} client={client} host={host} />);
+  return <>
+    {views.map((view) => <PlacedView key={view.key} view={view} client={client} host={host} />)}
+    {question && <PermissionSheet item={item} names={[question.name]} close={client.dismiss}
+      answer={(answers) => client.answer(answers[question.name], grants?.[question.name])} />}
+  </>;
 }
 
 export default function ExtensionWindows({ host, tasks }) {

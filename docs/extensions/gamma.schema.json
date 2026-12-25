@@ -24,7 +24,7 @@
         { "type": "integer", "minimum": 1 },
         { "type": "string", "pattern": "^\\^[1-9][0-9]*(\\.(0|[1-9][0-9]*)){2}$" }
       ],
-      "examples": [2, "^2.0.0"]
+      "examples": [2, "^2.1.0"]
     },
     "description": { "type": "string" },
     "icon": { "enum": ["grid", "book"], "default": "grid" },
@@ -32,6 +32,14 @@
       "description": "Run the activate export of ui.js even if no view opens.",
       "type": "boolean",
       "default": false
+    },
+    "permissions": {
+      "description": "What the extension asks each person for, with the reason they read. It has to work without it. Needs \"apiVersion\": \"^2.1.0\".",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ai": { "description": "Requests to the person's own AI model (ctx.ai).", "type": "string", "pattern": "\\S", "maxLength": 200 }
+      }
     },
     "views": {
       "type": "array",
@@ -88,10 +96,19 @@
           "id": { "$ref": "#/definitions/localId" },
           "title": { "$ref": "#/definitions/title" },
           "background": { "type": "boolean", "default": false },
-          "schedule": { "type": "boolean", "default": false }
+          "schedule": { "type": "boolean", "default": false },
+          "chat": { "$ref": "#/definitions/chat" }
         },
-        "if": { "required": ["schedule"], "properties": { "schedule": { "const": true } } },
-        "then": { "required": ["background"], "properties": { "background": { "const": true } } }
+        "allOf": [
+          {
+            "if": { "required": ["schedule"], "properties": { "schedule": { "const": true } } },
+            "then": { "required": ["background"], "properties": { "background": { "const": true } } }
+          },
+          {
+            "if": { "required": ["background"], "properties": { "background": { "const": true } } },
+            "then": { "properties": { "chat": { "properties": { "changes": { "const": true } } } } }
+          }
+        ]
       }
     }
   },
@@ -102,7 +119,66 @@
     { "required": ["layouts"], "properties": { "layouts": { "minItems": 1 } } },
     { "required": ["actions"], "properties": { "actions": { "minItems": 1 } } }
   ],
+  "allOf": [
+    {
+      "if": { "required": ["permissions"] },
+      "then": { "properties": { "apiVersion": { "$ref": "#/definitions/since2_1" } } }
+    },
+    {
+      "if": {
+        "required": ["actions"],
+        "properties": { "actions": { "contains": { "type": "object", "required": ["chat"] } } }
+      },
+      "then": { "properties": { "apiVersion": { "$ref": "#/definitions/since2_1" } } }
+    }
+  ],
   "definitions": {
+    "since2_1": {
+      "description": "A manifest with permissions or chat needs ^2.1.0 or later, so that an older Gamma offers its previous release.",
+      "anyOf": [
+        { "type": "string", "pattern": "^\\^(2\\.[1-9]|[3-9]|[1-9][0-9])" },
+        { "type": "integer", "minimum": 3 }
+      ]
+    },
+    "chat": {
+      "description": "Offers the action to the assistant in the chat. All chat fields of a package take at most 8,000 characters together. Needs \"apiVersion\": \"^2.1.0\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description"],
+      "properties": {
+        "description": { "description": "What it does, for the assistant.", "type": "string", "pattern": "\\S", "maxLength": 500 },
+        "changes": {
+          "description": "Whether it changes something, so that the assistant asks first. Gamma refuses any write or AI request of an action that says false. A background action cannot say false.",
+          "type": "boolean",
+          "default": true
+        },
+        "arguments": {
+          "type": "object",
+          "maxProperties": 12,
+          "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,39}$" },
+          "additionalProperties": { "$ref": "#/definitions/argument" }
+        }
+      }
+    },
+    "argument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "description"],
+      "properties": {
+        "type": { "description": "strings is a list of text.", "enum": ["string", "integer", "number", "boolean", "strings"] },
+        "description": { "type": "string", "pattern": "\\S", "maxLength": 300 },
+        "choices": {
+          "description": "The only values allowed, for string and strings.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "required": { "type": "boolean", "default": false }
+      },
+      "if": { "required": ["choices"] },
+      "then": { "properties": { "type": { "enum": ["string", "strings"] } } }
+    },
     "title": { "type": "string", "pattern": "\\S" },
     "localId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9._-]{0,63}$" },
     "slot": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }

@@ -1,6 +1,6 @@
 # In-app extensions
 
-**Extension API 2.0.0** · [Build an extension](../extensions/README.md)
+**Extension API 2.1.0** · [Build an extension](../extensions/README.md)
 · [Publish it](../extensions/publishing.md)
 · [Compatibility and release standard](../extensions/standard.md)
 · [Manifest schema](../extensions/gamma.schema.json)
@@ -17,8 +17,8 @@ Gamma ships no extension and no list of them. It asks gammapdf.com which
 ones exist, [official ones](../extensions/README.md#official-extensions)
 included. [Daily arXiv](https://github.com/tim4431/gamma-daily-arxiv)
 opens a workspace tab and runs Python on the server. The [starter](../../examples/gamma-extension/README.md)
-runs entirely in the browser and contributes a dock window, dialog,
-command and layout. Both are normal packages. The [Gamma Connector](extension.md)
+contributes a dock window, dialog, command and layout, two actions for the
+chat's assistant and one that asks an AI model. Both are normal packages. The [Gamma Connector](extension.md)
 is a separate browser add-on. See the [research note](../research/extension-marketplace.md)
 for the marketplace and further editor integration proposals.
 
@@ -85,15 +85,18 @@ a different server sees the capabilities of that server.
    repository URL. A branch, tag or commit is optional. A GitHub
    `/tree/` link fills both fields. The package must be at the repository root.
 2. **Check extension** resolves the reference once, downloads that exact
-   commit and inspects the manifest and entry files. Inspect the linked
-   source. The review lasts ten minutes and belongs to the requesting
-   account. The server retains at most four unconfirmed reviews and drops
-   that account's oldest first. A withdrawn package gets a reason instead
-   of a review.
+   commit and inspects the manifest and entry files. It refuses an archive
+   with another content than the commit has, which `export-subst` in
+   `.gitattributes` can cause. Inspect the linked source. The review lasts
+   ten minutes and belongs to the requesting account. The server retains at
+   most four unconfirmed reviews and drops that account's oldest first. A
+   withdrawn package gets a reason instead of a review.
 3. **Install on server** uses the checked bytes. Python module code runs
    immediately on install and again at startup. It has the server process's
    access to files, credentials and every account's data. JavaScript runs
-   in the signed-in app after activation. Install only trusted code.
+   in the signed-in app after activation, with every right of the account
+   that enabled it. For an admin that includes managing the server. Install
+   only trusted code.
 4. Choose **Enable and open** or turn on the account switch. Installing
    never activates the package for a new user. Listeners without a
    launcher show **Enable**.
@@ -126,6 +129,7 @@ account changes in one transaction before switching the running code.
 If the transaction fails, Gamma keeps the previous release. One install or
 removal runs at a time. The package is unpacked and imported outside the
 lock every extension request takes, so a slow module holds up nobody else.
+A package's `validate` runs outside it too.
 An interrupted install leaves an `.install-*` folder that the next start
 removes. Other folders stay, since a restored database may need them.
 
@@ -248,9 +252,9 @@ are discovered separately. A folder wins a duplicate id.
 
 | Operation | Effect |
 |---|---|
-| Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences and storage. |
-| Clear data | After disabling or removing a package, deletes preferences, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
-| Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. |
+| Disable | Removes launchers and open views for the account, disposes listeners, stops scheduling, invalidates pending writes and archives Inbox items. Keeps preferences, [permissions](#permissions) and storage. |
+| Clear data | After disabling or removing a package, deletes preferences, permissions, storage and related Inbox entries. Existing workspace pages remain. Task summaries follow normal job retention. |
+| Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. Everybody's permissions are forgotten, since another package may come under the same id. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
 | Turn off **Allow installs** | Stops managed GitHub code for everyone and blocks new installations. Operator folders still run. Turning it on brings everything back, so uninstall a bad package first. |
@@ -299,7 +303,7 @@ Use a stable lowercase id of 2–64 characters, starting with a letter and
 ending with a letter or digit. Hyphens and single dots are allowed inside.
 Versions use `x.y.z`. For `apiVersion`, use `2` for baseline API 2 or a
 caret and the minimum compatible version in that major, such as
-`"^2.0.0"`. See the [compatibility table](../extensions/standard.md#declare-compatibility).
+`"^2.1.0"`, which `permissions` and `chat` need. See the [compatibility table](../extensions/standard.md#declare-compatibility).
 Contribution ids are unique within their kind and
 start with a letter, followed by letters, digits, dots, underscores or
 hyphens, up to 64 characters. `description` is optional. `icon` can be
@@ -319,7 +323,8 @@ to use the same manifest reader without executing package code. The
 | `commands` | An array of `{id, title?}` implemented by the named exports in the `commands` object of `ui.js`. |
 | `layouts` | An array of `{id, title?, left?, right?, bottom?}` dock arrangements. |
 | `activate` | Set to `true` to run an optional `activate(gamma)` from `ui.js` when the account enables the package. |
-| `actions` | An array of `{id, title?, background?, schedule?}` backed by the `actions` dictionary in `server.py`. |
+| `actions` | An array of `{id, title?, background?, schedule?, chat?}` backed by the `actions` dictionary in `server.py`. `chat` offers one to the [chat's assistant](#actions-for-the-assistant). |
+| `permissions` | An object of names and reasons: what the package [asks each person for](#permissions). |
 
 ### Views and placement
 
@@ -396,17 +401,19 @@ across the package's views and commands in the current workspace.
 
 | API | Contract |
 |---|---|
-| `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. |
-| `gamma.configure({ settings, zone, schedules }, expected?)` | Each field is optional. Pass the state at the start of an edit as `expected` to check its revision. A supplied settings object or schedule map replaces the previous one. Await completion before invoking an action with the new settings. |
-| `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job}` for background work. A rejected request throws. |
+| `gamma.getState()` | Reads the same state views receive. Fields are `settings`, `permissions`, `revision`, `storageVersion`, `zone`, `schedules`, `running` and `error`. `permissions.ai` says whether this person [allows it now](#permissions). |
+| `gamma.configure({ settings, zone, schedules }, expected?)` | Each field is optional. Pass the state at the start of an edit as `expected` to check its revision. A supplied settings object or schedule map replaces the previous one. Other fields are ignored. Await completion before invoking an action with the new settings. |
+| `gamma.backend.call(name, args = {})` | Resolves to the action's JSON value or `{job}` for background work. A rejected request throws. The state is read again either way, since a failed action keeps what it [saved](#save-during-a-long-action). |
+| `gamma.permissions.request(name)` | Asks the person for a declared [permission](#permissions) and resolves to whether they allow it. New in API 2.1.0, and missing in an older app: call it as `gamma.permissions?.request("ai")`. |
 | `gamma.storage.list()`, `get(key)` | List `{key, updated}` records in key order or read a value. A missing key yields `undefined`. Watch `state.storageVersion` to refresh data. |
 | `gamma.storage.set(key, value, expected?)`, `delete(key, expected?)`, `update({set, delete}, expected?)` | Write a key, remove it, or atomically apply an object of writes and a list of removals. |
 | `gamma.views.open(id, target?)` | Open this package's named view. Use the component's `close()` to close the current view. |
 | `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
 | `gamma.layouts.apply(id)` | Apply a declared dock preset. |
-| `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. |
+| `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. Since API 2.1.0, `openPage` resolves once the page is open. |
 | `gamma.workspace.createPage(title)`, `importPdf(url)` | Use the normal library commands. Both are null when the workspace cannot be edited. |
 | `gamma.events.on(name, handler)` | Subscribe to `page.opened` or `page.closed` events carrying `{id}`. Returns an unsubscribe function. |
+| `gamma.chat.quote(text)` | Opens the chat with `text`, Markdown, as a quote in its composer, for the person to ask about. They can remove it, and nothing is sent until they send it. So it needs no permission. A message takes 6 quotes of up to 8,000 characters each. A dialog of the extension closes. The quote goes to the chat on screen, and opening a page changes that: to quote about a page, `await gamma.workspace.openPage(id)` first. New in API 2.1.0. |
 | `gamma.showMessage(text)` | Show an ordinary status message. |
 
 Browser code loads on demand unless the package declares `"activate": true`.
@@ -459,7 +466,8 @@ actions = {"add": add, "snapshot": snapshot}
 settings object or raises `ValueError` with a correction. It must accept
 an empty object on initial activation. `ctx.now` is a timezone-aware
 datetime. `ctx.scheduled` identifies a scheduled invocation. `ctx.progress()`
-reports progress and checks for cancellation in a background job.
+reports progress in a background job. It also ends the action there once the
+person stopped it: a background job, or anything the assistant started.
 
 `ctx.storage` is a mutable mapping. Assign values back after changing them.
 `ctx.notify(message, target="")` creates a private Inbox item. Its opaque
@@ -473,12 +481,210 @@ fetches bytes from a public registry using Gamma's online services setting,
 network guard and shared cache. Use a common rate group for provider hosts
 sharing a request limit. Never cache private requests or credentials here.
 
+`ctx.configure(settings)` (API 2.1.0) replaces the account's settings from an
+action, for example to keep a choice the person made in the chat. It runs
+`validate`, and `ctx.settings` has the new value at once. The settings are
+stored when the action succeeds, together with its other changes, and give
+the account a new revision. As after a change by hand, other work of the old
+revision ends and a settings form that is open gets a 409. Schedules and
+permissions stay as they are.
+
+### Permissions
+
+A package says in its manifest what it asks each person for, and why. `ai`
+is the only permission so far. It needs `"apiVersion": "^2.1.0"`.
+
+```json
+{ "permissions": { "ai": "Writes a short digest of what you read." } }
+```
+
+The reason is 1 to 200 characters, and people read it before they answer.
+An unknown name is an error.
+
+- **Asking.** Gamma asks when somebody turns the package on and there is no
+  answer yet. Nothing is allowed before. They can turn it on without
+  allowing anything, so the package has to work without.
+- **Changing the answer.** **Options → Permissions** on the extension's page
+  has the switch, the model its requests go to (**Same as chat** by default)
+  and today's requests. A change acts at once and never runs the package's
+  code. Like a change of the settings, it ends what the package is doing.
+- **After an update.** A permission that the new version adds is off and
+  marked **New permission** there. **Update all** leaves such a version for a
+  review of its own.
+- **Asking again.** `await gamma.permissions?.request("ai")` opens the
+  question from the package. Call it from a click, never by itself. It
+  resolves to `true` when the person allows it or already did, and to `false`
+  after a no, or when the question is closed or the extension turned off. For
+  a name the manifest doesn't have it rejects. `state.permissions.ai` has the
+  current answer, and views get a new state when it changes.
+- **Older apps.** `apiVersion` is about the server. An app that is older than
+  its server, such as a window that was open during the update, has no
+  `gamma.permissions` and asks nothing when the package is turned on.
+- **Keeping it.** The answers stay when the package is turned off or updated.
+  Uninstalling it and **Clear data** forget them.
+
+**A permission is the person's consent to one part of Gamma's own API. It is
+not a sandbox.** `ctx.ai` refuses without it, and that is all it does. The
+Python of a package runs in the server process, with its files, credentials
+and every account's data, and its JavaScript runs in the signed-in app, so a
+package that means harm can go around the question. Install only code you
+trust.
+
+### Ask the person's AI model
+
+`ctx.ai` sends a request to the AI model of the account the action runs for,
+if that person [allows it](#permissions). The package never sees a key.
+
+```python
+def digest(ctx, args):
+    titles = "\n".join(ctx.storage.get("titles", []))
+    text = titles
+    if ctx.ai.available:
+        try:
+            text = ctx.ai.text("Sum these pages up in two sentences:\n" + titles)
+        except ctx.ai.Error as exc:
+            ctx.notify(f"No digest by AI today. {exc}")
+    ctx.save("digest", lambda old: text)
+```
+
+A request takes a while. [`ctx.save`](#save-during-a-long-action) stores the
+result also when something else was stored in the meantime.
+
+| Call | Result |
+|---|---|
+| `ctx.ai.available` | Whether a request has a chance now: allowed, a model is set up, requests left today, and the server isn't read-only. |
+| `ctx.ai.text(prompt, system="")` | The answer as text. |
+| `ctx.ai.json(prompt, system="")` | The object or array in the answer, also when it stands in a code fence or between sentences. Without one it asks a second time, for JSON only. Describe the shape in the prompt and check what comes back. |
+| `ctx.ai.Error` | What both raise when there is no answer. |
+
+A prompt is text only. Gamma keeps no answers and no conversation, so each
+request says everything it needs.
+
+`ctx.ai.Error` is a `ValueError`. Its text is a sentence for the person, so an
+action that doesn't catch it fails with a message they understand. The
+provider's own words are only in the server log. `exc.kind` is one of these.
+
+| `kind` | Why |
+|---|---|
+| `permission` | The person doesn't allow it. |
+| `limit` | The package has used its requests for today. |
+| `read_only` | The server takes no changes at the moment. |
+| `not_configured`, `auth`, `blocked`, `bad_endpoint` | No model is set up, or its connection has to be corrected in Settings → AI. |
+| `allowance` | The server's shared AI allowance is used up. |
+| `rate` | Too many requests at once, at the provider or here. |
+| `overloaded`, `unreachable` | The provider has a problem or did not answer. |
+| `too_long` | The prompt is too long, for Gamma or for the model. |
+| `cut_off` | The answer reached its length limit. A part of an answer is never returned. |
+| `unreadable` | `ctx.ai.json` found no JSON in the second answer either. |
+| `other` | Anything else. |
+
+| Limit | |
+|---|---|
+| Requests | 200 a day for each person and package. The day begins at midnight UTC |
+| At once | 3 for each person and package, so that their chat still gets through. An interactive action is refused when no place is free. A background one waits up to a minute |
+| Prompt | 200,000 characters together with `system` |
+| Answer | As many tokens as the chat allows for that model, usually 8,192 or more |
+| Waiting for the provider | 60 seconds in an interactive action, 120 in a background one. Use a background action for anything long |
+
+**What counts** is every request that Gamma sends, a failed one too. The
+second try of `ctx.ai.json` is one more. So is the one repetition that a
+background action makes about five seconds after `rate`, `overloaded` or
+`unreachable`. A request without permission, over the limit or without a free
+place doesn't count. The tokens are the
+person's own use, and appear under the extension's name in **Settings → AI →
+Usage**.
+
+Before each request Gamma checks that the package is still on and allowed. If
+the person stops the job, or changes the package's settings or permissions
+meanwhile, the action ends there and stores nothing more. `except Exception`
+doesn't catch that.
+
+### Actions for the assistant
+
+An action with `chat` can be used by the assistant in the chat. Without it
+the assistant never learns that the action exists. It needs
+`"apiVersion": "^2.1.0"`.
+
+```json
+{
+  "actions": [
+    { "id": "list", "title": "List counted pages",
+      "chat": { "description": "The pages counted as read, newest first.", "changes": false,
+                "arguments": { "limit": { "type": "integer", "description": "How many, 20 by default" } } } },
+    { "id": "count", "title": "Count a page",
+      "chat": { "description": "Add a page to the reading count.",
+                "arguments": { "title": { "type": "string", "description": "Its title", "required": true } } } }
+  ]
+}
+```
+
+| Field of `chat` | |
+|---|---|
+| `description` | What the action does, for the assistant. 1 to 500 characters |
+| `changes` | Whether it changes something. `true` when left out, so an action that says nothing asks first |
+| `arguments` | At most 12, by name: a letter, then letters, digits and underscores, up to 40 characters |
+
+An argument has a `type` and a `description` of 1 to 300 characters. The
+type is `string`, `integer`, `number`, `boolean` or `strings`, a list of
+text. `"required": true` is optional. `choices` lists 1 to 30 values that a
+`string` or `strings` may have. The `chat` fields of one package take at most
+8,000 characters together as JSON, counted with the defaults filled in, since
+the assistant reads them with every message.
+
+**An action with `"changes": false` is held to it.** Whoever calls it, a write
+to `ctx.storage`, `ctx.save`, `ctx.configure`, `ctx.notify` and `ctx.dismiss`
+raise `ValueError`. So does `ctx.ai`, since a request spends the person's
+money, and `ctx.ai.available` is false. Gamma sees only its own API, so an
+action that changes something on another service must not say `false`. A
+background action always counts as changing something, and `"changes": false`
+on one is an error.
+
+How the assistant comes to use one:
+
+1. The person types `@` in the chat and picks the extension, at most three at
+   a time. It stays attached for the messages that follow. The assistant sees
+   nothing of an extension that isn't attached.
+2. It reads the titles, descriptions and arguments from the manifest, and
+   calls an action through one of two tools: `extension_read` for those that
+   change nothing, `extension_act` for the others
+   ([ai_tools.md](ai_tools.md#extension_read--extension_act-both-scopes)).
+   Their permissions in Settings → AI are **Read from extensions**, allowed
+   by default, and **Use extensions**, which asks by default.
+3. Before an action that asks, a card shows its title and each argument's
+   value with the argument's `description`. So the person reads those too.
+   Gamma cannot undo what the action does.
+4. Gamma checks the arguments against the manifest: an unknown or missing one
+   or a wrong type goes back to the assistant and the action doesn't run. A
+   call from your own `ui.js` isn't checked this way, so an action still
+   checks what it gets.
+5. The action runs as it does from a view. The chat waits up to 90 seconds for
+   a background one, which then goes on in the [task tray](tasks.md). Views
+   of the extension that are open read the new state. After **Stop**, an
+   interactive action stores nothing more, except what it already saved with
+   `ctx.save`.
+
+Return what the assistant needs, as JSON, and keep it short: it gets at most
+20,000 characters. The text of a `ValueError` goes to it too, so say what to
+do instead.
+
+**The result is private and is not saved with the chat.** The saved step only
+says that the action ran or failed, and the assistant calls it again when it needs the
+data later. What the assistant **writes** from a result is part of the chat
+like any answer, for everybody who can read that chat. The result also goes to
+the person's AI provider, as everything in a chat does. Say so in your README
+if your data is sensitive.
+
+Only a person signed in to their own account can attach an extension. Guests,
+share links, integration tokens, agents on a computer and MCP clients have
+neither tool.
+
 ### Storage
 
 Code and data have separate lifetimes. The server keeps private configuration
 and JSON data in `GAMMA_DATA_DIR/users.db`, keyed by immutable account and
-package ids. `extension_accounts` holds activation, settings, the time zone
-and revisions. `extension_schedules` holds only configured action triggers.
+package ids. `extension_accounts` holds activation, settings, the time zone,
+revisions, [permissions](#permissions), the chosen AI model and today's number
+of AI requests. `extension_schedules` holds only configured action triggers.
 `extension_storage` holds arbitrary keys and their values and timestamps.
 Account deletion removes all three.
 Workspace backups and mirrors exclude them. The ordinary server backup includes them.
@@ -491,8 +697,9 @@ An account can store 512 values per package with a total of 32 MiB and
 1 MiB limit. This is general JSON storage. It provides no secret vault or
 writable package filesystem. Keep credentials out of preferences and code.
 
-An action stages its writes. Success commits storage, Inbox changes and any
-schedule advancement together. Errors leave the previous data intact.
+An action stages its writes. Success commits storage, settings, Inbox changes and any
+schedule advancement together. Errors leave the previous data intact,
+apart from what [`ctx.save`](#save-during-a-long-action) stored.
 A settings change invalidates pending invocations. A concurrent storage
 write also invalidates a stale action that only sends a notification.
 Reload and recompute from current values after a conflict.
@@ -515,7 +722,39 @@ revision alone. Without an explicit state the client uses its current
 snapshot. A stale request returns HTTP 409. Preserve the draft, show the
 conflict and let the user reload before saving. A successful action
 remains successful if the subsequent read fails. Retry the read to avoid
-repeating side effects.
+repeating side effects. The client also reads the state again after an
+action that failed, because `ctx.save` may have kept part of its work.
+
+#### Save during a long action
+
+Writes to `ctx.storage` are stored at the end, and only if nothing else was
+stored since the action began. For an action that takes a minute, that means
+a click in a view can throw its work away. `ctx.save(key, change)` (API 2.1.0)
+stores one value now.
+
+```python
+def digest_all(ctx, args):
+    for day in args["days"]:
+        text = ctx.ai.text("Sum up this day:\n" + ctx.storage[f"pages:{day}"])
+        ctx.save("digests", lambda old: {**(old or {}), day: text})
+```
+
+- **`change` gets the current value**, or `None`, and returns the new one, or
+  `None` to remove it. It may run again when something else was stored in the
+  meantime, so neither write is lost. Compute the value from its argument, and
+  do nothing else in it. After 20 tries the action fails with a conflict.
+- **What it stored stays**, also when the action fails or is stopped later. A
+  scheduled action that failed [runs again](#jobs-and-recovery), so a piece has
+  to bear being saved twice. Put a result under a key of its own, such as its
+  day, rather than append to a list or add to a number.
+- **An action uses either this or writes to `ctx.storage`, never both.** The
+  second kind raises `ValueError`. Reading `ctx.storage` works with both and
+  shows what was saved.
+- **Notices and `ctx.configure` still wait for the end.** After a `ctx.save`
+  they are stored even if other data changed meanwhile.
+
+An open view sees each piece the next time the state is read, about every
+five seconds while the job runs.
 
 ### Jobs and recovery
 
@@ -527,7 +766,12 @@ earlier result. One background job can run per account and package.
 Two manual calls with empty arguments to the same action and revision
 can share a job. A manual call that conflicts with a scheduled run or
 another action returns 409. The [task tray](tasks.md) shows background
-actions and lets the user stop them. When a due action finds the package
+actions and lets the user stop them. Stop works at the next `ctx.progress()`,
+`ctx.save` or AI request. An action that goes on for five seconds after Stop
+is left behind: its job ends, and what it stores or sends to the Inbox later
+is discarded. Its thread, with any other effect it has, lasts until it
+returns or Gamma restarts. The server runs four extension jobs at once,
+apart from exports and other tasks. When a due action finds the package
 busy, Gamma checks the blocked time again as the active job ends. This
 lets simultaneous triggers run in sequence, including at the end of a day.
 
@@ -562,9 +806,9 @@ links have no access. Writes supply the current configuration `revision`
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/extensions` | Manifest summaries and this account's activation state. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
-| `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone` or `schedules`. Returns the catalog. |
-| `GET /api/extensions/{id}` | Settings, time zone, schedules, storage version and job status. |
+| `GET /api/extensions` | Manifest summaries and this account's activation state. A package that asks for a permission also has `grants` (the answers, without a name that was never asked), `aiModel` (`""`: as the chat) and `aiToday: {used, limit}`. An incompatible entry includes `incompatible: true`, `apiVersion` and `hostApiVersion`. |
+| `PUT /api/extensions/{id}` | Set `enabled`, optionally update `settings`, `zone`, `schedules`, `grants` or `aiModel`. What is left out stays. With only `grants` or `aiModel` on an enabled package, none of its code runs. Returns the catalog. |
+| `GET /api/extensions/{id}` | Settings, `permissions` (what is allowed now), time zone, schedules, storage version and job status. |
 | `GET /api/extensions/{id}/assets/{file}?build=…` | Read an enabled browser module or stylesheet. |
 | `POST /api/extensions/{id}/actions/{name}` | Invoke with `{revision, args}`. Returns `{result}` or `{job, task}` for the host. The browser API exposes the job id as `{job}`. |
 | `GET /api/extensions/{id}/storage` | List keys and timestamps. Add `?name=…` for a single value. |

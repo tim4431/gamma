@@ -15,7 +15,8 @@ export function createClient(item, host) {
   const asset = (file) => url + "/assets/" + file + "?build=" + item.build + "&instance=" + instance;
   const listeners = new Set();
   const events = new Map();
-  let snapshot = { state: null, pending: false, error: "" };
+  // `question`: a permission the package asks for now ({name, answered, settle}).
+  let snapshot = { state: null, pending: false, error: "", question: null };
   let latestRead;
   let modulePromise;
   let disposed = false;
@@ -64,14 +65,11 @@ export function createClient(item, host) {
     try {
       const state = await stateNow();
       current();
-      const result = await operation(state);
-      // A failed refresh must not make the caller repeat an action that
+      // Also after a failure: an action keeps what it saved before it. A
+      // failed refresh must not make the caller repeat an action that
       // already committed. The view reports the read error separately.
-      await reload();
-      return result;
-    } catch (error) {
-      if (error.status === 409) await reload();
-      throw error;
+      try { return await operation(state); }
+      finally { await reload(); }
     } finally {
       if (!--pending) update({ pending: false });
     }
@@ -91,14 +89,37 @@ export function createClient(item, host) {
     if (!entry) throw new Error(t("Unknown extension contribution."));
     return entry;
   };
+  // True once this person allows it. Closing the question is a no for now.
+  async function permit(name) {
+    current();
+    if (!Object.hasOwn(item.permissions || {}, name)) throw new Error(t("This extension does not declare that permission."));
+    let state;
+    try { state = await load(); }
+    catch (error) { if (!disposed) throw error; }
+    if (disposed) return false;
+    if (state.permissions[name]) return true;
+    if (!snapshot.question) {
+      let settle;
+      const answered = new Promise((resolve) => { settle = resolve; });
+      update({ question: { name, answered, settle } });
+    }
+    return snapshot.question.answered;
+  }
+  function conclude(granted) {
+    const { question } = snapshot;
+    update({ question: null });
+    question?.settle(granted);
+  }
   const importPdf = (url) => { current(); return host.importPdf(url); };
   const createPage = (title) => { current(); return host.createPage(title); };
   const gamma = {
     id: item.id,
     getState: async () => load(),
-    configure: (changes, expected) => change(async (state) => {
-      await host.save({ ...item, revision: (expected || state).revision }, { ...changes, enabled: true });
+    // Only what belongs to the package: a permission is the person's answer.
+    configure: ({ settings, zone, schedules } = {}, expected) => change(async (state) => {
+      await host.save({ ...item, revision: (expected || state).revision }, { settings, zone, schedules, enabled: true });
     }),
+    permissions: { request: permit },
     storage: {
       async list() {
         current();
@@ -153,10 +174,22 @@ export function createClient(item, host) {
       get importPdf() { current(); return host.context().canEdit ? importPdf : null; },
       get createPage() { current(); return host.context().canEdit ? createPage : null; },
     },
+    // Into the open chat's composer as a quote. Only the person sends it.
+    chat: { quote(text) { current(); host.quote(String(text)); } },
     showMessage(message) { current(); host.status(String(message)); },
   };
   return {
     item, gamma, asset, module, reload,
+    // The answer to `question`, stored before the package hears it.
+    // `known`: the one the catalog has. A second no changes nothing, so it
+    // leaves a running action alone, unless a yes came from elsewhere meanwhile.
+    async answer(granted, known) {
+      const { name } = snapshot.question;
+      if (granted || known === undefined || (await load()).permissions[name]) await change((state) =>
+        host.save({ ...item, revision: state.revision }, { enabled: true, grants: { [name]: granted } }));
+      conclude(granted);
+    },
+    dismiss: () => conclude(false),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     snapshot: () => snapshot,
     emit(name, value) {
@@ -165,6 +198,6 @@ export function createClient(item, host) {
           .catch((error) => host.status(error.message));
       }
     },
-    dispose() { disposed = true; events.clear(); listeners.clear(); },
+    dispose() { disposed = true; snapshot.question?.settle(false); events.clear(); listeners.clear(); },
   };
 }

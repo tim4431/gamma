@@ -1503,10 +1503,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // Double-click / Enter / context-menu "Open": the old single-click behavior.
   // `block`: a block of the page to land on (openBlock).
-  function openPage(id, block = "") {
+  async function openPage(id, block = "") {
     if (!id) return;
     clearSelection();
-    openBlock(id, { restoreScroll: true, block });
+    await openBlock(id, { restoreScroll: true, block });
   }
 
   // A tab's Show in folder view (and the file's own directory's crumb): home, on the directory `dir` of the synced
@@ -2587,7 +2587,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const group = groupOf(tabLayoutRef.current, id);
       if (group) activateTabGroup(group.id, id);
     },
-    onStatus: setStatus, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
+    onStatus: setStatus, onChat: showChat, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
     ready: wsReady, onBrowse: () => setOpenPopover(null), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
       setOpenPopover(null);
@@ -6092,6 +6092,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
     // dialog's is (tasks/useTasks.js adopt).
     if (ev.action?.kind === "export" && ev.action.job && !ev.action.error) {
       tasks.adopt(ev.action.job, { download: "auto" });
+      return;
+    }
+    // An extension's action, a failed one too since what it saved stays: its
+    // open view reads its data again. The chip names a background one's job,
+    // which joins this tab's tasks.
+    if (ev.action?.extension) {
+      extensions.refresh(ev.action.extension.id);
+      if (ev.action.job) tasks.fetchJob(ev.action.job).then((job) => tasks.adopt(job)).catch(() => {});
       return;
     }
     if (!focusedBlockId) return;
@@ -13063,6 +13071,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}

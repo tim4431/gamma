@@ -3667,13 +3667,17 @@ export async function settingsScenarios(env) {
         await master.check();
         if ((await eachTool.getAttribute("aria-expanded")) !== "true") await eachTool.click();
         for (const kind of ["Folder chat", "PDF chat", "Notes chat"]) await choosePreset(kind, "Allow all");
-        assertEq(await countOf("Folder chat").innerText(), "21 allowed", "every folder tool allowed");
+        assertEq(await countOf("Folder chat").innerText(), "22 allowed · 1 asks first", "every folder tool allowed but an extension's actions");
         assertEq(await stateOf("Rename pages"), "Allow");
         assertEq(await permission("Rename pages", "PDF chat").count(), 0);
         // The deletions take every state, Allow all allows them, and they are a folder chat's alone.
         assertEq(await stateOf("Organize folders and labels"), "Allow");
         assertEq(await stateOf("Delete folders and labels"), "Allow", "Allow all allows deleting too");
         assertEq(await stateOf("Delete pages"), "Allow");
+        for (const kind of ["Folder chat", "PDF chat", "Notes chat"]) {
+          assertEq(await stateOf("Read from extensions", kind), "Allow");
+          assertEq(await stateOf("Use extensions", kind), "Ask", "what Gamma cannot undo still asks");
+        }
         assertEq(await presetOf("Folder chat"), "Allow all");
         for (const tool of ["Delete folders and labels", "Delete pages"]) {
           assertEq(await permission(tool, "PDF chat").count(), 0, `${tool} is a folder chat's`);

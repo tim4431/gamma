@@ -1,10 +1,20 @@
-import React, { useCallback, useLayoutEffect, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLeave } from "./leave.js";
 import { arriving } from "./motion.js";
 
 // The shells of the surfaces that come and go (docs/dev/ui-design.md,
 // "Motion"): each arrives with its recipe in motion.css and leaves through
 // useLeave. Their props go to the element they render.
+
+// The focused control gone (a question answered, or what it asked about
+// over; a button disabled while its work runs): the dialog `ref` takes the
+// focus back, so Escape and Tab stay its own. `on`: no other dialog is over it.
+export function useHeldFocus(ref, on = true) {
+  useEffect(() => {
+    const active = document.activeElement;
+    if (on && (!active || active === document.body || active.disabled)) ref.current?.focus({ preventScroll: true });
+  });
+}
 
 // The backdrop of the one dialog surface ("Dialogs"): `.reportOverlay`,
 // with its `.reportModal` (or the settings modal) inside. It fades in as

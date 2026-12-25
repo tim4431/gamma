@@ -4620,6 +4620,12 @@ html.appFocusFullscreen, html.appFocusFullscreen body { overflow: hidden; oversc
 }
 :is(.chatApprovalDiff, .hlReviewDiff) ins, ins.mdDiff { background: color-mix(in srgb, var(--ok) 16%, transparent); text-decoration: none; }
 .chatApprovalArg { color: var(--text-muted); }
+/* The arguments of an extension's action: what each is over its value. */
+.chatApprovalRows { margin-bottom: 0; }
+.chatApprovalRows > div + div { margin-top: var(--space-2); }
+.chatApprovalRows dt { color: var(--text-muted); }
+.chatApprovalRows dt .chatApprovalArg { font-weight: 600; }
+.chatApprovalRows dd { margin: 0; color: var(--text-primary); }
 .chatApprovalActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .chatApprovalSpacer { flex: 1; }
 .chatApprovalStatus { margin-top: 8px; color: var(--text-secondary); }
@@ -5528,6 +5534,8 @@ a.shareBrand:hover { background: var(--bg-hover); }
 .chatReferenceChip .crumbBtn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .chatReferenceChip svg { flex-shrink: 0; }
 .chatReferenceChip .uiClose { flex-shrink: 0; margin-right: 3px; }
+/* An extension the chat can't use now: turned off, or its tools are. */
+.chatReferenceChip.off .crumbBtn { color: var(--text-dim); }
 /* --- Login page --- */
 /* The card hangs from a fixed height near the optical centre instead of being
    centred: an error box appearing mid-form grows it downward, so the fields

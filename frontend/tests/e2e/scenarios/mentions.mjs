@@ -1,4 +1,7 @@
-import { Account, fakeAiModels, wanted } from "../harness.mjs";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { Account, ROOT, Server, fakeAiModels, wanted } from "../harness.mjs";
 
 export async function mentionScenarios(env) {
   const { server, browser, step, openPage, assert, assertEq, assertNoProblems, until, makePdf } = env;
@@ -379,4 +382,305 @@ export async function mentionScenarios(env) {
       assertNoProblems(page);
     } finally { await ctx.close(); }
   });
+
+  await extensionMentions(env);
+}
+
+// Extensions attached with "@" (chat/chatExtensions.js), on a server of
+// their own: the suite's Reading digest, whose actions answer at once, its
+// Reading list, which has none for the chat, and a recap written here,
+// whose action runs in the background. toolModel answers for the AI.
+async function extensionMentions({ browser, step, openPage, assert, assertEq, assertNoProblems, until }) {
+  const server = new Server({ application: "extensions_e2e:app", env: { PYTHONPATH: path.join(ROOT, "backend", "tests") } });
+  const model = await toolModel();
+  try {
+    const root = server.env.GAMMA_EXTENSIONS_DIR = path.join(server.dir, "extensions");
+    for (const name of ["reading-digest", "reading-list"]) {
+      fs.cpSync(path.join(ROOT, "frontend/tests/e2e/packages", name), path.join(root, name), { recursive: true });
+    }
+    fs.mkdirSync(path.join(root, "recap"));
+    fs.writeFileSync(path.join(root, "recap", "gamma.json"), JSON.stringify({
+      id: "example.recap", name: "Weekly recap", version: "1.0.0", apiVersion: "^2.1.0", icon: "grid",
+      actions: [{ id: "write", title: "Write the recap", background: true, chat: { description: "Write this week's recap." } }],
+      commands: [{ id: "ask", title: "Ask about the week" }],
+    }));
+    fs.writeFileSync(path.join(root, "recap", "ui.js"), 'export const commands = { ask: (gamma) => gamma.chat.quote("**Weekly recap**") };\n');
+    fs.writeFileSync(path.join(root, "recap", "server.py"), 'actions = {"write": lambda ctx, args: "Written."}\n');
+    await server.start();
+    await server.manage("create-user", "ext-chat", "reader-password");
+    const user = await new Account(server, "ext-chat", "reader-password").login();
+    const enable = async (id, enabled, grants) => {
+      const { revision = "" } = (await user.api("/api/extensions")).extensions.find((item) => item.id === id);
+      await user.api(`/api/extensions/${id}`, { method: "PUT", body: { enabled, revision, ...(grants ? { grants } : {}) } });
+    };
+    await enable("example.digest", true, { ai: false });
+    await enable("example.recap", true);
+    await enable("example.reading-list", true); // no action for the chat
+    await user.api("/api/ai/providers", { method: "POST", body: { protocol: "openai",
+      name: "Stand-in model", api_key: "e2e-tools-only", base_url: model.base, models: "tool-model" } });
+    // The chat of a new page called `title`, or without one the library's,
+    // which an extension's own tab shows too.
+    const open = async (title, opts) => {
+      const notes = title ? await user.api("/api/pages", { method: "POST", body: { title } }) : { id: "home" };
+      const ctx = await user.context(browser, opts);
+      await ctx.addInitScript(() => localStorage.setItem("gamma-ai-login-check", "off"));
+      const page = await openPage(ctx, `${server.base}/?${title ? `page=${notes.id}&` : ""}ws=${user.ws}`);
+      if (opts?.isMobile) await page.locator(".phoneTabBar .phoneTab", { hasText: "Chat" }).tap();
+      const requests = [];
+      page.on("request", (request) => { if (request.url().endsWith("/api/ai/chat")) requests.push(request.postDataJSON()); });
+      const input = page.getByRole("combobox", { name: "Message AI" });
+      await input.waitFor();
+      await page.waitForLoadState("networkidle");
+      const chips = page.locator(".chatReferenceChip");
+      const saved = async () => (await user.api(`/api/chats/${notes.id}`)).messages || [];
+      const answered = (text) => until(async () => (await saved()).at(-1)?.text === text, { what: `the reply “${text}” is saved` });
+      return { ctx, page, input, requests, chips, saved, answered };
+    };
+    const options = (page) => page.getByRole("listbox", { name: "Extensions and library pages" }).getByRole("option");
+
+    for (const phone of [false, true]) {
+      await step(`mentions: what an extension quotes opens the chat, goes with the message and is sent by the person alone${phone ? ", on a phone" : ""}`, async () => {
+        const { ctx, page, input, requests, answered } = await open("", phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+          : { viewport: { width: 1440, height: 900 } });
+        const quotes = page.locator(".chatSelChips .isQuote");
+        try {
+          if (phone) await page.locator(".phoneTabBar .phoneTab", { hasText: "Library" }).tap();
+          else await page.getByRole("button", { name: "Close Chat", exact: true }).click();
+          await input.waitFor({ state: "hidden" });
+          await page.locator('[data-guide="header.account"]').click();
+          await page.getByRole("menuitem", { name: "Reading digest", exact: true }).click();
+          await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+          await quotes.getByText("Optical tweezers").waitFor();
+          await until(() => input.evaluate((box) => box === document.activeElement), { what: "the box is ready for the question" });
+          if (!phone) {
+            await page.getByRole("button", { name: "Ask about traps", exact: true }).click();
+            await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+            await quotes.nth(1).waitFor();
+            assertEq(await quotes.count(), 2, "the same one is not quoted twice");
+            // More at once than a message takes: the first ones, and a word about the rest.
+            await page.getByRole("button", { name: "Ask about ten", exact: true }).click();
+            await page.getByText("A chat message quotes at most 6 passages").waitFor();
+            assertEq(await quotes.count(), 6);
+            while (await quotes.count()) await quotes.first().getByRole("button", { name: "Remove this quote" }).click();
+            // From a dialog, which gives way to the chat.
+            await page.locator('[data-guide="header.account"]').click();
+            await page.getByRole("menuitem", { name: "Weekly recap", exact: true }).click();
+            await page.getByRole("dialog").getByRole("button", { name: "Ask about the week" }).click();
+            await quotes.getByText("Weekly recap").waitFor();
+            assertEq(await page.getByRole("dialog").count(), 0);
+            await until(() => input.evaluate((box) => box === document.activeElement), { what: "the box is ready after the dialog" });
+            await quotes.getByRole("button", { name: "Remove this quote" }).click();
+            await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+            await quotes.getByText("Optical tweezers").waitFor();
+          }
+          assertEq(requests.length, 0, "quoting sends nothing");
+          model.turn(null, "With light.");
+          await input.fill("How do they work?");
+          await page.getByRole("button", { name: /^Send/ }).click();
+          await answered("With light.");
+          assertEq(requests[0].prompt, "> **Optical tweezers**\n>\n> They hold atoms with light.\n\nHow do they work?");
+          assert(!("extensions" in requests[0]), "the quote attaches no extension");
+          assertEq(await quotes.count(), 0);
+          await user.api("/api/chats/home", { method: "DELETE" });
+          assertNoProblems(page);
+        } finally { await ctx.close(); }
+      });
+    }
+
+    await step("mentions: an extension picked with the keys stays attached, its action waits on a card and shows as a step, and its open view reads again", async () => {
+      const { ctx, page, input, requests, chips, saved, answered } = await open("", { viewport: { width: 1440, height: 900 } });
+      const card = page.locator(".chatApproval");
+      const view = page.locator("section", { has: page.getByRole("button", { name: "Count a page", exact: true }) });
+      try {
+        await page.locator('[data-guide="header.account"]').click();
+        await page.getByRole("menuitem", { name: "Reading digest", exact: true }).click();
+        await view.getByText("0 pages, 0 tries").waitFor();
+        await input.fill("Count it with @");
+        const rows = options(page);
+        await rows.first().waitFor();
+        const offered = await rows.allInnerTexts();
+        assert(offered[0].startsWith("Reading digest") && offered[1].startsWith("Weekly recap"), `above the pages: ${offered}`);
+        assert(!offered.some((text) => text.startsWith("Reading list")), "one without an action for the chat is not listed");
+        await input.pressSequentially("read");
+        await until(async () => (await rows.first().innerText()).startsWith("Reading digest"));
+        await input.press("Enter");
+        assertEq(await input.inputValue(), "Count it with @“Reading digest” ");
+        assertEq(await chips.count(), 1);
+        assertEq(requests.length, 0, "picking it sends nothing");
+
+        model.turn({ extension: "example.digest", action: "count", arguments: { title: "Cold atoms" } }, "Counted it.");
+        await input.press("Enter");
+        await card.getByText("Reading digest: Count a page", { exact: true }).waitFor();
+        assertEq(JSON.stringify(requests[0].extensions), JSON.stringify(["example.digest"]));
+        assertEq([requests[0].permissions.extension_read, requests[0].permissions.extension_act].join(), "allow,ask");
+        const asked = await card.innerText();
+        for (const text of ["title · Its title", "Cold atoms", "cover every extension you attach", "Gamma can't undo what an extension does."]) {
+          assert(asked.includes(text), `the card says “${text}”: ${asked}`);
+        }
+        await view.getByText("0 pages, 0 tries").waitFor();
+        await card.getByRole("button", { name: "Allow once", exact: true }).click();
+        await answered("Counted it.");
+        await view.getByText("1 pages, 0 tries").waitFor();
+        await page.locator(".chatSteps").getByText("1 step · used Reading digest").click();
+        await page.locator(".chatToolAction").getByText("Reading digest: Count a page", { exact: true }).waitFor();
+        const [question] = await saved();
+        assertEq(JSON.stringify(question.contextExtensions), JSON.stringify([{ id: "example.digest", title: "Reading digest", icon: "book" }]));
+
+        // The next message has it too, without a mention.
+        model.turn({ extension: "example.digest", action: "count", arguments: { title: "Ion traps" } }, "Counted that too.");
+        await input.fill("And this one");
+        await input.press("Enter");
+        await card.getByRole("button", { name: "Allow in this chat", exact: true }).click();
+        await answered("Counted that too.");
+        assertEq(JSON.stringify(requests[1].extensions), JSON.stringify(["example.digest"]));
+        await view.getByText("2 pages, 0 tries").waitFor();
+
+        // The same conversation went on elsewhere: read again as this tab wakes, it keeps what is attached.
+        await user.api("/api/chats/home", { method: "PUT", body: { messages: [...await saved(), { id: "elsewhere", role: "user", text: "From the phone" }] } });
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page.locator(".chatBubble.user", { hasText: "From the phone" }).waitFor();
+        await chips.getByText("Reading digest").waitFor();
+        await user.api("/api/chats/home", { method: "PUT", body: { messages: (await saved()).slice(0, -1) } });
+
+        // Reloaded in the person's own workspace, it is still attached; the sent mention opens its view.
+        await page.reload();
+        await chips.getByText("Reading digest").waitFor();
+        await page.getByRole("button", { name: "Close Reading digest", exact: true }).click();
+        await view.waitFor({ state: "hidden" });
+        await page.locator(".chatBubble.user .chatMsgPage", { hasText: "@Reading digest" }).click();
+        await view.getByText("2 pages, 0 tries").waitFor();
+
+        // Turned off elsewhere, its chip says so and a message goes without it; back on, it goes again.
+        await enable("example.digest", false);
+        await page.evaluate(() => window.dispatchEvent(new Event("gamma:extensions")));
+        await chips.getByText("Unavailable extension").waitFor();
+        model.turn(null, "Without it.");
+        await input.fill("Can you still count?");
+        await input.press("Enter");
+        await answered("Without it.");
+        assert(!("extensions" in requests[2]) && !(await saved()).at(-2).contextExtensions, "what isn't enabled isn't sent");
+        await enable("example.digest", true);
+        await page.evaluate(() => window.dispatchEvent(new Event("gamma:extensions")));
+        await chips.getByText("Reading digest").waitFor();
+
+        // Edited, the first message goes with its own extension, whatever is attached now.
+        await page.getByRole("button", { name: "Remove Reading digest from the chat" }).click();
+        assertEq(await chips.count(), 0);
+        model.turn(null, "Counted already.");
+        await page.locator(".chatBubbleRow.user").first().hover();
+        await page.getByTitle("Edit and re-send (removes later messages)").first().click();
+        await page.locator(".chatEditTextarea").fill("Is it counted?");
+        await page.locator(".chatEditTextarea").press("Enter");
+        await answered("Counted already.");
+        assertEq(JSON.stringify(requests[3].extensions), JSON.stringify(["example.digest"]));
+        await chips.getByText("Reading digest").waitFor();
+        await page.getByRole("button", { name: "New chat", exact: true }).first().click();
+        await until(async () => !(await chips.count()), { what: "a new chat has nothing attached" });
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("mentions: on a phone an extension is picked with a tap; its background action joins the task tray, and removed it goes with no more messages", async () => {
+      const { ctx, page, input, requests, chips, answered } = await open("On the phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      try {
+        await input.tap();
+        await input.fill("@weekly");
+        const rows = options(page);
+        await rows.first().getByText("Weekly recap").waitFor();
+        await rows.first().tap();
+        assertEq(await input.inputValue(), "@“Weekly recap” ");
+        assertEq(await chips.count(), 1);
+        // The chat left and opened again has the draft and what was picked for it.
+        await page.locator(".phoneTabBar .phoneTab", { hasText: "Notes" }).tap();
+        await input.waitFor({ state: "hidden" });
+        await page.locator(".phoneTabBar .phoneTab", { hasText: "Chat" }).tap();
+        await chips.getByText("Weekly recap").waitFor();
+        assertEq(await input.inputValue(), "@“Weekly recap” ");
+        await input.fill("@digest");
+        await rows.first().getByText("Reading digest").waitFor();
+        await rows.first().tap();
+        assertEq(await chips.count(), 2);
+        await page.getByRole("button", { name: "Remove Reading digest from the chat" }).tap();
+        assert(await page.locator(".chatPanel").evaluate((el) => el.scrollWidth <= el.clientWidth), "the chat fits a phone");
+        await input.fill("Write it");
+        model.turn({ extension: "example.recap", action: "write" }, "Written.");
+        await page.getByRole("button", { name: "Send", exact: true }).tap();
+        const allow = page.locator(".chatApproval").getByRole("button", { name: "Allow once", exact: true });
+        await allow.waitFor();
+        assert(await page.locator(".chatApproval").evaluate((el) => el.scrollWidth <= el.clientWidth), "the card fits a phone");
+        await allow.tap();
+        await answered("Written.");
+        assertEq(JSON.stringify(requests[0].extensions), JSON.stringify(["example.recap"]));
+        await page.getByRole("button", { name: "Remove Weekly recap from the chat" }).tap();
+        model.turn(null, "Nothing attached.");
+        await input.fill("What else?");
+        await page.getByRole("button", { name: "Send", exact: true }).tap();
+        await answered("Nothing attached.");
+        assert(!("extensions" in requests[1]), "a removed one goes with no message");
+        await page.locator('[data-guide="header.account"]').tap();
+        await page.getByRole("menuitem", { name: /^Background tasks/ }).tap();
+        await page.getByText("Write the recap").first().waitFor();
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+
+    await step("mentions: extensions are offered while their permissions and the chat's tools are on", async () => {
+      const { ctx, page, input } = await open("Permissions");
+      const { value: profile } = await user.api("/api/prefs/profile");
+      const set = async (value) => {
+        await user.api("/api/prefs/profile", { method: "PUT", body: { value: { ...profile, ...value } } });
+        await page.reload();
+        await input.waitFor();
+        // The box is the library's until the page is open, and empties then.
+        await page.waitForLoadState("networkidle");
+        await input.fill("@re");
+      };
+      try {
+        const perms = { extension_read: "off", extension_act: "ask" };
+        await set({ agentPerms: { folder: perms, pdf: perms, notes: perms } });
+        await options(page).first().getByText("Reading digest").waitFor();
+        const none = { extension_read: "off", extension_act: "off" };
+        await set({ agentPerms: { folder: none, pdf: none, notes: none } });
+        await page.getByRole("listbox", { name: "Library pages" }).waitFor();
+        await set({ agentEnabled: false });
+        await page.getByRole("listbox", { name: "Library pages" }).waitFor();
+        assertNoProblems(page);
+      } finally {
+        await ctx.close();
+        await user.api("/api/prefs/profile", { method: "PUT", body: { value: profile || {} } });
+      }
+    });
+  } finally {
+    await server.stop();
+    await model.close();
+  }
+}
+
+// A chat model as the server reaches it (the OpenAI wire): a turn makes the
+// one extension_act call `turn(args, answer)` names, or none for null, then
+// says `answer`. The server's tool check gets its check tool.
+function toolModel() {
+  let args = null, answer = "", calls = 0;
+  const server = http.createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { messages = [], tools = [], stream } = JSON.parse(raw || "{}");
+    const reply = (value) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(value)); };
+    if (req.method !== "POST") return reply({ data: [{ id: "tool-model" }] });
+    if (!stream) return reply({ choices: [{ index: 0, message: { role: "assistant", content: "Reading" }, finish_reason: "stop" }] });
+    const checks = tools.some((tool) => tool.function?.name === "report_ok");
+    const call = checks ? ["report_ok", { status: "ok" }] : args && messages.at(-1)?.role !== "tool" ? ["extension_act", args] : null;
+    const delta = call ? { tool_calls: [{ index: 0, id: `call-${++calls}`, type: "function",
+      function: { name: call[0], arguments: JSON.stringify(call[1]) } }] } : { content: answer };
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const choice of [{ delta, finish_reason: null }, { delta: {}, finish_reason: call ? "tool_calls" : "stop" }]) {
+      res.write(`data: ${JSON.stringify({ choices: [{ index: 0, ...choice }] })}\n\n`);
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
+    base: `http://127.0.0.1:${server.address().port}`,
+    turn: (next, said) => { args = next; answer = said; },
+    close: () => new Promise((closed) => server.close(closed)),
+  })));
 }

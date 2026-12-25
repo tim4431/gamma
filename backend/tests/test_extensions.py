@@ -1,7 +1,10 @@
 """Trusted extension installation, per-account activation, actions and optional triggers."""
 
 import json
+import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -208,6 +211,72 @@ def test_manual_job_deduplicates_and_disable_during_a_fetch(package, monkeypatch
     assert not inbox(client)
 
 
+def test_a_package_that_exits_fails_only_its_own_call(package, monkeypatch):
+    client, _ = account("ext_exit")
+    revision = configure(client)
+    monkeypatch.setitem(package.server.actions, "read", lambda ctx, args: sys.exit(0))
+    with pytest.raises(RuntimeError, match="unexpectedly"):
+        client.post(URL + "/actions/read", json={"revision": revision})
+    monkeypatch.setattr(package.server, "validate", lambda settings: sys.exit(0))
+    with pytest.raises(RuntimeError, match="unexpectedly"):
+        client.put(URL, json={"revision": revision, "enabled": True})
+    assert listing(client)["revision"] == revision
+
+
+def test_slow_validation_holds_up_nobody_and_never_enables_a_replaced_package(client, package, monkeypatch):
+    user, _ = account("ext_slow_validate")
+    other, _ = account("ext_not_waiting")
+    started, proceed = threading.Event(), threading.Event()
+
+    def validate(settings):
+        started.set()
+        assert proceed.wait(20)
+        return settings
+
+    monkeypatch.setattr(package.server, "validate", validate)
+    with ThreadPoolExecutor(2) as workers:
+        saving = workers.submit(user.put, URL, json={"revision": "", "enabled": True})
+        try:
+            assert started.wait(10)
+            assert workers.submit(other.get, BASE).result(timeout=10).is_success
+            monkeypatch.setitem(client.app.state.extensions.installed, KEY, replace(package))
+        finally:
+            proceed.set()
+        assert saving.result().status_code == 409
+    assert not listing(user)["enabled"]
+
+
+def test_stop_frees_an_action_that_never_reports(package, monkeypatch):
+    client, _ = account("ext_hung")
+    revision = configure(client)
+    started, proceed = threading.Event(), threading.Event()
+    left = []
+
+    def hang(ctx, args):
+        left.append(threading.current_thread())
+        started.set()
+        assert proceed.wait(20)
+        ctx.storage["late"] = True
+        ctx.notify("Late")
+
+    monkeypatch.setattr(runner, "STOP_GRACE_S", 0.1)
+    monkeypatch.setitem(package.server.actions, "build", hang)
+    hung = running(client, revision)
+    try:
+        assert started.wait(5)
+        assert client.post(f"/api/jobs/{hung}/cancel").is_success
+        assert jobs.wait(hung)["state"] == "cancelled"
+        # It writes nothing: a newer storage version would refuse the late write by itself.
+        monkeypatch.setitem(package.server.actions, "build", lambda ctx, args: None)
+        assert jobs.wait(running(client, revision))["state"] == "done"
+    finally:
+        proceed.set()
+    left[0].join(10)
+    assert not left[0].is_alive()
+    assert client.get(URL + "/storage").json()["entries"] == []
+    assert not inbox(client)
+
+
 def _schedule(package, owner, at=NOW, daily="08:00", zone="UTC"):
     hour, minute = map(int, daily.split(":"))
     store.save(package, store.get(owner, KEY), enabled=True, at=at, zone=zone, schedules={"build": f"{minute} {hour} * * *"})
@@ -336,6 +405,31 @@ def test_retries_keep_the_previous_data_and_account_deletion_clears_it(package, 
     with connect_users_db() as conn:
         for table in ("extension_accounts", "extension_storage", "extension_schedules"):
             assert not conn.execute(f"SELECT 1 FROM {table} WHERE user_id = ?", (owner,)).fetchone()
+
+
+def test_a_stopped_occurrence_is_skipped_even_when_the_action_fails(package, monkeypatch):
+    user, owner = account("ext_stop_scheduled")
+    _schedule(package, owner)
+    started, proceed = threading.Event(), threading.Event()
+
+    def fetch(ctx, args):
+        started.set()
+        assert proceed.wait(10)
+        raise ValueError("Service unavailable")
+
+    monkeypatch.setitem(package.server.actions, "build", fetch)
+    due = NOW + timedelta(hours=1)
+    runner.tick({KEY: package}, due)
+    stopped = jobs.latest(owner, store.KIND, KEY)["id"]
+    try:
+        assert started.wait(5)
+        assert user.post(f"/api/jobs/{stopped}/cancel").is_success
+    finally:
+        proceed.set()
+    assert jobs.wait(stopped)["state"] == "cancelled"
+    runner.tick({KEY: package}, due + timedelta(minutes=16))
+    assert jobs.latest(owner, store.KIND, KEY)["id"] == stopped
+    configure(user, schedules={})
 
 
 def test_public_fetch_obeys_server_setting_cache_and_limits(monkeypatch, server_option):

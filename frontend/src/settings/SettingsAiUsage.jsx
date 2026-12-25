@@ -27,7 +27,14 @@ import "./usagePane.css";
 
 const USAGE_KIND_LABELS = { chat: t("Chat"), translate: t("Translation"), metadata: t("Metadata"), cite: t("Citations"), ink: t("Handwriting"),
   test: t("Connection tests") };
-const kindLabel = (kind) => USAGE_KIND_LABELS[kind] || kind;
+// An extension's requests count under its own name (gamma/ai_usage.py
+// EXTENSION), its id once it is gone.
+const EXTENSION = "extension:";
+function kindName(kind, extensions) {
+  if (!kind.startsWith(EXTENSION)) return USAGE_KIND_LABELS[kind] || kind;
+  const id = kind.slice(EXTENSION.length);
+  return extensions.find((item) => item.id === id)?.name || id;
+}
 
 // The periods the pane offers (the API's `period`); the chart's bars follow.
 const PERIODS = [["week", t("7 days")], ["month", t("30 days")], ["year", t("12 months")], ["all", t("All")]];
@@ -179,7 +186,8 @@ function allowanceLine({ used = 0, limit = 0, exhausted = false }) {
 // quota each subscription reported, aiKeyUsage, which App reads as any AI
 // pane opens). Guests see their usage too (the shared allowance), without
 // Reset.
-export function AiUsagePane({ value, confirm, setStatus }) {
+export function AiUsagePane({ value, extensions, confirm, setStatus }) {
+  const kindLabel = (kind) => kindName(kind, extensions);
   const nav = useSettingsNav();
   const canReset = !!value?.aiKeysInfo?.can_edit;
   const [period, setPeriod] = React.useState("month");

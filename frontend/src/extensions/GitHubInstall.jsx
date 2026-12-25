@@ -32,7 +32,7 @@ function Review({ preview, installed, listing }) {
     {state === "incompatible" ? <FormNotice>{t("Requires extension API {required}. This server provides {available}.",
       { required: item.apiVersion, available: hostApiVersion })}</FormNotice> : <>
       <p className="marketCompatible">{t("Compatible with this server · API {version}", { version: item.apiVersion })}</p>
-      <Additions item={item} />
+      <Additions item={item} before={updating ? installed : null} />
     </>}
     {state === "taken" && <FormNotice>{t("This extension ID is already in use on this server. Open the installed copy to see its source.")}</FormNotice>}
     {state === "installed" && <p className="reportModalHint">{t("This commit is already installed.")}</p>}
@@ -41,7 +41,7 @@ function Review({ preview, installed, listing }) {
     {preview.token && <div className="marketTrust" role="status" data-channel={channel}>
       <strong>{trust}</strong>
       <p>{item.actions.length ? t("Its Python code runs on this server and can access all server data.")
-        : t("This extension can change Gamma for people who enable it.")}</p>
+        : t("Its code runs with the full Gamma access of everyone who enables it. For an admin, that includes managing this server.")}</p>
       <p>{updating ? t("Open extension views will reload. Updating may change saved data for everyone.")
         : t("Everyone on this server can enable it after installation.")}</p>
     </div>}

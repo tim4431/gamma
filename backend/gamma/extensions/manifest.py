@@ -6,7 +6,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-API_VERSION = "2.0.0"
+API_VERSION = "2.1.0"
+# What a package may ask each person for. Everything else it can do needs no question.
+PERMISSIONS = ("ai",)
 
 
 def version(value):
@@ -16,17 +18,20 @@ def version(value):
     return tuple(map(int, value.split(".")))
 
 
-def supports(requirement, available=API_VERSION):
+def _minimum(requirement):
     """An integer selects a major. A caret also sets a minimum within it."""
     if type(requirement) is int and requirement > 0:
-        minimum = (requirement, 0, 0)
-    elif isinstance(requirement, str) and requirement.startswith("^"):
+        return requirement, 0, 0
+    if isinstance(requirement, str) and requirement.startswith("^"):
         minimum = version(requirement[1:])
         if minimum[0] == 0:
             raise ValueError("extension API majors start at 1")
-    else:
-        raise ValueError("expected apiVersion to be a positive integer or ^major.minor.patch")
-    host = version(available)
+        return minimum
+    raise ValueError("expected apiVersion to be a positive integer or ^major.minor.patch")
+
+
+def supports(requirement, available=API_VERSION):
+    minimum, host = _minimum(requirement), version(available)
     return minimum[0] == host[0] and minimum <= host
 
 
@@ -46,7 +51,7 @@ def package_id(value):
 _FIELDS = {
     "views": {"location"},
     "commands": set(),
-    "actions": {"background", "schedule"},
+    "actions": {"background", "schedule", "chat"},
     "layouts": {"left", "right", "bottom"},
 }
 
@@ -55,6 +60,64 @@ def _known_fields(value, names):
     unknown = value.keys() - names
     if unknown:
         raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))
+
+
+def _needs(meta, field, minimum):
+    """Refuse a new field in a package that claims to work without it. An
+    older Gamma checks the version first, so it then calls the package
+    incompatible. Otherwise it would call the whole directory unreadable."""
+    if _minimum(meta["apiVersion"]) < version(minimum):
+        raise ValueError(f'{field} needs "apiVersion": "^{minimum}"')
+
+
+def _sentence(value, field, limit):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"expected 1 to {limit} characters for {field}")
+    return value
+
+
+def _permissions(meta):
+    if "permissions" not in meta:
+        return {}
+    _needs(meta, "permissions", "2.1.0")
+    wanted = meta["permissions"]
+    if not isinstance(wanted, dict):
+        raise ValueError("expected permissions as an object of names and reasons")
+    for name, reason in wanted.items():
+        if name not in PERMISSIONS:
+            raise ValueError(f"unknown permission: {name}")
+        _sentence(reason, f"the reason of the permission {name}", 200)
+    return dict(wanted)
+
+
+ARGUMENTS = ("string", "integer", "number", "boolean", "strings")
+CHAT_LIMIT = 8000   # characters of all chat fields of one package: the assistant reads them with every message
+
+
+def _chat(value, name):
+    """How the assistant learns what an action does. Whatever says nothing
+    about changing something counts as a change, which asks first."""
+    if not isinstance(value, dict):
+        raise ValueError(f"expected an object for chat of {name}")
+    _known_fields(value, {"description", "changes", "arguments"})
+    changes, arguments = value.get("changes", True), value.get("arguments", {})
+    if type(changes) is not bool or not isinstance(arguments, dict) or len(arguments) > 12:
+        raise ValueError(f"invalid chat fields for {name}")
+    clean = {}
+    for key, spec in arguments.items():
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,39}", key) or not isinstance(spec, dict):
+            raise ValueError(f"invalid argument {key!r} of {name}")
+        _known_fields(spec, {"type", "description", "choices", "required"})
+        kind, choices, required = spec.get("type"), spec.get("choices"), spec.get("required", False)
+        if not isinstance(kind, str) or kind not in ARGUMENTS or type(required) is not bool:
+            raise ValueError(f"expected {', '.join(ARGUMENTS)} as the type of {key} of {name}")
+        if "choices" in spec and (kind not in ("string", "strings") or not isinstance(choices, list) or not 0 < len(choices) <= 30
+                                    or any(not isinstance(choice, str) or not choice for choice in choices)):
+            raise ValueError(f"invalid choices for {key} of {name}")
+        clean[key] = {"type": kind, "description": _sentence(spec.get("description"), f"the description of {key} of {name}", 300),
+                      "required": required, **({"choices": choices} if choices else {})}
+    return {"description": _sentence(value.get("description"), f"the chat description of {name}", 500),
+            "changes": changes, "arguments": clean}
 
 
 def _contributions(meta, kind):
@@ -84,7 +147,12 @@ def _contributions(meta, kind):
             schedule = entry.get("schedule", False)
             if type(background) is not bool or type(schedule) is not bool or (schedule and not background):
                 raise ValueError("only background actions can be scheduled")
-            item.update(background=background, schedule=schedule)
+            if "chat" in entry:
+                _needs(meta, "chat", "2.1.0")
+            item.update(background=background, schedule=schedule,
+                        chat=_chat(entry["chat"], name) if "chat" in entry else None)
+            if background and item["chat"] and not item["chat"]["changes"]:
+                raise ValueError(f"the background action {name} cannot have changes: false")
         elif kind == "layouts":
             slots = {side: entry.get(side, []) for side in ("left", "right", "bottom")}
             if any(not isinstance(ids, list) for ids in slots.values()):
@@ -118,7 +186,7 @@ def manifest_info(meta):
     info = {"id": key, "name": meta["name"], "version": meta["version"], "apiVersion": meta.get("apiVersion")}
     if not supports(info["apiVersion"]):
         raise Incompatible(info)
-    _known_fields(meta, {"$schema", "id", "name", "version", "apiVersion", "activate", "icon", "description", *_FIELDS})
+    _known_fields(meta, {"$schema", "id", "name", "version", "apiVersion", "activate", "icon", "description", "permissions", *_FIELDS})
     for field in ("$schema", "description"):
         if not isinstance(meta.get(field, ""), str):
             raise ValueError(f"expected a string for {field}")
@@ -128,8 +196,10 @@ def manifest_info(meta):
     activate = meta.get("activate", False)
     if type(activate) is not bool or not (any(contributions.values()) or activate):
         raise ValueError("expected a view, action, command, layout or activation hook")
+    if len(json.dumps([action["chat"] for action in contributions["actions"]], ensure_ascii=False)) > CHAT_LIMIT:
+        raise ValueError(f"the chat fields of all actions together exceed {CHAT_LIMIT} characters")
     return {**info, "description": meta.get("description", ""), "icon": meta.get("icon", "grid"),
-            "activate": activate, **contributions}
+            "activate": activate, "permissions": _permissions(meta), **contributions}
 
 
 def inspect_package(folder: Path) -> Package:

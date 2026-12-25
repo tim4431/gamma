@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyPreset, isExtensionTab, pageTabs, viewsOf, withLocalTabs } from "../src/extensions/model.js";
 import { changeButton, extensionLaunchers, launchView, readExtensionButtons, swapButtons } from "../src/extensions/launchers.js";
+import { added, answerable, chatOffers, unanswered } from "../src/extensions/permissions.js";
 import { SORTS, channelIn, compareUrl, exampleId, githubInput, heldBack, inTab, matches, olderVersion, packages, publishUrl, readmeUrl, withChannel } from "../src/extensions/market.js";
 import { readProfile } from "../src/app/prefDefs.js";
 import { groupsOf, normalizeLayout, removeTab, singleLayout, splitGroup, tabOrder } from "../src/workspace/tabLayout.js";
@@ -140,6 +141,35 @@ test("an update confirmed with others is held back when it starts to run code or
   assert.equal(heldBack(item, { state: "install", previous: null, item: {} }), "changed");
   // Three dots would hide what the installed version had removed.
   assert.equal(compareUrl("maker/toolkit", "a", "b"), "https://github.com/maker/toolkit/compare/a..b");
+});
+
+test("a release that asks for a new permission is held back from an update of several", () => {
+  const item = { ...local, source, actions: [{ id: "read" }], permissions: {} };
+  const asking = { state: "update", previous: source, item: { actions: [{ id: "read" }], permissions: { ai: "Sums up." } } };
+  assert.equal(heldBack(item, asking), "permission");
+  assert.equal(heldBack({ ...item, permissions: { ai: "Reads along." } }, asking), "", "it asked for that before");
+  assert.equal(heldBack({ ...item, actions: [] }, asking), "code", "running code comes first");
+  assert.deepEqual(added(asking.item, item), ["ai"]);
+  assert.deepEqual(added(item, asking.item), []);
+});
+
+test("a permission without an answer is asked for, and a no is an answer", () => {
+  const item = { ...local, permissions: { ai: "Sums up." }, grants: {}, revision: "" };
+  assert.deepEqual(unanswered(item), ["ai"]);
+  assert.deepEqual(unanswered({ ...item, grants: { ai: false } }), []);
+  assert.deepEqual(unanswered(local), []);
+  assert(!answerable(item), "never turned on, so the first turn-on asks");
+  assert(answerable({ ...item, revision: "saved" }));
+  assert(!answerable({ ...item, revision: "saved", missing: true }));
+  assert(!answerable({ ...local, revision: "saved" }));
+});
+
+test("the chat is offered the enabled packages with an action for it", () => {
+  const action = (id, chat) => ({ id, title: id.toUpperCase(), background: false, schedule: false, chat });
+  const digest = { ...local, icon: "book", actions: [action("write", null),
+    action("list", { description: "Lists.", changes: false, arguments: {} }), action("count", { description: "Counts.", changes: true, arguments: {} })] };
+  assert.deepEqual(chatOffers([{ ...digest, id: "plain", actions: [action("write", null)] }, digest]), [{ id: digest.id, name: digest.name, icon: "book",
+    actions: [{ id: "list", title: "LIST", changes: false }, { id: "count", title: "COUNT", changes: true }] }]);
 });
 
 test("the channel menu and the search box are one filter", () => {

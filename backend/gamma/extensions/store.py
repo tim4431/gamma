@@ -3,6 +3,7 @@
 import json
 import secrets
 from collections.abc import MutableMapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,10 +15,12 @@ from ..db import connect_users_db, page_now
 from . import Extension, schedules as timers
 from .manifest import API_VERSION
 
-FIELDS = "user_id, extension_id, revision, enabled, settings, zone, storage_version"
+FIELDS = "user_id, extension_id, revision, enabled, settings, zone, storage_version, grants, ai_model, ai_day, ai_calls"
 MAX_VALUE = 1024 * 1024
 MAX_TOTAL = 32 * MAX_VALUE
 MAX_KEYS = 512
+MAX_SETTINGS = 32 * 1024
+ATTEMPTS = 20         # of one ctx.save against other writes
 KIND = "extension"
 NUDGE = {"t": "extensions"}
 INSTALL = "extension.install:"
@@ -32,6 +35,10 @@ class Account:
     settings: str = "{}"
     zone: str = "UTC"
     storage_version: int = 0
+    grants: str = "{}"
+    ai_model: str = ""
+    ai_day: str = ""
+    ai_calls: int = 0
 
     @property
     def identity(self):
@@ -49,7 +56,10 @@ def zone_for(zone):
 
 
 def encoded(value, limit):
-    raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    try:
+        raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    except TypeError as exc:
+        raise ValueError("Extension data must be JSON.") from exc
     if len(raw.encode()) > limit:
         raise ValueError("Extension data exceeds the size limit.")
     return raw
@@ -62,6 +72,12 @@ def get(owner, key):
     return Account(*row) if row else Account(owner, key)
 
 
+def allowed(account, extension, name):
+    """Whether this account lets the package do ``name``: its loaded version
+    asks for it and the person said yes."""
+    return name in extension.manifest["permissions"] and json.loads(account.grants).get(name) is True
+
+
 def catalog(owner, registry):
     with registry.lock:
         return [{**item, "source": registry.sources[item["id"]]} if item["id"] in registry.sources else item
@@ -70,19 +86,24 @@ def catalog(owner, registry):
 
 def _items(owner, registry):
     with connect_users_db() as conn:
-        rows = conn.execute("SELECT extension_id, revision, enabled FROM extension_accounts WHERE user_id = ?",
-                            (owner,)).fetchall()
-    saved = {key: (revision, bool(enabled)) for key, revision, enabled in rows}
+        rows = [Account(*row) for row in conn.execute(
+            f"SELECT {FIELDS} FROM extension_accounts WHERE user_id = ?", (owner,))]
+    saved = {account.key: account for account in rows}
+    from . import ai     # it imports this module
     items = []
     for key, extension in registry.installed.items():
-        revision, enabled = saved.pop(key, ("", False))
-        items.append({**extension.manifest, "revision": revision, "enabled": enabled})
+        account = saved.pop(key, None) or Account(owner, key)
+        item = {**extension.manifest, "revision": account.revision, "enabled": bool(account.enabled)}
+        if item["permissions"]:
+            item.update(grants=json.loads(account.grants), aiModel=account.ai_model,
+                        aiToday={"used": ai.used(account), "limit": ai.DAILY_LIMIT})
+        items.append(item)
     for key, info in registry.incompatible.items():
-        revision, _ = saved.pop(key, ("", False))
-        items.append({**info, "revision": revision, "enabled": False, "incompatible": True,
+        account = saved.pop(key, None) or Account(owner, key)
+        items.append({**info, "revision": account.revision, "enabled": False, "incompatible": True,
                       "hostApiVersion": API_VERSION})
-    for key, (revision, _) in saved.items():
-        items.append({"id": key, "name": key, "revision": revision, "enabled": False, "missing": True})
+    for key, account in saved.items():
+        items.append({"id": key, "name": key, "revision": account.revision, "enabled": False, "missing": True})
     return items
 
 
@@ -97,11 +118,14 @@ def package_sources():
 
 def _renew(conn, key, keep):
     """Give every account of a package a new revision, so nothing that runs
-    now can store a result later. Returns the accounts as they were."""
+    now can store a result later. Returns the accounts as they were. A
+    removed package loses its permissions too: another one may come under
+    the same id."""
     previous = [Account(*row) for row in conn.execute(
         f"SELECT {FIELDS} FROM extension_accounts WHERE extension_id = ?", (key,))]
-    conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))) "
-                 "WHERE extension_id = ?", (keep, key))
+    conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))), "
+                 "grants = CASE WHEN ? THEN grants ELSE '{}' END, ai_model = CASE WHEN ? THEN ai_model ELSE '' END "
+                 "WHERE extension_id = ?", (keep, keep, keep, key))
     return previous
 
 
@@ -143,29 +167,47 @@ def package_changed(key, *, source, updating, publish):
             collab.publish_account(account.owner, inbox.NUDGE)
 
 
-def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None, at=None):
-    """Change preferences and invalidate workers using the old revision."""
+def granted(extension, old, answers):
+    """The account's answers with these over them, as stored."""
+    unknown = set(answers) - set(extension.manifest["permissions"])
+    if unknown:
+        raise ValueError("This extension does not ask for: " + ", ".join(sorted(unknown)))
+    return json.dumps({**json.loads(old.grants), **answers})
+
+
+def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None,
+         grants=None, ai_model=None, at=None, held=nullcontext()):
+    """Change preferences and invalidate workers using the old revision.
+    ``held`` is entered for the write alone, after the package's own code
+    ran: that code must not run under the registry lock."""
+    # Permissions change without the package's code, so that a broken
+    # package can still be denied one.
+    own = not (enabled and old.enabled and settings is None and zone is None and schedules is None
+               and (grants is not None or ai_model is not None))
     zone = old.zone if zone is None or not enabled else zone
     local = (at or datetime.now(timezone.utc)).astimezone(zone_for(zone))
     raw = old.settings
-    if enabled:
+    if enabled and own:
         schedules = timers.validate(extension, schedules, local)
         values = json.loads(raw) if settings is None else settings
-        raw = encoded(extension.validate(values), 32 * 1024)
+        raw = encoded(extension.validate(values), MAX_SETTINGS)
+    grants = old.grants if grants is None else granted(extension, old, grants)
+    ai_model = old.ai_model if ai_model is None else ai_model
     revision = secrets.token_hex(12)
-    with connect_users_db() as conn:
+    with held, connect_users_db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_guest = 0", (old.owner,)).fetchone():
             raise HTTPException(403, "This account is unavailable.")
         if old.revision:
             changes = conn.execute(
-                "UPDATE extension_accounts SET revision = ?, enabled = ?, settings = ?, zone = ? "
-                "WHERE user_id = ? AND extension_id = ? AND revision = ?",
-                (revision, enabled, raw, zone, *old.identity, old.revision))
+                "UPDATE extension_accounts SET revision = ?, enabled = ?, settings = ?, zone = ?, grants = ?, "
+                "ai_model = ? WHERE user_id = ? AND extension_id = ? AND revision = ?",
+                (revision, enabled, raw, zone, grants, ai_model, *old.identity, old.revision))
         else:
             changes = conn.execute(
-                "INSERT OR IGNORE INTO extension_accounts (user_id, extension_id, revision, enabled, settings, zone) "
-                "VALUES (?, ?, ?, ?, ?, ?)", (*old.identity, revision, enabled, raw, zone))
+                "INSERT OR IGNORE INTO extension_accounts (user_id, extension_id, revision, enabled, settings, zone, "
+                "grants, ai_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (*old.identity, revision, enabled, raw, zone, grants, ai_model))
         if not changes.rowcount:
             raise HTTPException(409, "Extension settings changed. Reopen the extension and try again.")
         if enabled:
@@ -179,15 +221,35 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
         collab.publish_account(old.owner, inbox.NUDGE)
 
 
+def reconfigure(conn, account, raw):
+    """An action's own change of the settings (``ctx.configure``), in the
+    transaction that publishes it and after everything else in there, since
+    the account has a new revision from here on."""
+    conn.execute("UPDATE extension_accounts SET settings = ?, revision = ? "
+                 "WHERE user_id = ? AND extension_id = ? AND revision = ?",
+                 (raw, secrets.token_hex(12), *account.identity, account.revision))
+
+
+def stopped(account):
+    """Tell everybody that the revision ``account`` has is over."""
+    _stop(account)
+    collab.publish_account(account.owner, NUDGE)
+
+
 def _stop(account):
     # Never acquire the job lock inside a users.db write transaction.
     job = jobs.latest(account.owner, KIND, account.key)
     if job and job["state"] in jobs.ACTIVE and job["params"].get("revision") == account.revision:
-        try:
-            jobs.cancel(job["id"])
-        except HTTPException as exc:
-            if exc.status_code != 409:
-                raise
+        cancel(job["id"])
+
+
+def cancel(job_id):
+    """Stop a job, unless it is storing its result already."""
+    try:
+        jobs.cancel(job_id)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
 
 
 def forget(account):
@@ -216,6 +278,7 @@ def view(account, extension):
         if latest.revision == account.revision:
             account = latest
     return {"revision": account.revision, "settings": json.loads(account.settings),
+            "permissions": {name: allowed(account, extension, name) for name in extension.manifest["permissions"]},
             "zone": account.zone, "schedules": timers.configured(account, extension),
             "storageVersion": account.storage_version, "running": bool(job and job["state"] in jobs.ACTIVE),
             "error": job["error"] if job and job["state"] == "failed" else ""}
@@ -244,8 +307,10 @@ class Storage(MutableMapping):
     """Stage only the writes, without a DB lock across extension code or
     network I/O. The activation and data versions are compared on commit."""
 
-    def __init__(self, account):
+    def __init__(self, account, *, reads=False):
         self.account = account
+        self.reads = reads      # an action that says it changes nothing
+        self.saved = False      # ``save`` stored something already
         self.pending = {}
         self.removed = set()
 
@@ -268,7 +333,14 @@ class Storage(MutableMapping):
     def __len__(self):
         return sum(1 for _ in self)
 
+    def _stage(self):
+        if self.reads:
+            raise ValueError("This action says that it changes nothing.")
+        if self.saved:
+            raise ValueError("An action that uses ctx.save cannot write to ctx.storage as well.")
+
     def __setitem__(self, key, value):
+        self._stage()
         check_key(key)
         self.pending[key] = encoded(value, MAX_VALUE)
         self.removed.discard(key)
@@ -279,9 +351,36 @@ class Storage(MutableMapping):
         self.discard(key)
 
     def discard(self, key):
+        self._stage()
         check_key(key)
         self.pending.pop(key, None)
         self.removed.add(key)
+
+    def save(self, key, change):
+        """Store one value now. ``change`` gets the current one, or None, and
+        returns the new one, or None to remove it. It runs again when
+        something else was stored in between, so neither write is lost."""
+        if self.reads or self.pending or self.removed:
+            self._stage()
+            raise ValueError("An action that writes to ctx.storage cannot use ctx.save as well.")
+        for _ in range(ATTEMPTS):
+            now = get(*self.account.identity)
+            if not now.enabled or now.revision != self.account.revision:
+                raise jobs.Cancelled()
+            one = Storage(now)
+            value = change(one.get(key))
+            if value is None:
+                one.discard(key)
+            else:
+                one[key] = value
+            try:
+                with connect_users_db() as conn:
+                    one.commit(conn)
+            except Conflict:
+                continue
+            self.saved = True
+            return
+        raise Conflict()
 
     def commit(self, conn):
         """Caller holds the write lock. A competing write invalidates the
