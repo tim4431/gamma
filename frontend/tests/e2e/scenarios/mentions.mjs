@@ -631,6 +631,8 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
         await user.api("/api/prefs/profile", { method: "PUT", body: { value: { ...profile, ...value } } });
         await page.reload();
         await input.waitFor();
+        // The box is the library's until the page is open, and empties then.
+        await page.waitForLoadState("networkidle");
         await input.fill("@re");
       };
       try {
