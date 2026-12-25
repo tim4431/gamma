@@ -41,6 +41,16 @@ test("color spans keep colors while removing URL loads and layout styles", () =>
   assert.doesNotMatch(html, /url\(|attacker|position|var\(|expression/);
 });
 
+test("any element keeps its colors, and only those", () => {
+  const html = render('<p>a <del style="color:#b42318">struck</del> <ins style="color:#067647; position:fixed">new</ins></p>\n\n' +
+    '<table><tr><td align="right" style="background:#fee;background-image:url(https://attacker.invalid/pixel)">cell</td></tr></table>\n\n' +
+    '<div style="position:fixed;inset:0;z-index:9">overlay</div>');
+  assert.match(html, /<del style="color:#b42318">struck<\/del> <ins style="color:#067647">new<\/ins>/);
+  assert.match(html, /<td style="background-color:#fee;text-align:right">cell<\/td>/);
+  assert.match(html, /<div>overlay<\/div>/);
+  assert.doesNotMatch(html, /url\(|attacker|position|inset|z-index/);
+});
+
 test("formatting, task lists, tables, callouts, Gamma links and math survive", () => {
   const html = render(`> [!tip]+ Fold title
 > body with <u>underlined</u> and <mark>marked</mark> text
