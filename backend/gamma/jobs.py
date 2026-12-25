@@ -33,6 +33,7 @@ limits. A kind that takes a core for hours (``ocr``, a scanned book's text
 recognized) runs in a lane of its own instead (``KIND_LIMITS``): so many of
 it at once on the server, whoever starts them, the others of it queued, and
 none of them holds a place of those limits, so it never holds up an export.
+So does ``extension``, whose run is code Gamma does not know.
 A lane job started ``yields`` (an automatic recognition nobody asked for)
 gives way to one that does not: it is asked to stop at its next report
 when such a job waits for the lane (``Yield``). A kind whose work is done
@@ -76,7 +77,8 @@ MAX_ACTIVE_PER_ACCOUNT = 20      # queued + running: past it, starting another i
 # neither MAX_RUNNING nor an account's running jobs (a long one would hold
 # up its owner's exports, or every account's), but toward its
 # MAX_ACTIVE_PER_ACCOUNT like any.
-KIND_LIMITS = {"ocr": lambda: server_options.get("ocr_workers")}
+# An extension's action may hang, and then holds up other extensions only.
+KIND_LIMITS = {"ocr": lambda: server_options.get("ocr_workers"), "extension": lambda: 4}
 # The kinds whose work is done elsewhere, their job only waiting for it and
 # keeping it (``ocr-tab``: a window recognizes a PDF's pages and sends their
 # words, gamma/ocr_run.py ``window_run``): they start at once, held by
@@ -227,6 +229,12 @@ class Job:
     def id(self) -> str:
         """The job's id, as the API names it."""
         return self._live.id
+
+    @property
+    def stopping(self) -> bool:
+        """Whether the job was asked to stop and still can: for a run that
+        waits for work which may never report."""
+        return self._live.stoppable and self._live.cancel.is_set()
 
     @property
     def artifact_path(self) -> Path:

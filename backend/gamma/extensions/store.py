@@ -122,15 +122,21 @@ def package_changed(key, *, source, updating, publish):
             collab.publish_account(account.owner, inbox.NUDGE)
 
 
-def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None, at=None):
-    """Change preferences and invalidate workers using the old revision."""
+def normalized(extension: Extension, account: Account, settings=None):
+    """The settings as ``save`` takes them, checked by the package's own code.
+    Never call this with the registry lock."""
+    values = json.loads(account.settings) if settings is None else settings
+    return encoded(extension.validate(values), 32 * 1024)
+
+
+def save(extension: Extension, old: Account, *, enabled, raw=None, zone=None, schedules=None, at=None):
+    """Change preferences and invalidate workers using the old revision.
+    ``raw`` is the settings as ``normalized`` returned them, None to keep them."""
     zone = old.zone if zone is None or not enabled else zone
     local = (at or datetime.now(timezone.utc)).astimezone(zone_for(zone))
-    raw = old.settings
+    raw = old.settings if raw is None else raw
     if enabled:
         schedules = timers.validate(extension, schedules, local)
-        values = json.loads(raw) if settings is None else settings
-        raw = encoded(extension.validate(values), 32 * 1024)
     revision = secrets.token_hex(12)
     with connect_users_db() as conn:
         conn.execute("BEGIN IMMEDIATE")

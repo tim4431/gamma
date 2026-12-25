@@ -167,18 +167,23 @@ class Configuration(Revision):
 
 @router.put("/{key}")
 def configure(key: str, payload: Configuration, request: Request):
-    with request.app.state.extensions.lock:
-        extension, account = _installed(request, key, active=False)
-        _check(account, payload.revision)
-        # A first activation has no account revision to invalidate on update.
-        if payload.build is not None and payload.build != extension.manifest["build"]:
-            raise HTTPException(409, "This extension changed. Review the new version and try again.")
-        try:
-            store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
+    registry = request.app.state.extensions
+    extension, account = _installed(request, key, active=False)
+    _check(account, payload.revision)
+    changed = HTTPException(409, "This extension changed. Review the new version and try again.")
+    if payload.build is not None and payload.build != extension.manifest["build"]:
+        raise changed
+    try:
+        raw = store.normalized(extension, account, payload.settings) if payload.enabled else None
+        with registry.lock:
+            # A first activation has no account revision to invalidate on update.
+            if registry.installed.get(key) is not extension:
+                raise changed
+            store.save(extension, account, enabled=payload.enabled, raw=raw,
                        zone=payload.zone, schedules=payload.schedules)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return {"extensions": store.catalog(account.owner, request.app.state.extensions)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"extensions": store.catalog(account.owner, registry)}
 
 
 @router.delete("/{key}")

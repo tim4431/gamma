@@ -15,6 +15,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -299,6 +300,25 @@ class Snapshot:
     size: int
 
 
+def _check_archive(raw: bytes, blobs: dict[str, str]):
+    """GitHub applies .gitattributes to an archive: ``export-subst`` puts text
+    of the commit message into a file. Whoever read the commit has not seen
+    that. Other line endings are the same text, and files the archive leaves
+    out are not installed."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            files = [entry for entry in archive.infolist() if not entry.is_dir()]
+            if sum(entry.file_size for entry in files) > MAX_PROJECT:
+                raise Problem("The GitHub archive exceeds 64 MiB unpacked.")
+            for entry in files:
+                path, data = entry.filename.partition("/")[2], archive.read(entry)
+                if blobs.get(path) not in (blob_id(data), blob_id(data.replace(b"\r\n", b"\n"))):
+                    raise Problem(f"GitHub's archive has another {path} than the commit. "
+                                  "Remove the rule for it from .gitattributes, such as export-subst.")
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError):
+        raise Problem(INVALID, 502) from None
+
+
 class GitHub:
     def __init__(self, repo: str, token: str, directory: str = "", repo_id: int = 0, *,
                  timeout=35, follow=True):
@@ -344,9 +364,12 @@ class GitHub:
             raise Problem(INVALID, 502) from None
 
     def archive(self, ref: str, *, limit: int) -> tuple[str, bytes]:
-        """Resolve a branch or tag once. Download only that commit."""
+        """Resolve a branch or tag once. Download only that commit, and
+        refuse an archive with another content than the commit has."""
         sha = self.commit(ref)
-        return sha, _request(f"{self.base}/zipball/{sha}", self._token, limit=limit, follow=self._options["follow"])
+        raw = _request(f"{self.base}/zipball/{sha}", self._token, limit=limit, follow=self._options["follow"])
+        _check_archive(raw, {entry["path"]: entry.get("sha") for entry in self._tree(sha, recursive=True)})
+        return sha, raw
 
     def raw(self, path: str, commit: str, limit: int) -> bytes:
         """One file of a public repository. This host takes no token and

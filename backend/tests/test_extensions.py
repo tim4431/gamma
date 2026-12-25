@@ -1,7 +1,10 @@
 """Trusted extension installation, per-account activation, actions and optional triggers."""
 
 import json
+import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -205,6 +208,75 @@ def test_manual_job_deduplicates_and_disable_during_a_fetch(package, monkeypatch
     monkeypatch.setitem(package.server.actions, "build", lambda ctx, args: ctx.storage.update(item=["saved"]))
     assert jobs.wait(running(client, revision))["state"] == "done"
     assert client.get(URL + "/storage?name=item").json()["value"] == ["saved"]
+    assert not inbox(client)
+
+
+def test_a_package_that_exits_fails_only_its_own_call(package, monkeypatch):
+    client, _ = account("ext_exit")
+    revision = configure(client)
+    for name in ("read", "build"):
+        monkeypatch.setitem(package.server.actions, name, lambda ctx, args: sys.exit(0))
+    with pytest.raises(RuntimeError, match="tried to exit"):
+        client.post(URL + "/actions/read", json={"revision": revision})
+    job = jobs.wait(running(client, revision))
+    assert job["state"] == "failed" and "tried to exit" in job["error"]
+    monkeypatch.setattr(package.server, "validate", lambda settings: sys.exit(0))
+    with pytest.raises(RuntimeError, match="tried to exit"):
+        client.put(URL, json={"revision": revision, "enabled": True})
+    assert listing(client)["revision"] == revision
+
+
+def test_slow_validation_holds_up_nobody_and_never_enables_a_replaced_package(client, package, monkeypatch):
+    user, _ = account("ext_slow_validate")
+    other, _ = account("ext_not_waiting")
+    started, proceed = threading.Event(), threading.Event()
+
+    def validate(settings):
+        started.set()
+        assert proceed.wait(20)
+        return settings
+
+    monkeypatch.setattr(package.server, "validate", validate)
+    with ThreadPoolExecutor(2) as workers:
+        saving = workers.submit(user.put, URL, json={"revision": "", "enabled": True})
+        try:
+            assert started.wait(10)
+            assert workers.submit(other.get, BASE).result(timeout=10).is_success
+            monkeypatch.setitem(client.app.state.extensions.installed, KEY, replace(package))
+        finally:
+            proceed.set()
+        assert saving.result().status_code == 409
+    assert not listing(user)["enabled"]
+
+
+def test_stop_frees_an_action_that_never_reports(package, monkeypatch):
+    client, _ = account("ext_hung")
+    revision = configure(client)
+    started, proceed = threading.Event(), threading.Event()
+    left = []
+
+    def hang(ctx, args):
+        left.append(threading.current_thread())
+        started.set()
+        assert proceed.wait(20)
+        ctx.storage["late"] = True
+        ctx.notify("Late")
+
+    monkeypatch.setattr(runner, "STOP_GRACE_S", 0.1)
+    monkeypatch.setitem(package.server.actions, "build", hang)
+    hung = running(client, revision)
+    try:
+        assert started.wait(5)
+        assert client.post(f"/api/jobs/{hung}/cancel").is_success
+        assert jobs.wait(hung)["state"] == "cancelled"
+        # It writes nothing: a newer storage version would refuse the late write by itself.
+        monkeypatch.setitem(package.server.actions, "build", lambda ctx, args: None)
+        assert jobs.wait(running(client, revision))["state"] == "done"
+    finally:
+        proceed.set()
+    left[0].join(10)
+    assert not left[0].is_alive()
+    assert client.get(URL + "/storage").json()["entries"] == []
     assert not inbox(client)
 
 

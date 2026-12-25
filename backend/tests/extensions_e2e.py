@@ -167,8 +167,9 @@ def two_days():
         owner = account_id(db, "ext-digest")
     package = app.state.extensions.installed["example.reading-list"]
     morning = datetime(2031, 5, 12, 7, tzinfo=timezone.utc)
-    store.save(package, store.get(owner, package.id), enabled=True, schedules={"find": "0 8 * * *"}, at=morning,
-               settings={"topic": "optics"})
+    account = store.get(owner, package.id)
+    store.save(package, account, enabled=True, schedules={"find": "0 8 * * *"}, at=morning,
+               raw=store.normalized(package, account, {"topic": "optics"}))
     for day in range(2):
         runner.tick(app.state.extensions.installed, morning + timedelta(days=day, hours=2))
         assert jobs.wait(jobs.latest(owner, store.KIND, package.id)["id"])["state"] == "done"

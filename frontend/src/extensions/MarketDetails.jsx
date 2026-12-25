@@ -231,7 +231,7 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
         {menu.length > 0 && <ActionMenu iconOnly label={t("More actions")} icon={MoreIcon} items={menu} />}
       </div>
       {valid && item.channel !== "official" && !item.enabled && !host.off &&
-        <p className="reportModalHint">{t("This extension can access what you open in Gamma. Enable it only if you trust the source.")}</p>}
+        <p className="reportModalHint">{t("Its code runs with your full access to Gamma, including any admin rights. Enable it only if you trust the source.")}</p>}
       <nav className="marketPages" aria-label={t("Sections")}><Segmented value={shown} onChange={turn} options={tabs} /></nav>
       {shown === "" && <div className="marketPage">
         {item.missing && !listing ? <Empty icon={DownloadIcon}>{t("Your saved settings and data are kept until you clear them.")}</Empty> : <MarketReadme item={item} online={market.online} />}

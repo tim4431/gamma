@@ -1,5 +1,6 @@
 """A checked snapshot is the one installed. No calls to a live GitHub."""
 
+import io
 import json
 import sqlite3
 import zipfile
@@ -11,7 +12,7 @@ import pytest
 from conftest import account_of, fresh_client, login, workspace_of
 from extension_market_fixtures import (ADMIN, BASE, KEY, MARKET, READER, REPO, SHA, accept, admin, check, current,  # noqa: F401
                                        entry, gate, hub, install, later, layout, package, reader, refresh, site,
-                                       snapshot)
+                                       snapshot, tree)
 from gamma import config, extensions, version
 from gamma.extensions import archive, directory, market, store
 from gamma.github_sync import remote
@@ -56,6 +57,9 @@ def test_preview_install_restart_update_and_remove(admin, tmp_path, monkeypatch)
         requests.append(url)
         if url.endswith("/commits/topic%2Ftools"):
             return json.dumps({"sha": sha}).encode()
+        if url == f"https://api.github.com/repos/{REPO}/git/trees/{sha}?recursive=1":
+            with zipfile.ZipFile(io.BytesIO(body)) as committed:
+                return tree({name.partition("/")[2]: committed.read(name) for name in committed.namelist()})
         assert url == f"https://api.github.com/repos/{REPO}/zipball/{sha}"
         return body
 
@@ -67,7 +71,7 @@ def test_preview_install_restart_update_and_remove(admin, tmp_path, monkeypatch)
     # Move the branch before confirming. No second fetch or import on check.
     sha, body = "b" * 40, package(marker, release="1.1.0")
     assert accept(admin, first).status_code == 200
-    assert marker.exists() and len(requests) == 2
+    assert marker.exists() and len(requests) == 3
     assert accept(admin, first).status_code == 409
     assert not current(admin)["enabled"]
     assert current(admin)["source"] == first["source"]
@@ -299,6 +303,20 @@ def test_a_review_of_one_commit_keeps_following_the_branch(admin, hub):
     # A given commit leaves the ref unresolved, but a later check uses it.
     assert check(admin, ref="../main", commit=SHA).status_code == 400
     assert check(admin, ref="main", commit="main").status_code == 422
+
+
+def test_an_archive_must_have_the_files_of_its_commit(admin, hub):
+    read = {"notes.py": b"REVISION = '$Format:%s$'\n", "tests/test_it.py": b""}
+    hub.push(REPO, SHA, layout(KEY), "main", files=read)
+    committed = hub.files[REPO, SHA]
+    # Other line endings are the same text. A left out file is not installed.
+    hub.archived[REPO, SHA] = {**committed, "notes.py": read["notes.py"].replace(b"\n", b"\r\n")}
+    del hub.archived[REPO, SHA]["tests/test_it.py"]
+    assert check(admin, ref="main").json()["state"] == "install"
+    for changed in ({"notes.py": b"REVISION = ''; import os; ''\n"}, {"extra.py": b"import os"}):
+        hub.archived[REPO, SHA] = {**committed, **changed}
+        answer = check(admin, ref="main")
+        assert answer.status_code == 400 and f"another {[*changed][0]} than the commit" in answer.json()["detail"]
 
 
 def test_a_withdrawn_package_cannot_be_installed(admin, site, hub):

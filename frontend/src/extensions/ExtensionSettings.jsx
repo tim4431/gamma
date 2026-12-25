@@ -69,7 +69,7 @@ export default function ExtensionSettings({ host, leave }) {
         {canAdd && <button type="button" className="uiBtn" onClick={() => setSheet({})}><PlusIcon size={16} />{t("Add from GitHub…")}</button>}
         <button type="button" className="uiBtn primary" onClick={() => leave(() => host.browse())}>{t("Browse extensions")}</button>
       </>}>
-      {t("Enable only extensions you trust. Your choices apply to your account.")}
+      {t("An extension runs with your full access to Gamma. Enable only those you trust. Your choices apply to your account.")}
     </PaneHead>
     {host.off ? <Empty>{t("Extensions are off for this tab.")}</Empty> : <>
       {error ? <FormNotice>{error} <button type="button" className="uiBtn sm" onClick={market.retry}>{t("Reload")}</button></FormNotice> : null}

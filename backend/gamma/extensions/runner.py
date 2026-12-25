@@ -2,6 +2,7 @@
 
 import json
 import threading
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -16,6 +17,8 @@ from . import schedules, store
 # checked against the database again as soon as the busy job finishes.
 _dispatch = threading.Lock()
 _deferred = {}
+POLL_S = 0.5
+STOP_GRACE_S = 5   # for a stopped action to end by itself
 
 
 def _check_target(target):
@@ -82,13 +85,33 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None):
         raise jobs.Cancelled()
     ctx = Context(current.local(at or datetime.now(timezone.utc)), json.loads(current.settings),
                   store.Storage(current), bool(trigger), job.progress if job else jobs.no_progress)
-    result = extension.server.actions[name](ctx, args)
+    result = extension.run(name, ctx, args)
     if job:
         job.progress(stoppable=False)
     else:
         store.encoded(result, store.MAX_VALUE)
     _publish(extension, current, ctx, trigger)
     return result
+
+
+def _until_stopped(job, action):
+    """Run ``action`` in a thread of its own, so that Stop ends the job even
+    when the package never reports. What is left behind can publish nothing:
+    each report of a stopped job raises, the one before publishing too."""
+    outcome = Future()
+
+    def work():
+        try:
+            outcome.set_result(action())
+        except BaseException as exc:  # noqa: BLE001, jobs.Cancelled is one
+            outcome.set_exception(exc)
+
+    threading.Thread(target=work, daemon=True, name=f"extension-{job.id[:6]}").start()
+    while not wait([outcome], POLL_S).done:
+        if job.stopping and not wait([outcome], STOP_GRACE_S).done:
+            log.warning("[extensions] job %s was stopped, but its action still runs", job.id)
+            raise jobs.Cancelled()
+    return outcome.result()
 
 
 def start(extension, account, action, args, *, trigger=None, at=None):
@@ -99,7 +122,7 @@ def start(extension, account, action, args, *, trigger=None, at=None):
         job.progress()
         if trigger:
             schedules.claim(account, *trigger, at)
-        invoke(extension, account, name, args, trigger=trigger, at=at, job=job)
+        _until_stopped(job, lambda: invoke(extension, account, name, args, trigger=trigger, at=at, job=job))
         return {"action": name}
 
     def ended(state):

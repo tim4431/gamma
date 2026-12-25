@@ -34,6 +34,7 @@ them.
 | License | A `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
 | Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags |
 | Size | At most 8 MiB as GitHub's archive, 32 MiB unpacked and 512 entries, folders included. No links, compiled Python or names that Windows refuses or that differ only in case |
+| `.gitattributes` | GitHub's archive has every file as the commit has it, apart from line endings. No `export-subst`, `ident` or `working-tree-encoding`. `export-ignore` is fine |
 | Layouts | A window `ext:<id>:<view>` is a dock view of this package or of another listed one |
 | Not taken | No other listing has the id or the repository, and the version is newer than the listed ones |
 
@@ -170,6 +171,7 @@ another version.
 | **The package is not valid: unknown field(s)** | A misspelled field, or one of a newer extension API. The [reference](../dev/extensions.md#author-a-package) lists them, and the [schema](gamma.schema.json) marks them in your editor |
 | **The manifest requires ui.js** (or `server.py`) | The file is not at the top, or `.gitignore` names it. A built file must be committed |
 | **… requires extension API …** | The published Gamma is older than `apiVersion` asks for. Lower it, or wait for that release |
+| **GitHub's archive has another … than the commit** | Remove the rule for that file from `.gitattributes`. The check on a push and `try` cannot see this. **Add from GitHub…** and the check of a submission do |
 | **larger than 8 MiB**, or **exceeds 512 entries or 32 MiB unpacked** | Leave `node_modules`, caches and large media out of the repository. Of a build, commit only the entry files |
 | **… is compiled Python** | `git rm -r --cached __pycache__`, add `__pycache__/` to `.gitignore` and commit |
 | **GitHub shows no public repository …** | Check the address, and make the repository public |

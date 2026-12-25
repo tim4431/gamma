@@ -37,9 +37,20 @@ class Extension:
             return choices[0]
         return requested if requested in choices else ""
 
+    def _call(self, function, *args):
+        """Every call into the package. A library's command line may exit,
+        which would end this server."""
+        try:
+            return function(*args)
+        except SystemExit as exc:
+            raise RuntimeError(f"The extension {self.id} tried to exit.") from exc
+
+    def run(self, name, ctx, args):
+        return self._call(self.server.actions[name], ctx, args)
+
     def validate(self, settings):
         validate = getattr(self.server, "validate", None)
-        result = validate(settings) if validate else settings
+        result = self._call(validate, settings) if validate else settings
         if not isinstance(result, dict):
             raise ValueError("The extension must return a settings object.")
         return result
@@ -78,7 +89,8 @@ class Registry:
     installed: dict[str, Extension] = field(default_factory=dict)
     incompatible: dict[str, dict] = field(default_factory=dict)
     sources: dict[str, dict] = field(default_factory=dict)
-    # Every request takes this one, so never hold it for a download or an import.
+    # Every request takes this one, so never hold it for a download or while a
+    # package's code runs.
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
     installing: threading.Lock = field(default_factory=threading.Lock, compare=False)   # one install or removal at a time
     previews: dict = field(default_factory=dict, repr=False)
