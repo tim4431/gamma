@@ -393,9 +393,10 @@ export default function ChatDock({
   // in; loading another conversation empties it (below).
   const [chatInput, setChatInput] = useState(() => (kept.key === chatKey ? kept.draft : ""));
   useEffect(() => { kept.draft = chatInput; }, [chatInput]);
-  // Passages of the transcript the next message quotes (a selection's Ask
-  // about this, chat/ChatSelectionTip.jsx), a chip each, every agent's:
-  // they go ahead of what the user writes (chat/chatQuotes.js).
+  // Passages the next message quotes: of the transcript (a selection's Ask
+  // about this, chat/ChatSelectionTip.jsx) or from an extension
+  // (`extensionHost.quotes`), a chip each, every agent's: they go ahead of what the
+  // user writes (chat/chatQuotes.js).
   const [chatQuotes, setChatQuotes] = useState(() => (kept.key === chatKey ? kept.quotes : NO_QUOTES));
   useEffect(() => { kept.quotes = chatQuotes; }, [chatQuotes]);
   const sessionState = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -782,7 +783,7 @@ export default function ChatDock({
     setChatDocs([]);
     setChatExtensions(NO_EXTENSIONS);
     setChatIncludeNotes(false);
-    if (kept.key !== chatKey) { kept.key = chatKey; kept.picked = NO_EXTENSIONS; setChatInput(""); setChatQuotes(NO_QUOTES); }
+    if (kept.key !== chatKey) { kept.key = chatKey; kept.quotes = NO_QUOTES; kept.picked = NO_EXTENSIONS; setChatInput(""); setChatQuotes(NO_QUOTES); }
     setDocPicker(false);
     const reply = session.getSnapshot().replies.get(chatKey);
     const reloadSaved = session.isSaved(chatKey);
@@ -1371,14 +1372,29 @@ export default function ChatDock({
     setChatNotes?.(parts.notes || []);
     setChatQuotes(parts.quotes || NO_QUOTES);
   }
-  // A passage of the transcript quoted into the next message (its
-  // selection's Ask about this), the box taking the focus for the question.
-  function quoteInComposer(md) {
-    const { quotes, full } = addQuote(chatQuotes, md);
-    if (full) setStatus(t("A chat message quotes at most {n} passages — remove one to add another.", { n: MAX_CHAT_QUOTES }));
-    else setChatQuotes(quotes);
+  // Passages quoted into the next message, the box taking the focus for
+  // the question. A conversation only shown here has no composer, so the
+  // page's own chat comes back. `kept` holds the quotes the composer has by
+  // now, also when it was emptied after this render.
+  function quoteInComposer(...passages) {
+    if (shownChat) leaveShown();
+    const added = passages.map((md) => {
+      const { quotes, full } = addQuote(kept.quotes, md);
+      kept.quotes = quotes;
+      return !full;
+    });
+    setChatQuotes(kept.quotes);
+    if (added.includes(false)) setStatus(t("A chat message quotes at most {n} passages — remove one to add another.", { n: MAX_CHAT_QUOTES }));
     composerRef.current?.querySelector("textarea, [contenteditable=true], .cm-content")?.focus({ preventScroll: true });
   }
+  // An extension's go in once the dock is there, after a conversation
+  // switched to has emptied its composer (the layout effect above).
+  const extensionQuotes = extensionHost?.quotes || NO_QUOTES;
+  useEffect(() => {
+    if (!extensionQuotes.length) return;
+    extensionHost.quotesTaken(extensionQuotes);
+    quoteInComposer(...extensionQuotes);
+  }, [extensionQuotes]); // eslint-disable-line react-hooks/exhaustive-deps
   // What the message points at inside the notes: the chips, and the cursor
   // block's selection when it has one (first, as the server labels it S1).
   const notesOf = (parts) => ({
@@ -2713,8 +2729,8 @@ export default function ChatDock({
           <div className="chatSelChips">
             {chatQuotes.map((q, i) => (
               <SelChip key={`q${i}`} kind="isQuote" icon="quote" text={q}
-                label={chatQuotes.length > 1 ? t("Quote {i} from the chat", { i: i + 1 }) : t("Quote from the chat")}
-                title={[t("Selected in the conversation: it goes ahead of your message, quoted"), q.slice(0, 2000)].join("\n\n")}
+                label={chatQuotes.length > 1 ? t("Quote {i}", { i: i + 1 }) : t("Quote")}
+                title={[t("It goes ahead of your message, quoted"), q.slice(0, 2000)].join("\n\n")}
                 onRemove={() => setChatQuotes((prev) => prev.filter((_, j) => j !== i))}
                 removeTitle={t("Remove this quote")} />
             ))}

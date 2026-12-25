@@ -1503,10 +1503,10 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
 
   // Double-click / Enter / context-menu "Open": the old single-click behavior.
   // `block`: a block of the page to land on (openBlock).
-  function openPage(id, block = "") {
+  async function openPage(id, block = "") {
     if (!id) return;
     clearSelection();
-    openBlock(id, { restoreScroll: true, block });
+    await openBlock(id, { restoreScroll: true, block });
   }
 
   // A tab's Show in folder view (and the file's own directory's crumb): home, on the directory `dir` of the synced
@@ -2587,7 +2587,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       const group = groupOf(tabLayoutRef.current, id);
       if (group) activateTabGroup(group.id, id);
     },
-    onStatus: setStatus, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
+    onStatus: setStatus, onChat: showChat, onPage: openPage, onImport: openPdf, onCreate: (title) => createPage(folderFilter, title),
     ready: wsReady, onBrowse: () => setOpenPopover(null), confirm: (box) => setConfirmBox(box),
     onLaunch: (view) => {
       setOpenPopover(null);

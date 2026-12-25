@@ -402,7 +402,9 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
     fs.writeFileSync(path.join(root, "recap", "gamma.json"), JSON.stringify({
       id: "example.recap", name: "Weekly recap", version: "1.0.0", apiVersion: "^2.1.0", icon: "grid",
       actions: [{ id: "write", title: "Write the recap", background: true, chat: { description: "Write this week's recap." } }],
+      commands: [{ id: "ask", title: "Ask about the week" }],
     }));
+    fs.writeFileSync(path.join(root, "recap", "ui.js"), 'export const commands = { ask: (gamma) => gamma.chat.quote("**Weekly recap**") };\n');
     fs.writeFileSync(path.join(root, "recap", "server.py"), 'actions = {"write": lambda ctx, args: "Written."}\n');
     await server.start();
     await server.manage("create-user", "ext-chat", "reader-password");
@@ -435,6 +437,55 @@ async function extensionMentions({ browser, step, openPage, assert, assertEq, as
       return { ctx, page, input, requests, chips, saved, answered };
     };
     const options = (page) => page.getByRole("listbox", { name: "Extensions and library pages" }).getByRole("option");
+
+    for (const phone of [false, true]) {
+      await step(`mentions: what an extension quotes opens the chat, goes with the message and is sent by the person alone${phone ? ", on a phone" : ""}`, async () => {
+        const { ctx, page, input, requests, answered } = await open("", phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+          : { viewport: { width: 1440, height: 900 } });
+        const quotes = page.locator(".chatSelChips .isQuote");
+        try {
+          if (phone) await page.locator(".phoneTabBar .phoneTab", { hasText: "Library" }).tap();
+          else await page.getByRole("button", { name: "Close Chat", exact: true }).click();
+          await input.waitFor({ state: "hidden" });
+          await page.locator('[data-guide="header.account"]').click();
+          await page.getByRole("menuitem", { name: "Reading digest", exact: true }).click();
+          await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+          await quotes.getByText("Optical tweezers").waitFor();
+          await until(() => input.evaluate((box) => box === document.activeElement), { what: "the box is ready for the question" });
+          if (!phone) {
+            await page.getByRole("button", { name: "Ask about traps", exact: true }).click();
+            await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+            await quotes.nth(1).waitFor();
+            assertEq(await quotes.count(), 2, "the same one is not quoted twice");
+            // More at once than a message takes: the first ones, and a word about the rest.
+            await page.getByRole("button", { name: "Ask about ten", exact: true }).click();
+            await page.getByText("A chat message quotes at most 6 passages").waitFor();
+            assertEq(await quotes.count(), 6);
+            while (await quotes.count()) await quotes.first().getByRole("button", { name: "Remove this quote" }).click();
+            // From a dialog, which gives way to the chat.
+            await page.locator('[data-guide="header.account"]').click();
+            await page.getByRole("menuitem", { name: "Weekly recap", exact: true }).click();
+            await page.getByRole("dialog").getByRole("button", { name: "Ask about the week" }).click();
+            await quotes.getByText("Weekly recap").waitFor();
+            assertEq(await page.getByRole("dialog").count(), 0);
+            await until(() => input.evaluate((box) => box === document.activeElement), { what: "the box is ready after the dialog" });
+            await quotes.getByRole("button", { name: "Remove this quote" }).click();
+            await page.getByRole("button", { name: "Ask about tweezers", exact: true }).click();
+            await quotes.getByText("Optical tweezers").waitFor();
+          }
+          assertEq(requests.length, 0, "quoting sends nothing");
+          model.turn(null, "With light.");
+          await input.fill("How do they work?");
+          await page.getByRole("button", { name: /^Send/ }).click();
+          await answered("With light.");
+          assertEq(requests[0].prompt, "> **Optical tweezers**\n>\n> They hold atoms with light.\n\nHow do they work?");
+          assert(!("extensions" in requests[0]), "the quote attaches no extension");
+          assertEq(await quotes.count(), 0);
+          await user.api("/api/chats/home", { method: "DELETE" });
+          assertNoProblems(page);
+        } finally { await ctx.close(); }
+      });
+    }
 
     await step("mentions: an extension picked with the keys stays attached, its action waits on a card and shows as a step, and its open view reads again", async () => {
       const { ctx, page, input, requests, chips, saved, answered } = await open("", { viewport: { width: 1440, height: 900 } });

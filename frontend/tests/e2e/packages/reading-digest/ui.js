@@ -25,5 +25,8 @@ export default function ReadingDigest({ React, gamma, state, busy }) {
       if (await gamma.permissions.request("ai")) await gamma.backend.call("write");
       else setProblem("No digest without AI.");
     }),
-    button("Write anyway", () => gamma.backend.call("write")));
+    button("Write anyway", () => gamma.backend.call("write")),
+    button("Ask about tweezers", () => gamma.chat.quote("**Optical tweezers**\n\nThey hold atoms with light.")),
+    button("Ask about traps", () => gamma.chat.quote("**Ion traps**")),
+    button("Ask about ten", () => { for (let i = 0; i < 10; i++) gamma.chat.quote("Page " + i); }));
 }
