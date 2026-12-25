@@ -240,6 +240,7 @@ export const CATALOG = {
   web_clips: { section: "imported", type: "flag", label: T("Web clips page"), hint: T("The page web clips are saved to.") },
   original_filename: { section: "imported", type: "text", label: T("File name"), hint: T("The name of the Markdown file this page was imported from.") },
   markdown_import: { section: "imported", type: "mono", label: T("Markdown file"), hint: T("The imported Markdown file's hash, so a re-import finds this page.") },
+  markdown_head: { section: "imported", type: "text", label: T("Front matter"), hint: T("The imported Markdown file's front matter, which its Markdown export writes back.") },
   notion_id: { section: "imported", type: "mono", label: T("Notion page"), hint: T("The Notion page this was imported from.") },
   aliases: { section: "imported", type: "text", label: T("Aliases"), hint: T("Other names from the imported file's front matter.") },
   notability_import: { section: "imported", type: "mono", label: T("Notability import"), hint: T("The key a Notability re-import finds this page by.") },

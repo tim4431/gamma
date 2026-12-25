@@ -9,11 +9,11 @@ const schema = {
   strip: [...defaultSchema.strip, "style", "iframe", "object", "embed", "form", "textarea", "select", "button", "svg", "math"],
   attributes: {
     ...defaultSchema.attributes,
+    "*": [...defaultSchema.attributes["*"], "style"], // colours alone: colorStyle
     blockquote: [...defaultSchema.attributes.blockquote, calloutClasses],
     details: [calloutClasses],
     p: [["className", "calloutTitle"]],
     summary: [...defaultSchema.attributes.summary, ["className", "calloutTitle"]],
-    span: ["style"],
     code: [
       ["className", /^language-./, "math-inline", "math-display"],
       ["dataDiagramKind", "svg", "mermaid"],
@@ -27,8 +27,10 @@ const schema = {
   },
 };
 
-// The editor writes color/tint spans. Keep those without permitting arbitrary
-// CSS (page overlays, external resource loads, escapes or custom properties).
+// A style keeps its text color and background, on any element: the editor
+// writes them on spans, an imported file on whatever tag it likes (a redline's
+// <del> and <ins>). No other CSS passes (page overlays, external resource
+// loads, escapes or custom properties).
 const COLOR = /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d\s.,%+\-/a-z]*\))$/i;
 function colorStyle(value) {
   return String(value || "").split(";").flatMap((declaration) => {
@@ -45,7 +47,7 @@ export function rehypeNoteSanitize() {
   return (tree) => {
     function visit(node) {
       if (node.properties?.style !== undefined) {
-        const style = node.tagName === "span" ? colorStyle(node.properties.style) : "";
+        const style = colorStyle(node.properties.style);
         if (style) node.properties.style = style;
         else delete node.properties.style;
       }

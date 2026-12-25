@@ -1153,18 +1153,17 @@ def test_a_group_whose_file_is_not_stored_yet_exports_its_caption_alone():
     """An ``ink_url`` key makes a group whatever its value (highlights.is_ink):
     one whose file is not stored yet draws nothing, its caption stays, and
     the highlights switch takes its place off as it does a drawn one's."""
-    from gamma.markdown_export import _render_readable_block
+    from gamma.markdown_export import render_readable
+
+    def notes(node, **switches):
+        return render_readable({"id": "p", "content": "T", "children": [node]}, **switches)
 
     for url in ("", None):
         node = {"content": "first line\nsecond line", "children": [{"content": "under it", "children": []}],
                 "properties": {"ink_url": url, "pdf_position": {"pageNumber": 2}, "ink_strokes": 1}}
         for highlights in (True, False):
-            lines = []
-            _render_readable_block(node, 0, lines, highlights=highlights)
-            assert lines == ["- first line", "  second line", "  - under it"], (url, highlights, lines)
-        lines = []
-        _render_readable_block({**node, "content": ""}, 0, lines)
-        assert lines == ["- under it"], "nothing to show: the children keep its depth"
+            assert notes(node, highlights=highlights) == "# T\n\n- first line\n  second line\n\n    under it\n"
+        assert notes({**node, "content": ""}) == "# T\n\nunder it\n", "nothing to show: the children take its place"
 
 
 def test_notes_pdf_keeps_the_caption_of_a_group_whose_file_is_not_stored_yet(guest):

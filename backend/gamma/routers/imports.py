@@ -504,16 +504,17 @@ def import_markdown(request: Request, file: UploadFile = File(...),
 
 
 def _markdown_zip(data, ws, folder, *, actor="", preview=False, selection=None, progress=jobs.no_progress,
-                  vault=False):
+                  vault=False, lone=False):
     """A zip of Markdown notes → one page per .md (see markdown_zip_import);
-    ``vault``: read as an Obsidian vault, ``.obsidian/`` in it or not."""
+    ``vault``: read as an Obsidian vault, ``.obsidian/`` in it or not;
+    ``lone``: one file, wrapped (``_markdown_file``)."""
     try:
         zf = zipfile.ZipFile(data)
     except zipfile.BadZipFile:
         raise HTTPException(status_code=400, detail="not a zip file")
     with zf, connect_pages_db(ws) as conn:  # the import commits page by page
         return {"ok": True, **import_markdown_zip(ws, zf, conn, folder, actor=actor, preview=preview,
-                                                  selected=selection, progress=progress, vault=vault)}
+                                                  selected=selection, progress=progress, vault=vault, lone=lone)}
 
 
 def _preview_markdown_zip(ws, data, meta, progress=jobs.no_progress, *, vault=False):
@@ -536,7 +537,7 @@ def _markdown_file(ws, data, meta, *, actor="", preview=False, selection=None, p
         zf.writestr(name_segment(display_filename(meta.get("filename"), "note.md")), raw)
     buf.seek(0)
     return _markdown_zip(buf, ws, meta.get("folder", ""), actor=actor, preview=preview, selection=selection,
-                         progress=progress)
+                         progress=progress, lone=True)
 
 
 def _preview_markdown_file(ws, data, meta, progress=jobs.no_progress):

@@ -595,7 +595,10 @@ Rendered note HTML is untrusted, including collaborative notes and imports.
 KaTeX. It removes executable documents, forms, global styles and event
 handlers; IDs are prefixed to prevent DOM clobbering. The schema keeps
 callouts, task lists, tables, image sizes, internal links and diagram-fence
-metadata. Spans retain only text/background colors, not arbitrary CSS.
+metadata. An inline `style` keeps its text and background colors on any
+element (the editor's `<span>`, a redline's `<del>` and `<ins>`) and no other
+CSS; what `BlockMarkdown` draws with its own components (links, tables, code
+blocks, pictures) does not show one set on its own tag.
 KaTeX adds its own generated MathML and styles after this boundary. Test
 with `node --test tests/noteSanitize.test.mjs` and
 `node tests/e2e/markdownSecurity.mjs` from `frontend/`.

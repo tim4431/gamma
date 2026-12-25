@@ -183,11 +183,14 @@ class Links:
 
     def lookup(self, notes):
         """``(lower-cased path → path, lower-cased stem → note paths)`` over
-        the notes ``notes`` and the bundled files."""
+        the notes ``notes`` and the bundled files. A lone file has no notes
+        beside it: a link to another of its name (``../README.md`` in a
+        README.md) is no link to itself."""
         lower, stems = {path.lower(): path for path in self.run.assets}, {}
         for path in notes:
             lower[path.lower()] = path
-            stems.setdefault(_split_ext(path)[0].lower(), []).append(path)
+            if not self.run.lone:
+                stems.setdefault(_split_ext(path)[0].lower(), []).append(path)
         return lower, stems
 
     def resolve(self, base_dir, href, tables=None):
