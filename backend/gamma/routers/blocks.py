@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
@@ -43,7 +44,7 @@ from ..blocks_store import (
     page_parents,
     page_root_id,
     pages_in_folder,
-    pages_in_scope,
+    search_pages_sql,
     second_owner_as_copy,
     subtree_refs,
     top_of,
@@ -145,6 +146,16 @@ class NotesSearch(BaseModel):
     kinds: list[str] = []
 
 
+@contextmanager
+def _search_snapshot(request: Request):
+    """Read share membership, filing, hits and their ancestors together."""
+    share = share_scope(request)
+    with connect_pages_db(resolve_ws(request)) as conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        yield conn, set(share.pages(conn)) if share is not None else None
+
+
 def _page_filter(pages: set | None):
     """Restrict the search before ordering and limiting it. Only None
     means the whole workspace. An empty share or filter reaches nothing."""
@@ -153,9 +164,12 @@ def _page_filter(pages: set | None):
     return " AND page_id IN (SELECT value FROM json_each(?))", [json.dumps(list(pages))]
 
 
-def _scan_filter(conn, pages: set | None):
+def _scan_filter(conn, pages: set | None, chips: list | None = None):
     """Normally walk newest first. After a large deletion it can be much
     cheaper to start from the few live blocks and sort just those."""
+    if chips:
+        sql, args = search_pages_sql(conn, chips, pages)
+        return f" AND page_id IN ({sql})", args
     if pages is not None:
         return _page_filter(pages)
     # Look at at most 1,001 index entries on either side. Count blocks,
@@ -168,11 +182,11 @@ def _scan_filter(conn, pages: set | None):
     return "", []
 
 
-def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
+def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int, *,
                  pages: set | None = None, after: tuple | None = None,
-                 kinds: list[str] | None = None) -> tuple[list, bool, str | None]:
+                 kinds: list[str] | None = None, chips: list | None = None) -> tuple[list, bool, str | None]:
     """The ``limit`` most recently edited blocks of the library inside
-    ``pages`` and of the ``kinds`` requested, whose text the fuzzy ``pattern``
+    ``pages`` and ``chips``, of the ``kinds`` requested, whose text the fuzzy ``pattern``
     matches, as ``(rows, partial, cursor)``. Its
     separator-tolerant rules ("3000" hits "3,000-qubit") can't be SQL, but
     every match contains the query's literal ``runs``
@@ -187,7 +201,10 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
     passing one by. ``cursor`` is set when this scan stopped before the end:
     at the last block listed when another match follows it, at the last
     block read when the budget ran out (None when it read none)."""
-    where, args = _scan_filter(conn, pages)
+    where, args = _scan_filter(conn, pages, chips)
+    # A chip selects only live pages in this snapshot. Caller-supplied
+    # page ids alone still need the live-page check on each text match.
+    live = "" if chips else f" AND {IN_PAGE}"
     for run in runs[:3]:
         if case:
             where += " AND instr(content, ?) > 0"
@@ -203,14 +220,14 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
         args.extend(after)
     deadline = time.monotonic() + BLOCK_SEARCH_BUDGET_S
     # Return a cursor even for rejected text, so a timed-out search can
-    # advance through a long run of near misses. Only a match needs a live
-    # page lookup and the kind (a generated column that reads the JSON).
+    # advance through a long run of near misses. Only a match needs the
+    # kind (a generated column that reads the JSON).
     conn.create_function("text_matches", 1, lambda text: pattern.search(text) is not None)
     conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
     rows, read, stopped = [], None, False
     try:
         for n, r in enumerate(conn.execute(
-                f"SELECT id, content, CASE WHEN text_matches(content) AND {IN_PAGE} THEN kind END, "
+                f"SELECT id, content, CASE WHEN text_matches(content){live} THEN kind END, "
                 f"updated_at, rowid FROM unified_blocks WHERE content != ''{where} "
                 "ORDER BY updated_at DESC, rowid DESC", args)):
             if r[2] is not None:
@@ -251,7 +268,7 @@ def _after(cursor: str) -> tuple | None:
 
 
 def _notes_search(conn, reach: set | None, q: str, limit: int, case: bool, whole: bool,
-                  after: tuple | None, pages: set | None, kinds: list[str] | None = None):
+                  after: tuple | None, chips: list | None, *, pages: set | None = None, kinds: list[str] | None = None):
     """Both forms of /block-search use the same scan. A page filter can
     only narrow the pages a share reaches."""
     pattern = fuzzy_pattern(q, case, whole)
@@ -259,9 +276,10 @@ def _notes_search(conn, reach: set | None, q: str, limit: int, case: bool, whole
         return {"blocks": [], "error": "empty query"}
     if reach is not None:
         pages = reach if pages is None else reach & pages
-    if pages is not None and not pages:
+    if chips == [] or (pages is not None and not pages):
         return {"blocks": []}
-    rows, partial, cursor = _scan_blocks(conn, pattern, literal_runs(q, case), case, limit, pages, after, kinds)
+    rows, partial, cursor = _scan_blocks(conn, pattern, literal_runs(q, case), case, limit,
+                                         pages=pages, after=after, kinds=kinds, chips=chips)
     return _blocks_answer(conn, rows, limit, partial, cursor)
 
 
@@ -316,9 +334,7 @@ def block_search(request: Request, q: str = "", ids: str = "", limit: int = 10,
     # nothing reveals whether anything else exists. Recently deleted is out
     # of everyone's reach: a [[ref]] to a trashed block resolves to nothing,
     # and no search lists one.
-    share = share_scope(request)
-    with connect_pages_db(resolve_ws(request)) as conn:
-        reach = set(share.pages(conn)) if share is not None else None
+    with _search_snapshot(request) as (conn, reach):
         if ids:
             id_list = [i.strip() for i in ids.split(",") if i.strip()]
             if not id_list:
@@ -341,8 +357,8 @@ def block_search(request: Request, q: str = "", ids: str = "", limit: int = 10,
                 "ORDER BY updated_at DESC, rowid DESC LIMIT ?", [*args, limit],
             ).fetchall()
             return _blocks_answer(conn, rows, limit)
-        pages = pages_in_scope(conn, [s for s in scope.split(",") if s]) if scope else None
-        return _notes_search(conn, reach, q, limit, bool(case), bool(whole), after, pages)
+        chips = [s for s in scope.split(",") if s] if scope else None
+        return _notes_search(conn, reach, q, limit, bool(case), bool(whole), after, chips)
 
 
 @router.post("/block-search")
@@ -362,12 +378,10 @@ def block_search_post(payload: NotesSearch, request: Request):
     if payload.pages is not None and len(payload.pages) > MAX_SEARCH_PAGES:
         raise HTTPException(status_code=413, detail=f"a search names at most {MAX_SEARCH_PAGES} pages")
     after = _after(payload.cursor)
-    share = share_scope(request)
-    with connect_pages_db(resolve_ws(request)) as conn:
-        reach = set(share.pages(conn)) if share is not None else None
-        pages = scope_pages(conn, payload)
-        return _notes_search(conn, reach, payload.q, payload.limit, payload.case, payload.whole, after, pages,
-                             payload.kinds)
+    with _search_snapshot(request) as (conn, reach):
+        chips, pages = scope_pages(payload)
+        return _notes_search(conn, reach, payload.q, payload.limit, payload.case, payload.whole, after, chips,
+                             pages=pages, kinds=payload.kinds)
 
 
 # Route order matters: static-prefix routes must come before /{block_id}
@@ -660,11 +674,15 @@ def page_preview(conn, page_id: str) -> str:
     with " · ". One seek in idx_ub_preview, stopping at the fifth candidate."""
     preview = ""
     for (content,) in conn.execute(_PREVIEW_SQL, (page_id,)):
-        if len(preview) >= PREVIEW_CHARS:
-            break
-        piece = " ".join(content.split())
+        # At most this many words can contribute, even for one-letter words.
+        words = content.split(None, PREVIEW_CHARS)
+        if len(words) > PREVIEW_CHARS:
+            words.pop()  # the unsplit tail of a long note
+        piece = " ".join(words)
         preview = f"{preview} · {piece}" if preview else piece
-    return preview[:PREVIEW_CHARS]
+        if len(preview) >= PREVIEW_CHARS:
+            return preview[:PREVIEW_CHARS]
+    return preview
 
 
 def _shown(block: dict, scope) -> dict:

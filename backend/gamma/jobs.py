@@ -76,7 +76,9 @@ MAX_ACTIVE_PER_ACCOUNT = 20      # queued + running: past it, starting another i
 # neither MAX_RUNNING nor an account's running jobs (a long one would hold
 # up its owner's exports, or every account's), but toward its
 # MAX_ACTIVE_PER_ACCOUNT like any.
-KIND_LIMITS = {"ocr": lambda: server_options.get("ocr_workers")}
+# Index one workspace at a time. The job key keeps one request per
+# workspace so another workspace can wait its turn.
+KIND_LIMITS = {"ocr": lambda: server_options.get("ocr_workers"), "indexing": lambda: 1}
 # The kinds whose work is done elsewhere, their job only waiting for it and
 # keeping it (``ocr-tab``: a window recognizes a PDF's pages and sends their
 # words, gamma/ocr_run.py ``window_run``): they start at once, held by

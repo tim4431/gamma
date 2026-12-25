@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  FLAG_COLORS, FLAG_ICONS, flagGoesOn, flagKey, flagPosition, freeLabelName, nextFlag, pageFlags, readFlag, treeFlags,
+  FLAG_COLORS, FLAG_ICONS, flagGoesOn, flagKey, flagPosition, freeLabelName, nextFlag, pageFlags, readFlag,
   withFlag,
 } from "../src/library/flags.js";
 import { filingChips, libraryTree, pageBlocksOf } from "../src/library/libraryUtils.js";
@@ -37,7 +37,7 @@ test("the label tree keeps each label's flag; a page's chips hold its flags apar
 test("a page's flags are its labels that are flags, in the tree's order", () => {
   const tree = treeOf(label("star", "Starred", { icon: "star" }), label("phys", "physics"),
     label("todo", "To read", { icon: "todo" }));
-  assert.deepEqual(treeFlags(tree).map((f) => f.id), ["star", "todo"]);
+  assert.deepEqual(tree.flags.map((f) => f.id), ["star", "todo"]);
   // the page's own order and a label gone from the tree do not count
   assert.deepEqual(pageFlags(tree, ["todo", "gone", "phys", "star"]).map((f) => f.id), ["star", "todo"]);
   assert.deepEqual(pageFlags(tree, ["phys"]), []);

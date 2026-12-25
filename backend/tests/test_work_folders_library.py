@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import login, make_folder, make_user, mark_work_folder, work_props, workspace_of
+from gamma.blocks_store import directory_work_folder
 from gamma.db import BLOCK_HOT_INDEXES, PAGES_SCHEMA, SQL_IN_LISTING, connect_pages_db
 from gamma.routers.folders import _order
 from gamma.work_folders import library, marks
@@ -158,6 +159,8 @@ def test_a_marked_folder_is_read_from_the_workspace():
     assert mark == {"pull": True, "library": True, "edit": False, "keeper": ""}
     with connect_pages_db(workspace_of("wfl_owner")) as conn:
         tree = marks.Tree.read(conn)
+        for folder in (w, figures, plain, "missing"):
+            assert directory_work_folder(conn, folder) == tree.work_of(folder)
     assert (tree.work_of(figures), tree.work_of(plain), tree.mark(w)) == (w, "", mark)
     assert tree.names[figures] == "figures" and w in tree.roots()
     assert work_props(w, "main.pdf", directory=figures, library=True) == {

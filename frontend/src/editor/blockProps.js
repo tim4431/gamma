@@ -15,8 +15,9 @@
 // everything a function returns is already translated.
 // Pure: tests/blockProps.test.mjs.
 import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
+import { sameJson } from "../shared/lib/keepIfSame.js";
 import { blockPosition, closestPlace, getParentInfo, isHighlightBlock, isInkGroup, isLinkBlock, isNum, isPlaceBlock, isRecord,
-  isRegionBlock, isTextRangeBlock, linesLabel, placedToCheck, rangePending, roughMatchPercent, sameJson, textSpan } from "../shared/model/blockModel.js";
+  isRegionBlock, isTextRangeBlock, linesLabel, placedToCheck, rangePending, roughMatchPercent, textSpan } from "../shared/model/blockModel.js";
 import { DEFAULT_HIGHLIGHT, LINK_COLOR, colorName, hexColor, normalizeColor, parseColor } from "../shared/model/palette.js";
 import { STYLE_NAMES, isLineStyle } from "../shared/model/markStyle.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";

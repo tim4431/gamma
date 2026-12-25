@@ -28,7 +28,6 @@ import { maskedBlocks, maskedRuns } from "./transBlock.js";
 import { blockAt, blocksQuote, hasMenu, highlightOn, linksOff, marksOver, menuBlockAt, onBlocks, pageReading, paragraphMenu, sameHighlight, selectionBlocks, unitsOnPage } from "./transSelect.js";
 import { createPageScale } from "./pageScale.js";
 import { BACKFILL_DELAY_MS, chooseTransport, docIdOf, layoutFromManifest, rangeOpenOptions, typicalPageIndex } from "./pdfSource";
-import { normalizeChars } from "../shared/lib/textnorm";
 import { apiJson, copyText, getCurrentWorkspace, withShare, withWorkspace } from "../shared/lib/utils";
 import { useCopied } from "../shared/ui/Widgets";
 import { Chevron, Collapse, IconSwap } from "../shared/ui/MotionWidgets";
@@ -38,7 +37,8 @@ import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { locateCitation } from "./pdfCitation.js";
-import { runChars } from "./pageChars.js";
+import { charEnd } from "../shared/lib/textnorm.js";
+import { pageSearchText } from "./pageChars.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
 import { readsBefore, viewportRects } from "./textOrder.js";
@@ -1002,15 +1002,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // as a translation job's segmenting does.
           if (Math.abs(p - curPageRef.current) > 2) page.cleanup();
           if (gen !== searchGenRef.current) return Object.assign([], { stale: true });
-          const items = tc.items;
-          // Page string: runs joined by their PDF line break or a space,
-          // each char tagged with its source run (-1 = synthetic filler).
-          const chars = runChars(items.map((it) => ({ text: it.str, hasEOL: it.hasEOL })));
-          const { norm, src } = normalizeChars(chars);
           text = {
-            items, pageStr: norm.join(""), transform: vp.transform, width: vp.width, height: vp.height,
-            // The char tags as typed arrays: a book's worth stays small.
-            src: Int32Array.from(src), it: Int32Array.from(chars, (c) => c.it), off: Int32Array.from(chars, (c) => c.off),
+            items: tc.items, ...pageSearchText(tc.items),
+            transform: vp.transform, width: vp.width, height: vp.height,
           };
           texts.set(p, text);
         }
@@ -1023,10 +1017,9 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           // proportionally by char position; runs are single-line).
           const spans = new Map(); // run index -> [minOff, maxOff]
           for (let n = m.index; n < m.index + m[0].length; n++) {
-            const c = text.src[n];
-            const it = text.it[c];
+            const it = text.it[n];
             if (it < 0) continue;
-            const off = text.off[c];
+            const off = text.off[n];
             const s = spans.get(it);
             if (s) { s[0] = Math.min(s[0], off); s[1] = Math.max(s[1], off); }
             else spans.set(it, [off, off]);
@@ -1039,7 +1032,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             const fh = Math.hypot(tx[2], tx[3]) || 10;
             const w = it.width || fh;
             const x1 = tx[4] + w * (o1 / str.length);
-            const x2 = tx[4] + w * ((o2 + 1) / str.length);
+            const x2 = tx[4] + w * (charEnd(str, o2) / str.length);
             rects.push({ x1, y1: tx[5] - fh, x2: Math.max(x1 + 2, x2), y2: tx[5] + fh * 0.25 });
           }
           if (!rects.length) continue;

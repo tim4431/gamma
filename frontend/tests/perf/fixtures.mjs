@@ -128,12 +128,12 @@ export async function resolve(specifier, context, next) {
   return served;
 }
 
-// A PDF page's text as pdf.js hands it to the search (`{text, hasEOL}`
+// A PDF page's text as pdf.js hands it to the search (`{str, hasEOL}`
 // runs): 60 runs, some with an "ﬁ" ligature, a soft hyphen or a word
 // hyphenated across the line's end.
 export function pageRuns(rnd = rng(3)) {
   return Array.from({ length: 60 }, (_, i) => ({
-    text: words(rnd, 9) + (i % 7 === 0 ? " ﬁnite lat­tice trans-" : ""),
+    str: words(rnd, 9) + (i % 7 === 0 ? " ﬁnite lat­tice trans-" : ""),
     hasEOL: i % 2 === 1 || i % 7 === 0,
   }));
 }

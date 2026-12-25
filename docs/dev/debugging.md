@@ -1104,11 +1104,15 @@ a time (`--test-concurrency=1`):
   peer's file, a merged save, a restyle), the eraser's flush warm and cold,
   and `mergeInk`. A second merge times 2,000 strokes cut in two while
   a peer adds one stroke, in both directions.
-- `search.perf.mjs` times a PDF page's search text (`runChars`,
-  `normalizeChars`) and quick open's `rankLibraryPages` over 10,000
+- `search.perf.mjs` times a PDF page's search text and match positions
+  (`pageSearchText`) and quick open's `rankLibraryPages` over 10,000
   titles with folder and label chips. The latter checks that a typo
   finds all 20 matches in title-first order. Its 30 ms budget comes
   from a 5.5 ms p95 on a Ryzen 9 9950X3D2, Node 22.23, December 2026.
+  A Home refresh compares 10,000 newly parsed papers and their filing
+  (`keepEach`, `pageListing`). Parsing is in setup. A separate case
+  builds 10,000 flagged rows with 2,000 labels. Both have a 30 ms
+  budget from p95s of 5.5 and 5.6 ms on the same machine.
   The viewer's query loop and scroll tracker run in their components
   and are outside these timings.
 - `liveRender.perf.mjs`: the live renderer (`editor/liveRender.js`) on a

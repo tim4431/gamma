@@ -31,7 +31,8 @@
 // deleting an unknown one is a no-op, and a parent the tree lacks leaves
 // the block where it is (a new one stays out); siblings stay sorted by key.
 import { generateKeyBetween } from "fractional-indexing";
-import { extractBlock, findBlock, sameJson, updateBlockTree } from "./blockModel.js";
+import { sameJson } from "../lib/keepIfSame.js";
+import { extractBlock, findBlock, updateBlockTree } from "./blockModel.js";
 import { withoutFirstMarker } from "../../editor/mdLines.js";
 import { mergeTextBox, normalizeTextBox } from "../../markup/textBox.js";
 import { mergePicture, normalizePicture } from "../../markup/picture.js";

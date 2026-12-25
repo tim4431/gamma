@@ -9,10 +9,13 @@ versions, the reindex endpoint, the indexing job."""
 
 import secrets
 import sqlite3
+import threading
 
-from conftest import (account_of, doc_props, login, make_folder, make_label, make_page, make_user, mark_work_folder,
-                      work_props, workspace_of)
-from gamma import jobs, storage
+import pytest
+
+from conftest import (account_of, doc_props, fresh_client, login, make_folder, make_label, make_page, make_user,
+                      mark_work_folder, work_props, workspace_of)
+from gamma import jobs, storage, workspaces
 from gamma.auth import DISK_CLIENT
 from gamma.blocks_store import create_page, root_pages
 from gamma.db import connect_data_db, connect_pages_db
@@ -214,6 +217,7 @@ def test_block_search_keeps_to_the_chips_and_pages_on():
     assert ids(notes(scope=f"{folder},{label}")) == [old]
     assert notes(scope=f"{folder},{make_label(c, 'unread')}") == {"blocks": []}
     assert notes(scope="nosuchid") == {"blocks": []}
+    assert notes(scope=",,") == {"blocks": []}
     assert "next" not in notes(scope=folder)
 
     second = notes(cursor=first["next"])
@@ -248,7 +252,7 @@ def test_block_search_post_keeps_to_the_pages_and_kinds_it_names():
     c = login("srch_post", "pw")
     folder = make_folder(c, "atoms")
     label = make_label(c, "marked")
-    inside = make_page(c, "Inside", properties={"folders": [folder]})
+    inside = make_page(c, "Inside", properties={"folders": [make_folder(c, "Other"), folder]})
     old = _block(c, inside["id"], "quokka in the trap")
     marked = _block(c, inside["id"], "quokka marked", {"pdf_position": {"pageNumber": 1}})
     elsewhere = make_page(c, "Elsewhere", properties={"labels": [label]})
@@ -267,9 +271,14 @@ def test_block_search_post_keeps_to_the_pages_and_kinds_it_names():
 
     first = notes()
     assert first == c.get("/api/block-search", params={"q": "quokka", "limit": 20}).json()
+    assert notes(folders=[]) == first
     assert old not in ids(first) and first["next"]
     assert ids(notes(pages=[inside["id"]])) == [marked, old]
     assert ids(notes(folders=[folder])) == [marked, old]  # one id for the folder's pages
+    assert ids(notes(folders=[folder], kinds=["note"])) == [old]
+    page = notes(folders=[folder], limit=1)
+    assert ids(page) == [marked]
+    assert ids(notes(folders=[folder], limit=1, cursor=page["next"])) == [old]
     assert ids(notes(folders=[folder], pages=[inside["id"], elsewhere["id"]])) == [marked, old]  # scope ∩ pages
     assert notes(folders=[folder], pages=[elsewhere["id"]]) == {"blocks": []}
     assert notes(folders=[folder], labels=[label]) == {"blocks": []}  # every chip holds
@@ -410,7 +419,8 @@ def test_document_search_scope_and_per_document_cap():
         make_page(c, f"Paper {n}", properties=doc_props(f"pgpaper00{n}"))
         _index_pdf(user, f"pgpaper00{n}", [(1, f"an axolotl in paper {n} among many other words here"),
                                            (2, f"one more axolotl in paper {n} with yet more words around it")])
-    filed = make_page(c, "Filed paper", properties={**doc_props("pgfiled01"), "folders": [folder], "labels": [label]})
+    other = make_folder(c, "Other filing")
+    filed = make_page(c, "Filed paper", properties={**doc_props("pgfiled01"), "folders": [other, folder], "labels": [label]})
     _index_pdf(user, "pgfiled01", [(7, "a lone axolotl " + "and plenty of unrelated words " * 20)])
 
     def hits(**body):
@@ -436,6 +446,8 @@ def test_document_search_scope_and_per_document_cap():
     assert pages == whole
 
     assert keys(hits(folders=[folder])) == keys(hits(labels=[label])) == [("pgfiled01", 7)]
+    assert keys(hits(folders=[other], formats=["text"])) == []
+    assert keys(hits(folders=[""])) == []
     assert keys(hits(folders=[folder], labels=[make_label(c, "reptiles")])) == []
     assert keys(hits(limit=5, folders=[folder], cursor="5")) == []
     assert keys(hits(folders=[folder], pages=[filed["id"], book["id"]])) == [("pgfiled01", 7)]  # scope ∩ pages
@@ -504,6 +516,7 @@ def test_a_file_hit_names_its_path_and_line():
         assert root_pages(conn, keep=keep, formats=["pdf"]) == {}
     both = _documents(c, "gradient", folders=[W], pages=[twin, method, method, library], formats=["text"])
     assert [h["page_id"] for h in both["results"]] == [method, twin]
+    assert [h["page_id"] for h in _documents(c, "gradient", folders=[W])["results"]] == [method, twin]
     assert [h["page_id"] for h in _documents(c, "gradient", folders=[W], exclude=method)["results"]] == [twin]
     assert [h["page_id"] for h in _documents(c, "gradient", folders=[D])["results"]] == [method]
     assert _documents(c, "gradient", formats=["pdf"])["results"] == []
@@ -666,11 +679,153 @@ def test_indexing_is_the_workspaces_job(guest):
     assert job["progress"] == {"done": 1, "total": 1, "unit": "documents"}
 
 
+def _hold_indexing(monkeypatch, doc_id):
+    """Let the test decide when the worker finishes reading one document."""
+    reading, release = threading.Event(), threading.Event()
+
+    def read(ws, doc):
+        if doc.hash == doc_id:
+            reading.set()
+            assert release.wait(10)
+        return doc.hash, [(1, "albatross")], {"format": "pdf", "lines": 0, "truncated": False}
+
+    monkeypatch.setattr(indexer, "index_doc", read)
+    return reading, release
+
+
+@pytest.mark.parametrize("same_page", [True, False])
+def test_search_starts_only_work_left_when_a_job_ends_during_the_pending_read(guest, monkeypatch, same_page):
+    _settle(guest)
+    source = secrets.token_hex(8)
+    paper = make_page(guest, "Index once", properties=doc_props(source))
+    target = paper if same_page else make_page(guest, "Another", properties=doc_props("ftsfinish02"))
+    reading, release = _hold_indexing(monkeypatch, source)
+
+    def search(page):
+        return _documents(guest, "albatross", pages=[page["id"]])
+
+    pending = indexer.pending
+    try:
+        assert search(paper)["indexing"] == 1
+        assert reading.wait(10)
+        job, = _indexing_jobs(guest)
+
+        def finish_during_read(ws, conn, docs):
+            found = pending(ws, conn, docs)
+            release.set()
+            assert jobs.wait(job["id"])["state"] == "done"
+            return found
+
+        monkeypatch.setattr(indexer, "pending", finish_during_read)
+        assert search(target)["indexing"] == (0 if same_page else 1)
+    finally:
+        release.set()
+        _settle(guest)
+    if same_page:
+        assert [j["id"] for j in _indexing_jobs(guest)] == [job["id"]]
+    monkeypatch.setattr(indexer, "pending", pending)
+    body = search(target)
+    assert body["indexing"] == 0 and body["results"]
+
+
+def test_search_rechecks_what_another_search_indexed_since_its_read(guest, monkeypatch):
+    """Two searches see an idle workspace. The narrower one finishes
+    before the other submits, so only the second document needs a job."""
+    _settle(guest)
+    first = make_page(guest, "Narrow", properties=doc_props("ftsnear001"))
+    second = make_page(guest, "Wide", properties=doc_props("ftsnear002"))
+    read = []
+
+    def extract(ws, doc):
+        read.append(doc.hash)
+        return doc.hash, [(1, "albatross")], {"format": "pdf", "lines": 0, "truncated": False}
+
+    pending = indexer.pending
+
+    def overlap(ws, conn, docs):
+        found = pending(ws, conn, docs)
+        monkeypatch.setattr(indexer, "pending", pending)
+        assert _documents(guest, "albatross", pages=[first["id"]])["indexing"] == 1
+        _settle(guest)
+        return found
+
+    monkeypatch.setattr(indexer, "index_doc", extract)
+    monkeypatch.setattr(indexer, "pending", overlap)
+    body = _documents(guest, "albatross", pages=[first["id"], second["id"]])
+    _settle(guest)
+    assert body["indexing"] == 1
+    assert read == ["ftsnear001", "ftsnear002"]
+
+
+def test_another_workspace_waits_for_indexing_instead_of_losing_its_request(guest, monkeypatch):
+    _settle(guest)
+    make_user("waitingindex", "pw")
+    other = login("waitingindex", "pw")
+    first = make_page(guest, "First", properties=doc_props("ftswait001"))
+    second = make_page(other, "Second", properties=doc_props("ftswait002"))
+    reading, release = _hold_indexing(monkeypatch, "ftswait001")
+    try:
+        assert _documents(guest, "albatross", pages=[first["id"]])["indexing"] == 1
+        assert reading.wait(10)
+        assert _documents(other, "albatross", pages=[second["id"]])["indexing"] == 1
+        queued, = _indexing_jobs(other)
+        assert queued["state"] == "queued"
+        assert other.post("/api/search-reindex", json={"doc_ids": ["ftswait002"]}).json()["busy"]
+    finally:
+        release.set()
+        _settle(guest)
+        _settle(other)
+    assert jobs.get(queued["id"])["state"] == "done"
+    assert _documents(other, "albatross", pages=[second["id"]])["results"]
+
+
+def test_workspace_deletion_stops_a_queued_indexer(guest, monkeypatch):
+    _settle(guest)
+    monkeypatch.setitem(jobs.KIND_LIMITS, "indexing", lambda: 0)  # no slot available
+    ws = workspace_of(guest.get("/api/session").json()["user"])
+    doc = Doc("ftswait003", "pdf", ".pdf", "store")
+    assert indexer.index_missing_async(ws, {doc.hash: doc})
+    job, = _indexing_jobs(guest)
+    assert job["state"] == "queued"
+    assert jobs.refuse_writers([ws], "deleting") == [job["id"]]
+    assert jobs.get(job["id"])["state"] == "failed"
+
+
+def test_search_during_the_final_copy_starts_no_writer(guest):
+    _settle(guest)
+    page = make_page(guest, "Last copy", properties=doc_props("ftsdelete1"))
+    ws = workspace_of(guest.get("/api/session").json()["user"])
+    before = _indexing_jobs(guest)
+    with workspaces._claimed([ws]):
+        jobs.refuse_writers([ws], "deleting")
+        assert _documents(guest, "albatross", pages=[page["id"]])["indexing"] == 1
+    _settle(guest)
+    assert _indexing_jobs(guest) == before
+
+
+def test_an_indexer_queued_when_a_guest_leaves_never_opens_its_files(monkeypatch):
+    guest = fresh_client()
+    name = guest.post("/api/login-guest").json()["username"]
+    ws = workspace_of(name)
+    doc = Doc("ftsdelete2", "pdf", ".pdf", "store")
+    monkeypatch.setitem(jobs.KIND_LIMITS, "indexing", lambda: 0)
+    assert indexer.index_missing_async(ws, {doc.hash: doc})
+    job, = _indexing_jobs(guest)
+    assert job["state"] == "queued"
+    assert guest.post("/api/logout").status_code == 200
+    assert not workspaces.get(ws)
+    read = []
+    monkeypatch.setattr(indexer, "index_doc", lambda ws, doc: read.append(doc))
+    monkeypatch.setitem(jobs.KIND_LIMITS, "indexing", lambda: 1)
+    with jobs._lock:
+        jobs._pump()
+    assert jobs.wait(job["id"])["state"] == "failed"
+    assert read == []
+
+
 def test_a_running_indexer_is_stopped_between_documents(guest, monkeypatch):
     """Stopping the job ends it before the next document; the rest stay
     stale for the next search. A second run meanwhile is refused as busy."""
-    import threading
-
     _settle(guest)
     user = guest.get("/api/session").json()["user"]
     ids = [f"ftsstop00{i}" for i in range(3)]
@@ -699,8 +854,6 @@ def test_a_running_indexer_is_stopped_between_documents(guest, monkeypatch):
 def test_a_stopped_run_stores_what_it_extracted(guest, monkeypatch):
     """The job writes its documents in batches: one stopped between two
     documents has stored the ones it read, the rest stay missing."""
-    import threading
-
     from gamma.search.index import missing
 
     _settle(guest)
@@ -708,15 +861,7 @@ def test_a_stopped_run_stores_what_it_extracted(guest, monkeypatch):
     ids = [f"ftsbatch0{i}" for i in range(3)]
     for doc_id in ids:
         make_page(guest, f"Batch {doc_id}", properties=doc_props(doc_id))
-    second, release = threading.Event(), threading.Event()
-
-    def read(ws, doc):
-        if doc.hash == ids[1]:
-            second.set()
-            release.wait(10)
-        return doc.hash, [(1, f"text of {doc.hash}")], {"format": "pdf", "lines": 0, "truncated": False}
-
-    monkeypatch.setattr(indexer, "index_doc", read)
+    second, release = _hold_indexing(monkeypatch, ids[1])
     assert indexer.index_missing_async(ws, {d: Doc(d, "pdf", ".pdf", "store") for d in ids}) is True
     assert second.wait(10)
     job = next(j for j in _indexing_jobs(guest) if j["state"] == "running")

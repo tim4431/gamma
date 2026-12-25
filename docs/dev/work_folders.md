@@ -286,6 +286,9 @@ W's folder block: properties.vault = {"pull": bool, "library": bool, "edit": boo
 its properties. The vault reads and rewrites the same four fields through
 `mark_of`, so changing a switch keeps the other settings. An older mark
 reads as `edit: false` and `keeper: ""`.
+For a single directory listing, `directory_work_folder` gives the same
+answer from the folder's path to the root. Only that path needs to be
+read to find the nearest mark.
 `filing_targets(tree)` are the folders in no work folder,
 where a person may file a page. The op path reads the tree once a batch
 (again after a person's move, insert or delete on the folder tree), and
@@ -340,6 +343,8 @@ Five partial indexes serve the listing and work folder reads.
 - `idx_ub_dir` on `(parent_id, first_folder)` where `parent_id = 'root'`
   and `work_folder IS NOT NULL` supplies the listing's `work_counts` and
   selects a directory's files for sorting by size, format or date.
+  The directory read sorts file ids and reads summaries and open comment
+  counts for the requested page alone, all in one snapshot.
 - `idx_ub_dir_name` covers the same files in directory, file name, title
   and id order. Names and titles use `NOCASE`. This lets the default
   directory view page in either direction without a fresh sort on every
@@ -474,8 +479,10 @@ ranks nothing (so the rule has no shared fixture).
   maximal runs of ASCII letters and digits in the name terms and the leaf
   a `SQL_FILE_NAME LIKE '%run%'` each (LIKE folds ASCII case, which is all
   a run holds; a pasted paragraph would otherwise pass SQLite's expression
-  depth, and the ranker still tests every term). The ranker scores each
-  directory once while scanning candidates, counts all hits and keeps
+  depth, and the ranker still tests every term). A folder filter or share
+  needs the tree to establish the scope. Otherwise the first matching
+  filename triggers the tree read, so a miss can skip it altogether.
+  The ranker scores each directory once while scanning candidates, counts all hits and keeps
   the best `limit` using `heapq.nsmallest`. Only these rows need highlight
   spans and summaries by id. A query with no such run (`图`) reads every
   file's name. A query that

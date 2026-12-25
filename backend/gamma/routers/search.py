@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from .. import block_index
 from ..auth import require_ws
 from ..block_index import fts_query
-from ..blocks_store import MAX_SEARCH_PAGES, pages_in_scope, root_pages, write_lock
+from ..blocks_store import MAX_SEARCH_PAGES, root_pages, write_lock
 from ..db import connect_data_db, connect_pages_db
 from ..documents.text import INDEXED_FORMATS
 from ..json_response import OrjsonResponse
@@ -39,19 +39,12 @@ router = APIRouter(prefix="/api", tags=["search"])
 HITS_PER_DOCUMENT = 3
 
 
-def scope_pages(conn, payload) -> set | None:
-    """The pages a POST search keeps to: the pages inside every folder and
-    label of ``folders`` and ``labels``, an element that is a list the
-    pages of any of its ids (``pages_in_scope``, resolved here,
-    so a work folder's thousands of files travel as one id), narrowed to
-    ``pages`` when it is given too (the page ids the panel's predicates
-    keep), ``pages`` alone without chips; None for the whole library."""
+def scope_pages(payload) -> tuple[list | None, set[str] | None]:
+    """The chips and optional page selection both POST searches intersect.
+    Keep the chips as ids until the read so either search can filter a
+    folder in SQLite. No page selection (None) differs from an empty one."""
     chips = [*(payload.folders or []), *(payload.labels or [])]
-    scope = pages_in_scope(conn, chips) if chips else None
-    if payload.pages is None:
-        return scope
-    pages = set(payload.pages)
-    return pages if scope is None else scope & pages
+    return chips or None, set(payload.pages) if payload.pages is not None else None
 
 
 class ReindexRequest(BaseModel):
@@ -163,7 +156,8 @@ def document_search(payload: DocumentSearch, request: Request):
     if not q or payload.pages == [] or payload.formats == []:
         return {"results": [], "indexing": 0}
     with connect_pages_db(ws) as conn:
-        selected = root_pages(conn, keep=scope_pages(conn, payload), formats=payload.formats)
+        chips, keep = scope_pages(payload)
+        selected = root_pages(conn, keep=keep, chips=chips, formats=payload.formats)
         if payload.exclude:
             selected.pop(payload.exclude, None)
         docs, pages, titles = hits.docs_of(selected)

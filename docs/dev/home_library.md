@@ -56,7 +56,16 @@ header all work on the open page's block.
 Returning Home and waking a window read the listing again. The browser
 can reuse an unchanged listing after the server validates its
 [`ETag`](api.md). The server compares the full snapshot so a preview
-edit or a change to a folder also refreshes the window.
+edit or a change to a folder also refreshes the window. The client keeps
+unchanged summaries by identity using
+[`keepEach`](../../frontend/src/shared/lib/keepIfSame.js). Each read
+still supplies a fresh tree to tell open directories and tab summaries
+to refresh. When the known pages and ordered folder and label records
+are unchanged, [`pageListing`](../../frontend/src/library/libraryUtils.js)
+can reuse all the display rows. It skips the comparison when there
+are more folders and labels than pages. In that case or after a
+change it rebuilds the rows and keeps each unchanged row. A folder
+rename changes the chips even when the page summary stayed the same.
 
 Quick open ([QuickOpen.jsx](../../frontend/src/library/QuickOpen.jsx)) is the
 keyboard way into the library from anywhere: Ctrl+P (the `app.quickOpen`
@@ -256,7 +265,9 @@ own ops (`insert` and `set` with `props`). One normaliser reads it
 (`library/flags.js` `readFlag`): anything but an object is a plain label,
 an icon this release lacks is drawn as the plain flag and a colour outside
 the nine as the icon's own; `libraryTree` keeps it on each label as `flag`,
-with the value as stored (`storedFlag`). Pages carry a flag in `labels` as
+with the value as stored (`storedFlag`). The tree also collects the
+flag labels once in order (`tree.flags`) for rows, pickers and filters.
+Pages carry a flag in `labels` as
 any label, so a flag has with no code of its own what a label has: its
 view and count in the Labels listing, the filter box, Ctrl+P and search by
 its name (`label:Starred`, or `flag:Starred`, below), a folder share's label tree, the mirrors, a
@@ -442,8 +453,8 @@ folder view, a folder share, GET search's scope, a folder export, a folder
 chat's agent and a synced vault reach a sub-page through its top without
 code of their own. The Ctrl+F panel sends its folder and label chips, and
 a `folder:` or `label:` clause naming one folder or label, as their ids,
-which `pages_in_scope` resolves (`routers/search.scope_pages`), so a work
-folder's chip reaches files the listing never carries; its other
+resolved by the [server's scope rule](api.md) so a work folder's chip
+reaches files the listing never carries. Its other
 qualifiers are evaluated in the browser by the same rule
 (`search/searchFilters.js`, through `libraryUtils.topPageOf`), and it
 sends the page ids they keep.

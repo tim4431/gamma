@@ -580,6 +580,8 @@ has, and `meta` with those of its `title`,
 (`GET /blocks/{id}` or its subtree). `preview` takes up to 240 characters
 from the first five nonempty direct children other than highlights,
 joined with ` · `. One seek in `idx_ub_preview` finds them in sibling order.
+Only the first 240 words of a block can contribute. The read stops as
+soon as 240 characters are available.
 With no candidates the preview is `""`. The pinned and recents strips
 and label views also show previews for sub-pages.
 
@@ -956,7 +958,7 @@ the agent's `search_library` its lines, through `search.hits.build`, the
 one place the PDF and file dicts are made.
 
 **The scope rule** (`routers/search.scope_pages`, both POSTs): `folders`
-and `labels` resolve on the server through `pages_in_scope` (each chip's
+and `labels` resolve on the server by the rule of `pages_in_scope` (each chip's
 pages, intersected, as `scope` of the GET forms; an element that is a list
 of ids is one group, the pages of any of them), so a folder chip on a
 work folder travels as one id and reaches its 20,000 files; with `pages`
@@ -965,9 +967,23 @@ too, the result is the scope's pages among `pages`; `pages` alone is
 listing-side predicates keep (`year:`, `author:`, `is:pinned`…), which the
 server cannot evaluate. `POST /block-search` takes the same three fields.
 
+For a single folder chip in a library without sub-pages, `search_pages_sql`
+checks filing in SQLite. Note search uses the selected page ids as a
+subquery, after narrowing any explicit selection to the pages a share
+can reach. Document search reads the page metadata in the same query.
+Both save sending thousands of file ids to Python and back. With
+sub-pages, `pages_in_scope` follows each page's top ancestor to find
+where it is filed.
+
+Both forms of `/block-search` read the share's pages, the filing,
+the hits and their ancestors in one SQLite snapshot. Folder and label
+chips already select live pages in that snapshot, so each match can
+skip the extra page lookup. With only client-supplied ids the scan
+still checks that the page is live.
+
 For document search, `root_pages` applies the selected ids and formats
-in SQLite before extracting the four document fields. An empty selection
-or an empty format list returns immediately. The open page is left out
+before extracting the four document fields. An empty selection or an
+empty format list returns immediately. The open page is left out
 before `search.hits.docs_of` groups pages by file hash. Other pages with
 the same bytes remain in library order, each with its own title and path.
 
@@ -1003,7 +1019,10 @@ less the linked files found out of reach. One query
 (`storage.linked_names`) returns the first `PROBE_LIMIT` (200) linked
 names in missing-hash order. A name with several paths takes one place.
 The search tests just those names for reach. Later ones still count as
-pending. Extraction and the job are
+pending. A search that found its workspace already indexing or waiting
+in the [queue](tasks.md) reports the count even if the job has since
+ended. It leaves the next search to check what remains, so it never
+starts another job from that stale count. Extraction and the job are
 `gamma/search/indexer.py` (documents written in batches of about 500 units
 per transaction; a PDF at an address is read through the chat's guarded
 resolver, `ai_context.pdf_path`, which downloads it when it is not stored).
@@ -1012,7 +1031,10 @@ resolver, `ai_context.pdf_path`, which downloads it when it is not stored).
 
 Search normalization lives in `gamma/textnorm.py` and its frontend mirror,
 `shared/lib/textnorm.js`: ligatures, hyphenated line breaks, and digit
-separators should match consistently. The extraction (`pdf_text`, through
+separators should match consistently. In the browser, `normalizeChars`
+returns a string and the source index of each UTF-16 offset in it. This
+keeps a regex match aligned with the original text even when normalization
+changes its length. The extraction (`pdf_text`, through
 PyMuPDF) hands over the page as it is — a hyphen at an end-of-line word
 break stays, and a ligature comes out as its letters — and `textnorm` re-joins the word for the index and for
 queries alike. Bump `textnorm.INDEX_VERSION` when

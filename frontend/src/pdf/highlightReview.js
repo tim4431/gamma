@@ -18,7 +18,8 @@
 // box the before picture is cut from, and where the old rectangles fall in
 // it; and the word comparison of the old quote with the current one. Pure,
 // so node tests it (tests/highlightReview.test.mjs).
-import { PREV_MAX_QUOTE, PREV_MAX_RECTS, acceptedPosition, blockPlace, closestPlace, closestPlacement, findBlock, insertBlockAt, placeToReview, placedToCheck, removeBlockTree, reviewUndone, roughMatchPercent, sameJson, updateBlockTree } from "../shared/model/blockModel.js";
+import { sameJson } from "../shared/lib/keepIfSame.js";
+import { PREV_MAX_QUOTE, PREV_MAX_RECTS, acceptedPosition, blockPlace, closestPlace, closestPlacement, findBlock, insertBlockAt, placeToReview, placedToCheck, removeBlockTree, reviewUndone, roughMatchPercent, updateBlockTree } from "../shared/model/blockModel.js";
 import { TABLE_MAX, tokens, wordDiff } from "../shared/lib/wordDiff.js";
 import { plainSnippet } from "../search/snippets.js";
 

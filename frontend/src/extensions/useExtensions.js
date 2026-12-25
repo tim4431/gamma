@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiJson, jsonInit } from "../shared/lib/utils";
 import { onWake } from "../shared/lib/wake.js";
-import { sameJson } from "../shared/model/blockModel.js";
+import { sameJson } from "../shared/lib/keepIfSame.js";
 import { useStableActions } from "../shared/lib/stableActions.js";
 import { t } from "../shared/i18n/i18n.js";
 import { base, createClient } from "./client";

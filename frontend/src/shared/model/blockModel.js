@@ -42,6 +42,7 @@ import { fenceInnerAt } from "../../editor/fences.js";
 import { findMathAtCursor } from "../../editor/latexCompletion.js";
 import { isWholeLine, parseLine, withoutFirstMarker } from "../../editor/mdLines.js";
 import { t } from "../i18n/i18n.js";
+import { sameJson } from "../lib/keepIfSame.js";
 import { blockStyle, withStyle } from "./markStyle.js";
 import { DEFAULT_HIGHLIGHT, normalizeColor } from "./palette.js";
 import { wallNow } from "./wallClock.js";
@@ -324,17 +325,6 @@ export function closestPlacement(pos, quote = "") {
   }
   const c = closestPlace(pos);
   return c ? { position: c.position, quote: c.quote } : null;
-}
-
-// Deep equality of two JSON values, whatever their keys' order.
-export function sameJson(a, b) {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
-  }
-  if (!isObject(a) || !isObject(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameJson(a[k], b[k]));
 }
 
 // A highlight's properties with a review step taken back (the step's

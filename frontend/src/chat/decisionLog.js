@@ -8,7 +8,8 @@
 // (`undoStep`, `redoStep`). The notice and the keys are
 // chat/useDecisionUndo.js's. tests/decisionLog.test.mjs runs it in node.
 import { t } from "../shared/i18n/i18n.js";
-import { makeId, sameJson } from "../shared/model/blockModel.js";
+import { sameJson } from "../shared/lib/keepIfSame.js";
+import { makeId } from "../shared/model/blockModel.js";
 import { CHANGE_STATES, FILE_TOOL } from "./reviewChanges.js";
 
 const { OPEN, KEPT, UNDONE } = CHANGE_STATES;

@@ -80,7 +80,7 @@ copy is written. That report is the last place to stop: a stop that landed
 before it raises there (`cancel` and the report decide under one lock), so
 a stop the interface took is never ignored. A job started with
 `writes=True` changes its workspace (an import, a restore, a metadata
-lookup, a transcription, a highlight run): a delete of that workspace
+lookup, a transcription, a highlight run or the indexer). A delete of that workspace
 stops it before its final copy (`jobs.refuse_writers`), a queued one at
 once and a running one at its next report, which raises `jobs.Refused` (a
 `Cancelled` that fails the job with the reason), and waits for one past
@@ -110,12 +110,13 @@ and `keep_final_copies`, `integrity.check_all`, the export driver
 `jobs.no_progress`.
 
 **Limits.** An account runs two jobs at once and the server four; the rest
-wait queued, oldest first. A workspace's own jobs (the indexer) run outside
-those limits. A kind that keeps a core busy for hours runs in a lane of
-its own instead (`KIND_LIMITS`, a function per kind read as the queue is
-pumped): the text recognition, `ocr`, at most the server option
-`ocr_workers` (1 by default) at once on the server, whoever starts them, the others queued,
-and a queued one stops at once. A lane's jobs hold no place of the
+wait queued, oldest first. The indexer and text recognition each have
+their own lane (`KIND_LIMITS`, a function per kind read as the queue is
+pumped). One workspace indexes at a time. A second workspace waits in
+the queue, and the first workspace's further searches count the documents
+still pending without starting another run. Text recognition, `ocr`, runs
+up to `ocr_workers` jobs (1 by default) at once on the server, whoever
+starts them. A queued job stops at once. A lane's jobs hold no place of the
 server's four or an account's two, so a book's recognition never holds up
 an export. A lane job started with `yields=True` (an automatic
 recognition nobody asked for) starts after the lane's other queued jobs,

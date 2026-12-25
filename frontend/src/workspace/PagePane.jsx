@@ -48,7 +48,7 @@ import { blocksToHighlights, flattenBlocks, isFolded, positionKeyOf } from "../s
 import { blocksById, pageHighlights } from "../app/treeDerived.js";
 import { filingChips } from "../library/libraryUtils.js";
 import { FlagSlot } from "../library/Flags.jsx";
-import { defaultFlag, pageFlags, treeFlags } from "../library/flags.js";
+import { defaultFlag, pageFlags } from "../library/flags.js";
 import { documentFileUrl, documentViewerUrl, fileHash, isPdf, pageDocument } from "../documents/pageDocument.js";
 import { documentView, viewerOf } from "../documents/documentView.js";
 import DocumentPane from "../documents/DocumentPane.jsx";
@@ -445,7 +445,7 @@ function NotesView({ pageId, block, children_, flat, title, dock, doc, hasSheets
           <div className="pageActionCol">
             {/* the live page's flag slot, as it draws it; a press makes the pane live */}
             {shared?.labels ? (
-              <FlagSlot flags={flags} first={defaultFlag(treeFlags(shared.libTree))} size={16} className="pageFlags"
+              <FlagSlot flags={flags} first={defaultFlag(shared.libTree.flags)} size={16} className="pageFlags"
                 {...(shared.canWrite ? { onSet: () => press(), onClear: () => press(), onMenu: () => press() } : {})} />
             ) : null}
             {/* the account's mode, as the live page's header has it where it may be changed */}
