@@ -91,7 +91,11 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    reads each page's text from pdf.js once per parsed document and caches it
    per parsed document (`SEARCH_TEXT`, a WeakMap freed with the document): the
    first query over a book extracts every page, the next is a regex over
-   strings. A query the panel has moved past stops at its next page and
+   strings. `pageSearchText` maps each normalized position directly to a
+   pdf.js run and character offset. Both source and match offsets count
+   UTF-16 code units. Most pages need four bytes per position for the pair.
+   Pages with more than 32,768 runs or source units use wider indices.
+   A query the panel has moved past stops at its next page and
    answers `stale`, which the panel ignores.
 2. **Otherwise the manifest and the bytes are fetched in parallel.** On a
    cold open (nothing on screen yet) the manifest alone commits a

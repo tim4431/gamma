@@ -67,12 +67,9 @@ export function matchRanges(text, query, { caseSensitive = false, wholeWord = fa
   let o = 0;
   for (const c of cps) { offs.push(o); o += c.length; }
   offs.push(o);
-  const { norm, src } = normalizeChars(cps.map((ch) => ({ ch })));
-  const hay = norm.join("");
-  const at = new Map(); // hay offset → normalized index
-  let h = 0;
-  norm.forEach((c, k) => { at.set(h, k); h += c.length; });
-  at.set(h, norm.length);
+  const { norm: hay, src } = normalizeChars(cps);
+  // A code point needing two units just before a boundary straddles it.
+  const splitsPair = (i) => hay.codePointAt(i - 1) > 0xffff;
   const find = (re) => {
     const out = [];
     if (!re) return out;
@@ -80,9 +77,9 @@ export function matchRanges(text, query, { caseSensitive = false, wholeWord = fa
     let m;
     while ((m = re.exec(hay))) {
       if (!m[0]) { re.lastIndex++; continue; }
-      const k0 = at.get(m.index), k1 = at.get(m.index + m[0].length);
-      if (k0 == null || k1 == null || k1 <= k0) continue;
-      out.push([offs[src[k0]], offs[src[k1 - 1] + 1]]);
+      const end = m.index + m[0].length;
+      if (splitsPair(m.index) || splitsPair(end)) continue;
+      out.push([offs[src[m.index]], offs[src[end - 1] + 1]]);
     }
     return out;
   };

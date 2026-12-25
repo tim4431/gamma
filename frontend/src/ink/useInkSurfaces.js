@@ -5,8 +5,8 @@
 // composes it with the page's blocks and sheets and the viewer's state.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { inkBySheet } from "../notebook/notebook.js";
-import { keepIfSame } from "../shared/lib/keepIfSame.js";
-import { isInkGroup, sameJson } from "../shared/model/blockModel.js";
+import { keepIfSame, sameJson } from "../shared/lib/keepIfSame.js";
+import { isInkGroup } from "../shared/model/blockModel.js";
 import { retainInk } from "./inkStore.js";
 import { groupsBySurface, pasteTargetOf, surfaceLabel } from "./inkSurfaces.js";
 

@@ -36,31 +36,35 @@ export function normalizeQuery(s) {
     .trim();
 }
 
-// Page text as [{ch}] (one entry per source character; "\n" for a line
-// break) → {norm, src}: the normalized characters and, for each, the index
-// of the source entry it came from. norm.join("") equals normalize_text of
-// the same text.
+// Map each UTF-16 offset in the normalized string (as RegExp reports it)
+// to its input index. The viewer passes a string for offsets into pdf.js
+// runs. Snippets pass code points so a match covers whole source characters.
 export function normalizeChars(chars) {
   const norm = [];
   const src = [];
   const push = (c, i) => { norm.push(c); src.push(i); };
   for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i].ch;
+    const ch = chars[i];
     if (ch === "\u00AD") continue; // soft hyphen
-    if (isDigitSep(ch) && isDigit(chars[i - 1]?.ch) && isDigit(chars[i + 1]?.ch)) continue;
-    if (isDash(ch) && isWord(chars[i - 1]?.ch)) {
+    if (isDigitSep(ch) && isDigit(chars[i - 1]) && isDigit(chars[i + 1])) continue;
+    if (isDash(ch) && isWord(chars[i - 1])) {
       // Hyphenated line break: "sys-⏎tem" → "system"
       let j = i + 1, brk = false;
-      while (j < chars.length && isSpace(chars[j].ch)) { if (chars[j].ch === "\n") brk = true; j++; }
-      if (brk && isWord(chars[j]?.ch)) { i = j - 1; continue; }
+      while (j < chars.length && isSpace(chars[j])) { if (chars[j] === "\n") brk = true; j++; }
+      if (brk && isWord(chars[j])) { i = j - 1; continue; }
     }
-    for (const c of ch.normalize("NFKC")) {
+    // Printable ASCII is already normalized. Handle it after the grouping
+    // and line-break rules above, which can still drop a comma or a dash.
+    if (ch >= "!" && ch <= "~") { push(ch, i); continue; }
+    const folded = ch.normalize("NFKC");
+    for (let j = 0; j < folded.length; j++) {
+      const c = folded[j];
       if (isSpace(c)) { if (norm.length && norm[norm.length - 1] !== " ") push(" ", i); }
       else push(c, i);
     }
   }
   if (norm.length && norm[norm.length - 1] === " ") { norm.pop(); src.pop(); }
-  return { norm, src };
+  return { norm: norm.join(""), src };
 }
 
 // Query → RegExp (null = empty/invalid). Non-regex queries are fuzzy: digits

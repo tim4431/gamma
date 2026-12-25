@@ -15,7 +15,7 @@ import pytest
 
 from conftest import account_of, login, make_folder, make_page, make_user, mark_work_folder, work_props, workspace_of
 from gamma.auth import DISK_CLIENT
-from gamma.blocks_store import create_page, page_for_doc
+from gamma.blocks_store import create_page, page_for_doc, root_pages
 from gamma.db import connect_pages_db
 from gamma.documents.model import document
 from gamma.ops import SYNC_CLIENT, commit_ops
@@ -103,6 +103,11 @@ def test_work_counts_count_each_directorys_own_files(r):
     assert _listing(r.owner)["work_counts"] == {r.W: 4, r.D: 2}
 
 
+def test_search_includes_a_mirrored_sub_page_in_its_files_directory(r):
+    with connect_pages_db(r.ws) as conn:
+        assert set(root_pages(conn, chips=[r.D])) == _ids(r, "fig", "fig2", "under")
+
+
 def test_work_changes_name_a_directory_written_since_its_read(r):
     """A file renamed on disk keeps its page and its directory's count; the
     write to the page is what tells a reader of the directory to read it
@@ -178,6 +183,14 @@ def test_a_directory_reads_page_by_page(r):
     row = first["pages"][1]
     assert row["content"] == "Attention" and row["properties"]["doc"]["size"] == 2000
     assert row["preview"] == "" and row["parent"] == "" and row["open_comments"] == 0
+    # Sorting comes before paging. The second read of the selected rows
+    # must preserve that order, including ties and files with no size.
+    by_size = {"sort": "size", "order": "desc", "limit": 2}
+    middle = r.owner.get(f"/api/folders/{r.W}/pages", params={**by_size, "offset": 1}).json()
+    assert [p["id"] for p in middle["pages"]] == [r.p["a"], r.p["notes"]]
+    assert middle["next"] == 3
+    end = r.owner.get(f"/api/folders/{r.W}/pages", params={**by_size, "offset": 4}).json()
+    assert end["pages"] == [] and end["next"] is None and end["total"] == 4
 
 
 def test_a_rows_open_comments_count_its_open_threads(r):

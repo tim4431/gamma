@@ -315,7 +315,7 @@ import {
   formatShortDate,
   isFreshLibrary,
   welcomePageOf,
-  pageBlocksOf,
+  pageListing,
   pageDescendants,
   topmostPages,
   pagesIntoPage,
@@ -10287,14 +10287,13 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
   }, [homeLoaded, libTree]); // eslint-disable-line react-hooks/exhaustive-deps
   // Phone: navigating to another page (or home) closes any overlay panel.
   useEffect(() => { setPhonePanel(null); }, [focusedBlockId, homeMode]);
-  // what each page is filed in (a sub-page in its top's folders), where it
-  // is, how many pages it holds and whether it reads a file on this computer
-  // (libraryUtils.pageBlocksOf). Each listing read makes a new tree, which
-  // also tells the summaries to read again (useSummaries' `version`), so
-  // the rows are kept here instead (keepEach): a read that changed nothing
-  // hands the notes' rows, the link cards and the pickers the same list.
-  const pageBlocksPrev = useRef(null);
-  const pageBlocks = useMemo(() => (pageBlocksPrev.current = keepEach(pageBlocksPrev.current, pageBlocksOf(knownBlocks, libTree))), [knownBlocks, libTree]);
+  // The rows shared by notes, link cards and pickers. Keep the same
+  // list across a refresh when the pages and their filing still match.
+  const listingRef = useRef(null);
+  const pageBlocks = useMemo(() => {
+    listingRef.current = pageListing(knownBlocks, libTree, listingRef.current);
+    return listingRef.current.pages;
+  }, [knownBlocks, libTree]);
   const pagesById = useMemo(() => new Map(pageBlocks.map((b) => [b.id, b])), [pageBlocks]);
   // Flags, labels with an icon (library/useFlags.jsx, docs/dev/home_library.md
   // "Flags"): the marks every row, card, tab and the open page draw, and

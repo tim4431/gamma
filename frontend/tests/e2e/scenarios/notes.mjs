@@ -1499,6 +1499,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       const order = async () => (await alice2.api(`/api/blocks/${src.id}/subtree`)).block.children.map((b) => b.id);
       const wrap = p2.locator('.sortableBlockWrap[data-block-id="rnext"]');
       const add = wrap.locator(".addHandle");
+      // The icons can be hidden at rest, but the + must still take focus
+      // away from the pointer and reveal both handles on its row.
+      await p2.mouse.move(0, 0);
+      await add.focus();
+      assert(await add.evaluate((el) => el === document.activeElement), "the + takes keyboard focus");
+      assert(await add.locator("svg").isVisible() && await wrap.locator(".dragHandle svg").isVisible(),
+        "focusing the + shows both icons");
       for (const [modifiers, past, what] of [[[], 1, "below"], [["Alt"], -1, "above"]]) {
         await p2.locator('.blockRowWrap[data-block-id="rnext"] > .blockRow').hover();
         await add.click({ modifiers });
@@ -1531,10 +1538,11 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      const clipboardData = new DataTransfer();
-      el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+      // Firefox gives the event its own DataTransfer. Read what the handler wrote there.
+      const copy = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+      el.dispatchEvent(copy);
       selection.removeAllRanges();
-      return { plain: clipboardData.getData("text/plain"), html: clipboardData.getData("text/html") };
+      return { plain: copy.clipboardData.getData("text/plain"), html: copy.clipboardData.getData("text/html") };
     });
     assertEq(copied.plain, "A paragraph\n\nOne line", "a gap copies as nothing");
     assert(copied.html.includes("One line") && !copied.html.includes("(empty)"), `the rich copy leaves the word out too: ${copied.html}`);

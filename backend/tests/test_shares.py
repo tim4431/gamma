@@ -964,6 +964,34 @@ def test_block_search_through_a_share_sees_only_what_it_opens(bob, anon):
         assert anon.get("/api/block-search", params={**empty, **mode}).json()["blocks"] == []
 
 
+def test_note_search_reads_filing_and_content_from_one_snapshot(bob, anon, monkeypatch):
+    from conftest import workspace_of
+    from gamma.auth import ShareScope
+    from gamma.db import connect_pages_db
+
+    folder = make_folder(bob, "snapshot")
+    page = make_page(bob, "Shared snapshot", {"folders": [folder]})
+    note = _child(bob, page["id"], "snapshotneedle before")
+    token = _folder_share(bob, folder)["token"]
+    pages = ShareScope.pages
+
+    def edit_after_filing(scope, conn):
+        reached = pages(scope, conn)
+        with connect_pages_db(workspace_of("bob_share")) as writer:
+            writer.execute("UPDATE unified_blocks SET content = ? WHERE id = ?", ("snapshotneedle after", note["id"]))
+        return reached
+
+    def search():
+        r = anon.post("/api/block-search", params={"share": token}, json={"q": "snapshotneedle", "folders": [folder]})
+        assert r.status_code == 200, r.text
+        return [b["content"] for b in r.json()["blocks"]]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ShareScope, "pages", edit_after_filing)
+        assert search() == ["snapshotneedle before"]
+    assert search() == ["snapshotneedle after"]
+
+
 def test_the_panels_post_search_keeps_to_the_share_whatever_pages_it_names(bob, anon):
     # The Ctrl+F panel sends the page ids its filters keep: through a share
     # token they only narrow what the token reaches, never widen it.
@@ -982,10 +1010,12 @@ def test_the_panels_post_search_keeps_to_the_share_whatever_pages_it_names(bob, 
 
     folder_token = _folder_share(bob, vault)["token"]
     assert post(folder_token) == [filed_note["id"]]
+    assert post(folder_token, folders=[vault], pages=[other["id"], filed["id"]]) == [filed_note["id"]]
     assert post(folder_token, pages=[other["id"], page["id"]]) == []
     assert post(folder_token, pages=[other["id"], filed["id"]]) == [filed_note["id"]]
     page_token = bob.post(f"/api/share/{page['id']}").json()["token"]
     assert post(page_token) == [note["id"]]
+    assert post(page_token, folders=[vault]) == []
     assert post(page_token, pages=[other["id"], filed["id"]]) == []
     assert post(page_token, pages=[page["id"], other["id"]]) == [note["id"]]
     assert {b["id"] for b in bob.post("/api/block-search", json={"q": "wombatneedle"}).json()["blocks"]} == {

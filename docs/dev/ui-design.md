@@ -2765,6 +2765,11 @@ row's text therefore stands 12 px further right than the drag/menu handle alone
 needed. A read-only row has no gutter. `onBlockDragOver` counts in the same
 12 px: a drop nests past the row's text edge, 62 px from the row's box, and
 `BlockDropIndicator`'s line starts 40 px in, 22 px short of that edge.
+The gutter, comment and delete controls reserve their space on a long
+page. Only their icons skip layout while invisible. The reveal rules set
+`--row-icon-display` on hover, focus and other visible states. Keeping the
+buttons themselves rendered matters for keyboard focus in WebKit.
+
 Add uses the same sibling creation path as Enter: below by default, above with Alt+click;
 a home-library row creates a page. The handle menu copies a link or the block
 with its sub-blocks ([Copying and pasting notes](#copying-and-pasting-notes)),

@@ -328,6 +328,9 @@ def test_a_sub_page_is_filed_where_its_top_is(owner):
         assert page_in_folder(cx, c, folder) and page_in_folder(cx, b, sub) and not page_in_folder(cx, b, other)
         assert pages_in_scope(cx, [folder]) == {a, b, c, beside}
         assert pages_in_scope(cx, [folder, tag]) == {b}  # a label is the page's own
+        assert set(root_pages(cx, chips=[folder])) == {a, b, c, beside}
+        assert set(root_pages(cx, chips=[folder, tag], keep={a, b, c})) == {b}
+        assert not root_pages(cx, chips=[other], keep={b, c})
         assert set(root_pages(cx, folder)) == {a, b, c, beside} and {a, b, c} <= set(root_pages(cx))
         # a sub-page whose parent goes reads as a library page, filed by its own folders again
         _raw_parent(b, "noSuchPage")

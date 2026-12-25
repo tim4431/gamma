@@ -66,11 +66,7 @@ export const flagTint = (color) => ({
   "--flag-ink": `var(--on-strip-group-${color}, var(--on-strip-group))`,
 });
 
-// The workspace's flags, in the label tree's order ({id, name, position,
-// flag}, libraryUtils.libraryTree's labels). The first is the default: the
-// one a single click sets.
-export const treeFlags = (tree) => [...tree.labels.values()].filter((label) => label.flag);
-// The default of `flags` (treeFlags'), or while there is none the one a
+// The default of `flags` (libraryTree's), or while there is none the one a
 // first click makes (no id yet): what an empty slot's outline shows.
 export const defaultFlag = (flags) => flags[0] || { id: "", name: t(FLAG_ICONS[0].name), flag: FIRST_FLAG };
 
@@ -78,7 +74,7 @@ export const defaultFlag = (flags) => flags[0] || { id: "", name: t(FLAG_ICONS[0
 // surface draws them alike; an id no flag has is passed by.
 export function pageFlags(tree, labelIds) {
   const carried = new Set(Array.isArray(labelIds) ? labelIds : []);
-  return carried.size ? treeFlags(tree).filter((flag) => carried.has(flag.id)) : [];
+  return carried.size ? tree.flags.filter((flag) => carried.has(flag.id)) : [];
 }
 
 // A page's labels with flag `id` put on (`on`) or taken off, the others
@@ -105,7 +101,7 @@ export function freeLabelName(tree, base) {
 // What a new flag is: the first glyph no flag of `tree` has (all of them
 // taken, the first again), in its colour, named after it.
 export function nextFlag(tree) {
-  const used = new Set(treeFlags(tree).map((label) => label.flag.icon));
+  const used = new Set(tree.flags.map((label) => label.flag.icon));
   const icon = FLAG_ICONS.find((x) => !used.has(x.id)) || FLAG_ICONS[0];
   return { flag: { icon: icon.id, color: icon.color }, name: freeLabelName(tree, t(icon.name)) };
 }
@@ -117,7 +113,7 @@ export function nextFlag(tree) {
 // or just after the last flag. Slot 0 makes it the default. null where it
 // stands already.
 export function flagPosition(tree, id, to) {
-  const flags = treeFlags(tree);
+  const { flags } = tree;
   const from = flags.findIndex((flag) => flag.id === id);
   if (from < 0 || to === from || to === from + 1) return null;
   const labels = [...tree.labels.values()].filter((label) => label.id !== id);

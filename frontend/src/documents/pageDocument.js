@@ -34,7 +34,9 @@ export function parseUploadUrl(url) {
 // A file's name to show, whole: a "/" in it is part of the name, never a
 // directory (storage.display_filename).
 function displayName(name) {
-  return [...strip(String(name || "").replaceAll("\x00", ""))].slice(0, 500).join("");
+  const clean = strip(String(name || "").replaceAll("\x00", ""));
+  // Only longer names need counting by code point, as on the server.
+  return clean.length <= 500 ? clean : [...clean].slice(0, 500).join("");
 }
 
 // The stored doc a writer's fields make, in canonical key order, or null
@@ -86,7 +88,7 @@ function checkDocument(value) {
   }
   if ("size" in value && value.size !== null && typeof value.size !== "number") return null;
   if ("copy" in value && typeof value.copy !== "boolean") return null;
-  return canonical({ ...value, at: value.at ?? null, ext: value.ext || null, size: value.size ?? null, copy: !!value.copy });
+  return canonical(value);
 }
 
 // What a block carries: the view {format, language, name, hash, ext, size,

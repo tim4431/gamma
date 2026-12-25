@@ -8,6 +8,7 @@ import { pageDocument, sourceAddress } from "../documents/pageDocument.js";
 import { listedOf } from "../explorer/knownPages.js";
 import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
 import { itemTypeOf, metaDate } from "../shared/lib/itemTypes.js";
+import { keepEach, sameJson } from "../shared/lib/keepIfSame.js";
 import { pageFlags, readFlag } from "./flags.js";
 
 // How a folder's path reads: its names from the top, joined (the server's
@@ -33,6 +34,7 @@ export const NO_LABEL_TITLE = t("No label");
 //            `flag` is a flag's {icon, color} (flags.js readFlag), null for
 //            a plain label, and `storedFlag` its property as stored, which
 //            an edit of one field writes over
+//   flags    those labels with a flag, in the same order (first is default)
 //   top      the top-level folder ids, in order
 // `mark` is a work folder's root folder's {pull, library} (its block's
 // `vault`, docs/dev/work_folders.md "The mark"), null for any other folder;
@@ -57,6 +59,8 @@ export function libraryTree({ folders, labels } = {}) {
     tree.labels.set(node.id, { id: node.id, name: node.content || "", position: node.position || "",
       flag: readFlag(stored), storedFlag: stored ?? null });
   }
+  // Collect once for all pages, including the flag slot and search filters.
+  tree.flags = [...tree.labels.values()].filter((label) => label.flag);
   return tree;
 }
 export const EMPTY_TREE = libraryTree();
@@ -360,13 +364,13 @@ export function pageBlocksOf(rows, tree) {
   return rows.map((b, i) => {
     const chain = chains[i];
     const doc = pageDocument(b);
-    const own = filingChips(tree, b.properties);
     const top = chain.length ? byId.get(chain[0].id) : b;
     const lost = !!top._parentPage && !byId.has(top._parentPage);
-    // its top's folders, a work folder's file's directory among them: the
-    // rules and the crumbs read it in `_folders`, and the cards and the
-    // pickers that show `_folderChips` have no place line to name it
-    const folders = lost ? [] : filingChips(tree, { folders: top.properties?.folders }).folders;
+    // A page has its own labels and its top's folders. Include a file's
+    // directory here too. Cards and pickers have no place line to name it.
+    const { folders, labels, flags } = filingChips(tree, {
+      folders: lost ? [] : top.properties?.folders, labels: b.properties?.labels,
+    });
     const fileName = b.properties?.file_name;
     return {
       id: b.id,
@@ -377,8 +381,8 @@ export function pageBlocksOf(rows, tree) {
       _folders: folders.map((c) => c.id),
       _labels: filedIn(tree.labels, b.properties?.labels),
       _folderChips: folders,
-      _labelChips: own.labels,
-      _flags: own.flags.length ? pageFlags(tree, b.properties?.labels) : NO_FLAGS,
+      _labelChips: labels,
+      _flags: flags.length ? pageFlags(tree, b.properties?.labels) : NO_FLAGS,
       _createdAt: b.created_at || "",
       _updatedAt: b.updated_at || "",
       _pinned: b.properties?.pinned || "",
@@ -393,6 +397,18 @@ export function pageBlocksOf(rows, tree) {
       _listed: listedOf(b, byId),
     };
   });
+}
+
+// Each read brings a new tree so open directories and tab summaries
+// refresh. Display rows depend only on the pages and the ordered folder
+// and label records. Label order matters for a page's flags. When there
+// are more records to compare than rows to build, just build the rows.
+export function pageListing(rows, tree, prev) {
+  const reuse = prev?.rows === rows && tree.folders.size + tree.labels.size <= rows.length &&
+    sameJson([...prev.tree.folders.values()], [...tree.folders.values()]) &&
+    sameJson([...prev.tree.labels.values()], [...tree.labels.values()]);
+  const pages = reuse ? prev.pages : keepEach(prev?.pages, pageBlocksOf(rows, tree));
+  return { rows, tree, pages };
 }
 
 // The confirmation of deleting pages `ids` (the library's Delete and the

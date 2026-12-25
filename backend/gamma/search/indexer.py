@@ -99,8 +99,11 @@ def kick(ws: str, data_conn, docs: dict) -> list[str]:
     """Start the ``indexing`` job on what of ``docs`` ({hash: Doc}) is
     pending (``index.pending``), as a search, search_library and a chat's
     document do; the hashes pending."""
+    # Count pending documents even during a run. If it finishes while
+    # reading that count, starting from the stale list repeats its work.
+    busy = jobs.live("indexing", ws)
     missing = pending(ws, data_conn, docs)
-    if missing:
+    if missing and not busy:
         index_missing_async(ws, {h: docs[h] for h in missing})
     return missing
 
@@ -113,7 +116,7 @@ def index_missing_async(ws: str, docs: dict) -> bool:
     search finishes the work). The extracted documents are written in
     batches (``store_docs``: BATCH_UNITS units or BATCH_DOCS documents per
     transaction), and a stopped run writes its batch first. Returns False
-    when one already runs — the request is dropped, not queued: the next
+    when this workspace already has a queued or running job. The next
     search computes again what is missing."""
     todo = list(docs.values())
 
@@ -145,7 +148,7 @@ def index_missing_async(ws: str, docs: dict) -> bool:
         return {"documents": len(todo)}
 
     try:
-        job = jobs.start("indexing", owner=jobs.WORKSPACE, ws=ws, key="indexing", run=run,
+        job = jobs.start("indexing", owner=jobs.WORKSPACE, ws=ws, key=ws, run=run, writes=True,
                          title="Indexing documents for search", params={"documents": len(todo)})
     except jobs.Busy:
         return False

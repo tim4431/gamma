@@ -34,7 +34,7 @@ from pydantic import BaseModel
 
 from .. import comments, workspaces
 from ..auth import actor_of, require_user_id, require_ws, resolve_ws, share_scope, writer_client, ws_role
-from ..blocks_store import FOLDERS, LABELS
+from ..blocks_store import FOLDERS, LABELS, directory_work_folder
 from ..db import SQL_FILE_NAME, SQL_STORED_FILE_NAME, connect_pages_db
 from ..json_response import OrjsonResponse
 from ..ops import OpError, delete_tree
@@ -209,7 +209,7 @@ def folder_pages(folder_id: str, request: Request, sort: str = "name", order: st
     with connect_pages_db(resolve_ws(request)) as conn:
         if scope is not None and not scope.allows_folder(conn, folder_id):
             raise HTTPException(status_code=403, detail=OUT_OF_SHARE)
-        if not Tree.read(conn).work_of(folder_id):
+        if not directory_work_folder(conn, folder_id):
             raise HTTPException(status_code=400, detail=NOT_A_DIRECTORY)
         if not conn.in_transaction:
             conn.execute("BEGIN")  # the rows and the count of one snapshot
@@ -218,8 +218,12 @@ def folder_pages(folder_id: str, request: Request, sort: str = "name", order: st
         index = "idx_ub_dir_name" if sort == "name" else "idx_ub_dir"
         where = f"INDEXED BY {index} WHERE parent_id = 'root' AND work_folder IS NOT NULL AND first_folder = ?"
         total = conn.execute(f"SELECT COUNT(*) FROM unified_blocks {where}", (folder_id,)).fetchone()[0]
-        rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks {where} "
-                            f"ORDER BY {_order(sort, desc)} LIMIT ? OFFSET ?", (folder_id, limit, offset)).fetchall()
+        # Keep JSON summaries out of the directory sort. IN loses the
+        # order, so restore it on just the requested page.
+        by = _order(sort, desc)
+        visible = f"SELECT rowid FROM unified_blocks {where} ORDER BY {by} LIMIT ? OFFSET ?"
+        rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE rowid IN ({visible}) "
+                            f"ORDER BY {by}", (folder_id, limit, offset)).fetchall()
         counts = comments.open_counts(conn, [r[0] for r in rows])
         seq = changes_seq(conn)
         conn.rollback()
@@ -313,7 +317,9 @@ def find_files(q: str, request: Request, folder: str = "", limit: int = FILE_HIT
             raise HTTPException(status_code=403, detail=OUT_OF_SHARE)
         if not conn.in_transaction:
             conn.execute("BEGIN")
-        tree = Tree.read(conn)
+        # A scoped search needs the tree to decide which files it can see.
+        # Otherwise wait for a matching name before reading any folders.
+        tree = Tree.read(conn) if folder or scope is not None else None
         if folder and not tree.work_of(folder):
             conn.rollback()
             raise HTTPException(status_code=400, detail=NOT_A_DIRECTORY)
@@ -321,7 +327,7 @@ def find_files(q: str, request: Request, folder: str = "", limit: int = FILE_HIT
             conn.rollback()
             return {"files": [], "total": 0}
         within = None
-        if folder or scope is not None:
+        if tree is not None:
             within = tree.subtree(folder or scope.folder)
             if folder and scope is not None:
                 within &= tree.subtree(scope.folder)
@@ -338,6 +344,9 @@ def find_files(q: str, request: Request, folder: str = "", limit: int = FILE_HIT
         shared = scope.folder if scope is not None else ""
 
         def dir_of(f):
+            nonlocal tree
+            if tree is None:
+                tree = Tree.read(conn)
             w = tree.work_of(f)
             return paths.dir_path(tree, f, paths.path_top(tree, w, shared))
 

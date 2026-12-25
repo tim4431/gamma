@@ -1,7 +1,9 @@
 # Speed and memory after the PDF-loading work: a survey, and what was built
 
-See the [December follow-up](#december-2026) and
-[large library and scan measurements](#large-libraries-and-scans) for later work.
+See the [December follow-up](#december-2026), [large libraries and
+scans](#large-libraries-and-scans), [long documents and large
+folders](#long-documents-and-large-folders) and [remaining
+opportunities](#left-open) for later work.
 
 October 2026. The question: once a cold PDF open paints in half a second
 ([pdf-loading.md](pdf-loading.md)), where do speed and memory still go?
@@ -648,21 +650,314 @@ The review dictionaries matched.
   of row ids. A rare term over 2,000 documents of 20 units each fell
   from 7.8 to 0.8 ms, but a term in every unit with five documents
   selected rose from 18.2 to 28.3 ms. The existing row-id query stays.
+- Passing candidate text to Python for the whole-word check saved time
+  on 50,000 short notes when `atom` only occurred in `atoms` (61.8 to
+  52.1 ms). When all the matches were in the trash, the same change
+  took 141 ms against 97 ms. Keep the check inside the SQLite query.
+
+## Long documents and large folders
+
+These follow-ups compare with the previous round (`1a864f70`). Timings
+are medians on generated data. Compare each pair within its own run,
+as browser and machine load varied between experiments.
+
+The largest gains came from skipping work that scales with the entire
+book or library. The [viewer](#finding-text-in-an-open-pdf) keeps two
+coordinates per normalized character. [Home](#processing-a-refreshed-listing)
+can reuse 10,000 display rows. [Document search](#searching-one-folder)
+and [note search](#searching-notes-in-a-folder) can filter a folder
+without passing every page id back and forth. The
+[indexer](#searches-while-indexing) avoids repeating the tail of a job.
+
+### Finding text in an open PDF
+
+Nine alternating Chromium runs per production build on a 250-page PDF
+with 1,018,557 characters. Search for a term on the last page, then for
+one on the last two pages. Time from filling the input until the hit
+count appears, including the 250 ms delay before search starts.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| First query | 771 ms | 593 ms |
+| Second query | 267 ms | 269 ms |
+| Extra backing storage after the first query | 11.83 MiB | 3.94 MiB |
+
+The storage figure is the change in Chromium's backing storage after
+garbage collection. [PDF search](../dev/pdf_loading.md) now stores the
+run and offset directly for each normalized UTF-16 position. Short pages
+can use two bytes per coordinate. The temporary input needs one start
+offset per run. Printable ASCII skips Unicode normalization after the
+punctuation and line-break rules. The last-page highlight matched in
+every run.
+
+A comparison of 10,000 mixed-script inputs matched across 4,888,161 PDF
+positions. Another 7,000 pairs of text and query gave the same snippet
+ranges. Mapping offsets in UTF-16 also fixes the highlight after a glyph
+like U+FA6C, which expands into a surrogate pair when normalized. Its
+[regression test](../../frontend/tests/textnorm.test.mjs) failed before
+the change.
+
+I also tried normalizing the whole page once and skipping per-character
+normalization if the text was unchanged. In 200-page Chromium trials the
+first query went from 637 to 610 ms in Greek, 470 to 454 ms in English
+and 480 to 477 ms with three scripts. Chinese with full-width punctuation
+needed both passes on every page and went from 543 to 553 ms. Five
+alternating trials per variant in Greek and Chinese, seven in English
+and the mixed case. The highlight stayed the same. The small and uneven
+savings did not justify another pass over every page.
+
+### Invisible controls on a long page
+
+Repeat the [note opening experiment](#opening-long-note-pages) with
+five alternating runs per production build. Only the icons skip layout
+while the controls are hidden. The HTML of the notes and the height of
+the list matched, including after 50 short scrolls and 30 larger jumps.
+
+| Notes | Before | After |
+|---|---:|---:|
+| 1,000 plain | 266 ms | 236 ms |
+| 1,000 half plain, half formatted | 441 ms | 399 ms |
+| 4,000 plain | 979 ms | 917 ms |
+
+Deferring entire rows with a guessed height moved the last note by
+nearly 12,000 px. With `content-visibility: auto` on the controls, layout
+was cheaper but short scrolls took 34 ms per frame against 19 ms on the
+4,000-note page. Hiding button contents also cost the add button its
+keyboard focus in WebKit. Hiding the SVG alone kept the button accessible.
+Chromium, WebKit and Firefox checks covered focus, hover, a narrow pane,
+comment counts, touch styles and the guide.
+
+### Long first paragraphs in the library
+
+Thirteen interleaved runs of the root listing handler through JSON encoding,
+using an in-memory SQLite database. The response bytes matched.
+
+| Contents | Before | After |
+|---|---:|---:|
+| 50,000 short notes on 20,000 pages | 127 ms | 125 ms |
+| 1,000 pages with 10 KiB of prose each | 32.5 ms | 9.3 ms |
+| 12 pages with a million characters of prose each | 36.9 ms | 1.1 ms |
+| Same length with mixed scripts | 63.8 ms | 3.8 ms |
+
+Only the first 240 words can contribute to a 240-character preview.
+Splitting stops there and the join leaves out the tail. Peak Python
+allocations for the last case fell from 14.86 to 3.95 MiB. SQLite still
+returns the full block, and a single long word or whitespace alone took
+the same time as before.
+
+### Processing a refreshed listing
+
+Repeat [the Home experiment](#returning-home) with the same 10,000
+papers. This time measure the client from the call to `Response.json()`
+until the next animation frame after the row comparison. This includes
+reading and decoding the body. It excludes the wait for response headers
+and stops before paint. Alternate three production builds in Chromium,
+discarding the first return to Home in each. The intermediate build
+still builds and compares each display row. The final version reuses
+the list when the pages, folders and labels are unchanged. All 10,000
+paper rows matched and each remote addition appeared in every build.
+
+| Median time | Before | Faster row construction | With reuse |
+|---|---:|---:|---:|
+| Compare the incoming summaries | 12.9 ms | 8.8 ms | 8.9 ms |
+| From reading to the next frame, nine unchanged returns | 77.1 ms | 51.3 ms | 38.4 ms |
+| Same, four returns with a remote addition | 90.5 ms | 58.6 ms | 61.6 ms |
+
+The [listing](../dev/home_library.md) compares values directly with
+Gamma's existing JSON equality helper. A row resolves its own labels
+and its top page's folders in one call. Document validation already
+supplies defaults, and only long file names need counting by Unicode
+code point for the 500-character limit. A separate comparison matched
+on 30,000 generated document records, including invalid ones.
+
+Each read still refreshes directories and tab summaries. Comparing
+ordered label records catches changes in flag order. The tree collects
+its flag labels once, which saves scanning every label for each flagged
+page. Repeat with 2,000 labels, eight flags, two flags and one plain
+label on every paper. Comparing the intermediate build against the
+final one, time to the frame fell from 107.0 to 41.4 ms on seven
+unchanged returns and from 110.7 to 72.6 ms on four with new pages.
+All 10,000 rows and the flag order on each matched.
+
+A separate comparison with `1a864f70` matched 139,440 displayed row
+records across 1,400 generated reads. These covered folder renames,
+changes to labels and documents, flag order, moving sub-pages, missing
+parents, changes in page order and repeated unchanged reads.
+
+When folders and labels outnumber the pages, comparing the trees can
+cost more than rebuilding the rows. With 20,000 folders under one root
+and 500 papers it took 6.0 ms to compare them and 0.9 ms to build and
+compare the rows. Skipping the tree comparison in this case cut time
+to the frame from 46.4 to 40.7 ms over eleven unchanged returns.
+
+### Searching one folder
+
+Repeat the [document search experiment](#document-search-in-work-folders)
+with one folder chip. Without sub-pages SQLite checks the folder tree
+while reading the metadata. This saves sorting the matching ids, passing
+them through Python and feeding them back to SQLite. Combined chips and
+inherited filing still use the existing scope rules.
+
+| Selection | 18,000 pending before | After | Fully indexed folder before | After |
+|---|---:|---:|---:|---:|
+| All 20,000 files | 102.1 ms | 81.6 ms | 103.9 ms | 80.6 ms |
+| 2,000-file directory | 26.3 ms | 21.2 ms | 27.4 ms | 22.7 ms |
+| 50 ids within the folder | 22.5 ms | 5.9 ms | 25.1 ms | 9.3 ms |
+| 50 ids without a folder chip | 5.8 ms | 5.7 ms | 9.3 ms | 9.2 ms |
+
+In 1,360 generated comparisons, the page metadata and order matched
+for folders, labels, alternatives, format filters, selected ids and
+sub-pages. The work directory index alone missed a mirrored sub-page
+under a file. That case stays on the inherited filing path.
+
+### Searching notes in a folder
+
+Note search uses the same folder query as document search, selecting
+only page ids. It reads the filing and the matches in one snapshot.
+Every page selected by a folder or label is already live in that
+snapshot, saving one page lookup for every matching note.
+
+Compare the POST handler with `1a864f70` on warm in-memory SQLite
+after `ANALYZE`. Use 20,000 pages (5% trashed), 50,000 notes
+with shuffled edit times and a limit of ten. Eleven interleaved runs per
+case include response construction and exclude HTTP and authentication.
+The common word appears in every note.
+
+| Selection | Common word before | After | Absent word before | After |
+|---|---:|---:|---:|---:|
+| Folder with 19,000 live pages | 69.0 ms | 43.9 ms | 27.2 ms | 15.9 ms |
+| Folder with 1,900 live pages | 10.8 ms | 8.1 ms | 5.9 ms | 4.9 ms |
+| Folder with five pages | 3.5 ms | 3.5 ms | 3.5 ms | 3.4 ms |
+| 50 ids in the largest folder | 9.7 ms | 1.3 ms | 9.5 ms | 1.2 ms |
+| Label on 17,000 live pages | 59.6 ms | 47.0 ms | 21.5 ms | 21.5 ms |
+| Largest folder with a sub-page | 73.1 ms | 58.8 ms | 30.2 ms | 30.2 ms |
+
+Labels and inherited filing reuse the ids already resolved in Python.
+All 5,061 generated GET and POST responses matched, including cursors,
+secondary filings, sub-pages, shares and empty filters. A
+[concurrent edit](../../backend/tests/test_shares.py) between the share
+read and the scan now appears on the next search. Reading a snapshot
+added 1–3 µs to lookups by id, recent suggestions and common word
+searches without chips.
+
+In a separate trial, checking the folder of each match in recency
+order took just 0.3 ms for the common word in the largest folder.
+In the five-page folder it took 40.0 ms instead of 3.5 ms for that
+word and 16.3 ms instead of 3.2 ms for a miss. Keep the single query
+for both sizes.
+
+### Searches while indexing
+
+The [indexing benchmark](../../backend/tests/test_search_scale.py)
+exposed a race. A search read the last 1,000 pending files just as
+the worker finished its 18,000 files. The search then started a second
+job for those 1,000. That run replaced the first job's record. The
+missing record made the test fail.
+
+Search now checks for a queued or running job before counting pending
+documents. It still returns the count. Across four traced repetitions
+only one job started per run, including one search that read 350 files
+as pending while the job finished. The [regression
+test](../../backend/tests/test_search.py) controls the moment of
+completion so it exercises that order on every run.
+
+The previous job key was also shared by every workspace. A second
+workspace could lose its request while the first indexed. Each workspace
+now has its own key in the existing [job queue](../dev/tasks.md), with
+one worker on the server as before. Deleting a workspace stops its
+waiting job too.
+
+### Late pages in a directory
+
+The [directory read](../dev/work_folders.md) sorts row ids first and
+extracts summaries only for the requested page. The final sort of those
+rows costs a little on indexed name reads. Nine runs per query with
+20,000 files in one directory and 200 rows per response gave these times.
+
+| Page | Before | After |
+|---|---:|---:|
+| First by name | 3.79 ms | 3.82 ms |
+| Last by name | 3.88 ms | 4.10 ms |
+| First by size | 17.0 ms | 16.5 ms |
+| Last by size | 40.5 ms | 23.9 ms |
+| Last by modification time | 43.1 ms | 23.1 ms |
+
+All 192 response comparisons on a 2,000-file directory matched across
+four sort keys, both directions, four page sizes and six offsets.
+
+### Many directories
+
+Only the directory's own ancestors can carry the mark identifying its
+work folder. With 3,500 additional directories, reading that path took
+the first page by name of a 2,000-file directory from 10.5 to 4.8 ms.
+The owner matched the full tree for all 3,511 folders.
+
+Quick open can wait for a filename match to read the tree unless a
+folder filter or a share needs it up front. The tree now uses the same
+property parser as the rest of the library. Nine interleaved TestClient
+runs of `GET /api/files` over 20,000 files gave identical responses.
+
+| Query | 3,511 folders before | After | 20,011 folders before | After |
+|---|---:|---:|---:|---:|
+| `nothing-here`, no matches | 6.5 ms | 2.0 ms | 26.7 ms | 2.0 ms |
+| `图`, no matches | 18.3 ms | 14.0 ms | 38.6 ms | 13.8 ms |
+| `file-0001`, 10 matches | 6.7 ms | 5.3 ms | 26.7 ms | 19.7 ms |
+| `file`, all match | 22.8 ms | 21.8 ms | 43.7 ms | 37.2 ms |
+
+### Scan request sizes and navigation
+
+Keep the [64 KiB setting](#cold-opens-of-scanned-pdfs) for large page
+images. Smaller reads helped when pdf.js fetched a page dictionary
+beside each image. With many image strips per page or dictionaries
+packed into object streams, extra round trips could erase that gain.
+
+Two alternating cold opens per setting in Chromium. Each generated PDF
+had JPEG images and a text layer. Jump about 78% through the book 3.2 s
+after first paint, during the background download. Time to the target
+page's text layer and check the size and checksum of the final cache
+entry. Each row compares a smaller request with 64 KiB on the same file.
+
+| Pages and layout | Smaller request | First paint, 64 KiB | Smaller | Jump, 64 KiB | Smaller |
+|---|---:|---:|---:|---:|---:|
+| **20 Mbit/s, 40 ms latency** | | | | | |
+| 90, one image per page | 16 KiB | 6,744 ms | 5,051 ms | 495 ms | 511 ms |
+| 14, 18 strips, packed | 16 KiB | 806 ms | 2,018 ms | 1,082 ms | 3,305 ms |
+| 41, four strips, packed | 32 KiB | 692 ms | 843 ms | 724 ms | 979 ms |
+| **10 Mbit/s, 90 ms latency** | | | | | |
+| 90, one image per page | 48 KiB | 14,065 ms | 13,279 ms | 736 ms | 853 ms |
+| 41, four strips | 48 KiB | 7,055 ms | 6,595 ms | 867 ms | 1,036 ms |
+| 14, 18 strips | 48 KiB | 3,492 ms | 3,279 ms | 1,712 ms | 2,049 ms |
+| 14, 18 strips, packed | 48 KiB | 1,665 ms | 1,739 ms | 2,044 ms | 2,308 ms |
+
+On the 90-page file, 16 KiB cut the bytes to first paint from 5.76 to
+1.64 MiB. On the packed 14-page file it raised the number of range
+requests from 16 to about 193. At 90 ms latency, jumping with 48 KiB
+took longer in all eight layouts tested. The mix of layouts in real
+libraries is still unknown.
 
 ## Left open
 
-- Measure a mix of real scanned books on high-latency links. Watch
-  navigation during the cache fill and total bytes as well as first
-  paint. Page count and file size alone cannot describe PDF layout.
-- Check how often users hit whole-library misses with a large trash.
-  The current scan favours early matches. A persistent search index
-  would add maintenance on every edit.
-- Very broad folder searches still resolve and pass every selected id.
-  A change here should also improve a fully indexed folder and keep
-  narrow searches fast.
-- Late pages of directories sorted by size still pay for sorting.
-  The 39 ms case above was the last page of 20,000 files. Additional
-  indexes for less common sorts would add storage and slow all file writes.
-- The 4,000-note page still builds and lays out around 100,000 DOM nodes.
-  Deferring off-screen rows would have to preserve scroll positions,
-  selection across rows, keyboard navigation and dragging.
+By time still spent in the examples above, these are the next things
+to measure. The frequency of each workload in real libraries is unknown.
+
+1. **Cold opens of scanned books.** The slowest [high-latency
+   trial](#scan-request-sizes-and-navigation) still took 14 seconds.
+   Check real files across several layouts and measure navigation during
+   the cache fill too. A smaller request can triple the time to jump.
+2. **Very long note pages.** The [4,000-note page](#invisible-controls-on-a-long-page)
+   still takes about 0.9 s and builds around 100,000 DOM nodes. Removing
+   unnecessary elements is the simplest direction. Deferring off-screen
+   rows needs reliable scroll positions, selection, keyboard navigation
+   and dragging.
+3. **Large libraries after a change.** The [10,000-paper listing](#returning-home)
+   still transfers 1.6 MB on a change. Check how often a small remote
+   edit triggers this. A partial refresh would need to cover changes to
+   filing, previews and comments as well as the pages themselves.
+4. **Broad searches.** Several chips and inherited filing still resolve
+   ids in Python. Check how often those searches and whole-library
+   misses with a large trash occur. Maintaining an additional search
+   index costs work on every edit.
+5. **Late directory pages.** Sorting by size or date still takes about
+   23 ms for 20,000 files. Extra indexes would add storage and slow
+   file writes. The [name sort](#late-pages-in-a-directory) already has
+   an index.

@@ -21,6 +21,17 @@ export function sameObject(a, b, same = (x, y) => x === y) {
   return keys.length === Object.keys(b).length && keys.every((k) => same(a[k], b[k]));
 }
 
+// Deep equality of two JSON values, whatever their keys' order.
+export function sameJson(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  }
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameJson(a[k], b[k]));
+}
+
 // Two lists of the same items in order, each the same object or reading as
 // the same JSON: keepIfSameJson's answer, for a list whose unchanged items
 // keep their identity (blockModel.js blocksToHighlights), at the cost of
@@ -39,7 +50,7 @@ export function keepEach(prev, next) {
   let same = prev.length === next.length;
   const out = next.map((item, i) => {
     const was = old.get(item.id);
-    const kept = was && JSON.stringify(was) === JSON.stringify(item) ? was : item;
+    const kept = was && sameJson(was, item) ? was : item;
     if (kept !== prev[i]) same = false;
     return kept;
   });
