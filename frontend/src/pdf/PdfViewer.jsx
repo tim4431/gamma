@@ -37,6 +37,7 @@ import { lastPointer } from "../shared/lib/pointer.js";
 import { composing, heldAlone, isHeldKey } from "../shared/lib/hotkeys.js";
 import { PdfCitationOverlay } from "./PdfCitationOverlay";
 import { locateCitation } from "./pdfCitation.js";
+import { charEnd } from "../shared/lib/textnorm.js";
 import { pageSearchText } from "./pageChars.js";
 import { noteBadgeAnchor } from "./noteAnchor.js";
 import { selectionLines } from "./selectionLines.js";
@@ -1031,7 +1032,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
             const fh = Math.hypot(tx[2], tx[3]) || 10;
             const w = it.width || fh;
             const x1 = tx[4] + w * (o1 / str.length);
-            const x2 = tx[4] + w * ((o2 + 1) / str.length);
+            const x2 = tx[4] + w * (charEnd(str, o2) / str.length);
             rects.push({ x1, y1: tx[5] - fh, x2: Math.max(x1 + 2, x2), y2: tx[5] + fh * 0.25 });
           }
           if (!rects.length) continue;

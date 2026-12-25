@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { pageSearchText } from "../src/pdf/pageChars.js";
-import { buildSearchRegex, normalizeChars, normalizeQuery } from "../src/shared/lib/textnorm.js";
+import { buildSearchRegex, charEnd, normalizeChars, normalizeQuery } from "../src/shared/lib/textnorm.js";
 
 const shared = JSON.parse(await readFile(new URL("../../tests/shared/textnorm.json", import.meta.url), "utf8"));
 
@@ -17,7 +17,7 @@ test("normalizeQuery matches normalize_text on every query-shaped case", () => {
 
 test("normalizeChars matches normalize_text on every case and maps back to the source", () => {
   for (const c of shared.normalize) {
-    const { norm, src } = normalizeChars([...c.input]);
+    const { norm, src } = normalizeChars(c.input);
     assert.equal(norm, c.output, c.note);
     assert.equal(src.length, norm.length, c.note);
     for (let i = 1; i < src.length; i++) assert.ok(src[i] >= src[i - 1], `${c.note}: source indices stay in order`);
@@ -45,6 +45,15 @@ test("a normalized non-BMP character keeps both UTF-16 positions on the same gly
   assert.equal(pageStr, "\u{242ee}x y");
   assert.deepEqual([...it], [0, 0, 0, -1, 1]);
   assert.deepEqual([...off], [0, 0, 1, 0, 0]);
+});
+
+test("PDF search folds a non-BMP digit without shifting the following highlights", () => {
+  const str = "a𝟠x🔎";
+  const { pageStr, it, off } = pageSearchText([{ str }, { str: "y" }]);
+  assert.equal(pageStr, "a8x🔎 y");
+  assert.deepEqual([...it], [0, 0, 0, 0, 0, -1, 1]);
+  assert.deepEqual([...off], [0, 1, 3, 4, 4, 0, 0]);
+  assert.equal(str.slice(off[1], charEnd(str, off[1])), "𝟠");
 });
 
 test("a long PDF line or many empty runs cannot wrap a match back to the start", () => {

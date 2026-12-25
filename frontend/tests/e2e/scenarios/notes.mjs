@@ -1502,10 +1502,13 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       // The icons can be hidden at rest, but the + must still take focus
       // away from the pointer and reveal both handles on its row.
       await p2.mouse.move(0, 0);
+      const icons = wrap.locator(":scope > .rowHandles > :is(.addHandle, .dragHandle) > svg");
+      const iconsShown = (shown) => icons.evaluateAll((els, visible) => els.length === 2 &&
+        els.every((el) => el.checkVisibility({ opacityProperty: true }) === visible), shown);
+      await until(() => iconsShown(false), { what: "both handles hidden away from the pointer" });
       await add.focus();
       assert(await add.evaluate((el) => el === document.activeElement), "the + takes keyboard focus");
-      assert(await add.locator("svg").isVisible() && await wrap.locator(".dragHandle svg").isVisible(),
-        "focusing the + shows both icons");
+      await until(() => iconsShown(true), { what: "focusing the + shows both icons" });
       for (const [modifiers, past, what] of [[[], 1, "below"], [["Alt"], -1, "above"]]) {
         await p2.locator('.blockRowWrap[data-block-id="rnext"] > .blockRow').hover();
         await add.click({ modifiers });

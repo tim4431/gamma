@@ -36,22 +36,27 @@ export function normalizeQuery(s) {
     .trim();
 }
 
-// Map each UTF-16 offset in the normalized string (as RegExp reports it)
-// to its input index. The viewer passes a string for offsets into pdf.js
-// runs. Snippets pass code points so a match covers whole source characters.
+// The exclusive UTF-16 end of the source character that starts at i.
+export const charEnd = (text, i) => i + (text.codePointAt(i) > 0xffff ? 2 : 1);
+
+// Normalize whole code points. Each UTF-16 offset reported by RegExp maps
+// to the start of a source character, even when folding changes its length.
 export function normalizeChars(chars) {
   const norm = [];
   const src = [];
   const push = (c, i) => { norm.push(c); src.push(i); };
-  for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i];
+  let ch, next;
+  for (let i = 0; i < chars.length; i = next) {
+    const prev = ch;
+    next = charEnd(chars, i);
+    ch = chars.slice(i, next);
     if (ch === "\u00AD") continue; // soft hyphen
-    if (isDigitSep(ch) && isDigit(chars[i - 1]) && isDigit(chars[i + 1])) continue;
-    if (isDash(ch) && isWord(chars[i - 1])) {
+    if (isDigitSep(ch) && isDigit(prev) && isDigit(chars[next])) continue;
+    if (isDash(ch) && isWord(prev)) {
       // Hyphenated line break: "sys-⏎tem" → "system"
-      let j = i + 1, brk = false;
+      let j = next, brk = false;
       while (j < chars.length && isSpace(chars[j])) { if (chars[j] === "\n") brk = true; j++; }
-      if (brk && isWord(chars[j])) { i = j - 1; continue; }
+      if (brk && isWord(chars.slice(j, charEnd(chars, j)))) { next = j; continue; }
     }
     // Printable ASCII is already normalized. Handle it after the grouping
     // and line-break rules above, which can still drop a comma or a dash.

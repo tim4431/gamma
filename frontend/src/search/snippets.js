@@ -8,7 +8,7 @@
 // characters it came from. A match that cannot be mapped cleanly is left
 // unmarked: no mark beats a wrong one.
 
-import { buildSearchRegex, normalizeChars, normalizeQuery } from "../shared/lib/textnorm.js";
+import { buildSearchRegex, charEnd, normalizeChars, normalizeQuery } from "../shared/lib/textnorm.js";
 import { scanImageSyntax } from "../editor/mdMarks.js";
 
 // A note's markdown → the words a reader sees, as one line: fence lines,
@@ -62,12 +62,7 @@ function withoutImages(s) {
 // and end on a normalized character is skipped.
 export function matchRanges(text, query, { caseSensitive = false, wholeWord = false } = {}) {
   if (!text || !normalizeQuery(query)) return [];
-  const cps = Array.from(text);
-  const offs = [];
-  let o = 0;
-  for (const c of cps) { offs.push(o); o += c.length; }
-  offs.push(o);
-  const { norm: hay, src } = normalizeChars(cps);
+  const { norm: hay, src } = normalizeChars(text);
   // A code point needing two units just before a boundary straddles it.
   const splitsPair = (i) => hay.codePointAt(i - 1) > 0xffff;
   const find = (re) => {
@@ -79,7 +74,7 @@ export function matchRanges(text, query, { caseSensitive = false, wholeWord = fa
       if (!m[0]) { re.lastIndex++; continue; }
       const end = m.index + m[0].length;
       if (splitsPair(m.index) || splitsPair(end)) continue;
-      out.push([offs[src[m.index]], offs[src[end - 1] + 1]]);
+      out.push([src[m.index], charEnd(text, src[end - 1])]);
     }
     return out;
   };

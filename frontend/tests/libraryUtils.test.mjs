@@ -287,6 +287,7 @@ test("a library refresh keeps unchanged rows and picks up a folder rename even w
   const read = [{ id: "p", properties: { labels: ["rev", "llm"], folders: ["bio"] } }, ...others];
   const before = pageListing(pages, libraryTree(listing));
   const refresh = pageListing(keepEach(pages, read), libraryTree(listing), before);
+  assert.equal(refresh.rows, pages);
   assert.equal(refresh.pages, before.pages);
   const renamed = structuredClone(listing);
   renamed.folders.children[1].content = "Life sciences";

@@ -8,11 +8,14 @@ Positions are deliberately not stored: the viewer finds a PDF hit's text
 again with pdf.js when the hit is opened, and a file hit names its line
 (gamma/search/hits.py)."""
 
-from .. import jobs, pdf_meta, pdf_ocr, storage
+import threading
+from weakref import WeakValueDictionary
+
+from .. import jobs, pdf_meta, pdf_ocr, storage, workspaces
 from ..db import connect_data_db, connect_pages_db
 from ..documents import text
 from ..logbuf import log
-from .index import Doc, pending, store_docs
+from .index import Doc, missing, pending, store_docs
 
 BATCH_UNITS = 500   # units written per transaction by the job
 BATCH_DOCS = 50     # documents written per transaction by the job, at most
@@ -95,17 +98,33 @@ def index_doc(ws: str, doc: Doc) -> tuple[str, list, dict] | None:
     return doc.hash, units, meta
 
 
+_starts = WeakValueDictionary()
+_guard = threading.Lock()
+
+
+def _start_lock(ws: str):
+    """Serialize the last index check and submission with explicit rebuilds.
+    No lock is needed once the worker takes over."""
+    with _guard:
+        return _starts.setdefault(ws, threading.RLock())
+
+
 def kick(ws: str, data_conn, docs: dict) -> list[str]:
     """Start the ``indexing`` job on what of ``docs`` ({hash: Doc}) is
     pending (``index.pending``), as a search, search_library and a chat's
     document do; the hashes pending."""
-    # Count pending documents even during a run. If it finishes while
-    # reading that count, starting from the stale list repeats its work.
-    busy = jobs.live("indexing", ws)
-    missing = pending(ws, data_conn, docs)
-    if missing and not busy:
-        index_missing_async(ws, {h: docs[h] for h in missing})
-    return missing
+    todo = pending(ws, data_conn, docs)
+    if not todo:
+        return []
+    with _start_lock(ws):
+        if jobs.live("indexing", ws):
+            return todo
+        # Another job may have finished during the read. Check the index
+        # again before starting one, without probing linked files twice.
+        todo = missing(data_conn, todo)
+        if todo:
+            index_missing_async(ws, {h: docs[h] for h in todo})
+        return todo
 
 
 def index_missing_async(ws: str, docs: dict) -> bool:
@@ -116,11 +135,14 @@ def index_missing_async(ws: str, docs: dict) -> bool:
     search finishes the work). The extracted documents are written in
     batches (``store_docs``: BATCH_UNITS units or BATCH_DOCS documents per
     transaction), and a stopped run writes its batch first. Returns False
-    when this workspace already has a queued or running job. The next
-    search computes again what is missing."""
+    when this workspace is being deleted or already has a queued or
+    running job. The next search computes again what is missing."""
     todo = list(docs.values())
 
     def run(job):
+        # A guest workspace can disappear while waiting for a slot.
+        if workspaces.is_deleting(ws) or not workspaces.get(ws):
+            raise jobs.Refused("workspace is being deleted or no longer exists")
         batch, size = [], 0
 
         def flush():
@@ -147,10 +169,13 @@ def index_missing_async(ws: str, docs: dict) -> bool:
         job.progress(done=len(todo), total=len(todo), unit="documents")
         return {"documents": len(todo)}
 
-    try:
-        job = jobs.start("indexing", owner=jobs.WORKSPACE, ws=ws, key=ws, run=run, writes=True,
-                         title="Indexing documents for search", params={"documents": len(todo)})
-    except jobs.Busy:
-        return False
-    jobs.prune(jobs.WORKSPACE, "indexing", ws, keep=job["id"])  # the workspace keeps its latest run
-    return True
+    with _start_lock(ws):
+        if workspaces.is_deleting(ws):
+            return False
+        try:
+            job = jobs.start("indexing", owner=jobs.WORKSPACE, ws=ws, key=ws, run=run, writes=True,
+                             title="Indexing documents for search", params={"documents": len(todo)})
+        except jobs.Busy:
+            return False
+        jobs.prune(jobs.WORKSPACE, "indexing", ws, keep=job["id"])  # the workspace keeps its latest run
+        return True

@@ -695,7 +695,9 @@ positions. Another 7,000 pairs of text and query gave the same snippet
 ranges. Mapping offsets in UTF-16 also fixes the highlight after a glyph
 like U+FA6C, which expands into a surrogate pair when normalized. Its
 [regression test](../../frontend/tests/textnorm.test.mjs) failed before
-the change.
+the change. Review found the reverse case as well. Folding a character
+such as 𝟠 to 8 now keeps the whole source character in the highlight.
+The viewer and snippets use the same offsets.
 
 I also tried normalizing the whole page once and skipping per-character
 normalization if the text was unchanged. In 200-page Chromium trials the
@@ -854,18 +856,21 @@ the worker finished its 18,000 files. The search then started a second
 job for those 1,000. That run replaced the first job's record. The
 missing record made the test fail.
 
-Search now checks for a queued or running job before counting pending
-documents. It still returns the count. Across four traced repetitions
-only one job started per run, including one search that read 350 files
-as pending while the job finished. The [regression
-test](../../backend/tests/test_search.py) controls the moment of
-completion so it exercises that order on every run.
+Across four traced repetitions of the first fix only one job started
+per run, including one search that read 350 files as pending while the
+job finished. Review found two more cases. The job may cover a different
+folder, or a second search may start and finish a job during the read.
+Search now rechecks the index before starting work when the workspace
+is idle. It skips this second read when nothing is missing and never
+probes linked files twice. The [regression tests](../../backend/tests/test_search.py)
+control when each job finishes.
 
 The previous job key was also shared by every workspace. A second
 workspace could lose its request while the first indexed. Each workspace
 now has its own key in the existing [job queue](../dev/tasks.md), with
-one worker on the server as before. Deleting a workspace stops its
-waiting job too.
+one worker on the server as before. A final backup stops queued writers
+and searches during the copy cannot start another one. A queued job
+also checks that the workspace still exists before opening its files.
 
 ### Late pages in a directory
 
