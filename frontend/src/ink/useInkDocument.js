@@ -11,7 +11,6 @@ import { useEffect, useRef, useState } from "react";
 import { guideEvents } from "../guide/events.js";
 import * as playback from "../replay/playback.js";
 import { t, T, tn } from "../shared/i18n/i18n.js";
-import { findBlock, flattenBlocks } from "../shared/model/blockModel.js";
 import { eraserKeep, mergeInk } from "./ink.js";
 import { eraseAlongChanges, eraseManyChanges, missingGroups, overBudget, withGroupBlocks } from "./inkEdits.js";
 import { foldInto, passFold, picturesStayed, recordEntry, stepChanges, stepWaits, takeEntry, undoMessage } from "./inkHistory.js";
@@ -19,7 +18,7 @@ import * as inkStore from "./inkStore";
 
 // focusedBlockId: the open page; leaving it empties the history.
 // readOnly: nothing is edited. reading: the account set the open page to
-// Reading (editor/pageReading.js). blocksRef: the page's tree, read when an
+// Reading (editor/pageReading.js). treeByIdRef: the page's blocks by id when an
 // edit runs; setBlocks: its writer, which puts back a group's block.
 // inkBySurface, inkPageNumber: the page's groups by surface and what
 // messages call a surface (useInkSurfaces.js). inkEraserFilter: the
@@ -36,7 +35,7 @@ import * as inkStore from "./inkStore";
 // false otherwise. sayUndoable(msg, run): App's pill with Undo.
 // setStatus: the status pill. setInkFingerUndo: this browser's
 // finger-undo preference, which the first chord's pill turns off.
-export function useInkDocument({ focusedBlockId, readOnly, reading = false, blocksRef, setBlocks, inkBySurface, inkPageNumber,
+export function useInkDocument({ focusedBlockId, readOnly, reading = false, treeByIdRef, setBlocks, inkBySurface, inkPageNumber,
   inkEraserFilter, scheduleInk, liveRemoved, clearInkSelection, inkStepped, boxUndo, undoBlocks, undoLinked, sayUndoable,
   setStatus, setInkFingerUndo }) {
   // Stroke-level history for the strip's Ctrl+Z and Undo/Redo buttons
@@ -53,7 +52,7 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
   }, [focusedBlockId]);
   // The strokes a group has right now: its draft, else its loaded file.
   function inkOf(blockId) {
-    const block = findBlock(blocksRef.current, blockId);
+    const block = treeByIdRef.current.get(blockId);
     return inkStore.draft(blockId)?.ink || (block ? inkStore.inkFor(block) : null);
   }
   // Every ink edit goes through here: the drafts change, the action lands
@@ -75,8 +74,8 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
       return false;
     }
     for (const c of changes) playback.stop(c.id);
-    const present = new Set(flattenBlocks(blocksRef.current).map((b) => b.id));
-    const missing = missingGroups(changes, present);
+    const byId = treeByIdRef.current;
+    const missing = missingGroups(changes, byId);
     if (missing.length) {
       // A block coming back is fresh: no base for its draft (inkStore.dropDraft).
       for (const c of missing) inkStore.dropDraft(c.id);
@@ -84,7 +83,6 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
       // its sheet (`page` is then the sheet's id).
       setBlocks((prev) => withGroupBlocks(prev, missing));
     }
-    const byId = new Map(flattenBlocks(blocksRef.current).map((b) => [b.id, b]));
     for (const c of changes) inkStore.setDraft(c.id, c.after, byId.get(c.id)?.properties?.ink_url || "", !!pass);
     // a stroke sent live and taken away before any save held it: its wet stroke goes from the peers' pages
     liveRemoved(changes);
@@ -140,7 +138,7 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
   // Why `entry` cannot step now (inkUndo), as the pill says it, else null;
   // a file it waits for is fetched (inkHistory.js stepWaits).
   function notReady(entry) {
-    const wait = stepWaits(entry, { blockOf: (id) => findBlock(blocksRef.current, id), hasDraft: (id) => !!inkStore.draft(id),
+    const wait = stepWaits(entry, { blockOf: (id) => treeByIdRef.current.get(id), hasDraft: (id) => !!inkStore.draft(id),
       deleting: inkStore.isDeleting, fileState: inkStore.fileState });
     if (!wait) return null;
     if (wait.saving) return t("Handwriting is still saving. Try again in a moment.");
@@ -204,7 +202,7 @@ export function useInkDocument({ focusedBlockId, readOnly, reading = false, bloc
     // nothing taken back on a page read-only since (set to Reading after the restore)
     discard: (id, restored, prior) => {
       if (readOnly) { setStatus(t("This page can't be changed now, so the handwriting stays as it is.")); return; }
-      const block = flattenBlocks(blocksRef.current).find((b) => b.id === id);
+      const block = treeByIdRef.current.get(id);
       const now = block ? inkOf(id) : null;
       if (!now) return;
       const after = mergeInk(restored, prior, now).ink;

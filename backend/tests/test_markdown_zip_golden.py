@@ -270,7 +270,8 @@ See [[Note]], [[Daily/Note#Plan|the plan]], [[Note#^para]] and [[#Own heading]].
 
 
 def _gamma_export():
-    """Gamma's own Markdown export: its front matter, BibTeX and sub-pages."""
+    """An older Gamma's Markdown export: its front matter, BibTeX, sub-pages,
+    and a bullet before every block."""
     return {
         "Paper notes.md": """---
 title: "Paper notes"
@@ -279,7 +280,6 @@ doi: 10.1000/xyz
 authors: [Ada Lovelace, Alan Turing]
 year: 2024
 source: https://example.org/paper.pdf
-tags: [paper]
 ---
 # Paper notes
 
@@ -787,8 +787,7 @@ GOLDEN = {
                                                          'source': 'manual'},
                                                 'doc': {'format': 'pdf', 'name': '', 'hash': '', 'ext': '.pdf',
                                                         'at': 'url', 'url': 'https://example.org/paper.pdf'},
-                                                'folders': [['Library', 'Reading', '2024']],
-                                                'labels': ['paper']},
+                                                'folders': [['Library', 'Reading', '2024']]},
                                  'tree': ['p.1 A highlight', '    A comment on it', 'p.2 Another']},
                  'With a PDF': {'properties': {'original_filename': 'With a PDF.md',
                                                'doc': {'format': 'pdf', 'name': '', 'hash': True, 'ext': '.pdf', 'at': 'store'},

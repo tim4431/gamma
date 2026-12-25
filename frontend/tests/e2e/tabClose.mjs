@@ -22,7 +22,7 @@
 // page.close(). `--stop pagehide` keeps every pagehide listener the app adds
 // from running, as Firefox stops a closing page's first one: what the close
 // keeps then went from visibilitychange alone. Exit 1 on any loss.
-import { Account, Server, argValue, flags, launchBrowser, makePdf, openPage, results, sleep, step, until } from "./harness.mjs";
+import { Account, Server, argValue, flags, launchBrowser, makePdf, openPage, results, settingsPane, sleep, step, until } from "./harness.mjs";
 import { editRow } from "./scenarios/notes.mjs";
 import { waitForPdf } from "./scenarios/pdf.mjs";
 
@@ -199,20 +199,16 @@ try {
     {
       name: "a setting changed just before the close reaches the account",
       run: async (how) => {
-        await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { pdfDarkPage: false } } });
+        await user.api("/api/prefs/profile", { method: "PATCH", body: { set: { pdfDarkPage: false, pdfFollowTheme: false } } });
         const ctx = await context();
         try {
-          const page = await openPage(ctx);
-          const pulled = page.waitForResponse((r) => r.url().includes("/api/prefs/profile") && r.request().method() === "GET");
-          await page.goto(server.base);
-          await pulled;
+          const page = await openPage(ctx, server.base);
           await page.locator('[data-guide="header.account"]').click();
           await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
-          await page.getByRole("navigation", { name: "Settings categories" }).getByRole("button", { name: "Appearance", exact: true }).click();
-          const dark = page.getByRole("checkbox", { name: "Dark PDF pages", exact: true });
-          await dark.waitFor();
+          await settingsPane(page, "Appearance");
+          const dark = page.locator('.settingsPane [data-setting="Dark PDF pages"]').getByRole("button", { name: "Always", exact: true });
           const mark = server.log().length;
-          await dark.check();
+          await dark.click();
           await shut(how, page, ctx);
           const kept = await until(async () => (await user.api("/api/prefs/profile")).value?.pdfDarkPage === true,
             { timeout: 3000, what: "the setting in the profile" }).then(() => true, () => false);

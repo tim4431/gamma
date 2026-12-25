@@ -1102,10 +1102,19 @@ a time (`--test-concurrency=1`):
 - `ops.perf.mjs`: `applyOps` of a peer's batch, one set and 50 inserts.
 - `ink.perf.mjs`: on a 500-stroke drawing, the outline caches (cold, a
   peer's file, a merged save, a restyle), the eraser's flush warm and cold,
-  and `mergeInk`.
-- `search.perf.mjs`: a PDF page's search text (`runChars`,
-  `normalizeChars`). The viewer's query loop and the scroll tracker are
-  inline in their components and are not timed.
+  and `mergeInk`. A second merge times 2,000 strokes cut in two while
+  a peer adds one stroke, in both directions.
+- `search.perf.mjs` times a PDF page's search text and match positions
+  (`pageSearchText`) and quick open's `rankLibraryPages` over 10,000
+  titles with folder and label chips. The latter checks that a typo
+  finds all 20 matches in title-first order. Its 30 ms budget comes
+  from a 5.5 ms p95 on a Ryzen 9 9950X3D2, Node 22.23, December 2026.
+  A Home refresh compares 10,000 newly parsed papers and their filing
+  (`keepEach`, `pageListing`). Parsing is in setup. A separate case
+  builds 10,000 flagged rows with 2,000 labels. Both have a 30 ms
+  budget from p95s of 5.5 and 5.6 ms on the same machine.
+  The viewer's query loop and scroll tracker run in their components
+  and are outside these timings.
 - `liveRender.perf.mjs`: the live renderer (`editor/liveRender.js`) on a
   5,000-line Markdown file. The prose of 60 lines on screen is timed
   alone, as the view plugin reads it on every update, and so are a key
@@ -1126,7 +1135,8 @@ The server's cases are `backend/tests/test_perf.py`: the subtree read of a
 page of the same shape, in-process and through the API; `commit_ops` of 20
 keystrokes, of a 50-op batch and of a stale set merged into a
 20,000-character block; `textmerge.merge` and `map_offset`; and
-`ink.merge_ink` and `parse_ink` on 500 strokes. They are marked `perf`.
+`ink.merge_ink` and `parse_ink` on 500 strokes. The server runs the same
+2,000 cuts as the client. These cases are marked `perf`.
 `pytest.ini`'s `addopts = -m "not perf"` leaves them out of every run, and
 `-m perf` on the command line takes its place. So
 `pytest tests/test_perf.py` without `-m perf` deselects every case and
@@ -1149,10 +1159,10 @@ pending, read in place from paths that are gone.
 | `documents.text.extract` of a 2 MB `.tex` | 400 ms |
 | `documents.text.read_lines` lines 1–400 of a 64 MB file, with its total | 60 ms |
 
-The scoped search reads every file page's document per request
-(`pages_in_scope` ~70 ms, `root_pages` ~110 ms, `pending` ~65 ms, the MATCH
-~40 ms, measured with other worktrees' tests running, 2026-11): its budget
-is about twice that p95, not 5x an idle one.
+The scoped search budget is about twice the November 2026 p95, measured
+with other worktrees' tests running. Since December the server selects
+the scope and formats before reading document metadata. See the
+[large-folder measurements](../research/performance.md#document-search-in-work-folders).
 
 A work folder's readers at its scale are
 `backend/tests/test_work_folder_scale.py` (`-m perf -p no:xdist`): 20,000

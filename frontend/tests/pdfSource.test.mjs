@@ -58,6 +58,16 @@ test("range open disables streaming and autofetch, keeps ranges", () => {
   assert.equal(o.withCredentials, true);
 });
 
+test("range reads take less of each large page and keep long books in larger chunks", () => {
+  const url = "/api/uploads/ab.pdf", bytes = 10 * 1024 * 1024;
+  const chunk = (pages) => rangeOpenOptions(url, { bytes, pages }).rangeChunkSize;
+  assert.equal(chunk(40), 64 * 1024);
+  assert.equal(chunk(120), 256 * 1024);
+  assert.equal(chunk(1), chunk(120));
+  assert.equal(chunk(0), chunk(120));
+  assert.equal(rangeOpenOptions(url).rangeChunkSize, chunk(120));
+});
+
 test("layoutFromManifest turns dims into heights/widths, with fallbacks", () => {
   const lay = layoutFromManifest({ pages: 3, dims: [[612, 792], [792, 612], [0, null]] }, { width: 600, height: 800 });
   assert.deepEqual(lay.widths, [612, 792, 600]);

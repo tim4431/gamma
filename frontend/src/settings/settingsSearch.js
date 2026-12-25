@@ -216,6 +216,8 @@ const entries = [
   e("tools", t("Tool rounds"), t("Replies"), t("How many times one reply may call tools"), "advanced tool requests limits round-trips"),
   e("tools", t("Unlimited rounds"), t("Replies"), t("Runs until the reply is done or you stop it"), "advanced tool rounds limit unlimited no limit changes continue", t("Tool rounds")),
   e("extensions", t("Extensions"), null, t("Browse and manage extensions"), "extensions plugins add-ons tools layouts commands schedules marketplace github install update uninstall publish top bar toolbar buttons show hide pin launcher icon label"),
+  admin(e("extensions", t("Allow installs"), null, t("Server admins can add extensions, whose code can access everything on this server"),
+    "allow extension installs installing GitHub marketplace code permission turn on off GAMMA_EXTENSION_INSTALL")),
   e("integrations", t("Integrations"), null, t("Let Claude Code, Codex or any MCP assistant work in your library"), "external assistants Codex Claude Code DeepSeek Harness dsh plugins MCP tokens read-only edit view role permissions revoke connections workspaces access setup command"),
   e("integrations", t("Connect an assistant"), null, t("Setup commands for Claude Code, Codex and DeepSeek Harness, or the MCP URL"),
     "setup command install plugin terminal MCP server URL sign-in OAuth dsh connect remove uninstall"),

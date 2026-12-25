@@ -80,7 +80,7 @@ from . import pdf_ocr, storage
 from .db import connect_pages_db, page_now, parse_stamp, workspace_ids, ws_dir
 from .documents.model import stored_name
 from .logbuf import log
-from .storage import UPLOAD_REF_RE, upload_refs
+from .storage import UPLOAD_REF_RE
 
 RETAIN_S = 30 * 86400         # how long an unreferenced file is kept
 SHORT_S = 3600                # a text save's replaced or failed version's life (``retain``), apart from the cap
@@ -129,34 +129,32 @@ def _references(conn) -> tuple[set[str], set[str]]:
     The names shown are the same less those only a highlight's position or
     a thread holds, and a work folder's build (``storage.upload_refs`` with
     ``held=False``)."""
-    names, shown = set(), set()
+    shown, retained = set(), set()
+    # The same literal checks as upload_refs_by_use. Reading the virtual
+    # doc_id column here would parse the JSON of every ordinary note.
     for content, props in conn.execute(
-            "SELECT content, properties FROM unified_blocks WHERE instr(content, '/api/uploads/') > 0 "
-            "OR instr(properties, '/api/uploads/') > 0 OR doc_id IS NOT NULL "
-            "OR instr(properties, '\"doc_id\"') > 0 OR instr(properties, '\"doc\"') > 0"):
-        names.update(n.lower() for n in upload_refs(content or "", props or "{}"))
-        shown.update(n.lower() for n in upload_refs(content or "", props or "{}", held=False))
+            f"SELECT content, properties FROM unified_blocks WHERE {storage.SHOWN_UPLOAD_SQL} "
+            "OR instr(properties, '\"doc_id\"')"):
+        visible, held = storage.upload_refs_by_use(content, props)
+        shown.update(n.lower() for n in visible)
+        retained.update(n.lower() for n in held)
     try:
         kept = conn.execute("SELECT base FROM sync_conflicts WHERE resolved = 0 AND kind = 'zotero_file'").fetchall()
     except sqlite3.OperationalError:  # a database from before the table existed
         kept = []
     for (base,) in kept:
-        found = {n.lower() for n in _kept_pdf(base)}
-        names |= found
-        shown |= found
+        shown.update(n.lower() for n in _kept_pdf(base))
     for table, column in (("chats", "messages"), ("chat_history", "messages"), ("agent_changes", "revert")):
         try:
             rows = conn.execute(f"SELECT {column} FROM {table} WHERE instr({column}, '/api/uploads/') > 0")
         except sqlite3.OperationalError:  # a database from before the table existed
             continue
         for (text,) in rows:
-            found = {n.lower() for n in UPLOAD_REF_RE.findall(text or "")}
-            names |= found
-            shown |= found
+            shown.update(n.lower() for n in UPLOAD_REF_RE.findall(text or ""))
     from .annotations.kept import held_files  # local: kept reaches comments and blocks_store, which import this module
 
-    names |= {n.lower() for n in held_files(conn)}
-    return names, shown
+    retained.update(n.lower() for n in held_files(conn))
+    return shown | retained, shown
 
 
 def _kept_pdf(base) -> set[str]:
@@ -273,16 +271,16 @@ def check(ws: str, names) -> list[str]:
     with guard(ws):
         if not _has_pages_db(ws):
             return []
-        files = _stored(ws)
-        by_lower = {n.lower(): n for n in files}
-        wanted = {by_lower[n.lower()] for n in names if n.lower() in by_lower}
+        files = {n.lower(): (n, mtime) for n, _, mtime in storage.list(ws, names=names)}
+        # A stroke saved over a recent upload cannot orphan it yet. Avoid
+        # scanning the workspace's blocks and chats in that common case.
+        cutoff = time.time() - UPLOAD_GRACE_S
+        wanted = [n for n, mtime in files.values() if mtime <= cutoff]
         if not wanted:
             return []
         with connect_pages_db(ws) as conn:
             refs = referenced(conn)
-            now = time.time()
-            recorded = sorted(n for n in wanted
-                              if n.lower() not in refs and now - files[n] >= UPLOAD_GRACE_S)
+            recorded = sorted(n for n in wanted if n.lower() not in refs)
             if recorded:
                 stamp = page_now()
                 conn.executemany("INSERT OR IGNORE INTO upload_orphans (name, since) VALUES (?, ?)",

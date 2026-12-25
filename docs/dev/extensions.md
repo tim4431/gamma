@@ -54,10 +54,28 @@ a shared capability when a second, unrelated use can be explained.
 ### Install from the marketplace
 
 The direct-download desktop app lets its local server admin install
-extensions. On a self-hosted instance, set `GAMMA_EXTENSION_INSTALL=1`
-on the server process and restart to grant that power to **all server
-admins**. In Docker, set the variable on the Gamma service and recreate
-that container. Leave it unset if admins should only manage accounts.
+extensions. On a self-hosted instance, an admin first turns on **Settings →
+Extensions → Allow installs**, which gives that power to **all server
+admins**. Installing something while it is off asks the same question and
+then goes on. No restart is needed.
+
+The switch is the server option `extension_install`, off by default and
+saved with `PUT /api/admin/settings`, which takes a signed-in admin and no
+integration token. A change acts at once (`follow_switch` in
+[market.py](../../backend/gamma/extensions/market.py)). One made with
+`manage.py set-option extension_install on|off` acts within about a minute
+(`follow_saved_switch`). Off, every GitHub package stops for everybody. Its
+files, activations, settings, schedules and data stay, and all of it is
+back when the switch is on again. A thread or process that a package
+started by itself ends only when Gamma restarts.
+
+`GAMMA_EXTENSION_INSTALL` on the server process overrides the switch, which
+then shows as fixed. `0` is for an operator whose admins should only manage
+accounts, and `1` for a server set up by script. Without the variable the
+switch decides again, and it is off until an admin turns it on. In Docker,
+set the variable on the Gamma service and recreate that container. Gamma
+0.5.4 and older have no switch and need `1`.
+
 Hosted and demo servers and the servers embedded in mobile and store
 builds refuse GitHub installations. A web or mobile client connected to
 a different server sees the capabilities of that server.
@@ -235,7 +253,8 @@ are discovered separately. A folder wins a duplicate id.
 | Uninstall… | Removes managed code for everyone, turns off all account switches, cancels work and prevents late writes. Settings, private storage and schedules remain available after an explicit re-enable. |
 | Remove a folder and restart | Stops discovery for everyone. Stored accounts appear as unavailable. Reinstalling with the same id restores access to the data. |
 | Open with `?extensions=off` | Skips extension code in this browser tab. Server schedules continue. |
-| Start with `GAMMA_EXTENSION_INSTALL=0` | Skips managed GitHub code and blocks new installations. Operator folders still load. |
+| Turn off **Allow installs** | Stops managed GitHub code for everyone and blocks new installations. Operator folders still run. Turning it on brings everything back, so uninstall a bad package first. |
+| Start with `GAMMA_EXTENSION_INSTALL=0` | The same from the start, whatever the switch says, for a package that keeps Gamma from starting. |
 | Start with `GAMMA_EXTENSIONS_DIR=""` | Disables discovery and scheduled invocations on the server. |
 
 ### After Gamma 0.5.3
@@ -247,7 +266,7 @@ runs with the server's access. Everybody who had it on keeps their settings,
 lists and schedule, listed under **Settings → Extensions → Saved data**. An
 admin [installs it](#install-from-the-marketplace) once, then each person
 turns it on again and has everything back. Until then the daily check
-doesn't run. A self-hosted server needs `GAMMA_EXTENSION_INSTALL=1` for that.
+doesn't run. A self-hosted server needs [installs allowed](#install-from-the-marketplace) for that.
 With the package in an [operator folder](#operator-folders) before the
 update, it stays on for everybody.
 
@@ -559,7 +578,7 @@ All are under `/api/extensions/market`. A `POST` also needs the matching
 
 | Method and path | Who | Purpose |
 |---|---|---|
-| `GET /catalog` | Personal accounts | `{access, installs, apiVersion, online, checkedAt, stale, problem, listings, community, updates}`. No network. |
+| `GET /catalog` | Personal accounts | `{access, installs, installSwitch, apiVersion, online, checkedAt, stale, problem, listings, community, updates}`. No network. |
 | `POST /refresh` | `{ifStale: true}`: personal accounts. Without it, admins of a server that is not restricted | Refreshes the directory. Without `ifStale` an install-enabled server also checks the packages outside it. Answers with the caller's catalog, also after a failure. |
 | `POST /preview` | Installing admins | `{repository, ref, expectedId, commit}`. Downloads `commit` when given and keeps `ref` as what the package follows. |
 | `POST /install` | Installing admins | `{token}` of a review. |
@@ -570,6 +589,10 @@ All are under `/api/extensions/market`. A `POST` also needs the matching
 - `access` is `manage`, `operator` (no installs from GitHub), `restricted`
   (hosted, demo and store builds) or, for everyone but admins, `member`.
   `installs` says whether this server's admins can install.
+- `installSwitch` says who decides that, to admins only: `admin` (the
+  switch, which they can turn on while `access` is `operator`),
+  `environment` (`GAMMA_EXTENSION_INSTALL`, saving the option answers 400)
+  or `""` (a restricted server or the desktop app, and for everyone else).
 - `listings` has the official entries only, since released clients call
   everything in it official. `community` has the rest. An entry carries
   `channel`, the newest compatible release, `releases` with `compatible`

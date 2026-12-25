@@ -15,6 +15,13 @@ variables stay beside them, and why: docs/research/environment-variables.md):
   from gammapdf.com, and GitHub for their READMEs and updates (a hosted,
   demo or store build reads neither, gamma/extensions/policy.py)
   (Server → Online services). The browser suite turns all four off.
+- ``extension_install`` — whether admins install extensions, whose Python
+  code runs with this server's access (Extensions → Allow installs). Off
+  until an admin turns it on. ``GAMMA_EXTENSION_INSTALL`` overrides it, and
+  the desktop app's own server always allows it
+  (``extension_install_enabled``). A change in Settings loads or stops the
+  installed packages at once (gamma/extensions/market.py
+  ``follow_switch``), one by ``set-option`` within about a minute.
 - ``vault_keep_mb`` — the largest work-folder file the vault hashes and
   serves; past it a file is listed with no bytes (Server → Files & scans,
   docs/dev/documents.md "The listed state").
@@ -69,6 +76,7 @@ OPTIONS = {
     "model_catalog": Option("bool", True),
     "citation_styles": Option("bool", True),
     "extension_directory": Option("bool", True),
+    "extension_install": Option("bool", False),
     "vault_keep_mb": Option("int", 64, 0, 100_000),
     "searxng_url": Option("url", ""),
     "openalex_key": Option("secret", ""),
@@ -76,7 +84,7 @@ OPTIONS = {
     "ocr_auto": Option("bool", True),
     "ocr_workers": Option("int", 1, 1, 64),
 }
-_OFF = ("0", "off", "false", "no")
+_ON, _OFF = ("1", "on", "true", "yes"), ("0", "off", "false", "no")
 
 _lock = threading.Lock()
 _cache: dict = {"until": 0.0, "saved": {}}
@@ -116,7 +124,10 @@ def check(name: str, value):
         raise ValueError(f"there is no option {name!r}")
     if option.kind == "bool":
         if isinstance(value, str):
-            return value.strip().lower() not in _OFF
+            word = value.strip().lower()
+            if word not in _ON + _OFF:
+                raise ValueError(f"{name} must be on or off")
+            return word in _ON
         return bool(value)
     if option.kind == "int":
         try:
@@ -149,6 +160,14 @@ def check_admin_change(changes: dict) -> None:
         raise ValueError("The most guests at once is set by GAMMA_GUEST_MAX on this server.")
     if "ocr" in changes and config.ocr_override() is not None:
         raise ValueError("OCR is set by GAMMA_OCR on this server.")
+    if "extension_install" in changes:
+        from .extensions import policy  # local: policy asks this module for the switch
+
+        decides = policy.install_switch()
+        if decides == "environment":
+            raise ValueError("Installing extensions is set by GAMMA_EXTENSION_INSTALL on this server.")
+        if decides != "admin":
+            raise ValueError("Installing extensions cannot be changed on this server.")
 
 
 def get(name: str):
@@ -190,6 +209,7 @@ def view() -> dict:
             out[name] = get(name)
     out["guest_max"], out["guest_max_env"] = guest_max(), config.guest_max_override() is not None
     out["ocr"], out["ocr_env"] = ocr_enabled(), config.ocr_override() is not None
+    out["extension_install"] = extension_install_enabled()
     out["ranges"] = {name: [o.lo, o.hi] for name, o in OPTIONS.items() if o.kind == "int"}
     out["work_folders"] = config.folder_links_enabled()
     out["text_recognition"] = ocr_rows()
@@ -204,6 +224,16 @@ def guest_max() -> int:
         return 0
     override = config.guest_max_override()
     return get("guest_max") if override is None else override
+
+
+def extension_install_enabled() -> bool:
+    """Whether admins install extensions from GitHub:
+    ``GAMMA_EXTENSION_INSTALL`` where it is set, else always on the desktop,
+    where the user runs their own server, else the admins' switch."""
+    override = config.extension_install_override()
+    if override is not None:
+        return override
+    return config.desktop_server() or get("extension_install")
 
 
 def ocr_enabled() -> bool:

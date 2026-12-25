@@ -190,6 +190,8 @@ Not part of `doc`:
 - `original_filename` is the Markdown provenance key alone: the `.md` or
   `.csv` a page was made from, beside `markdown_import`
   ([import_export.md](import_export.md)). It is never a document's name.
+  `markdown_head` beside them is that file's front matter as text, for its
+  Markdown export ([import_export.md](import_export.md#the-markdown-export)).
 - `web_url`, `web_meta`, `opened_files`, `parent_page`, `zotero_pdf`,
   `auto_title` and `meta` are page properties of their own.
 - A highlight's `pdf_position.doc_id`, and every HTTP field named `doc_id`

@@ -1,13 +1,15 @@
 """Unified blocks API (/api/blocks/*) and block search."""
 
+import hashlib
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fractional_indexing import generate_key_between
 from pydantic import BaseModel
 
@@ -20,6 +22,7 @@ from ..blocks_store import (
     IN_PAGE,
     LABELS,
     MAX_SEARCH_PAGES,
+    TRASH,
     TREES,
     ancestor_chains,
     backlinks,
@@ -41,7 +44,7 @@ from ..blocks_store import (
     page_parents,
     page_root_id,
     pages_in_folder,
-    pages_in_scope,
+    search_pages_sql,
     second_owner_as_copy,
     subtree_refs,
     top_of,
@@ -50,7 +53,8 @@ from ..blocks_store import (
     write_lock,
 )
 from .. import authorship, cloud_auth, comments, file_changes, ocr_auto, page_reading, storage, trash, upload_gc
-from ..db import connect_pages_db, page_now
+from ..compression import MIN_SIZE as GZIP_MIN_SIZE
+from ..db import SQL_IN_PREVIEW, connect_pages_db, page_now
 from ..ink import upload_name
 from ..documents.model import document_props, file_hash, page_document
 from ..json_response import OrjsonResponse
@@ -142,14 +146,48 @@ class NotesSearch(BaseModel):
     kinds: list[str] = []
 
 
-def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
-                 reach: set | None = None, pages: set | None = None,
-                 after: tuple | None = None, kinds: list[str] | None = None) -> tuple[list, bool, str | None]:
-    """The ``limit`` most recently edited blocks of the library (only ones
-    in ``reach`` when a share token limits what is seen, only ones of the
-    ``pages`` when the search is scoped, only ones of the ``kinds`` when
-    it names some) whose
-    text the fuzzy ``pattern`` matches, as ``(rows, partial, cursor)``. Its
+@contextmanager
+def _search_snapshot(request: Request):
+    """Read share membership, filing, hits and their ancestors together."""
+    share = share_scope(request)
+    with connect_pages_db(resolve_ws(request)) as conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        yield conn, set(share.pages(conn)) if share is not None else None
+
+
+def _page_filter(pages: set | None):
+    """Restrict the search before ordering and limiting it. Only None
+    means the whole workspace. An empty share or filter reaches nothing."""
+    if pages is None:
+        return "", []
+    return " AND page_id IN (SELECT value FROM json_each(?))", [json.dumps(list(pages))]
+
+
+def _scan_filter(conn, pages: set | None, chips: list | None = None):
+    """Normally walk newest first. After a large deletion it can be much
+    cheaper to start from the few live blocks and sort just those."""
+    if chips:
+        sql, args = search_pages_sql(conn, chips, pages)
+        return f" AND page_id IN ({sql})", args
+    if pages is not None:
+        return _page_filter(pages)
+    # Look at at most 1,001 index entries on either side. Count blocks,
+    # since a single page can hold most of the workspace's notes.
+    by_page = ("SELECT b.rowid FROM unified_blocks p JOIN unified_blocks b ON b.page_id = p.id "
+               "WHERE p.parent_id = ?")
+    large = by_page + " LIMIT 1 OFFSET 1000"
+    if not conn.execute(large, ("root",)).fetchone() and conn.execute(large, (TRASH,)).fetchone():
+        return f" AND rowid IN ({by_page})", ["root"]
+    return "", []
+
+
+def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int, *,
+                 pages: set | None = None, after: tuple | None = None,
+                 kinds: list[str] | None = None, chips: list | None = None) -> tuple[list, bool, str | None]:
+    """The ``limit`` most recently edited blocks of the library inside
+    ``pages`` and ``chips``, of the ``kinds`` requested, whose text the fuzzy ``pattern``
+    matches, as ``(rows, partial, cursor)``. Its
     separator-tolerant rules ("3000" hits "3,000-qubit") can't be SQL, but
     every match contains the query's literal ``runs``
     (textnorm.literal_runs), so SQLite drops the other blocks (outside the
@@ -163,7 +201,10 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
     passing one by. ``cursor`` is set when this scan stopped before the end:
     at the last block listed when another match follows it, at the last
     block read when the budget ran out (None when it read none)."""
-    where, args = "", []
+    where, args = _scan_filter(conn, pages, chips)
+    # A chip selects only live pages in this snapshot. Caller-supplied
+    # page ids alone still need the live-page check on each text match.
+    live = "" if chips else f" AND {IN_PAGE}"
     for run in runs[:3]:
         if case:
             where += " AND instr(content, ?) > 0"
@@ -171,9 +212,6 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
         else:
             where += " AND content LIKE ? ESCAPE '\\'"
             args.append("%" + run.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-    if pages is not None:
-        where += " AND page_id IN (SELECT value FROM json_each(?))"
-        args.append(json.dumps(list(pages)))
     if kinds:
         where += " AND kind IN (SELECT value FROM json_each(?))"
         args.append(json.dumps(list(kinds)))
@@ -181,13 +219,18 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
         where += " AND (updated_at, rowid) < (?, ?)"
         args.extend(after)
     deadline = time.monotonic() + BLOCK_SEARCH_BUDGET_S
+    # Return a cursor even for rejected text, so a timed-out search can
+    # advance through a long run of near misses. Only a match needs the
+    # kind (a generated column that reads the JSON).
+    conn.create_function("text_matches", 1, lambda text: pattern.search(text) is not None)
     conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
     rows, read, stopped = [], None, False
     try:
         for n, r in enumerate(conn.execute(
-                "SELECT id, content, kind, updated_at, rowid FROM unified_blocks "
-                f"WHERE content != ''{where} AND {IN_PAGE} ORDER BY updated_at DESC, rowid DESC", args)):
-            if (reach is None or r[0] in reach) and pattern.search(r[1]):
+                f"SELECT id, content, CASE WHEN text_matches(content){live} THEN kind END, "
+                f"updated_at, rowid FROM unified_blocks WHERE content != ''{where} "
+                "ORDER BY updated_at DESC, rowid DESC", args)):
+            if r[2] is not None:
                 if len(rows) >= limit:  # one more match: the next page has something
                     return [x[:3] for x in rows], False, _cursor_of(rows[-1]) if rows else None
                 rows.append(r)
@@ -201,6 +244,7 @@ def _scan_blocks(conn, pattern, runs: list[str], case: bool, limit: int,
         stopped = True
     finally:
         conn.set_progress_handler(None, 0)
+        conn.create_function("text_matches", 1, None)
     if not stopped:
         return [x[:3] for x in rows], False, None
     # Out of time: partial unless the page filled before it ran out.
@@ -224,28 +268,26 @@ def _after(cursor: str) -> tuple | None:
 
 
 def _notes_search(conn, reach: set | None, q: str, limit: int, case: bool, whole: bool,
-                  after: tuple | None, pages: set | None, kinds: list[str] | None = None) -> dict | tuple:
-    """The fuzzy notes search behind Ctrl+F and the [[ref]] popup, both
-    forms of /block-search: the ``limit`` newest matches of ``q`` inside
-    ``reach`` (a share token's blocks), the ``pages`` (None: every page)
-    and the ``kinds`` (None or []: every kind), from ``after`` on, as
-    ``(rows, partial, next)``; ``{"blocks": [], "error": "empty query"}``
-    when ``q`` holds nothing to search."""
+                  after: tuple | None, chips: list | None, *, pages: set | None = None, kinds: list[str] | None = None):
+    """Both forms of /block-search use the same scan. A page filter can
+    only narrow the pages a share reaches."""
     pattern = fuzzy_pattern(q, case, whole)
     if pattern is None:
         return {"blocks": [], "error": "empty query"}
-    if pages is not None and not pages:
-        return [], False, None  # the filters reach no page
-    return _scan_blocks(conn, pattern, literal_runs(q, case), case, limit, reach, pages, after, kinds)
+    if reach is not None:
+        pages = reach if pages is None else reach & pages
+    if chips == [] or (pages is not None and not pages):
+        return {"blocks": []}
+    rows, partial, cursor = _scan_blocks(conn, pattern, literal_runs(q, case), case, limit,
+                                         pages=pages, after=after, kinds=kinds, chips=chips)
+    return _blocks_answer(conn, rows, limit, partial, cursor)
 
 
-def _blocks_answer(conn, rows, reach: set | None, limit: int | None, partial: bool = False,
+def _blocks_answer(conn, rows, limit: int | None, partial: bool = False,
                    next_cursor: str | None = None):
     """/block-search's answer for ``rows`` (``(id, content, kind)``): each
-    block with its page's title and ancestors, those out of ``reach``
-    dropped, at most ``limit``; ``partial`` and ``next`` when set."""
-    if reach is not None:
-        rows = [r for r in rows if r[0] in reach]
+    block with its page's title and ancestors, at most ``limit`` rows,
+    with ``partial`` and ``next`` when set."""
     if limit is not None:
         rows = rows[:limit]
     tail = {}
@@ -292,35 +334,31 @@ def block_search(request: Request, q: str = "", ids: str = "", limit: int = 10,
     # nothing reveals whether anything else exists. Recently deleted is out
     # of everyone's reach: a [[ref]] to a trashed block resolves to nothing,
     # and no search lists one.
-    share = share_scope(request)
-    with connect_pages_db(resolve_ws(request)) as conn:
-        reach = share.block_ids(conn) if share is not None else None
+    with _search_snapshot(request) as (conn, reach):
         if ids:
             id_list = [i.strip() for i in ids.split(",") if i.strip()]
             if not id_list:
                 return {"blocks": []}
+            where, args = _page_filter(reach)
             placeholders = ",".join("?" * len(id_list))
             rows = conn.execute(
-                f"SELECT id, content, kind FROM unified_blocks WHERE id IN ({placeholders}) AND {IN_PAGE}",
-                id_list,
+                f"SELECT id, content, kind FROM unified_blocks WHERE id IN ({placeholders}){where} AND {IN_PAGE}",
+                [*id_list, *args],
             ).fetchall()
-            return _blocks_answer(conn, rows, reach, None)
+            return _blocks_answer(conn, rows, None)
         if not q:
             # Empty query: recently edited blocks of the pages the library
             # lists, so the [[ref]] popup (and the "/link" slash command) can
             # suggest something before the user types a filter — never a
             # work folder's notes a vault rewrote.
+            where, args = _scan_filter(conn, reach)
             rows = conn.execute(
-                f"SELECT id, content, kind FROM unified_blocks WHERE content != '' AND {IN_LISTED} "
-                "ORDER BY updated_at DESC" + (" LIMIT ?" if reach is None else ""),
-                (limit,) if reach is None else (),
+                f"SELECT id, content, kind FROM unified_blocks WHERE content != ''{where} AND {IN_LISTED} "
+                "ORDER BY updated_at DESC, rowid DESC LIMIT ?", [*args, limit],
             ).fetchall()
-            return _blocks_answer(conn, rows, reach, limit)
-        pages = pages_in_scope(conn, [s for s in scope.split(",") if s]) if scope else None
-        found = _notes_search(conn, reach, q, limit, bool(case), bool(whole), after, pages)
-        if isinstance(found, dict):
-            return found
-        return _blocks_answer(conn, found[0], reach, limit, found[1], found[2])
+            return _blocks_answer(conn, rows, limit)
+        chips = [s for s in scope.split(",") if s] if scope else None
+        return _notes_search(conn, reach, q, limit, bool(case), bool(whole), after, chips)
 
 
 @router.post("/block-search")
@@ -340,15 +378,10 @@ def block_search_post(payload: NotesSearch, request: Request):
     if payload.pages is not None and len(payload.pages) > MAX_SEARCH_PAGES:
         raise HTTPException(status_code=413, detail=f"a search names at most {MAX_SEARCH_PAGES} pages")
     after = _after(payload.cursor)
-    share = share_scope(request)
-    with connect_pages_db(resolve_ws(request)) as conn:
-        reach = share.block_ids(conn) if share is not None else None
-        pages = scope_pages(conn, payload)
-        found = _notes_search(conn, reach, payload.q, payload.limit, payload.case, payload.whole, after, pages,
-                              payload.kinds)
-        if isinstance(found, dict):
-            return found
-        return _blocks_answer(conn, found[0], reach, payload.limit, found[1], found[2])
+    with _search_snapshot(request) as (conn, reach):
+        chips, pages = scope_pages(payload)
+        return _notes_search(conn, reach, payload.q, payload.limit, payload.case, payload.whole, after, chips,
+                             pages=pages, kinds=payload.kinds)
 
 
 # Route order matters: static-prefix routes must come before /{block_id}
@@ -456,10 +489,12 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
                     (json.dumps(ids),))}
                 rows = [found[i] for i in ids if i in found]
             elif scope is not None:
-                rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE parent_id = 'root' "
-                                    "ORDER BY position ASC").fetchall()
-                allowed = set(scope.pages(conn))  # the allows_page rule, in one read
-                rows = [r for r in rows if r[0] in allowed]
+                # Filter before extracting metadata. A shared folder can
+                # include work files outside the member's library listing.
+                rows = conn.execute(
+                    f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE parent_id = 'root' "
+                    "AND id IN (SELECT value FROM json_each(?)) ORDER BY position, rowid",
+                    (json.dumps(scope.pages(conn)),)).fetchall()
             else:
                 rows = conn.execute(f"SELECT {columns} FROM unified_blocks INDEXED BY idx_ub_listing "
                                     f"WHERE parent_id = 'root' AND {SQL_IN_LISTING} ORDER BY position ASC").fetchall()
@@ -472,7 +507,10 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
                 out.update(children=[page_summary(r, page_preview(conn, r[0]), parents.get(r[0], "")) for r in rows],
                            work_counts=_work_counts(conn, scope), work_changes=_work_changes(conn, scope))
             conn.rollback()
-            return OrjsonResponse(out)
+            response = OrjsonResponse(out)
+            if scope is None and not within and not vault and len(response.body) >= GZIP_MIN_SIZE:
+                return _revalidate_listing(request, response)
+            return response
         if not conn.execute("SELECT 1 FROM unified_blocks WHERE id = ?", (block_id,)).fetchone():
             raise HTTPException(status_code=404, detail="block not found")
         if _reach(conn, block_id, scope) is None:
@@ -482,6 +520,20 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
             (block_id,),
         ).fetchall()
     return OrjsonResponse({"children": [block_to_dict(r) for r in rows]})
+
+
+def _revalidate_listing(request: Request, response: OrjsonResponse) -> Response:
+    """Returning Home or waking a window reads the library again. Validate
+    after authorization against the actual listing, including previews and
+    both trees. The weak tag covers the plain and gzip representations."""
+    tag = f'W/"{hashlib.sha256(response.body).hexdigest()}"'
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache",
+               "Vary": "Cookie, X-Gamma-User, X-Gamma-Workspace"}
+    if request.headers.get("if-none-match") == tag:
+        headers["Vary"] += ", Accept-Encoding"  # JsonGzip adds it on a 200
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return response
 
 
 def _trees(conn, scope, rows) -> dict:
@@ -610,23 +662,36 @@ def summaries(conn, ids: list[str]) -> dict:
 
 PREVIEW_CHARS = 240
 _PREVIEW_BLOCKS = 5
+# Both the index and limit are fixed. Letting SQLite consider the other
+# partial indexes or binding LIMIT made it recompile this once per page.
+_PREVIEW_SQL = ("SELECT content FROM unified_blocks INDEXED BY idx_ub_preview "
+                f"WHERE parent_id = ? AND {SQL_IN_PREVIEW} ORDER BY position LIMIT {_PREVIEW_BLOCKS}")
 
 
 def page_preview(conn, page_id: str) -> str:
     """A page's ``preview`` in the library listing — the first ~PREVIEW_CHARS
     characters of its first few child blocks that are no highlight, joined
-    with " · "; "" when it has none. One index seek (idx_ub_parent walks the
-    page's children in order and stops at the fifth), so the listing's cost
-    follows the pages listed, never the blocks in the library."""
+    with " · ". One seek in idx_ub_preview, stopping at the fifth candidate."""
     preview = ""
-    for (content,) in conn.execute(
-            "SELECT content FROM unified_blocks WHERE parent_id = ? AND content != '' "
-            "AND kind != 'highlight' ORDER BY position LIMIT ?", (page_id, _PREVIEW_BLOCKS)):
-        if len(preview) >= PREVIEW_CHARS:
-            break
-        piece = " ".join(content.split())
+    for (content,) in conn.execute(_PREVIEW_SQL, (page_id,)):
+        # At most this many words can contribute, even for one-letter words.
+        words = content.split(None, PREVIEW_CHARS)
+        if len(words) > PREVIEW_CHARS:
+            words.pop()  # the unsplit tail of a long note
+        piece = " ".join(words)
         preview = f"{preview} · {piece}" if preview else piece
-    return preview[:PREVIEW_CHARS]
+        if len(preview) >= PREVIEW_CHARS:
+            return preview[:PREVIEW_CHARS]
+    return preview
+
+
+def _shown(block: dict, scope) -> dict:
+    """``block`` as the request may read it: a share's visitor does not get the
+    front matter of the file a page was made from (``markdown_head``), which
+    the page itself does not show."""
+    if scope is not None:
+        block["properties"].pop("markdown_head", None)
+    return block
 
 
 @router.get("/blocks/{block_id}/subtree")
@@ -655,7 +720,7 @@ def ub_get_subtree(block_id: str, request: Request):
         conn.rollback()
     if not rows:
         raise HTTPException(status_code=404, detail="block not found")
-    out = {"block": build_tree(rows, block_id)}
+    out = {"block": _shown(build_tree(rows, block_id), scope)}
     if seq is not None:
         out["seq"] = seq
     if page:
@@ -703,7 +768,7 @@ def ub_get_block(block_id: str, request: Request):
         ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="block not found")
-    return block_to_dict(row)
+    return _shown(block_to_dict(row), scope)
 
 
 def op_refusal(e: OpError) -> JSONResponse:

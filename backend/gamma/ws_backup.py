@@ -50,7 +50,7 @@ from pathlib import Path
 
 from . import comments, config, integrity, jobs, storage, upload_gc, zotero_remote
 from .backups import snapshot_db
-from .blocks_store import (BLOCK_COLUMNS, FOLDERS, IN_PAGE, LABELS, PARENT_PAGE, PATH_SEP, TRASH, TREES,
+from .blocks_store import (BLOCK_COLUMNS, FOLDERS, LABELS, PARENT_PAGE, PATH_SEP, TRASH, TREES,
                            delete_subtree, existing_in, fetch_subtree, filing, folder_paths, last_child_position,
                            named, new_block_id, page_parents, top_of, touch_page, tree_children, tree_parents,
                            tree_rows, write_lock)
@@ -632,14 +632,15 @@ def _review_import(ws, tdir, upload_names):
     those top's folders included."""
     from .sync_tree import upload_refs
 
-    available = set(upload_names) | {name for name, _, _ in storage.list(ws)}
+    available = set(upload_names) | storage.stored_names(ws)
     conversations = "SELECT 'chats', bucket, bucket, messages FROM chats UNION ALL " \
                     "SELECT 'chat_history', id, bucket, messages FROM chat_history"
     # the one way in: a workspace nobody has opened since the server's upgrade is upgraded first
     with connect_pages_db(ws) as live:
         # the library's blocks: a page only in Recently deleted comes back (``_merge``)
-        live_pages = {r[0]: (r[1], json.loads(r[2] or "{}"))
-                      for r in live.execute(f"SELECT id, content, properties FROM unified_blocks WHERE {IN_PAGE}")}
+        live_pages = {r[0]: (r[1], json.loads(r[2] or "{}")) for r in live.execute(
+            "SELECT b.id, b.content, b.properties FROM unified_blocks p "
+            "JOIN unified_blocks b ON b.page_id = p.id WHERE p.parent_id = 'root'")}
         live_docs = dict(live.execute(f"SELECT {SQL_LIBRARY_FILE}, id FROM unified_blocks WHERE doc_id IS NOT NULL "
                                       f"AND parent_id = 'root' AND {SQL_LIBRARY_DOC}").fetchall())
         live_chats = {(table, key) for table, key, _, _ in live.execute(conversations)}

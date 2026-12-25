@@ -15,12 +15,12 @@ import MarketDetails, { Link, Origin, Stars, Tile, unavailable } from "./MarketD
 import { DirectoryNote, MarketSheet, RefreshButton } from "./MarketParts";
 import { useMarket } from "./useMarket";
 
-function Entry({ item, active, compact, busy, manage, select, open, edit }) {
+function Entry({ item, active, compact, busy, canInstall, select, open, edit }) {
   const release = item.update;
   const install = item.missing && item.listing && !item.incompatible && !item.withdrawn;
   const status = item.incompatible ? t("Unavailable") : item.withdrawn ? t("Withdrawn")
     : item.missing ? "" : item.enabled ? t("Enabled") : t("Off");
-  const action = manage && (release || install);
+  const action = canInstall && (release || install);
   return <li className={`marketItem${active ? " active" : ""}${action ? " hasAction" : ""}`} data-id={item.id}>
     <button className="marketItemMain" type="button" aria-current={active || undefined}
       onFocus={() => { if (!compact) select(item.id); }} onClick={() => open(item.id)}>
@@ -47,7 +47,7 @@ function Entry({ item, active, compact, busy, manage, select, open, edit }) {
 export default function ExtensionMarket({ host }) {
   const { market: asked, closeMarket, open, off } = host;
   const market = useMarket(host);
-  const { all, updates, manage, canAdd } = market;
+  const { all, updates, canInstall, canAdd } = market;
   const [compact, setCompact] = useState(false);
   const [chosenTab, setTab] = useState("");
   const [sort, setSort] = useState("stars");
@@ -212,7 +212,7 @@ export default function ExtensionMarket({ host }) {
               </button>}
               {tab === "updates" && updates.length > 1 && <button type="button" className="uiBtn marketCandidate" onClick={() => setSheet({ updates })}>{t("Update all…")}</button>}
               <ul aria-label={t("Extensions")}>
-                {filtered.map((item) => <Entry key={item.id} item={item} active={current?.id === item.id} busy={busy} manage={manage}
+                {filtered.map((item) => <Entry key={item.id} item={item} active={current?.id === item.id} busy={busy} canInstall={canInstall}
                   select={choose} open={pick} compact={compact} edit={setSheet} />)}
               </ul>
               {!filtered.length && !candidate && ((tab === "discover" ? reading : loading) ? <Empty loading>{t("Loading…")}</Empty> : <Empty>{nothing}</Empty>)}

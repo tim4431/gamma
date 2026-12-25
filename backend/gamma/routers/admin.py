@@ -40,6 +40,7 @@ from .ai import (AIProviderRequest, SignInComplete, SignInStart, SignInStatus, b
                  reconnect_signin_entry, redeem_signin, seeded_signin_models, signin_status)
 from .zotero import CALLBACK_PATH as ZOTERO_CALLBACK_PATH, oauth_base as zotero_oauth_base
 from ..db import account_name, account_names, connect_users_db
+from ..extensions import market
 from ..logbuf import tail as _log_tail
 from .. import html_page, version
 from ..seed import create_account
@@ -193,6 +194,8 @@ def update_settings(payload: SettingsUpdateRequest, request: Request):
             set_demo_mode(payload.demo_mode)
         if payload.options:
             server_options.update(payload.options)
+            if "extension_install" in payload.options:
+                market.follow_switch(request.app.state.extensions)
         if any(v is not None for v in (payload.cloud_issuer, payload.cloud_client_id, payload.cloud_client_secret,
                                        payload.cloud_policy, payload.cloud_share_host)):
             cloud_auth.save_settings(issuer=payload.cloud_issuer, client_id=payload.cloud_client_id,

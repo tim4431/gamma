@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Annotated, Union
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from .. import bibtex as bibtex_mod
@@ -61,6 +60,7 @@ from ..markdown_export import (
     block_ref_resolver,
     build_tree,
     collect_and_rewrite,
+    own_name,
     render_readable,
     slugify,
 )
@@ -73,7 +73,7 @@ from .uploads import _pages_upload_names
 from ..obsidian_export import (APP_JSON, Filing, VaultContext, referenced_blocks, render_vault_page, unique_name,
                                vault_name)
 from ..pdf_document import render_document
-from ..pdf_export import annotate_pdf, highlight_note_blocks, highlight_note_text, still_embedded
+from ..pdf_export import annotate_pdf, annotated_copy, finish_pdf, highlight_note_blocks, highlight_note_text, still_embedded
 from ..comments import threads_for as comment_threads
 from ..pdf_notes import NOTES_AT, render_notes
 from ..translate_engines import TRANSLATE_LANGS
@@ -208,6 +208,8 @@ def _collect_cards(blocks, *, notes: bool, threads: dict) -> list[dict]:
         if b["kind"] != "highlight" or not is_highlight(b["properties"]):
             continue
         shown = highlight_note_blocks(b, children_by_id) if notes else []
+        if not shown and not threads:
+            continue
         ids = {bid for _depth, _md, bid in shown}
         cards.append({
             "position": b["properties"].get("pdf_position") or {}, "color": b["properties"].get("color"),
@@ -403,17 +405,14 @@ class _Builder:
     def finish(self):
         """Last chance to add whole-export parts (config files, the RDF…)."""
 
-    def spool(self, arcname: str, data: bytes) -> None:
-        """A generated zip entry too big to hold until ``save`` (an annotated
-        PDF): written to a temporary file now and packed from there."""
+    def spool_path(self) -> Path:
+        """Write a generated PDF or note here, then add it to ``files`` for packing."""
         if self._spool is None:
             self._spool = Path(tempfile.mkdtemp(prefix="gamma-export-"))
-        path = self._spool / f"{len(self.files)}.part"
-        path.write_bytes(data)
-        self.files.append((arcname, path, ""))
+        return self._spool / f"{len(self.files)}.part"
 
     def discard(self) -> None:
-        """Remove what ``spool`` wrote (``save`` does it once the file is out)."""
+        """Remove the temporary files once the export is saved or abandoned."""
         if self._spool is not None:
             shutil.rmtree(self._spool, ignore_errors=True)
             self._spool = None
@@ -519,15 +518,19 @@ class _MarkdownBuilder(_Builder):
     files sit at the top, their folders in the front matter, but a sub-page
     whose parent is in the export sits in a directory named for the parent,
     beside the parent's file (``Filing.parent_dir``, Notion's layout), and
-    names that file as ``parent:``."""
+    names that file as ``parent:``. A page made from a Markdown file and
+    exported on its own is that file again (``markdown_export.own_name``)."""
 
     def __init__(self, ws, base, opts):
         super().__init__(ws, base, opts)
         self.filenames = {}          # page id → arcname inside the zip
         self.resolve_ref = None
+        self.alone = False           # one page, not a folder's or one with its sub-pages
+        self.own = ""                # the name of the file that one page was made from
 
     def begin(self, conn, root_ids):
         super().begin(conn, root_ids)
+        self.alone = self.opts.get("folder_scope") is None and len(root_ids) == 1
         # Every page's filename up front, so cross-page links can be written
         # while the first page renders.
         for rid in root_ids:
@@ -556,22 +559,24 @@ class _MarkdownBuilder(_Builder):
             name = self.filenames.get(page_id)
             return posixpath.relpath(name, here or ".") if name else None
 
+        # (a share's visitor gets no front matter the page does not show)
+        self.own = own_name(page) if self.alone and self.opts.get("share") is None else ""
         md, page_assets = collect_and_rewrite(
-            render_readable(page, highlights=self.opts["highlights"], notes=self.opts["notes"],
+            render_readable(page, highlights=self.opts["highlights"], notes=self.opts["notes"], own=bool(self.own),
                             resolve_ref=self.resolve_ref, page_file=page_file,
                             folder=self.filing.folder(page["id"], page["properties"]),
                             parent=page_file(self.filing.parents.get(page["id"])) or ""),
             include_pdf=self.opts["pdf"], prefix="../" * arcname.count("/") + "assets/")
         self.assets |= page_assets
         self.render_ink_svgs(page_assets)
-        self.entries.append((arcname, md))
+        self.entries.append((self.own or arcname, md))
 
     def save(self, dest, progress=jobs.no_progress):
         # One page (no folder) referencing no local files is just its .md.
         if self.opts.get("folder_scope") is None and not self.assets and len(self.entries) == 1:
             Path(dest).write_bytes(self.entries[0][1].encode("utf-8"))
             self.discard()
-            return f"{self.base}.md", "text/markdown; charset=utf-8"
+            return self.own or f"{self.base}.md", "text/markdown; charset=utf-8"
         return super().save(dest, progress)
 
 
@@ -738,13 +743,15 @@ class _ZoteroBuilder(_Builder):
             for mark in marks + ink:
                 mark["note"] = strip_image_md(mark["note"])
             try:
-                data, _ = annotate_pdf(pdf_path.read_bytes(), marks, author=self.opts.get("author", ""), ink=ink,
+                path, _ = annotate_pdf(pdf_path, marks, author=self.opts.get("author", ""), ink=ink,
                                        text_boxes=boxes, replaced=replaced | more, resolve_ref=self.resolve_ref,
-                                       pictures=pictures, stored=self.stored, zotero=True)
+                                       pictures=pictures, stored=self.stored, zotero=True, dest=self.spool_path())
+            except OSError:
+                raise
             except Exception as e:
                 log.warning(f"[zotero export] annotating '{title}' failed, exporting bare PDF: {e}")
             else:
-                self.spool(f"{self.base}/{pdf_arc}", data)
+                self.files.append((f"{self.base}/{pdf_arc}", path, ""))
                 return pdf_arc, {g["id"] for g in ink} | {b["id"] for b in boxes} | {p["id"] for p in pictures}
         self.files.append((f"{self.base}/{pdf_arc}", pdf_path, name))
         return pdf_arc, set()
@@ -1011,6 +1018,7 @@ class _GammaBuilder(_Builder):
                 self._put(row)
             if share is not None:
                 self._confine(kept)
+                self.db.execute("UPDATE unified_blocks SET properties = json_remove(properties, '$.markdown_head')")
                 # what the share reads of the chats: each page's active conversation
                 copy_chats(src, self.db, "bucket IN (SELECT value FROM json_each(?))",
                            [json.dumps(self.page_ids)], tables=("chats",))
@@ -1104,19 +1112,20 @@ class _AnnotatedPdfBuilder(_Builder):
         # browser laid out (``start_export_job``).
         translation = (self.opts.get("translations") or {}).get(page["id"])
         try:
-            data, filename, _, _ = annotated_page_pdf(
+            path, filename, _, _ = annotated_page_pdf(
                 self.ws, [block_to_dict(r) for r in rows], page["id"], highlights=self.opts["highlights"],
                 notes=self.opts["notes"], comments=self.opts["comments"], notes_at=self.opts["notes_at"],
-                author=self.opts.get("author", ""), reach=self.reach, translation=translation)
+                author=self.opts.get("author", ""), reach=self.reach, translation=translation, dest=self.spool_path())
         except HTTPException as e:
             self.skip(page, str(e.detail))
             return
         self.single_name = filename
-        self.spool(self.file_name(page, ".pdf"), data)
+        self.files.append((self.file_name(page, ".pdf"), path, ""))
 
     def save(self, dest, progress=jobs.no_progress):
         if not self.files:
             reasons = {s["reason"] for s in self.skipped}
+            self.discard()
             raise HTTPException(status_code=400, detail=next(iter(reasons)) if len(reasons) == 1 else
                                 "none of these pages has a PDF stored on the server")
         if self.opts.get("folder_scope") is None and len(self.files) == 1:  # one page's PDF: the PDF itself
@@ -1153,9 +1162,7 @@ class _NoteAppBuilder(_Builder):
         self.resolve_ref = _ref_resolver(conn, self.reach)  # the walk's connection: open while the pages are written
 
     def add_page(self, n, rows, page):
-        if self._spool is None:
-            self._spool = Path(tempfile.mkdtemp(prefix="gamma-export-"))
-        path = self._spool / f"{len(self.files)}.part"
+        path = self.spool_path()
         try:
             warnings = self.exporter.write_page([block_to_dict(r) for r in rows], page["id"], self.stored,
                                                 path, self.resolve_ref)
@@ -1514,18 +1521,19 @@ def page_builder(ws: str, block_id: str, mode: str, opts: dict, scope=None, sub_
         return _run_export(conn, ws, mode, _page_ids(conn, block_id, sub_pages), slugify(title, block_id), opts)
 
 
-def page_markdown(ws: str, page_id: str, *, highlights=True, notes=True) -> tuple[str, str]:
+def page_markdown(ws: str, page_id: str, *, highlights=True, notes=True, alone=True) -> tuple[str, str]:
     """One page as readable Markdown, unbundled — upload references stay
-    ``/api/uploads/…`` links: ``(markdown, file name)``. For callers that
-    hand over the text itself (the MCP export); downloads bundle through
-    ``_MarkdownBuilder``."""
+    ``/api/uploads/…`` links: ``(markdown, file name)``. ``alone``: not one of
+    several (``markdown_export.own_name``). For callers that hand over the text
+    itself (the MCP export); downloads bundle through ``_MarkdownBuilder``."""
     with connect_pages_db(ws) as conn:
         page = build_tree(fetch_subtree(conn, page_id), page_id) if page_root_id(conn, page_id) else None
         if page is None:
             raise HTTPException(status_code=404, detail="page not found")
+        own = own_name(page) if alone else ""
         md = render_readable(page, highlights=highlights, notes=notes, resolve_ref=block_ref_resolver(conn),
-                             folder=Filing(conn, None).folder(page_id, page["properties"]))
-    return md, f"{slugify(page.get('content'), page_id)}.md"
+                             folder=Filing(conn, None).folder(page_id, page["properties"]), own=bool(own))
+    return md, own or f"{slugify(page.get('content'), page_id)}.md"
 
 
 def page_notes_pdf(ws: str, page_id: str, *, highlights=True, notes=True) -> tuple[bytes, str]:
@@ -1603,12 +1611,13 @@ def _patch_pages(builder: "_GammaBuilder", patches: dict[str, dict]) -> None:
 
 
 def annotated_pdf(ws: str, block_id: str, *, highlights=True, notes=False, comments=False, notes_at="beside",
-                  author="", scope=None) -> tuple[bytes, str, int, int]:
+                  author="", scope=None, dest: Path | None = None) -> tuple[bytes | Path, str, int, int]:
     """The page's PDF with its highlights, ink, text boxes and pictures as
     standard annotations; with ``notes``, each highlight's notes as a card beside the
     pages or on them (``notes_at``), and with ``comments`` its open comment
-    threads as cards beside the pages: ``(pdf bytes, file name, annotations
-    written, cards drawn)``. All three off = the stored PDF as is. Raises
+    threads as cards beside the pages. Returns the PDF (bytes or the supplied
+    destination), file name, annotation count and card count.
+    All three off = the stored PDF as is. Raises
     HTTPException like the routes."""
     with connect_pages_db(ws) as conn:
         assert_block_in_scope(conn, block_id, scope)
@@ -1617,7 +1626,7 @@ def annotated_pdf(ws: str, block_id: str, *, highlights=True, notes=False, comme
     if not rows:
         raise HTTPException(status_code=404, detail="page not found")
     return annotated_page_pdf(ws, [block_to_dict(r) for r in rows], block_id, highlights=highlights,
-                              notes=notes, comments=comments, notes_at=notes_at, author=author, reach=reach)
+                              notes=notes, comments=comments, notes_at=notes_at, author=author, reach=reach, dest=dest)
 
 
 def _translated(pdf_bytes: bytes, translation, doc_id: str) -> bytes:
@@ -1638,7 +1647,7 @@ def _translated(pdf_bytes: bytes, translation, doc_id: str) -> bytes:
 
 def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights=True, notes=False,
                        comments=False, notes_at="beside", author="", translation=None,
-                       reach=None) -> tuple[bytes, str, int, int]:
+                       reach=None, dest: Path | None = None) -> tuple[bytes | Path, str, int, int]:
     """``annotated_pdf`` of a page whose blocks (``block_to_dict``, the root
     among them) are already read — what a folder export feeds it.
     ``translation`` (an ``ExportTranslation``) is the translated view the
@@ -1665,56 +1674,56 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
         with connect_pages_db(ws) as conn:
             pdf_bytes = notebook.notebook_pdf(sheets, resolve_ref=_ref_resolver(conn, reach), pictures=pictures,
                                               stored=stored)
-        return pdf_bytes, f"{slugify(root.get('content'), block_id)}.pdf", drawn, 0
+        return finish_pdf(pdf_bytes, dest), f"{slugify(root.get('content'), block_id)}.pdf", drawn, 0
     if not doc_id:
         raise HTTPException(status_code=400, detail="page has no PDF")
     pdf_path = stored(stored_name(doc_id, ".pdf"))
     if not pdf_path:
         raise HTTPException(status_code=404, detail="PDF not stored on the server")
 
-    marks = _collect_marks(blocks)
-    boxes, replaced = _collect_text_boxes(blocks, block_id)
-    pictures, more = _collect_pictures(blocks, block_id, stored)
-    replaced |= more
-
-    written = 0
-    pdf_bytes = pdf_path.read_bytes()
-    if translation is not None:
-        pdf_bytes = _translated(pdf_bytes, translation, doc_id)
-    # A text box or a picture is part of the annotation layer and it is the
-    # user's own work on the page, so any switch writes it: the notes-only
-    # PDF keeps them with the cards. All off: the stored file.
-    cards = notes or comments
-    if highlights or (cards and (boxes or pictures or replaced)):
-        try:
+    suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
+    filename = f"{slugify(root.get('content'), block_id)}{suffix}.pdf"
+    action = "annotate PDF"
+    try:
+        pdf = _translated(pdf_path.read_bytes(), translation, doc_id) if translation is not None else pdf_path
+        # Any switch keeps the user's own text boxes and pictures.
+        cards = notes or comments
+        if not highlights and not cards:
+            return finish_pdf(pdf, dest), filename, 0, 0
+        boxes, replaced = _collect_text_boxes(blocks, block_id)
+        pictures, more = _collect_pictures(blocks, block_id, stored)
+        replaced |= more
+        written = 0
+        marks = _collect_marks(blocks) if highlights else []
+        ink = _collect_ink(blocks, stored) if highlights else []
+        # Like the Zotero copy, keep the original when there is nothing to draw.
+        if marks or ink or boxes or pictures or replaced:
             # [[refs]] in a box read as the text they name, as in the notes PDF.
             with connect_pages_db(ws) as conn:
-                pdf_bytes, written = annotate_pdf(
-                    pdf_bytes, marks if highlights else [], author=author,
-                    ink=_collect_ink(blocks, stored) if highlights else (),
-                    text_boxes=boxes, replaced=replaced, resolve_ref=_ref_resolver(conn, reach),
-                    pictures=pictures, stored=stored)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"could not annotate PDF: {str(e) or type(e).__name__}") from e
+                pdf, written = annotated_copy(
+                    pdf, marks, author=author, ink=ink, text_boxes=boxes, replaced=replaced,
+                    resolve_ref=_ref_resolver(conn, reach), pictures=pictures, stored=stored)
+        if not cards:
+            return finish_pdf(pdf, dest), filename, written, 0
 
-    drawn = 0
-    if cards:
-        # Still positioned from the highlight rects, annotation layer or not;
-        # [[refs]] read as the text they name, as in the notes PDF. The
-        # threads are the open ones, as the viewer's margin shows them.
-        try:
-            with connect_pages_db(ws) as conn:
-                threads = {}
-                for thread in comment_threads(conn, [block_id], state="open") if comments else ():
-                    threads.setdefault(thread["block_id"], []).append(thread["comments"])
-                pdf_bytes, drawn = render_notes(
-                    pdf_bytes, _collect_cards(blocks, notes=notes, threads=threads), notes_at=notes_at,
-                    stored=stored, resolve_ref=_ref_resolver(conn, reach))
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"could not render notes: {jobs.error_text(e)}")
-
-    suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
-    return pdf_bytes, f"{slugify(root.get('content'), block_id)}{suffix}.pdf", written, drawn
+        # Cards use the highlight positions even with the annotation layer off.
+        action = "render notes"
+        with connect_pages_db(ws) as conn:
+            threads = {}
+            for thread in comment_threads(conn, [block_id], state="open") if comments else ():
+                threads.setdefault(thread["block_id"], []).append(thread["comments"])
+            data, drawn = render_notes(
+                pdf, _collect_cards(blocks, notes=notes, threads=threads), notes_at=notes_at,
+                stored=stored, resolve_ref=_ref_resolver(conn, reach), dest=dest)
+    except HTTPException:
+        raise
+    except Exception as e:
+        # A linked file can disappear after lookup. Skip that paper, but a
+        # failure writing the export (including a full disk) stops the job.
+        if isinstance(e, OSError) and e.filename != str(pdf_path):
+            raise
+        raise HTTPException(status_code=400, detail=f"could not {action}: {jobs.error_text(e) or type(e).__name__}") from e
+    return data, filename, written, drawn
 
 
 # Sync on purpose: rendering + zipping runs in FastAPI's threadpool.
@@ -1777,11 +1786,12 @@ def export_page_pdf(block_id: str, request: Request, notes: int = 0, highlights:
             opts = _export_opts(highlights=highlights, notes=notes, author=request.state.user or "",
                                 comments=comments, notes_at=notes_at, share=scope)
             return page_builder(ws, block_id, "annotated-pdf", opts, scope, sub_pages=True).response()
-    pdf_bytes, filename, written, drawn = annotated_pdf(
-        ws, block_id, highlights=bool(highlights), notes=bool(notes), comments=bool(comments),
-        notes_at=_notes_place(notes_at), author=request.state.user or "", scope=scope)
-    return Response(
-        content=pdf_bytes,
+    with temp_file(".pdf") as tmp:
+        _, filename, written, drawn = annotated_pdf(
+            ws, block_id, highlights=bool(highlights), notes=bool(notes), comments=bool(comments),
+            notes_at=_notes_place(notes_at), author=request.state.user or "", scope=scope, dest=tmp)
+    return TempFileResponse(
+        tmp,
         media_type="application/pdf",
         headers={
             "Content-Disposition": attachment_disposition(filename),

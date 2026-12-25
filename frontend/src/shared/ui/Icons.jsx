@@ -645,8 +645,11 @@ export const MoreIcon = (p) => (
 // The ⋮⋮ grip that drags a note row or a bar item: an icon rather than two
 // ⋮ glyphs, whose width is the font's (34 px on Linux, where an 18 px handle
 // grew and pushed the row's + out of the pane).
+// Draw the same six circles in one path to save five DOM nodes per note.
+const gripDot = (x, y) => `M${x + 1} ${y}a1 1 0 1 0 -2 0a1 1 0 1 0 2 0Z`;
+const GRIP_PATH = [9, 15].map((x) => gripDot(x, 5) + gripDot(x, 12) + gripDot(x, 19)).join("");
 export const GripIcon = (p) => (
-  <Icon {...p}><circle cx="9" cy="5" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="19" r="1" /></Icon>
+  <Icon {...p}><path d={GRIP_PATH} /></Icon>
 );
 export const KeyboardIcon = (p) => (
   <Icon {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01" /><path d="M10 9h.01" /><path d="M14 9h.01" /><path d="M18 9h.01" /><path d="M6 13h.01" /><path d="M18 13h.01" /><path d="M9 13h6" /><path d="M8 16h8" /></Icon>

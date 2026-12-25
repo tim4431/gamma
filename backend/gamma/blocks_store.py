@@ -54,8 +54,11 @@ PATH_SEP = " / "  # how a folder's path reads: its names from the top, joined
 # every live page, a work folder's files included; ``IN_LISTED`` the pages
 # the library lists (gamma/work_folders/library.py ``listed``), for a list
 # of what the library holds, such as the recent pages a link picker offers.
-IN_PAGE = "page_id IN (SELECT id FROM unified_blocks WHERE parent_id = 'root')"
-IN_LISTED = f"page_id IN (SELECT id FROM unified_blocks WHERE parent_id = 'root' AND {SQL_LISTED})"
+# Probe the page of each candidate by id. This lets a newest-first search
+# stop after its first matches without sorting every block of every live page.
+_LIVE_PAGE = "SELECT 1 FROM unified_blocks AS p WHERE p.id = unified_blocks.page_id AND p.parent_id = 'root'"
+IN_PAGE = f"EXISTS ({_LIVE_PAGE})"
+IN_LISTED = f"EXISTS ({_LIVE_PAGE} AND {SQL_LISTED})"
 
 BLOCK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # the shape of a block or page id
 
@@ -147,9 +150,12 @@ def block_to_dict(row) -> dict:
     }
 
 
+# These sibling lookups always use the full parent index. Naming it lets
+# SQLite reuse the statement across a batch of inserts under different parents.
 def last_child_position(conn, parent_id: str) -> str | None:
     row = conn.execute(
-        "SELECT position FROM unified_blocks WHERE parent_id = ? ORDER BY position DESC LIMIT 1",
+        "SELECT position FROM unified_blocks INDEXED BY idx_ub_parent "
+        "WHERE parent_id = ? ORDER BY position DESC LIMIT 1",
         (parent_id,),
     ).fetchone()
     return row[0] if row else None
@@ -164,12 +170,13 @@ def free_position(conn, parent_id: str, position: str | None, block_id: str = ""
     if position is None:
         return generate_key_between(last_child_position(conn, parent_id), None)
     clash = conn.execute(
-        "SELECT 1 FROM unified_blocks WHERE parent_id = ? AND position = ? AND id != ?",
+        "SELECT 1 FROM unified_blocks INDEXED BY idx_ub_parent WHERE parent_id = ? AND position = ? AND id != ?",
         (parent_id, position, block_id)).fetchone()
     if not clash:
         return position
     nxt = conn.execute(
-        "SELECT MIN(position) FROM unified_blocks WHERE parent_id = ? AND position > ? AND id != ?",
+        "SELECT MIN(position) FROM unified_blocks INDEXED BY idx_ub_parent "
+        "WHERE parent_id = ? AND position > ? AND id != ?",
         (parent_id, position, block_id)).fetchone()[0]
     return generate_key_between(position, nxt)
 
@@ -432,7 +439,7 @@ def backlinks(conn, block_id: str, *, pages=None, limit: int = 50) -> list[tuple
     return [tuple(r) for r in conn.execute(
         "SELECT id, content, page_id FROM unified_blocks WHERE id != ? "
         f"AND (instr(content, ?) > 0 OR instr(content, ?) > 0 OR instr(content, ?) > 0) AND {IN_PAGE} "
-        f"{reach}ORDER BY updated_at DESC LIMIT ?",
+        f"{reach}ORDER BY updated_at DESC, rowid DESC LIMIT ?",
         (block_id, *spellings, *(() if pages is None else (json.dumps(list(pages)),)), limit)).fetchall()]
 
 
@@ -444,27 +451,22 @@ def ancestor_chains(conn, block_ids: list[str]):
     placeholders = ",".join("?" * len(block_ids))
     rows = conn.execute(
         f"""
-        WITH RECURSIVE chain AS (
-            SELECT id AS descendant_id, parent_id, 0 AS depth
+        WITH RECURSIVE chain(descendant_id, id, content, parent_id, depth) AS (
+            SELECT id, id, NULL, parent_id, 0
             FROM unified_blocks WHERE id IN ({placeholders})
             UNION ALL
-            SELECT c.descendant_id, u.parent_id, c.depth + 1
-            FROM unified_blocks u
-            JOIN chain c ON u.id = c.parent_id
-            WHERE u.parent_id IS NOT NULL AND u.parent_id != 'root'
+            SELECT c.descendant_id, u.id, u.content, u.parent_id, c.depth + 1
+            FROM chain c JOIN unified_blocks u ON u.id = c.parent_id
+            WHERE c.parent_id != 'root'
         )
-        SELECT c.descendant_id, u.id, u.content, c.depth
-        FROM chain c
-        JOIN unified_blocks u ON u.id = c.parent_id
-        ORDER BY c.descendant_id, c.depth DESC
+        SELECT descendant_id, id, content FROM chain
+        WHERE depth > 0 ORDER BY descendant_id, depth DESC
         """,
         block_ids,
     ).fetchall()
     ancestors_by_id: dict = {}
     page_root_by_id: dict = {}
-    for descendant_id, anc_id, anc_content, _depth in rows:
-        if anc_id == "root":
-            continue  # "root" is a virtual parent, not a real page
+    for descendant_id, anc_id, anc_content in rows:
         ancestors_by_id.setdefault(descendant_id, []).append({"id": anc_id, "content": anc_content})
         if descendant_id not in page_root_by_id:
             page_root_by_id[descendant_id] = anc_id
@@ -742,6 +744,8 @@ def with_sub_pages(conn, page_ids, parents: dict[str, str] | None = None, *, ski
     ``page_ids`` inside it still comes, with what is inside that one)."""
     if parents is None:
         parents = page_parents(conn)
+    if not parents:
+        return list(dict.fromkeys(page_ids))
     kids: dict[str, list[str]] = {}
     for page, parent in parents.items():
         kids.setdefault(parent, []).append(page)
@@ -857,7 +861,7 @@ def page_in_folder(conn, page_id: str, folder_id: str) -> bool:
 MAX_SEARCH_PAGES = 50_000
 
 
-def pages_in_scope(conn, scope: list) -> set[str]:
+def pages_in_scope(conn, scope: list, *, keep: set[str] | None = None) -> set[str]:
     """The library's pages inside every folder and label of ``scope`` (block
     ids: the ``scope`` of GET /block-search and GET /search, the
     ``folders`` and ``labels`` of the Ctrl+F panel's POSTs,
@@ -865,7 +869,8 @@ def pages_in_scope(conn, scope: list) -> set[str]:
     (``pages_in_folder``: a sub-page by its top), carrying the label (each
     page its own). An element may be a list of ids, a clause's
     alternatives (``label:a,b``, ``is:flagged``'s flags): the pages of any
-    of them. An id that is neither reaches none."""
+    of them. An id that is neither reaches none. A page selection (``keep``)
+    narrows the result further."""
     def of(chip: str) -> set[str]:
         row = conn.execute("SELECT page_id FROM unified_blocks WHERE id = ?", (chip,)).fetchone()
         if row and row[0] == FOLDERS:
@@ -876,14 +881,56 @@ def pages_in_scope(conn, scope: list) -> set[str]:
                 "(SELECT 1 FROM json_each(p.properties, '$.labels') l WHERE l.value = ?)", (chip,))}
         return set()
 
-    pages = None
+    pages = keep
     for chip in scope:
         found = set().union(*map(of, chip)) if isinstance(chip, list) else of(chip)
         pages = found if pages is None else pages & found
+        if not pages:
+            break
     return pages or set()
 
 
-def root_pages(conn, folder: str = "") -> dict:
+def _direct_folder(conn, chips: list) -> bool:
+    """One folder, with no sub-pages that might inherit another filing.
+    The partial parent_page index can answer the second check in one seek."""
+    return len(chips) == 1 and isinstance(chips[0], str) and conn.execute(
+        "SELECT 1 FROM unified_blocks WHERE id = ? AND page_id = 'folders' "
+        "AND NOT EXISTS (SELECT 1 FROM unified_blocks WHERE parent_page IS NOT NULL)",
+        (chips[0],)).fetchone() is not None
+
+
+def search_pages_sql(conn, chips: list | None, keep: set[str] | None, *, columns: str = "id",
+                     folder: str = "") -> tuple[str, list]:
+    """The SELECT and arguments for the live pages in a search. The notes
+    scan uses the ids as a subquery. Document search reads metadata in
+    the same pass by supplying its own columns."""
+    prefix, where = "", "parent_id = 'root'"
+    args = []
+    if folder:
+        where = "id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(pages_in_folder(conn, folder)))
+    if chips and not folder and _direct_folder(conn, chips):
+        # Check every filing in this read, saving a round trip through
+        # Python for what can be tens of thousands of file ids.
+        prefix = _SUBTREE
+        where += f" AND {_FILED_IN_SUB}"
+        args.append(chips[0])
+    elif chips:
+        keep = pages_in_scope(conn, chips, keep=keep)
+        if columns == "id" and not folder:
+            # Filing already gave us the live ids. A notes scan can use
+            # them directly without looking up every page a second time.
+            return "SELECT value FROM json_each(?)", [json.dumps(list(keep))]
+    if keep is not None:
+        if not keep:
+            return f"SELECT {columns} FROM unified_blocks WHERE 0", []
+        where += " AND id IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(list(keep)))
+    return prefix + f"SELECT {columns} FROM unified_blocks p WHERE {where}", args
+
+
+def root_pages(conn, folder: str = "", *, keep: set[str] | None = None, formats: list[str] | None = None,
+               chips: list | None = None) -> dict:
     """{page_id: {"title", "doc_id", "format", "ext", "at", "name"}} for the
     root pages a workspace-wide operation reaches: every live page,
     sub-pages and a work folder's files included, or — with ``folder`` a
@@ -892,25 +939,37 @@ def root_pages(conn, folder: str = "") -> dict:
     is the hash of the document the page owns, of any format (the generated
     column), "" for a page without one, a copy and a listed document;
     ``format``, ``ext``, ``at`` and ``name`` its document's, "" without one
-    (a copy's are its file's)."""
-    columns = ("id, content, doc_id, json_extract(properties, '$.doc.format'), "
-               "json_extract(properties, '$.doc.ext'), json_extract(properties, '$.doc.at'), "
-               "json_extract(properties, '$.doc.name')")
-    if folder:
-        rows = conn.execute(f"SELECT {columns} FROM unified_blocks WHERE id IN "
-                            "(SELECT value FROM json_each(?))", (json.dumps(pages_in_folder(conn, folder)),))
-    else:
-        rows = conn.execute(f"SELECT {columns} FROM unified_blocks WHERE parent_id = 'root'")
-    return {page_id: {"title": content or "Untitled", "doc_id": doc_id or "", "format": format or "",
-                      "ext": ext or "", "at": at or "", "name": name or ""}
-            for page_id, content, doc_id, format, ext, at, name in rows}
+    (a copy's are its file's). Document search can narrow this read to
+    the selected page ids, folder and label chips and document formats
+    before extracting metadata."""
+    columns = ("id, content, doc_id, json_extract(properties, '$.doc.format', '$.doc.ext', "
+               "'$.doc.at', '$.doc.name')")
+    sql, args = search_pages_sql(conn, chips, keep, columns=columns, folder=folder)
+    if formats is not None:
+        sql += " AND json_extract(properties, '$.doc.format') IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(formats))
+    # A narrower plan can walk the id index. Keep the parent index's order
+    # among several pages of the same file.
+    if not folder:
+        sql += " ORDER BY position, rowid"
+    pages = {}
+    for page_id, content, doc_id, details in conn.execute(sql, args):
+        fmt, ext, at, name = load_json(details)
+        pages[page_id] = {"title": content or "Untitled", "doc_id": doc_id or "", "format": fmt or "",
+                          "ext": ext or "", "at": at or "", "name": name or ""}
+    return pages
 
 
 def tree_rows(conn, tree: str) -> list[tuple]:
     """Every block of the folder or label tree ``tree`` as ``(id, parent_id,
     content, properties)``, parents before children, siblings in order."""
     rows = conn.execute("SELECT id, parent_id, content, properties FROM unified_blocks WHERE page_id = ? "
-                        "ORDER BY position, id", (tree,)).fetchall()
+                        "ORDER BY position, id", (tree,))
+    return _tree_order(tree, rows)
+
+
+def _tree_order(tree: str, rows) -> list[tuple]:
+    """Walk from the root, leaving out disconnected rows."""
     kids: dict = {}
     for r in rows:
         kids.setdefault(r[1], []).append(r)
@@ -956,24 +1015,31 @@ def folder_paths(conn) -> dict[str, list[str]]:
 
 
 def _chain(conn, folder_id: str) -> list[tuple]:
-    """``(id, name)`` of the folders from the top down to ``folder_id``."""
-    return conn.execute(
-        "WITH RECURSIVE up(id, parent_id, content, depth) AS (SELECT id, parent_id, content, 0 FROM unified_blocks "
-        "WHERE id = ? AND page_id = 'folders' UNION ALL SELECT b.id, b.parent_id, b.content, up.depth + 1 "
+    """``tree_rows`` for just the path from the top down to ``folder_id``."""
+    rows = conn.execute(
+        "WITH RECURSIVE up AS ("
+        "SELECT id, parent_id, content, properties FROM unified_blocks WHERE id = ? AND page_id = 'folders' "
+        "UNION SELECT b.id, b.parent_id, b.content, b.properties "
         "FROM unified_blocks b JOIN up ON b.id = up.parent_id WHERE b.page_id = 'folders') "
-        "SELECT id, content FROM up ORDER BY depth DESC", (folder_id,)).fetchall()
+        "SELECT * FROM up", (folder_id,))
+    return _tree_order(FOLDERS, rows)
+
+
+def directory_work_folder(conn, folder_id: str) -> str:
+    """The work folder containing one directory, without reading its siblings."""
+    return marks.Tree.of(_chain(conn, folder_id)).work_of(folder_id)
 
 
 def folder_path(conn, folder_id: str) -> list[str]:
     """The names from the top folder down to ``folder_id``; [] when it is no
     folder."""
-    return [name or "" for _id, name in _chain(conn, folder_id)]
+    return [name or "" for _, _, name, _ in _chain(conn, folder_id)]
 
 
 def folder_chain(conn, folder_id: str) -> list[str]:
     """The ids from the top folder down to ``folder_id`` itself (its
     ancestors, then it); [] when it is no folder."""
-    return [folder for folder, _name in _chain(conn, folder_id)]
+    return [folder for folder, _, _, _ in _chain(conn, folder_id)]
 
 
 def refiled_paths(paths: list[list[str]], path: list[str]) -> list[list[str]]:

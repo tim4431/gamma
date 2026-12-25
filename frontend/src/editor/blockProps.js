@@ -15,8 +15,9 @@
 // everything a function returns is already translated.
 // Pure: tests/blockProps.test.mjs.
 import { T, fmtDate, t, tn } from "../shared/i18n/i18n.js";
+import { sameJson } from "../shared/lib/keepIfSame.js";
 import { blockPosition, closestPlace, getParentInfo, isHighlightBlock, isInkGroup, isLinkBlock, isNum, isPlaceBlock, isRecord,
-  isRegionBlock, isTextRangeBlock, linesLabel, placedToCheck, rangePending, roughMatchPercent, sameJson, textSpan } from "../shared/model/blockModel.js";
+  isRegionBlock, isTextRangeBlock, linesLabel, placedToCheck, rangePending, roughMatchPercent, textSpan } from "../shared/model/blockModel.js";
 import { DEFAULT_HIGHLIGHT, LINK_COLOR, colorName, hexColor, normalizeColor, parseColor } from "../shared/model/palette.js";
 import { STYLE_NAMES, isLineStyle } from "../shared/model/markStyle.js";
 import { isTextBox, normalizeTextBox } from "../markup/textBox.js";
@@ -240,6 +241,7 @@ export const CATALOG = {
   web_clips: { section: "imported", type: "flag", label: T("Web clips page"), hint: T("The page web clips are saved to.") },
   original_filename: { section: "imported", type: "text", label: T("File name"), hint: T("The name of the Markdown file this page was imported from.") },
   markdown_import: { section: "imported", type: "mono", label: T("Markdown file"), hint: T("The imported Markdown file's hash, so a re-import finds this page.") },
+  markdown_head: { section: "imported", type: "text", label: T("Front matter"), hint: T("The imported Markdown file's front matter, which its Markdown export writes back.") },
   notion_id: { section: "imported", type: "mono", label: T("Notion page"), hint: T("The Notion page this was imported from.") },
   aliases: { section: "imported", type: "text", label: T("Aliases"), hint: T("Other names from the imported file's front matter.") },
   notability_import: { section: "imported", type: "mono", label: T("Notability import"), hint: T("The key a Notability re-import finds this page by.") },

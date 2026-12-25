@@ -31,7 +31,6 @@
 import { t } from "../shared/i18n/i18n.js";
 import { isPdf, pageDocument } from "../documents/pageDocument.js";
 import { filedIn, folderEntries, folderSubtree, parseStamp, topPageOf } from "../library/libraryUtils.js";
-import { treeFlags } from "../library/flags.js";
 import { cutSpans, lastAlternative, parseQuery, quoteValue, tokenAt, valueHead, valueTail } from "./queryParse.js";
 
 // What `in:` names, and the block kinds each part asks the server for
@@ -170,7 +169,7 @@ function compile(clause, { tree, pagesById, now }) {
     if (key === "in") return { sources: new Set(names) };
     // is:flagged, a page carrying any flag (library/flags.js): alone, it is
     // the label group of the workspace's flags, which the server resolves
-    const flags = treeFlags(tree).map((flag) => flag.id);
+    const flags = tree.flags.map((flag) => flag.id);
     const tests = names.map((n) => ({
       pdf: (b) => isPdf(pageDocument(b)),
       pinned: (b) => !!b.properties?.pinned,
@@ -187,7 +186,7 @@ function compile(clause, { tree, pagesById, now }) {
   if (spec.type === "flag") {
     // read as label: reads it, over the flags alone: the same filter as
     // label: of that name; a plain label's name says so
-    const flags = treeFlags(tree), ids = [];
+    const flags = tree.flags, ids = [];
     for (const v of values) {
       const found = flags.filter((l) => fold(l.name) === fold(v.text)).map((l) => l.id);
       if (!found.length) {
@@ -392,7 +391,7 @@ function valueRows(key, typed, tree) {
   const spec = QUALIFIERS[key];
   const want = fold(typed);
   if (spec.type === "label" || spec.type === "flag") {
-    const named = (spec.type === "flag" ? treeFlags(tree) : [...tree.labels.values()]).filter((l) => fold(l.name).includes(want));
+    const named = (spec.type === "flag" ? tree.flags : [...tree.labels.values()]).filter((l) => fold(l.name).includes(want));
     if (spec.type === "label") named.sort((a, b) => a.name.localeCompare(b.name));
     return named.slice(0, 6).map((l) => ({ kind: "value", key, value: l.name, icon: spec.icon, ...(l.flag && { flag: l.flag }) }));
   }

@@ -1345,7 +1345,7 @@ def metadata_status(request: Request):
         chars = doc_chars(conn)  # applies the index's schema first
         for doc_id, ver, pages in conn.execute("SELECT doc_id, ver, units FROM text_fts_docs"):
             index[doc_id] = {"ver": ver, "pages": pages or 0, "chars": chars.get(doc_id) or 0}
-    stored = {name for name, _, _ in storage.list(ws)}  # one listing, not a lookup per paper
+    stored = storage.stored_names(ws)
     papers = []
     for block_id, content, props_json, updated_at in rows:
         props = json.loads(props_json or "{}")

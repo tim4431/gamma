@@ -63,9 +63,12 @@ def test_sibling_order_is_lexicographic_on_position(guest):
 
 def test_block_search(guest):
     page = make_page(guest, "Search page")
-    guest.post("/api/blocks", json={"parent_id": page["id"], "content": "the zorbly quux appears"})
+    parent = guest.post("/api/blocks", json={"parent_id": page["id"], "content": "Topic"}).json()
+    note = guest.post("/api/blocks", json={"parent_id": parent["id"], "content": "the zorbly quux appears"}).json()
     r = guest.get("/api/block-search", params={"q": "zorbly"})
-    assert any("zorbly" in b["content"] for b in r.json()["blocks"])
+    hit = next(b for b in r.json()["blocks"] if b["id"] == note["id"])
+    assert hit["page_root_id"] == page["id"] and hit["page_title"] == "Search page"
+    assert hit["ancestors"] == [{"id": page["id"], "content": "Search page"}, {"id": parent["id"], "content": "Topic"}]
     # case-sensitive: no match for wrong case
     r = guest.get("/api/block-search", params={"q": "ZORBLY", "case": 1})
     assert not any("zorbly" in b["content"] for b in r.json()["blocks"])

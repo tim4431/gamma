@@ -72,7 +72,7 @@ export function Additions({ item }) {
 
 export function installHint(access, installs) {
   if (access === "member" && installs) return t("A server admin can install this extension.");
-  if (access === "operator") return t("To allow GitHub installs, set GAMMA_EXTENSION_INSTALL=1 on this server and restart Gamma.");
+  if (access === "operator") return t("GAMMA_EXTENSION_INSTALL turns off GitHub installs on this server.");
   return t("This server does not allow GitHub installs.");
 }
 
@@ -171,7 +171,7 @@ function About({ item }) {
 
 export default function MarketDetails({ host, market, item, page, turn, busy, toggle, edit, publish, launch, problem, detail }) {
   const { source, listing, update, newer } = item;
-  const { access, installs, manage } = market;
+  const { access, installs, manage, canInstall } = market;
   const valid = !item.missing && !item.incompatible;
   const managed = manage && source?.kind === "github";
   const repo = item.repo ? "https://github.com/" + item.repo : "";
@@ -185,7 +185,7 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
 
   const actions = [];
   if (!host.off) {
-    if (install && manage) actions.push(button(t("Install…"), () => edit(reviewOf(listing)), true));
+    if (install && canInstall) actions.push(button(t("Install…"), () => edit(reviewOf(listing)), true));
     if (install && access === "member" && installs) actions.push(<CopyListing key="copy" id={item.id} />);
     if (upgrade) actions.push(button(t("Update to {version}…", { version: update.version }), () => edit(reviewOf(update)), true));
     if (item.loadFailed && managed) actions.push(button(t("Reinstall…"), () => edit(reviewOf({ ...source, id: item.id })), !upgrade));
@@ -225,7 +225,7 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
       {newer ? <FormNotice tone="info">{t("Version {version} needs extension API {required}. Update Gamma to install it.",
         { version: newer.version, required: newer.apiVersion })}</FormNotice> : null}
       {item.missing && !listing && <p className="reportModalHint">{t("No longer installed")}</p>}
-      {install && !manage && !host.off ? <p className="reportModalHint">{installHint(access, installs)}</p> : null}
+      {install && !canInstall && !host.off ? <p className="reportModalHint">{installHint(access, installs)}</p> : null}
       <div className="marketActions">
         {actions}
         {menu.length > 0 && <ActionMenu iconOnly label={t("More actions")} icon={MoreIcon} items={menu} />}
@@ -238,7 +238,7 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
         <About item={item} />
       </div>}
       {shown === "features" && <Additions item={item} />}
-      {shown === "versions" && <Versions item={item} manage={manage} edit={edit} />}
+      {shown === "versions" && <Versions item={item} manage={canInstall} edit={edit} />}
       {shown === "options" && <Options host={host} item={item} launcher={launcher} busy={busy} />}
     </div>
   </div>;

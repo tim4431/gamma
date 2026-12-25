@@ -132,7 +132,6 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
   if (!wanted("extensions")) return;
   const server = new Server({ application: "extensions_e2e:app", env: {
     PYTHONPATH: path.join(ROOT, "backend", "tests"),
-    GAMMA_EXTENSION_INSTALL: "1",
   }, options: { extension_directory: "on" } });
   try {
     const root = path.join(server.dir, "extensions");
@@ -229,9 +228,74 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });
-    await step("extensions: review a GitHub snapshot, install, update an open tab and uninstall", async () => {
+    await step("extensions: an admin allows installs from a listing and stops them in Settings", async () => {
       await server.manage("create-user", "ext-admin", "test-password");
       await server.manage("set-admin", "ext-admin", "on");
+      const admin = await new Account(server, "ext-admin", "test-password").login();
+      const access = async () => (await admin.api("/api/extensions/market/catalog")).access;
+      const ctx = await admin.context(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        const page = await openPage(ctx, server.base + "/?extension=sample.timer");
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const allow = page.getByRole("dialog", { name: "Turn on extension installs?" });
+        const review = page.getByRole("dialog", { name: "Review extension" });
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const install = market.getByRole("button", { name: "Install…", exact: true });
+        await install.click();
+        await allow.getByRole("button", { name: "Cancel" }).click();
+        assertEq(await access(), "operator", "nothing changes before the answer");
+        await market.getByRole("button", { name: "Versions", exact: true }).click();
+        await button("Install version 1.0.0…").waitFor(); // offered here too
+        await install.click();
+        // The answer is saved, but what follows it cannot be read: the
+        // question can be answered again.
+        await page.route("**/api/extensions/market/catalog", (route) => route.abort(), { times: 1 });
+        const go = allow.getByRole("button", { name: "Turn on and continue" });
+        await go.click();
+        await until(async () => await access() === "manage" && go.isEnabled(), { what: "the question again" });
+        await go.click();
+        await review.locator('[role="status"][data-channel="official"]').waitFor(); // the install it was opened for goes on
+        await button("Install on server").click();
+        await button("Enable and open").click();
+        const view = page.getByText("Start a reading session", { exact: true });
+        await view.waitFor();
+        // Settings has the same switch. A phone shows the list of panes
+        // first, unless a notice waits on one of them.
+        await page.locator('[data-guide="header.account"]').click();
+        await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+        await page.locator(".settingsModal").waitFor();
+        if (!await page.locator(".settingsModal.settingsIndexOpen").count()) await button("Back to Settings").click();
+        await settingsPane(page, "Extensions");
+        const toggle = page.getByRole("checkbox", { name: "Allow installs" });
+        const row = page.locator('.setRow[data-setting="Reading timer"]');
+        await row.getByRole("checkbox", { name: "Enable Reading timer" }).waitFor();
+        assert(await toggle.isChecked());
+        await toggle.click();
+        await button("Turn off").click();
+        await row.getByRole("checkbox").waitFor({ state: "detached" });
+        await until(async () => !await toggle.isChecked(), { what: "the switch is off" });
+        assertEq(await access(), "operator");
+        // On again from the form that needs it, then turned off elsewhere:
+        // the refused check asks once more.
+        await button("Add from GitHub…").click();
+        await go.click();
+        const repository = page.getByLabel("Repository");
+        await repository.fill("sample/timer");
+        await admin.api("/api/admin/settings", { method: "PUT", body: { options: { extension_install: false } } });
+        await button("Check extension").click();
+        await allow.getByRole("button", { name: "Cancel" }).click();
+        await until(async () => !await toggle.isChecked(), { what: "the switch follows" });
+        await toggle.click();
+        await button("Turn on").click();
+        await until(() => row.getByRole("checkbox", { name: "Enable Reading timer" }).isChecked(), { what: "it is back, and still enabled" });
+        await row.getByRole("button", { name: "Uninstall Reading timer…" }).click();
+        await button("Uninstall").click();
+        await row.getByRole("checkbox").waitFor({ state: "detached" });
+        await button("Close settings").click();
+        assertNoProblems(page, ["/market/preview -> 403"]); // the refused check
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: review a GitHub snapshot, install, update an open tab and uninstall", async () => {
       const admin = await new Account(server, "ext-admin", "test-password").login();
       const ctx = await admin.context(browser);
       try {

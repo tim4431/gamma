@@ -525,8 +525,10 @@ The add menu's file picker, directory picker, and whole-window file drop all
 accept `.md` / `.markdown` alongside PDFs, and the Import dialog's "Markdown
 notes" source takes one `.md` too. `POST /api/import/markdown` decodes
 UTF-8 (5 MB cap), reduces any browser-supplied relative upload path to its
-filename leaf, uses a YAML-frontmatter `title` or that filename's stem as the
-note-page title (the form's `folder`, a folder id, files the page there; a
+filename leaf, titles the note page by the YAML front matter's `title`, else the
+document's first H1, else that filename's stem, as the dialog does
+(`markdown_zip_dialects.lone_note`; the H1 that is the title, or says the same
+as it, is no block) (the form's `folder`, a folder id, files the page there; a
 front-matter `folder:` path files it in the folder at that path below it,
 made where missing in the page's own transaction), and converts the document into nested Gamma blocks through
 `gamma/markdown_import.py`. Headings and indented lists retain hierarchy;
@@ -571,25 +573,23 @@ opener looks at its own line and not for a closer below it, so this is remark-ma
 reading at the top level, while in an item remark-math ends the math with the
 item and `scanMathSpans` leaves it raw.
 
-Gamma's readable export writes every block as a `- ` bullet, so `x` is `- x`
-and the list block `- x` is `- - x`, and there the marker says only "a block".
-`markdown_import.readable_outline` knows such a file by the one shape that
-writer has: a front-matter `title` and no `gamma_id` (the line the gamma-sync
-client writes, and a folder the desktop app kept before synced vaults; their
-bullets are lists, and a synced vault writes no such line), then the H1, BibTeX if any, and only `- `
-lines at the start of a line, so every branch of the writer keeps a block's next
-lines under its bullet (`_bullet`). `md_to_blocks(..., outline=True)` then reads each
-`- ` as a separator, which gives the blocks back as they were, from old zips
-too, with a fence or `$$` kept in its item with all its lines. A note of another
-app with that shape loses its markers, and a readable file edited out of that
-shape keeps them, as does an old zip's page with a multi-line area-highlight note
-or link label, which the writer used to leave at the start of a line; no text
-goes either way. What each caller passes:
+The Markdown export of an older Gamma wrote every block as a `- ` bullet, so `x`
+is `- x` there and the list block `- x` is `- - x`, and the marker says only "a
+block". Nothing writes that outline any more, but the files are about, and
+`markdown_import.readable_outline` knows one by its shape: a front-matter
+`title` and no key that export had not (`OUTLINE_KEYS`; folder sync's files have
+a `gamma_id`, and their bullets are lists), then an H1 that says the title, but
+for punctuation the front matter lost, BibTeX if any, and only `- ` lines at the
+start of a line. `md_to_blocks(..., outline=True)` then reads each `- ` as a
+separator, which gives the blocks back as they were, with a fence or `$$` kept
+in its item with all its lines. A note of another app with that shape loses its
+markers, and an outline edited out of that shape keeps them; no text goes either
+way. What each caller passes:
 
 | Caller | `outline` |
 |---|---|
 | Zip (`ZipRun.parse`) | `plan.outline`: `readable_outline`, for a note of no Notion id outside a vault. A vault's note and a Notion page of that shape keep their lists |
-| `POST /api/import/markdown`, `POST /pages/from-file` (`markdown_page`) | `readable_outline` |
+| `POST /api/import/markdown`, `POST /pages/from-file` (`markdown_page`), `POST /api/import/markdown-file` | `readable_outline` (`lone_note`) |
 | `POST /api/markdown-blocks` | The request's `outline`, which the editor sends for its own copy of a subtree (`sourceCopy.isOutlineCopy`) |
 | `seed.py` (the welcome page) | Never: its lists stay lists |
 
@@ -607,7 +607,10 @@ read, a line that would go on an item with children is one more child, a
 tabs are whitespace, a line of code keeps its trailing whitespace, and after
 a blank line at the top, with no list open, what stands four columns in is
 one `verbatim` block of raw lines. Without `spans` the parser reads as it
-always has, byte for byte: every importer above passes none.
+always has, byte for byte: a vault's zip, a Notion one and the paste pass none.
+A file imported on its own and a plain zip, which Gamma's own export is, are
+read with it (`file_blocks`), but for a Notion file, which indents what a block
+holds.
 
 An empty list block is its marker and a space (`- `, `1. `), and the readable
 and vault exports keep that space (`markdown_export.block_text`), which is what
@@ -617,9 +620,7 @@ A front-matter value loses one pair of quotes and no more, so `'Tis` and
 `Say "hi"` stay as they are (`_fm_scalar`). A double-quoted value is read as
 JSON, which is how the vault writes one, unless that fails or gives a control
 character: a hand-written `"C:\foo"` is a path, not a form feed. A `'it''s'`
-is `it's`, and a `[a, b]` list keeps the commas inside its quoted items. The
-readable export writes a title bare, so a title that is all in quotes (`"x"`)
-loses them there once.
+is `it's`, and a `[a, b]` list keeps the commas inside its quoted items.
 
 In mixed folder uploads, Markdown note pages and PDF pages
 are filed in the same subfolders; unsupported files are skipped.
@@ -633,6 +634,66 @@ cap: a 5 MB one of `- x` lines would be 1.3 million blocks, a minute and
 about a gigabyte to write. The editor's paste as blocks
 (`POST /api/markdown-blocks`) has the same two caps: a paste past them stays
 text, and the status line says so.
+
+### The Markdown export
+
+`?mode=readable` writes a page as the Markdown document its blocks are
+(`markdown_export.render_readable`, `document`), which the import reads back as
+those blocks (`file_blocks`, the same parser as the vaults' lens). A paragraph,
+a heading, a table or a fence stands as it is, with a blank line between two; a
+list block is its own line. A bullet is added only where Markdown has no other
+way to say what the page does:
+
+| Block | In the file |
+|---|---|
+| A paragraph, table, fence, … with nothing under it | As it is, no bullet |
+| A heading and the blocks under it | The heading, then they, at the same margin |
+| A list block with blocks under it | They stand indented under its text, with no bullet of their own (a paragraph first of all two columns further, or it would be the item's text) |
+| Any other block with blocks under it | A list item, `- text`, and they under it |
+| A highlight with a quote, handwriting, a recording, a picture, a link region, a text box on a PDF page | A list item, which holds its lines together |
+| A block the reader would not give back whole, or would leave open for what follows (`is $$`, `x`, `$$`; a heading or a quote with more under it in the same block) | A list item |
+| What an empty list item holds | Its first block a list item, right under it: a blank line would end the item |
+| A divider | `---`, its children after it: no item can hold one |
+
+Which blocks those are, the writer asks the reader (`_bare`): a block of several
+lines is read back alone before it is written bare. Two paragraphs or a list in
+one block, which Markdown takes apart with no word lost, are written as they
+are and come back as several. Code or math a note leaves open is closed.
+
+So a file nobody edited gains no bullet, however many times it goes out and
+comes in: what an added bullet made a list item is a list item from then on.
+Two things a page can say do not come back as they were. A paragraph with notes
+under it is a list item afterwards, and a block that followed a heading's
+section at the heading's own level is inside that section, since a Markdown
+section ends only at the next heading. The file is not the imported one to the
+byte: a run of blank lines is one, line ends are `\n`, bullets are `-`, and lists
+are indented as Gamma indents them.
+
+The title is said once: as the H1, or in the front matter (`title:`) when an H1
+does not give it back (one of odd spaces, or a document that would be read as an
+older Gamma's outline). The writer reads its own file (`lone_note`) and takes the
+first way that gives title and text back, so a first note `# Intro` is not taken
+for the title. A page that opens with a divider has it written `***`,
+since `---` on the first line opens front matter.
+
+A page made from one Markdown file and exported alone goes out as that file
+(`own_name`): under its name, with the front matter it had. The import keeps
+that text in `markdown_head`, with the H1 it took for the title, or the H1 alone
+when the file's name says the same (up to `MAX_HEAD` characters; none for an
+older outline). The export writes it back line for line, but for a key whose
+value the page now says differently (`title`, `folder`, `source`, `doi`,
+`authors`, `year`: `md_lens.patch_front`). A file with neither, titled by its
+name, gets no H1. Renaming the page changes its H1, its `title:`, or adds an H1.
+In a folder's export, or one with the pages inside, a page is named and headed
+like every other, and so is one from a Notion file, whose name holds an id the
+import goes by. The page does not show the front matter, so a share's visitor
+gets none: not in the page (`routers/blocks._shown`), not in an export.
+
+Front matter is taken only where every line up to its close is one front matter
+can hold (`front_end`): text between two `---` dividers is text. In a file
+imported alone, `tags:x` and a template's `{{date}}` are such lines too. `file_text`
+drops a byte-order mark and reads `\r\n` as `\n`, in the zips too, so a Windows
+file's front matter is found.
 
 ## Markdown zips: Obsidian vaults, Notion exports, Gamma exports, zipped notes
 
@@ -711,8 +772,8 @@ The rest of this section holds for every dialect unless it says otherwise:
 - **Pages inside pages**: a note's page goes inside another note's page
   ([home_library.md](home_library.md) "Sub-pages") when its front matter
   names that note as `parent:` or, without one, when the note sits in
-  Notion's directory for that page. A `parent:` is the readable export's
-  relative link (`parent: ../Top-x.md`) or a vault's `"[[Parent]]"`,
+  Notion's directory for that page. A `parent:` is the Markdown export's
+  relative link (`parent: "../Top-x.md"`) or a vault's `"[[Parent]]"`,
   unwrapped like `source:`. It is resolved from the note in this order
   (`parent_note`): the note beside the note's own directory when its name
   is the value's (the layout the exports write, `Top.md` beside
@@ -2343,10 +2404,11 @@ fetch, `build_tree`, a progress report) and feeds each page to a per-format
 job saves to its file; `response()` saves to a temporary file and answers
 with it ([Temporary downloads](#temporary-downloads)).
 `begin(conn, root_ids)` shows a builder the whole export set before the
-walk; the DB connection is closed by the time `save` runs. A generated
-part too big to hold (an annotated PDF) is `spool`ed to a temporary file
-and packed from there, and a bundled upload is packed straight from the
-uploads directory. The zip stores PDFs and already-compressed media as
+walk. The DB connection is closed by the time `save` runs. A builder
+writes each generated PDF or note directly to a temporary file
+(`spool_path`) and adds the finished file to `files` for packing.
+Bundled uploads are packed straight from the uploads directory.
+The zip stores PDFs and already-compressed media as
 they are and deflates the rest (`_write_zip`, `_STORED_EXTENSIONS`):
 deflating a PDF costs time for a few percent. `skip(page, reason)` leaves a page out, and `summary()`
 (the job's result) counts the pages and lists the skipped ones. Adding an
@@ -2400,7 +2462,8 @@ routes. The MCP `export_page` tool is their other caller ([mcp.md](mcp.md)
 
 ### Temporary downloads
 
-An export answered in the request (`response()`, and `/export` and
+An export answered in the request (`response()`, the single PDF from
+`/pages/{id}/export-pdf`, and `/export` and
 `/export-all` in `routers/ws_backups.py`) is written to a temporary file
 and sent from there (`gamma/downloads.py`). `temp_file` makes the file and
 removes it when its writer raises; `TempFileResponse` sends it and removes
@@ -2723,8 +2786,8 @@ pill once it is ready, and the step says so
 
 The switches mean, per endpoint:
 `/pages/{id}/export?mode=readable&highlights=&notes=&pdf=` (Markdown,
-`render_readable` in `markdown_export.py`; dropping highlights keeps a
-highlight block's own text as a plain bullet; the front matter carries the
+[above](#the-markdown-export); dropping highlights keeps a
+highlight block's own text as a plain note; the front matter carries the
 page's folder path relative to the exported folder so the zip re-imports
 into the same tree, and a paper's `doi`, `authors` (a block list: a "Last,
 First" name holds the comma a string's items are split at) and `year`; the files sit at the zip's top, `<Title>-<id12>.md`,
@@ -2732,7 +2795,7 @@ but a sub-page's sits in a directory named for its parent, beside the
 parent's file (`Top-x.md`, `Top-x/Child-y.md`, Notion's layout), its
 `folder:` its top's path and its front matter naming the parent's file as
 `parent:` (relative to its own, percent-encoded as its links are:
-`parent: ../Top-x.md`) when the parent is in the export; links between
+`parent: "../Top-x.md"`) when the parent is in the export; links between
 exported files and `assets/` paths are relative to each file
 (`../Other-z.md`, `../../assets/<sha>.png`); image sizes export in the
 Obsidian dialect — `obsidian_image_sizes` rewrites a Logseq `{:width N}`
@@ -3345,8 +3408,9 @@ annotated PDF, and the Zotero export's PDF copies, write them with either
 switch on ([pdf_typesetting.md](pdf_typesetting.md#annotated-pdf-export)).
 Pictures follow the same rules ([below](#pictures-in-the-exports)).
 
-- **Markdown** (`markdown_export.py`): a note bullet, then the page line a
-  highlight carries (two-space indent, `` `p.N` ``).
+- **Markdown** (`markdown_export.py`): a list item, the text and then the page
+  line a highlight carries (two-space indent, `` `p.N` ``). One on no PDF page is
+  a note like any other.
 - **Obsidian** (`obsidian_export.py`): the text as a note, never a
   highlight's `[!quote]` callout, followed by the page link
   `[[Paper.pdf#page=N|p. N]]` (`p. N`

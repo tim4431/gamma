@@ -55,12 +55,14 @@ export function useMarket(host) {
 
   const all = useMemo(() => packages(items, catalog), [items, catalog]);
   const manage = !off && catalog.access === "manage";
+  // Off, but this admin can turn installs on: installing asks for that first.
+  const canAllow = !off && catalog.access === "operator" && catalog.installSwitch === "admin";
   const unread = !catalog.checkedAt && !catalog.listings.length && !catalog.community.length;
   return {
-    ...catalog, all, manage, refreshing, refreshed, refresh,
+    ...catalog, all, manage, canAllow, canInstall: manage || canAllow, refreshing, refreshed, refresh,
     unread, reading: !!refreshing && unread,
     updates: all.filter((item) => item.update),
-    // The admin of a self-hosted server is offered the way to allow installs.
+    // Where GAMMA_EXTENSION_INSTALL forbids installs, the dialog says so.
     canAdd: !off && (catalog.access === "manage" || catalog.access === "operator"),
     retry: () => retry((n) => n + 1),
     // After an install: what is new about it, before its page shows. A

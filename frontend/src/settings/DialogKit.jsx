@@ -107,7 +107,11 @@ export function SubDialog({ title, onClose, children, draft, guard = null, class
   React.useEffect(() => {
     const previous = document.activeElement;
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-    return () => previous?.focus?.();
+    return () => {
+      // A dialog that took this one's place has the focus already.
+      const now = document.activeElement?.closest?.(".subDialog");
+      if (!now || now.contains(previous)) previous?.focus?.();
+    };
   }, []);
   // The focused control gone (the question answered, or what it asked
   // about over; a button disabled while its work runs): the dialog takes
