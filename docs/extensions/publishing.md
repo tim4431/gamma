@@ -30,7 +30,7 @@ them.
 | `gamma.json` | [Valid](../dev/extensions.md#author-a-package) for the current extension API, with a `description`, and at most 16 KiB |
 | `id` | Your GitHub name in lower case, then a dot, then a name: `your-name.reading-tools`. It does not end in `.json`. An id cannot start with a digit, so a GitHub name that does gets `github.` in front: `github.3d-lab.viewer` |
 | Entry files | `ui.js` for views, commands and `activate`, and `server.py` for actions. Gamma runs no build and installs no dependency, so commit the output of a bundler. Every `.py` file parses and is at most 1 MiB |
-| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts and what the server needs installed |
+| `README.md` | At the top. The marketplace shows it. Say what the extension stores, which services it contacts, what it sends to the person's AI and what the server needs installed |
 | License | A `LICENSE`, `LICENCE`, `COPYING` or `UNLICENSE` file at the top, with any extension |
 | Tag | `v1.2.3` or `1.2.3`, equal to `version` in `gamma.json`, among the repository's 100 newest tags |
 | Size | At most 8 MiB as GitHub's archive, 32 MiB unpacked and 512 entries, folders included. No links, compiled Python or names that Windows refuses or that differ only in case |
@@ -109,7 +109,8 @@ All three open the same GitHub issue form with the repository and the tag
 filled in. You need a GitHub account, and the issue is public.
 
 The check reads the repository at that tag and comments on the issue: what
-the package adds, whether it runs code on the server, and the exact commit.
+the package adds, which actions the assistant can use, what it asks each
+person for, whether it runs code on the server, and the exact commit.
 [If it refuses the version](#if-the-check-refuses-it), the comment lists
 every problem.
 
@@ -166,6 +167,7 @@ another version.
 | **The id … belongs to …** | Another repository has this id. After a rename or transfer, give the repository its old address back. If you cannot, publish under a new id and have the old one [withdrawn](#withdraw-it) |
 | **The layout … places …** | The window is `ext:<id>:<view>`, with your id and a view whose `location` is `dock`. A layout may also place a window of another listed extension |
 | **The package is not valid: unknown field(s)** | A misspelled field, or one of a newer extension API. The [reference](../dev/extensions.md#author-a-package) lists them, and the [schema](gamma.schema.json) marks them in your editor |
+| **… needs "apiVersion": "^2.1.0"** | `permissions` and `chat` are newer than the version you ask for. Set `apiVersion` as it says. Older servers go on offering your [previous version](standard.md#what-each-version-added) |
 | **The manifest requires ui.js** (or `server.py`) | The file is not at the top, or `.gitignore` names it. A built file must be committed |
 | **… requires extension API …** | The published Gamma is older than `apiVersion` asks for. Lower it, or wait for that release |
 | **larger than 8 MiB**, or **exceeds 512 entries or 32 MiB unpacked** | Leave `node_modules`, caches and large media out of the repository. Of a build, commit only the entry files |

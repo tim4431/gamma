@@ -6094,6 +6094,14 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
       tasks.adopt(ev.action.job, { download: "auto" });
       return;
     }
+    // An extension's action, a failed one too since what it saved stays: its
+    // open view reads its data again. The chip names a background one's job,
+    // which joins this tab's tasks.
+    if (ev.action?.extension) {
+      extensions.refresh(ev.action.extension.id);
+      if (ev.action.job) tasks.fetchJob(ev.action.job).then((job) => tasks.adopt(job)).catch(() => {});
+      return;
+    }
     if (!focusedBlockId) return;
     const inTree = (id) => !!id && (id === focusedBlockId || flattenBlocks(blocksRef.current).some((b) => b.id === id));
     if (ev.type === "progress") {
@@ -13063,6 +13071,7 @@ function LibraryApp({ publicPage = null, initialServerConfig = null }) {
           doc={doc} focusedBlockId={focusedBlockId} homeBlocks={knownBlocks} pickerPages={pickerPages} libraryTree={libTree} pageTitle={pageTitle}
           openTabs={documentTabs} recentViews={recentViews}
           onOpenPage={openPageLink}
+          extensionHost={profileOwner && !extensions.off ? extensions : null} personal={!!workspace?.personal}
           pdfSelections={pdfSelections} setPdfSelections={setPdfSelections}
           chatNotes={chatNotes} setChatNotes={setChatNotes} focusedNote={focusedNote} onSelectionSent={() => setNoteSel(null)}
           chatImages={chatImages} setChatImages={setChatImages} chatPictureBudget={chatPictures}

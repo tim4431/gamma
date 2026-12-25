@@ -9,6 +9,7 @@ import { InstallSwitch } from "./InstallAccess";
 import { DirectoryNote, MarketSheet, RefreshButton } from "./MarketParts";
 import { matches, reviewOf } from "./market";
 import { unavailable, withdrawn } from "./MarketDetails";
+import { answerable, unanswered } from "./permissions";
 import { useMarket } from "./useMarket";
 
 const FILTER_AT = 8;
@@ -20,7 +21,8 @@ function Tool({ icon: Icon, label, "aria-label": name, className = "", ...rest }
 // One installed package, as Obsidian lists a plugin: what it is on the
 // left, what can be done with it on the right, its switch last.
 function Installed({ item, host, manage, busy, toggle, go, edit }) {
-  const problem = unavailable(item) || withdrawn(item);
+  const problem = unavailable(item) || withdrawn(item)
+    || (item.enabled && unanswered(item).length ? t("Asks for a new permission. Answer it under Options.") : "");
   const { name } = item;
   const launcher = host.launchers.find((entry) => entry.item.id === item.id);
   const by = item.version && (item.publisher ? t("Version {version} · By {publisher}", { version: item.version, publisher: item.publisher })
@@ -36,8 +38,9 @@ function Installed({ item, host, manage, busy, toggle, go, edit }) {
       <Tool icon={ExternalLinkIcon} label={t("Open")} aria-label={t("Open {name}", { name })} onClick={() => go(() => host.open(item.id))} />
       <Tool icon={PinIcon} label={t("Show on the top bar")} aria-label={t("Show {name} on the top bar", { name })} aria-pressed={launcher.show}
         className={launcher.show ? "on" : ""} onClick={() => host.changeButton(item.id, { show: !launcher.show })} />
-      <Tool icon={SettingsIcon} label={t("Options")} aria-label={t("Options for {name}", { name })} onClick={() => go(() => host.browse(item.id, "", "options"))} />
     </>}
+    {(launcher || answerable(item)) && <Tool icon={SettingsIcon} label={t("Options")} aria-label={t("Options for {name}", { name })}
+      onClick={() => go(() => host.browse(item.id, "", "options"))} />}
     <Tool icon={InfoIcon} label={t("Details")} aria-label={t("Details of {name}", { name })} onClick={() => go(() => host.browse(item.id))} />
     {manage && item.source?.kind === "github" && <Tool icon={TrashIcon} className="danger" label={t("Uninstall…")} disabled={busy}
       aria-label={t("Uninstall {name}…", { name })} onClick={() => edit({ remove: item })} />}
@@ -58,9 +61,13 @@ export default function ExtensionSettings({ host, leave }) {
   const long = installed.length > FILTER_AT;
   const shown = long ? installed.filter((item) => matches(item, query)) : installed;
   const error = market.error || host.error;
-  async function toggle(item, enabled) {
+  async function toggle(item, enabled, grants) {
+    if (enabled && !grants && unanswered(item).length) {
+      setSheet({ enable: item, apply: (answers) => toggle(item, true, answers) });
+      return;
+    }
     setBusy(true);
-    try { await host.toggle(item, enabled); }
+    try { await host.toggle(item, enabled, grants); }
     catch { /* The catalog shows errors, including the action to reload. */ }
     finally { setBusy(false); }
   }

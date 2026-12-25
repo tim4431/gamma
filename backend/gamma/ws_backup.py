@@ -942,6 +942,7 @@ def _merge(ws: str, tdir: Path, by: str, folder: str = "") -> dict:
                     if theirs != mine:
                         src.execute("UPDATE OR IGNORE chats SET bucket = ? WHERE bucket = ?", (mine, theirs))
                         src.execute("UPDATE chat_history SET bucket = ? WHERE bucket = ?", (mine, theirs))
+                _detach_extensions(src)
                 chats_added = copy_chats(src, dst)
                 dst.commit()
             except BaseException:
@@ -952,6 +953,21 @@ def _merge(ws: str, tdir: Path, by: str, folder: str = "") -> dict:
     return {"pages_added": len(added), "added": added, "trees_added": made, "pages_skipped": pages_skipped,
             "chats_added": chats_added, "comments_added": comments_added, "from_trash": len(untrashed),
             "unparented": unparented, **({"folder": mapping.get(folder, "")} if folder else {})}
+
+
+def _detach_extensions(src):
+    """Take the attached extensions off the backup's questions. A merged
+    conversation can be somebody else's, and the last question of one gives
+    the composer its extensions back (docs/dev/ai_tools.md)."""
+    for table, key in (("chats", "bucket"), ("chat_history", "id")):
+        for name, text in src.execute(f"SELECT {key}, messages FROM {table}").fetchall():
+            try:
+                messages = json.loads(text)
+            except ValueError:
+                continue
+            questions = [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+            if any([m.pop("contextExtensions", None) for m in questions]):
+                src.execute(f"UPDATE {table} SET messages = ? WHERE {key} = ?", (json.dumps(messages), name))
 
 
 def _merge_trees(src, dst, taken: set) -> tuple[dict, list[str], list[str]]:

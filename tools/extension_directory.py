@@ -570,10 +570,17 @@ def additions(info):
     yield from ((command["title"], "Command") for command in info["commands"])
     yield from ((layout["title"], "Layout preset") for layout in info["layouts"])
     for action in info["actions"]:
-        yield action["title"], ("Background action with optional schedule" if action["schedule"]
-                                else "Background action" if action["background"] else "Server action")
+        kind = ("Background action with optional schedule" if action["schedule"]
+                else "Background action" if action["background"] else "Server action")
+        if chat := action["chat"]:
+            kind += ". For the assistant: " + ("can change something" if chat["changes"] else "reads only")
+        yield action["title"], kind
     if info["activate"]:
         yield "Activation hook", "Runs when enabled"
+
+
+# What a permission allows, as "It asks each person for …".
+PERMISSIONS = {"ai": "requests to their own AI model"}
 
 
 def most(lines, limit, more):
@@ -590,6 +597,8 @@ def report(index, item):
               if item.server else "**It runs no code on the server.**")
     browser = ("Its `ui.js` runs in the browser of everybody who enables it."
                if any(item.info[k] for k in ("views", "commands", "activate")) else "It has no browser code either.")
+    asks = "".join(f"\n**It asks each person for {PERMISSIONS[name]}.** Its reason: {plain(reason)}\n"
+                   for name, reason in item.info["permissions"].items())
     rows = "\n".join(most([f"| {plain(title, 80)} | {kind} |" for title, kind in additions(item.info)], 50, "| … and {} more | |"))
     return marker, f"""### `{item.id}` {item.info['version']} passes the checks
 
@@ -598,7 +607,7 @@ def report(index, item):
 Commit [{item.commit}]({item.tree}), the tag `{item.ref}` of [{item.repository}]({GITHUB}{item.repository}).
 {changes}
 {server} {browser}
-
+{asks}
 | It adds | Kind |
 |---|---|
 {rows}

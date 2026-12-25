@@ -207,21 +207,27 @@ export function quotedText(text, quotes) {
 // (chat/chatQuotes.js), then what the user wrote.
 export const messageText = (text, parts = {}) => withChatQuotes(String(text || "").trim(), parts?.quotes);
 
-// A queued message keeps the page selection and PDF switch it was sent
-// with. Only a fresh request can change a running reply's document context.
+// A queued message keeps the page selection, PDF switch and extensions it
+// was sent with. Only a fresh request can change a running reply's.
 function contextChanged(user, { pages, includeNotes, attachPdf }) {
   const previous = user?.contextPages || [];
   return pages.length !== previous.length || pages.some((id, i) => id !== previous[i].id)
     || !!user?.includeNotes !== includeNotes || !!user?.pdfDocs?.length !== attachPdf;
 }
 
+const extensionsChanged = (user, { extensions = [] }) => {
+  const previous = user?.contextExtensions || [];
+  return extensions.length !== previous.length || extensions.some(({ id }) => !previous.some((had) => had.id === id));
+};
+
 // A steer can add text, pictures and quotes. An attached file, a skill
-// or a change to which documents to read needs a new request. A local
+// or a change to what to read or use needs a new request. A local
 // turn accepts PDF selections separately and checks its own text limit.
 export function steerLimit(item, local = false, user) {
   const parts = item.parts || {};
   if (parts.skills?.length) return "skills";
   if (parts.context && contextChanged(user, parts.context)) return "context";
+  if (parts.context && extensionsChanged(user, parts.context)) return "extensions";
   if (parts.files?.length || parts.notes?.some((n) => n.kind !== "note")) return "attachments";
   if (!local && charCount(steerBody(item).text) > STEER_MAX) return "length";
   return "";
@@ -239,13 +245,16 @@ export function steerBody(item) {
 }
 
 // The user's message the transcript shows where the reply took steered
-// messages in: their texts as sent messages read, their pictures.
+// messages in: their texts as sent messages read, their pictures, and the
+// extensions attached, the same for each (extensionsChanged).
 export function steeredMessage(items, id) {
   const images = items.flatMap((m) => m.parts?.images || []);
+  const extensions = items[0]?.parts?.context?.extensions || [];
   return {
     id, role: "user", steered: true,
     text: items.map((m) => quotedText(messageText(m.text, m.parts), quotesOf(m.parts))).join("\n\n"),
     ...(images.length ? { images } : {}),
+    ...(extensions.length ? { contextExtensions: extensions } : {}),
   };
 }
 

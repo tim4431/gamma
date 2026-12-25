@@ -542,7 +542,7 @@ export default function SettingsDialog({
                   </> : null}
                   {pane === "usage" ? <>
                     <PaneHead icon={ActivityIcon} title={t("Usage")} />
-                    <AiUsagePane value={aiValue} confirm={workspace?.confirm} setStatus={workspace?.setStatus} />
+                    <AiUsagePane value={aiValue} extensions={extensions.items} confirm={workspace?.confirm} setStatus={workspace?.setStatus} />
                   </> : null}
                   {pane === "assistant" ? <ChatPane value={context} prompts={prompts}
                     canEdit={who.signedIn} confirm={workspace?.confirm} setStatus={workspace?.setStatus} /> : null}

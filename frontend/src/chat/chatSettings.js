@@ -7,8 +7,8 @@
 const PERM_STATES = ["allow", "ask", "off"];
 
 // [key, group, folder chat only]: every permission in display order. The
-// groups are Settings' sections; "edit" holds the ones that change the
-// library, which is what asks by default.
+// groups are Settings' sections; "edit" holds the ones that change
+// something, which is what asks by default.
 const CATALOG = [
   ["list", "library", true],
   ["read", "library"],
@@ -17,6 +17,7 @@ const CATALOG = [
   ["search", "library"],
   ["show", "library"],
   ["skills", "library"],
+  ["extension_read", "library"],
   ["web_search", "web"],
   ["web_read", "web"],
   ["publisher_cookies", "web"],
@@ -31,19 +32,21 @@ const CATALOG = [
   ["block_edit", "edit"],
   ["comment", "edit"],
   ["draw", "edit"],
+  ["extension_act", "edit"],
 ];
 export const PERMISSION_KEYS = CATALOG.map(([key]) => key);
 const GROUP = Object.fromEntries(CATALOG.map(([key, group]) => [key, group]));
 export const permGroup = (key) => GROUP[key] || "library";
-const changesLibrary = (key) => GROUP[key] === "edit";
+const changes = (key) => GROUP[key] === "edit";
 // Using journal sign-ins is part of fetching a document, not a call of its
 // own to approve: it is on or off. So is using skills on its own: loading
 // one changes nothing, and the user wrote what it says. Every other
 // permission takes all three, the deletions too: each records what its
-// revert needs, so whether one asks first is the user's call.
+// revert needs, so whether one asks first is the user's call. An
+// extension's action has no revert, which its card says.
 const STATES_OF = { publisher_cookies: ["allow", "off"], skills: ["allow", "off"] };
 export const permStates = (key) => STATES_OF[key] || PERM_STATES;
-export const defaultPerm = (key) => (changesLibrary(key) ? "ask" : "allow");
+export const defaultPerm = (key) => (changes(key) ? "ask" : "allow");
 
 // A stored or sent value as a state. A boolean is the older on / off value:
 // off is Off, and on is the permission's default, so a change asks and
@@ -66,15 +69,22 @@ const LOCAL_TOOLS = ["list", "read", "block_read", "view", "search", "comment"];
 export const toolsForKind = (kind) => kind === "local" ? LOCAL_TOOLS : CATALOG
   .filter(([, , folderOnly]) => kind === "folder" || !folderOnly).map(([key]) => key);
 
-// The reading permissions (the web included) and the changing ones: whether
-// a chat arms any tool of either kind.
-export const READ_TOOLS = PERMISSION_KEYS.filter((key) => GROUP[key] !== "edit");
-export const WRITE_TOOLS = PERMISSION_KEYS.filter(changesLibrary);
+// The permissions for the extensions attached to a chat. What an extension
+// changes is its own data, so these say nothing about the library.
+export const forExtensions = (key) => key === "extension_read" || key === "extension_act";
 
-// Presets, from least to most the assistant may do without asking.
+// The reading permissions (the web included) and the changing ones: whether
+// a chat arms any tool of either kind, extensions aside.
+export const READ_TOOLS = PERMISSION_KEYS.filter((key) => !forExtensions(key) && !changes(key));
+export const WRITE_TOOLS = PERMISSION_KEYS.filter((key) => !forExtensions(key) && changes(key));
+
+// Presets, from least to most the assistant may do to the library without
+// asking. Every one leaves the extension permissions at their defaults:
+// Gamma can't undo what an extension does, so only its own row stops asking.
 export const presetsForKind = (kind) => kind === "local" ? ["off", "library", "ask", "all"] : ["library", "read", "ask", "all"];
 function presetState(preset, key) {
   if (preset === "off") return "off";
+  if (forExtensions(key)) return defaultPerm(key);
   const group = GROUP[key];
   if (group === "library") return "allow";
   if (group === "web") return preset === "library" ? "off" : "allow";

@@ -1165,7 +1165,9 @@ right-aligned `.reportModalBtns` row. Long names wrap and the heading can
 scroll while the actions stay in view. Escape closes the dialog.
 `confirmBox` opens as an alert dialog with focus on Cancel. It shares
 `trapDialogTab` in `shared/ui/listKeys.js` with `SubDialog`, so Tab stays
-in the confirmation even when another dialog opened it.
+in the confirmation even when another dialog opened it. `useHeldFocus`
+(`Surfaces.jsx`) gives a dialog the focus back when its focused control
+goes away or is disabled.
 
 A press on the backdrop closes a dialog only when it goes down and comes
 up there (`backdropPress` in `shared/ui/press.js`). A click alone lands on

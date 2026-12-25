@@ -35,12 +35,14 @@ import { GRANTS_KEY, conversationId, grantsIn, readGrants, waitsForPapers, withG
 import { letGoOf, stoppedRequests } from "./fetchHandoff.js";
 import { connectorTab } from "../shared/lib/connector.js";
 import { MAX_CHAT_REFERENCES } from "./paperMentions";
-import { READ_TOOLS, WRITE_TOOLS, permState, toolsForKind } from "./chatSettings";
+import { attachmentOf, canUse, savedExtensions, withPicked } from "./chatExtensions.js";
+import { READ_TOOLS, WRITE_TOOLS, forExtensions, permState, toolsForKind } from "./chatSettings";
 import { addUsage, contextUsed, conversationUsage, costLabel, fmtTokens, usageDetail } from "./tokenUsage";
 import { charCount, keptNote, keptTitle, passageShares } from "./passageBudget.js";
 import { recencySections } from "../library/PageOption";
 import { rankLibraryPages } from "../library/librarySearch";
 import { filedIn, topPageOf } from "../library/libraryUtils";
+import { extensionIcon } from "../extensions/ExtensionButton";
 import { fileHash, isPdf, pageDocument, pdfFileHash } from "../documents/pageDocument.js";
 import { ActionMenu, MenuItem } from "../shared/ui/Menus";
 import { backdropPress } from "../shared/ui/press.js";
@@ -103,12 +105,14 @@ const NO_MESSAGES = Object.freeze([]);
 const NO_DIRS = Object.freeze([]);
 const NO_QUOTES = Object.freeze([]);
 const NO_SKILLS = Object.freeze([]);
+const NO_EXTENSIONS = Object.freeze([]);
 
 // What a remount (an iPad turning, the dock closed and opened again) must
-// not lose: the composer's draft and the transcript's passages it quotes,
-// with the conversation they were made in, and the id of the last ask from
-// App already sent. One dock is mounted at a time.
-const kept = { key: "", draft: "", quotes: [], asked: 0 };
+// not lose: the composer's draft, the transcript's passages it quotes and
+// the extensions picked for it, with the conversation they were made in,
+// and the id of the last ask from App already sent. One dock is mounted at
+// a time.
+const kept = { key: "", draft: "", quotes: [], picked: NO_EXTENSIONS, asked: 0 };
 
 // A conversation's display name when the user never named it, from its
 // first user message (chat/skills.js skillTitle, the rule derive_title in
@@ -321,6 +325,11 @@ export default function ChatDock({
   agentEnabled, setAgentEnabled, onLibraryChange, onNotesChange, onAgentEvent,
   // Opens a page the reply links to (/?page=<id>) in place.
   onOpenPage,
+  // The account's extensions (extensions/useExtensions.js), null for a guest,
+  // a share view and with extensions off: `chatExtensions` can be attached,
+  // `loading` until they are known, open(id) shows one's view. `personal`:
+  // the workspace is one person's alone, so what its chats attached is theirs.
+  extensionHost = null, personal = false,
   // A blocked fetch's card hands it to Gamma Connector by itself, to fetch
   // in a background tab (Settings → AI → Tools & permissions › Web); paperSave: {allowOa, saveCopy,
   // fetchMetadata}, how a reply's "Save to library" and save_paper save
@@ -502,12 +511,12 @@ export default function ChatDock({
   const agentWrites = WRITE_TOOLS.some(perm);
   // Agent fields riding on /api/ai/chat ({} = plain chat): folder chats reach
   // the folder's pages, page chats get the read + note-block tools for their
-  // own page.
-  const agentPayload = (prevMessages) => {
+  // own page. An attached extension needs a scope too, whatever else is off.
+  const agentPayload = (prevMessages, withExtensions = false) => {
     if (!toolsEnabled) return {};
-    const scope = organizeFolder != null && (agentReads || agentWrites)
+    const scope = organizeFolder != null && (agentReads || agentWrites || withExtensions)
       ? { agent_scope: "folder", folder: organizeFolder }
-      : focusedBlockId && toolsForKind("pdf").some(perm)
+      : focusedBlockId && (withExtensions || toolsForKind("pdf").some((key) => !forExtensions(key) && perm(key)))
         ? { agent_scope: "page", page_id: focusedBlockId }
         : null;
     return scope
@@ -654,6 +663,18 @@ export default function ChatDock({
   }, [nativePdf]);
   // Extra chat context: selected PDF pages + whether to include notes/highlights.
   const [chatDocs, setChatDocs] = useState([]);
+  // The extensions attached to the chat ({id, title, icon} each), kept for
+  // the messages after the one that mentions them. `offered` are the ones
+  // this chat can use: none while its tools or their permissions are off.
+  // Until the account's are read an attached one is taken as usable, and
+  // the server leaves out what is not.
+  const [chatExtensions, setChatExtensions] = useState(NO_EXTENSIONS);
+  const known = extensionHost?.chatExtensions || NO_EXTENSIONS;
+  const unread = !!extensionHost?.loading;
+  const offered = useMemo(() => (toolsEnabled && !noTools ? known.filter((extension) => canUse(extension, chatToolPerms)) : NO_EXTENSIONS),
+    [known, toolsEnabled, noTools, chatToolPerms]);
+  const usableExtensions = (attached) => (unread ? attached
+    : attached.flatMap(({ id }) => offered.filter((extension) => extension.id === id).map(attachmentOf)));
   // The PDF switch shows only while a PDF is in context: the open
   // page's, or an attached page's.
   const pdfInContext = isPdf(doc) || chatDocs.some((id) => isPdf(pageDocument(homeBlocks.find((b) => b.id === id))));
@@ -736,6 +757,7 @@ export default function ChatDock({
     const lastUser = [...msgs].reverse().find((m) => m.role === "user");
     const references = [...new Set((lastUser?.contextPages || []).map((p) => p.id))].slice(0, MAX_CHAT_REFERENCES);
     setChatDocs(references);
+    setChatExtensions(withPicked(savedExtensions(lastUser, { personal }), kept.picked));
     setChatIncludeNotes(!!lastUser?.includeNotes);
     setChatTitle(title || "");
     const carried = !lastUser || (lastUser.pdfDocs
@@ -758,8 +780,9 @@ export default function ChatDock({
   useLayoutEffect(() => {
     let cancelled = false;
     setChatDocs([]);
+    setChatExtensions(NO_EXTENSIONS);
     setChatIncludeNotes(false);
-    if (kept.key !== chatKey) { kept.key = chatKey; setChatInput(""); setChatQuotes(NO_QUOTES); }
+    if (kept.key !== chatKey) { kept.key = chatKey; kept.picked = NO_EXTENSIONS; setChatInput(""); setChatQuotes(NO_QUOTES); }
     setDocPicker(false);
     const reply = session.getSnapshot().replies.get(chatKey);
     const reloadSaved = session.isSaved(chatKey);
@@ -812,6 +835,8 @@ export default function ChatDock({
       session.seen(key, data.messages || [], data.updated_at);
       session.remember(key, data.messages || [], data.title || "");
       setLoadError("");
+      // Another conversation took this one's place: what was attached was for the one before.
+      if (conversationId(data.messages) !== conversationId(reply?.messages || loadedRef.current)) setChatExtensions(kept.picked);
       setChatMessages(data.messages || []);
       setChatTitle(data.title || "");
       setHistoryRead("");
@@ -951,6 +976,7 @@ export default function ChatDock({
     if (chatKeyRef.current !== chatKey) return;
     setChatInput((current) => current === sentText ? "" : current);
     setChatQuotes((current) => current === chatQuotes ? NO_QUOTES : current);
+    kept.picked = NO_EXTENSIONS;
   }
 
   // `discard` (Alt+click): the conversation is dropped, not kept in history.
@@ -981,6 +1007,7 @@ export default function ChatDock({
     clearSentDraft();
     setChatMessages([]);
     setChatDocs([]);
+    setChatExtensions(NO_EXTENSIONS);
     setChatIncludeNotes(false);
     setChatTitle("");
     attachPdfManualRef.current = false;
@@ -1004,8 +1031,8 @@ export default function ChatDock({
       session.forget(chatKey);
       session.seen(chatKey, data.messages || [], data.updated_at);
       if (chatKeyRef.current !== chatKey) return false;
-      showLoaded(data.messages || [], data.title);
       clearSentDraft();
+      showLoaded(data.messages || [], data.title);
       setHistoryRead("");
       setOpenPopover(null);
       chatStickRef.current = true;
@@ -1331,6 +1358,7 @@ export default function ChatDock({
     setChatImages([]);
     setChatFiles([]);
     setChatQuotes(NO_QUOTES);
+    kept.picked = NO_EXTENSIONS;
     return parts;
   }
   // The inverse of takeComposer: `parts` back on the composer, with `text`
@@ -1362,7 +1390,7 @@ export default function ChatDock({
   // (what the composer holds now, by default, and the skills the message
   // runs, `parts.skills`) — the send and the context export build the same
   // one.
-  function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey } = {}) {
+  function chatRequest(text, prevMessages, { parts = composerParts(), selectedDocs = chatDocs, extensions = usableExtensions(chatExtensions), includeNotes = chatIncludeNotes, attach = false, model = "", key = chatKey } = {}) {
     const { notes, cursorSel } = notesOf(parts);
     const contextIds = [...new Set([focusedBlockId, ...selectedDocs].filter(Boolean))];
     return {
@@ -1403,13 +1431,14 @@ export default function ChatDock({
       speed,
       system: chatSystem || "",
       pages: selectedDocs.length ? contextIds : [],
+      ...(extensions.length ? { extensions: extensions.map((extension) => extension.id) } : {}),
       include_notes: includeNotes,
       images: parts.images || [],
       max_pictures: chatPictureBudget,
       files: parts.files || [],
       context_char_limit: chatContextChars,
       multi_context_char_limit: multiContextChars,
-      ...agentPayload(prevMessages),
+      ...agentPayload(prevMessages, extensions.length > 0),
     };
   }
 
@@ -1477,7 +1506,9 @@ export default function ChatDock({
     // pdf: the whole file goes with this message (the PDF switch's hint).
     const selectedDocs = referenceMessage ? (referenceMessage.contextPages || []).map((p) => p.id) : parts?.context?.pages ?? chatDocs;
     const includeNotes = referenceMessage ? !!referenceMessage.includeNotes : parts?.context?.includeNotes ?? chatIncludeNotes;
-    if (referenceMessage) { setChatDocs(selectedDocs); setChatIncludeNotes(includeNotes); }
+    const extensions = usableExtensions(referenceMessage ? savedExtensions(referenceMessage, { personal, attached: chatExtensions })
+      : parts?.context?.extensions ?? chatExtensions);
+    if (referenceMessage) { setChatDocs(selectedDocs); setChatIncludeNotes(includeNotes); setChatExtensions(extensions); }
     const { skills: _queued, ...given } = parts || takeComposer();
     const taken = skills.length ? { ...given, skills } : given;
     const { images = [], files = [] } = taken;
@@ -1503,6 +1534,7 @@ export default function ChatDock({
     const userMsg = {
       id: makeId(),
       contextPages,
+      ...(extensions.length ? { contextExtensions: extensions } : {}),
       includeNotes,
       role: "user",
       text: shown,
@@ -1537,7 +1569,7 @@ export default function ChatDock({
     // Background tasks shows it, and its Stop reaches it from any folder or
     // page (stopChat only stops the conversation on screen). The row follows
     // what the request asks: a chat with no tools in scope sends a plain chat.
-    const taskId = agentPayload(prevMessages).tool_rounds_unlimited ? addTask?.({
+    const taskId = agentPayload(prevMessages, extensions.length > 0).tool_rounds_unlimited ? addTask?.({
       kind: "ai", info: t("Unlimited rounds"), cancel: () => session.stop(sendKey),
       name: t("AI reply — {title}", {
         title: (chatTitle || deriveTitle([...prevMessages, userMsg]) || t("Untitled")).slice(0, 48) }),
@@ -1588,7 +1620,7 @@ export default function ChatDock({
         credentials: "include",
         signal: ctrl.signal,
         body: JSON.stringify({
-          ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, includeNotes, attach: sendingPdf, model, key: sendKey }),
+          ...chatRequest(text, prevMessages, { parts: taken, selectedDocs, extensions, includeNotes, attach: sendingPdf, model, key: sendKey }),
           stream: true,
         }),
       });
@@ -1790,7 +1822,8 @@ export default function ChatDock({
   function followUp(text, skills) {
     const parts = onComputer ? { selections: pdfSelections, quotes: chatQuotes } : {
       ...composerParts(),
-      context: { pages: chatDocs, includeNotes: chatIncludeNotes, attachPdf: !!(pdfInContext && attachPdf) },
+      context: { pages: chatDocs, extensions: usableExtensions(chatExtensions), includeNotes: chatIncludeNotes,
+        attachPdf: !!(pdfInContext && attachPdf) },
     };
     return { text, parts: skills.length ? { ...parts, skills } : parts };
   }
@@ -2469,6 +2502,7 @@ export default function ChatDock({
     switch (chatQueue.steerLimit(item, onComputer, currentPrompt)) {
       case "skills": return t("Skills run in a separate message.");
       case "context": return t("Page changes need a separate message.");
+      case "extensions": return t("Extension changes need a separate message.");
       case "attachments": return t("These attachments need a separate message.");
       case "length": return t("Long messages go in the queue.");
     }
@@ -2590,7 +2624,7 @@ export default function ChatDock({
             scope={onComputer ? `${chatKey}\n${agent.id}\n${side.chat.conversation?.id || ""}` : chatKey}
             replying={onComputer ? side.working : busyHere} still={onComputer ? false : fromLoad}
             findHit={chatFindOpen && chatFind.trim() ? chatFindMatches[chatFindIdx] ?? -1 : -1}
-            titleOf={pageTitleOf} onOpenPage={onOpenPage} openActions={openActions} toggleAction={toggleAction}
+            titleOf={pageTitleOf} onOpenPage={onOpenPage} onOpenExtension={extensionHost?.open} openActions={openActions} toggleAction={toggleAction}
             editing={onComputer ? null : editingMsg} onEdit={readOnly || onComputer ? undefined : setEditingMsg}
             onResend={(idx, text, own) => resendFrom(idx, text, { skills: skillsIn(text, skillCatalog, own) })}
             copiedIdx={copiedMsgIdx} onCopy={copyChatMessage} canReport={!onComputer}
@@ -2727,13 +2761,35 @@ export default function ChatDock({
             )))}
           </div>
         ) : null}
-        {attaches && chatDocs.length ? (
-          <div className="chatReferenceStrip" aria-label={t("Attached library pages")}>
-            <span className="chatReferenceLabel" title={t("Paper details and text stay in context for follow-up questions. Notes are optional in the library picker.")}>{t("Context")}</span>
+        {attaches && (chatDocs.length || chatExtensions.length) ? (
+          <div className="chatReferenceStrip" aria-label={chatExtensions.length ? t("Attached pages and extensions") : t("Attached library pages")}>
+            <span className="chatReferenceLabel" title={chatExtensions.length ? t("Attached pages and extensions stay in the chat for follow-up questions.")
+              : t("Paper details and text stay in context for follow-up questions. Notes are optional in the library picker.")}>{t("Context")}</span>
             {chatDocs.map((id) => <span className="chatReferenceChip" key={id}>
               <button type="button" className="crumbBtn" title={homeBlocks.find((b) => b.id === id)?.content || t("Unavailable page")} onClick={() => onOpenPage?.(id)}><BookIcon size={14} /><span className="linkChipText">{homeBlocks.find((b) => b.id === id)?.content || t("Unavailable page")}</span></button>
               <button type="button" className="uiClose uiCloseSm" aria-label={t("Remove {page} from context", { page: homeBlocks.find((b) => b.id === id)?.content || t("page") })} onClick={() => setChatDocs((prev) => prev.filter((p) => p !== id))}><XIcon size={14} /></button>
             </span>)}
+            {chatExtensions.map((attached) => {
+              const { id, title } = attached;
+              const found = unread ? attached : known.map(attachmentOf).find((extension) => extension.id === id);
+              const used = unread || offered.some((extension) => extension.id === id);
+              const Icon = extensionIcon(found || attached);
+              return (
+                <span className={`chatReferenceChip${used ? "" : " off"}`} key={`x:${id}`}>
+                  <button type="button" className="crumbBtn" onClick={() => extensionHost?.open(id)}
+                    title={!found ? t("{name} is turned off or not installed", { name: title })
+                      : used ? found.title : t("This chat can't use {name}: its tools or their permissions are off", { name: found.title })}>
+                    <Icon size={14} /><span className="linkChipText">{found ? found.title : t("Unavailable extension")}</span>
+                  </button>
+                  <button type="button" className="uiClose uiCloseSm" aria-label={t("Remove {name} from the chat", { name: found?.title || title })}
+                    onClick={() => {
+                    const without = (list) => list.filter((extension) => extension.id !== id);
+                    setChatExtensions(without);
+                    kept.picked = without(kept.picked);
+                  }}><XIcon size={14} /></button>
+                </span>
+              );
+            })}
           </div>
         ) : null}
         {attaches && chatFiles.length ? (
@@ -2783,6 +2839,12 @@ export default function ChatDock({
           pages={pickerPages} tree={libraryTree} recentViews={recentViews} openTabs={openTabs}
           currentPageId={focusedBlockId} selected={chatDocs}
           onAttach={(id) => setChatDocs((prev) => prev.includes(id) ? prev : [...prev, id])}
+          extensions={offered} attached={chatExtensions.map((extension) => extension.id)}
+          onAttachExtension={(extension) => {
+            const picked = [attachmentOf(extension)];
+            setChatExtensions((prev) => prev.some(({ id }) => id === extension.id) ? prev : [...prev, ...picked]);
+            kept.picked = withPicked(kept.picked, picked);
+          }}
           onSend={sendChatMessage}
           onSteer={replying ? () => sendChatMessage({ other: true }) : null}
           className="chatInput chatInputArea"

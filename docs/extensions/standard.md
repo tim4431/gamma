@@ -1,6 +1,6 @@
 # Gamma extension compatibility and release standard
 
-**Current extension API 2.0.0** · [Build](README.md) · [Publish](publishing.md) ·
+**Current extension API 2.1.0** · [Build](README.md) · [Publish](publishing.md) ·
 [API reference](../dev/extensions.md) · [The directory](#the-directory)
 
 This standard applies to official, community and personal extensions.
@@ -47,17 +47,40 @@ Detect an optional capability at the point of use. For example, check
 library. A workspace can also withhold that capability because of its
 permissions.
 
-| Manifest value | Meaning | Host 2.0.0 | Host 2.4.0 | Host offering only 3.0.0 |
+| Manifest value | Meaning | Host 2.0.0 | Host 2.1.0 | Host offering only 3.0.0 |
 |---|---|---|---|---|
 | `2` | Any API 2 host, equivalent to `"^2.0.0"` | Yes | Yes | No |
-| `"^2.3.1"` | At least 2.3.1 within major 2 | No | Yes | No |
+| `"^2.1.0"` | At least 2.1.0 within major 2 | No | Yes | No |
 | `3` | Any API 3 host | No | No | Yes |
 
-The later host versions in the table are examples. Use a positive JSON
+There is no API 3 yet. Use a positive JSON
 integer or a caret followed by three numeric components. Bare strings
 such as `"2"`, partial versions, wildcards, comparators, prerelease suffixes
 and ranges spanning majors are unsupported. Package releases use
 `MAJOR.MINOR.PATCH` with no leading zeroes except zero itself.
+
+### What each version added
+
+| API | Gamma | New |
+|---|---|---|
+| 2.0.0 | 0.5.2 to 0.5.5 | Named actions, several views, commands, layouts, private storage and a schedule for each action |
+| 2.1.0 | After 0.5.5 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions` and `gamma.permissions.request` |
+
+**A manifest with `permissions` or `chat` has to say `"apiVersion": "^2.1.0"`**,
+also when the package works without them. An older Gamma refuses a field it
+doesn't know, but looks at the version first. So it calls that release
+incompatible and offers the newest one it can run. Keep that release working,
+and correct it if you must, since these servers stay on it.
+
+To support older servers with the same release, leave both fields out, say
+`2`, and look for the rest when you need it, as with
+`getattr(ctx, "save", None)`. A package that declares no permission has none,
+so `ctx.ai` is never available to it.
+
+`apiVersion` is about the server. The app in the browser can be older, such as
+a window that was open during an update or a phone's app that connects to the
+server. Check for what the browser API gained later, as with
+`gamma.permissions?.request("ai")`.
 
 **On a mismatch**, Gamma skips the package before importing Python or
 serving browser assets. Settings shows the requirement and the server API.
@@ -76,7 +99,7 @@ error behavior and persistence guarantees in the [reference](../dev/extensions.m
 | Change | Example | Required action |
 |---|---|---|
 | Patch | Correct a bug to match documented behavior | Keep valid packages working. Add a regression test. |
-| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. A new manifest field also needs a rule in the [directory's check](#rules-for-a-listing): a package that uses it has to ask for that version, such as `^2.1.0`. An older server refuses fields it does not know, and one such official entry makes it refuse the whole directory. |
+| Minor | Add an optional event, view property or service | Keep existing defaults. Document the first version providing the addition. A new manifest field also needs a rule in the [manifest reader](../../backend/gamma/extensions/manifest.py) (`_needs`) and in the [schema](gamma.schema.json): a package that uses it has to ask for that version, such as `^2.1.0`. The loader and the [directory's check](#rules-for-a-listing) share that reader. An older server refuses fields it does not know, and one such official entry makes it refuse the whole directory. |
 | Major | Remove a service, change a callback signature or reinterpret a stored value | Deprecate first, provide a migration path and test old and new packages. |
 
 **Generalize while building the extension.** When a feature exposes a
@@ -203,6 +226,8 @@ side effects to tolerate a retry.
 - [ ] Test a clean installation, an upgrade, a disable and a recovery.
   Exercise a second account for private data, a read-only workspace for
   write commands and a narrow window for views, where applicable.
+- [ ] Try it without each [permission](../dev/extensions.md#permissions) it
+  asks for, with none answered and with one taken back.
 - [ ] Document installation, dependencies, network destinations, data
   retention, credentials, upgrade steps and rollback limits. Keep local
   data, secrets and build caches out of the repository.
@@ -309,8 +334,11 @@ The [website](../../sites/README.md#extension-directory) draws one listing
 page per id. Include these checks in the release review.
 
 - The published commit matches the version, entry files and API requirement.
-- Both the website and Gamma show the intended name, description and
-  contributions. An older supported host selects its own compatible commit.
+- Both the website and Gamma show the intended name, description,
+  contributions, chat actions and permissions. An older supported host
+  selects its own compatible commit.
+- The reason for a permission is true. A chat action with `"changes": false`
+  changes nothing on another service either, which Gamma cannot see.
 - No existing version changes repository or commit. Release corrections use
   a new version. Admins refresh metadata and review each code update separately.
 

@@ -19,6 +19,7 @@ from .db import connect_users_db, page_now
 from .logbuf import log
 
 KINDS = ("chat", "translate", "metadata", "cite", "ink", "test")
+EXTENSION = "extension:"     # + a package id: the requests one extension made (gamma/extensions/ai.py)
 BILLINGS = ("api", "subscription", "shared", "local")
 # The provider ids of the server's shared entries (ai_settings.SERVER_ID_PREFIX
 # is this constant): their rows are what the shared allowance meters.
@@ -33,13 +34,17 @@ KEEP_DAYS = 400
 PERIODS = {"week": 7, "month": 30, "year": 365, "all": None}
 
 
+def known(kind: str) -> bool:
+    return kind in KINDS or (kind.startswith(EXTENSION) and len(EXTENSION) < len(kind) <= 80)
+
+
 def record(user_id: str, kind: str, provider_id: str, provider_name: str,
            model: str, usage: dict | None, billing: str = "", cost: float | None = None) -> None:
     """Store one call's token counts, how it was paid for and its cost (None
     = unknown, or nothing spent per token). Never raises — usage is a
     courtesy, not something a failing insert should turn into a failed
     chat."""
-    if not usage or not user_id or kind not in KINDS:
+    if not usage or not user_id or not known(kind):
         return
     counts = [max(0, int(usage.get(f) or 0)) for f in _FIELDS]
     if not any(counts):

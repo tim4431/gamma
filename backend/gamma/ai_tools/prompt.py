@@ -10,7 +10,7 @@ import json
 from .. import ai_plan, skills
 from ..trash import KEEP_DAYS
 from .base import _scope_folder
-from .registry import MUTATING_TOOLS, TOOLS, WRITING_TOOLS, _state_of, chat_tools
+from .registry import MUTATING_TOOLS, PERSONAL_TOOLS, TOOLS, WRITING_TOOLS, _state_of, chat_tools
 
 
 def citation_prompt(link: str, line_link: str) -> str:
@@ -377,8 +377,11 @@ def agent_system(scope: dict, perms: dict | None = None, base: str = "") -> str:
                 "can revert it: only for what the user asked to remove; patch a block to cut "
                 "part of it.")
         text += " Change only the notes the user asked you to change."
-    if not any(n in MUTATING_TOOLS for n in names):
-        text += " Making changes is not available here — suggest them instead of attempting them."
+    changing = [n for n in names if n in MUTATING_TOOLS]
+    if not any(n not in PERSONAL_TOOLS for n in changing):
+        # An attached extension's own changes stay possible.
+        text += (f" Making changes{' to the library' if changing else ''} is not available here — suggest them "
+                 "instead of attempting them.")
     if ai_plan.TOOL in names:
         # When to keep a plan is the prompt's, how is its spec's.
         text += ("\n\nFor a request that takes several steps, set them out with update_plan before "

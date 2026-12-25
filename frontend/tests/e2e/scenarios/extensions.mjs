@@ -420,8 +420,12 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         const dialog = page.getByRole("dialog", { name: "Update extensions" });
         await dialog.getByText("1.0.0 → 1.1.0").waitFor();
         await dialog.getByRole("button", { name: "Update 2 extensions" }).click();
-        await until(async () => await dialog.getByText("Updated", { exact: true }).count() === 2, { what: "both packages updated" });
-        await dialog.getByRole("button", { name: "Done" }).click();
+        await dialog.getByText("Updated", { exact: true }).waitFor();
+        await dialog.getByText("This version asks for a new permission.").waitFor(); // it gets a review of its own
+        await dialog.getByRole("button", { name: "Review…" }).click();
+        await review.locator('[data-setting="Use your AI"]').getByText("New permission").waitFor();
+        await review.getByText("Reason: Sums up what you wrote each day.").waitFor();
+        await button("Update on server").click();
         await updates.waitFor({ state: "detached" });
         // The branch is still followed: nothing newer, and nothing pinned.
         const { extensions } = await admin.api("/api/extensions");
@@ -755,7 +759,7 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertNoProblems(page, ["GET " + new URL(response.url()).pathname + " -> 404"]);
       } finally { await ctx.close(); }
     });
-    await step("extensions: UI-only package shares storage across a dock, dialog and palette command", async () => {
+    await step("extensions: a package shares storage across a dock, dialog and palette command", async () => {
       await server.manage("create-user", "ext-counter", "reader-password");
       const user = await new Account(server, "ext-counter", "reader-password").login();
       const ctx = await user.context(browser);
@@ -833,6 +837,131 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         assertEq(await enable.isChecked(), false);
         await enable.click();
         await page.locator('body[data-listener-ready="1"]').waitFor(); // a fresh module, with fresh globals
+        assertNoProblems(page);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: the first turn-on asks for AI, a package asks again from a click, and Options takes it back", async () => {
+      await server.manage("create-user", "ext-ai", "reader-password");
+      const account = await new Account(server, "ext-ai", "reader-password").login();
+      await account.api("/api/ai/providers", { method: "POST", body: { protocol: "openai", name: "Test connection",
+        api_key: "test-extensions-only", base_url: server.base, models: "test-model-a, test-model-b" } });
+      const saved = async () => (await account.api("/api/extensions")).extensions.find((item) => item.id === "example.digest");
+      const ctx = await account.context(browser);
+      try {
+        const page = await openPage(ctx, server.base + "/?extension=example.digest");
+        const writes = [];
+        page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith("/api/extensions/example.digest")) writes.push(r.postDataJSON()); });
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const first = page.getByRole("dialog", { name: "Enable Reading digest?" });
+        const again = page.getByRole("dialog", { name: "Let Reading digest use your AI?" });
+        const view = page.getByRole("region", { name: "Reading digest" });
+        const button = (name) => view.getByRole("button", { name, exact: true });
+        const go = market.getByRole("button", { name: "Enable and open" });
+        await market.getByRole("button", { name: "Features", exact: true }).click();
+        await market.getByText("Reason: Writes a short digest of what you read.").waitFor();
+        await market.locator('[data-setting="Count a page"]').getByText("Can change something").waitFor();
+        await go.click();
+        await first.getByText("Reason: Writes a short digest of what you read.").waitFor();
+        await page.keyboard.press("Escape");
+        await first.waitFor({ state: "hidden" });
+        assertEq(writes.length, 0, "closing the question turns nothing on");
+        await go.click();
+        await first.getByRole("checkbox", { name: "Use your AI" }).click();
+        await first.getByRole("button", { name: "Enable", exact: true }).click();
+        await view.getByText("AI off").waitFor();
+        assertEq(writes.length, 1, "the answer goes with the activation");
+        assertEq((await saved()).grants.ai, false);
+        // A failed action keeps what it saved, and the view shows both.
+        await button("Write anyway").click();
+        await view.getByRole("alert").getByText(/may not use your AI/).waitFor();
+        await view.getByText("0 pages, 1 tries").waitFor();
+        await button("Write a digest").click();
+        await again.getByRole("button", { name: "Don't allow" }).click();
+        await view.getByText("No digest without AI.").waitFor();
+        await button("Write a digest").click();
+        await again.waitFor();
+        await page.keyboard.press("Escape");
+        await view.getByText("No digest without AI.").waitFor();
+        assertEq(writes.length, 1, "a second no stores nothing");
+        await button("Write a digest").click();
+        await again.getByRole("button", { name: "Allow", exact: true }).click();
+        await view.getByText("A digest by test-model-a").waitFor();
+        await view.getByText("AI allowed").waitFor();
+        // Its options: the model, today's requests and the switch.
+        const row = await launcherRow(page, "Reading digest");
+        await row.click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Extension details…" }).click();
+        await market.getByRole("button", { name: "Options", exact: true }).click();
+        const allow = market.getByRole("checkbox", { name: "Use your AI" });
+        assert(await allow.isChecked());
+        await market.locator('[data-setting="Requests today"]').getByText("1 of 200").waitFor();
+        const model = market.getByRole("button", { name: "Model", exact: true });
+        assertEq(await model.innerText(), "Same as chat");
+        await model.click();
+        await page.getByRole("option", { name: "Same as chat (test-model-a)" }).waitFor();
+        await page.getByRole("option", { name: /^test-model-b/ }).click();
+        await until(async () => (await saved()).aiModel.endsWith("test-model-b"), { what: "the picked model is stored" });
+        await market.getByRole("button", { name: "Close extensions" }).click();
+        await button("Write a digest").click();
+        await view.getByText("A digest by test-model-b").waitFor();
+        await row.waitFor({ state: "hidden" });
+        await (await launcherRow(page, "Reading digest")).click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Extension details…" }).click();
+        await market.getByRole("button", { name: "Options", exact: true }).click();
+        await market.locator('[data-setting="Requests today"]').getByText("2 of 200").waitFor();
+        await allow.click();
+        await model.waitFor({ state: "detached" });
+        await market.getByRole("button", { name: "Close extensions" }).click();
+        await view.getByText("AI off").waitFor();
+        await button("Write anyway").click();
+        await view.getByRole("alert").getByText(/may not use your AI/).waitFor();
+        // What it used counts under its name.
+        await page.locator('[data-guide="header.account"]').click();
+        await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+        await settingsPane(page, "Usage");
+        await page.getByRole("table", { name: "Usage by task" }).getByRole("button", { name: "Reading digest" }).waitFor();
+        assertNoProblems(page, [/actions\/write -> 400$/]);
+      } finally { await ctx.close(); }
+    });
+    await step("extensions: Settings asks on a phone, and a permission that came later is marked until it is answered", async () => {
+      await server.manage("create-user", "ext-ai-phone", "reader-password");
+      const account = await new Account(server, "ext-ai-phone", "reader-password").login();
+      const endpoint = "/api/extensions/example.digest";
+      const saved = async () => (await account.api("/api/extensions")).extensions.find((item) => item.id === "example.digest");
+      const ctx = await account.context(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        const page = await openPage(ctx, server.base);
+        await page.locator('[data-guide="header.account"]').click();
+        await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
+        await settingsPane(page, "Extensions");
+        const toggle = page.getByRole("checkbox", { name: "Enable Reading digest" });
+        const sheet = page.getByRole("dialog", { name: "Enable Reading digest?" });
+        await toggle.click();
+        await sheet.waitFor();
+        assert(await sheet.evaluate((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth), "the question fits a phone");
+        await sheet.getByRole("button", { name: "Cancel" }).click();
+        await sheet.waitFor({ state: "hidden" });
+        assert(!await toggle.isChecked() && !(await saved()).enabled);
+        await toggle.click();
+        await sheet.getByRole("button", { name: "Enable", exact: true }).click();
+        await until(() => toggle.isChecked(), { what: "enabled with its answer" });
+        assertEq((await saved()).grants.ai, true);
+        // An account that turned it on before it asked for anything.
+        const { revision } = await saved();
+        await account.api(endpoint, { method: "PUT", body: { enabled: false, revision } });
+        await account.api(endpoint, { method: "DELETE", body: { revision: (await saved()).revision } });
+        await account.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
+        await page.evaluate(() => window.dispatchEvent(new Event("gamma:extensions")));
+        await page.getByText("Asks for a new permission. Answer it under Options.").waitFor();
+        await page.getByRole("button", { name: "Options for Reading digest" }).click();
+        const market = page.getByRole("dialog", { name: "Extension marketplace" });
+        const permission = market.locator('[data-setting="Use your AI"]');
+        await permission.getByText("New permission").waitFor();
+        assert(!await permission.getByRole("checkbox").isChecked(), "it stays off until then");
+        await permission.getByRole("checkbox").click();
+        await permission.getByText("New permission").waitFor({ state: "detached" });
+        await market.getByText("Set up an AI model in Settings → AI first.").waitFor();
+        assertEq((await saved()).grants.ai, true);
         assertNoProblems(page);
       } finally { await ctx.close(); }
     });

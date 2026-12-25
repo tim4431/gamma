@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { fmtDate, localeTag, t } from "../shared/i18n/i18n.js";
-import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, FlagIcon, LayoutIcon, MoreIcon, PanelTopIcon, RefreshIcon,
+import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, FlagIcon, LayoutIcon, MessageSquareIcon, MoreIcon, PanelTopIcon, RefreshIcon,
   ServerIcon, StarIcon, CodeIcon, TerminalIcon, TrashIcon, UploadIcon, ZapIcon } from "../shared/ui/Icons";
 import { MorphText } from "../shared/ui/MotionWidgets";
 import { Empty, FormNotice, Row, Section, Segmented, Toggle } from "../settings/SettingsKit";
@@ -10,6 +10,9 @@ import { extensionIcon } from "./ExtensionButton";
 import { DIRECTORY, reviewOf } from "./market";
 import MarketReadme from "./MarketReadme";
 import { hasLauncher } from "./model";
+import PermissionOptions from "./PermissionOptions";
+import { permissionRow } from "./PermissionSheet";
+import { added, answerable, unanswered } from "./permissions";
 
 export function Link({ href, children }) {
   return <a className="marketLink" href={href} target="_blank" rel="noreferrer">{children}<ExternalLinkIcon size={14} /></a>;
@@ -52,7 +55,11 @@ export function unavailable(item) {
 export const withdrawn = (item) => item.withdrawn &&
   t("Withdrawn from the extension directory: {reason}", { reason: item.withdrawn });
 
-export function Additions({ item }) {
+// `before`: the installed version, when `item` would replace it.
+export function Additions({ item, before = null }) {
+  const permissions = Object.keys(item.permissions || {});
+  const fresh = before ? added(item, before) : [];
+  const chat = (item.actions || []).filter((action) => action.chat);
   const locations = { tab: t("Workspace tab"), dialog: t("Dialog"), dock: t("Dock window") };
   const rows = [
     ...(item.views || []).map((v) => [PanelTopIcon, v.title || item.name, locations[v.location || "tab"]]),
@@ -62,12 +69,24 @@ export function Additions({ item }) {
       a.schedule ? t("Background · schedulable") : a.background ? t("Background action") : t("Server action")]),
     ...(item.activate ? [[ZapIcon, t("Runs when enabled"), t("Activation hook")]] : []),
   ];
-  if (!rows.length) return null;
-  return <Section title={t("What it adds")}>
-    {rows.map(([Icon, name, kind], index) => <Row key={index} icon={Icon} label={name}>
-      <span className="marketValue">{kind}</span>
-    </Row>)}
-  </Section>;
+  return <>
+    {permissions.length > 0 && <Section title={t("Permissions")}>
+      {permissions.map((name) => <Row key={name} {...permissionRow(item, name)}
+        tag={fresh.includes(name) ? <span className="uiTag warn">{t("New permission")}</span> : null}>
+        <span className="marketValue">{t("Asks each person")}</span>
+      </Row>)}
+    </Section>}
+    {rows.length > 0 && <Section title={t("What it adds")}>
+      {rows.map(([Icon, name, kind], index) => <Row key={index} icon={Icon} label={name}>
+        <span className="marketValue">{kind}</span>
+      </Row>)}
+    </Section>}
+    {chat.length > 0 && <Section title={t("What the chat's assistant can do with it")}>
+      {chat.map((action) => <Row key={action.id} icon={MessageSquareIcon} label={action.title} hint={action.chat.description}>
+        <span className="marketValue">{action.chat.changes ? t("Can change something") : t("Reads only")}</span>
+      </Row>)}
+    </Section>}
+  </>;
 }
 
 export function installHint(access, installs) {
@@ -169,7 +188,7 @@ function About({ item }) {
   </aside>;
 }
 
-export default function MarketDetails({ host, market, item, page, turn, busy, toggle, edit, publish, launch, problem, detail }) {
+export default function MarketDetails({ host, market, item, page, turn, busy, toggle, save, edit, publish, launch, problem, detail }) {
   const { source, listing, update, newer } = item;
   const { access, installs, manage, canInstall } = market;
   const valid = !item.missing && !item.incompatible;
@@ -226,6 +245,9 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
         { version: newer.version, required: newer.apiVersion })}</FormNotice> : null}
       {item.missing && !listing && <p className="reportModalHint">{t("No longer installed")}</p>}
       {install && !canInstall && !host.off ? <p className="reportModalHint">{installHint(access, installs)}</p> : null}
+      {valid && item.enabled && !host.off && shown !== "options" && unanswered(item).length ? <FormNotice tone="info">
+        {t("This version asks for a new permission.")} <button type="button" className="uiBtn sm" onClick={() => turn("options")}>{t("Review…")}</button>
+      </FormNotice> : null}
       <div className="marketActions">
         {actions}
         {menu.length > 0 && <ActionMenu iconOnly label={t("More actions")} icon={MoreIcon} items={menu} />}
@@ -239,7 +261,10 @@ export default function MarketDetails({ host, market, item, page, turn, busy, to
       </div>}
       {shown === "features" && <Additions item={item} />}
       {shown === "versions" && <Versions item={item} manage={canInstall} edit={edit} />}
-      {shown === "options" && <Options host={host} item={item} launcher={launcher} busy={busy} />}
+      {shown === "options" && <>
+        <Options host={host} item={item} launcher={launcher} busy={busy} />
+        {answerable(item) && <PermissionOptions item={item} busy={busy} save={(changes) => save(item, changes)} reload={host.reload} />}
+      </>}
     </div>
   </div>;
 }
