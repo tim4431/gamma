@@ -766,6 +766,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
       const endpoint = "/api/extensions/example.reading-count";
       try {
         await user.api(endpoint, { method: "PUT", body: { enabled: true, revision: "" } });
+        const { doc_id: pdf } = await user.upload("/api/uploads", makePdf([["Cold atoms"]]), "cold.pdf", "application/pdf");
+        await user.api("/api/blocks/by-doc/" + pdf, { method: "POST", body: { default_title: "Cold atoms" } });
         const page = await openPage(ctx, server.base);
         const dock = page.getByRole("region", { name: "Reading count" });
         const launch = page.locator('.extensionButton[data-extension="example.reading-count"]');
@@ -776,6 +778,8 @@ export async function extensionScenarios({ browser, openPage, step, assertNoProb
         await dock.getByRole("button", { name: "Show summary" }).click();
         const dialog = page.getByRole("dialog", { name: "Reading summary" });
         await dialog.getByText("1 page read").waitFor();
+        // This PDF and the welcome one. The sketchbook is a note and doesn't count.
+        await dialog.getByText("2 papers in this library").waitFor();
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
         await runCommand(page, "Count a finished page");
