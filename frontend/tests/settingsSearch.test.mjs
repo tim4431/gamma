@@ -26,7 +26,7 @@ const PANE_FILES = {
   citations: ["SettingsDialog.jsx", "SettingsCitations.jsx", "../citations/CitationChoices.jsx"],
   translation: ["SettingsTranslation.jsx"],
   keyboard: ["SettingsKeyboard.jsx"],
-  extensions: ["../extensions/ExtensionSettings.jsx"],
+  extensions: ["../extensions/ExtensionSettings.jsx", "../extensions/InstallAccess.jsx"],
   agents: ["SettingsDialog.jsx", "SettingsAgents.jsx"],
   ai: ["SettingsDialog.jsx", "SettingsAi.jsx", "ChatModels.jsx", "ProviderForm.jsx"],
   usage: ["SettingsDialog.jsx", "SettingsAiUsage.jsx"],

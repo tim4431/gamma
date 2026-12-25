@@ -57,8 +57,9 @@
   animation: surface-in var(--dur-slow) var(--ease-out);
 }
 /* A dialog opened as another closes takes its place on the dim that was
-   there (data-over, leave.js): only the dialog grows in. */
-.reportOverlay[data-over] { animation: none; }
+   there (data-over, leave.js): only the dialog grows in. Its own way out
+   fades that dim as any other's. */
+.reportOverlay[data-over]:not([data-leaving]) { animation: none; }
 /* One opened inside a dialog still arriving waits, unseen, for it to land
    (data-wait, DialogOverlay), then arrives itself. It can take the focus
    meanwhile, not a press. */

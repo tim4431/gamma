@@ -11,9 +11,10 @@ services:
       #   - ./data:/data
       - gamma-data:/data
     # environment:
-      # Allow server admins to install trusted GitHub extensions, including
-      # Python code that runs with the server's access to data and files.
-      # GAMMA_EXTENSION_INSTALL: "1"
+      # Admins can allow extension installs in Settings → Extensions. An
+      # extension's Python code runs with the server's access to data and
+      # files. "0" keeps installs off, whatever an admin chooses.
+      # GAMMA_EXTENSION_INSTALL: "0"
       # With a bind mount, set these to your host user's ids (`id -u` / `id -g`)
       # so the files Gamma creates belong to you instead of root:
       # PUID: 1000

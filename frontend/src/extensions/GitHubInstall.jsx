@@ -64,6 +64,9 @@ export default function GitHubInstall({ initial, host, market, close, show, view
   const canView = preview?.state === "installed" || preview?.state === "taken";
   const installed = host.items.find((item) => item.id === preview?.item.id);
   const listing = all.find((item) => item.id === preview?.item.id)?.listing;
+  // Refused: installs were turned off since this page read the catalog.
+  const { reread } = market;
+  const fail = (err) => { setError(err.message); if (err.status === 403) reread(); };
 
   useEffect(() => {
     if (!checking || !allowed) return undefined;
@@ -72,7 +75,7 @@ export default function GitHubInstall({ initial, host, market, close, show, view
     apiJson(base + "/market/preview", { ...init, signal: controller.signal }).then((result) => {
       if (!controller.signal.aborted) setPreview(result);
     }).catch((err) => {
-      if (!controller.signal.aborted) setError(err.message);
+      if (!controller.signal.aborted) fail(err);
     }).finally(() => {
       if (!controller.signal.aborted) setChecking(false);
     });
@@ -92,7 +95,7 @@ export default function GitHubInstall({ initial, host, market, close, show, view
         show(preview.item.id);
       }
     } catch (err) {
-      setError(err.message);
+      fail(err);
       setPreview(null);
     } finally { setBusy(false); }
   }

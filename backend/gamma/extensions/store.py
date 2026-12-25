@@ -95,6 +95,30 @@ def package_sources():
     return [(name.removeprefix(INSTALL), value) for name, value in rows]
 
 
+def _renew(conn, key, keep):
+    """Give every account of a package a new revision, so nothing that runs
+    now can store a result later. Returns the accounts as they were."""
+    previous = [Account(*row) for row in conn.execute(
+        f"SELECT {FIELDS} FROM extension_accounts WHERE extension_id = ?", (key,))]
+    conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))) "
+                 "WHERE extension_id = ?", (keep, key))
+    return previous
+
+
+def packages_switched(keys, publish):
+    """Managed code stops for everybody, or comes back. Each account keeps
+    its activation, settings and schedules. The caller holds the registry
+    lock, as for ``package_changed``."""
+    with connect_users_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = [account for key in keys for account in _renew(conn, key, True)]
+    publish()
+    for account in previous:
+        _stop(account)
+    for owner in {account.owner for account in previous}:
+        collab.publish_account(owner, NUDGE)
+
+
 def package_changed(key, *, source, updating, publish):
     """Commit the server's pointer and account revisions together. A crash
     before commit leaves an unreferenced code tree. A crash after it loads
@@ -106,10 +130,7 @@ def package_changed(key, *, source, updating, publish):
         else:
             conn.execute("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
                          (INSTALL + key, json.dumps(source), page_now()))
-        previous = [Account(*row) for row in conn.execute(
-            f"SELECT {FIELDS} FROM extension_accounts WHERE extension_id = ?", (key,))]
-        conn.execute("UPDATE extension_accounts SET enabled = enabled AND ?, revision = lower(hex(randomblob(12))) "
-                     "WHERE extension_id = ?", (updating, key))
+        previous = _renew(conn, key, updating)
         if not updating:
             conn.execute("UPDATE inbox_items SET archived_at = ? WHERE kind = 'extension' AND block_id = ? "
                          "AND archived_at IS NULL", (page_now(), key))
