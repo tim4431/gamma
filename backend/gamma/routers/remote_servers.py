@@ -1,18 +1,18 @@
-"""The other Gamma servers this computer's links name (gamma/remote_servers.py,
-docs/dev/https.md): the desktop app's own server only, as synced vaults (404
-elsewhere), a signed-in account's session only. What an address over plain
-http may be used for is the session's to ask (``POST /check``: it says
-nothing the account does not see); moving the account's links to a server's
-new address, and the certificates the shell trusts (gamma/tls_trust.py), take
-the shell's word, with no secret configured refused too
-(routers/shell.py ``shell_strict``)."""
+"""The other Gamma servers this server's links name (gamma/remote_servers.py,
+docs/dev/https.md), a signed-in account's session only. What an address over
+plain http may be used for is any session's to ask (``POST /check``: every
+server makes offline copies, and it says nothing the account does not see).
+The rest is the desktop app's own server's, as synced vaults (404
+elsewhere): moving the account's links to a server's new address, and the
+certificates the shell trusts (gamma/tls_trust.py), take the shell's word,
+with no secret configured refused too (routers/shell.py ``shell_strict``)."""
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import config, folder_links, remote_servers, tls_trust
 from ..auth import require_personal_user_id
-from .shell import SIGN_IN, account, require_shell_secret, shell_strict
+from .shell import SIGN_IN, require_shell_secret, shell_strict
 
 router = APIRouter(prefix="/api/remote-servers", tags=["remote-servers"])
 
@@ -51,12 +51,13 @@ class Pins(BaseModel):
 def check(payload: Check, request: Request):
     """``{url, vault?, workspace?}`` → ``{origin, scope: "loopback" | "lan"
     | "far", plain, existing, unsure, refused, warning}``
-    (``remote_servers.check``): what the desktop app asks before it mints a
+    (``remote_servers.check``): what an app's shell asks before it mints a
     token of that server, ``vault`` naming the vault a renewed token is
     for, ``workspace`` the channel's workspace there (none: a new vault or
     offline copy). 400 for an address that does not do."""
     try:
-        return remote_servers.check(payload.url, account(request), vault=payload.vault, workspace=payload.workspace)
+        return remote_servers.check(payload.url, require_personal_user_id(request, SIGN_IN), vault=payload.vault,
+                                    workspace=payload.workspace)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

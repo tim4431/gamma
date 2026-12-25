@@ -1855,6 +1855,73 @@ def test_a_redirect_from_the_remote_is_never_followed(monkeypatch):
             server.server_close()
 
 
+class _Page(BaseHTTPRequestHandler):
+    """A real server on loopback that answers every request ``status`` and
+    ``body``, as something in front of a Gamma server does."""
+
+    status, body = 200, b""
+
+    def _answer(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(self.status)
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    do_GET = do_POST = _answer
+
+    def log_message(self, *_args):
+        pass
+
+
+HTML = b"<html><head><title>nginx</title></head><body>no</body></html>"
+
+
+@pytest.mark.parametrize("status, body, answered, said", [
+    (403, HTML, 502, "127.0.0.1 answered 403 with a page that is not Gamma's: a proxy or firewall in front of it "
+                     "refused this computer"),
+    (502, HTML, 502, "127.0.0.1 answered 502 with a page that is not Gamma's: the proxy in front of it could not "
+                     "reach Gamma"),
+    (200, HTML, 502, "127.0.0.1 answered with a page that is not Gamma's: a sign-in or proxy in front of it, or "
+                     "another server at that address"),
+    (404, HTML, 502, "the remote answered 404: a page that is not Gamma's, from 127.0.0.1"),
+    (401, b'{"detail": "Invalid token"}', 400, "the remote did not accept the token"),
+])
+def test_a_clone_through_a_proxy_says_who_refused_it(monkeypatch, status, body, answered, said):
+    """Only Gamma's own 401 or 403 is the token's; a page of something in
+    front is named, never quoted (issue #210)."""
+    monkeypatch.setattr(sync_engine, "default_fetch", None)
+    local = Side("mirror_front")
+    server, url = _serving(type("Front", (_Page,), {"status": status, "body": body}))
+    try:
+        r = local.client.post("/api/mirrors", json={"remote_url": url, "token": "gamma_secret"})
+        assert (r.status_code, r.json()["detail"]) == (answered, said)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_proxys_body_limit_and_its_dead_upstream_are_named_in_the_status(monkeypatch):
+    monkeypatch.setattr(sync_engine, "default_fetch", None)
+    handler = type("Front", (_Page,), {"status": 413, "body": HTML})
+    server, url = _serving(handler)
+    try:
+        remote = sync_engine.Remote(url, "w1", "gamma_secret")
+        with pytest.raises(sync_engine.RemoteError) as e:
+            remote.post_file("/api/uploads", "a.pdf", PDF)
+        assert e.value.status == 413 and "client_max_body_size" in str(e.value) and "<" not in str(e.value)
+        handler.status = 502
+        for ask in (lambda: remote.get("/api/sync/changes"), lambda: remote.post_file("/api/uploads", "a.pdf", PDF),
+                    lambda: remote.get_bytes("/api/uploads/a.pdf")):
+            with pytest.raises(sync_engine.RemoteError) as e:
+                ask()
+            assert e.value.status == 0
+            assert gamma_sync.status_fields(e.value) == {"error_kind": "blocked", "blocked": "gateway"}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_a_round_the_remote_redirects_says_where_and_a_clean_one_forgets_it(monkeypatch):
     remote, local, mirror = _pair()
     inner = sync_engine.default_fetch

@@ -1485,10 +1485,10 @@ empty list), but `fetch`, which any member may ask for.
 | PATCH | `/computer-links/{id}` | `{asks}` → the link; `true` takes the shell's word, even on a server started with no secret (403), `false` the session alone; 404 another account's |
 | DELETE | `/computer-links/{id}` | the shell's word: `{ok, token_id}`; the turns of that server running here stop, the directories of their own of its conversations go |
 
-### The other servers' addresses and certificates (`routers/remote_servers.py`, prefix `/api/remote-servers`; the desktop app's own server only, 404 elsewhere) — see [https.md](https.md#routes)
+### The other servers' addresses and certificates (`routers/remote_servers.py`, prefix `/api/remote-servers`; but for `check`, the desktop app's own server only, 404 elsewhere) — see [https.md](https.md#routes)
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/remote-servers/check` | a session: `{url, vault?, workspace?}` → `{origin, scope: loopback\|lan\|far, plain, existing, unsure, refused, warning}`, what the shell asks before it mints a token there (`vault` the vault whose token is renewed, `workspace` the channel's there; neither for a new vault or offline copy) |
+| POST | `/remote-servers/check` | a session: `{url, vault?, workspace?}` → `{origin, scope: loopback\|lan\|far, plain, existing, unsure, refused, warning}`, what a desktop or mobile app asks before it mints a token there (`vault` the vault whose token is renewed, `workspace` the channel's there; neither for a new vault or offline copy) |
 | POST | `/remote-servers/move` | the shell's word, required (403 with no secret configured): `{from, to, dry_run?, plain_ok?}` → dry run `{from, to, kind, plain, moved: {vaults, computers, mirrors}}`; move `{from, to, kind, moved, revoke: [{workspace_id, token_id}]}`; 400/409/502 per [https.md](https.md#moving-a-servers-address) |
 | GET | `/remote-servers/pins` | the shell's word, required: `{pins: [{origin, sha256, subject, issuer, not_before, not_after, pinned_at}]}`; 404 on a hosted server |
 | PUT | `/remote-servers/pins` | the shell's word, required: `{pins: [...]}`, the whole list → `{pins}`, and a vault or channel resting after a certificate failure tries again at once; 400 with words for one that does not do; 404 on a hosted server |
