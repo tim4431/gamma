@@ -154,22 +154,19 @@ def document_search(payload: DocumentSearch, request: Request):
         raise HTTPException(status_code=413, detail=f"a search names at most {MAX_SEARCH_PAGES} pages")
     if payload.cursor and not payload.cursor.isdigit():
         raise HTTPException(status_code=400, detail="bad cursor")
-    formats = INDEXED_FORMATS if payload.formats is None else tuple(payload.formats)
-    bad = sorted(set(formats) - set(INDEXED_FORMATS))
+    bad = sorted(set(payload.formats or ()) - set(INDEXED_FORMATS))
     if bad:
         raise HTTPException(status_code=400, detail=f"unknown format: {', '.join(bad)}")
     q = (payload.q or "").strip()
     limit = max(1, min(int(payload.limit or 20), 100))
     offset = int(payload.cursor or 0)
-    if not q:
+    if not q or payload.pages == [] or payload.formats == []:
         return {"results": [], "indexing": 0}
     with connect_pages_db(ws) as conn:
-        docs, pages, titles = hits.docs_of(root_pages(conn), keep=scope_pages(conn, payload), formats=formats)
+        selected = root_pages(conn, keep=scope_pages(conn, payload), formats=payload.formats)
         if payload.exclude:
-            for hash in list(pages):
-                pages[hash] = [p for p in pages[hash] if p != payload.exclude]
-                if not pages[hash]:
-                    del pages[hash], docs[hash]
+            selected.pop(payload.exclude, None)
+        docs, pages, titles = hits.docs_of(selected)
         if not docs:
             return {"results": [], "indexing": 0}
         with connect_data_db(ws) as data:

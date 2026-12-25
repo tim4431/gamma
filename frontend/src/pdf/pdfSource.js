@@ -7,8 +7,8 @@
 // browser's HTTP cache and the IndexedDB copy then make every later open
 // free. Large files are opened by pdf.js range requests instead, so the first
 // page is on screen after a few hundred KB rather than after the whole file;
-// a whole copy is fetched into IndexedDB afterwards (browsers never store 206
-// responses), so the second open is warm too. The /api/pdf proxy streams from
+// a whole copy goes into IndexedDB afterwards when it fits the cache, so the
+// second open is warm too. The /api/pdf proxy streams from
 // its upstream and cannot answer ranges: it always downloads whole.
 
 import { fileHash } from "../documents/pageDocument.js";
@@ -16,8 +16,12 @@ import { fileHash } from "../documents/pageDocument.js";
 // Above this an uncached upload is opened by range requests. See the
 // mid-size text and image measurements in docs/research/performance.md.
 export const WHOLE_MAX_BYTES = 4 * 1024 * 1024;
-// pdf.js range chunk. 256 KB: a page's objects usually sit within one or two.
+// Most pages fit in one or two ranges. With large page images, pdf.js can
+// visit a dictionary per page just to open the document. Read less of each
+// image then. Smaller ranges on a long, light book cost more round trips.
 export const RANGE_CHUNK = 256 * 1024;
+const SCAN_CHUNK = 64 * 1024;
+const LARGE_PAGE_BYTES = 192 * 1024;
 // Give the viewer's ranges this long after first paint to finish the
 // download before fetching a separate copy for IndexedDB.
 export const BACKFILL_DELAY_MS = 3000;
@@ -51,13 +55,14 @@ export function chooseTransport({ url, bytes, cached = false }) {
 // load-bearing one: with autofetch off but streaming on, pdf.js's full-file
 // reader keeps running underneath and saturates the link the range requests
 // are racing, while the log looks healthy.
-export function rangeOpenOptions(url) {
+export function rangeOpenOptions(url, info) {
+  const largePages = info?.pages > 1 && info.bytes / info.pages >= LARGE_PAGE_BYTES;
   return {
     url,
     disableAutoFetch: true,
     disableRange: false,
     disableStream: true,
-    rangeChunkSize: RANGE_CHUNK,
+    rangeChunkSize: largePages ? SCAN_CHUNK : RANGE_CHUNK,
     withCredentials: true,
   };
 }

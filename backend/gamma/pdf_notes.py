@@ -70,7 +70,7 @@ from pypdf.generic import (
 from . import pdf_cards, pdf_free_space
 from .logbuf import log
 from .pdf_cards import BAR, FONT_SIZE, LEADING, PAD_X, PAD_Y, clip, inner_width
-from .pdf_export import display_size, page_frame, parse_css_color, pdf_data, to_display, working_copy
+from .pdf_export import display_size, finish_pdf, page_frame, parse_css_color, pdf_data, to_display, working_copy
 from .pdf_glyphs import GlyphFonts
 from .pdf_image import XObjectStore
 from .pdf_typeset import fill_rect, finalize_cid, font_resources, num
@@ -410,8 +410,9 @@ def _anchor(pos, page_w: float, page_h: float):
 # --- entry point --------------------------------------------------------------
 
 def render_notes(source: Path | bytes | PdfWriter, highlights, *, notes_at: str = "beside", stored=None,
-                 resolve_ref=None) -> tuple[bytes, int]:
-    """Return (pdf bytes with the cards drawn, cards drawn).
+                 resolve_ref=None, dest: Path | None = None) -> tuple[bytes | Path, int]:
+    """Return the PDF (bytes or the supplied destination) and card count.
+    A writer passed as ``source`` is consumed by this final layer.
 
     ``highlights``: ``[{position: <pdf_position dict>, color: <css string>,
     blocks: [(depth, markdown, threads)], threads: [thread, …],
@@ -434,6 +435,8 @@ def render_notes(source: Path | bytes | PdfWriter, highlights, *, notes_at: str 
     """
     if notes_at not in NOTES_AT:
         raise ValueError(f"notes_at must be one of {NOTES_AT}")
+    if not highlights:
+        return finish_pdf(source, dest), 0
     writer = working_copy(source)
     pages = writer.pages
     frames = [page_frame(page) for page in pages]
@@ -473,14 +476,15 @@ def render_notes(source: Path | bytes | PdfWriter, highlights, *, notes_at: str 
             beside.setdefault(index, []).extend(
                 Card(group, anchor, color, None, thread, quote) for quote, thread in threads)
     if not beside and not on_page:
-        return pdf_data(source), 0
+        return finish_pdf(source, dest), 0
 
     col_w = _column_width(max(w for w, _h in sizes))
     extra = COLUMN_GAP + col_w + EDGE if beside else 0.0
-    # Only on-page cards need a snapshot for MuPDF to locate free space.
+    # MuPDF closes the snapshot before we overwrite it with the final PDF.
     bounds = {}
     if on_page:
-        bounds = pdf_free_space.page_bounds(pdf_data(source) if isinstance(source, PdfWriter) else source, on_page)
+        bounds = pdf_free_space.page_bounds(
+            pdf_data(source, dest) if isinstance(source, PdfWriter) else source, on_page)
     images = XObjectStore(writer, stored)
     glyphs = GlyphFonts(writer)
     head = writer._add_object(_stream(b"q\n"))
@@ -525,4 +529,4 @@ def render_notes(source: Path | bytes | PdfWriter, highlights, *, notes_at: str 
 
     glyphs.finalize()
     finalize_cid(writer)
-    return pdf_data(writer), drawn
+    return finish_pdf(writer, dest), drawn

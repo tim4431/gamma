@@ -13,6 +13,7 @@
 // request, a CID font drawn from the CMaps the build ships, and selection
 // along lines of Chinese and English on a 125% screen at two zooms.
 import { MAC, embeddedWidth, launchBrowser } from "../harness.mjs";
+import { BACKFILL_DELAY_MS } from "../../../src/pdf/pdfSource.js";
 
 export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, until, assert, assertNoProblems, openPage }) {
   const PAGES = 300;
@@ -201,6 +202,32 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
 
   // ---- behaviours -----------------------------------------------------------
 
+  await step("pdf load: a book larger than the cache paints while its manifest is pending and stays on ranges", async () => {
+    // Advertise the size on HEAD so the test needs no 513 MiB fixture.
+    // The worker still reads the real 300-page document.
+    const c = await account.context(browser);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await c.route("**/api/pdf-info/**", async (route) => { await gate; await route.continue(); });
+    await c.route("**/api/uploads/**", (route) => route.request().method() === "HEAD"
+      ? route.fulfill({ status: 200, headers: { "content-length": String(513 * 1024 * 1024) } })
+      : route.continue());
+    try {
+      const p = await openPage(c);
+      const stat = await meter(p, false);
+      await p.goto(A.url, { waitUntil: "domcontentloaded" });
+      await until(async () => (await paintCount(p)) > 0, { timeout: 15000, what: "paint before the manifest" });
+      release();
+      await p.waitForTimeout(BACKFILL_DELAY_MS + 1000);
+      assert(stat.ranges > 0 && !stat.whole, stat.text());
+      assert(!await hasDiskCopy(p, A.up.source_url), "a book over the byte limit stays out of IndexedDB");
+      assertNoProblems(p);
+    } finally {
+      release();
+      await c.close();
+    }
+  });
+
   await step("pdf load: page boxes come from the manifest — a landscape page far below the fold has its own shape", async () => {
     // 40 pages so page 30 sits well past the render look-ahead: its box is
     // never measured by pdf.js here, so a landscape box can only have come
@@ -220,6 +247,16 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
     assert(!(await p.$('[data-page="30"] .textLayer span')), "page 30 is not rendered (below the look-ahead)");
     assert(Math.abs(first.width / first.height - 612 / 792) < 0.02, `page 1 portrait: ${first.width}x${first.height}`);
     assert(Math.abs(wide.width / wide.height - 792 / 612) < 0.02, `page 30 landscape: ${wide.width}x${wide.height}`);
+    // A small file uses one whole GET. Handing bytes to the worker must
+    // leave the IndexedDB copy intact for a new tab.
+    await until(() => hasDiskCopy(p, up.source_url), { what: "small PDF stored on disk" });
+    const warm = await openPage(c);
+    const stat = await meter(warm, false);
+    await warm.goto(p.url());
+    await waitPainted(warm, 0);
+    await until(async () => (await pageText(warm, 1)).includes("Narrow page 1"), { what: "cached page text" });
+    assert(!stat.whole && !stat.ranges, stat.text());
+    assertNoProblems(warm);
     assertNoProblems(p);
     await c.close();
   });

@@ -35,7 +35,8 @@ from pydantic import BaseModel
 from .. import comments, workspaces
 from ..auth import actor_of, require_user_id, require_ws, resolve_ws, share_scope, writer_client, ws_role
 from ..blocks_store import FOLDERS, LABELS
-from ..db import SQL_FILE_NAME, connect_pages_db
+from ..db import SQL_FILE_NAME, SQL_STORED_FILE_NAME, connect_pages_db
+from ..json_response import OrjsonResponse
 from ..ops import OpError, delete_tree
 from ..vault.remote import Refused
 from ..work_folders import detach, elsewhere, file_search, paths
@@ -168,7 +169,7 @@ def _order(sort: str, desc: bool) -> str:
     the id in ``order`` too when the sort is by name."""
     way = "DESC" if desc else "ASC"
     then = way if sort == "name" else "ASC"
-    name = f"json_extract(properties, '$.file_name') COLLATE NOCASE {then}, content COLLATE NOCASE {then}"
+    name = f"{SQL_STORED_FILE_NAME} COLLATE NOCASE {then}, content COLLATE NOCASE {then}"
     first = {"name": "",
              "format": f"COALESCE(json_extract(properties, '$.doc.format'), 'markdown') {way}, ",
              "size": f"json_extract(properties, '$.doc.size') IS NULL, json_extract(properties, '$.doc.size') {way}, ",
@@ -180,7 +181,7 @@ def _order(sort: str, desc: bool) -> str:
 def folder_pages(folder_id: str, request: Request, sort: str = "name", order: str = "", offset: int = 0,
                  limit: int = FOLDER_PAGES):
     """A work folder's directory, page by page: the files filed directly in
-    the folder ``folder_id`` (their ``folders[0]``, ``idx_ub_dir``), W itself
+    the folder ``folder_id`` (their ``folders[0]``), W itself
     or a folder below it, whatever the library lists — ``{folder, pages:
     [row], offset, next, total, seq}``, ``next`` the offset of the next page
     (null at the end), ``seq`` the change log's as the rows were read (the
@@ -212,7 +213,10 @@ def folder_pages(folder_id: str, request: Request, sort: str = "name", order: st
             raise HTTPException(status_code=400, detail=NOT_A_DIRECTORY)
         if not conn.in_transaction:
             conn.execute("BEGIN")  # the rows and the count of one snapshot
-        where = "INDEXED BY idx_ub_dir WHERE parent_id = 'root' AND work_folder IS NOT NULL AND first_folder = ?"
+        # Walk the name index in either direction. Other sorts only need
+        # the smaller directory index to select the files.
+        index = "idx_ub_dir_name" if sort == "name" else "idx_ub_dir"
+        where = f"INDEXED BY {index} WHERE parent_id = 'root' AND work_folder IS NOT NULL AND first_folder = ?"
         total = conn.execute(f"SELECT COUNT(*) FROM unified_blocks {where}", (folder_id,)).fetchone()[0]
         rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks {where} "
                             f"ORDER BY {_order(sort, desc)} LIMIT ? OFFSET ?", (folder_id, limit, offset)).fetchall()
@@ -221,8 +225,8 @@ def folder_pages(folder_id: str, request: Request, sort: str = "name", order: st
         conn.rollback()
     pages = [{**page_summary(r, ""), "open_comments": counts.get(r[0], 0)} for r in rows]
     end = offset + len(rows)
-    return {"folder": folder_id, "pages": pages, "offset": offset, "next": end if end < total else None,
-            "total": total, "seq": seq}
+    return OrjsonResponse({"folder": folder_id, "pages": pages, "offset": offset,
+                           "next": end if end < total else None, "total": total, "seq": seq})
 
 
 def _file_row(tree: Tree, row, shared: str = "") -> dict:

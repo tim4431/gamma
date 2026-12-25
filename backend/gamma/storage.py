@@ -42,6 +42,8 @@ import urllib.parse
 from pathlib import Path
 from stat import S_ISREG  # not ``import stat``: the module's own stat() would shadow it
 
+import orjson
+
 from . import config, pdf_meta
 from .db import connect_vaults_db, ws_uploads_dir
 from .documents.formats import EXTENSION_RE
@@ -774,17 +776,16 @@ def is_linked(ws: str, name: str) -> bool:
                             (ws, name)).fetchone() is not None
 
 
-def linked_names(ws: str, names) -> set[str]:
-    """Which of ``names`` a linked file goes by (``is_linked`` for many, in
-    one query): what the search index probes before it counts a document
-    pending. Empty where links are not kept."""
-    names = [*names]  # not list(): this module's own list() would shadow it
+def linked_names(ws: str, names: list[str], *, limit: int) -> set[str]:
+    """The first ``limit`` linked names in input order. A file with several
+    paths uses one slot. Empty where links are not kept."""
     if not names or not config.folder_links_enabled():
         return set()
     with connect_vaults_db() as conn:
         return {r[0] for r in conn.execute(
-            "SELECT DISTINCT name FROM linked_files WHERE ws = ? AND name IN (SELECT value FROM json_each(?))",
-            (ws, json.dumps(names)))}
+            "SELECT n.value FROM json_each(?) n WHERE EXISTS "
+            "(SELECT 1 FROM linked_files WHERE ws = ? AND name = n.value) ORDER BY n.key LIMIT ?",
+            (orjson.dumps(names).decode(), ws, limit))}
 
 
 def delete(ws: str, name: str) -> None:

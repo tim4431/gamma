@@ -352,6 +352,7 @@ def test_document_search_keeps_to_the_pages_it_names():
     assert hits(pages=[paper["id"]])["indexing"] == 0
     assert keys(hits(pages=[paper["id"]])) == [("pppaper01", 1)]
     assert hits(pages=[]) == {"results": [], "indexing": 0}
+    assert hits(formats=[]) == {"results": [], "indexing": 0}
     first = hits(pages=[book["id"], paper["id"]], limit=4)
     assert [d for d, _ in keys(first)] == ["ppbook001"] * 3 + ["pppaper01"] and first["next"] == "4"
     rest = hits(pages=[book["id"], paper["id"]], limit=100, cursor="4")
@@ -497,7 +498,13 @@ def test_a_file_hit_names_its_path_and_line():
     assert {k: by_page[library][k] for k in ("path", "work_folder", "language", "line", "lines")} == {
         "path": "", "work_folder": "", "language": "plaintext", "line": 1, "lines": [1, 1]}
 
-    assert {h["page_id"] for h in _documents(c, "gradient", folders=[W])["results"]} == {method, twin}
+    with connect_pages_db(ws) as conn:
+        keep = {method, twin, W, "unknown"}
+        assert list(root_pages(conn, keep=keep, formats=["text"])) == [method, twin]
+        assert root_pages(conn, keep=keep, formats=["pdf"]) == {}
+    both = _documents(c, "gradient", folders=[W], pages=[twin, method, method, library], formats=["text"])
+    assert [h["page_id"] for h in both["results"]] == [method, twin]
+    assert [h["page_id"] for h in _documents(c, "gradient", folders=[W], exclude=method)["results"]] == [twin]
     assert [h["page_id"] for h in _documents(c, "gradient", folders=[D])["results"]] == [method]
     assert _documents(c, "gradient", formats=["pdf"])["results"] == []
     assert _documents(c, "subsection fit", folders=[D])["results"][0]["line"] == 45

@@ -113,8 +113,14 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    (4 MiB) one GET puts the file in the browser's HTTP cache and
    IndexedDB. Above that, pdf.js opens the URL itself
    by **range requests**
-   (`disableRange: false`, `disableStream: true`, `disableAutoFetch: true`,
-   256 KB chunks): the xref, the page tree and only the pages being drawn.
+   (`disableRange: false`, `disableStream: true`, `disableAutoFetch: true`).
+   The usual chunk size is 256 KiB. A multi-page file averaging at least
+   192 KiB per page uses 64 KiB chunks in the viewer. On scans with page
+   dictionaries spread throughout the file, this fetches less of each
+   image as pdf.js walks the page tree. Long books with lighter pages
+   benefit from fewer round trips. When HEAD wins, the viewer gives the
+   manifest up to 40 ms more to supply a page count, then uses 256 KiB
+   if it still has none.
    `disableStream` is the flag that matters; with autofetch off but streaming
    on, pdf.js's full-file reader keeps running underneath and saturates the
    link the ranges race. pdf.js resolves the URL to an absolute one before
@@ -125,7 +131,8 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    cannot answer ranges. It always downloads whole, and redirects to
    `/api/uploads` once a local copy exists.
 
-   A range open still needs a full copy for IndexedDB. After **first
+   A range open needs a full copy for IndexedDB only if the file fits
+   the cache. Larger files stay on ranges. After **first
    paint**, `backfillLocalCopy` gives the reader's range requests three
    seconds to finish the file. If `getDownloadInfo()` reports completion,
    `getData()` supplies all the bytes already in the worker, as on a
@@ -135,11 +142,12 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    cover the cutoff and the extra traffic on a partial read.
 
    The IndexedDB cache (`gamma-pdf-cache`, version 2) keeps the newest
-   `DISK_CACHE_MAX` papers (30) and at most `DISK_CACHE_MAX_BYTES` (512 MB)
+   `DISK_CACHE_MAX` papers (30) and at most `DISK_CACHE_MAX_BYTES` (512 MiB)
    of them: the buffers sit in one store and their dates and sizes in
-   another (`meta`), so the eviction walk reads sizes, never a buffer. A
-   buffer that is also handed to pdf.js is copied before it is stored (pdf.js
-   transfers it to the worker); the backfill's download is stored as it is.
+   another (`meta`), so the eviction walk reads sizes, never a buffer.
+   On a whole download, the memory and disk caches share the original
+   buffer. Only the worker gets a copy because pdf.js transfers its buffer.
+   An oversized whole download goes straight to the worker.
 4. **Layout from the manifest, or measured.** When the manifest describes
    the opened file (same page count) its sizes are used and the eight-page
    measure loop and the 50-page background refinement are skipped, which also
@@ -147,8 +155,9 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    caused. Without a manifest (proxy URLs, a failed read) the old path
    measures the first eight pages, estimates the rest from the typical one
    among them (`typicalPageIndex`, so a cover of another size does not set
-   the layout or the fit-width zoom) and refines in the background. Bytes from the cache wait at most
-   250 ms for the manifest; measuring is still correct, only slower.
+   the layout or the fit-width zoom) and refines in the background. Once
+   pdf.js opens the document, the viewer waits at most 250 ms for a late
+   manifest before measuring.
 
 **Coming back to a document.** A page with no PDF unmounts the viewer
 (a notes page's tab, the library), and a document taking another's place

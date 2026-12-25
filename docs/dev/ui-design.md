@@ -584,6 +584,12 @@ two-sided grips as an image (`shared/ui/ResizeGrip.jsx`). A Mermaid diagram
 follows the color scheme; an SVG drawing keeps a white page in every theme,
 like a picture.
 
+For a single plain sentence, `editor/mdScan.js`'s `isPlainParagraph`
+recognizes a small set of letters, numbers and punctuation that Markdown
+leaves unchanged. `BlockMarkdown` renders that text as a React child of
+`<p>`. Markup, links (including GFM's bare `www.`), multi-line content
+and tracked changes go through the full parser.
+
 Rendered note HTML is untrusted, including collaborative notes and imports.
 `editor/noteSanitize.js` runs `rehype-sanitize` after `rehype-raw` and before
 KaTeX. It removes executable documents, forms, global styles and event

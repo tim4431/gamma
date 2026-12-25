@@ -331,7 +331,7 @@ async function diskCacheGet(url) {
     db = await idbOpen();
     const meta = await idbReq(db.transaction("meta").objectStore("meta").get(url));
     if (!meta) return null;
-    if (Date.now() - meta.at > DISK_CACHE_TTL_MS) {
+    if (meta.bytes > DISK_CACHE_MAX_BYTES || Date.now() - meta.at > DISK_CACHE_TTL_MS) {
       const tx = db.transaction(["pdfs", "meta"], "readwrite");
       tx.objectStore("pdfs").delete(url);
       tx.objectStore("meta").delete(url);
@@ -345,18 +345,16 @@ async function diskCacheGet(url) {
   }
 }
 
-// `owned`: the caller keeps no use for `buf` (the backfill's download), so
-// it is stored as it is; otherwise it is copied first, synchronously, before
-// the caller hands it to pdf.js (which transfers it to the worker).
-async function diskCachePut(url, buf, { owned = false } = {}) {
+// The worker gets its own copy in openWhole. IndexedDB can use the original.
+async function diskCachePut(url, buf) {
+  if (buf.byteLength > DISK_CACHE_MAX_BYTES) return;
   let db;
   try {
-    const copy = owned ? buf : buf.slice(0);
     db = await idbOpen();
     const tx = db.transaction(["pdfs", "meta"], "readwrite");
     const pdfs = tx.objectStore("pdfs"), meta = tx.objectStore("meta");
-    pdfs.put(copy, url);
-    await idbReq(meta.put({ at: Date.now(), bytes: copy.byteLength }, url));
+    pdfs.put(buf, url);
+    await idbReq(meta.put({ at: Date.now(), bytes: buf.byteLength }, url));
     // Evict the oldest entries past the count and the byte caps. The "meta"
     // rows are small: the walk reads every date and size, never a buffer.
     const rows = await idbReq(meta.index("at").getAll());
@@ -401,12 +399,12 @@ async function backfillLocalCopy(url, doc) {
     if (complete) {
       // The ranges already supplied every byte, as on a one-page scan.
       const bytes = await doc.getData();
-      await diskCachePut(url, bytes.buffer, { owned: true });
+      await diskCachePut(url, bytes.buffer);
     } else {
       // Asking pdf.js for missing bytes would tie up later page requests
       // behind the same download. Keep its reader free for jumps.
       const resp = await fetch(withShare(url), { credentials: "include" });
-      if (resp.ok) await diskCachePut(url, await resp.arrayBuffer(), { owned: true });
+      if (resp.ok) await diskCachePut(url, await resp.arrayBuffer());
     }
   } catch {} finally {
     backfilling.delete(url);
@@ -487,24 +485,22 @@ async function readBody(resp, onChunk) {
   return buf.buffer;
 }
 
-// Download a PDF (cache-first) and report progress phases to the host:
+const cachedPdf = (url) => PDF_CACHE.get(url) || diskCacheGet(url);
+
+// pdf.js transfers the buffer to the worker. Only cacheable files need a
+// copy to keep the original available to IndexedDB and the next viewer.
+function openWhole(lib, buf, viewerUrl) {
+  const keep = buf.byteLength <= DISK_CACHE_MAX_BYTES;
+  if (keep && viewerUrl) cachePdf(viewerUrl, buf);
+  const data = keep ? buf.slice(0) : buf;
+  return lib.getDocument(openParams({ data, disableAutoFetch: true, disableRange: true })).promise;
+}
+
+// Download a cache miss and report progress phases to the host:
 // start → progress (bytes) → done, or error {detail}. Returns the
 // ArrayBuffer, or null when the load failed or was cancelled (both already
 // reported via onLoadState).
 async function fetchPdfData(url, onLoadState, isCancelled) {
-  const cached = PDF_CACHE.get(url);
-  if (cached) {
-    // Settles a task row registered before the load (URL-box opens);
-    // ordinary cache hits have no row and ignore this.
-    onLoadState?.(url, { phase: "cached" });
-    return cached;
-  }
-  const disk = await diskCacheGet(url);
-  if (disk) {
-    if (isCancelled()) return null;
-    onLoadState?.(url, { phase: "cached" });
-    return disk;
-  }
   // Stall watchdog: abort when the connection goes silent — the proxy may sit
   // for a while before its upstream download produces the first byte, but a
   // connection with no bytes for STALL_MS is dead, not slow. The same
@@ -543,7 +539,7 @@ async function fetchPdfData(url, onLoadState, isCancelled) {
     total = parseInt(resp.headers.get("content-length") || "0", 10) || 0;
     const data = await readBody(resp, beat);
     if (isCancelled()) return null;
-    diskCachePut(url, data); // fire-and-forget; copies the buffer synchronously
+    diskCachePut(url, data); // fire-and-forget
     onLoadState?.(url, { phase: "done", bytes: data.byteLength });
     return data;
   } catch (e) {
@@ -577,9 +573,9 @@ export async function openPdfDocument(url, { ranged = false } = {}) {
       return lib.getDocument(openParams(rangeOpenOptions(withShare(url)))).promise;
     }
   }
-  const data = await fetchPdfData(url, null, () => false);
+  const data = await cachedPdf(url) || await fetchPdfData(url, null, () => false);
   if (!data) throw new Error("the PDF could not be read");
-  return lib.getDocument(openParams({ data: data.slice(0), disableAutoFetch: true, disableRange: true })).promise;
+  return openWhole(lib, data);
 }
 
 // Handwriting, text boxes and the other page marks (markup/MarkupLayers.jsx):
@@ -1289,17 +1285,20 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           const lay = layoutFromManifest(m, { width: FALLBACK_W, height: FALLBACK_H });
           if (lay) commitSkeleton(url, lay);
         });
-        let data = PDF_CACHE.get(url) || (await diskCacheGet(url));
+        let data = await cachedPdf(url);
         if (cancelled) return;
-        let openedByRange = false;
+        let range = null;
         if (data) {
           report({ phase: "cached" });
         } else {
           // Size from the manifest or a HEAD, whichever answers first.
           const bytes = docIdOf(url) ? await firstValue([manifestP.then((m) => m?.bytes), fetchSize(url)]) : null;
           if (cancelled) return;
-          openedByRange = chooseTransport({ url, bytes }) === "range";
-          if (!openedByRange) {
+          if (chooseTransport({ url, bytes }) === "range") {
+            // HEAD often wins by a few ms. Let a ready manifest size the
+            // ranges without waiting for a long book to be measured.
+            range = { bytes, pages: (await withTimeout(manifestP, 40))?.pages };
+          } else {
             data = await fetchPdfData(url, (_url, st) => report(st), () => cancelled);
             if (!data || cancelled) return;
           }
@@ -1308,23 +1307,21 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
         if (cancelled) return;
         report({ phase: "parsing" });
         let doc;
-        if (openedByRange) {
+        if (range) {
           // pdf.js fetches the url itself (absolute, once resolved); the fetch
           // wrapper in utils.js tags same-origin absolute urls with the
           // workspace header too, so the ranges land in the right library.
-          doc = await pdfjsLib.getDocument(openParams(rangeOpenOptions(withShare(url)))).promise;
+          doc = await pdfjsLib.getDocument(openParams(rangeOpenOptions(withShare(url), range))).promise;
         } else {
-          cachePdf(url, data); // insert or bump LRU position
-          doc = await pdfjsLib.getDocument(openParams({ data: data.slice(0), disableAutoFetch: true, disableRange: true })).promise;
+          doc = await openWhole(pdfjsLib, data, url);
         }
         if (cancelled) { doc.destroy().catch(() => {}); return; }
         report({ phase: "opened" }); // pdf.js has the document: xref and page tree parsed
         const n = doc.numPages;
         // Exact page sizes from the manifest when it describes this file.
-        // Bytes from the cache do not wait long for it: a manifest computed
-        // for the first time (a long file nobody has opened) may take a
-        // second, and measuring is the older, still-correct path.
-        const manifest = await (data ? withTimeout(manifestP, 250) : manifestP);
+        // A first-time manifest for a long book can take seconds. Once
+        // the worker is ready, fall back to measuring if it is still late.
+        const manifest = await withTimeout(manifestP, 250);
         if (cancelled) { doc.destroy().catch(() => {}); return; }
         const fromManifest = manifest && manifest.pages === n
           ? layoutFromManifest(manifest, { width: FALLBACK_W, height: FALLBACK_H }) : null;
@@ -1351,7 +1348,7 @@ function PdfViewer({ url, citation = null, highlights, pdfScaleValue, scrollRef,
           for (let i = heights.length; i < n; i++) { heights.push(heights[typical] || FALLBACK_H); widths.push(widths[typical] || FALLBACK_W); }
         }
         const exact = !!fromManifest || n <= EXACT;
-        if (openedByRange) awaitingBackfill.add(doc);
+        if (range && range.bytes <= DISK_CACHE_MAX_BYTES) awaitingBackfill.add(doc);
         commitDoc(url, doc, heights, widths, exact);
         if (exact) return;
         // Refine the estimated heights in the background (long docs without

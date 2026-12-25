@@ -53,6 +53,11 @@ that needs more of a page (BibTeX, citation, summary, full metadata) reads
 the page itself; the metadata popover, the export dialog and the page
 header all work on the open page's block.
 
+Returning Home and waking a window read the listing again. The browser
+can reuse an unchanged listing after the server validates its
+[`ETag`](api.md). The server compares the full snapshot so a preview
+edit or a change to a folder also refreshes the window.
+
 Quick open ([QuickOpen.jsx](../../frontend/src/library/QuickOpen.jsx)) is the
 keyboard way into the library from anywhere: Ctrl+P (the `app.quickOpen`
 command, [hotkeys.md](hotkeys.md); not in a share view) opens a palette over
@@ -773,6 +778,15 @@ labels or the pages it is in: "Listing and counting" under
 Ctrl+P and the chat's page pickers): the workspace search's typo-tolerant title scorer, case/diacritic-
 folded, every whitespace term must hit the title or a chip, and title hits
 outrank chip-only ones.
+
+The scorer prepares each term once per query. A first-letter typo costs
+two edits. For five to eight characters the scorer can skip every word
+with a different initial. For longer terms even a swap of the first two
+letters leaves the rest intact, so the same shortcut works when that
+suffix is absent. The ordinary edit distance still scores the candidates.
+Quick open builds the filing chips once per top-level page and only walks
+up the page tree for sub-pages. The [timings](../research/performance.md#library-search-as-you-type)
+include the home filter as well.
 
 The box reads no notes and no document text, and points to the search that
 does (`ListSearchElsewhere`). With nothing matched, a banner above the listing

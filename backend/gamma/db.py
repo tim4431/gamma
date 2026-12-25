@@ -1026,28 +1026,30 @@ BLOCK_HOT_COLUMNS = {
 # that names its condition as written.
 SQL_IN_LISTING = ("(work_folder IS NULL OR json_type(properties, '$.library') = 'true' "
                   "OR (json_type(properties, '$.pinned') = 'text' AND json_extract(properties, '$.pinned') != ''))")
-# A work folder's file by its name (GET /api/files): its ``file_name``, or
-# its title for a note made in Gamma that its vault has not named yet. Here
-# for SQL_IN_LISTING's reason: idx_ub_file_name repeats it, and SQLite uses
-# an expression index only for a query that names the expression as written.
-SQL_FILE_NAME = "COALESCE(json_extract(properties, '$.file_name'), content)"
+# A card takes text from the page's direct children. Index just those
+# candidates so a page full of highlights needs no JSON reads on every visit.
+SQL_IN_PREVIEW = "parent_id = page_id AND content != '' AND kind != 'highlight'"
+# A directory sorts by file_name, then title. A search uses the title
+# when the vault has not named the file yet. SQLite needs the expressions
+# in these queries to match their indexes exactly.
+SQL_STORED_FILE_NAME = "json_extract(properties, '$.file_name')"
+SQL_FILE_NAME = f"COALESCE({SQL_STORED_FILE_NAME}, content)"
 BLOCK_HOT_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_ub_page ON unified_blocks(page_id)",
     "CREATE INDEX IF NOT EXISTS idx_ub_kind ON unified_blocks(kind)",
     "CREATE INDEX IF NOT EXISTS idx_ub_doc ON unified_blocks(doc_id) WHERE doc_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_parent_page ON unified_blocks(parent_page) WHERE parent_page IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_deleted_with ON unified_blocks(deleted_with) WHERE deleted_with IS NOT NULL",
-    # the library listing in its order; a work folder's directory, its files
-    # and their counts; a work folder's files, those in Recently deleted
-    # too; quick open's files by name, the name's expression covered. Once
-    # ANALYZE (db_maintenance's PRAGMA optimize) has its numbers,
-    # idx_ub_parent's few rows a parent on average win the planner over the
-    # first two, and the planner never takes the fourth unaided, so their
-    # readers name them (INDEXED BY), and the lookups of the third write
-    # +parent_id.
+    # After ANALYZE, the few rows per parent on average can make the
+    # planner favour idx_ub_parent even for the root. Listing and file
+    # queries name their indexes. Work folder lookups use +parent_id.
     "CREATE INDEX IF NOT EXISTS idx_ub_listing ON unified_blocks(parent_id, position) "
     f"WHERE parent_id = 'root' AND {SQL_IN_LISTING}",
+    f"CREATE INDEX IF NOT EXISTS idx_ub_preview ON unified_blocks(parent_id, position) WHERE {SQL_IN_PREVIEW}",
     "CREATE INDEX IF NOT EXISTS idx_ub_dir ON unified_blocks(parent_id, first_folder) "
+    "WHERE parent_id = 'root' AND work_folder IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_ub_dir_name ON unified_blocks(first_folder, "
+    f"{SQL_STORED_FILE_NAME} COLLATE NOCASE, content COLLATE NOCASE, id) "
     "WHERE parent_id = 'root' AND work_folder IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_ub_work_folder ON unified_blocks(work_folder) WHERE work_folder IS NOT NULL",
     f"CREATE INDEX IF NOT EXISTS idx_ub_file_name ON unified_blocks({SQL_FILE_NAME}, first_folder, id) "
@@ -2113,6 +2115,12 @@ def _new_connection(path: str, ws: str) -> Connection:
     return conn
 
 
+def _apply_schema(conn: Connection, schema) -> None:
+    """Run setup on a newly opened connection, after any migration commits.
+    executescript keeps one-off DDL out of the connection's statement cache."""
+    conn.executescript(";\n".join(schema))
+
+
 def _settle(conn: Connection, *, mmap: bool = False) -> None:
     """A new connection's settings: WAL (``_wal``; only a connection in WAL
     mode is cached), the page cache (CACHE_KIB), temp tables in memory, the
@@ -2196,8 +2204,7 @@ def _open_vaults_db(path: str, ws: str) -> Connection:
     conn = _new_connection(path, ws)
     try:
         _settle(conn)
-        for stmt in VAULTS_SCHEMA:
-            conn.execute(stmt)
+        _apply_schema(conn, VAULTS_SCHEMA)
         _added_vault_columns(conn)
         conn.commit()
         return _opened(conn)
@@ -2229,8 +2236,7 @@ def _open_users_db(path: str, ws: str) -> Connection:
                 f"the data directory is at schema version {version}, this Gamma expects "
                 f"{SCHEMA_VERSION} — run `python manage.py migrate` (the server does so at startup)")
         _settle(conn)
-        for stmt in USERS_SCHEMA:
-            conn.execute(stmt)
+        _apply_schema(conn, USERS_SCHEMA)
         if not has_users:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
@@ -2526,8 +2532,7 @@ def _open_ws_db(path: str, ws: str, schema, pages: bool) -> Connection:
             if workspace_version(conn) < SCHEMA_VERSION:
                 from . import migrations  # local: migrations imports this module
                 migrations.upgrade_workspace(conn)
-        for stmt in schema:
-            conn.execute(stmt)
+        _apply_schema(conn, schema)
         return _opened(conn)
     except BaseException:
         conn.close()  # a locked or damaged file: never leave the handle open

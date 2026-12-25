@@ -28,20 +28,19 @@ class Found(list):
     more = False
 
 
-def docs_of(found: dict, *, keep=None, formats=text.INDEXED_FORMATS) -> tuple[dict, dict, dict]:
+def docs_of(found: dict) -> tuple[dict, dict, dict]:
     """The maps ``build`` takes, from ``root_pages``-shaped ``found``
     ({page_id: {title, doc_id, format, ext, at, name}}): ``docs`` {hash:
-    Doc} of the documents of ``formats`` the pages own, ``pages`` {hash:
+    Doc} of the indexable documents the pages own, ``pages`` {hash:
     [page ids]} in ``found``'s order (every page of a hash: two files of
-    equal bytes are two hits), ``titles`` {page_id: title}. ``keep`` (a set
-    of page ids, None for all) leaves the other pages out, and a secrets
+    equal bytes are two hits), ``titles`` {page_id: title}. A secrets
     file's page (``text.is_secret`` of its name) is always left out: the
     index is keyed by the bytes, the rule by the name, so a file renamed to
     ``.env`` after its text was indexed is still never a hit."""
     docs, pages, titles = {}, {}, {}
     for page_id, info in found.items():
         hash = info.get("doc_id") or ""
-        if not hash or info.get("format") not in formats or (keep is not None and page_id not in keep):
+        if not hash or info.get("format") not in text.INDEXED_FORMATS:
             continue
         if info.get("format") == "text" and text.is_secret(info.get("name") or ""):
             continue

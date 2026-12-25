@@ -414,6 +414,12 @@ All state is SQLite + files on disk under a data directory (env
   - `idx_ub_updated` on `updated_at`: the newest-first readers (block
     search, the `[[` picker's suggestions, backlinks) walk it and stop at
     their limit instead of sorting every candidate.
+  - `idx_ub_preview` indexes `(parent_id, position)` for direct children
+    with text other than highlights (`SQL_IN_PREVIEW`). The library card
+    can skip any number of highlights and stop at its fifth candidate.
+    `page_preview` names that index and keeps the limit constant so
+    SQLite can reuse the statement for the entire listing. Sibling
+    position lookups use the full `idx_ub_parent` index.
   - `idx_ub_zotero_key` on `json_extract(properties, '$.zotero_key')`
     over root pages: a Zotero import's look-up of the pages an item key
     made (`_zotero_existing_page`), once per item. A query uses it only
@@ -444,19 +450,19 @@ All state is SQLite + files on disk under a data directory (env
     non-empty text, the work folder a page is a file of (its vault stamps
     it, [work_folders.md](work_folders.md)), NULL on every other row
     (migration step 53). `first_folder` — generated:
-    `properties.folders[0]`, a file's directory. Four partial indexes read
-    them: `idx_ub_listing` on `(parent_id, position)` over the root pages
+    `properties.folders[0]`, a file's directory. Five partial indexes serve
+    these reads. `idx_ub_listing` on `(parent_id, position)` covers the root pages
     the library listing carries (`db.SQL_IN_LISTING`, which a query must
     repeat for SQLite to use it: no work folder, in the library, or
-    pinned), `idx_ub_dir` on `(parent_id, first_folder)` over the root
-    pages with a `work_folder` (a directory's files and their counts),
-    `idx_ub_work_folder` on `work_folder` (a work folder's files, those in
-    Recently deleted included), and `idx_ub_file_name` on
-    `(db.SQL_FILE_NAME, first_folder, id)` over the root pages with a
-    `work_folder` (a file by its name, covering: quick open's files and a
-    path's leaf; its readers name it with `INDEXED BY`). The fourth has no
-    migration step: it is in `db.BLOCK_HOT_INDEXES`, which `PAGES_SCHEMA`
-    makes when a workspace opens ([work_folders.md](work_folders.md)
+    pinned). For root pages with a `work_folder`, `idx_ub_dir` on
+    `(parent_id, first_folder)` gives directory membership and counts.
+    `idx_ub_dir_name` orders each directory by file name and title
+    (both `NOCASE`), then id. `idx_ub_file_name` on
+    `(db.SQL_FILE_NAME, first_folder, id)` covers quick open's files and
+    a path's leaf. `idx_ub_work_folder` on `work_folder` also includes
+    files in Recently deleted. Both name indexes are additive entries in
+    `db.BLOCK_HOT_INDEXES`, created when a workspace opens
+    ([work_folders.md](work_folders.md)
     "Columns and indexes").
 
   The op log and the mirror carry `properties` alone; nothing writes `kind`,
@@ -848,8 +854,10 @@ account that takes its name.
 per database file. Its `with` block commits (rolls back on an exception)
 and hands the connection back instead of closing it, so the WAL check, the
 pragmas below, the schema statements and `textnorm` (and, on a pages.db
-behind, its pending migration steps) run once per connection, not once
-per request: `with connect_pages_db(ws): pass` went
+behind, its pending migration steps) run once per connection. After
+migrations commit, `_apply_schema` runs the schema as one SQLite script.
+That keeps the one-time setup statements out of the cache of prepared
+queries on every open connection. `with connect_pages_db(ws): pass` went
 from about 2 ms to under 20 µs on Windows (measured 2026-10). A connection
 comes back in the state a fresh one has: its cursors are closed (an
 unfinished SELECT would hold its read snapshot into the next block, which

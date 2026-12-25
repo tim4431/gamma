@@ -883,7 +883,7 @@ def test_a_pdf_with_nothing_to_draw_goes_in_as_stored(guest, monkeypatch):
 
     def refuse(*args, **kwargs):
         raise AssertionError("the stored PDF was rewritten")
-    monkeypatch.setattr(export_router._Builder, "spool", refuse)
+    monkeypatch.setattr(export_router._Builder, "spool_path", refuse)
     monkeypatch.setattr(export_router, "annotate_pdf", refuse)
     pdf = _blank_pdf_bytes()
     up = guest.post("/api/uploads", files={"file": ("p.pdf", pdf, "application/pdf")}).json()

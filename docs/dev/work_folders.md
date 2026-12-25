@@ -332,14 +332,19 @@ step that adds them leaves the workspace format as it is:
   NULL (a folder row, a library page, and an empty or non-text value).
 - `first_folder`: `properties.folders[0]`, a file's directory.
 
-Four partial indexes:
+Five partial indexes serve the listing and work folder reads.
 
 - `idx_ub_listing` on `(parent_id, position)` where `parent_id = 'root'`
   and `SQL_IN_LISTING`: the library listing in its order. `parent_id`
   leads it, or the planner takes `idx_ub_parent` instead.
 - `idx_ub_dir` on `(parent_id, first_folder)` where `parent_id = 'root'`
-  and `work_folder IS NOT NULL`: a directory's files, paged, and the
-  listing's `work_counts`.
+  and `work_folder IS NOT NULL` supplies the listing's `work_counts` and
+  selects a directory's files for sorting by size, format or date.
+- `idx_ub_dir_name` covers the same files in directory, file name, title
+  and id order. Names and titles use `NOCASE`. This lets the default
+  directory view page in either direction without a fresh sort on every
+  request. A note awaiting its first file name sorts by its NULL name
+  and then its title.
 - `idx_ub_work_folder` on `work_folder` where it is not NULL: a work
   folder's files, those in Recently deleted included (a stamp stays on a
   trashed page), for the takeover, `release` and the removal's counts.
@@ -355,9 +360,9 @@ SQLite uses a partial index only for a query that repeats its condition,
 and an expression index only for one that names its expression as
 written, so each is one string: `db.SQL_IN_LISTING`, re-exported by
 `work_folders.library` (`db.py` cannot import the package, which imports
-it), and `db.SQL_FILE_NAME`. The fourth index is in `BLOCK_HOT_INDEXES`,
-so `PAGES_SCHEMA` makes it when an older workspace opens and no migration
-step adds it. `normalize.block_columns` drops every index whose statement names a
+it), `db.SQL_STORED_FILE_NAME` and `db.SQL_FILE_NAME`. The two indexes
+for names are additive. `PAGES_SCHEMA` makes them from `BLOCK_HOT_INDEXES`
+when an older workspace opens. `normalize.block_columns` drops every index whose statement names a
 stale column anywhere, its condition included, and after the column makes
 the hot ones again, and any other it dropped from its own statement.
 
@@ -469,10 +474,11 @@ ranks nothing (so the rule has no shared fixture).
   maximal runs of ASCII letters and digits in the name terms and the leaf
   a `SQL_FILE_NAME LIKE '%run%'` each (LIKE folds ASCII case, which is all
   a run holds; a pasted paragraph would otherwise pass SQLite's expression
-  depth, and the ranker still tests every term), ranked in Python with
-  each directory's path read once, then the top rows by id. A query with
-  no such run (`图`) reads every file's name and ranks them all, the worst
-  case; the next keystroke of a Latin query brings a run. A query that
+  depth, and the ranker still tests every term). The ranker scores each
+  directory once while scanning candidates, counts all hits and keeps
+  the best `limit` using `heapq.nsmallest`. Only these rows need highlight
+  spans and summaries by id. A query with no such run (`图`) reads every
+  file's name. A query that
   names nothing (blank, separators alone) answers no rows with 200, so a
   keystroke never fails.
 - **A row** carries its `path`, its `dir` (the path's directory, which the

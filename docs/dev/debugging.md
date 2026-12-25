@@ -1104,9 +1104,13 @@ a time (`--test-concurrency=1`):
   peer's file, a merged save, a restyle), the eraser's flush warm and cold,
   and `mergeInk`. A second merge times 2,000 strokes cut in two while
   a peer adds one stroke, in both directions.
-- `search.perf.mjs`: a PDF page's search text (`runChars`,
-  `normalizeChars`). The viewer's query loop and the scroll tracker are
-  inline in their components and are not timed.
+- `search.perf.mjs` times a PDF page's search text (`runChars`,
+  `normalizeChars`) and quick open's `rankLibraryPages` over 10,000
+  titles with folder and label chips. The latter checks that a typo
+  finds all 20 matches in title-first order. Its 30 ms budget comes
+  from a 5.5 ms p95 on a Ryzen 9 9950X3D2, Node 22.23, December 2026.
+  The viewer's query loop and scroll tracker run in their components
+  and are outside these timings.
 - `liveRender.perf.mjs`: the live renderer (`editor/liveRender.js`) on a
   5,000-line Markdown file. The prose of 60 lines on screen is timed
   alone, as the view plugin reads it on every update, and so are a key
@@ -1151,10 +1155,10 @@ pending, read in place from paths that are gone.
 | `documents.text.extract` of a 2 MB `.tex` | 400 ms |
 | `documents.text.read_lines` lines 1–400 of a 64 MB file, with its total | 60 ms |
 
-The scoped search reads every file page's document per request
-(`pages_in_scope` ~70 ms, `root_pages` ~110 ms, `pending` ~65 ms, the MATCH
-~40 ms, measured with other worktrees' tests running, 2026-11): its budget
-is about twice that p95, not 5x an idle one.
+The scoped search budget is about twice the November 2026 p95, measured
+with other worktrees' tests running. Since December the server selects
+the scope and formats before reading document metadata. See the
+[large-folder measurements](../research/performance.md#document-search-in-work-folders).
 
 A work folder's readers at its scale are
 `backend/tests/test_work_folder_scale.py` (`-m perf -p no:xdist`): 20,000

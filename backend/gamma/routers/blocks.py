@@ -1,5 +1,6 @@
 """Unified blocks API (/api/blocks/*) and block search."""
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -7,7 +8,7 @@ import time
 import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fractional_indexing import generate_key_between
 from pydantic import BaseModel
 
@@ -51,7 +52,8 @@ from ..blocks_store import (
     write_lock,
 )
 from .. import authorship, cloud_auth, comments, file_changes, ocr_auto, page_reading, storage, trash, upload_gc
-from ..db import connect_pages_db, page_now
+from ..compression import MIN_SIZE as GZIP_MIN_SIZE
+from ..db import SQL_IN_PREVIEW, connect_pages_db, page_now
 from ..ink import upload_name
 from ..documents.model import document_props, file_hash, page_document
 from ..json_response import OrjsonResponse
@@ -473,10 +475,12 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
                     (json.dumps(ids),))}
                 rows = [found[i] for i in ids if i in found]
             elif scope is not None:
-                rows = conn.execute(f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE parent_id = 'root' "
-                                    "ORDER BY position ASC").fetchall()
-                allowed = set(scope.pages(conn))  # the allows_page rule, in one read
-                rows = [r for r in rows if r[0] in allowed]
+                # Filter before extracting metadata. A shared folder can
+                # include work files outside the member's library listing.
+                rows = conn.execute(
+                    f"SELECT {SUMMARY_COLUMNS} FROM unified_blocks WHERE parent_id = 'root' "
+                    "AND id IN (SELECT value FROM json_each(?)) ORDER BY position, rowid",
+                    (json.dumps(scope.pages(conn)),)).fetchall()
             else:
                 rows = conn.execute(f"SELECT {columns} FROM unified_blocks INDEXED BY idx_ub_listing "
                                     f"WHERE parent_id = 'root' AND {SQL_IN_LISTING} ORDER BY position ASC").fetchall()
@@ -489,7 +493,10 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
                 out.update(children=[page_summary(r, page_preview(conn, r[0]), parents.get(r[0], "")) for r in rows],
                            work_counts=_work_counts(conn, scope), work_changes=_work_changes(conn, scope))
             conn.rollback()
-            return OrjsonResponse(out)
+            response = OrjsonResponse(out)
+            if scope is None and not within and not vault and len(response.body) >= GZIP_MIN_SIZE:
+                return _revalidate_listing(request, response)
+            return response
         if not conn.execute("SELECT 1 FROM unified_blocks WHERE id = ?", (block_id,)).fetchone():
             raise HTTPException(status_code=404, detail="block not found")
         if _reach(conn, block_id, scope) is None:
@@ -499,6 +506,20 @@ def ub_get_children(block_id: str, request: Request, within: str = "", vault: bo
             (block_id,),
         ).fetchall()
     return OrjsonResponse({"children": [block_to_dict(r) for r in rows]})
+
+
+def _revalidate_listing(request: Request, response: OrjsonResponse) -> Response:
+    """Returning Home or waking a window reads the library again. Validate
+    after authorization against the actual listing, including previews and
+    both trees. The weak tag covers the plain and gzip representations."""
+    tag = f'W/"{hashlib.sha256(response.body).hexdigest()}"'
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache",
+               "Vary": "Cookie, X-Gamma-User, X-Gamma-Workspace"}
+    if request.headers.get("if-none-match") == tag:
+        headers["Vary"] += ", Accept-Encoding"  # JsonGzip adds it on a 200
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return response
 
 
 def _trees(conn, scope, rows) -> dict:
@@ -627,18 +648,18 @@ def summaries(conn, ids: list[str]) -> dict:
 
 PREVIEW_CHARS = 240
 _PREVIEW_BLOCKS = 5
+# Both the index and limit are fixed. Letting SQLite consider the other
+# partial indexes or binding LIMIT made it recompile this once per page.
+_PREVIEW_SQL = ("SELECT content FROM unified_blocks INDEXED BY idx_ub_preview "
+                f"WHERE parent_id = ? AND {SQL_IN_PREVIEW} ORDER BY position LIMIT {_PREVIEW_BLOCKS}")
 
 
 def page_preview(conn, page_id: str) -> str:
     """A page's ``preview`` in the library listing — the first ~PREVIEW_CHARS
     characters of its first few child blocks that are no highlight, joined
-    with " · "; "" when it has none. One index seek (idx_ub_parent walks the
-    page's children in order and stops at the fifth), so the listing's cost
-    follows the pages listed, never the blocks in the library."""
+    with " · ". One seek in idx_ub_preview, stopping at the fifth candidate."""
     preview = ""
-    for (content,) in conn.execute(
-            "SELECT content FROM unified_blocks WHERE parent_id = ? AND content != '' "
-            "AND kind != 'highlight' ORDER BY position LIMIT ?", (page_id, _PREVIEW_BLOCKS)):
+    for (content,) in conn.execute(_PREVIEW_SQL, (page_id,)):
         if len(preview) >= PREVIEW_CHARS:
             break
         piece = " ".join(content.split())
