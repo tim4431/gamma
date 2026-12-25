@@ -37,6 +37,16 @@ def test_read_token_reads_and_cannot_write(guest):
     assert c.post("/api/pages", json={"title": "x"}).status_code == 403
 
 
+def test_a_page_at_another_address_makes_no_token_and_hears_of_the_host_header():
+    """A cross-site page, or Gamma's own behind a proxy that rewrites Host."""
+    make_user("tok_proxied", "pw")
+    owner = login("tok_proxied", "pw")
+    r = owner.post("/api/integrations/tokens", json={"name": "t"}, headers={"Origin": "http://192.168.1.5"})
+    assert r.status_code == 403 and "http://192.168.1.5" in r.json()["detail"] and "Host header" in r.json()["detail"]
+    r = owner.post("/api/integrations/tokens", json={"name": "t"}, headers={"Origin": str(owner.base_url).rstrip("/")})
+    assert r.status_code == 201
+
+
 def test_write_token_writes_under_the_account(guest):
     make_user("tok_writer", "pw")
     owner = login("tok_writer", "pw")

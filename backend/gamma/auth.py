@@ -19,7 +19,7 @@ Two questions every endpoint answers through this module:
 import asyncio
 import re
 import secrets
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 import time
 from datetime import datetime, timezone
 
@@ -388,6 +388,18 @@ def require_personal_user_id(request: Request, detail: str) -> str:
     if request.state.is_guest:
         raise HTTPException(403, detail)
     return user_id
+
+
+def refuse_other_origin(request: Request, detail: str) -> None:
+    """403 with ``detail`` for a request whose ``Origin`` is not the address
+    it came to (``Host``): another site's page, or this one's behind a
+    reverse proxy that rewrites ``Host``, which the words tell apart by
+    naming both addresses."""
+    origin = request.headers.get("origin")
+    if not origin or urlsplit(origin).netloc.lower() == request.url.netloc.lower():
+        return
+    raise HTTPException(403, f"{detail} The page is at {origin[:200]}, and the request came to {request.url.netloc}: "
+                             "if a reverse proxy is in front of Gamma, set it to pass the Host header on.")
 
 
 async def read_body(request: Request, limit: int, detail: str) -> bytes:

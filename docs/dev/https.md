@@ -43,8 +43,10 @@ the critiques behind it are in the research note
   store: the sidecar now verifies against that store too (below).
 - **A self-signed certificate** works in the desktop app by its
   fingerprint ("Pinned certificates").
-- **The proxy in front** passes WebSocket upgrades on `/api/ws/` (the
-  README's reverse-proxy paragraph), and keeps an idle connection open
+- **The proxy in front** passes the `Host` header on (a changed one makes
+  every page look like another site's to `auth.refuse_other_origin`, which
+  guards the tokens, the Public URL and the network proxy) and WebSocket
+  upgrades on `/api/ws/` (the README's reverse-proxy paragraph), and keeps an idle connection open
   longer than 25 s: the computer's poll (`/api/computers/poll`) is held
   up to `registry.POLL_S`. nginx and Synology (60 s) and Cloudflare (100 s)
   do. Set `FORWARDED_ALLOW_IPS` to the proxy's address and the Public URL
@@ -193,15 +195,19 @@ follow redirects: they are not Gamma-to-Gamma traffic.
 | `Blocked` `proxy` | a 401, 403 or 407 that is not Gamma's refusal | "<host> answered <status> with a page that is not Gamma's: a proxy or firewall in front of it refused this computer" |
 | `Blocked` `cloudflare` | a 401 or 403 with `cf-mitigated`, or with Cloudflare's headers and not Gamma's refusal | "Cloudflare in front of <host> refused this computer's requests" |
 | `Blocked` `gateway` | a 502, 503 or 504 that is not Gamma's answer | "<host> answered <status> with a page that is not Gamma's: the proxy in front of it could not reach Gamma" |
-| `CertificateRefused` | a `URLError` whose reason is an `ssl.SSLCertVerificationError` | "<host>'s certificate is not trusted on this computer (<why>)"; a pinned origin's other certificate: "The certificate of <host> changed" |
+| `CertificateRefused` | a `URLError` whose reason is an `ssl.SSLCertVerificationError` | "<host>'s certificate is not trusted on this computer (<why>)"; in a mobile app, one that leads to no public authority: "<host>'s certificate does not lead to a public authority, the only kind Gamma's server on this device trusts, …"; a pinned origin's other certificate: "The certificate of <host> changed" |
 | `NotHttps` | any other `ssl.SSLError` (`WRONG_VERSION_NUMBER`: plain http at an https address), but a handshake the peer cut (`SSLEOFError`, `SSLZeroReturnError`, `SSLSyscallError`, `UNEXPECTED_EOF_WHILE_READING`: a server restarting behind a proxy that accepts), which is an ordinary `Unreachable` and backs off as one | "<host> does not speak HTTPS at this address" |
 
+- **"This computer" is "this device" in a mobile app** (`gamma_sync.on_mobile`),
+  in every one of these.
 - **One rule for "something in front refused"**: `gamma_sync.blocked(status,
   headers, data, own=is_gamma_refusal)`, Gamma's own refusal being a JSON
   object with a `detail` key. `Server._json` raises `Denied` only for a
   401 or 403 of Gamma's; the channel and a vault's remote classify the
   answers they read themselves with the same function and
-  `Server.last_headers`; `net_proxy.refused_network` calls it for its
+  `Server.last_headers`; the offline copies' client does in
+  `sync_engine.Remote._refused`, so a proxy's 401 or 403 is never a
+  refused token there either ([mirror.md](mirror.md)); `net_proxy.refused_network` calls it for its
   Cloudflare part, with "any JSON" as the service's own answer.
 - **A missing intermediate** (`verify_code` 20, unable to get the
   issuer): when the peek saw a chain of one certificate (Python 3.13+),
@@ -420,13 +426,19 @@ Fake-IP answers (Clash, sing-box) count as none. Answers are kept 60 s.
 - **New links to a public host over plain http are refused** (a vault, a
   work folder, "Show this computer", an offline copy, a move's `to`):
   "<host> is on the internet and this address is http://: Gamma sends its
-  tokens there only over https://." The tokens are 365-day write and
-  computer tokens.
+  tokens there only over https://. This is for your safety: over http://
+  anyone on the way could read the token and open your library with it. Use
+  an https:// address of that server, or its address on your own network or
+  VPN." The tokens are 365-day write and computer tokens.
 - **Existing ones keep working**, their upkeep included (a renewed token,
   a computer link re-tokened, an offline copy relinked at the same
   address), with a warning instead of a refusal. Upkeep is that link's
   own: another vault or offline copy beside an existing link there, or a
   channel in another workspace, is a new link and refused.
+- **The mobile apps ask too** (`Clones.kt` and `Clones.swift` `mayMint`):
+  before the *clone* chip mints a token, the device's own server is asked
+  `check`, and its `refused` ends the clone with nothing sent. They ask
+  the person nothing about an http:// address of the local network.
 - **Lists carry `plain`** (`""`, `lan` or `name`) without DNS, so a list
   never waits on a resolver.
 - **The shell confirms once per origin** before it mints a token for a
@@ -462,7 +474,8 @@ Fake-IP answers (Clash, sing-box) count as none. Answers are kept 60 s.
 ## Routes
 
 `routers/remote_servers.py` requires a signed-in session. Address checks
-and moves require `config.folder_links_enabled()`. Reading and replacing
+are every server's, since each makes offline copies. Moves require
+`config.folder_links_enabled()`. Reading and replacing
 pins require `config.desktop_server()`, independent of synced folders.
 The shell calls these routes through `serverApi` (`redirect: 'error'`).
 "Strict shell" uses `routers/shell.require_shell_secret`: the shell's word

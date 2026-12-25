@@ -24,7 +24,6 @@ sign-in policy.
 
 import re
 import sqlite3
-from urllib.parse import urlsplit
 
 import bcrypt
 from fastapi import APIRouter, HTTPException, Request
@@ -35,7 +34,7 @@ from .. import (ai_settings, backups, cloud_account, cloud_auth, email_invites, 
                 hosted, integrity, jobs, ocr_auto, ocr_engine, offsite, proxy_settings, server_options, snapshot_copies,
                 workspaces, zotero_oauth)
 from ..backup_store import StoreConfigError, StoreError
-from ..auth import require_admin
+from ..auth import refuse_other_origin, require_admin
 from .ai import (AIProviderRequest, SignInComplete, SignInStart, SignInStatus, begin_signin, new_signin_entry,
                  reconnect_signin_entry, redeem_signin, seeded_signin_models, signin_status)
 from .zotero import CALLBACK_PATH as ZOTERO_CALLBACK_PATH, oauth_base as zotero_oauth_base
@@ -163,15 +162,18 @@ class SettingsUpdateRequest(BaseModel):
     options: dict | None = None
 
 
+def _refuse_cross_origin(request: Request, detail: str) -> None:
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, detail)
+    refuse_other_origin(request, detail)
+
+
 @router.put("/settings")
 def update_settings(payload: SettingsUpdateRequest, request: Request):
     require_admin(request)
     try:
         if payload.public_url is not None:
-            origin = request.headers.get("origin")
-            if (request.headers.get("sec-fetch-site") == "cross-site"
-                    or (origin and urlsplit(origin).netloc.lower() != request.url.netloc.lower())):
-                raise HTTPException(403, "Cross-origin server settings changes are not allowed.")
+            _refuse_cross_origin(request, "Cross-origin server settings changes are not allowed.")
             confirmable_public_url(payload.public_url)
         # Validate the complete request before persisting any setting.
         if payload.quota_mb is not None:
@@ -750,10 +752,7 @@ class ProxyTestRequest(ProxySettingsRequest):
 
 
 def _refuse_cross_origin_proxy(request: Request) -> None:
-    origin = request.headers.get("origin")
-    if (request.headers.get("sec-fetch-site") == "cross-site"
-            or (origin and urlsplit(origin).netloc.lower() != request.url.netloc.lower())):
-        raise HTTPException(403, "Cross-origin network proxy changes are not allowed.")
+    _refuse_cross_origin(request, "Cross-origin network proxy changes are not allowed.")
 
 
 @router.get("/proxy")

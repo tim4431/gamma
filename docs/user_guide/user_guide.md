@@ -705,6 +705,16 @@ Your library lives on your server. For the train or a lab without Wi-Fi, keep an
 - **The sync button** at the right of the desktop app's title bar shows how your clones, Zotero links, synced folders and files stand, and its panel lists each with *pause* (then *resume*) and *sync*. Pausing a clone detaches it, and resuming merges what both sides did meanwhile. The iPad and Android apps have it at the right of their bar once they keep a clone or a Zotero link; they keep no synced folders. A copy on an iPad or a phone syncs while the app is open.
 - **Keep running in the background**: a switch in the launcher's settings and the tray. Gamma then stays in the tray when the window closes, so clones, Zotero links, synced folders and files keep syncing; *Start at login* starts it there.
 
+### From your computer to your phone
+
+The desktop app's own libraries answer only the computer they are on. This is for your safety: whoever signs in there reaches the folders you sync and the agents that work on that computer, and on a network the password and everything you read would travel unencrypted. There is no setting for it, and a reverse proxy in front of the app is not supported: it undoes that protection, the app's port can change, and it stops when you quit Gamma. To read and write the same library on a phone or a tablet, run the Gamma server on that computer, or on a NAS:
+
+1. Start the server with [Docker](https://github.com/tim4431/Gamma#quickstart). It answers your whole network on port 9001.
+2. On the phone, at home, open the Gamma app and add `http://<the computer's address>:9001`, such as `http://192.168.1.20:9001`.
+3. Click **clone** on the workspace's row, as above. The copy opens anywhere from then on, and syncs whenever the phone reaches the server.
+
+To sync away from home too, give the server an address that works there: a VPN such as Tailscale, or an `https://` address with a certificate from a public authority (Let's Encrypt). Gamma does not clone from an `http://` address on the internet: anyone on the way could read the token and open your library with it. A phone's copy does not accept a self-signed certificate.
+
 ### GitHub repositories
 
 In a workspace you own, open **Add → Add GitHub repository…**. You can also paste a GitHub repository URL into **Add** and press Enter. A desktop app or a computer running Git is optional.
