@@ -162,8 +162,9 @@ target's title or first line. The order is Obsidian's and MediaWiki's
 links by id, so a renamed page keeps it, and it counts in backlinks. The
 rules:
 
-- The id comes first. The words run to the `]]`, with no bracket or line
-  break in them.
+- The id comes first. Its underscores stay literal, even in an id like
+  `_abc_` that Markdown would read as emphasis. The words run to the
+  `]]`, with no bracket or line break in them.
 - In a table's row the pipe is `\|`, as Obsidian writes it, since the table
   tools split cells on a bare `|` (`mdScan.js` `splitCells`). Both
   spellings read the same.

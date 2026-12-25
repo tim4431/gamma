@@ -22,7 +22,7 @@ import { DEFAULT_HIGHLIGHT, darkPageLine } from "../shared/model/palette.js";
 import { blockStyle, isLineStyle } from "../shared/model/markStyle.js";
 import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
 import { citesSeveralSources, gammaLinkId, isSourceLink, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
-import { EMBED_RE, NO_LABELS, REF_RE, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
+import { CHIP_RE, NO_LABELS, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
 import { applyLinkChange, linkKey, linkSpans, nthLinkSpan, spanWords } from "./linkEdit.js";
 import { LinkHover, describeLink } from "../shared/ui/LinkCard.jsx";
 import { bareLinkText, hostOf, loadSitePreview, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/lib/webLinks.js";
@@ -169,9 +169,13 @@ function mdPreprocessProse(content, nested) {
   // A [[ref]]'s link text is its words, or its id, which the chip reads as
   // "show the target's label" (the a component below).
   return applyOutsideSpans(content, protectedSpans(content), (seg) => mentionMarkdown(sizedImagesHtml(seg)
-    .replace(EMBED_RE, nested ? "[$1](blockref:$1)" : "[$1](blockembed:$1)")
-    // (A backslash ending the words would escape the link text's "]".)
-    .replace(REF_RE, (_, id, words) => `[${refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\") || id}](blockref:${id})`)
+    .replace(CHIP_RE, (match, id, words) => {
+      const embed = match.startsWith("!");
+      // A trailing backslash would escape the closing bracket. An id
+      // like _abc_ must reach the chip literally through Markdown.
+      const label = embed ? "" : refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\");
+      return `[${label || id.replaceAll("_", "\\_")}](${embed && !nested ? "blockembed" : "blockref"}:${id})`;
+    })
     // A hand-typed [[title]] no page answered (the editor links one that
     // names exactly one page): a dashed "unlinked" chip, showing its words
     // when it has them ([[title|words]]).
