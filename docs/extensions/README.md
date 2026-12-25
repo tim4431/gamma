@@ -7,7 +7,7 @@ schedule is optional.
 
 | You want to… | Read |
 |---|---|
-| Build your first extension | This page, or copy the [starter](../../examples/gamma-extension/), which needs a Gamma newer than 0.5.5 |
+| Build your first extension | This page, or copy the [starter](../../examples/gamma-extension/), which needs Gamma 0.5.6 or newer |
 | **Publish it in the marketplace** | [Publish an extension](publishing.md) |
 | Look up a manifest field or a service | [API reference](../dev/extensions.md#author-a-package) |
 | Know which Gamma versions it works with, or change stored data | [Compatibility and release standard](standard.md) |
