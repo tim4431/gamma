@@ -217,16 +217,23 @@ export async function pdfLoadScenarios({ server, browser, alice, makePdf, step, 
       await p.clock.install();
       const stat = await meter(p, false);
       await p.goto(A.url, { waitUntil: "domcontentloaded" });
-      await until(async () => (await paintCount(p)) > 0, { timeout: 15000, what: "paint before the manifest" });
+      // Playwright's clock replaces performance marks. Look for the page
+      // itself, with its text and a displayed bitmap, before releasing it.
+      await p.waitForFunction(() => {
+        const first = document.querySelector('[data-page="1"]');
+        const canvas = first?.querySelector(".pdfPageCanvas > canvas:not(.pdfDetailCanvas):not([data-spare])");
+        return canvas?.width > 0 && first.querySelector(".textLayer")?.textContent.includes("Timing probe page 1");
+      }, null, { timeout: 15000 });
       // Count starts too: a backfill in flight has no completed transfer yet.
-      const whole = [];
-      p.on("request", (r) => {
-        if (r.method() === "GET" && r.url().includes(A.up.source_url) && !r.headers().range) whole.push(r.url());
+      const backfill = p.waitForRequest((r) => r.method() === "GET" && r.url().includes(A.up.source_url)
+        && !r.headers().range, { timeout: 1000 }).catch((e) => {
+        if (e.name !== "TimeoutError") throw e;
       });
       release();
       await p.clock.fastForward(BACKFILL_DELAY_MS + 1);
+      assert(!await backfill, "no whole-file GET begins after paint");
       assert(!await hasDiskCopy(p, A.up.source_url), "a book over the byte limit stays out of IndexedDB");
-      assert(stat.ranges > 0 && !stat.whole && !whole.length, stat.text() + " whole starts: " + whole.length);
+      assert(stat.ranges > 0 && !stat.whole, stat.text());
       assertNoProblems(p);
     } finally {
       release();
