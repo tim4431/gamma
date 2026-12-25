@@ -87,13 +87,22 @@ function Change({ row, project, incoming, onOpen, busy, choice, pick, children }
 
 export default function Changes({ project, busy, update, onAccess, onOpen }) {
   const { local, incoming = [], branch, access } = project;
+  const openReview = (path) => project.files.some((f) => f.path === path && f.review);
+  const publishable = () => new Set(local.map((row) => row.path).filter((path) => !openReview(path)));
   const [message, setMessage] = useState("");
   const [chosen, setChosen] = useState(new Map());
   const choiceOf = (path) => choiceIn(chosen, project, path);
   const choose = (path, side) => setChosen(chooseIn(chosen, project, path, side));
-  const [selected, setSelected] = useState(() => new Set(local.filter((item) =>
-    !project.files.some((f) => f.path === item.path && f.review)).map((item) => item.path)));
-  const openReview = (path) => project.files.some((f) => f.path === path && f.review);
+  const [selected, setSelected] = useState(publishable);
+  // Choices belong to the two commits they were made between. The message
+  // stays, with its cursor: it may be typed before the first check answers.
+  const commits = project.base + project.remote;
+  const [between, setBetween] = useState(commits);
+  if (between !== commits) {
+    setBetween(commits);
+    setChosen(new Map());
+    setSelected(publishable());
+  }
   const behind = project.remote && project.remote !== project.head;
   const conflicts = incoming.filter((row) => row.conflict);
   const resolved = ({ path }) => {
@@ -150,7 +159,7 @@ export default function Changes({ project, busy, update, onAccess, onOpen }) {
             <div className="ghRow ghEnd">
               <span className="reportModalHint">{tn("{n} file selected", "{n} files selected", publish.length)}</span>
               <button className="uiBtn primary" disabled={busy || !publish.length || !message.trim()}
-                onClick={() => update("push", { ...reviewed(project, publish), paths: publish, message }, t("Pushed to {branch}.", { branch }))}>
+                onClick={() => update("push", { ...reviewed(project, publish), paths: publish, message }, t("Pushed to {branch}.", { branch }), () => setMessage(""))}>
                 <ArrowUpIcon />{t("Commit and push to {branch}", { branch })}
               </button>
             </div>

@@ -283,8 +283,18 @@ export async function githubScenarios(env) {
         const text = "/api/pages/" + (await read()).files[0].page + "/text";
         const { hash } = await author.api(text);
         await author.api(text, { method: "PUT", body: { text: "Pushed with the account.\n", hash } });
+        // A message typed while the check still runs is there after it, and
+        // so is the cursor.
+        let answer;
+        const typed = new Promise((resolve) => { answer = resolve; });
+        await page.route("**/api/github/folders/*/check", async (route) => { await typed; await route.continue(); }, { times: 1 });
         await page.getByRole("button", { name: "GitHub", exact: true }).click();
-        await dialog.getByLabel("Commit message").fill("Rewrite the summary");
+        const message = dialog.getByLabel("Commit message");
+        await message.fill("Rewrite the");
+        answer();
+        await dialog.getByText("Checking for changes…").waitFor({ state: "detached" });
+        await page.keyboard.type(" summary");
+        assertEq(await message.inputValue(), "Rewrite the summary", "the message typed around a check");
         await button("Commit and push to main").click();
         await dialog.getByText("Pushed to main.").waitFor();
         assertEq((await read()).access, "account", "no token was kept for the folder");
