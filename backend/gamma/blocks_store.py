@@ -54,8 +54,11 @@ PATH_SEP = " / "  # how a folder's path reads: its names from the top, joined
 # every live page, a work folder's files included; ``IN_LISTED`` the pages
 # the library lists (gamma/work_folders/library.py ``listed``), for a list
 # of what the library holds, such as the recent pages a link picker offers.
-IN_PAGE = "page_id IN (SELECT id FROM unified_blocks WHERE parent_id = 'root')"
-IN_LISTED = f"page_id IN (SELECT id FROM unified_blocks WHERE parent_id = 'root' AND {SQL_LISTED})"
+# Probe the page of each candidate by id. This lets a newest-first search
+# stop after its first matches without sorting every block of every live page.
+_LIVE_PAGE = "SELECT 1 FROM unified_blocks AS p WHERE p.id = unified_blocks.page_id AND p.parent_id = 'root'"
+IN_PAGE = f"EXISTS ({_LIVE_PAGE})"
+IN_LISTED = f"EXISTS ({_LIVE_PAGE} AND {SQL_LISTED})"
 
 BLOCK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # the shape of a block or page id
 
@@ -432,7 +435,7 @@ def backlinks(conn, block_id: str, *, pages=None, limit: int = 50) -> list[tuple
     return [tuple(r) for r in conn.execute(
         "SELECT id, content, page_id FROM unified_blocks WHERE id != ? "
         f"AND (instr(content, ?) > 0 OR instr(content, ?) > 0 OR instr(content, ?) > 0) AND {IN_PAGE} "
-        f"{reach}ORDER BY updated_at DESC LIMIT ?",
+        f"{reach}ORDER BY updated_at DESC, rowid DESC LIMIT ?",
         (block_id, *spellings, *(() if pages is None else (json.dumps(list(pages)),)), limit)).fetchall()]
 
 
@@ -444,27 +447,22 @@ def ancestor_chains(conn, block_ids: list[str]):
     placeholders = ",".join("?" * len(block_ids))
     rows = conn.execute(
         f"""
-        WITH RECURSIVE chain AS (
-            SELECT id AS descendant_id, parent_id, 0 AS depth
+        WITH RECURSIVE chain(descendant_id, id, content, parent_id, depth) AS (
+            SELECT id, id, NULL, parent_id, 0
             FROM unified_blocks WHERE id IN ({placeholders})
             UNION ALL
-            SELECT c.descendant_id, u.parent_id, c.depth + 1
-            FROM unified_blocks u
-            JOIN chain c ON u.id = c.parent_id
-            WHERE u.parent_id IS NOT NULL AND u.parent_id != 'root'
+            SELECT c.descendant_id, u.id, u.content, u.parent_id, c.depth + 1
+            FROM chain c JOIN unified_blocks u ON u.id = c.parent_id
+            WHERE c.parent_id != 'root'
         )
-        SELECT c.descendant_id, u.id, u.content, c.depth
-        FROM chain c
-        JOIN unified_blocks u ON u.id = c.parent_id
-        ORDER BY c.descendant_id, c.depth DESC
+        SELECT descendant_id, id, content FROM chain
+        WHERE depth > 0 ORDER BY descendant_id, depth DESC
         """,
         block_ids,
     ).fetchall()
     ancestors_by_id: dict = {}
     page_root_by_id: dict = {}
-    for descendant_id, anc_id, anc_content, _depth in rows:
-        if anc_id == "root":
-            continue  # "root" is a virtual parent, not a real page
+    for descendant_id, anc_id, anc_content in rows:
         ancestors_by_id.setdefault(descendant_id, []).append({"id": anc_id, "content": anc_content})
         if descendant_id not in page_root_by_id:
             page_root_by_id[descendant_id] = anc_id

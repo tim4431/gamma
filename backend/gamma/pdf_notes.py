@@ -51,11 +51,11 @@ they are, never parsed nor written back. Links in the cards become /Link
 annotations. The full text of the notes stays in the popup either way.
 """
 
-import io
 import math
 from collections import namedtuple
+from pathlib import Path
 
-from pypdf import PdfReader
+from pypdf import PdfWriter
 from pypdf.annotations import Link
 from pypdf.generic import (
     ArrayObject,
@@ -70,7 +70,7 @@ from pypdf.generic import (
 from . import pdf_cards, pdf_free_space
 from .logbuf import log
 from .pdf_cards import BAR, FONT_SIZE, LEADING, PAD_X, PAD_Y, clip, inner_width
-from .pdf_export import copy_pdf, display_size, page_frame, parse_css_color, to_display
+from .pdf_export import display_size, page_frame, parse_css_color, pdf_data, to_display, working_copy
 from .pdf_glyphs import GlyphFonts
 from .pdf_image import XObjectStore
 from .pdf_typeset import fill_rect, finalize_cid, font_resources, num
@@ -409,7 +409,7 @@ def _anchor(pos, page_w: float, page_h: float):
 
 # --- entry point --------------------------------------------------------------
 
-def render_notes(pdf_bytes: bytes, highlights, *, notes_at: str = "beside", stored=None,
+def render_notes(source: Path | bytes | PdfWriter, highlights, *, notes_at: str = "beside", stored=None,
                  resolve_ref=None) -> tuple[bytes, int]:
     """Return (pdf bytes with the cards drawn, cards drawn).
 
@@ -434,7 +434,7 @@ def render_notes(pdf_bytes: bytes, highlights, *, notes_at: str = "beside", stor
     """
     if notes_at not in NOTES_AT:
         raise ValueError(f"notes_at must be one of {NOTES_AT}")
-    writer = copy_pdf(PdfReader(io.BytesIO(pdf_bytes)))
+    writer = working_copy(source)
     pages = writer.pages
     frames = [page_frame(page) for page in pages]
     sizes = [display_size(view, rotation) for view, rotation in frames]
@@ -473,13 +473,14 @@ def render_notes(pdf_bytes: bytes, highlights, *, notes_at: str = "beside", stor
             beside.setdefault(index, []).extend(
                 Card(group, anchor, color, None, thread, quote) for quote, thread in threads)
     if not beside and not on_page:
-        return pdf_bytes, 0
+        return pdf_data(source), 0
 
     col_w = _column_width(max(w for w, _h in sizes))
     extra = COLUMN_GAP + col_w + EDGE if beside else 0.0
-    spaces = pdf_free_space.occupancy(pdf_bytes, {
-        index: (frames[index][0], to_display(*frames[index]), *sizes[index])
-        for index in on_page}) if on_page else {}
+    # Only on-page cards need a snapshot for MuPDF to locate free space.
+    bounds = {}
+    if on_page:
+        bounds = pdf_free_space.page_bounds(pdf_data(source) if isinstance(source, PdfWriter) else source, on_page)
     images = XObjectStore(writer, stored)
     glyphs = GlyphFonts(writer)
     head = writer._add_object(_stream(b"q\n"))
@@ -494,7 +495,10 @@ def render_notes(pdf_bytes: bytes, highlights, *, notes_at: str = "beside", stor
             drawing = _Drawing(glyphs, images)
             ops = _backdrop(page_w, page_h, extra) if extra else []
             cards = on_page.get(index, [])
-            placed = _on_page(cards, spaces[index], page_w, page_h, images, resolve_ref) if cards else []
+            placed = []
+            if cards:
+                space = pdf_free_space.page_space(bounds.pop(index), view, to_display(view, rotation), page_w, page_h)
+                placed = _on_page(cards, space, page_w, page_h, images, resolve_ref)
             for card, rows, x, y, w, h in placed:
                 _leader(ops, (x, y, x + w, y + h), card.anchor, card.color)
                 pdf_cards.draw(ops, x, y, w, h, rows, drawing, bar=_bar(card))
@@ -521,6 +525,4 @@ def render_notes(pdf_bytes: bytes, highlights, *, notes_at: str = "beside", stor
 
     glyphs.finalize()
     finalize_cid(writer)
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue(), drawn
+    return pdf_data(writer), drawn

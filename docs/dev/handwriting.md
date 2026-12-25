@@ -1414,6 +1414,18 @@ the same function (`tests/shared/inkmerge.json` pins both):
   - A file that cannot be read, or a result over the budgets, leaves the
     write as sent (last writer wins).
 
+Both implementations group new pieces by `from` and find the parents
+of each cut in base order. They collect consecutive additions under the
+last surviving stroke in the writer's drawing. One pass through the
+other drawing puts each run in its gap, after the other writer's own
+additions there. The [timing budgets](debugging.md#performance-budgets)
+exercise 2,000 cuts against a new stroke in both directions.
+
+The server reuses the validated strokes of both drawings as read-only
+values. A stroke composed from two sources goes through stroke validation
+when built. The combined file still has to meet the stroke and sample
+limits and have unique stroke ids.
+
 The merge returns the file, `clean`, and two id lists: `lost_ours`, the
 writer's changes the result dropped (an edit or erasure theirs overrode,
 pieces that were dropped), and `returned`, the strokes theirs had erased
@@ -2721,6 +2733,15 @@ The time is the drawing device's clock, as the replay's is.
     (`applyInk`) or leaving the page ends it.
 - `ink/inkStore.js`: files by URL, and per-block **drafts**, the strokes as
   edited here, ahead of upload.
+  - `retainInk` tracks the groups on each open page, including the dock
+    and split panes. After a view closes or changes groups, the store
+    drops old display fallbacks and clean drafts on closed pages. The
+    cleanup runs in a microtask so another view can take over the group.
+    It keeps drawings in use, pending drafts and their bases, restores
+    in progress, and files still waiting for a merge or save echo.
+    Of the other loaded drawings it keeps up to 16 files and 60,000
+    samples, starting with the most recently loaded. Opening an evicted
+    drawing fetches it again. Failed loads keep their retry schedule.
   - A draft wins over the block's file until the upload replaces `ink_url`
     with the draft's. A remote `ink_url` change on a block with nothing
     unsaved drops the draft.
@@ -4038,10 +4059,11 @@ The time is the drawing device's clock, as the replay's is.
       strokes a saved file holds;
     - leaving the page forgets the rest.
 - `ink/useInkSave.js` over `ink/inkSaver.js`: the save.
-  - The saver, `createInkSaver({blocksRef, setStatus, liveSaved, inkStore,
+  - The saver, `createInkSaver({blockOf, setStatus, liveSaved, inkStore,
     apiJson, API, keepaliveRoom, keeps, hidden, timeoutMs}) → {flushInk,
     scheduleInk, pending}`, is handed the draft store, the API and the
-    keepalive room rather than importing them.
+    keepalive room. At flush time `blockOf(id)` reads App's current
+    block index, also used for edits, undo and journal recovery.
     - So `frontend/tests/inkSaver.test.mjs` drives it with fakes and mock
       timers. `frontend/tests/inkSync.test.mjs` drives it with the real
       draft store against a fake server that stores and merges as
@@ -4058,7 +4080,7 @@ The time is the drawing device's clock, as the replay's is.
     - A group erased empty is `DELETE`d unless its block holds a caption
       or notes, or `keeps(id)`: a group with a comment thread
       (`comments/useInkThreads.js`), which is saved as an empty drawing.
-  - `useInkSave({focusedBlockId, blocksRef, setStatus, liveSaved, keeps,
+  - `useInkSave({focusedBlockId, treeByIdRef, setStatus, liveSaved, keeps,
     treeApplied}) → {flushInk, scheduleInk, pending}` keeps one for the
     page's life over the real ones, asking the latest `keeps` it was given.
     It registers `treeApplied` (the page session's `applied`) with
@@ -4110,12 +4132,13 @@ The time is the drawing device's clock, as the replay's is.
       pill (`setStatus(msg, null, {sticky: true})`, "Two writers, one
       group", "Fences").
 - `ink/useInkSurfaces.js`: the page's ink by surface,
-  `useInkSurfaces({blocks, nbSheets, nbSheetsRef, nbCurrent, notebook,
+  `useInkSurfaces({blocks, treeBlocks, nbSheets, nbSheetsRef, nbCurrent, notebook,
   pdfUrl, pdfHidden}) → {inkBlocks, inkBySurface, onPageInView,
   pasteTarget, inkPageNumber}`, which App calls after the save.
-  - `inkBlocks` is the page's ink groups as `{id, properties}`, the same
-    array while their JSON is (the page marks and the replay's player are
-    built from it).
+  - `useInkBlocks(treeBlocks)` reads the groups as `{id, properties}`
+    from the flattened tree and registers them with `retainInk`. The
+    page marks and replay player keep the same array while the groups
+    compare equal. A preview uses the same hook.
   - `inkBySurface` maps a PDF page's number to its groups (by their
     `pdf_position`'s page) and a sheet's id to its own
     (`notebook/notebook.js` `inkBySheet`).
@@ -4143,7 +4166,7 @@ The time is the drawing device's clock, as the replay's is.
   - `pasteTargetOf({notebook, sheets, current, inView, pdfUrl,
     pdfHidden})` is `pasteTarget()`.
 - `ink/useInkDocument.js`: the page's ink as a document,
-  `useInkDocument({focusedBlockId, readOnly, blocksRef, setBlocks,
+  `useInkDocument({focusedBlockId, readOnly, treeByIdRef, setBlocks,
   inkBySurface, inkPageNumber, inkEraserFilter, scheduleInk, liveRemoved,
   clearInkSelection, boxUndo, undoBlocks, undoLinked, sayUndoable, setStatus,
   setInkFingerUndo}) → {inkHistoryState, inkOf, applyInk, inkUndo,
@@ -5150,6 +5173,10 @@ The time is the drawing device's clock, as the replay's is.
     `ink_url`, None when unreadable: the exporters' one loader.
   - `dumps` writes the canonical bytes, equal to the client's
     `serializeInk`, so the same strokes dedup to one upload.
+    Integer arrays within JavaScript's exact range, including ordinary
+    `pts`, go through `orjson` in one call. Other numbers still use
+    `_js_number`. An upload computes the bounding box once and uses
+    it for both `bbox` and the PDF position.
     `encode_points` rounds with `js_round`, `Math.round`'s twin.
   - `merge_ink` returns the file, `clean`, `lost_ours` and `returned`.
   - `shape_samples(kind, params, limit?)`: the samples a shape record is

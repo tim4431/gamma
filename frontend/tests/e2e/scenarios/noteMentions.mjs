@@ -19,7 +19,8 @@ export async function noteMentionScenarios({ server, browser, step, until, asser
   await server.manage("set-admin", "nm-admin", "off");
   ann.ws = lab.id;
   await ann.api(`/api/workspaces/${lab.id}/members/nm-ben`, { method: "PUT", body: { role: "editor" } });
-  const target = await ann.api("/api/pages", { method: "POST", body: { title: "Powerloss" } });
+  // Random ids may start and end with underscores. Markdown must leave the id intact.
+  const target = await ann.api("/api/pages", { method: "POST", body: { id: "_nmTarget_", title: "Powerloss" } });
   await ann.file(target.id, { folders: ["General/Docs"] });
   const src = await ann.api("/api/pages", { method: "POST", body: { title: "Mention source" } });
   await ann.api(`/api/pages/${src.id}/ops`, { method: "POST", body: { client: "e2e", ops: [

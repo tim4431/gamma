@@ -90,7 +90,7 @@ export function indexTree(tree, pageId) {
   const walk = (list, parent) => {
     for (const n of list || []) {
       map.set(n.id, { node: n, parent });
-      walk(n.children, n.id);
+      if (n.children?.length) walk(n.children, n.id);
     }
   };
   walk(tree, pageId);
@@ -110,80 +110,88 @@ export function seedPositions(tree, pos) {
   return pos;
 }
 
-// Indexes (into `keys`) of one longest strictly increasing subsequence.
-function lis(keys) {
-  const tails = [], tailIdx = [], prev = new Array(keys.length).fill(-1);
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
+// The siblings that keep their positions: a longest strictly increasing
+// subsequence of the keys. For a text edit the whole list usually qualifies.
+function anchors(rows) {
+  if (rows.every((r, i) => r.key && (!i || rows[i - 1].key < r.key))) return rows;
+  const tails = [], prev = [];
+  for (let i = 0; i < rows.length; i++) {
+    const key = rows[i].key;
+    if (!key) continue;
     let lo = 0, hi = tails.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (tails[mid] < k) lo = mid + 1; else hi = mid; }
-    tails[lo] = k;
-    tailIdx[lo] = i;
-    prev[i] = lo > 0 ? tailIdx[lo - 1] : -1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (rows[tails[mid]].key < key) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[i] = lo > 0 ? tails[lo - 1] : null;
+    tails[lo] = i;
   }
   const out = [];
-  for (let i = tailIdx[tails.length - 1]; i != null && i >= 0; i = prev[i]) out.push(i);
+  for (let i = tails.at(-1); i != null; i = prev[i]) out.push(rows[i]);
   return out.reverse();
 }
 
+// A set carries the base of each change the server can merge.
+function diffBlock(before, node) {
+  const patch = propsPatch(before.properties, node.properties);
+  const textChanged = (before.content || "") !== (node.content || "");
+  const propsChanged = Object.keys(patch).length > 0;
+  if (!textChanged && !propsChanged) return null;
+  const set = { op: "set", id: node.id };
+  if (textChanged) {
+    set.content = node.content || "";
+    set.base = before.content || "";
+  }
+  if (propsChanged) {
+    set.props = patch;
+    for (const key of Object.keys(PLACED)) {
+      const was = before.properties?.[key];
+      if (patch[key] && was && typeof was === "object" && !Array.isArray(was)) set.base_props = { ...set.base_props, [key]: was };
+    }
+  }
+  return set;
+}
+
 export function diffTrees(base, next, pageId, pos) {
-  const bi = indexTree(base, pageId);
-  const ni = indexTree(next, pageId);
+  // Consume the base index as we walk the new tree. Only deletions remain.
+  const removed = indexTree(base, pageId);
   const ops = [];
   const walk = (list, parent) => {
-    const rows = (list || []).map((n) => {
-      const b = bi.get(n.id);
-      const kept = !!b && b.parent === parent;
-      const key = pos.get(n.id) ?? (typeof n.position === "string" ? n.position : null);
-      return { n, b, kept, key: kept ? key : null };
+    if (!list?.length) return;
+    const rows = list.map((node) => {
+      const old = removed.get(node.id);
+      if (old) removed.delete(node.id);
+      const key = old && old.parent === parent
+        ? pos.get(node.id) ?? (typeof node.position === "string" ? node.position : null) : null;
+      return { node, before: old?.node, key };
     });
-    const cand = [];
-    rows.forEach((r, i) => { if (r.kept && r.key) cand.push(i); });
-    const anchored = new Set(lis(cand.map((i) => rows[i].key)).map((j) => cand[j]));
-    let prev = null;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      if (anchored.has(i)) {
-        prev = r.key;
+    const kept = anchors(rows);
+    let prev = null, cursor = 0;
+    for (const row of rows) {
+      const { node, before } = row;
+      if (row === kept[cursor]) {
+        prev = row.key;
+        cursor++;
       } else {
-        let nextKey = null;
-        for (let j = i + 1; j < rows.length; j++) if (anchored.has(j)) { nextKey = rows[j].key; break; }
-        const key = generateKeyBetween(prev, nextKey);
-        pos.set(r.n.id, key);
-        prev = key;
-        if (!r.b) {
-          ops.push({ op: "insert", id: r.n.id, parent, position: key,
-            content: r.n.content || "", props: r.n.properties || {} });
-        } else {
-          ops.push({ op: "move", id: r.n.id, parent, position: key });
-        }
+        const position = generateKeyBetween(prev, kept[cursor]?.key ?? null);
+        pos.set(node.id, position);
+        prev = position;
+        if (before) ops.push({ op: "move", id: node.id, parent, position });
+        else ops.push({ op: "insert", id: node.id, parent, position, content: node.content || "", props: node.properties || {} });
       }
-      if (r.b) {
-        const set = { op: "set", id: r.n.id };
-        let changed = false;
-        if ((r.b.node.content || "") !== (r.n.content || "")) {
-          // `base`: the text this change was made from — the server applies
-          // the change as a patch if the block moved on meanwhile.
-          set.content = r.n.content || "";
-          set.base = r.b.node.content || "";
-          changed = true;
-        }
-        const patch = propsPatch(r.b.node.properties, r.n.properties);
-        if (Object.keys(patch).length) { set.props = patch; changed = true; }
-        for (const key of Object.keys(PLACED)) {
-          const was = r.b.node.properties?.[key];
-          if (patch[key] && was && typeof was === "object" && !Array.isArray(was)) set.base_props = { ...set.base_props, [key]: was };
-        }
-        if (changed) ops.push(set);
+      // Shared nodes still need their children's missing or tied keys repaired.
+      if (before && before !== node) {
+        const set = diffBlock(before, node);
+        if (set) ops.push(set);
       }
-      walk(r.n.children, r.n.id);
+      walk(node.children, node.id);
     }
   };
   walk(next, pageId);
-  for (const [id, b] of bi) {
-    if (ni.has(id)) continue;
+  for (const [id, { parent }] of removed) {
     // Top-most only: a parent that is itself gone takes its subtree along.
-    if (b.parent === pageId || ni.has(b.parent)) ops.push({ op: "delete", id });
+    if (!removed.has(parent)) ops.push({ op: "delete", id });
   }
   return ops;
 }
@@ -199,6 +207,7 @@ export function diffTrees(base, next, pageId, pos) {
 // else's join just filled. The merge's moves stay with it, so a refused one
 // leaves everything where it was.
 export function withMerges(ops, base, pageId) {
+  if (!ops.some((op) => op.op === "delete")) return ops;
   const was = indexTree(base, pageId);
   const moves = new Map(ops.filter((op) => op.op === "move").map((op) => [op.id, op]));
   const merges = new Map(), taken = new Set();
@@ -235,15 +244,11 @@ export function withMerges(ops, base, pageId) {
 // order drifted from the keys.
 function insertSorted(siblings, node, pos) {
   const list = [...(siblings || []), node];
-  const key = (n) => pos.get(n.id) || "";
-  return list
-    .map((n, i) => [n, i])
-    .sort((a, b) => {
-      const ka = key(a[0]), kb = key(b[0]);
-      if (ka && kb && ka !== kb) return ka < kb ? -1 : 1;
-      return a[1] - b[1];
-    })
-    .map((x) => x[0]);
+  return list.sort((a, b) => {
+    const ka = pos.get(a.id), kb = pos.get(b.id);
+    if (!ka || !kb || ka === kb) return 0;
+    return ka < kb ? -1 : 1;
+  });
 }
 
 function placeUnder(tree, parent, node, pageId, pos) {

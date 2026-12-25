@@ -959,6 +959,10 @@ def test_block_search_through_a_share_sees_only_what_it_opens(bob, anon):
     assert [b["id"] for b in hits] == [secret["id"]]
     assert anon.get("/api/block-search", params={**fq, "ids": note["id"]}).json()["blocks"] == []
 
+    empty = {"share": _folder_share(bob, make_folder(bob, "empty vault"))["token"]}
+    for mode in ({}, {"ids": secret["id"]}, {"q": "quokkaneedle"}):
+        assert anon.get("/api/block-search", params={**empty, **mode}).json()["blocks"] == []
+
 
 def test_the_panels_post_search_keeps_to_the_share_whatever_pages_it_names(bob, anon):
     # The Ctrl+F panel sends the page ids its filters keep: through a share

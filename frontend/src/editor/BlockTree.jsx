@@ -2,6 +2,7 @@
 // editing, [[refs]], link chips, image drop/paste), drag handles, and the tree.
 import React, { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { textOf } from "../shared/lib/textOf";
+import { keepIfSame, sameObject } from "../shared/lib/keepIfSame.js";
 import { pickFiles } from "../shared/lib/pickFiles.js";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -21,7 +22,7 @@ import { DEFAULT_HIGHLIGHT, darkPageLine } from "../shared/model/palette.js";
 import { blockStyle, isLineStyle } from "../shared/model/markStyle.js";
 import { MarkGlyph } from "../shared/ui/MarkGlyph.jsx";
 import { citesSeveralSources, gammaLinkId, isSourceLink, parseGammaLink, relativeGammaLink } from "../shared/model/gammaLinks.js";
-import { EMBED_RE, NO_LABELS, REF_RE, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
+import { CHIP_RE, NO_LABELS, refIdsOf, refWords, unlinkedText } from "./refLabels.js";
 import { applyLinkChange, linkKey, linkSpans, nthLinkSpan, spanWords } from "./linkEdit.js";
 import { LinkHover, describeLink } from "../shared/ui/LinkCard.jsx";
 import { bareLinkText, hostOf, loadSitePreview, siteIconUrl, useSitePreview, webLinkLabel } from "../shared/lib/webLinks.js";
@@ -168,9 +169,13 @@ function mdPreprocessProse(content, nested) {
   // A [[ref]]'s link text is its words, or its id, which the chip reads as
   // "show the target's label" (the a component below).
   return applyOutsideSpans(content, protectedSpans(content), (seg) => mentionMarkdown(sizedImagesHtml(seg)
-    .replace(EMBED_RE, nested ? "[$1](blockref:$1)" : "[$1](blockembed:$1)")
-    // (A backslash ending the words would escape the link text's "]".)
-    .replace(REF_RE, (_, id, words) => `[${refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\") || id}](blockref:${id})`)
+    .replace(CHIP_RE, (match, id, words) => {
+      const embed = match.startsWith("!");
+      // A trailing backslash would escape the closing bracket. An id
+      // like _abc_ must reach the chip literally through Markdown.
+      const label = embed ? "" : refWords(words).replace(/(?<!\\)(\\\\)*\\$/, "$&\\");
+      return `[${label || id.replaceAll("_", "\\_")}](${embed && !nested ? "blockembed" : "blockref"}:${id})`;
+    })
     // A hand-typed [[title]] no page answered (the editor links one that
     // names exactly one page): a dashed "unlinked" chip, showing its words
     // when it has them ([[title|words]]).
@@ -2274,7 +2279,7 @@ const BlockRow = React.memo(function BlockRow({
   );
 });
 
-const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowProps }) {
+function SortableBlockRow({ block, ...rowProps }) {
   const depth = rowProps.depth || 0;
   // Notion-style handle: drag moves the block, a plain click opens the block
   // menu (copy link / reference / embed, delete). Both select the block
@@ -2472,7 +2477,7 @@ const SortableBlockRow = React.memo(function SortableBlockRow({ block, ...rowPro
       <BlockRow block={block} {...rowProps} />
     </div>
   );
-});
+}
 
 // The stored text plus an addition the agent is appending/prepending (an
 // edit_block call with mode "append"/"prepend", previewed while it streams):
@@ -2593,22 +2598,14 @@ function DeletedRow({ change, depth, comments, landed, decide }) {
   );
 }
 
-// `parentId` is the block whose children these are (the page root when
-// omitted: rowProps.rootId) — it places the agent's ghost row (rowProps.aiLive
-// for a create_block still streaming) under the right parent, after the
-// sibling the call names (at the end when it names none or an unknown one).
-// `onSheet`: a sheet holds these rows (notebook/notebook.js), which puts
-// a text box among them on it.
-// `notesLocked`: the page's notes are written elsewhere (a synced vault that
-// pushes everything and does not pull, vault/vaultState.js): a note's row is
-// drawn as read-only, with no editor, no handles and no drag, while a
-// highlight's or a region's row keeps its own (vault/notesLock.js lockedRow),
-// so a highlight is still made and its note written. Unlike `readOnly`,
-// which is the whole workspace's, nothing else of the page is locked.
-// A fold of more blocks than this opens and shuts at once.
-const FOLD_MOVES_MOST = 60;
+// Compare the page's shared props once in BlockTree. Only a row that
+// actually renders needs to unpack all the handlers and page state.
+const TreeRow = React.memo(function TreeRow({ shared, readOnly, locked, ...own }) {
+  if (readOnly || locked) return <BlockRow {...own} {...shared} readOnly={shared.readOnly || locked} />;
+  return <SortableBlockRow {...own} {...shared} />;
+});
 
-function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = false, zoteroLock = "", notesLocked = false, underSelected = false }) {
+function BlockTree({ rowProps, ...props }) {
   // Every row takes its own entry of the labels map, never the map itself
   // (a new one on every tree change would re-render each memoized row).
   // So too the comment counts: each row its own number, and whether its
@@ -2621,13 +2618,35 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
   // is open, whose editor mounts and takes the focus as the window opens.
   const folded = useDockFolded();
   const view = useMemo(() => (folded && openView?.editingId ? { ...openView, editingId: null } : openView), [folded, openView]);
-  const rowRest = { ...rest, view };
+  const prevShared = useRef(null);
+  const shared = keepIfSame(prevShared, { ...rest, view }, sameObject);
+  const deletedByParent = useDeletedByParent();
+  const perRow = { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent };
+  return <BlockList {...props} rowProps={shared} perRow={perRow} />;
+}
+
+// A fold of more blocks than this opens and shuts at once.
+const FOLD_MOVES_MOST = 60;
+
+// `parentId` is the block whose children these are (the page root when
+// omitted: rowProps.rootId) — it places the agent's ghost row (rowProps.aiLive
+// for a create_block still streaming) under the right parent, after the
+// sibling the call names (at the end when it names none or an unknown one).
+// `onSheet`: a sheet holds these rows (notebook/notebook.js), which puts
+// a text box among them on it.
+// `notesLocked`: the page's notes are written elsewhere (a synced vault that
+// pushes everything and does not pull, vault/vaultState.js): a note's row is
+// drawn as read-only, with no editor, no handles and no drag, while a
+// highlight's or a region's row keeps its own (vault/notesLock.js lockedRow),
+// so a highlight is still made and its note written. Unlike `readOnly`,
+// which is the whole workspace's, nothing else of the page is locked.
+function BlockList({ blocks, readOnly, rowProps, perRow, depth = 0, parentId, onSheet = false, zoteroLock = "", notesLocked = false, underSelected = false }) {
+  const { refLabelsById, commentCounts, commentOpenFor, foldMoving, selection, deletedByParent } = perRow;
   const live = rowProps.aiLive;
   const ghost = live?.tool === "create_block" && live.parentId === (parentId ?? rowProps.rootId) ? live : null;
   // The notes deleted from here as suggestions, each at the place it had by
   // its sibling key (one the tree still holds, not reloaded yet, is its own
   // row); none in a tree that draws no review, nor in a preview.
-  const deletedByParent = useDeletedByParent();
   const drawsDeleted = !!rowProps.review && !rowProps.preview;
   const deleted = (drawsDeleted && deletedByParent.get(parentId ?? rowProps.rootId)) || [];
   if ((!blocks || blocks.length === 0) && !ghost && !deleted.length) return null;
@@ -2664,22 +2683,17 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
         const sheetNumber = rowProps.sheetNumbers ? rowProps.sheetNumbers.get(block.id) || 0
           : depth === 0 && isSheet(block) ? ++sheets : 0;
         const locked = notesLocked && lockedRow(block);
-        const selected = underSelected || !!selection?.has(block.id); return (
+        const selected = underSelected || !!selection?.has(block.id);
+        return (
         <React.Fragment key={block.id}>
           {/* place: the row's index among its siblings and their count. A
               memoized row renders again only for a changed prop, and what
               the editing bar may do (move down, indent) reads the tree's
               order: a block moved among its siblings, or one added or
               removed beside it, is the same block at another place. */}
-          {!readOnly && !locked ? (
-            <SortableBlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
-              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
-              selected={selected} {...rowRest} />
-          ) : (
-            <BlockRow block={block} depth={depth} sheetNumber={sheetNumber} onSheet={onSheet} refLabels={refLabels}
-              commentCount={commentCount} commentOpen={commentOpen} place={idx} siblings={list.length} zoteroLock={zoteroLock}
-              selected={selected} {...rowRest} readOnly={rowRest.readOnly || locked} />
-          )}
+          <TreeRow shared={rowProps} readOnly={readOnly} locked={locked} block={block} depth={depth} sheetNumber={sheetNumber}
+            onSheet={onSheet} refLabels={refLabels} commentCount={commentCount} commentOpen={commentOpen}
+            place={idx} siblings={list.length} zoteroLock={zoteroLock} selected={selected} />
           {/* The children fold under their row: the person's own toggle
               moves (foldMoving), anything else that folds or opens them (a
               jump revealing a block, another viewer's default) does so at
@@ -2688,7 +2702,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
             <Collapse className="blockFold" open={!isFolded(block, rowProps.view)}
               still={foldMoving !== block.id || countBlocks(block.children, FOLD_MOVES_MOST) > FOLD_MOVES_MOST}>
               <div className="blockChildren" data-motion-key={`under:${block.id}`}>
-                <BlockTree blocks={block.children} readOnly={readOnly} rowProps={rowProps} depth={depth + 1} parentId={block.id}
+                <BlockList blocks={block.children} readOnly={readOnly} rowProps={rowProps} perRow={perRow} depth={depth + 1} parentId={block.id}
                   onSheet={onSheet || isSheet(block)} zoteroLock={block.properties?.zotero_readonly ? block.id : zoteroLock}
                   notesLocked={notesLocked} underSelected={selected} />
               </div>
@@ -2703,7 +2717,7 @@ function BlockTree({ blocks, readOnly, rowProps, depth = 0, parentId, onSheet = 
   // The top of the tree holds the editing bar of whichever row's editor is
   // open (EditBar.jsx).
   if (parentId !== undefined) return rows;
-  return <EditBarHost open={readOnly ? null : rowRest.view?.editingId} onUndo={rowRest.onUndo}>{rows}</EditBarHost>;
+  return <EditBarHost open={readOnly ? null : rowProps.view?.editingId} onUndo={rowProps.onUndo}>{rows}</EditBarHost>;
 }
 
 export { BlockTree, _dragState };

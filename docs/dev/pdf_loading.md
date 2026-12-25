@@ -110,8 +110,8 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    HEAD of the file, whichever answers first: a manifest computed for the
    first time (a long book opened the moment it was uploaded) can take
    seconds, and the open must not wait on it. At or under `WHOLE_MAX_BYTES`
-   (12 MB) the file is one plain GET, as before: it stays in the browser's
-   HTTP cache and lands in IndexedDB. Above that, pdf.js opens the URL itself
+   (4 MiB) one GET puts the file in the browser's HTTP cache and
+   IndexedDB. Above that, pdf.js opens the URL itself
    by **range requests**
    (`disableRange: false`, `disableStream: true`, `disableAutoFetch: true`,
    256 KB chunks): the xref, the page tree and only the pages being drawn.
@@ -121,11 +121,19 @@ A4 and Letter pages merged into one file, differ by a few points. The viewer's l
    fetching, and the fetch wrapper in `shared/lib/utils.js` tags absolute same-origin
    URLs with the workspace header too — without that the ranges of a document
    in a non-default workspace came back 404, which pdf.js reports as
-   "Missing PDF". Browsers never store 206 responses, so three seconds
-   after the commit the whole file is fetched once, quietly, into IndexedDB
-   (`backfillLocalCopy`), and the second open is warm. The `/api/pdf` proxy
-   streams from its upstream and cannot answer ranges: it always downloads
-   whole, and it redirects to `/api/uploads` once a local copy exists.
+   "Missing PDF". The `/api/pdf` proxy streams from its upstream and
+   cannot answer ranges. It always downloads whole, and redirects to
+   `/api/uploads` once a local copy exists.
+
+   A range open still needs a full copy for IndexedDB. After **first
+   paint**, `backfillLocalCopy` gives the reader's range requests three
+   seconds to finish the file. If `getDownloadInfo()` reports completion,
+   `getData()` supplies all the bytes already in the worker, as on a
+   one-page scan. Otherwise a separate GET fills the cache. Asking the
+   worker to read every missing byte then could leave a jump waiting for
+   a large download. The [December measurements](../research/performance.md#december-2026)
+   cover the cutoff and the extra traffic on a partial read.
+
    The IndexedDB cache (`gamma-pdf-cache`, version 2) keeps the newest
    `DISK_CACHE_MAX` papers (30) and at most `DISK_CACHE_MAX_BYTES` (512 MB)
    of them: the buffers sit in one store and their dates and sizes in
@@ -414,8 +422,9 @@ and measurements behind it are in
   drops it. A second observer with `FAR_MARGIN` (four viewport lengths each
   way, down and across; pdf.js's own viewer keeps about ten pages) empties the layer, takes
   off what the build set on it, and forgets the paint, and the next paint
-  builds it again. A book read
-  through would otherwise leave every page's spans in the DOM.
+  builds it again. All three observers start outside their margins, so
+  only nearby pages need an update on the first report. A page with
+  restored pixels or a forced render counts as visible immediately.
 - **Text widths.** pdf.js stretches each span of two or more characters,
   or one drawn stretched, to the PDF's width (`scaleX`). It takes the width
   from a canvas measure at the viewport scale times the device pixel
@@ -482,10 +491,9 @@ cited page). A touch-first device or WebKit keeps nothing past the
 look-ahead. A page past the keep margin releases both backing
 stores (`show(null)`) and calls `page.cleanup()`, which frees pdf.js's
 operator list and decoded images for the page. The next render asks the
-worker again. Its ink and text-box layers are mounted only
-inside the look-ahead unless the page carries marks (`MarkupLayers`'s
-`active`: each layer listens on the window and the document, and a book has
-hundreds of pages). Its highlights, find marks and link boxes are drawn only
+worker again. `PdfPage` mounts `MarkupLayers` only inside the look-ahead
+or on pages with ink, text boxes or pictures. This keeps distant blank
+pages out of the live ink subscriptions. Its highlights, find marks and link boxes are drawn only
 inside the look-ahead, whatever the page carries: each is a positioned
 element, Blink gives each its own paint layer, and every hit test, layout and
 pre-paint walks them all. 3,200 highlights over 160 pages cost 28.6 ms per
@@ -919,6 +927,9 @@ each of two papers' tabs read at different zooms, with no "Rendering
 page…", and an anonymous share
 visitor opens the large document by ranges with no request rejected (the
 share token rides on the ranges, the manifest and the HEAD).
+Another case puts 5 MiB in the first page's content stream. The ranges
+alone fill IndexedDB, and a fresh tab draws the page and its text from
+that copy without a PDF request.
 
 | Open | Before | After (four runs) | On the wire |
 |---|---|---|---|

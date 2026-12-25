@@ -1155,21 +1155,26 @@ def _pull_files(ws: str, remote: Remote, names: set[str], report: dict) -> None:
 def missing_uploads(ws: str, pages=None) -> set[str]:
     """The upload names the workspace's blocks show (content, props, a
     block's ``doc``; not the files highlights hold) that it does not store
-    (one listing of its files, ``storage.list``); only those of ``pages``
+    (one listing of its files, ``storage.stored_names``); only those of ``pages``
     (page ids) when given."""
+    names = set()
     with connect_pages_db(ws) as conn:
         if pages is None:
-            rows = conn.execute("SELECT content, properties FROM unified_blocks").fetchall()
+            # A mirror reads decoded properties. Include JSON escapes too,
+            # since a writer may have escaped the slashes of an upload URL.
+            rows = conn.execute(
+                f"SELECT content, properties FROM unified_blocks WHERE {storage.SHOWN_UPLOAD_SQL} "
+                "OR instr(properties, '\\')")
         else:
-            rows = [(r[3], r[4]) for page_id in pages for r in fetch_subtree(conn, page_id)]
-    blocks = []
-    for content, props in rows:
-        try:
-            blocks.append({"content": content or "", "props": json.loads(props or "{}")})
-        except ValueError:
-            blocks.append({"content": content or "", "props": {}})
-    stored = {name for name, _, _ in storage.list(ws)}
-    return {n for n in upload_refs(blocks, held=False) if UPLOAD_NAME_RE.match(n) and n not in stored}
+            rows = ((r[3], r[4]) for page_id in pages for r in fetch_subtree(conn, page_id))
+        for content, props in rows:
+            try:
+                props = json.loads(props or "{}")
+            except ValueError:
+                props = {}
+            names.update(storage.upload_refs(content, props, held=False))
+    wanted = {name for name in names if UPLOAD_NAME_RE.match(name)}
+    return wanted - storage.stored_names(ws) if wanted else set()
 
 
 def _draws(block: dict, name: str) -> bool:

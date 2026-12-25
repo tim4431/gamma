@@ -632,7 +632,7 @@ def _review_import(ws, tdir, upload_names):
     those top's folders included."""
     from .sync_tree import upload_refs
 
-    available = set(upload_names) | {name for name, _, _ in storage.list(ws)}
+    available = set(upload_names) | storage.stored_names(ws)
     conversations = "SELECT 'chats', bucket, bucket, messages FROM chats UNION ALL " \
                     "SELECT 'chat_history', id, bucket, messages FROM chat_history"
     # the one way in: a workspace nobody has opened since the server's upgrade is upgraded first

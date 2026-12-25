@@ -42,6 +42,18 @@ test("no change → no ops", () => {
   assert.deepEqual(diffTrees(tree, tree, PAGE, pos), []);
 });
 
+test("an edit elsewhere still repairs missing and tied positions under an unchanged parent", () => {
+  const kids = [N("a"), N("b"), N("c"), N("d")];
+  const tree = [N("p", "", kids), N("note")];
+  const pos = new Map([["p", "a0"], ["note", "a1"], ["a", "a0"], ["b", "a1"], ["d", "a1"]]);
+  const next = [tree[0], N("note", "typed")];
+  const ops = diffTrees(tree, next, PAGE, pos);
+  assert.deepEqual(ops.map((op) => op.op), ["move", "move", "set"]);
+  const keys = kids.map((k) => pos.get(k.id));
+  assert.ok(keys.every((key, i) => !i || keys[i - 1] < key));
+  assert.deepEqual(diffTrees(next, next, PAGE, pos), []);
+});
+
 test("content and property patches", () => {
   const ops = roundTrip(
     [N("a", "x", [], { color: "red", quote: "q" })],

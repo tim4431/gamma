@@ -73,7 +73,7 @@ from .uploads import _pages_upload_names
 from ..obsidian_export import (APP_JSON, Filing, VaultContext, referenced_blocks, render_vault_page, unique_name,
                                vault_name)
 from ..pdf_document import render_document
-from ..pdf_export import annotate_pdf, highlight_note_blocks, highlight_note_text, still_embedded
+from ..pdf_export import annotate_pdf, annotated_copy, highlight_note_blocks, highlight_note_text, pdf_data, still_embedded
 from ..comments import threads_for as comment_threads
 from ..pdf_notes import NOTES_AT, render_notes
 from ..translate_engines import TRANSLATE_LANGS
@@ -738,7 +738,7 @@ class _ZoteroBuilder(_Builder):
             for mark in marks + ink:
                 mark["note"] = strip_image_md(mark["note"])
             try:
-                data, _ = annotate_pdf(pdf_path.read_bytes(), marks, author=self.opts.get("author", ""), ink=ink,
+                data, _ = annotate_pdf(pdf_path, marks, author=self.opts.get("author", ""), ink=ink,
                                        text_boxes=boxes, replaced=replaced | more, resolve_ref=self.resolve_ref,
                                        pictures=pictures, stored=self.stored, zotero=True)
             except Exception as e:
@@ -1672,49 +1672,45 @@ def annotated_page_pdf(ws: str, blocks: list[dict], block_id: str, *, highlights
     if not pdf_path:
         raise HTTPException(status_code=404, detail="PDF not stored on the server")
 
-    marks = _collect_marks(blocks)
-    boxes, replaced = _collect_text_boxes(blocks, block_id)
-    pictures, more = _collect_pictures(blocks, block_id, stored)
-    replaced |= more
-
-    written = 0
-    pdf_bytes = pdf_path.read_bytes()
-    if translation is not None:
-        pdf_bytes = _translated(pdf_bytes, translation, doc_id)
+    suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
+    filename = f"{slugify(root.get('content'), block_id)}{suffix}.pdf"
+    pdf = _translated(pdf_path.read_bytes(), translation, doc_id) if translation is not None else pdf_path
     # A text box or a picture is part of the annotation layer and it is the
     # user's own work on the page, so any switch writes it: the notes-only
     # PDF keeps them with the cards. All off: the stored file.
     cards = notes or comments
-    if highlights or (cards and (boxes or pictures or replaced)):
+    if not highlights and not cards:
+        return pdf_data(pdf), filename, 0, 0
+    boxes, replaced = _collect_text_boxes(blocks, block_id)
+    pictures, more = _collect_pictures(blocks, block_id, stored)
+    replaced |= more
+    written = 0
+    if highlights or boxes or pictures or replaced:
         try:
             # [[refs]] in a box read as the text they name, as in the notes PDF.
             with connect_pages_db(ws) as conn:
-                pdf_bytes, written = annotate_pdf(
-                    pdf_bytes, marks if highlights else [], author=author,
+                pdf, written = annotated_copy(
+                    pdf, _collect_marks(blocks) if highlights else [], author=author,
                     ink=_collect_ink(blocks, stored) if highlights else (),
                     text_boxes=boxes, replaced=replaced, resolve_ref=_ref_resolver(conn, reach),
                     pictures=pictures, stored=stored)
+                if not cards:
+                    return pdf_data(pdf), filename, written, 0
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"could not annotate PDF: {str(e) or type(e).__name__}") from e
 
-    drawn = 0
-    if cards:
-        # Still positioned from the highlight rects, annotation layer or not;
-        # [[refs]] read as the text they name, as in the notes PDF. The
-        # threads are the open ones, as the viewer's margin shows them.
-        try:
-            with connect_pages_db(ws) as conn:
-                threads = {}
-                for thread in comment_threads(conn, [block_id], state="open") if comments else ():
-                    threads.setdefault(thread["block_id"], []).append(thread["comments"])
-                pdf_bytes, drawn = render_notes(
-                    pdf_bytes, _collect_cards(blocks, notes=notes, threads=threads), notes_at=notes_at,
-                    stored=stored, resolve_ref=_ref_resolver(conn, reach))
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"could not render notes: {jobs.error_text(e)}")
-
-    suffix = "-notes" if notes else "-comments" if comments else "-annotated" if highlights else ""
-    return pdf_bytes, f"{slugify(root.get('content'), block_id)}{suffix}.pdf", written, drawn
+    # Cards use the highlight positions even with the annotation layer off.
+    try:
+        with connect_pages_db(ws) as conn:
+            threads = {}
+            for thread in comment_threads(conn, [block_id], state="open") if comments else ():
+                threads.setdefault(thread["block_id"], []).append(thread["comments"])
+            data, drawn = render_notes(
+                pdf, _collect_cards(blocks, notes=notes, threads=threads), notes_at=notes_at,
+                stored=stored, resolve_ref=_ref_resolver(conn, reach))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"could not render notes: {jobs.error_text(e)}")
+    return data, filename, written, drawn
 
 
 # Sync on purpose: rendering + zipping runs in FastAPI's threadpool.

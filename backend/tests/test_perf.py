@@ -335,6 +335,25 @@ def test_ink_merge_of_500_strokes_changed_on_both_sides(request):
     budget(request, measure(lambda _: ink.merge_ink(b, o, t)), 110)
 
 
+def test_ink_merge_of_2000_cuts_and_one_addition(request):
+    # Short strokes isolate finding the parents and ordering the pieces.
+    page = _drawing(0)
+    strokes = [{"id": f"s{i}", "pts": [10, 20, 40, -20]} for i in range(2000)]
+    pieces = [{**s, "id": s["id"] + suffix, "from": s["id"]} for s in strokes for suffix in "xy"]
+    base = ink.parse_ink(dict(page, strokes=strokes))
+    cut = ink.parse_ink(dict(page, strokes=pieces))
+    added = ink.parse_ink(dict(page, strokes=strokes + [{"id": "peer", "pts": [1, 2]}]))
+
+    def both_ways(_):
+        return ink.merge_ink(base, cut, added), ink.merge_ink(base, added, cut)
+
+    sent, received = both_ways(None)
+    assert sent.clean and received.clean
+    assert sent.ink.strokes == [added.strokes[-1], *cut.strokes]
+    assert received.ink.strokes == [*cut.strokes, added.strokes[-1]]
+    budget(request, measure(both_ways), 40)
+
+
 def test_ink_parse_of_500_strokes(request):
     raw = json.dumps(_drawing())
     assert len(ink.parse_ink(raw).strokes) == 500

@@ -2449,6 +2449,7 @@ export async function noteScenarios({ server, browser, alice, step, until, sleep
       assertEq(copied.text, "- plain top\n  - - a list block\n- - its own\n  - list\n  - own kid", "other apps get the outline");
       const notes = JSON.parse(copied.notes);
       assertEq(notes.type, "gamma/blocks");
+      assert(notes.from && notes.page, "the copy knows its workspace and page");
       assert(!/cbtop|cbown|cbkid|cblist/.test(copied.notes) && !copied.notes.includes(second.id), "no id on the clipboard");
 
       // Another tab: nothing remembered there, the clipboard's notes are all.
