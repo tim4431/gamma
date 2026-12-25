@@ -1795,8 +1795,8 @@ note, for Gamma AI and a computer's agent alike (`chat/ChatSelectionTip.jsx`,
   foot), so a selection across two messages takes their words alone. A
   heading or list item a selection only touches, as a triple click's does
   at the next block, takes nothing.
-- **Ask about this** adds the passage to the composer as a chip, "Quote
-  from the chat" (`isQuote`, at most `MAX_CHAT_QUOTES` 6, each cut at
+- **Ask about this** adds the passage to the composer as a chip, "Quote"
+  (`isQuote`, at most `MAX_CHAT_QUOTES` 6, each cut at
   `QUOTE_MAX` 8,000 characters, one passage twice one quote), and puts the
   focus in the box. The message goes with its quotes ahead of what the
   user wrote, each a Markdown quote (`withChatQuotes`; `chatQueue.js`
@@ -1805,7 +1805,11 @@ note, for Gamma AI and a computer's agent alike (`chat/ChatSelectionTip.jsx`,
   question, the conversation replays it with the turn, and an export keeps
   it. No request field carries it, and the server does nothing new. The
   quotes leave with the message, and stay with the draft across a remount
-  in the conversation they were made in.
+  in the conversation they were made in. An extension's
+  `gamma.chat.quote(text)` ([extensions.md](extensions.md#browser-entry-point))
+  adds one the same way: the extension host holds it (`useExtensions.js`
+  `quotes`) while App shows the chat, and the dock takes it once it is
+  mounted.
 - **A sent message** draws its quoted lines as quotes (`splitQuoted`,
   `.chatUserQuote`: three lines at most, the whole in its title): a
   transcript quote ahead of the words, and the start of the PDF passages

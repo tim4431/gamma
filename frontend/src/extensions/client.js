@@ -174,6 +174,8 @@ export function createClient(item, host) {
       get importPdf() { current(); return host.context().canEdit ? importPdf : null; },
       get createPage() { current(); return host.context().canEdit ? createPage : null; },
     },
+    // Into the open chat's composer as a quote. Only the person sends it.
+    chat: { quote(text) { current(); host.quote(String(text)); } },
     showMessage(message) { current(); host.status(String(message)); },
   };
   return {

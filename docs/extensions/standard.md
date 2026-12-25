@@ -64,7 +64,7 @@ and ranges spanning majors are unsupported. Package releases use
 | API | Gamma | New |
 |---|---|---|
 | 2.0.0 | 0.5.2 to 0.5.5 | Named actions, several views, commands, layouts, private storage and a schedule for each action |
-| 2.1.0 | After 0.5.5 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions` and `gamma.permissions.request` |
+| 2.1.0 | After 0.5.5 | The manifest fields [`permissions`](../dev/extensions.md#permissions) and [`chat`](../dev/extensions.md#actions-for-the-assistant), [`ctx.ai`](../dev/extensions.md#ask-the-persons-ai-model), [`ctx.save`](../dev/extensions.md#save-during-a-long-action), [`ctx.configure`](../dev/extensions.md#server-entry-point), `state.permissions`, `gamma.permissions.request` and [`gamma.chat.quote`](../dev/extensions.md#browser-entry-point) |
 
 **A manifest with `permissions` or `chat` has to say `"apiVersion": "^2.1.0"`**,
 also when the package works without them. An older Gamma refuses a field it

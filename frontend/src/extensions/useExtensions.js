@@ -24,6 +24,9 @@ export function useExtensions(owner, options) {
   const [docks, showDocks] = useState([]);
   const [navigation, navigate] = useState({});
   const [beforePreset, rememberLayout] = useState(null);
+  // What packages quoted for the next chat message (gamma.chat.quote), until
+  // the chat, which may still be loading, takes it into its composer.
+  const [quotes, holdQuotes] = useState([]);
   const pending = useRef(0);
   const writes = useMemo(() => ({ count: 0, refresh: false }), [owner]);
   const current = catalog.owner === owner && scope ? catalog : empty;
@@ -83,6 +86,12 @@ export function useExtensions(owner, options) {
     },
     context: () => ({ scope, workspaceId, pageId: pageId || null, canEdit: options.canEdit }),
     status: options.onStatus,
+    quote: (text) => {
+      showDialog(""); // it would cover the chat
+      holdQuotes((prev) => [...prev, text]);
+      options.onChat();
+    },
+    quotesTaken: (taken) => holdQuotes((prev) => prev.filter((text) => !taken.includes(text))),
     adopt: options.onJob,
     activateTab: options.onActivateTab,
     applyLayout: (slots) => {
@@ -192,6 +201,7 @@ export function useExtensions(owner, options) {
     showDialog("");
     showDocks([]);
     navigate({});
+    holdQuotes([]);
     return () => { for (const client of clients.values()) client.dispose(); clients.clear(); };
   }, [clients]);
 
@@ -233,7 +243,7 @@ export function useExtensions(owner, options) {
     });
   }
 
-  return { ...actions, ...current, enabled, chatExtensions, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
+  return { ...actions, ...current, enabled, chatExtensions, quotes, launchers, buttons, installed, views, byKey, tab, dialog, navigation, palette, pageId, scope,
     market: owner && explorer?.owner === owner ? explorer : null,
     canRestoreLayout: beforePreset?.scope === scope && beforePreset.pageId === pageId,
     openViews: views.filter((view) => openKeys.has(view.key)), docks: docks.filter((key) => byKey.has(key)), off: disabled };

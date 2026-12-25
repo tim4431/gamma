@@ -406,9 +406,10 @@ across the package's views and commands in the current workspace.
 | `gamma.views.open(id, target?)` | Open this package's named view. Use the component's `close()` to close the current view. |
 | `gamma.commands.execute(id, args = {})` | Invoke a declared `commands[id](gamma, args)` from the same package. The palette also calls it with empty arguments. |
 | `gamma.layouts.apply(id)` | Apply a declared dock preset. |
-| `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. |
+| `gamma.workspace.id`, `pageId`, `openPage(id)` | Current workspace id, active page id or null, and navigation to a library page. Since API 2.1.0, `openPage` resolves once the page is open. |
 | `gamma.workspace.createPage(title)`, `importPdf(url)` | Use the normal library commands. Both are null when the workspace cannot be edited. |
 | `gamma.events.on(name, handler)` | Subscribe to `page.opened` or `page.closed` events carrying `{id}`. Returns an unsubscribe function. |
+| `gamma.chat.quote(text)` | Opens the chat with `text`, Markdown, as a quote in its composer, for the person to ask about. They can remove it, and nothing is sent until they send it. So it needs no permission. A message takes 6 quotes of up to 8,000 characters each. A dialog of the extension closes. The quote goes to the chat on screen, and opening a page changes that: to quote about a page, `await gamma.workspace.openPage(id)` first. New in API 2.1.0. |
 | `gamma.showMessage(text)` | Show an ordinary status message. |
 
 Browser code loads on demand unless the package declares `"activate": true`.
