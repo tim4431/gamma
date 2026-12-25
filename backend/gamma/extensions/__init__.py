@@ -78,6 +78,7 @@ class Registry:
     installed: dict[str, Extension] = field(default_factory=dict)
     incompatible: dict[str, dict] = field(default_factory=dict)
     sources: dict[str, dict] = field(default_factory=dict)
+    managed: bool = False      # whether the packages admins installed are loaded (market.follow_switch)
     # Every request takes this one, so never hold it for a download or an import.
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
     installing: threading.Lock = field(default_factory=threading.Lock, compare=False)   # one install or removal at a time
@@ -127,7 +128,8 @@ def discover() -> Registry:
     from . import directory, market
     if config.USERS_DB.is_file() and market.access() != "restricted":
         directory.restore(found)
-        # GAMMA_EXTENSION_INSTALL=0 recovers from a package that breaks the server.
+        # GAMMA_EXTENSION_INSTALL=0 recovers from a package that breaks the
+        # server, whatever the admins' switch says.
         if market.access() == "manage":
             market.restore(found)
     return found

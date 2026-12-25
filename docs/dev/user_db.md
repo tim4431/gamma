@@ -158,7 +158,7 @@ All state is SQLite + files on disk under a data directory (env
     (`zotero_app`: `{client_key, client_secret}`, the secret encrypted the
     same way, "" once removed; [zotero_sync.md](zotero_sync.md)) and the
     server options of Settings (`options`: `{guest_max, metadata_lookup,
-    model_catalog, citation_styles, extension_directory, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
+    model_catalog, citation_styles, extension_directory, extension_install, vault_keep_mb, searxng_url, openalex_key}` as JSON, only
     those saved, the OpenAlex key encrypted the same way;
     `gamma/server_options.py`), the
     network proxy (`proxy`: `{mode, server, username, password, bypass,

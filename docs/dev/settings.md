@@ -322,12 +322,17 @@ with a faked feed and real acks.
 **Extensions** lists the installed tools, one row each: version and
 developer, description, then its buttons (**Update…**, open, show on the
 top bar, options, details, uninstall) and its switch. A narrow pane keeps
-the switch beside the name and puts the buttons under the words. The pane
+the switch beside the name and puts the buttons under the words. Above the
+list, admins of a self-hosted server have **Allow installs**
+([InstallAccess.jsx](../../frontend/src/extensions/InstallAccess.jsx)),
+read-only where `GAMMA_EXTENSION_INSTALL` decides. The pane
 and the [marketplace](extensions.md#install-from-the-marketplace) read the
 same hook, [useMarket.js](../../frontend/src/extensions/useMarket.js), and
 open the same dialogs over themselves
 ([MarketParts.jsx](../../frontend/src/extensions/MarketParts.jsx)): the
-install review, **Update all…** and **Publish an extension…**. **Browse
+install review, **Update all…**, **Publish an extension…** and the question
+before **Allow installs** changes, which also comes before a review or
+**Update all…** while installs are off. **Browse
 extensions**, **Options** and **Details** pass the unsaved-edits guard
 before leaving Settings for the marketplace. The account menu and
 `app.extensions` command open the same explorer. Its list and

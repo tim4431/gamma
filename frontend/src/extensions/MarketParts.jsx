@@ -5,6 +5,7 @@ import { fmtMoment, t, tn } from "../shared/i18n/i18n.js";
 import { CheckIcon, RefreshIcon } from "../shared/ui/Icons";
 import { FormNotice } from "../settings/SettingsKit";
 import GitHubInstall from "./GitHubInstall";
+import InstallAccess from "./InstallAccess";
 import PublishExtension from "./PublishExtension";
 import UpdateAll from "./UpdateAll";
 import "./market.css";
@@ -46,6 +47,9 @@ export function MarketSheet({ sheet, host, market, edit, show, view = show }) {
   if (!sheet || market.loading) return null;
   const close = () => edit(null);
   if (sheet.publish) return <PublishExtension initial={sheet.publish} close={close} />;
+  if ("allow" in sheet) return <InstallAccess on={sheet.allow} host={host} market={market} close={close} />;
+  // Once installs are on, the review it was opened for follows.
+  if (market.canAllow) return <InstallAccess on next host={host} market={market} close={close} />;
   if (sheet.updates) return <UpdateAll items={sheet.updates} host={host} close={close} edit={edit} />;
   return <GitHubInstall key={sheet.repository + "@" + sheet.commit} initial={sheet} host={host} market={market} close={close} show={show} view={view} />;
 }

@@ -5,6 +5,7 @@ import { FilterField, ScrollBox } from "../settings/ScrollBox";
 import { ExternalLinkIcon, GridIcon, InfoIcon, PinIcon, PlusIcon, SettingsIcon, TrashIcon } from "../shared/ui/Icons";
 import { t, tn } from "../shared/i18n/i18n.js";
 import { extensionIcon } from "./ExtensionButton";
+import { InstallSwitch } from "./InstallAccess";
 import { DirectoryNote, MarketSheet, RefreshButton } from "./MarketParts";
 import { matches, reviewOf } from "./market";
 import { unavailable, withdrawn } from "./MarketDetails";
@@ -73,6 +74,7 @@ export default function ExtensionSettings({ host, leave }) {
     </PaneHead>
     {host.off ? <Empty>{t("Extensions are off for this tab.")}</Empty> : <>
       {error ? <FormNotice>{error} <button type="button" className="uiBtn sm" onClick={market.retry}>{t("Reload")}</button></FormNotice> : null}
+      <InstallSwitch market={market} edit={setSheet} />
       {canAdd && <DirectoryNote market={market} />}
       {host.loading ? <Empty loading>{t("Loading…")}</Empty> : null}
       {!host.loading && (installed.length || !error) ? <Section title={t("Installed extensions")} chip={{ count: installed.length }}

@@ -123,7 +123,7 @@ export const listPage = (shell, { official, community }) => page(shell, {
   <div class="directory__columns">
     <section><h2>Install from GitHub</h2>
       <p>An extension need not be listed here. In <b>Settings → Extensions</b>, choose <b>Add from GitHub</b>, paste a public repository and review the commit before installing.</p>
-      <p>On a self-hosted server, the operator can allow admins to install code by setting <code>GAMMA_EXTENSION_INSTALL=1</code> and restarting Gamma. Gamma 0.5.2 lists installed extensions only.</p>
+      <p>On a self-hosted server, an admin turns on <b>Allow installs</b> there first. Gamma 0.5.4 and older have no such switch: set <code>GAMMA_EXTENSION_INSTALL=1</code> on the server and restart it.</p>
     </section>
     <section><h2>Build your own</h2>
       <p>Start with a <code>gamma.json</code> manifest. A layout needs only that file. Add JavaScript for a custom view or Python for a server action.</p>

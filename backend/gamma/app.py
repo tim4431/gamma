@@ -16,7 +16,7 @@ from . import ai_roles, page_reading, reports
 from . import spa, standby, sync_engine, trash, upload_gc, version, workspaces, ws_backup, zotero_stream
 from .annotations import listeners as annotation_listeners
 from .computers import channel as computer_channel
-from .extensions import discover as discover_extensions, runner as extension_runner
+from .extensions import discover as discover_extensions, market as extension_market, runner as extension_runner
 from . import local_agents
 from .local_agents import runner as local_agents_runner
 from .publish import check_config as check_publish_config
@@ -286,6 +286,8 @@ async def every(seconds, fn, failed: str):
 @asynccontextmanager
 async def account_tasks(app):
     async with every(inbox.SWEEP_INTERVAL_S, inbox.sweep, "[inbox] sweep failed"), \
+            every(60, lambda: extension_market.follow_saved_switch(app.state.extensions),
+                  "[extensions] cannot follow the install switch"), \
             every(60, lambda: extension_runner.tick(app.state.extensions.installed), "[extensions] round failed"):
         yield
 

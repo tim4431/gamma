@@ -19,7 +19,7 @@ from ..github_sync import remote
 from ..logbuf import log
 from . import Registry, archive, directory, load, store, updates
 from .manifest import API_VERSION, Incompatible, inspect_package, package_id
-from .policy import access, online
+from .policy import access, install_switch, online
 
 
 def catalog(registry, admin):
@@ -29,6 +29,7 @@ def catalog(registry, admin):
     # Only who can update an extension hears that GitHub did not answer.
     problem = registry.problem if online() and (manages or registry.problem == "offline") else ""
     return {"access": policy if admin else "member", "installs": policy == "manage", "apiVersion": API_VERSION,
+            "installSwitch": install_switch() if admin else "",
             "online": online(), "checkedAt": state.checked, "stale": directory.stale(registry),
             "problem": problem,
             # Released clients call everything in "listings" official.
@@ -62,11 +63,19 @@ def code_folder(key, commit):
 
 
 def restore(registry: Registry):
+    """Load the packages this server's admins installed, at startup and when
+    they allow installs again. A module is imported without the registry
+    lock, since every request takes that one."""
     # Left by a crash during an install. A pkg-* tree without a record can
     # belong to a database that is restored later, so those stay.
     for folder in (config.EXTENSION_PACKAGES / "code").glob(".install-*"):
         shutil.rmtree(folder, ignore_errors=True)
-    for key, raw in store.package_sources():
+    saved = store.package_sources()
+    with registry.lock:
+        if access() != "manage":  # turned off while this waited its turn
+            return
+        registry.managed = True
+    for key, raw in saved:
         if key in registry.installed or key in registry.incompatible:
             continue
         info = {}
@@ -77,18 +86,70 @@ def restore(registry: Registry):
             # restore, which doesn't bring along any of the executable files.
             source = {"kind": "github", "repository": remote.repository(record["repository"]),
                       "commit": record["commit"], "ref": record["ref"]}
-            registry.sources[key] = source
+            with registry.lock:
+                registry.sources[key] = source
             package = inspect_package(folder)
             if package.manifest["id"] != key:
                 raise ValueError("Package id changed on disk.")
             info = {name: package.manifest[name] for name in ("name", "version", "apiVersion")}
-            registry.installed[key] = load(folder, package, commit=source["commit"])
+            extension = load(folder, package, commit=source["commit"])
+            with registry.lock:
+                if access() != "manage":  # or during the import
+                    extension.retire()
+                    registry.retire(key)
+                    return
+                registry.sources[key] = source
+                registry.installed[key] = extension
         except Incompatible as exc:
-            registry.incompatible[key] = {**exc.info, "id": key}
+            with registry.lock:
+                if key in registry.sources:
+                    registry.incompatible[key] = {**exc.info, "id": key}
         except (Exception, SystemExit):
-            if key in registry.sources:
-                registry.incompatible[key] = {"name": key, **info, "id": key, "loadFailed": True}
+            with registry.lock:
+                if key in registry.sources:
+                    registry.incompatible[key] = {"name": key, **info, "id": key, "loadFailed": True}
             log.exception("[extensions] cannot restore %s", key)
+
+
+def _managed(registry):
+    return {key for key, source in registry.sources.items() if source["kind"] == "github"}
+
+
+def follow_switch(registry):
+    """Load or stop the managed packages, as ``access`` now says. Stopped,
+    their files, settings and data stay. An operator's folders are never
+    touched. A thread that a package started by itself lives on until
+    Gamma restarts."""
+    if access() == "manage":
+        with registry.installing:
+            with registry.lock:
+                before = _managed(registry)
+            restore(registry)
+            with registry.lock:
+                back = _managed(registry) - before
+                store.packages_switched(back, publish=lambda: None)
+        log.info("[extensions] installs are on, %d loaded", len(back))
+        return
+    # Not behind ``installing``: a package that hangs in its import must not
+    # keep the others running.
+    with registry.lock:
+        stopping = _managed(registry)
+
+        def stop():
+            registry.previews.clear()
+            for key in stopping:
+                registry.retire(key)
+            registry.managed = False
+
+        store.packages_switched(stopping, publish=stop)
+    log.info("[extensions] installs are off, %d stopped", len(stopping))
+
+
+def follow_saved_switch(registry):
+    """The app's round: a change that did not come through Settings
+    (manage.py ``set-option``, demo mode), or one that failed halfway."""
+    if registry.managed != (access() == "manage"):
+        follow_switch(registry)
 
 
 @dataclass
@@ -142,6 +203,10 @@ def _keep(reviews, review):
     return token
 
 
+def _unavailable():
+    return HTTPException(403, "Installing extensions is unavailable on this server.")
+
+
 def _stale():
     return HTTPException(409, "This review expired or the installation changed. Check the extension again.")
 
@@ -166,6 +231,9 @@ def install(registry, owner, token):
     # The registry lock is free while the package is unpacked and imported,
     # so a slow module does not hold up everybody's requests.
     with registry.installing:
+        # Another admin may have turned installs off while this one waited.
+        if access() != "manage":
+            raise _unavailable()
         review = _take(registry, owner, token)
         key, source, previous = review.key, review.source, review.previous
         folder = code_folder(key, source["commit"])
@@ -195,6 +263,8 @@ def install(registry, owner, token):
                     log.exception("[extensions] failed to load %s", key)
                     raise ValueError("The server module failed to load. Check the server log.") from exc
                 with registry.lock:
+                    if access() != "manage":  # or during the import
+                        raise _unavailable()
                     store.package_changed(key, source=source, updating=bool(previous), publish=publish)
             finally:
                 if not published:

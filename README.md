@@ -276,7 +276,7 @@ Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 9001 for a domain
 |---|---|---|---|
 | `GAMMA_DATA_DIR` | No | `data/` at the repo root (`/data` in Docker) | Where `users.db` and the per-workspace data live |
 | `GAMMA_EXTENSIONS_DIR` | No | unset | A directory of [trusted server-installed extensions](./docs/dev/extensions.md#operator-folders). An empty value turns extensions off. |
-| `GAMMA_EXTENSION_INSTALL` | No | off (on in the desktop app) | `1` lets server admins [install extensions from GitHub](./docs/dev/extensions.md#install-from-the-marketplace), whose code runs with the server's access |
+| `GAMMA_EXTENSION_INSTALL` | No | unset | Overrides the admins' switch **Settings → Extensions → Allow installs**: `0` never lets them [install extensions](./docs/dev/extensions.md#install-from-the-marketplace), whose code runs with the server's access, and `1` always does |
 | `GAMMA_STATIC_DIR` | No | unset (`/app/static` in Docker) | Built frontend to serve as SPA; unset = API only |
 | `GAMMA_PORT` | No | `9001` | Listen port (Docker entrypoint only) |
 | `FORWARDED_ALLOW_IPS` | Behind a reverse proxy | `127.0.0.1` (Docker too) | Addresses of reverse proxies whose `X-Forwarded-For` / `-Proto` headers are believed (uvicorn's setting; comma list, networks allowed, `*` for any — only when nothing but the proxy can reach the port). Rate limits key on the client address this yields: behind a proxy that is not listed, every visitor shares the proxy's |
