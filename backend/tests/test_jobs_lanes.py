@@ -62,6 +62,20 @@ def test_an_ocr_lane_runs_one_and_an_export_still_starts(owners, monkeypatch):
     assert _ended(b["id"])["result"] == {"n": 2} and _ended(c["id"])["result"] == {"n": 3}
 
 
+def test_hung_extension_actions_leave_room_for_an_export(owners):
+    alice, bob = owners
+    hung, waiting, export = [Gate() for _ in range(4)], Gate(), Gate()
+    ids = [_start(alice, gate, kind="extension", key=f"hung.{n}")["id"] for n, gate in enumerate(hung)]
+    assert all(gate.started.wait(10) for gate in hung)
+    ids += [_start(bob, waiting, kind="extension", key="next")["id"], _start(alice, export, kind="export")["id"]]
+    try:
+        assert export.started.wait(10) and jobs.get(ids[4])["state"] == "queued"
+    finally:
+        for gate in (*hung, waiting, export):
+            gate.release()
+    assert {_ended(job_id)["state"] for job_id in ids} == {"done"}
+
+
 def test_the_lane_takes_as_many_as_it_is_set_to(owners, server_option):
     alice, bob = owners
     server_option("ocr_workers", 2)

@@ -1,5 +1,7 @@
 """Server-wide package management and per-account activation."""
 
+from contextlib import contextmanager
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictBool
 
@@ -168,23 +170,36 @@ class Configuration(Revision):
     aiModel: str | None = Field(default=None, max_length=300)
 
 
+def _changed():
+    return HTTPException(409, "This extension changed. Review the new version and try again.")
+
+
+@contextmanager
+def _unchanged(registry, extension):
+    """The registry lock, with ``extension`` still the installed one. A first
+    activation has no account revision that an update could invalidate."""
+    with registry.lock:
+        if registry.installed.get(extension.id) is not extension:
+            raise _changed()
+        yield
+
+
 @router.put("/{key}")
 def configure(key: str, payload: Configuration, request: Request):
     if payload.aiModel and not any(model["id"] == payload.aiModel for model in offered_models(_owner(request))):
         raise HTTPException(400, "This AI model is not offered any more. Pick another one.")
-    with request.app.state.extensions.lock:
-        extension, account = _installed(request, key, active=False)
-        _check(account, payload.revision)
-        # A first activation has no account revision to invalidate on update.
-        if payload.build is not None and payload.build != extension.manifest["build"]:
-            raise HTTPException(409, "This extension changed. Review the new version and try again.")
-        try:
-            store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
-                       zone=payload.zone, schedules=payload.schedules, grants=payload.grants,
-                       ai_model=payload.aiModel)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return {"extensions": store.catalog(account.owner, request.app.state.extensions)}
+    registry = request.app.state.extensions
+    extension, account = _installed(request, key, active=False)
+    _check(account, payload.revision)
+    if payload.build is not None and payload.build != extension.manifest["build"]:
+        raise _changed()
+    try:
+        store.save(extension, account, enabled=payload.enabled, settings=payload.settings,
+                   zone=payload.zone, schedules=payload.schedules, grants=payload.grants,
+                   ai_model=payload.aiModel, held=_unchanged(registry, extension))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"extensions": store.catalog(account.owner, registry)}
 
 
 @router.delete("/{key}")

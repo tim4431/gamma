@@ -1,6 +1,7 @@
 """What an extension may do for a person beyond its own storage: ask their
 AI with their permission, change its settings, and answer the chat."""
 
+import asyncio
 import json
 import threading
 
@@ -348,12 +349,13 @@ def test_an_action_for_somebody_who_waits(package, monkeypatch):
     assert jobs.wait(jobs.latest(owner, store.KIND, KEY)["id"])["state"] == "cancelled"
 
     # A package that ends the process ends its action only.
-    def leave(ctx, args):
-        raise SystemExit(1)
-    monkeypatch.setitem(package.server.actions, "build", leave)
-    with pytest.raises(ValueError, match="unexpectedly"):
-        call(build, {"n": 4})
-    assert jobs.latest(owner, store.KIND, KEY)["state"] == "failed"
+    for error in (SystemExit, asyncio.CancelledError):
+        def leave(ctx, args):
+            raise error
+        monkeypatch.setitem(package.server.actions, "build", leave)
+        with pytest.raises(ValueError, match="unexpectedly"):
+            call(build, {"n": 4})
+        assert jobs.latest(owner, store.KIND, KEY)["state"] == "failed"
 
     # Stopped while it worked: an interactive action stores nothing after it.
     def staged(ctx, args):
@@ -364,7 +366,10 @@ def test_an_action_for_somebody_who_waits(package, monkeypatch):
         ctx.save("early", lambda old: 1)
         stop.set()
         ctx.save("late", lambda old: 1)
-    for action in (staged, saving):
+
+    def merging(ctx, args):
+        ctx.save("late", lambda old: stop.set() or 1)
+    for action in (staged, saving, merging):
         stop = threading.Event()
         monkeypatch.setitem(package.server.actions, "keep", action)
         with pytest.raises(ValueError, match="stopped"):

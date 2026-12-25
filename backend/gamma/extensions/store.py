@@ -3,6 +3,7 @@
 import json
 import secrets
 from collections.abc import MutableMapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -175,8 +176,10 @@ def granted(extension, old, answers):
 
 
 def save(extension: Extension, old: Account, *, enabled, settings=None, zone=None, schedules=None,
-         grants=None, ai_model=None, at=None):
-    """Change preferences and invalidate workers using the old revision."""
+         grants=None, ai_model=None, at=None, held=nullcontext()):
+    """Change preferences and invalidate workers using the old revision.
+    ``held`` is entered for the write alone, after the package's own code
+    ran: that code must not run under the registry lock."""
     # Permissions change without the package's code, so that a broken
     # package can still be denied one.
     own = not (enabled and old.enabled and settings is None and zone is None and schedules is None
@@ -191,7 +194,7 @@ def save(extension: Extension, old: Account, *, enabled, settings=None, zone=Non
     grants = old.grants if grants is None else granted(extension, old, grants)
     ai_model = old.ai_model if ai_model is None else ai_model
     revision = secrets.token_hex(12)
-    with connect_users_db() as conn:
+    with held, connect_users_db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM users WHERE id = ? AND is_guest = 0", (old.owner,)).fetchone():
             raise HTTPException(403, "This account is unavailable.")

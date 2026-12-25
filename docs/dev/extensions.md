@@ -85,15 +85,18 @@ a different server sees the capabilities of that server.
    repository URL. A branch, tag or commit is optional. A GitHub
    `/tree/` link fills both fields. The package must be at the repository root.
 2. **Check extension** resolves the reference once, downloads that exact
-   commit and inspects the manifest and entry files. Inspect the linked
-   source. The review lasts ten minutes and belongs to the requesting
-   account. The server retains at most four unconfirmed reviews and drops
-   that account's oldest first. A withdrawn package gets a reason instead
-   of a review.
+   commit and inspects the manifest and entry files. It refuses an archive
+   with another content than the commit has, which `export-subst` in
+   `.gitattributes` can cause. Inspect the linked source. The review lasts
+   ten minutes and belongs to the requesting account. The server retains at
+   most four unconfirmed reviews and drops that account's oldest first. A
+   withdrawn package gets a reason instead of a review.
 3. **Install on server** uses the checked bytes. Python module code runs
    immediately on install and again at startup. It has the server process's
    access to files, credentials and every account's data. JavaScript runs
-   in the signed-in app after activation. Install only trusted code.
+   in the signed-in app after activation, with every right of the account
+   that enabled it. For an admin that includes managing the server. Install
+   only trusted code.
 4. Choose **Enable and open** or turn on the account switch. Installing
    never activates the package for a new user. Listeners without a
    launcher show **Enable**.
@@ -126,6 +129,7 @@ account changes in one transaction before switching the running code.
 If the transaction fails, Gamma keeps the previous release. One install or
 removal runs at a time. The package is unpacked and imported outside the
 lock every extension request takes, so a slow module holds up nobody else.
+A package's `validate` runs outside it too.
 An interrupted install leaves an `.install-*` folder that the next start
 removes. Other folders stay, since a restored database may need them.
 
@@ -761,7 +765,12 @@ earlier result. One background job can run per account and package.
 Two manual calls with empty arguments to the same action and revision
 can share a job. A manual call that conflicts with a scheduled run or
 another action returns 409. The [task tray](tasks.md) shows background
-actions and lets the user stop them. When a due action finds the package
+actions and lets the user stop them. Stop works at the next `ctx.progress()`,
+`ctx.save` or AI request. An action that goes on for five seconds after Stop
+is left behind: its job ends, and what it stores or sends to the Inbox later
+is discarded. Its thread, with any other effect it has, lasts until it
+returns or Gamma restarts. The server runs four extension jobs at once,
+apart from exports and other tasks. When a due action finds the package
 busy, Gamma checks the blocked time again as the active job ends. This
 lets simultaneous triggers run in sequence, including at the end of a day.
 

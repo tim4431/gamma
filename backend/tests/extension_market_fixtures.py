@@ -38,6 +38,12 @@ def snapshot(files):
     return stream.getvalue()
 
 
+def tree(files):
+    """GitHub's list of a commit's files."""
+    return json.dumps({"truncated": False, "tree": [
+        {"path": path, "type": "blob", "sha": remote.blob_id(data)} for path, data in files.items()]}).encode()
+
+
 def package(marker, *, release="1.0.0", api=2, body="", key=KEY):
     return snapshot({
         "gamma.json": json.dumps({"id": key, "name": "Palette", "version": release, "apiVersion": api,
@@ -80,6 +86,7 @@ class Hub:
 
     def __init__(self):
         self.files, self.refs, self.tags, self.broken = {}, {}, {}, {}
+        self.archived = {}   # a commit's files as its archive has them, where that differs
         self.asked = []
 
     def push(self, repo, sha, manifest, *refs, tags=(), files=None):
@@ -100,7 +107,9 @@ class Hub:
         if kind == "tags?per_page=100":
             return json.dumps([{"name": tag, "commit": {"sha": sha}} for tag, sha in self.tags[repo].items()]).encode()
         if kind == "zipball":
-            return snapshot(self.files[repo, name])
+            return snapshot(self.archived.get((repo, name)) or self.files[repo, name])
+        if kind == "git":
+            return tree(self.files[repo, re.fullmatch(r"trees/([0-9a-f]{40})\?recursive=1", name)[1]])
         sha = self.refs.get((repo, name), name)
         self._file(repo, sha, "gamma.json")
         return json.dumps({"sha": sha}).encode()

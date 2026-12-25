@@ -2,6 +2,7 @@
 Never load code from account storage, workspace content or a supplied path.
 """
 
+import asyncio
 import importlib.util
 import os
 import sys
@@ -37,9 +38,21 @@ class Extension:
             return choices[0]
         return requested if requested in choices else ""
 
+    def _call(self, function, *args):
+        """Every call into the package. A library's command line may exit,
+        which would end this server, and asyncio.run may raise its own
+        cancellation. Neither is an Exception, so no caller expects one."""
+        try:
+            return function(*args)
+        except (SystemExit, asyncio.CancelledError) as exc:
+            raise RuntimeError("The extension stopped unexpectedly.") from exc
+
+    def run(self, name, ctx, args):
+        return self._call(self.server.actions[name], ctx, args)
+
     def validate(self, settings):
         validate = getattr(self.server, "validate", None)
-        result = validate(settings) if validate else settings
+        result = self._call(validate, settings) if validate else settings
         if not isinstance(result, dict):
             raise ValueError("The extension must return a settings object.")
         return result
@@ -79,7 +92,8 @@ class Registry:
     incompatible: dict[str, dict] = field(default_factory=dict)
     sources: dict[str, dict] = field(default_factory=dict)
     managed: bool = False      # whether the packages admins installed are loaded (market.follow_switch)
-    # Every request takes this one, so never hold it for a download or an import.
+    # Every request takes this one, so never hold it for a download or while a
+    # package's code runs.
     lock: threading.RLock = field(default_factory=threading.RLock, compare=False)
     installing: threading.Lock = field(default_factory=threading.Lock, compare=False)   # one install or removal at a time
     previews: dict = field(default_factory=dict, repr=False)

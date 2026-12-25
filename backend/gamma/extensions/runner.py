@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -18,6 +19,8 @@ from .ai import AI
 # checked against the database again as soon as the busy job finishes.
 _dispatch = threading.Lock()
 _deferred = {}
+POLL_S = 0.5
+STOP_GRACE_S = 5   # for a stopped action to end by itself
 
 
 def _check_target(target):
@@ -44,9 +47,13 @@ class Context:
 
     def save(self, key, change):
         """Store one value now instead of at the end (``Storage.save``),
-        unless the action was stopped."""
+        unless the action was stopped, before or while ``change`` ran."""
+        def changed(old):
+            value = change(old)
+            self.progress()
+            return value
         self.progress()
-        self.storage.save(key, change)
+        self.storage.save(key, changed)
 
     def configure(self, settings):
         """Replace this account's settings when the action ends."""
@@ -124,10 +131,7 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None, s
     ctx = Context(current.local(at or datetime.now(timezone.utc)), json.loads(current.settings),
                   store.Storage(current, reads=reads), bool(trigger), progress,
                   AI(extension, current, progress=progress, background=bool(job), reads=reads), extension.validate)
-    try:
-        result = extension.server.actions[name](ctx, args)
-    except SystemExit as exc:   # no Exception, so a job would never end
-        raise RuntimeError("The extension stopped unexpectedly.") from exc
+    result = extension.run(name, ctx, args)
     if job:
         job.progress(stoppable=False)
     else:
@@ -135,6 +139,27 @@ def invoke(extension, account, name, args, *, trigger=None, at=None, job=None, s
         progress()
     _publish(extension, current, ctx, trigger)
     return result
+
+
+def _until_stopped(job, action):
+    """Run ``action`` in a thread of its own, so that Stop ends the job even
+    when the package never reports. What is left behind can publish nothing:
+    each report of a stopped job raises, the one before publishing too."""
+    outcome = Future()
+
+    def work():
+        try:
+            outcome.set_result(action())
+        except BaseException as exc:  # noqa: BLE001, jobs.Cancelled is one
+            outcome.set_exception(exc)
+
+    threading.Thread(target=work, daemon=True, name=f"extension-{job.id[:6]}").start()
+    while not wait([outcome], POLL_S).done:
+        if job.stopping and not wait([outcome], STOP_GRACE_S).done:
+            log.warning("[extensions] job %s was stopped, but its action still runs", job.id)
+            break
+    job.progress()   # raises for a stopped job, also when the action ended with an error of its own
+    return outcome.result()
 
 
 def start(extension, account, action, args, *, trigger=None, at=None, answer=None):
@@ -148,7 +173,8 @@ def start(extension, account, action, args, *, trigger=None, at=None, answer=Non
         job.progress()
         if trigger:
             schedules.claim(account, *trigger, at)
-        result = invoke(extension, account, name, args, trigger=trigger, at=at, job=job)
+        result = _until_stopped(
+            job, lambda: invoke(extension, account, name, args, trigger=trigger, at=at, job=job))
         if answer is not None:
             answer["result"] = result
         return {"action": name}
